@@ -75,8 +75,9 @@ for f in agent-key.json deal-key.json gas-key.json; do
   ln -sfn "/run/crow/runner/keys/$f" "$A/initial/$f"
   chown -h crow-runner:crow-runner "$A/initial/$f"
 done
-if [ -f "$A/initial/agent.json" ]; then
-  node "$R/server-config.mjs" owner "$A/initial/agent.json" > "$IN/owner.json" || die "agent.json names no vault, so the owner folder was not set up"
+if [ -f "$A/current/agent.json" ]; then
+  slack_cfg="$IN/slack-config.json"; [ -f "$slack_cfg" ] || slack_cfg="$ETC/slack-config.json"; [ -f "$slack_cfg" ] || slack_cfg=""
+  node "$R/server-config.mjs" owner "$A/current/agent.json" ${slack_cfg:+"$slack_cfg"} > "$IN/owner.json" || die "agent.json names no vault, so the owner folder was not set up"
   install -m 0640 -o root -g crow-runner "$IN/owner.json" "$A/owner/owner.json"
 fi
 if [ -f "$IN/staged.tar" ]; then

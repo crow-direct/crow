@@ -31,6 +31,10 @@ describe('server config', () => {
     expect(OWNER_RUNNER).toEqual(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
     expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'key' } }).config.owner).toBeUndefined();
     expect(() => slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', owners: ['B0BOT'] } })).toThrow(/owner\.owners/);
+    const W = `0x${'Cb'.repeat(20)}`;
+    expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', wallets: [W] } }).config.owner).toEqual({ dir: OWNER_DIR, owners: ['U0A'], command: OWNER_RUNNER, wallets: [W.toLowerCase()] });
+    expect(() => slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', wallets: ['me'] } })).toThrow(/owner\.wallets/);
+    expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', wallets: [W, W.toLowerCase(), W.toUpperCase().replace('0X', '0x')] } }).config.owner.wallets).toEqual([W.toLowerCase()]);
   });
 
   it('writes the server owner.json from agent.json: no key, approve.crow.direct, passkey only', () => {
@@ -38,6 +42,8 @@ describe('server config', () => {
     expect(o).toEqual({ vault: `0x${'be'.repeat(20)}`, agentLink: AGENT_LINK, decimals: 6, closeOldGrant: true, passkeyOnly: true, approve: { base: 'https://approve.crow.direct', signed: false } });
     expect(o).not.toHaveProperty('key');
     expect(() => ownerFile({ version: 1 })).toThrow(/names no vault/);
+    expect(ownerFile({ version: 1, vault: `0x${'BE'.repeat(20)}` }, { owner: { wallets: [`0x${'cb'.repeat(20)}`] } }).wallets).toEqual([`0x${'cb'.repeat(20)}`]);
+    expect(() => ownerFile({ version: 1, vault: `0x${'BE'.repeat(20)}` }, { owner: { wallets: ['0xnope'] } })).toThrow(/owner\.wallets/);
   });
 
   it('prints the server config when run from a copy reached through a symbolic link, as deploy.sh runs it', () => {
@@ -206,6 +212,10 @@ describe('owner.sh', () => {
       ['plan', owner, 'pause'],
       ['plan', owner, 'resume'],
       ['adopt', owner, join(agents, 'agent-0a1b2c3d')],
+      ['setup', owner, '250', '500', '2000', '2000', '30', 'owner'],
+      ['setup', owner, '1', '1', '1', '1', '99999', 'bot'],
+      ['cancel-setup', owner],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d')],
     ];
     for (const a of shapes) {
       const r = run(a);
@@ -238,6 +248,25 @@ describe('owner.sh', () => {
       ['adopt', owner, join(agents, 'agent-0a1b2c3d', '..', 'owner')],
       ['adopt', owner, join(agents, 'agent-0A1B2C3D')],
       ['adopt', owner, join(agents, 'agent-0a1b2c3d'), 'x'],
+      ['setup', owner, '250', '500', '2000', '2000'],
+      ['setup', owner, '250', '500', '2000', '2000', '30', 'x'],
+      ['setup', owner, '250', '500', '2000', '2000', '30'],
+      ['setup', owner, '250', '500', '2000', '2000', '30', 'owner', 'x'],
+      ['cancel-setup', owner, 'x'],
+      ['setup', owner, '2.5', '500', '2000', '2000', '30'],
+      ['setup', owner, '0', '500', '2000', '2000', '30'],
+      ['setup', owner, '250', '500', '2000', '2000', '100000'],
+      ['setup', owner, '250', '500', '2000', '-1', '30'],
+      ['setup', owner, '250', '500', '2000', '2000', '--rpc'],
+      ['setup', owner, '250', '500', '2000', '$(id)', '30'],
+      ['setup', '/somewhere/else', '250', '500', '2000', '2000', '30'],
+      ['adopt-vault', owner, '/tmp/agent-0a1b2c3d'],
+      ['adopt-vault', owner, join(agents, 'owner')],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), 'x'],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), `0x${'d1'.repeat(20)}`],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), '--seen', `0x${'d1'.repeat(20)}`],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), `0x${'d1'.repeat(20)}`, `0x${'d2'.repeat(20)}`],
+      ['vault-lookup', owner, join(agents, 'agent-0a1b2c3d')],
     ];
     for (const a of refused) {
       const r = run(a);
@@ -287,6 +316,9 @@ describe('the files that go to the server', () => {
     expect([...versions][0]!.split('.')[0]).toBe(`v${readFileSync(join(ROOT, '.nvmrc'), 'utf8').replace(/\D/g, '')}`);
   });
 
+  it('writes owner.json from the agent the runner uses, so a vault set up from chat reaches the owner folder at the next deploy', () => {
+    expect(read('install.sh')).toContain('node "$R/server-config.mjs" owner "$A/current/agent.json" ${slack_cfg:+"$slack_cfg"}');
+  });
   it('runs install.sh only through main, so a deploy over standard input reads the whole script first', () => {
     const lines = read('install.sh').trimEnd().split('\n');
     const start = lines.indexOf('main() {');

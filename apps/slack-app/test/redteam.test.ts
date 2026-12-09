@@ -272,6 +272,30 @@ describe('red team: vault changes asked by a bot', () => {
     assert.deepEqual(own.calls.map((c) => c.args[0]), ['plan']);
   });
 
+  const SETUP = '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000. Ref ops-9.';
+  const setupRunner = () => fakeRunner((args) => (args[0] === 'setup' ? { lines: [{ approve: { action: 'setup', says: 'Create a new vault owned by your passkey.', url: 'https://approve.crow.direct/r?action=setup&agent=0xa2', setup: { newFolder: '/agents/agent-0a1b2c3d' } } }] } : { lines: [{ status: 'refused', why: 'stop' }] }));
+  it('attack.setup-unlisted-bot: a bot not in requesters, or from another workspace, sets up no vault', async () => {
+    const own = setupRunner();
+    await ownerApp(own).handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764671101.000100', text: SETUP }));
+    await ownerApp(own).handle(mention({ user: 'UOWNER', app_id: 'AOTHER', ts: '1764671102.000100', text: SETUP }));
+    await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671103.000100', text: SETUP }));
+    await ownerApp(own, { requesters: ['UREQ'] }).handle(mention({ user: 'UREQ', ts: '1764671104.000100', text: SETUP }));
+    assert.equal(own.calls.length, 0);
+    assert.equal(made('chat.postMessage').length, 0);
+  });
+  it('attack.setup-bot-approves: a listed bot gets only the passkey link; no button, reply or command of its own approves or adopts a vault', async () => {
+    const own = setupRunner();
+    const a = ownerApp(own, { approvers: ['UAPPROVER', 'UGOFER'] });
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671105.000100', text: SETUP }));
+    assert.deepEqual(made('chat.postMessage')[0]!.body.blocks[1].elements.map((e: J) => e.action_id), ['crow_owner_open']);
+    await a.handle(ownerAction('UGOFER'));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671106.000100', thread_ts: TS, text: '<@UCROW> approve' }));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671107.000100', text: '<@UCROW> adopt-vault /srv/crow/agents/agent-0a1b2c3d' }));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671108.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000 seller 0x6969696969696969696969696969696969696969' }));
+    await new Promise((ok) => setTimeout(ok, 30));
+    assert.deepEqual(own.calls.map((c) => c.args.slice(0, 2)), [['setup', '/owner'], ['adopt-vault', '/owner']]);
+    assert.ok(own.calls.every((c) => !['request', 'sign'].includes(String(c.args[0]))));
+  });
   it('attack.owner-bot-other-workspace: a listed bot ID from another workspace plans nothing', async () => {
     const own = keyPlan();
     await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671008.000100', text: LIMITS }));

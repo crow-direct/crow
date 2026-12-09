@@ -30,7 +30,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | `install.sh` | Runs on the server as root, on the base (`infra/host/base.sh`). Running it again with the same inputs changes nothing |
 | `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; vault changes on through `owner.sh` only when the config's owner section says `"server": "passkey"`; the seller tool off), `agent.json` (the server's vault client folder), and writes the server's `owner.json` from `agent.json` |
 | `procure.sh` | The one way into the runner. It takes only the five job commands on `/srv/crow/agent`, each in the one argument shape the Slack app sends, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
-| `owner.sh` | The one way into owner planning. It takes only `show`, `plan limits\|seller\|pause\|resume` and `adopt <new agent folder>` on `/srv/crow/agents/owner`, each in one argument shape. `request`, `sign`, `watch` and `status` are refused. Every command runs under one lock (`/srv/crow/agents/.owner.lock`, through `flock`), so two asks at once run one after the other |
+| `owner.sh` | The one way into owner planning. It takes only `show`, `plan limits\|seller\|pause\|resume`, `adopt <new agent folder>`, `setup <per payment> <per day> <lifetime> <fund> <days>` (whole dollars and days) and `adopt-vault <new agent folder> [<vault>]` on `/srv/crow/agents/owner`, each in one argument shape. `request`, `sign`, `watch` and `status` are refused. Every command runs under one lock (`/srv/crow/agents/.owner.lock`, through `flock`), so two asks at once run one after the other |
 | `sudoers.crow` | Lets the Slack app's user start `procure.sh` and `owner.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
 | `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
@@ -279,6 +279,35 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 
 - After a new seller, the resume run still follows the old agent's open deals: it runs in every agent folder.
 
+### Setting up a new vault from Slack
+
+@Crow can set up its own new vault, owned by your passkey: it posts an approval link, you approve with Face ID, and Crow switches to the new vault. No bot approves anything, and nobody reads or types an address.
+
+**First, register as the owner.** Crow takes a new vault only from a registered owner. Registration through your passkey is not ready yet (see "Not covered yet"). Until it is, `@Crow set up vault …` answers "Register as the owner first", and nothing else happens.
+
+Once you are registered:
+
+1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/crow-procure/staged/`. The vault pays only the sellers that file names.
+2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, Gofer's bot ID in `requesters`).
+3. **Deploy with the staged rules:**
+
+```bash
+cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
+```
+
+4. **Ask in `#procurement`,** or let Gofer ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
+5. **Approve on the page:** press the button, check the limits and sellers, approve with Face ID or Touch ID, then add the test dollars by card or bank transfer (Stripe test mode).
+6. **Wait for the thread:** within about 30 s, @Crow says "Your new vault is live", with its limits. Before it switches, it checks that the vault belongs to your registered passkey and was made by Crow's vault maker, and that the budget is for its new buying key, sits at the top of the vault, has exactly the limits and days you asked for in Slack, cannot be handed on, is open, and allows every seller in the staged rules file. The approval page cannot be changed by anyone else: @Crow signs the link it posts, and the page shows a five-word sentence that @Crow's message also shows.
+7. **Deploy once more, without `--agent`,** so `@Crow show limits` and the limit, seller and pause commands use the new vault. Until then they refuse.
+
+```bash
+cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER
+```
+
+8. **Back up the new keys,** as after a new seller ("Rafa's step after each new seller" above).
+
+Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires, except that yours replaces one Gofer started. To drop a waiting setup, type `@Crow cancel vault setup`. If the thread says "The setup link expired before a vault was approved", nothing moved; ask again for a new link. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault` for the waiting setup.
+
 ### A vault owned by a key
 
 The owner key never goes to the server, so the owner signer runs on the Mac:
@@ -308,3 +337,4 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 - **A silent socket:** the heartbeat reads the Slack app's own log lines. A connection that dies without a close, and so without a log line, goes unseen until Slack's next reconnect.
 - **One copy only:** run one Slack app per bot token.
 - **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it.
+- **Owner registration through a passkey:** approve.crow.direct cannot register an owner on its own yet, so `set up vault` refuses for now. It needs: a registration link (for example `/r?action=register`) whose page creates or confirms the owner's passkey and shows a short word code; a record of that registration under the code, holding the owner's wallet; and an endpoint a deploy can read it from by that code. Then `deploy.sh` can fetch the wallet for the code, show the same words, ask for yes, and write it into `owner.json` (`owner.wallets` today takes a typed address, which owners should never need). The server half, `owner.ts register`, comes with it.

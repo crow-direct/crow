@@ -17,7 +17,9 @@ export function slackConfig(raw) {
   if (out.owner !== undefined && raw.owner?.server === 'passkey') {
     const owners = raw.owner.owners;
     if (!Array.isArray(owners) || owners.length === 0 || owners.some((o) => typeof o !== 'string' || !/^[UW][A-Z0-9]{2,20}$/.test(o))) throw new Error('owner.owners holds the vault owners\' Slack user IDs (U… or W…)');
-    out.owner = { dir: OWNER_DIR, owners: [...owners], command: [...OWNER_RUNNER] };
+    const wallets = raw.owner.wallets;
+    if (wallets !== undefined && (!Array.isArray(wallets) || wallets.some((w) => !/^0x[0-9a-fA-F]{40}$/.test(String(w))))) throw new Error('owner.wallets lists the owners\' passkey wallet addresses (0x…)');
+    out.owner = { dir: OWNER_DIR, owners: [...owners], command: [...OWNER_RUNNER], ...(wallets?.length ? { wallets: [...new Set(wallets.map((w) => w.toLowerCase()))] } : {}) };
     notes.push('Vault changes from Slack run on the server for a vault owned by a passkey: @Crow posts the approve.crow.direct link, and an owner approves on that page. owner.ts refuses them if the chain shows the vault owned by a key.');
   } else if (out.owner !== undefined) {
     delete out.owner;
@@ -44,10 +46,12 @@ export function agentFile(raw, vaultDir, deployment) {
   return out;
 }
 
-export function ownerFile(raw) {
+export function ownerFile(raw, slack) {
   if (!raw || typeof raw !== 'object' || raw.version !== 1) throw new Error('agent.json is not a version 1 agent file');
   if (!/^0x[0-9a-fA-F]{40}$/.test(String(raw.vault ?? ''))) throw new Error('agent.json names no vault');
-  return { vault: raw.vault.toLowerCase(), agentLink: AGENT_LINK, decimals: 6, closeOldGrant: true, passkeyOnly: true, approve: { base: APPROVE_BASE, signed: false } };
+  const wallets = slack?.owner?.wallets;
+  if (wallets !== undefined && (!Array.isArray(wallets) || wallets.some((w) => !/^0x[0-9a-f]{40}$/.test(String(w))))) throw new Error('the Slack config\'s owner.wallets are not lowercase addresses');
+  return { vault: raw.vault.toLowerCase(), agentLink: AGENT_LINK, decimals: 6, closeOldGrant: true, passkeyOnly: true, approve: { base: APPROVE_BASE, signed: false }, ...(wallets?.length ? { wallets: [...wallets] } : {}) };
 }
 
 const runDirectly = () => { try { return realpathSync(process.argv[1] ?? '') === fileURLToPath(import.meta.url); } catch { return false; } };
@@ -61,11 +65,11 @@ if (runDirectly()) {
       for (const n of r.notes) console.error(`note: ${n}`);
       process.stdout.write(`${JSON.stringify(r.config, null, 2)}\n`);
     } else if (cmd === 'owner') {
-      process.stdout.write(`${JSON.stringify(ownerFile(raw), null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify(ownerFile(raw, vaultDir ? JSON.parse(readFileSync(vaultDir, 'utf8')) : undefined), null, 2)}\n`);
     } else if (cmd === 'agent') {
       process.stdout.write(`${JSON.stringify(agentFile(raw, vaultDir ?? '', deployment || ''), null, 2)}\n`);
     } else {
-      throw new Error('takes slack <config.json>, owner <agent.json>, or agent <agent.json> <vault dir> [<deployment>]');
+      throw new Error('takes slack <config.json>, owner <agent.json> [<server Slack config>], or agent <agent.json> <vault dir> [<deployment>]');
     }
   } catch (e) {
     console.error(`server-config: ${e.message}`);

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { grantIdHex } from '../../examples/procure-owner.ts';
 import { bindingOf, grantId } from '../../examples/procure-chain.ts';
 import { checkRules, rulesHash } from './rules.ts';
-import { adoptIfLive, allowsWords, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, rulesChange, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+import { adoptIfLive, adoptVault, cancelSetups, NO_OWNER, planSetup, setupCommand, setupSellers, ZERO_ADDRESS, type SetupChain, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step, allowsWords, rulesChange } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -533,5 +533,285 @@ describe('owner changes for a vault owned by a passkey', () => {
     expect(readOwnerConfig(w.dir)).toMatchObject({ key: {}, approve: { base: 'https://approve.crow.direct', signed: false } });
     const bad = world({ approve: { base: 'http://approve.crow.direct' } });
     expect(() => readOwnerConfig(bad.dir)).toThrow(/approve\.base is an https origin/);
+  });
+});
+
+describe('a new vault owned by a passkey, set up from chat', () => {
+  const WANT = { perPayment: '250', perDay: '500', lifetime: '2000', fund: '2000', days: '30' };
+  const PASSKEY = `0x${'cb'.repeat(20)}`;
+  const PASSKEY2 = `0x${'ca'.repeat(20)}`;
+  const KEYOWNER = `0x${'ee'.repeat(20)}`;
+  const STRANGER_WALLET = `0x${'5b'.repeat(20)}`;
+  const NEWVAULT = `0x${'d1'.repeat(20)}`;
+  const OTHERVAULT = `0x${'d2'.repeat(20)}`;
+  const STRANGER = `0x${'5a'.repeat(20)}`;
+  const RULES = rules([TEST, LABV]);
+  const hashId = (_p: bigint, agent: string, salt: string) => `0x${createHash('sha256').update(`${agent}${salt}`).digest('hex')}`;
+  function setupWorld(o: { approve?: J; staged?: Record<string, unknown>; wallets?: string[] | null } = {}) {
+    setGrantIdOf(hashId);
+    const w = world({ noKey: true, passkeyOnly: true, close: true, ...(o.approve ? { approve: o.approve } : {}) });
+    for (const [name, body] of Object.entries(o.staged ?? { 'vault.json': RULES })) stage(w.dir, name, body);
+    const ownerFile = join(w.dir, 'owner.json');
+    writeFileSync(ownerFile, JSON.stringify({ ...JSON.parse(readFileSync(ownerFile, 'utf8')), ...(o.wallets === null ? {} : { wallets: o.wallets ?? [PASSKEY] }) }));
+    const folder = join(w.root, 'agent-0a1b2c3d');
+    const makeFolder = (st: { bytes: Buffer }) => {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'agent.json'), JSON.stringify({ agent: NEW, vault: ZERO_ADDRESS, module: `0x${'bf'.repeat(20)}`, vaultClient: { dir: '/x', commit: 'c' } }));
+      writeFileSync(join(folder, 'rules.json'), st.bytes);
+      return folder;
+    };
+    const salt = rulesHash(JSON.stringify(RULES));
+    const grants = new Map<string, GrantState & { paused?: boolean }>();
+    const principals = new Map<string, string>([[NEWVAULT, PASSKEY], [OTHERVAULT, PASSKEY2], [STRANGER, STRANGER_WALLET]]);
+    const factory = new Set([NEWVAULT, OTHERVAULT, STRANGER]);
+    const ownerVaults = new Map<string, string>([[PASSKEY, NEWVAULT], [PASSKEY2, OTHERVAULT], [STRANGER_WALLET, STRANGER]]);
+    const contracts = new Set([PASSKEY, PASSKEY2, STRANGER_WALLET]);
+    const reads: string[] = [];
+    const missing = new Set<string>();
+    const chain: SetupChain = {
+      chainId: async () => 11155111,
+      isVault: async (v) => { reads.push(v); return factory.has(v); },
+      principalOf: async (v) => principals.get(v) ?? ZERO_ADDRESS,
+      isContract: async (a) => contracts.has(a),
+      grantIn: async (v, a) => grants.get(`${v}:${a}`) ?? null,
+      allowList: async () => CAPS.list,
+      ownerVaultOf: async (wallet) => ownerVaults.get(wallet) ?? `0x${'f0'.repeat(20)}`,
+      allowed: async (v, g, entry) => !missing.has(entry) && grants.get(`${v}:${NEW}`)?.id === g,
+    };
+    const live = (vault: string, s = salt, agent = NEW) => grants.set(`${vault}:${agent}`, { id: hashId(1n, agent, s), parent: '1', caps: { ...CAPS, perSpend: '250000000', perPeriod: '500000000', lifetime: '2000000000', maxOpen: 10, expiresAt: NOW + 30 * 86400 + 60 }, open: 0, closed: false });
+    return { ...w, folder, makeFolder, chain, grants, principals, factory, ownerVaults, contracts, reads, missing, live, salt };
+  }
+  const NO_ADDRESS = /0x[0-9a-fA-F]{4}/;
+
+  it('plans the setup link from the staged rules: whole-dollar limits, every seller entry as four addresses, and the rules SHA-256 as the budget salt', async () => {
+    const w = setupWorld();
+    const ap = await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    const q = new URLSearchParams(ap.query);
+    expect(ap.url).toBe(`https://approve.crow.direct/r?${ap.query}`);
+    expect(Object.fromEntries([...q].filter(([k]) => k !== 'seller'))).toEqual({ action: 'setup', agent: NEW, vaultName: 'Procurement', perPurchase: '250', perDay: '500', total: '2000', days: '30', fund: '2000', rules: w.salt, expires: String(NOW + 86400) });
+    expect(q.getAll('seller')).toEqual([SELLER, LAB].map((s) => [s, ADJ.primary, ADJ.fallback, ADJ.appeal].join(',')));
+    expect(ap.says).toBe("Create a new vault owned by your passkey, with a budget for Crow's new buying key: $250 per purchase, $500 per day and $2,000 in total for 30 days, paying only 2 approved sellers (crow-test, robotics-lab) from the staged rules vault.json, then add $2,000 in test dollars.");
+    expect(ap.says).not.toMatch(NO_ADDRESS);
+    expect(ap.setup).toEqual({ newAgent: NEW, newFolder: w.folder, rulesSha256: w.salt });
+    expect(JSON.parse(readFileSync(join(w.folder, PLANNED), 'utf8'))).toMatchObject({ kind: 'setup', newAgent: NEW, rules: w.salt, staged: 'vault.json', by: 'bot', limits: { perPayment: '250', perDay: '500', lifetime: '2000', days: '30' }, sellers: q.getAll('seller') });
+  });
+
+  it('refuses a setup while no owner is registered, before it makes a key', async () => {
+    const w = setupWorld({ wallets: null });
+    let made = 0;
+    await expect(planSetup(w.dir, WANT, { nowS: NOW, makeFolder: (st) => { made++; return w.makeFolder(st); } })).rejects.toThrow(NO_OWNER);
+    expect(made).toBe(0);
+    expect(NO_OWNER).toMatch(/^Register as the owner first: /);
+    expect(NO_OWNER).not.toMatch(NO_ADDRESS);
+  });
+
+  it('takes sellers only from the staged rules: payout addresses, refused sellers left out', () => {
+    const r = rules([{ ...TEST, payout: `0x${'15'.repeat(20)}` }, { ...LABV, policy: 'refuse' }]);
+    expect(setupSellers(r as J)).toEqual([{ vendor: 'crow-test', entry: [`0x${'15'.repeat(20)}`, ADJ.primary, ADJ.fallback, ADJ.appeal].join(',') }]);
+  });
+
+  it('refuses a bad form before it makes a key: decimals, zero, words, per payment above per day, days beyond the page', async () => {
+    const rows: Array<[Partial<typeof WANT>, RegExp]> = [
+      [{ perPayment: '2.5' }, /per payment takes whole dollars/],
+      [{ perDay: '0' }, /per day takes whole dollars/],
+      [{ lifetime: '1e3' }, /lifetime takes whole dollars/],
+      [{ fund: '-5' }, /fund takes whole dollars/],
+      [{ days: '100000' }, /days takes a whole number/],
+      [{ perPayment: '600' }, /per payment must be at most per day/],
+    ];
+    for (const [bad, why] of rows) {
+      const w = setupWorld();
+      let made = 0;
+      await expect(planSetup(w.dir, { ...WANT, ...bad }, { nowS: NOW, makeFolder: (st) => { made++; return w.makeFolder(st); } })).rejects.toThrow(why);
+      expect(made).toBe(0);
+    }
+  });
+
+  it('refuses without exactly one staged rules file, or with one that names no payable seller', async () => {
+    await expect(planSetup(setupWorld({ staged: {} }).dir, WANT, { nowS: NOW })).rejects.toThrow(/holds no rules file/);
+    await expect(planSetup(setupWorld({ staged: { 'a.json': RULES, 'b.json': rules([TEST]) } }).dir, WANT, { nowS: NOW })).rejects.toThrow(/holds 2 rules files \(a\.json, b\.json\)/);
+    await expect(planSetup(setupWorld({ staged: { 'a.json': rules([{ ...TEST, policy: 'refuse' }]) } }).dir, WANT, { nowS: NOW })).rejects.toThrow(/names no seller/);
+  });
+
+  it('always signs the setup request with the new agent key, so nobody can change the link the owner approves', async () => {
+    const w = setupWorld();
+    const posted: J[] = [];
+    const ap = await setupCommand(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder, signer: async (f) => { expect(f).toBe(w.folder); return async () => ({ agent: NEW, signature: '0xsig' }); }, post: async (url, body) => { posted.push({ url, body }); return { status: 201, json: { sentence: 'amber river quiet lamp stone', url: 'https://approve.crow.direct/a/amber-river-quiet-lamp-stone' } }; } });
+    expect(posted[0]).toMatchObject({ url: 'https://approve.crow.direct/requests', body: { agent: NEW, expiresAt: NOW + 86400, signature: '0xsig' } });
+    expect(posted[0].body.query).not.toMatch(/expires=/);
+    expect(ap).toMatchObject({ sentence: 'amber river quiet lamp stone', setup: { newAgent: NEW, newFolder: w.folder } });
+  });
+
+  it("adopts on its own the vault a registered owner's wallet owns, once the chain shows a budget for this agent salted with its rules file", async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toEqual({ status: 'waiting' });
+    w.live(NEWVAULT);
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toMatchObject({ status: 'done', vault: NEWVAULT, newAgent: NEW, principal: PASSKEY, caps: { perPayment: '250', perPeriod: '500', lifetime: '2000' } });
+    expect(readlinkSync(w.link)).toBe(w.folder);
+    expect(JSON.parse(readFileSync(join(w.folder, 'agent.json'), 'utf8')).vault).toBe(NEWVAULT);
+    expect(readOwnerConfig(w.dir).vault).toBe(VAULT);
+    expect(existsSync(join(w.folder, PLANNED))).toBe(false);
+    expect(await bindingOf({ grantOf: async () => grantId(1n, NEW, w.salt as `0x${string}`), getGrant: async () => ({ parent: 1n, closed: false, paused: false, caps: { list: CAPS.list, expiresAt: 0 } }) }, NEW, rulesHash(readFileSync(join(w.folder, 'rules.json'))), NOW)).toMatchObject({ ok: true });
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toEqual({ status: 'done', vault: NEWVAULT, newAgent: NEW });
+  });
+
+  it('refuses to adopt while no owner is registered', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    const ownerFile = join(w.dir, 'owner.json');
+    const cfg = JSON.parse(readFileSync(ownerFile, 'utf8'));
+    delete cfg.wallets;
+    writeFileSync(ownerFile, JSON.stringify(cfg));
+    w.live(NEWVAULT);
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toEqual({ status: 'refused', why: NO_OWNER });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it("attack.setup-stranger-vault: a vault a stranger made from the setup link, owned by the stranger's own contract wallet, is never read or adopted", async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(STRANGER);
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toEqual({ status: 'waiting' });
+    expect(w.reads).not.toContain(STRANGER);
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it('attack.setup-key-owned: keeps waiting past a vault owned by a key, one the factory did not make, an unsalted, paused or expired budget, and a budget on another seller list, and says why in the log', async () => {
+    const rows: Array<[(w: ReturnType<typeof setupWorld>) => void, RegExp]> = [
+      [(w) => { w.contracts.delete(PASSKEY); w.live(NEWVAULT); }, /owned by a key .*not a contract wallet/],
+      [(w) => { w.factory.delete(NEWVAULT); w.live(NEWVAULT); }, /not made by the Crow Vault factory/],
+      [(w) => { w.live(NEWVAULT, `0x${'00'.repeat(32)}`); }, /not tied to the agent's rules file/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.paused = true; }, /is paused/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.expiresAt = NOW - 1; }, /expired/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.list = `0x${'5c'.repeat(20)}`; }, /does not use the deployment's seller list/],
+      [(w) => { w.principals.set(NEWVAULT, KEYOWNER); w.contracts.add(KEYOWNER); w.live(NEWVAULT); }, /not by wallet/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.perSpend = '251000000'; }, /other limits than the setup asked for/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.mayDelegate = true; }, /other limits than the setup asked for/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.expiresAt = NOW + 90 * 86400; }, /ends at another time than the 30 days/],
+      [(w) => { w.live(NEWVAULT); w.missing.add([LAB, ADJ.primary, ADJ.fallback, ADJ.appeal].join(',')); }, /lacks the staged seller entry/],
+    ];
+    for (const [arrange, why] of rows) {
+      const w = setupWorld();
+      await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+      arrange(w);
+      const said: string[] = [];
+      expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW, log: (l) => said.push(l) })).toEqual({ status: 'waiting' });
+      expect(said.join('\n')).toMatch(why);
+      expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+    }
+  });
+
+  it('attack.setup-reverting-candidate: a read that fails for one owner wallet does not stop the other', async () => {
+    const w = setupWorld({ wallets: [PASSKEY2, PASSKEY] });
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    const chain = { ...w.chain, grantIn: async (v: string, a: string) => { if (v === OTHERVAULT) throw new Error('execution reverted'); return w.chain.grantIn(v, a); } };
+    w.live(NEWVAULT);
+    expect(await adoptVault(w.dir, w.folder, chain, { nowS: NOW })).toMatchObject({ status: 'done', vault: NEWVAULT });
+  });
+
+  it('attack.setup-two-owners: refuses when two registered owners each approved a vault, so a session decides', async () => {
+    const w = setupWorld({ wallets: [PASSKEY, PASSKEY2] });
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(NEWVAULT);
+    w.live(OTHERVAULT);
+    const r = await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW });
+    expect(r).toMatchObject({ status: 'refused', why: expect.stringMatching(/more than one registered owner/) });
+    expect(r.why).not.toMatch(NO_ADDRESS);
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it('attack.setup-wrong-agent: ignores a budget for another agent, and refuses a folder no setup made or whose key or rules changed', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(NEWVAULT, w.salt, OLD);
+    expect(await adoptVault(w.dir, w.folder, w.chain)).toEqual({ status: 'waiting' });
+    const stray = join(w.root, 'agent-0e0e0e0e');
+    mkdirSync(stray);
+    writeFileSync(join(stray, 'agent.json'), JSON.stringify({ agent: NEW, vault: ZERO_ADDRESS }));
+    expect(await adoptVault(w.dir, stray, w.chain)).toMatchObject({ status: 'refused', why: expect.stringMatching(/setup did not make this agent folder/) });
+    await expect(adoptVault(w.dir, join(w.root, 'owner'), w.chain)).rejects.toThrow(/not one owner\.ts made/);
+    writeFileSync(join(w.folder, 'agent.json'), JSON.stringify({ agent: OLD, vault: ZERO_ADDRESS }));
+    expect(await adoptVault(w.dir, w.folder, w.chain)).toMatchObject({ status: 'refused', why: expect.stringMatching(/another agent/) });
+    writeFileSync(join(w.folder, 'agent.json'), JSON.stringify({ agent: NEW, vault: ZERO_ADDRESS }));
+    writeFileSync(join(w.folder, 'rules.json'), JSON.stringify(rules([TEST])));
+    expect(await adoptVault(w.dir, w.folder, w.chain)).toMatchObject({ status: 'refused', why: expect.stringMatching(/rules file changed/) });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it('attack.setup-switch-back: refuses to move the runner back to a setup folder it already left', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(NEWVAULT);
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toMatchObject({ status: 'done' });
+    const tmp = `${w.link}.x`;
+    symlinkSync(join(w.root, 'agent-old'), tmp);
+    renameSync(tmp, w.link);
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toMatchObject({ status: 'refused', why: expect.stringMatching(/runner used it before/) });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it('attack.setup-shared-mark: adopt-vault refuses a folder a seller plan marked, and adopt refuses a folder a setup marked', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    await expect(adoptIfLive(w.dir, w.chain as J, w.folder)).rejects.toThrow(/names another vault/);
+    const seller = join(w.root, 'agent-0b0b0b0b');
+    mkdirSync(seller);
+    writeFileSync(join(seller, 'agent.json'), JSON.stringify({ agent: NEW, vault: ZERO_ADDRESS }));
+    writeFileSync(join(seller, 'rules.json'), JSON.stringify(RULES));
+    writeFileSync(join(seller, PLANNED), JSON.stringify({ newAgent: NEW, expiresAt: NOW }));
+    w.live(NEWVAULT);
+    expect(await adoptVault(w.dir, seller, w.chain, { nowS: NOW })).toMatchObject({ status: 'refused', why: expect.stringMatching(/setup did not make/) });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it('attack.setup-pending: refuses a second setup while one waits for approval, and removes a setup folder a day after its link expired unadopted', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    let made = 0;
+    await expect(planSetup(w.dir, WANT, { nowS: NOW + 60, makeFolder: (st) => { made++; return w.makeFolder(st); } })).rejects.toThrow(/already waiting for approval \(agent-0a1b2c3d\)/);
+    expect(made).toBe(0);
+    await expect(planSetup(w.dir, WANT, { nowS: NOW + 86400 + 60, makeFolder: () => { throw new Error('made'); } })).rejects.toThrow(/made/);
+    expect(existsSync(w.folder)).toBe(true);
+    await expect(planSetup(w.dir, WANT, { nowS: NOW + 3 * 86400, makeFolder: () => { throw new Error('made'); } })).rejects.toThrow(/made/);
+    expect(existsSync(w.folder)).toBe(false);
+  });
+
+  it("attack.setup-bot-blocks: an owner's setup replaces a waiting setup a bot started, not one an owner started, and an owner can cancel either", async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, { ...WANT, by: 'bot' }, { nowS: NOW, makeFolder: w.makeFolder });
+    await expect(planSetup(w.dir, { ...WANT, by: 'bot' }, { nowS: NOW + 60, makeFolder: () => { throw new Error('made'); } })).rejects.toThrow(/already waiting for approval/);
+    const second = join(w.root, 'agent-0c0c0c0c');
+    const make2 = (st: { bytes: Buffer }) => { mkdirSync(second); writeFileSync(join(second, 'agent.json'), JSON.stringify({ agent: NEW, vault: ZERO_ADDRESS })); writeFileSync(join(second, 'rules.json'), st.bytes); return second; };
+    await planSetup(w.dir, { ...WANT, by: 'owner' }, { nowS: NOW + 120, makeFolder: make2 });
+    expect(existsSync(w.folder)).toBe(false);
+    await expect(planSetup(w.dir, { ...WANT, by: 'owner' }, { nowS: NOW + 180, makeFolder: () => { throw new Error('made'); } })).rejects.toThrow(/already waiting for approval \(agent-0c0c0c0c\)/);
+    expect(cancelSetups(w.dir)).toEqual([second]);
+    expect(existsSync(second)).toBe(false);
+  });
+
+  it('attack.setup-duplicate-wallet: the same wallet listed twice in owner.wallets does not block every adoption', async () => {
+    const w = setupWorld({ wallets: [PASSKEY, PASSKEY.toUpperCase().replace('0X', '0x')] });
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(NEWVAULT);
+    expect(await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).toMatchObject({ status: 'done', vault: NEWVAULT });
+  });
+
+  it('attack.setup-caps-not-approved: a budget whose limits differ from the ones the setup asked for is not adopted', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(NEWVAULT);
+    w.grants.get(`${NEWVAULT}:${NEW}`)!.caps = { ...CAPS, perSpend: '999000000000', perPeriod: '999000000000', lifetime: '999000000000' };
+    expect((await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).status).not.toBe('done');
+  });
+
+  it('attack.setup-delegated-grant: a budget granted under another grant, not under the vault root, is not adopted', async () => {
+    const w = setupWorld();
+    const byParent = (p: bigint, agent: string, salt: string) => `0x${createHash('sha256').update(`${p}:${agent}${salt}`).digest('hex')}`;
+    setGrantIdOf(byParent);
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    const DELEGATE = 77n;
+    w.grants.set(`${NEWVAULT}:${NEW}`, { id: byParent(DELEGATE, NEW, w.salt), parent: String(DELEGATE), caps: { ...CAPS }, open: 0, closed: false });
+    expect((await adoptVault(w.dir, w.folder, w.chain, { nowS: NOW })).status).not.toBe('done');
   });
 });

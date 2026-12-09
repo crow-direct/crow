@@ -12,6 +12,8 @@ die() { printf 'owner.sh: %s\n' "$*" >&2; exit 2; }
 AMOUNT='^[0-9]{1,24}(\.[0-9]{1,6})?$'
 WORD="^[A-Za-z0-9][A-Za-z0-9._'-]{0,41}\$"
 NEW="^$AGENTS/agent-[0-9a-f]{8}\$"
+DOLLARS='^[1-9][0-9]{0,9}$'
+DAYS='^[1-9][0-9]{0,4}$'
 
 [ "${2:-}" = "$OWNER" ] || die "takes only the owner folder $OWNER"
 words() { local w; [ $# -ge 1 ] && [ $# -le 12 ] || return 1; for w in "$@"; do [[ "$w" =~ $WORD ]] || return 1; done; }
@@ -23,15 +25,19 @@ shape() { case "$1" in
     pause|resume) [ $# = 3 ] ;;
     *) return 1 ;;
   esac ;;
-  adopt) [ $# = 3 ] && [[ "$3" =~ $NEW ]] ;;
+  adopt|adopt-vault) [ $# = 3 ] && [[ "$3" =~ $NEW ]] ;;
+  setup) [ $# = 8 ] && [[ "$3" =~ $DOLLARS ]] && [[ "$4" =~ $DOLLARS ]] && [[ "$5" =~ $DOLLARS ]] && [[ "$6" =~ $DOLLARS ]] && [[ "$7" =~ $DAYS ]] && { [ "$8" = owner ] || [ "$8" = bot ]; } ;;
+  cancel-setup) [ $# = 2 ] ;;
   *) return 1 ;;
 esac; }
 if ! shape "$@"; then
   case "${1:-}" in
     show) die "show takes only the owner folder" ;;
     plan) die "plan takes: limits <per payment> <per day> <lifetime> | seller <up to 12 words of letters, digits and . _ ' -> | pause | resume" ;;
-    adopt) die "adopt takes: $AGENTS/agent-<8 hex digits>" ;;
-    *) die "takes show, plan or adopt: the owners approve on approve.crow.direct, never here" ;;
+    adopt|adopt-vault) die "$1 takes: $AGENTS/agent-<8 hex digits>" ;;
+    setup) die "setup takes: <per payment> <per day> <lifetime> <fund> in whole dollars, then <days>, then owner or bot" ;;
+    cancel-setup) die "cancel-setup takes only the owner folder" ;;
+    *) die "takes show, plan, adopt, setup, cancel-setup or adopt-vault: the owners approve on approve.crow.direct, never here" ;;
   esac
 fi
 [ -r "$ENV_FILE" ] || die "the runner's keys are not loaded: sudo systemctl restart crow-secrets"
