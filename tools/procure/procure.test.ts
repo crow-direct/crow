@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
+import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { gist, quoteLog, readCard } from './vaultbuy.ts';
+import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
+import { gist, keyFileProblem, quoteLog, readCard } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
@@ -287,6 +288,38 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     expect(await bindingOf(reads(grant()), agent, salt, 0)).toMatchObject({ ok: true });
     expect(await bindingOf(reads(grant()), agent, rulesHash('changed'), 0)).toMatchObject({ ok: false, reason: expect.stringMatching(/does not match the grant/) });
     expect(await bindingOf(reads(grant(), 0n), agent, salt, 0)).toMatchObject({ ok: false, reason: expect.stringMatching(/holds no grant/) });
+  });
+
+  it('7c. the deploy check: a rules file is covered only when its SHA-256 is the salt in the agent\'s grant', async () => {
+    const agent = '0x00000000000000000000000000000000000000a1';
+    const approved = rulesWith().bytes;
+    const changed = rulesWith((x) => { x.tasks[0].autoLimit = '3000000'; }).bytes;
+    const id = grantId(1n, agent, rulesHash(approved));
+    const reads = (gid: bigint) => ({ grantOf: async () => gid, getGrant: async () => ({ parent: 1n, paused: true, closed: false, caps: { list: `0x${'0'.repeat(40)}`, expiresAt: 0 } }) });
+    expect(await rulesCovered(reads(id), agent, approved)).toEqual({ covered: true, rulesSha256: rulesHash(approved), grant: `0x${id.toString(16).padStart(64, '0')}` });
+    expect(await rulesCovered(reads(id), agent, changed)).toMatchObject({ covered: false, why: expect.stringMatching(/not the ones the owner approved/) });
+    expect(await rulesCovered(reads(0n), agent, approved)).toMatchObject({ covered: false, why: expect.stringMatching(/holds no grant/) });
+  });
+
+  it('7d. the runner refuses a folder whose agent-key.json is another agent\'s key, since the vault would charge that agent\'s grant', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'procure-key-'));
+    const mine = newAgentKeys().agent;
+    const other = newAgentKeys().agent;
+    const agent = { agent: mine.address } as AgentFile;
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: mine.privateKey }));
+    expect(keyProblem(folder, agent)).toBeNull();
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: other.privateKey }));
+    expect(keyProblem(folder, agent)).toMatch(/does not hold the key of the agent agent\.json names/);
+    const env = { CREST_KEY_FILE: join(folder, 'agent-key.json'), CREST_AGENT: mine.address };
+    expect(keyFileProblem(env)).toMatch(/nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: mine.privateKey }));
+    expect(keyFileProblem(env)).toBeNull();
+    expect(keyFileProblem({ ...env, CREST_AGENT: other.address })).toMatch(/does not hold the key of CREST_AGENT/);
+    expect(keyFileProblem({ CREST_KEY_FILE: env.CREST_KEY_FILE })).toMatch(/nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: [mine.privateKey] }));
+    expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({}));
+    expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
   });
 
   it('8. a hold past the grant period, total or open-deal limit: the vault refuses on chain and the agent reports and stops', async () => {
