@@ -1,5 +1,5 @@
 import { err, ok, policyHash, problem, type AdjudicatorPolicy, type Hex32, type Problem, type Result } from '@holdback/core';
-import { implementationsFor, KEPT, keptLabels, type KeptTable, type PolicyImpl, type PolicyVersions } from '@holdback/judgment';
+import { implementationsFor, KEPT, keptLabels, validatePolicy, type KeptTable, type PolicyImpl, type PolicyVersions } from '@holdback/judgment';
 import KEPT_FILE from './kept-policies.json' with { type: 'json' };
 
 export const policyHashOf: (policy: AdjudicatorPolicy) => Hex32 = policyHash;
@@ -127,8 +127,24 @@ export function defaultPolicy(id: string, over: Partial<AdjudicatorPolicy> = {})
   };
 }
 
+export function roleParamsProblem(policy: AdjudicatorPolicy, impl: PolicyImpl): Problem | null {
+  const parametric = impl.aggregation.parametric === true;
+  const roles = [
+    ['first-instance', policy.minValid, policy.minFamilies, policy.minDecisionFamilies],
+    ['appeal', policy.minValidAppeal, policy.minFamiliesAppeal, policy.minDecisionFamiliesAppeal],
+  ] as const;
+  for (const [role, minValid, minFamilies, minDecisionFamilies] of roles) {
+    const why = validatePolicy({ minValid, minFamilies, ...(minDecisionFamilies !== undefined ? { minDecisionFamilies } : {}), rationaleMaxChars: policy.rationaleMaxChars, acceptSupermajority: policy.acceptSupermajority, rejectSupermajority: policy.rejectSupermajority }, parametric);
+    if (why) return problem(parametric ? 'invalid_terms' : 'policy_mismatch', `the ${role} panel under aggregation ${impl.versions.aggregationVersion}: ${why}`.slice(0, 300));
+  }
+  return null;
+}
+
 export function checkPolicyBinding(policy: AdjudicatorPolicy, boundPolicyHash: Hex32, kept: KeptPolicies = KEPT_POLICIES): Result<PolicyImpl, Problem> {
   const h = policyHashOf(policy);
   if (h !== boundPolicyHash) return err(problem('policy_mismatch', `policy-hash-mismatch: policy hashes to ${h}; the commitment binds ${boundPolicyHash}`));
-  return versionsProblem(policy, kept);
+  const impl = versionsProblem(policy, kept);
+  if (!impl.ok) return impl;
+  const params = roleParamsProblem(policy, impl.value);
+  return params ? err(params) : impl;
 }

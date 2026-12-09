@@ -1018,6 +1018,7 @@ export class Adjudicator {
         policy: {
           minValid: appeal ? policy.minValidAppeal : policy.minValid,
           minFamilies,
+          ...((appeal ? policy.minDecisionFamiliesAppeal : policy.minDecisionFamilies) !== undefined ? { minDecisionFamilies: (appeal ? policy.minDecisionFamiliesAppeal : policy.minDecisionFamilies)! } : {}),
           rationaleMaxChars: policy.rationaleMaxChars,
           acceptSupermajority: policy.acceptSupermajority,
           rejectSupermajority: policy.rejectSupermajority,

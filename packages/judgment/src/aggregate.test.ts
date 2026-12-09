@@ -361,11 +361,15 @@ describe('aggregate: the tie guard is defense in depth', () => {
     const half = { minValid: 2, acceptSupermajority: frac(1, 2), rejectSupermajority: frac(1, 2) };
     expect(decide({ thresholds: half, verdicts: [v('a', 'pass'), v('b', 'pass'), v('c', 'fail'), v('d', 'fail')] })).toBe('escalate');
   });
-  it('agg-8 counts silent seats in the tie guard: 2 passes, 1 fail and 1 silent seat at 1/2 escalate, though 2 of 4 meets the share', () => {
-    const half = { minValid: 2, acceptSupermajority: frac(1, 2), rejectSupermajority: frac(1, 2) };
-    const i = input({ rubric: { ...RUBRIC, passThreshold: 1 }, thresholds: half, verdicts: [v('a', 'pass'), v('b', 'pass'), v('c', 'fail', [0, 0, 0]), invalid('d')] });
-    expect(aggregateByScore(i).decision).toBe('accept');
-    expect(aggregateSilentFails(i).decision).toBe('escalate');
+  it('agg-8 has no tie guard (ADR-0064): at an accept share of 1/2, a 2-2 split accepts, and the silent seat counted as a fail still leaves 2 of 4', () => {
+    const half = { minValid: 2, acceptSupermajority: frac(1, 2), rejectSupermajority: frac(2, 3) };
+    const split = input({ rubric: { ...RUBRIC, passThreshold: 1 }, thresholds: half, verdicts: [v('a', 'pass'), v('b', 'pass'), v('c', 'fail', [0, 0, 0]), v('d', 'fail', [0, 0, 0])] });
+    expect(aggregateByScore(split).decision).toBe('escalate');
+    expect(aggregateSilentFails(split).decision).toBe('accept');
+    const silent = input({ rubric: { ...RUBRIC, passThreshold: 1 }, thresholds: half, verdicts: [v('a', 'pass'), v('b', 'pass'), v('c', 'fail', [0, 0, 0]), invalid('d')] });
+    expect(aggregateSilentFails(silent).decision).toBe('accept');
+    const twoSilent = { ...silent, verdicts: [...silent.verdicts, invalid('d')] };
+    expect(aggregateSilentFails(twoSilent).decision).toBe('escalate');
   });
 });
 
@@ -489,6 +493,27 @@ describe('agg-8 (crow#994): a seat with no valid verdict never counts toward an 
   ] as const)('%s', (_name, over, seven, eight) => {
     expect(aggregateByScore(input(over as Partial<AggregateInput>)).decision).toBe(seven);
     expect(aggregateSilentFails(input(over as Partial<AggregateInput>)).decision).toBe(eight);
+  });
+
+  it.each([
+    ['decision families absent: a one-family unanimous pass escalates, as under agg-7', {}, [v('claude', 'pass'), v('claude', 'pass'), v('claude', 'pass')], 'escalate', 'escalate'],
+    ['decision families 2: the same', { minDecisionFamilies: 2 }, [v('claude', 'pass'), v('claude', 'pass'), v('claude', 'pass')], 'escalate', 'escalate'],
+    ['decision families 1: a one-family unanimous pass accepts under agg-8 only', { minDecisionFamilies: 1 }, [v('claude', 'pass'), v('claude', 'pass'), v('claude', 'pass')], 'escalate', 'accept'],
+    ['decision families 1: a one-family unanimous fail rejects', { minDecisionFamilies: 1 }, [v('claude', 'fail', [0, 0, 0]), v('claude', 'fail', [0, 0, 0]), v('claude', 'fail', [0, 0, 0])], 'escalate', 'reject'],
+    ['decision families 1: two fails from one family after a fault reject under agg-8 only', { minDecisionFamilies: 1 }, [v('claude', 'fail', [0, 0, 0]), v('claude', 'fail', [0, 0, 0]), invalid('deepseek')], 'escalate', 'reject'],
+    ['decision families 3: passes from two families escalate under agg-8 only', { minDecisionFamilies: 3 }, [v('claude', 'pass'), v('deepseek', 'pass'), v('deepseek', 'pass')], 'accept', 'escalate'],
+    ['decision families 3: passes from three families accept', { minDecisionFamilies: 3 }, [v('claude', 'pass'), v('deepseek', 'pass'), v('gemini', 'pass')], 'accept', 'accept'],
+    ['decision families 3: fails from two families escalate under agg-8 only', { minDecisionFamilies: 3 }, [v('claude', 'fail', [0, 0, 0]), v('deepseek', 'fail', [0, 0, 0]), v('deepseek', 'fail', [0, 0, 0])], 'reject', 'escalate'],
+  ] as const)('agg-8 reads the decision family minimum (ADR-0064): %s', (_name, extra, verdicts, seven, eight) => {
+    const i = input({ thresholds: { ...T, ...extra }, verdicts: [...verdicts] });
+    expect(aggregateByScore(i).decision).toBe(seven);
+    expect(aggregateSilentFails(i).decision).toBe(eight);
+  });
+
+  it('agg-8 at decision families 1 on a flagged appeal still needs the appeal family minimum of passing families', () => {
+    const i = input({ appeal: 'escalated', screenFlagged: true, appealFamilies: 2, thresholds: { ...APPEAL, minDecisionFamilies: 1 }, verdicts: [v('claude', 'pass'), v('claude', 'pass'), v('claude', 'pass'), v('claude', 'pass')] });
+    expect(aggregateSilentFails(i).decision).toBe('reject');
+    expect(aggregateSilentFails({ ...i, appealFamilies: 1 }).decision).toBe('accept');
   });
 
   const OUT = { pass: [4, 4, 4], borderline: [4, 3, 3], fail: [1, 2, 1] } as const;

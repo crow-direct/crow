@@ -303,6 +303,51 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     }
   });
 
+  const coded8 = (over: Parameters<typeof defaultPolicy>[1] = {}) => defaultPolicy('t983/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-8', ...over });
+  it.each([
+    ['agg-8 with no new fields', {}, null],
+    ['agg-8 with decisions resting on one family at both roles and a reject share of 1/2', { minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1, rejectSupermajority: { numerator: 1, denominator: 2 } }, null],
+    ['agg-8 with a one-family panel seated at both roles', { minFamilies: 1, minFamiliesAppeal: 1, minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1 }, null],
+    ['agg-8 with shares that sum to 1', { rejectSupermajority: { numerator: 1, denominator: 3 } }, ['invalid_terms', /the first-instance panel under aggregation agg-8: .*sum to 1 or less/]],
+    ['agg-8 with an appeal decision family minimum of 0', { minDecisionFamiliesAppeal: 0 }, ['invalid_terms', /the appeal panel under aggregation agg-8: minDecisionFamilies must be an integer/]],
+    ['agg-7 with a decision family minimum of 1', { aggregationVersion: 'agg-7', minDecisionFamilies: 1 }, ['policy_mismatch', /aggregation agg-7: minDecisionFamilies 1: aggregation versions before agg-8 fix it at 2/]],
+    ['agg-7 with a reject share of 1/2', { aggregationVersion: 'agg-7', rejectSupermajority: { numerator: 1, denominator: 2 } }, ['policy_mismatch', /strict majority, which aggregation versions before agg-8 need/]],
+    ['agg-7 with a decision family minimum of 2 written out', { aggregationVersion: 'agg-7', minDecisionFamilies: 2, minDecisionFamiliesAppeal: 2 }, null],
+  ] as const)('checkPolicyBinding reads the panel parameters before a primary signs (ADR-0064): %s', (_name, over, refused) => {
+    const p = coded8(over as Parameters<typeof defaultPolicy>[1]);
+    const r = checkPolicyBinding(p, policyHashOf(p));
+    if (!refused) expect(r.ok).toBe(true);
+    else expect(!r.ok && r.error).toMatchObject({ type: refused[0], detail: expect.stringMatching(refused[1]) });
+  });
+
+  const ONE_FAMILY = load({ version: 1, judges: [entry('claude-a', 'claude', 'anthropic'), entry('claude-b', 'claude', 'anthropic'), entry('claude-c', 'claude', 'anthropic')] });
+  it.each([
+    ['decisions resting on one family: the primary accepts and the deal ends Released', { minDecisionFamilies: 1 }, 'accept', 'Released'],
+    ['no decision family minimum: the default of 2 escalates the same panel', {}, 'escalate', 'Escalated'],
+  ] as const)('through the service, a one-family panel under agg-8 (ADR-0064): %s', async (_name, over, outcome, state) => {
+    const s = new TestSettlement();
+    const policy = coded8({ minFamilies: 1, minFamiliesAppeal: 1, ...over });
+    const a = bench(A, 'bench-a', s, { policy, registry: ONE_FAMILY });
+    bench(B, 'bench-b', s, { policy: { ...policy, id: 'bench-b/p1' }, registry: ONE_FAMILY });
+    bench(C, 'bench-c', s, { policy: { ...policy, id: 'bench-c/p1' }, registry: ONE_FAMILY });
+    const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(policy), registryHash: ONE_FAMILY.hash, buyer: BUYER, seller: SELLER });
+    s.offer(c);
+    expect((await a.adj.runOnce()).accepted).toEqual([c.id]);
+    s.fund(c.id);
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(c.id, demoCsv(), [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
+    s.at('2026-11-01T10:00:30Z');
+    const r = await a.adj.runOnce();
+    expect(r.refused).toEqual([]);
+    expect(r.decided.map((d) => [d.role, d.outcome])).toEqual([['primary', outcome]]);
+    expect(s.state(c.id).kind).toBe(state);
+    expect(a.models().every((m) => m.startsWith('claude-'))).toBe(true);
+  });
+
+  it('the default policy names no decision family minimum, so its hash does not move', () => {
+    expect(Object.keys(defaultPolicy('any/p1'))).not.toContain('minDecisionFamilies');
+  });
+
   it('a value dropped from the code without a retired mark fails the check', () => {
     const code = { ...KEPT, screens: new Map([...KEPT.screens].filter(([k]) => k !== 'screen-0')) };
     expect(keptConsistency(KEPT_POLICIES, code)).toEqual(['screen screen-0 is kept in kept-policies.json but not in the code']);

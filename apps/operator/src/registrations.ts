@@ -112,6 +112,7 @@ export async function checkRegistration(raw: unknown, o: { domain: HoldbackDomai
     ['minValidAppeal', p.minValidAppeal, 'appealPanelSize', p.appealPanelSize],
     ['minFamilies', p.minFamilies, 'panelSize', p.panelSize],
     ['minFamilies', p.minFamilies, 'appealPanelSize', p.appealPanelSize],
+    ['minFamiliesAppeal', p.minFamiliesAppeal, 'appealPanelSize', p.appealPanelSize],
   ] as const) {
     if (need > size) refuse('invalid_terms', `policy.${field} ${need} is more than policy.${of} ${size}: no panel of ${size} judges can meet it`, `policy.${field}`);
   }

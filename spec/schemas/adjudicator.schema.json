@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.20/adjudicator.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.21/adjudicator.schema.json",
   "title": "Adjudicator registration",
   "type": "object",
   "required": [
@@ -69,35 +69,51 @@
         },
         "panelSize": {
           "type": "integer",
-          "minimum": 3
+          "minimum": 1,
+          "description": "Judges seated on a first-instance panel"
         },
         "appealPanelSize": {
           "type": "integer",
-          "minimum": 5
+          "minimum": 1,
+          "description": "Judges seated on an appeal panel"
         },
         "minFamilies": {
           "type": "integer",
-          "minimum": 2
+          "minimum": 1,
+          "description": "Model families a first-instance panel seats; at most panelSize (ADR-0064)"
         },
         "minFamiliesAppeal": {
           "type": "integer",
-          "minimum": 2
+          "minimum": 1,
+          "description": "Model families an appeal panel seats; at most appealPanelSize (ADR-0064)"
         },
         "minValid": {
           "type": "integer",
-          "minimum": 2
+          "minimum": 0,
+          "description": "Valid verdicts a first-instance panel needs before it decides"
         },
         "minValidAppeal": {
           "type": "integer",
-          "minimum": 3
+          "minimum": 0,
+          "description": "Valid verdicts an appeal panel needs before it decides"
+        },
+        "minDecisionFamilies": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Model families a first-instance panel decision rests on: the valid verdicts, the passes behind an accept, and the fails behind a reject after a fault. Absent: 2 (ADR-0064). Above panelSize, the panel never decides and the undecided default applies."
+        },
+        "minDecisionFamiliesAppeal": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Model families an appeal panel decision rests on, as minDecisionFamilies. Absent: 2 (ADR-0064)."
         },
         "acceptSupermajority": {
           "$ref": "common.schema.json#/$defs/Fraction",
-          "description": "Share of valid verdicts needed to accept, as an exact fraction greater than one half"
+          "description": "Share of valid verdicts needed to accept, as an exact fraction above 0 and at most 1. The accept and reject shares sum to more than 1, so both never hold for the same votes (ADR-0064)."
         },
         "rejectSupermajority": {
           "$ref": "common.schema.json#/$defs/Fraction",
-          "description": "Share of valid verdicts needed to reject, as an exact fraction greater than one half"
+          "description": "Share of valid verdicts needed to reject, as an exact fraction above 0 and at most 1. The accept and reject shares sum to more than 1 (ADR-0064)."
         },
         "judgeTimeoutSec": {
           "type": "integer",

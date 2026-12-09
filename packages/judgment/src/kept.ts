@@ -19,6 +19,7 @@ export interface ScreenImpl {
 }
 
 interface AggregationRule {
+  parametric?: true;
   preDecision: typeof preDecision;
   aggregate: typeof aggregate;
   signedOutcome: typeof signedOutcome;
@@ -66,7 +67,7 @@ const AGG_6: CodedAggregation = { format: 'coded-1', parseCoded: parseCodedVerdi
 export const AGGREGATION_VERSION_SCORED = 'agg-7';
 const AGG_7: CodedAggregation = { ...AGG_6, aggregate: aggregateByScore };
 export const AGGREGATION_VERSION_SILENT_FAILS = 'agg-8';
-const AGG_8: CodedAggregation = { ...AGG_6, aggregate: aggregateSilentFails };
+const AGG_8: CodedAggregation = { ...AGG_6, aggregate: aggregateSilentFails, parametric: true };
 
 export const KEPT: KeptTable = {
   screens: new Map([
