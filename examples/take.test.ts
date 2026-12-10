@@ -47,8 +47,9 @@ const refusal = async (p: Promise<unknown> | (() => unknown)) => {
 
 describe('take.ts: what it refuses from a card (T-551)', () => {
   const out = join(root, 'contracts/out/HoldbackStandingSeller.sol/HoldbackStandingSeller.json');
-  it.skipIf(!existsSync(out))(`pins the creation code forge builds, so the address it computes is the contract the deployer makes${existsSync(out) ? '' : ' (SKIPPED: needs contracts/out; the anvil case checks the address)'}`, () => {
-    expect(STANDING_SELLER_CREATION_CODE, 'examples/standing-seller-code.ts is not contracts/out: copy bytecode.object again, then build the site').toBe(JSON.parse(readFileSync(out, 'utf8')).bytecode.object);
+  it.skipIf(!existsSync(out))(`pins the creation code forge builds but for the metadata hash, so the address it computes is the contract the deployer makes${existsSync(out) ? '' : ' (SKIPPED: needs contracts/out; the anvil case checks the address)'}`, () => {
+    const code = (c: string) => c.slice(0, c.length - (parseInt(c.slice(-4), 16) + 2) * 2);
+    expect(code(STANDING_SELLER_CREATION_CODE), 'examples/standing-seller-code.ts is not contracts/out but for the metadata hash: copy bytecode.object again, then build the site').toBe(code(JSON.parse(readFileSync(out, 'utf8')).bytecode.object));
   });
 
   it('reads the card as JSON or from a page\'s crow-agent block', async () => {
