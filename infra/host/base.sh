@@ -118,3 +118,15 @@ host_ready() {
   done
   return 1
 }
+
+host_stays() {
+  local unit="$1" secs="$2" i id
+  id="$(systemctl show -p InvocationID --value "$unit")"
+  [ -n "$id" ] || return 1
+  for ((i = 0; i < secs; i++)); do
+    [ "$(systemctl is-active "$unit" || true)" = active ] || return 1
+    [ "$(systemctl show -p InvocationID --value "$unit")" = "$id" ] || return 1
+    sleep 1
+  done
+  [ "$(systemctl is-active "$unit" || true)" = active ] && [ "$(systemctl show -p InvocationID --value "$unit")" = "$id" ]
+}
