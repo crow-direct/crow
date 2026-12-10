@@ -1,4 +1,4 @@
-import { canonicalJson, dealKeyDigest, isPruned, isSealed, signMessage, splitNotes, wholeSecond, type Address, type AnyCommitmentTerms, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type PrunedCommitmentTerms, type Sha256, type Timestamp } from '@holdback/core';
+import { canonicalJson, dealKeyDigest, isPruned, isSealed, pruneTerms, signMessage, splitNotes, wholeSecond, type Address, type AnyCommitmentTerms, type CommitmentTerms, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type PrunedCommitmentTerms, type Sha256, type Timestamp } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 
@@ -119,6 +119,10 @@ export class FileUses {
     if (this.retired.has(hash) || this.sealed.some((x) => x !== except)) return true;
     return (this.open.get(hash) ?? []).some((x) => x !== except);
   }
+}
+
+function bodyOf(terms: AnyCommitmentTerms | PrunedCommitmentTerms | null | undefined): unknown | null {
+  return terms && !isPruned(terms) && !isSealed(terms) ? pruneTerms(terms as CommitmentTerms).removed : null;
 }
 
 function digest(body: unknown): Sha256 {
@@ -269,22 +273,17 @@ export class Retirement {
       }
     }
     const dealKeys = (await Promise.all(this.d.adjudicators.map((a) => this.d.storage.list<DealSecret>({ prefix: `dk:${a.address.toLowerCase()}|${id}` })))).flatMap((m) => [...m]);
-    const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
+    const body = bodyOf(this.d.terms?.(id));
     const found: Item[] = [
       ...files,
       ...legacy.map((l) => l.item),
       ...kept.flatMap(({ rows }) => [...rows.values()].map((v) => ({ kind: 'adjudicator_copy', sha256: digest(v) }) as Item)),
-      ...pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item),
+      ...(body === null ? [] : [{ kind: 'terms_body', sha256: digest(body) } as Item]),
       ...dealKeys.map(([k, v]) => ({ kind: 'deal_key', sha256: typeof v?.publicKey === 'string' ? dealKeyDigest(v.publicKey) : digest({ unreadable: k }) }) as Item),
     ];
-    const merged = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => b.kind === f.kind && b.sha256 === f.sha256))] : found;
-    const late = merged.some((f) => f.kind === 'reference_file') ? this.d.references!.uses() : null;
-    const items: Item[] = [];
-    for (const f of merged) {
-      if (f.kind === 'reference_file' && late!.has(f.sha256, id) && (await this.d.references!.read(f.sha256))) shared.push(f.sha256);
-      else items.push(f);
-    }
-    const unsigned: Unsigned = {
+    const same = (a: Item, b: Item) => a.kind === b.kind && a.sha256 === b.sha256;
+    const merged = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => same(b, f)))] : found;
+    const header: Omit<Unsigned, 'items'> = {
       type: 'Deletion',
       commitmentId: id,
       operator: this.d.operator.address,
@@ -293,11 +292,23 @@ export class Retirement {
       ...(final.source ? { finalSource: final.source } : {}),
       ...(this.d.finalEvent(id) ? { finalEvent: this.d.finalEvent(id)! } : {}),
       deletedAt: at,
-      items,
       outsideReach: before?.outsideReach.length ? before.outsideReach : outsideReach(records),
     };
     await this.keepFiles(shared);
-    await this.d.storage.put({ [`dlp:${id}`]: unsigned });
+    await this.d.storage.put({ [`dlp:${id}`]: { ...header, items: merged } });
+    this.pending.set(id, { ...header, items: merged });
+    const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
+    const held = bodyOf(this.d.terms?.(id)) !== null;
+    const removed = pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item);
+    const settled = [...merged.filter((f) => !(held && f.kind === 'terms_body')), ...removed.filter((r) => !merged.some((m) => same(m, r)))];
+    const late = settled.some((f) => f.kind === 'reference_file') ? this.d.references!.uses() : null;
+    const items: Item[] = [];
+    for (const f of settled) {
+      if (f.kind === 'reference_file' && late!.has(f.sha256, id) && (await this.d.references!.read(f.sha256))) shared.push(f.sha256);
+      else items.push(f);
+    }
+    const unsigned: Unsigned = { ...header, items };
+    await this.keepFiles(shared);
     this.pending.set(id, unsigned);
     for (const f of items) if (f.kind === 'reference_file' && (await this.d.references!.read(f.sha256))) await this.d.references!.remove(f.sha256);
     for (const l of legacy) await this.d.records.replace(l.redacted);

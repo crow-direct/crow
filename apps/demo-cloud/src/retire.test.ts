@@ -234,7 +234,7 @@ describe('neutrality.deletion-waits-for-final (ADR-0058)', () => {
     await first.close();
     const again = await open(storage);
     const record = await deletionOf(again.urls, r.id);
-    expect(record.items.map((i) => i.kind)).toContain('terms_body');
+    expect(record.items.filter((i) => i.kind === 'terms_body')).toHaveLength(1);
     for (const end = Date.now() + 5_000; Date.now() < end && (await storage.scan(TERMS_CANARY)).length > 0; ) await new Promise((res) => setTimeout(res, 50));
     expect(await storage.scan(TERMS_CANARY)).toEqual([]);
   }, 60_000);
