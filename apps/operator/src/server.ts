@@ -704,10 +704,11 @@ export class Operator {
     await this.sync();
     const entry = this.index.get(id);
     const policyContext: PolicyContext = { signer: lc(signer), ...(entry ? { parties: { buyer: entry.buyer, seller: entry.seller, adjudicators: entry.adjudicators } } : {}) };
-    // The relay policy sees the party appeal first, as before crow-spec ADR-0072; not in phase one, nor on SimChain.
-    const refusedByPolicy = this.o.policy?.(deepFreeze(structuredClone({ kind: 'appeal' as const, appeal: body as unknown as Appeal })), policyContext);
-    if (refusedByPolicy) fail(refusedByPolicy.type, refusedByPolicy.detail);
     const unsigned = typeof body['signature'] !== 'string' || body['signature'] === '' || body['signature'] === '0x';
+    const { signature: _placeholder, ...unsignedAppeal } = appeal; // eslint-disable-line @typescript-eslint/no-unused-vars
+    // The relay policy sees the parsed party appeal first, as before crow-spec ADR-0072; not in phase one, nor on SimChain.
+    const refusedByPolicy = this.o.policy?.(deepFreeze(structuredClone({ kind: 'appeal' as const, appeal: (dryRun && unsigned ? unsignedAppeal : appeal) as Appeal })), policyContext);
+    if (refusedByPolicy) fail(refusedByPolicy.type, refusedByPolicy.detail);
     const refuse = async (): Promise<ApiProblem> => {
       if (long) return problem('payload_too_large', long);
       if (this.o.settlement.kind === 'sim' && !(dryRun && unsigned) && !(await verifyMessage(this.domain, { ...appeal, type: 'Appeal' }, signer, this.o.settlement.signerCheck?.()))) {

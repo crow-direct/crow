@@ -221,6 +221,17 @@ const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle' | 'appeal_expiry'>, Es
   apply_default: 'apply_default_outcome',
 };
 
+export class ReplayRefused extends Error {
+  constructor(
+    readonly index: number,
+    readonly kind: string,
+    readonly problem: Problem,
+  ) {
+    super(`replay entry ${index} (${kind}) was refused: ${problem.type}: ${problem.detail}`);
+    this.name = 'ReplayRefused';
+  }
+}
+
 export class SimChain implements Settlement {
   readonly kind = 'sim' as const;
   readonly beaconMarginSec = 0;
@@ -397,10 +408,10 @@ export class SimChain implements Settlement {
       } else if (e.op === 'faucet') chain.faucet(e.address, BigInt(e.amount));
       else if (e.op === 'admit') {
         const p = await chain.admit(e.mandate);
-        if (p) throw new Error(`replay entry ${i} (admit) was refused: ${p.type}: ${p.detail}`);
+        if (p) throw new ReplayRefused(i, 'admit', p);
       } else {
         const r = await chain.enqueue(() => chain.process(e.submission, e.options, false, e.body));
-        if (!r.ok) throw new Error(`replay entry ${i} (${e.submission.kind}) was refused: ${r.problem.type}: ${r.problem.detail}`);
+        if (!r.ok) throw new ReplayRefused(i, String(e.submission.kind), r.problem);
       }
     }
     chain.replaying = false;
@@ -780,6 +791,8 @@ export class SimChain implements Settlement {
         return this.mutualSettle(tx, s.message, s.delivery);
       case 'trigger':
         return this.trigger_(tx, s.commitmentId, s.timeout);
+      default:
+        return refuse('invalid_terms', `SimChain takes no submission of kind ${String((s as { kind: unknown }).kind)}`);
     }
   }
 
