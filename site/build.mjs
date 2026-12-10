@@ -710,9 +710,9 @@ export const HOME_JS = `(function () {
     var el = streams[side];
     if (!el) return;
     var line = document.createElement('div'); line.textContent = text; el.appendChild(line);
-    while (el.childNodes.length > 90) el.removeChild(el.firstChild);
+    while (el.childNodes.length > 240) el.removeChild(el.firstChild);
   }
-  function play(i) {
+  function play(i, now) {
     streamTimers.forEach(clearTimeout); streamTimers = [];
     var id = '0x' + hex(6) + '\\u2026' + hex(4);
     var calls = CALLS(i, id);
@@ -720,12 +720,18 @@ export const HOME_JS = `(function () {
     var head = ' \\u00b7 ' + ['release', 'refund', 'default', 'escalation'][i];
     say('b', ''); say('b', '// buyer agent' + head);
     say('s', ''); say('s', '// seller agent' + head);
+    if (now) { calls.forEach(function (l) { say(l[1], l[2]); }); return; }
     calls.forEach(function (l) { streamTimers.push(setTimeout(function () { say(l[1], l[2]); }, l[0] * K)); });
   }
-  // Four deals in turn, one every 6200 ms \u00d7 K. A visitor who asks for reduced motion gets the first deal's code
-  // written once, with no animation.
-  var deal = 0; play(0);
-  if (!still) setInterval(function () { deal = (deal + 1) % 4; play(deal); }, 6200 * K);
+  // Four deals in turn, one every 6200 ms \u00d7 K. The code runs down both side margins of the whole page, top to bottom,
+  // so on load two rounds of the four deals are written at once to fill it. A visitor who asks for reduced motion gets
+  // those lines and no animation.
+  var deal = 0;
+  for (var k = 0; k < 8; k++) play(k % 4, true);
+  if (!still) {
+    play(0);
+    setInterval(function () { deal = (deal + 1) % 4; play(deal); }, 6200 * K);
+  }
   // Try Crow: the copy icon copies the prompt for the visitor's AI assistant.
   // Where the clipboard is refused, the prompt shows selected instead so the visitor can copy it by hand.
   var select = function (el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
@@ -748,16 +754,14 @@ export const HOME_JS = `(function () {
       .catch(function () { msg.textContent = 'That didn’t go through. Check your connection and try again.'; })
       .then(function () { send.disabled = false; });
   });
-  // use cases: one quiet row under the form, only the use cases, drifting right to left behind a soft fade at both edges. The script
-  // adds it, so the page without script has none. Screen readers get the whole list once from a hidden line and never hear
-  // the moving row. The row is the list twice and a CSS animation moves it by half, so the loop has no seam. A visitor who
-  // asks for reduced motion gets the row still, starting at the first items.
-  var uses = ['Book a security audit', 'Source training data', 'Run a lab experiment', 'Get a legal opinion', 'Inspect a building facade', 'Monitor a field site', 'Machine a custom part', 'Fact-check a report', 'Sell my services on commission', 'Inventory my warehouse', 'Courier a sample', 'Run a market survey', 'Design a brand kit', 'Model a financing deal'];
+  // use cases: a still list under the demo's summary, after the story and out of the hero, so only the headline moves
+  // above the fold. The script adds it, so the page without script has none.
+  var uses = ['Source training data', 'Run a lab experiment', 'Get a legal opinion', 'Inspect a building facade', 'Monitor a field site', 'Machine a custom part', 'Book a security audit', 'Fact-check a report', 'Sell my services on commission', 'Inventory my warehouse', 'Courier a sample', 'Run a market survey', 'Design a brand kit', 'Model a financing deal'];
   var box = document.createElement('p');
   var items = uses.map(function (u) { return '<span class="use">' + u + '</span>'; }).join('');
   box.className = 'uses';
-  box.innerHTML = '<span class="sr">Example deals: ' + uses.join(', ') + '.</span><span class="uses-track" aria-hidden="true">' + items + items + '</span>';
-  form.parentNode.insertBefore(box, form.nextSibling);
+  box.innerHTML = '<span class="ck-mark" aria-hidden="true"></span><span class="uses-label">Other deals agents could make</span><span class="uses-track">' + items + '</span>';
+  var mount = document.getElementById('audit-demo'); mount.parentNode.insertBefore(box, mount.nextSibling);
 })();
 ` + drawerScript() + AUDIT_DEMO_JS;
 
@@ -765,20 +769,19 @@ export const HOME_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'row',
    leads; the value props sit quietly below it. Colours and type come from the kit's tokens. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { background: var(--page); color: var(--ink); font: var(--size-body)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body { position: relative; background: var(--page); color: var(--ink); font: var(--size-body)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 /* the agents' code (Rafa kept it, 2026-11-12): faint terminal text down each side of the hero, buyer left and seller
    right, misting out at the edges, behind the words. It stops above the value props. A mask reads only alpha. */
 html { overflow-x: clip; }
-.stream { position: absolute; z-index: 0; top: 0; bottom: 0; width: min(460px, calc(50vw - 340px)); contain: strict; /* the lines never size the hero: it keeps one height while they type */
+.stream { position: absolute; z-index: 6; top: 0; bottom: 0; width: min(460px, calc(50vw - 500px)); contain: strict; /* the side margins of the whole page, top to bottom, drawn over the sticky header bar and the footer; the lines never size the page */
   display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; pointer-events: none; user-select: none;
-  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .55; text-align: left; white-space: pre; }
-#stream-b { left: calc(50% - 50vw); padding: 0 12px 24px max(20px, env(safe-area-inset-left, 0px));
-  -webkit-mask-image: radial-gradient(ellipse 95% 75% at 35% 60%, black 25%, transparent 78%); mask-image: radial-gradient(ellipse 95% 75% at 35% 60%, black 25%, transparent 78%); }
-#stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 24px 12px;
-  -webkit-mask-image: radial-gradient(ellipse 95% 75% at 65% 60%, black 25%, transparent 78%); mask-image: radial-gradient(ellipse 95% 75% at 65% 60%, black 25%, transparent 78%); }
+  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .23; text-align: left; white-space: pre; }
+#stream-b { left: calc(50% - 50vw); padding: 0 12px 0 max(20px, env(safe-area-inset-left, 0px));
+  -webkit-mask-image: linear-gradient(to right, black 55%, transparent); mask-image: linear-gradient(to right, black 55%, transparent); }
+#stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 12px;
+  -webkit-mask-image: linear-gradient(to left, black 55%, transparent); mask-image: linear-gradient(to left, black 55%, transparent); }
 .stream div { overflow: hidden; flex-shrink: 0; min-height: 1.7em; } /* never squeeze lines when the stream is full */
-.hero { position: relative; }
 .hero > :not(.stream) { position: relative; z-index: 1; }
 .page { max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
 .hero { text-align: center; max-width: 760px; margin: 0 auto; padding: 96px 0 72px; }
@@ -798,13 +801,16 @@ h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.
 .signup .msg { flex-basis: 100%; color: var(--ink-2); font-size: var(--size-small); }
 .signup .msg:empty { display: none; }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
-/* the use-case line under the form (script adds it): small, quiet, and a fixed height so nothing below moves */
-.uses { position: relative; margin: 14px auto 0; width: min(100%, 640px); height: 22px; overflow: hidden; font-size: var(--size-note); line-height: 22px; color: var(--ink-2);
-  -webkit-mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent); mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent); }
-.uses-track { position: absolute; left: 0; top: 0; display: flex; width: max-content; white-space: nowrap; animation: uses-drift 60s linear infinite; }
-.uses .use::after { content: "·"; margin: 0 18px; color: var(--ink-3); }
-@keyframes uses-drift { to { transform: translateX(-50%); } }
-@media (prefers-reduced-motion: reduce) { .uses-track { animation: none; } }
+/* the use cases under the demo's summary (script adds it): the crow mark as a break, a small label, then the list, still and wrapped */
+.uses { max-width: 720px; margin: -8px auto var(--space-7); text-align: center; font-size: var(--size-note); line-height: 1.9; color: var(--ink-2); }
+.uses-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.uses-track { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 28px; }
+.uses .ck-mark { display: block; width: 28px; height: 28px; margin: 0 auto 24px; color: var(--ink-3); }
+/* the header's hairline spans the content only, so it never crosses the code in the side margins */
+.ck-bar { border-bottom: 0; }
+.ck-bar-in { position: relative; }
+.ck-bar-in::after { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); bottom: 0; border-bottom: 1px solid var(--hair); }
+@media (max-width: 600px) { .uses { text-align: left; } .uses .ck-mark { margin-left: 0; } .uses-track { justify-content: flex-start; } }
 /* the demo line above the eyebrow (T-564): the kit's pill as a link to the legal notice, on its own line */
 .live { margin-bottom: 20px; text-decoration: none; }
 .live:hover { border-color: var(--ink-3); }
@@ -826,7 +832,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 .try-line { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; min-height: 44px; } /* beside the footer's links, a 44 px target */
 .copied { margin-left: 6px; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
 .copied:empty { display: none; }
-@media (max-width: 1100px) { .stream { width: 50vw; opacity: .14; } }
+@media (max-width: 1179px) { .stream { display: none; } }
 /* the 404 page: the kit's section head, then the ways back as the kit's list rows */
 .nf { max-width: 640px; padding-top: 88px; padding-bottom: 88px; }
 .nf .ck-rows { margin-top: 32px; }
