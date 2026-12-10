@@ -242,6 +242,7 @@ const vendorNameOf = (j: Job, task: Task): { vendorName?: string } => { const na
 
 async function fundOnly(j: Job, ref: QuoteRef): Promise<string | undefined> {
   const total = BigInt(ref.offer.fees.total.amount);
+  writeLock(j, FOLLOW_LOCK);
   j.state.funding = { commitmentId: ref.offer.commitmentId, task: ref.task.id, total: total.toString(), at: new Date(j.now).toISOString() };
   if (typeof ref.values['orderText'] === 'string') j.state.order = { text: ref.values['orderText'], sha256: ref.values['orderSha256'] };
   j.save();
@@ -322,6 +323,7 @@ const WAIT_LOCK = '.funds-wait';
 
 export interface WaitLock { pid: number; start: string | null; token?: string }
 const INBOX_LOCK = '.inbox-wait';
+const FOLLOW_LOCK = '.follow';
 export const RESUMED_ASK = 'runner: the runner restarted before the buying agent saw this offer';
 
 function processStart(pid: number): string | null {
@@ -363,18 +365,21 @@ function writeLock(j: Job, name: string): void {
   renameSync(tmp, join(j.dir, name));
 }
 
-function takeInbox(j: Job): boolean {
-  const held = readLock(j, INBOX_LOCK);
+function takeLock(j: Job, name: string, mark: string): boolean {
+  const held = readLock(j, name);
   if (held && (j.e.processAlive ?? processAlive)(held)) return false;
   const from = typeof held?.token === 'string' && /^[0-9a-f]{16}$/.test(held.token) ? held.token : 'none';
   try {
-    writeFileSync(join(j.dir, `.inbox-took-${from}`), '', { flag: 'wx', mode: 0o600 });
+    writeFileSync(join(j.dir, `${mark}-${from}`), '', { flag: 'wx', mode: 0o600 });
   } catch {
     return false;
   }
-  writeLock(j, INBOX_LOCK);
+  writeLock(j, name);
   return true;
 }
+
+const takeInbox = (j: Job): boolean => takeLock(j, INBOX_LOCK, '.inbox-took');
+const takeFollow = (j: Job): boolean => takeLock(j, FOLLOW_LOCK, '.follow-took');
 
 async function readBalance(j: Job): Promise<bigint | undefined> {
   try {
@@ -936,8 +941,11 @@ export async function resumeJobs(o: Env): Promise<JobEnd[]> {
     if (inboxOpen(j.state)) waits.push(resumeInbox(j).catch((err: Error) => { j.say('resume.failed', { why: text(err.message, 300) }); return undefined; }));
     else follow.push(j);
   }
-  for (const j of follow) {
-    if (!(j.state.funded || j.state.funding) || FINAL.includes(j.state.state)) continue;
+  const unfinished = (s: J): boolean => Boolean(s.funded || s.funding) && !FINAL.includes(s.state);
+  for (const seen of follow) {
+    if (!unfinished(seen.state) || !takeFollow(seen)) continue;
+    const j = new Job(o, seen.jobId);
+    if (!unfinished(j.state)) continue;
     const task = o.rules.tasks.find((t) => t.id === (j.state.funded ?? j.state.funding).task);
     if (!task) continue;
     j.say('resume', { commitmentId: (j.state.funded ?? j.state.funding).commitmentId, funded: Boolean(j.state.funded) });

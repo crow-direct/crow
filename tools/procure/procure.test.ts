@@ -1049,7 +1049,7 @@ describe('resume', () => {
     expect(JSON.parse(readFileSync(join(folder, 'jobs', 'j-crash', 'job.json'), 'utf8')).funding).toMatchObject({ commitmentId: `0x${'ab'.repeat(32)}` });
     const w = fakeVault(undefined, { folder });
     const lines: Line[] = [];
-    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l) });
+    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), processAlive: () => false });
     expect(out[0]).toMatchObject({ state: 'released' });
     expect(w.followed).toHaveLength(1);
     expect(w.funded).toEqual([]);
@@ -1062,7 +1062,7 @@ describe('resume', () => {
     await expect(job({ folder, text: BUY(), models: noModels, world: () => crashed, jobId: 'j-relay' })).rejects.toThrow(/died while funding/);
     expect(takeRelay({ folder })).toEqual([]);
     const w = fakeVault(undefined, { folder });
-    await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, relay: true });
+    await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, relay: true, processAlive: () => false });
     const relayed = takeRelay({ folder });
     expect(relayed.map((x) => x.line.kind)).toEqual(['resume', 'following', 'job.end']);
     expect(relayed.at(-1)).toMatchObject({ job: 'j-relay', line: { kind: 'job.end', state: 'released', commitmentId: `0x${'ab'.repeat(32)}` } });
@@ -1160,6 +1160,47 @@ describe('resume', () => {
     const thrown = mkdtempSync(join(tmpdir(), 'procure-inbox-thrown-'));
     at(thrown, false, NOW / 1000 + 30);
     expect(await resumeJobs({ ...env(thrown), vault: { ...vault, async adopt() { throw new Error('the await child crashed'); } } })).toMatchObject([{ state: 'not_bought', outcome: 'the resumed wait failed: the await child crashed; nothing was paid' }]);
+  });
+
+  it('follows each funded deal once when resumes overlap, and never one another resume already ended (crow#1073)', async () => {
+    const r = rulesWith();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-two-resumes-'));
+    const fundedJob = (id: string) => {
+      mkdirSync(join(folder, 'jobs', id), { recursive: true });
+      writeFileSync(join(folder, 'jobs', id, 'job.json'), JSON.stringify({ jobId: id, lines: 0, funded: { commitmentId: `c-${id}`, task: 'squares', total: '2500000', tx: '0x01' } }));
+    };
+    const followed: string[] = [];
+    const gates = new Map<string, () => void>();
+    const vault: VaultClient = {
+      async quote() { throw new Error('no new quote'); },
+      async fund() { throw new Error('funded'); },
+      async follow(id) { followed.push(id); await new Promise<void>((ok) => gates.set(id, ok)); return { outcome: 'Released' }; },
+    };
+    const dead = new Set<string>();
+    const env = { folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: (l: { token?: string }) => typeof l.token === 'string' && !dead.has(l.token) };
+    const tick = () => new Promise((ok) => setTimeout(ok, 20));
+    const lockOf = (id: string) => JSON.parse(readFileSync(join(folder, 'jobs', id, '.follow'), 'utf8')).token as string;
+
+    fundedJob('j-a');
+    const both = Promise.all([resumeJobs(env), resumeJobs(env)]);
+    await tick();
+    expect(followed).toEqual(['c-j-a']);
+    gates.get('c-j-a')!();
+    expect((await both).flat()).toMatchObject([{ jobId: 'j-a', state: 'released' }]);
+
+    fundedJob('j-c');
+    const first = resumeJobs(env);
+    await tick();
+    fundedJob('j-b');
+    const second = resumeJobs(env);
+    await tick();
+    expect(followed).toEqual(['c-j-a', 'c-j-c', 'c-j-b']);
+    gates.get('c-j-c')!();
+    expect(await first).toMatchObject([{ jobId: 'j-c', state: 'released' }]);
+    dead.add(lockOf('j-c'));
+    gates.get('c-j-b')!();
+    expect(await second).toMatchObject([{ jobId: 'j-b', state: 'released' }]);
+    expect(followed).toEqual(['c-j-a', 'c-j-c', 'c-j-b']);
   });
 
   it('takes over every inbox wait before following a funded deal that sorts earlier', async () => {
