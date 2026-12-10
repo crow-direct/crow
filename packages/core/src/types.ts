@@ -122,6 +122,7 @@ export interface AcceptanceSpec {
   rubric: { criteria: Criterion[]; passThreshold: number };
   sealedChecks?: { count: number; commitment: Hex32; weightBps: Bps };
   salt?: Hex32;
+  judgedView?: { kind: 'select-1'; include: string[]; exclude?: string[] };
 }
 
 export interface Adjudication {
@@ -747,7 +748,7 @@ export interface Judgment {
   deliveryHash: Hex32;
   adjudicator: Address;
   role: AdjudicatorRole;
-  intake: { plaintextHashVerified: boolean; mime: string; bytes: number; normalized: boolean };
+  intake: { plaintextHashVerified: boolean; mime: string; bytes: number; normalized: boolean; view?: { sha256: Sha256; bytes: number } };
   deterministic: Array<{ checkId: string; required: boolean; passed: boolean; detail?: string }>;
   screen: { flagged: boolean; signals: Array<{ kind: ScreenSignalKind; detail?: string }> };
   panel: {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADJUDICATOR, delivery, fakeUnwrap, GOOD_CSV, seal, utf8 } from './_helpers.js';
+import { ADJUDICATOR, delivery, fakeUnwrap, GOOD_CSV, seal, sha256, utf8 } from './_helpers.js';
 import { intake, JUDGED_MAX_PLAINTEXT_BYTES, MAX_CIPHERTEXT_BYTES, MAX_PLAINTEXT_BYTES } from './intake.js';
 import { normalizeText } from './normalize.js';
 import { UntrustedData } from './untrusted.js';
@@ -103,6 +103,21 @@ describe('intake', () => {
     const ct = utf8('small');
     const r = await intake({ delivery: delivery(big, ct), ciphertext: ct, recipient: ADJUDICATOR, unwrapKey: fakeUnwrap, open: async () => big });
     expect(r.ok).toBe(true);
+  });
+
+  it('ADR-0070: with a judged view, reads up to 10 MiB, judges the view and records its hash beside the whole size', async () => {
+    const doc = utf8(JSON.stringify({ keep: 'k', drop: 'x'.repeat(JUDGED_MAX_PLAINTEXT_BYTES * 2) }));
+    const ct = seal(doc);
+    const r = await intake({ delivery: delivery(doc, ct, { plaintextMime: 'application/json' }), ciphertext: ct, recipient: ADJUDICATOR, unwrapKey: fakeUnwrap, view: { kind: 'select-1', include: ['/keep'] } });
+    expect(r.ok && r.value.raw.reveal()).toBe('{"keep":"k"}');
+    expect(r.ok && r.value.record).toEqual({ plaintextHashVerified: true, mime: 'application/json', bytes: doc.length, normalized: true, view: { sha256: sha256(utf8('{"keep":"k"}')), bytes: 12 } });
+  });
+
+  it('ADR-0070: checks the whole delivery\'s hash before it applies the view', async () => {
+    const doc = utf8('{"keep":"k"}');
+    const ct = seal(doc);
+    const r = await intake({ delivery: { ...delivery(doc, ct, { plaintextMime: 'application/json' }), plaintextSha256: sha256(utf8('{}')) }, ciphertext: ct, recipient: ADJUDICATOR, unwrapKey: fakeUnwrap, view: { kind: 'select-1', include: ['/keep'] } });
+    expect(!r.ok && r.error.code).toBe('plaintext_hash_mismatch');
   });
 
   it('accepts plaintext of exactly the judged-intake limit', async () => {

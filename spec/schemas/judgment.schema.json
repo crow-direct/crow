@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.22/judgment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.23/judgment.schema.json",
   "title": "Judgment record",
   "type": "object",
   "required": [
@@ -65,6 +65,24 @@
         },
         "normalized": {
           "type": "boolean"
+        },
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sha256",
+            "bytes"
+          ],
+          "description": "The judged view the checks, the screen and the panel read, when the acceptance body names one (ADR-0070). bytes above is the whole delivery's size",
+          "properties": {
+            "sha256": {
+              "$ref": "common.schema.json#/$defs/Sha256"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       }
     },

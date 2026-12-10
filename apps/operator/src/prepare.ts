@@ -44,6 +44,7 @@ import {
   ZERO_HOLD_PROBLEM,
   PHASE_ONE_NO_APPEAL,
 } from '@holdback/core';
+import { validateView } from '@holdback/judgment';
 import type { ApiProblem } from './problems.js';
 import { freeBond, hasBond, type Bond } from './registrations.js';
 import { checksOnlyTerms, completeTerms, defaultTerms, type AdjudicatorSlate, type RelativeTiming, type TermsDraft } from './terms.js';
@@ -218,7 +219,7 @@ async function commitmentIn(ctx: PrepareContext, input: Record<string, unknown>)
 const PLACEHOLDER_BODY = { deliverable: { kind: 'other', description: 'hash-only', format: 'text/plain' }, check: { id: 'hash-only', type: 'row_count_range', required: true, min: 0, max: 0 } } as const;
 
 async function hashOnlyOffer(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
-  for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
+  for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'judgedView', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
   for (const k of ['deliverableHash', 'acceptanceHash']) if (!isHex32(input[k])) bad('deliverableHash and acceptanceHash are keccak256 of the RFC 8785 JSON of each body (docs/api.md, the client-side recipe)', k);
   const level = input['disclosure'] as DisclosureLevel;
   if (level !== 'private' && level !== 'judgment') bad('a hash-only offer signs disclosure "private" (the bodies stay sealed to the parties and the adjudicators) or "judgment" (the acceptance is published with the decision); a public offer is prepared from the plain bodies instead', 'disclosure');
@@ -304,6 +305,12 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
         : defaultTerms({ ...base, ...(input['checks'] ? { checks: input['checks'] as DeterministicCheck[] } : {}), ...(input['rubric'] ? { rubric: input['rubric'] as TermsDraft['acceptance']['rubric'] } : {}) });
   } catch (e) {
     return bad((e as Error).message);
+  }
+  if (input['judgedView'] !== undefined) {
+    const invalid = validateView(input['judgedView']);
+    if (invalid) bad(invalid, 'judgedView');
+    if (draft.deliverable.format !== 'application/json') bad(`judgedView selects from JSON; deliverable.format is ${String(draft.deliverable.format)}`, 'judgedView');
+    draft.acceptance.judgedView = structuredClone(input['judgedView']) as NonNullable<TermsDraft['acceptance']['judgedView']>;
   }
   const givenCreatedAt = timestamp(input['createdAt'], 'createdAt');
   const createdAt = givenCreatedAt ?? ctx.now();

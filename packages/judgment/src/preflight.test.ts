@@ -31,6 +31,8 @@ type Adjudicated =
   | { refused: IntakeError }
   | { refused?: undefined; deterministic: Preflight['deterministic']; decision: string; panelRan: boolean };
 
+const panelInputs: string[] = [];
+
 async function adjudicate(c: Case): Promise<Adjudicated> {
   const ciphertext = seal(c.plaintext);
   const intaken = await intake({
@@ -39,6 +41,7 @@ async function adjudicate(c: Case): Promise<Adjudicated> {
     recipient: ADJUDICATOR,
     unwrapKey: fakeUnwrap,
     ...(c.format ? { format: c.format } : {}),
+    ...(c.acceptance.judgedView ? { view: c.acceptance.judgedView } : {}),
   });
   if (!intaken.ok) return { refused: intaken.error };
   const run = await runPipeline({
@@ -47,7 +50,7 @@ async function adjudicate(c: Case): Promise<Adjudicated> {
     deliverable: { description: 'The agreed work.', ...(c.format ? { format: c.format } : {}) },
     policy: POLICY,
     seats: SEATS,
-    provider: passing(c.acceptance),
+    provider: { complete: (req) => (panelInputs.push(`${req.system}\n${req.user}`), passing(c.acceptance).complete(req)) },
     nonces: (_seat, i) => ({ boundary: NONCES.boundary.replace(/.$/, String(i)), canary: NONCES.canary.replace(/.$/, String(i)) }),
     ...(c.references ? { references: c.references } : {}),
   });
@@ -224,5 +227,62 @@ describe('preflightDelivery: what intake refuses', () => {
     const p = await agree({ ...csv('', { deterministicChecks: [], rubric: NO_RUBRIC }), plaintext: new Uint8Array(JUDGED_MAX_PLAINTEXT_BYTES).fill(0x61) });
     expect(p.refused).toBeUndefined();
     expect(p.result).toBe('accept');
+  });
+});
+
+describe('preflightDelivery: a judged view (ADR-0070)', () => {
+  const POC = 'contract Exploit { function attack() public { /* poc-marker */ } }\n';
+  const finding = (i: number) => ({ id: `F-${i}`, title: `Finding ${i}`, severity: i % 7 === 0 ? 'high' : 'low', markdown: `## Root cause ${i}\nwrite-up-marker ${'w'.repeat(1200)}`, poc_files: [{ path: `test/F${i}.t.sol`, content: POC.repeat(40) }] });
+  const big = { job: { id: 'job-1', status: 'completed' }, findings: Array.from({ length: 360 }, (_, i) => finding(i)), artifacts: Array.from({ length: 368 }, (_, i) => ({ name: `a${i}`, content: 'artifact-marker '.repeat(150) })) };
+  const plaintext = utf8(JSON.stringify(big, null, 2));
+  const VIEW = { kind: 'select-1' as const, include: [''], exclude: ['/artifacts', '/findings/*/poc_files'] };
+  const FINDINGS: JudgmentCheck = { id: 'findings', type: 'json_schema', required: true, schema: { type: 'object', required: ['findings'], properties: { findings: { type: 'array', minItems: 1 } } } };
+  const viewed = (acceptance: Partial<JudgmentAcceptance>, bytes = plaintext): Case => ({ plaintext: bytes, mime: 'application/json', format: 'application/json', acceptance: { deterministicChecks: [FINDINGS], rubric: example.acceptance.rubric, judgedView: VIEW, ...acceptance } });
+  const unviewed = (): Case => {
+    const { judgedView: _v, ...acceptance } = viewed({}).acceptance; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return { ...viewed({}), acceptance };
+  };
+
+  it('a 2.2 MB report reaches the panel through a view under 1 MiB, and the panel reads only the view', async () => {
+    expect(plaintext.length).toBeGreaterThan(2_000_000);
+    panelInputs.length = 0;
+    const p = await agree(viewed({}));
+    expect(p.result).toBe('panel');
+    expect(p.view!.bytes).toBeLessThanOrEqual(JUDGED_MAX_PLAINTEXT_BYTES);
+    expect(p.view!.bytes).toBeLessThan(plaintext.length / 2);
+    expect(panelInputs.length).toBe(SEATS.length);
+    for (const input of panelInputs) {
+      expect(input).toContain('write-up-marker');
+      expect(input).not.toContain('poc-marker');
+      expect(input).not.toContain('artifact-marker');
+    }
+  });
+
+  it('the checks read the view, so a check on an excluded field fails', async () => {
+    const proof: JudgmentCheck = { id: 'proof', type: 'json_schema', required: true, schema: { type: 'object', properties: { findings: { type: 'array', items: { type: 'object', required: ['poc_files'] } } } } };
+    const p = await agree(viewed({ deterministicChecks: [proof] }));
+    expect(p.result).toBe('reject');
+    expect(p.deterministic.map((o) => [o.checkId, o.passed])).toEqual([['proof', false]]);
+  });
+
+  it('refuses a view over the judged-intake limit, naming its size, as the adjudicator does', async () => {
+    const p = await agree(viewed({ judgedView: { kind: 'select-1', include: [''] } }));
+    expect(p.refused).toEqual({ code: 'payload_too_large', detail: `the judged view is ${p.view?.bytes ?? JSON.stringify(big).length} bytes; judgment reads at most ${JUDGED_MAX_PLAINTEXT_BYTES} (the judged-intake limit)` });
+  });
+
+  it('keeps the old rule for terms without a view: a 2.2 MB delivery is refused before any check', async () => {
+    const p = await agree(unviewed());
+    expect(p.refused).toEqual({ code: 'payload_too_large', detail: `plaintext is ${plaintext.length} bytes; judgment reads at most ${JUDGED_MAX_PLAINTEXT_BYTES} (the judged-intake limit)` });
+  });
+
+  it('refuses a view on a delivery that is not JSON, or not in the JSON format', async () => {
+    expect((await agree(viewed({}, utf8('{"findings": [1,]}')))).refused?.code).toBe('view_not_applied');
+    const asText = { ...viewed({}, utf8('{}')), mime: 'text/plain' as const, format: 'text/plain' as const };
+    expect((await agree(asText)).refused).toEqual({ code: 'view_not_applied', detail: 'the judged view selects from JSON; the delivery is text/plain' });
+  });
+
+  it('refuses a delivery over the 10 MiB a delivery holds, view or not', () => {
+    const p = preflightDelivery(viewed({}, new Uint8Array(10 * 1024 * 1024 + 1).fill(0x20)));
+    expect(p.refused).toEqual({ code: 'payload_too_large', detail: `plaintext is ${10 * 1024 * 1024 + 1} bytes; a delivery holds at most ${10 * 1024 * 1024}` });
   });
 });

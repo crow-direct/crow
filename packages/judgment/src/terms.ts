@@ -4,7 +4,7 @@ export type { Bps, Fraction };
 export type JudgmentCheck = DeterministicCheck;
 export type JudgmentCriterion = Criterion;
 export type JudgmentRubric = AcceptanceSpec['rubric'];
-export type JudgmentAcceptance = Pick<AcceptanceSpec, 'deterministicChecks' | 'rubric'>;
+export type JudgmentAcceptance = Pick<AcceptanceSpec, 'deterministicChecks' | 'rubric' | 'judgedView'>;
 export type JudgmentPolicy = Pick<AdjudicatorPolicy, 'minValid' | 'minFamilies' | 'rationaleMaxChars' | 'acceptSupermajority' | 'rejectSupermajority'> & { minDecisionFamilies?: number };
 
 export const DEFAULT_DECISION_FAMILIES = 2;

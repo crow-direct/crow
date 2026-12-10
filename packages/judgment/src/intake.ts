@@ -1,9 +1,10 @@
-import type { Address, Delivery, Judgment, MimeType } from '@holdback/core';
+import type { Address, Delivery, Judgment, MimeType, Sha256 } from '@holdback/core';
 import { err, ok, type Result } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { decodeJsonEscapes } from './hidden.js';
 import { normalizeText } from './normalize.js';
 import { UntrustedData } from './untrusted.js';
+import { applyView, ViewNotApplied, type JudgedView } from './view.js';
 
 export const MAX_PLAINTEXT_BYTES = 10 * 1024 * 1024;
 export const MAX_CIPHERTEXT_BYTES = MAX_PLAINTEXT_BYTES + 28;
@@ -23,7 +24,8 @@ export type IntakeErrorCode =
   | 'key_unwrap_failed'
   | 'decrypt_failed'
   | 'plaintext_hash_mismatch'
-  | 'not_utf8';
+  | 'not_utf8'
+  | 'view_not_applied';
 
 export interface IntakeError {
   code: IntakeErrorCode;
@@ -37,6 +39,7 @@ export interface IntakeInput {
   unwrapKey: KeyUnwrapper;
   open?: ContentOpener;
   format?: MimeType;
+  view?: JudgedView;
 }
 
 export interface Intaken {
@@ -64,10 +67,32 @@ export function refuseMime(mime: MimeType, format?: MimeType): IntakeError | und
   return undefined;
 }
 
-export function refuseSize(plaintext: Uint8Array): IntakeError | undefined {
+export function refuseSize(plaintext: Uint8Array, view?: JudgedView): IntakeError | undefined {
+  if (view !== undefined) {
+    return plaintext.length > MAX_PLAINTEXT_BYTES ? { code: 'payload_too_large', detail: `plaintext is ${plaintext.length} bytes; a delivery holds at most ${MAX_PLAINTEXT_BYTES}` } : undefined;
+  }
   return plaintext.length > JUDGED_MAX_PLAINTEXT_BYTES
     ? { code: 'payload_too_large', detail: `plaintext is ${plaintext.length} bytes; judgment reads at most ${JUDGED_MAX_PLAINTEXT_BYTES} (the judged-intake limit)` }
     : undefined;
+}
+
+export interface JudgedBytes {
+  bytes: Uint8Array;
+  view?: { sha256: Sha256; bytes: number };
+}
+
+export function judgedBytes(plaintext: Uint8Array, mime: MimeType, view?: JudgedView): Result<JudgedBytes, IntakeError> {
+  if (view === undefined) return ok({ bytes: plaintext });
+  if (mime !== 'application/json') return fail('view_not_applied', `the judged view selects from JSON; the delivery is ${mime}`);
+  let bytes: Uint8Array;
+  try {
+    bytes = applyView(view, plaintext);
+  } catch (e) {
+    if (e instanceof ViewNotApplied) return fail('view_not_applied', e.message);
+    throw e;
+  }
+  if (bytes.length > JUDGED_MAX_PLAINTEXT_BYTES) return fail('payload_too_large', `the judged view is ${bytes.length} bytes; judgment reads at most ${JUDGED_MAX_PLAINTEXT_BYTES} (the judged-intake limit)`);
+  return ok({ bytes, view: { sha256: sha256(bytes), bytes: bytes.length } });
 }
 
 export type Decoded = Omit<Intaken, 'record'>;
@@ -114,11 +139,13 @@ export async function intake(input: IntakeInput): Promise<Result<Intaken, Intake
   } catch {
     return fail('decrypt_failed', 'the escrowed key does not decrypt the ciphertext');
   }
-  const sizeRefused = refuseSize(plaintext);
+  const sizeRefused = refuseSize(plaintext, input.view);
   if (sizeRefused) return err(sizeRefused);
   if (sha256(plaintext) !== delivery.plaintextSha256) return fail('plaintext_hash_mismatch', 'plaintext does not match delivery.plaintextSha256');
 
-  const decoded = decodePlaintext(plaintext, mime);
+  const judged = judgedBytes(plaintext, mime, input.view);
+  if (!judged.ok) return judged;
+  const decoded = decodePlaintext(judged.value.bytes, mime);
   if (!decoded.ok) return decoded;
-  return ok({ ...decoded.value, record: { plaintextHashVerified: true, mime, bytes: plaintext.length, normalized: true } });
+  return ok({ ...decoded.value, record: { plaintextHashVerified: true, mime, bytes: plaintext.length, normalized: true, ...(judged.value.view ? { view: judged.value.view } : {}) } });
 }

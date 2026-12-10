@@ -33,7 +33,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, runPipeline, validateView, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -601,7 +601,14 @@ export class Adjudicator {
     }
     const own = withdrawnProblem(this.policy, this.#kept) ?? registryMarkProblem(this.#cfg.registry.hash, this.#kept);
     if (own) return own;
-    return this.#termsMismatch(c) ?? this.#windowsProblem(c) ?? this.#feeProblem(c) ?? this.#checkKindProblem(c);
+    return this.#termsMismatch(c) ?? this.#windowsProblem(c) ?? this.#feeProblem(c) ?? this.#checkKindProblem(c) ?? this.#viewProblem(c);
+  }
+
+  #viewProblem(c: DecisionTask['commitment']): Problem | null {
+    const view = c.acceptance?.judgedView;
+    if (view === undefined) return null;
+    const invalid = validateView(view) ?? (c.deliverable.format === 'application/json' ? undefined : `judgedView selects from JSON; deliverable.format is ${String(c.deliverable.format)}`);
+    return invalid ? problem('invalid_terms', `${invalid}; ${this.#cfg.name} declines the offer, since no view could be applied to the delivery`) : null;
   }
 
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
@@ -1082,6 +1089,7 @@ export class Adjudicator {
         ciphertext,
         recipient: this.address,
         format: task.commitment.deliverable.format,
+        ...(task.commitment.acceptance.judgedView ? { view: task.commitment.acceptance.judgedView } : {}),
         unwrapKey: async (env) => {
           const k = this.#unwrap(env, deal.value);
           keep(k);
