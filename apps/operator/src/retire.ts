@@ -174,6 +174,8 @@ export class Retirement {
     private readonly copies: Map<string, DeletionRecord>,
   ) {}
 
+  private readonly unwritten = new Map<Hex32, number[]>();
+
   static async load(d: RetireDeps): Promise<Retirement> {
     const done = new Map<Hex32, DeletionRecord>(Array.from(await d.storage.list<DeletionRecord>({ prefix: 'dl:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
     const pending = new Map<Hex32, Unsigned>(Array.from(await d.storage.list<Unsigned>({ prefix: 'dlp:' }), ([k, v]) => [k.slice(4) as Hex32, v]));
@@ -299,6 +301,8 @@ export class Retirement {
     await this.d.storage.put({ [`dlp:${id}`]: { ...header, items: merged } });
     this.pending.set(id, { ...header, items: merged });
     const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
+    const events = [...new Set([...(this.unwritten.get(id) ?? []), ...pruned.events])];
+    if (events.length) this.unwritten.set(id, events);
     const held = bodyOf(this.d.terms?.(id)) !== null;
     const removed = pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item);
     const settled = [...merged.filter((f) => !(held && f.kind === 'terms_body')), ...removed.filter((r) => !merged.some((m) => same(m, r)))];
@@ -309,6 +313,7 @@ export class Retirement {
       else items.push(f);
     }
     await this.keepFiles(shared);
+    if (items.length !== merged.length || items.some((x, i) => !same(x, merged[i]!))) await this.d.storage.put({ [`dlp:${id}`]: { ...header, items } });
     this.pending.set(id, { ...header, items });
     for (const f of items) if (f.kind === 'reference_file' && (await this.d.references!.read(f.sha256))) await this.d.references!.remove(f.sha256);
     for (const l of legacy) await this.d.records.replace(l.redacted);
@@ -318,9 +323,16 @@ export class Retirement {
       a.forget(id);
     }
     if (dealKeys.length) await this.d.storage.delete(dealKeys.map(([k]) => k));
-    if (pruned.events.length) await this.d.settlement!.rewriteEvents(pruned.events);
+    if (events.length) {
+      await this.d.settlement!.rewriteEvents(events);
+      this.unwritten.delete(id);
+    }
     const dropped = (this.d.caches ?? []).flatMap((c) => c.forget(id, final.state));
     const unsigned: Unsigned = { ...header, items: [...items, ...dropped.filter((d, i) => !items.some((x) => same(x, d)) && dropped.findIndex((x) => same(x, d)) === i)] };
+    if (unsigned.items.length !== items.length) {
+      await this.d.storage.put({ [`dlp:${id}`]: unsigned });
+      this.pending.set(id, unsigned);
+    }
     const record: DeletionRecord = { ...unsigned, signature: await signMessage(this.d.operator.key, this.d.domain, unsigned) };
     const copies = await this.copiesOf(record);
     await this.d.storage.put({ [`dl:${id}`]: record, ...copies });
