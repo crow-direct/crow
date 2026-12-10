@@ -43,7 +43,7 @@ export function preflightDelivery(input: PreflightInput): Preflight {
   if (!decoded.ok) return refuse(decoded.error);
 
   const { deterministic, inconclusive, next } = stageOne(decoded.value, input.acceptance, input.references);
-  const read = next === 'panel' || input.acceptance.rubric.criteria.length > 0 ? panelReadOf(decoded.value.data, mime, input.acceptance) : undefined;
+  const read = next === 'panel' || (input.acceptance.rubric?.criteria?.length ?? 0) > 0 ? panelReadOf(decoded.value.data, mime, input.acceptance) : undefined;
   return { ...head, ...(read ? { panelRead: read } : {}), deterministic, inconclusive, result: next };
 }
 
