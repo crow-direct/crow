@@ -1,5 +1,6 @@
-import { FRENCH, PRODUCTS } from '../../examples/negotiate-kit.ts';
+import { FRENCH, PRODUCTS } from '../../examples/tea-shop.ts';
 import type { Provider, Turn } from '../duet/providers.ts';
+import type { Scenario } from './scenarios.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -44,3 +45,14 @@ export function standIn(side: 'buyer' | 'seller', step: Step, heard: (text: stri
 const say = (message: string, contract?: J) => ({ message, ...(contract ? { contract } : {}) });
 export const BUYER: Step = (_h, turn) => (turn === 1 ? { name: 'send_draft', input: say('Here is what we need by tomorrow.', DRAFT) } : { name: 'accept', input: say('These terms are fair and arrive in time.') });
 export const SELLER: Step = (_h, turn) => (turn === 1 ? { name: 'send_draft', input: say('Good brief. A second reader needs more time and money.', COUNTER) } : { name: 'deliver', input: { file: FILE } });
+
+export function anyTask(s: Scenario): { buyer: Provider; seller: Provider } {
+  const contract = {
+    work: `A plan for: ${s.title}.`, format: 'text/markdown', price: `${s.limits.seller.price / 1_000_000n}.00`, deliver_within_minutes: s.limits.buyer.minutes, checks: [],
+    criteria: [{ judge: 'The plan is complete.', weight: 100 }], pass_mark: 300, clauses: [{ title: 'Later goods', text: 'Invoiced apart from this contract.' }],
+  };
+  return {
+    buyer: standIn('buyer', () => ({ name: 'send_draft', input: say('Our draft.', contract) })),
+    seller: standIn('seller', (_h, turn) => (turn === 1 ? { name: 'accept', input: say('That works for us.') } : { name: 'deliver', input: { file: `# Plan\n\n${s.title}\n` } })),
+  };
+}

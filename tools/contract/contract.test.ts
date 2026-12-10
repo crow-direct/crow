@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openaiCompatible } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
-import { doWork, Negotiator, outside, revealed, LIMITS } from './agents.ts';
+import { doWork, Negotiator, outside, revealed, systemFor } from './agents.ts';
 import { contractFrom, contractOfProposal, redline, sameContract, termsOf, type Contract } from './contract.ts';
+import { BATCH, scenarioOf, SCENARIOS } from './scenarios.ts';
 import { COUNTER, DRAFT, FILE, MARK, standIn } from './stand-ins.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const contract = (over: J = {}): Contract => contractFrom({ ...DRAFT, ...over }) as Contract;
+const tea = scenarioOf('tea-shop')!;
+const LIMITS = tea.limits;
 const here = (f: string) => JSON.stringify(new URL(f, import.meta.url).href);
 
 describe('a contract two agents can both write (T-726)', () => {
@@ -66,7 +69,7 @@ describe('an agent inside its limits (T-726)', () => {
   it('sends a bad move back to the model, and keeps the reasoning of every try', async () => {
     const heard: string[] = [];
     const p = standIn('buyer', (_h, t) => ({ name: 'send_draft', input: { message: t === 1 ? 'I have 18 at most.' : 'Here is our draft.', contract: t === 2 ? { ...DRAFT, price: '40.00' } : DRAFT } }), (h) => heard.push(h));
-    const r = await new Negotiator('buyer', p, 'tUSD').next(undefined, undefined, 1);
+    const r = await new Negotiator('buyer', tea, p, 'tUSD').next(undefined, undefined, 1);
     expect(r.move).toMatchObject({ kind: 'draft', message: 'Here is our draft.' });
     expect(r.reasoning).toHaveLength(3);
     expect(heard[1]).toContain('states a limit');
@@ -75,13 +78,35 @@ describe('an agent inside its limits (T-726)', () => {
 
   it('cannot accept before there is a draft, or draft once its drafts are used up', async () => {
     const only = (name: string) => standIn('seller', () => ({ name, input: { message: 'Now.', contract: DRAFT } }));
-    await expect(new Negotiator('seller', only('accept'), 'tUSD').next(undefined, undefined, 1)).rejects.toThrow(/no usable move in 3 tries/);
-    await expect(new Negotiator('seller', only('send_draft'), 'tUSD').next(contract(), undefined, 7)).rejects.toThrow(/no usable move in 3 tries/);
+    await expect(new Negotiator('seller', tea, only('accept'), 'tUSD').next(undefined, undefined, 1)).rejects.toThrow(/no usable move in 3 tries/);
+    await expect(new Negotiator('seller', tea, only('send_draft'), 'tUSD').next(contract(), undefined, 7)).rejects.toThrow(/no usable move in 3 tries/);
   });
 
   it('delivers nothing when its file never passes the checks', async () => {
-    await expect(doWork(standIn('seller', () => ({ name: 'deliver', input: { file: 'sku,wrong\n1,2\n' } })), contract())).rejects.toThrow(/nothing was delivered/);
-    expect((await doWork(standIn('seller', () => ({ name: 'deliver', input: { file: FILE } })), contract())).file).toBe(FILE);
+    await expect(doWork(standIn('seller', () => ({ name: 'deliver', input: { file: 'sku,wrong\n1,2\n' } })), tea, contract())).rejects.toThrow(/nothing was delivered/);
+    expect((await doWork(standIn('seller', () => ({ name: 'deliver', input: { file: FILE } })), tea, contract())).file).toBe(FILE);
+  });
+});
+
+describe('the tasks (T-726)', () => {
+  it('climb in level, and each leaves room for a deal on the amount held and the time', () => {
+    expect(SCENARIOS.map((x) => x.level)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(BATCH).toHaveLength(5);
+    for (const { id, limits: l } of SCENARIOS) {
+      expect(l.seller.price < l.buyer.price, id).toBe(true);
+      expect(l.seller.minutes < l.buyer.minutes && l.seller.minutes > 46, id).toBe(true);
+    }
+  });
+
+  it("give neither agent the other's briefing or limits", () => {
+    for (const x of SCENARIOS) {
+      for (const [side, other] of [['buyer', 'seller'], ['seller', 'buyer']] as const) {
+        const told = systemFor(side, x, 'tUSD');
+        expect(told).toContain(x.facts[side]);
+        expect(told).not.toContain(x.facts[other]);
+        expect(told, x.id).not.toContain(`${x.limits[other].price / 1_000_000n} tUSD`);
+      }
+    }
   });
 });
 
@@ -116,7 +141,7 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
   });
   afterAll(() => world.close());
 
-  function run(buyer = 'BUYER', seller = 'SELLER', operators: string | undefined = world.urls.join(',')): Promise<{ code: number | null; out: string; record: J; sent: string[]; heard: Record<'buyer' | 'seller', string[]> }> {
+  function run(buyer = 'BUYER', seller = 'SELLER', operators: string | undefined = world.urls.join(','), o: { first?: string; args?: string[]; pair?: string } = {}): Promise<{ code: number | null; out: string; record: J; sent: string[]; heard: Record<'buyer' | 'seller', string[]> }> {
     const dir = mkdtempSync(join(tmpdir(), 't726-'));
     const script = `
       import { writeFileSync } from 'node:fs';
@@ -125,9 +150,10 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
       TextEncoder.prototype.encode = function (s) { if (typeof s === 'string') sent.push(s); return encode.call(this, s); };
       const real = globalThis.fetch;
       globalThis.fetch = (u, i) => { if (typeof i?.body === 'string') sent.push(i.body); return real(u, i); };
-      const { BUYER, SELLER, DRAFT, COUNTER, standIn } = await import(${here('./stand-ins.ts')});
+      ${o.first ?? ''}
+      const { anyTask, BUYER, SELLER, DRAFT, COUNTER, standIn } = await import(${here('./stand-ins.ts')});
       const { main } = await import(${here('./run.ts')});
-      const code = await main(['--out', process.argv[1]], { buyer: standIn('buyer', ${buyer}, (h) => heard.buyer.push(h)), seller: standIn('seller', ${seller}, (h) => heard.seller.push(h)) });
+      const code = await main(['--out', process.argv[1], ...${JSON.stringify(o.args ?? [])}], ${o.pair ?? `() => ({ buyer: standIn('buyer', ${buyer}, (h) => heard.buyer.push(h)), seller: standIn('seller', ${seller}, (h) => heard.seller.push(h)) })`});
       writeFileSync(process.argv[1] + '/seen.json', JSON.stringify({ sent, heard }));
       process.exit(code);`;
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HOLDBACK_'))), ...(operators ? { HOLDBACK_OPERATORS: operators } : {}) };
@@ -176,13 +202,22 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
   }, 60_000);
 
   it('never reaches the live operators by accident: with them loaded early, it stops and sends nothing', async () => {
-    const r = await run('BUYER', 'SELLER', '');
+    const r = await run('BUYER', 'SELLER', '', { first: `await import(${here('../../examples/goal-kit.ts')});` });
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain('stopped: the operator addresses loaded before this command chose its world (https://api.crow.direct');
     expect(r.out).toContain('nothing was sent');
     expect(r.record.steps).toEqual([]);
     expect(r.heard).toEqual({ buyer: [], seller: [] });
   }, 60_000);
+
+  it('with no operators named, starts its own SimChain and runs the five harder tasks one after the other', async () => {
+    const r = await run('', '', '', { args: ['--batch'], pair: 'anyTask' });
+    expect(r.code, r.out).toBe(0);
+    for (const id of BATCH) expect(r.out).toContain(`   ${id}: released`);
+    expect(r.out).toContain('at most $20 of model use in all');
+    expect(r.out.match(/; SimChain; test tokens only/g)).toHaveLength(5);
+    expect(r.out).not.toContain('chain 11155111');
+  }, 90_000);
 
   it('when the seller cannot do the work after the payment is held, the command says so', async () => {
     const r = await run('BUYER', `(h, t) => (t === 1 ? SELLER(h, t) : { name: 'deliver', input: { file: 'nonsense' } })`);

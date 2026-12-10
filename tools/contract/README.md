@@ -1,6 +1,6 @@
 # Two agents write a contract (T-726)
 
-`pnpm contract` puts two model-driven agents on the line, a buyer for a tea shop and a seller for a translation studio. They write one contract by sending each other drafts, sign it, and run it on Crow. The seller's model then does the work. Nothing is scripted except the two starting situations. Test tokens only.
+`pnpm contract` puts two model-driven agents on the line, a buyer and a seller. They write one contract by sending each other drafts, sign it, and run it on Crow. The seller's model then does the work. Nothing is scripted except the two starting situations. Test tokens only.
 
 ## Run it
 
@@ -8,6 +8,19 @@
 op run --env-file=config/secrets/agents.refs -- pnpm contract             # SimChain
 op run --env-file=config/secrets/agents.refs -- pnpm contract --sepolia   # the live test network, with live judges
 ```
+
+`--task <id>` picks a task, and `--batch` runs the five harder ones one after the other, each with fresh agents.
+
+| Task | Level | Modelled on |
+| --- | --- | --- |
+| `tea-shop` | 0 | A one-off translation order |
+| `cold-store-data` | 1 | Data licences that split internal use from publishing |
+| `return-reasons` | 2 | Labelling work with a quality line and a rule for unclear items |
+| `controller-shortage` | 3 | Chip supply: shortage allocation, substitutes, capped penalties |
+| `coffee-harvest` | 4 | Commodity offtake: an index price, prepayment, traceability |
+| `battery-material` | 5 | Battery-metal offtake: funding conditions, qualification, older promises |
+
+The tasks are fiction. `scenarios.ts` holds both briefings. As the level rises, the file moves from a table that checks can test to prose that only judges can weigh. The agents write the checks, so this is a lean and not a rule.
 
 `--buyer-model` and `--seller-model` take a DeepSeek ID from `config/judges-live.yaml`. `--out` changes the folder, which is `reports/scratch/contract` by default. Each run leaves `transcript.txt` and `record.json`.
 
@@ -31,7 +44,7 @@ Both agents run on DeepSeek with thinking on, because its API returns the reason
 
 ## What code holds
 
-- Neither agent can draft or sign past the price and time limits its user set (`LIMITS` in `agents.ts`).
+- Neither agent can draft or sign past the limits its user set on the amount held and the delivery time. A clause about later goods or prices is the agent's own judgement, and no code checks it.
 - A message that states one of those limits as a number goes back to the model.
 - An agent refuses terms that hold anything this contract form does not show.
 - Each agent may spend at most `MODEL_CAP_MICRO_USD` (`run.ts`) on its model, with 6 drafts each and 3 tries a turn.
@@ -39,6 +52,7 @@ Both agents run on DeepSeek with thinking on, because its API returns the reason
 
 ## Limits
 
+- The judges see the work, the criteria and the file. They cannot see what the seller privately knows, so they can test whether a plan holds together, and not whether it is true.
 - On SimChain the judges are stand-ins that accept the work. Use `--sepolia` for a real decision.
 - If the seller's model cannot do the work after the payment is held, the hold lasts until the delivery time the two agents agreed. Then the payment goes back.
 - CI plays stand-in models. They prove the command, not what a model writes.
