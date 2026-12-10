@@ -902,7 +902,7 @@ export class SimChain implements Settlement {
     const rec = this.recOf(tx, id);
     tx.useNonce(`mutual:${id}:${m.nonce}`);
     const prev = rec.state;
-    const late = prev.kind === 'Held' && m.releaseKey ? carried : undefined;
+    const late = prev.kind === 'Held' && !prev.returned && m.releaseKey ? carried : undefined;
     const next = this.stepped(prev, { type: 'mutual_settle', at: tx.at, message: m, rule: rec.club.rulebook.mutualSettlement, ...(late ? { delivery: late } : {}) });
     if (next.kind !== 'Settled') return refuse('invalid_state', `settlement led to ${next.kind}`);
     this.setState(tx, id, next);

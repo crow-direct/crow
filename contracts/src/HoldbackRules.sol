@@ -412,8 +412,9 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (!m.hasDelivery && (m.releaseKey || m.deliveryHash != bytes32(0) || s != Stage.Held)) {
             revert InvalidMessage();
         }
-        // After a delivery, the settlement names the posted one, as core requires (ADR-0029).
-        if (s != Stage.Held && m.deliveryHash != deliveryHashOf[id]) revert InvalidMessage();
+        // Once a delivery has landed, the settlement names the posted one, a returned one included (ADR-0029, ADR-0062).
+        bytes32 posted = deliveryHashOf[id];
+        if (posted != bytes32(0) && m.deliveryHash != posted) revert InvalidMessage();
         bytes32 tokenHash = H.tokenIdHash(t.token);
         bytes32 structHash = H.mutualHash(id, tokenHash, m);
         _requireSigned(t.buyer, structHash, m.buyerSignature);
