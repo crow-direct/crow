@@ -1,3 +1,4 @@
+import { MAX_PLAINTEXT_BYTES } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -37,7 +38,7 @@ export interface ResultMapping extends CallMapping {
   report?: string;
   reportCall?: CallMapping;
   files?: FilesMapping;
-  merge?: { path: string; into: string };
+  merge?: { path: string; into: string; maxBytes?: number };
   jobScope?: Record<string, string>;
 }
 export interface WorkspacePin {
@@ -453,18 +454,19 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     const call = prepare('sellerApi.result.files', { path: f.path }, 'file', { method: 'GET', body: undefined }, [], []);
     files = { list: pointerParts('sellerApi.result.files.list', f.list), into, same: f.list === f.into, call, maxCount: f.maxCount, maxTotalBytes: f.maxTotalBytes, encoding: f.encoding ?? 'utf8' };
   }
-  let merge: { call: Prepared; into: string[]; carries: boolean } | undefined;
+  let merge: { call: Prepared; into: string[]; carries: boolean; maxBytes: number } | undefined;
   if (rm.merge !== undefined) {
     const m = rm.merge;
-    if (!isRecord(m)) throw new Error('sellerApi.result.merge must be an object: path and into');
-    for (const k of Object.keys(m)) if (!['path', 'into'].includes(k)) throw new Error(`sellerApi.result.merge has a field the adapter does not take: ${short(k)}`);
+    if (!isRecord(m)) throw new Error('sellerApi.result.merge must be an object: path, into and maxBytes');
+    for (const k of Object.keys(m)) if (!['path', 'into', 'maxBytes'].includes(k)) throw new Error(`sellerApi.result.merge has a field the adapter does not take: ${short(k)}`);
     if (rm.reportCall !== undefined) throw new Error('sellerApi.result.merge and sellerApi.result.reportCall cannot both be set: the artifacts call adds to the result call\'s answer, which a report call replaces');
     if (typeof m.path !== 'string' || !m.path.split(/[/?#]/).includes('{{jobId}}')) throw new Error('sellerApi.result.merge.path must be a path under sellerApi.baseUrl with {{jobId}} as one whole segment');
     const into = pointerParts('sellerApi.result.merge.into', m.into);
     if (into.length === 0) throw new Error('sellerApi.result.merge.into must name a field inside the result, not the whole result');
     const carries = m.path.split(/[?#]/)[0]!.split('/').includes('{{workspace}}');
     if (workspace && !carries && !workspace.resultAt) throw new Error('sellerApi.result.merge needs sellerApi.workspace.resultPointer, or {{workspace}} in its path: the call runs only after the job is known to be in the pinned workspace');
-    merge = { call: prepare('sellerApi.result.merge', { path: m.path }, 'merge', { method: 'GET', body: undefined }, [], []), into, carries };
+    if (m.maxBytes !== undefined && !(Number.isSafeInteger(m.maxBytes) && m.maxBytes > 0 && m.maxBytes <= MAX_PLAINTEXT_BYTES)) throw new Error(`sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most ${MAX_PLAINTEXT_BYTES}`);
+    merge = { call: prepare('sellerApi.result.merge', { path: m.path }, 'merge', { method: 'GET', body: undefined }, [], []), into, carries, maxBytes: m.maxBytes ?? DELIVERY_CAP_BYTES };
   }
   let jobScope: Array<[string, string[]]> | undefined;
   if (rm.jobScope !== undefined) {
@@ -613,7 +615,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
       if (merge) {
         let got: { status: number; bytes: Uint8Array };
         try {
-          got = await send(merge.call, { jobId: v.jobId });
+          got = await send(merge.call, { jobId: v.jobId }, {}, merge.maxBytes);
         } catch (e) {
           throw new FilesNotAdded(`the artifacts call: ${plain((e as Error).message)}`);
         }
@@ -632,7 +634,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
         if (Object.hasOwn(parent, last)) throw new FilesNotAdded(`the result already has a field at ${plain(rm.merge.into)}`);
         Object.defineProperty(parent, last, { value: added, enumerable: true, writable: true, configurable: true });
         done = new TextEncoder().encode(JSON.stringify(doc));
-        if (done.length > DELIVERY_CAP_BYTES) throw new FilesNotAdded(`the result with its artifacts is ${done.length} bytes, more than the delivery cap of ${DELIVERY_CAP_BYTES}`);
+        if (done.length > merge.maxBytes) throw new FilesNotAdded(`the result with its artifacts is ${done.length} bytes, more than ${merge.maxBytes === DELIVERY_CAP_BYTES ? 'the delivery cap' : 'merge.maxBytes'} of ${merge.maxBytes}`);
       }
       if (reportCall) {
         const second = await send(reportCall, v);
