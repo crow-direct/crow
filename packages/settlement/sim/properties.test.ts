@@ -48,7 +48,7 @@ function checkInvariants(chain: SimChain): void {
   const settlements = new Map<string, number>();
   for (const e of chain.log()) if (SETTLING.has(e.type)) settlements.set(e.commitmentId!, (settlements.get(e.commitmentId!) ?? 0) + 1);
   for (const [id, n] of settlements) expect(n, `settled more than once: ${id}`).toBe(1);
-  expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D132)').toEqual([]);
+  expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D133)').toEqual([]);
   expect(chain.log().filter((e) => e.type.startsWith('bond.')), 'no adjudicator bond moves in either profile (crow-spec ADR-0072, D132)').toEqual([]);
   for (const k of Object.keys(ledger)) expect(/^0x[0-9a-f]{40}$|^escrow:0x[0-9a-f]{64}$/.test(k), `the ledger holds only party and escrow accounts, not ${k}`).toBe(true);
 }

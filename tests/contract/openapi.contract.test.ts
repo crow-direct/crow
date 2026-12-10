@@ -264,7 +264,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const b = await held();
     await b.seller.deliver(b.terms, new TextEncoder().encode('customer_id,email\n'));
     expect((await b.buyer.waitFor(b.id, ['Released', 'Refunded'])).escrowState).toBe('Refunded');
-    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072, D132): the prepare route answers a problem.
+    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072, D133): the prepare route answers a problem.
     const refused = await b.seller.call('POST', '/v1/prepare/appeal', { commitmentId: b.id, appellant: b.seller.address }).then(() => 'prepared', (e: Error) => e.message);
     expect(refused).toMatch(/invalid_state/);
     const appealBody = { commitmentId: b.id, appellant: 'seller', appellantAddress: b.seller.address, grounds: 'wrong-outcome', bond: { token: 'tUSD', amount: '1' }, filedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };

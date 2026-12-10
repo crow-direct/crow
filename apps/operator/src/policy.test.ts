@@ -62,6 +62,16 @@ describe('refuseParties: an operator refuses to relay for one party', () => {
     expect((await post(op2.url))[0]).not.toBe(403);
   });
 
+  it('a malformed appeal body never reaches the policy: 400 invalid_terms, and the policy is never called', async () => {
+    const seen: unknown[] = [];
+    const op1 = await w.operator('op-1', { policy: (op) => (seen.push(op), undefined) });
+    await new Holdback({ operators: [op1.url] }).hold(await holdOf(w.deal));
+    const before = seen.length;
+    const r = await fetch(`${op1.url}/v1/commitments/${w.deal.id}/appeals`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ commitmentId: w.deal.id, grounds: 42 }) });
+    expect([r.status, ((await r.json()) as { type: string }).type.split('/').at(-1)]).toEqual([400, 'invalid_terms']);
+    expect(seen.length).toBe(before);
+  });
+
   it('relays for everyone else: a policy naming another address does not refuse this deal', async () => {
     const op1 = await w.operator('op-1', { policy: refuseParties([w.cast.appeal.address]) });
     const r = await new Holdback({ operators: [op1.url] }).hold(await holdOf(w.deal));
