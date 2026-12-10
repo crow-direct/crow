@@ -28,6 +28,7 @@ const FOUR_DAYS_SEC = 4 * 86_400;
 
 let world: SimWorld;
 let stub: StubSellerApi | undefined;
+const NOT_PRICED = 'the seller could not price this scope';
 const adapters: RunningAdapter[] = [];
 const acct = (label: string) => world.info.accounts.find((a) => a.label === label)!;
 const agent = (label: string) => new Agent(world.info.operators, acct(label).privateKey as Hex, Buffer.from(acct(label).encryptionSecretKey, 'base64url'));
@@ -162,6 +163,7 @@ describe('seller adapter: quote to offer', () => {
       const { running } = await adapter({}, { quoteOverride: { price: { token: 'tUSD', amount } } });
       const r = await quoteFor(running, agent('buyer-1'));
       expect(r.status, String(amount)).toBe(502);
+      expect(r.body, String(amount)).toEqual({ type: 'seller_api_failed', detail: `${NOT_PRICED}: the seller's API sent a price that is not base units`, cause: { code: 'price_unreadable' } });
       expect(running.deals()).toEqual([]);
       await running.close();
       await stub!.close();
@@ -173,7 +175,7 @@ describe('seller adapter: quote to offer', () => {
     const { running, lines } = await adapter({}, { token: 'tUSDC' });
     const r = await quoteFor(running, agent('buyer-1'));
     expect(r.status).toBe(502);
-    expect(r.body).toEqual({ type: 'seller_api_failed', detail: 'the seller could not price this scope' });
+    expect(r.body).toEqual({ type: 'seller_api_failed', detail: `${NOT_PRICED}: the seller's API priced in another token than tUSD`, cause: { code: 'token_mismatch' } });
     expect(lines.join('\n')).toContain("Quote refused: the seller API priced in tUSDC; this settlement layer's token is tUSD (tUSD).");
     expect(running.deals()).toEqual([]);
   });
@@ -191,7 +193,7 @@ describe('seller adapter: quote to offer', () => {
   it('passes the seller API\'s refusal reason to the buyer as sellerReason, beside its own detail', async () => {
     const { r, lines, deals } = await refusedWith(422, { reason: 'The arm is booked until Friday; ask again then.' });
     expect(r.status).toBe(502);
-    expect(r.body).toEqual({ type: 'seller_api_failed', detail: 'the seller could not price this scope', sellerReason: 'The arm is booked until Friday; ask again then.' });
+    expect(r.body).toEqual({ type: 'seller_api_failed', detail: `${NOT_PRICED}: the seller's API refused to price it`, sellerReason: 'The arm is booked until Friday; ask again then.', cause: { code: 'api_refused' } });
     expect(lines.join('\n')).toContain('Quote refused by the seller API: "The arm is booked until Friday; ask again then."');
     expect(deals).toEqual([]);
   });
@@ -204,12 +206,33 @@ describe('seller adapter: quote to offer', () => {
     expect(odd.r.body.sellerReason).toBe('not now, sorry');
   });
 
-  it('answers as before when the refusal carries no usable reason', async () => {
-    for (const [status, body] of [[422, { detail: 'no' }], [500, 'not json'], [422, { reason: 42 }], [422, { reason: ['a'] }], [422, { reason: '\u200b\u0000  ' }], [503, null], [503, { reason: 'ServiceUnavailable' }], [429, { reason: 'rate limited, retry in 30 s' }], [408, { reason: 'timeout' }], [500, { reason: 'boom' }]] as Array<[number, unknown]>) {
-      const { r, deals } = await refusedWith(status, body);
+  it('names the cause when the refusal carries no usable reason, and passes none of the seller API\'s words', async () => {
+    const status = (n: number) => [`the seller's API answered HTTP ${n}`, { code: 'api_status', apiStatus: n }] as const;
+    const busy = ["the seller's API is busy; ask again later", { code: 'api_busy' }] as const;
+    for (const [code, body, [words, cause]] of [[422, { detail: 'no' }, status(422)], [500, 'not json', status(500)], [422, { reason: 42 }, status(422)], [422, { reason: ['a'] }, status(422)], [422, { reason: '\u200b\u0000  ' }, status(422)], [503, null, busy], [503, { reason: 'ServiceUnavailable' }, busy], [429, { reason: 'rate limited, retry in 30 s' }, busy], [408, { reason: 'timeout' }, status(408)], [500, { reason: 'boom' }, status(500)]] as Array<[number, unknown, readonly [string, unknown]]>) {
+      const { r, deals } = await refusedWith(code, body);
       expect(r.status, JSON.stringify(body)).toBe(502);
-      expect(r.body, JSON.stringify(body)).toEqual({ type: 'seller_api_failed', detail: 'the seller could not price this scope' });
+      expect(r.body, JSON.stringify(body)).toEqual({ type: 'seller_api_failed', detail: `${NOT_PRICED}: ${words}`, cause });
       expect(deals).toEqual([]);
+    }
+  });
+
+  it('names the cause when the seller API does not answer or sends a time that is not whole seconds', async () => {
+    const down = await adapter({ sellerApi: { quote: 'http://127.0.0.1:9/quote', start: 'http://127.0.0.1:9/jobs', result: 'http://127.0.0.1:9/jobs/{jobId}/result' } });
+    const r = await quoteFor(down.running, agent('buyer-1'));
+    expect(r.status).toBe(502);
+    expect(r.body).toEqual({ type: 'seller_api_failed', detail: `${NOT_PRICED}: the seller's API did not answer`, cause: { code: 'api_unreachable' } });
+    await down.running.close();
+    await stub!.close();
+    stub = undefined;
+    for (const deliverWithinSec of [-1, 1.5, '60']) {
+      const { running } = await adapter({}, { quoteOverride: { deliverWithinSec } });
+      const t = await quoteFor(running, agent('buyer-1'));
+      expect(t.body, String(deliverWithinSec)).toEqual({ type: 'seller_api_failed', detail: `${NOT_PRICED}: the seller's API sent a delivery or validity time that is not whole seconds`, cause: { code: 'timing_unreadable' } });
+      expect(running.deals()).toEqual([]);
+      await running.close();
+      await stub!.close();
+      stub = undefined;
     }
   });
 
@@ -218,9 +241,9 @@ describe('seller adapter: quote to offer', () => {
     const { r, deals } = await refusedWith(422, { reason: said });
     expect(r.status).toBe(502);
     expect(r.body.type).toBe('seller_api_failed');
-    expect(r.body.detail).toBe('the seller could not price this scope');
+    expect(r.body.detail).toBe(`${NOT_PRICED}: the seller's API refused to price it`);
     expect(r.body.sellerReason).toBe(said);
-    expect(Object.keys(r.body).sort()).toEqual(['detail', 'sellerReason', 'type']);
+    expect(Object.keys(r.body).sort()).toEqual(['cause', 'detail', 'sellerReason', 'type']);
     expect(deals).toEqual([]);
   });
 
