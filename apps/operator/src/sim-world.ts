@@ -51,7 +51,6 @@ export interface SimWorldOptions {
   publishSecrets?: boolean;
   spareAccounts?: number;
   balance?: bigint;
-  bond?: bigint;
   fee?: bigint;
   judges?: Partial<Record<AdjudicatorRole, FakeScript>>;
   pollMs?: number;
@@ -98,7 +97,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const host = options.host ?? '127.0.0.1';
   const labels = options.accounts ?? DEFAULT_ACCOUNTS;
   const balance = options.balance ?? 10_000n * TUSD;
-  const bond = options.bond ?? 25_000n * TUSD;
   const fee = { token: TOKEN, amount: (options.fee ?? TUSD).toString() } as AdjudicatorRegistration['fee']['min'];
   const onError = options.onError ?? ((e: Error) => console.error(`sim adjudicator: ${e.message}`));
   const publishSecrets = options.publishSecrets ?? true;
@@ -339,7 +337,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     accounts: named.map(accountView),
     economics: {
       adjudicationFeeMin: fee.amount,
-      adjudicatorBond: bond.toString(),
       appealBondRateBps: String(rb.appealBondRateBps),
       appealFee: rb.appealFee.amount,
       defaultOutcomeSellerCompensationRateBps: String(rb.defaultOutcome.judged.sellerCompensationRateBps),

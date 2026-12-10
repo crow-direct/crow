@@ -21,12 +21,11 @@ const SETTLING = new Set(['settlement.released', 'settlement.refunded', 'settlem
 interface Params {
   prices: bigint[];
   compBps: number;
-  bondBps: number;
 }
 
 async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ chain: SimChain; genesis: Genesis; deals: Deal[]; cast: Cast }> {
   const cast = simCast('prop');
-  const rulebook = { ...SIM_RULEBOOK, appealBondRateBps: p.bondBps, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: p.compBps } } };
+  const rulebook = { ...SIM_RULEBOOK, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: p.compBps } } };
   const club = simClub(simActor('club-operator', 'prop').address, rulebook);
   const genesis = await simGenesis({
     cast,
@@ -84,7 +83,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 2, arbitrary: fc.record({ a: fc.constant('mutual' as const), d: deal, sellerBps: fc.integer({ min: 0, max: 10000 }), releaseKey: fc.boolean(), over: fc.boolean() }) },
   { weight: 4, arbitrary: fc.record({ a: fc.constant('trigger' as const), d: deal, kind: fc.constantFrom(...TIMEOUT_KINDS) }) },
   { weight: 3, arbitrary: fc.constantFrom(1, 5, 60, 300, 600, 1200, 3600).map((seconds) => ({ a: 'advance' as const, seconds })) },
-  { weight: 4, arbitrary: deal.map((d) => ({ a: 'timeout' as const, d })) },
+  { weight: 5, arbitrary: deal.map((d) => ({ a: 'timeout' as const, d })) },
   { weight: 1, arbitrary: fc.constant({ a: 'resubmit' as const }) },
   { weight: 1, arbitrary: deal.map((d) => ({ a: 'validate' as const, d })) },
 );
@@ -92,7 +91,6 @@ const action: fc.Arbitrary<Action> = fc.oneof(
 const params: fc.Arbitrary<Params> = fc.record({
   prices: fc.array(fc.bigInt({ min: 1n, max: 3_000_000_000n }), { minLength: 3, maxLength: 3 }),
   compBps: fc.integer({ min: 0, max: 10000 }),
-  bondBps: fc.integer({ min: 0, max: 10000 }),
 });
 
 async function nextFor(chain: SimChain, d: Deal): Promise<Submission | null> {
@@ -313,7 +311,7 @@ describe('settle-once race between a mutual settlement and a decision', () => {
   it('applies whichever arrives first and refuses the other, in either order', async () => {
     await fc.assert(
       fc.asyncProperty(fc.boolean(), fc.integer({ min: 0, max: 10000 }), fc.constantFrom('accept' as const, 'reject' as const), async (settleFirst, bps, outcome) => {
-        const { chain, deals } = await build({ prices: [2_000_000_000n], compBps: 1000, bondBps: 500 });
+        const { chain, deals } = await build({ prices: [2_000_000_000n], compBps: 1000 });
         const d = deals[0]!;
         for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) expect((await chain.submit(await s)).ok).toBe(true);
         const settle = await d.mutual({ payouts: d.split((2_000_000_000n * BigInt(bps)) / 10000n) });
@@ -334,7 +332,7 @@ describe('the default outcome with no adjudicator bond (crow-spec ADR-0072, D132
   it('refunds the buyer the price and the fee and pays the seller nothing, whatever compensation rate the rulebook names', async () => {
     await fc.assert(
       fc.asyncProperty(fc.bigInt({ min: 1n, max: 3_000_000_000n }), fc.integer({ min: 0, max: 10000 }), async (price, compBps) => {
-        const { chain, deals, cast } = await build({ prices: [price], compBps, bondBps: 500 });
+        const { chain, deals, cast } = await build({ prices: [price], compBps });
         const d = deals[0]!;
         for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) expect((await chain.submit(await s)).ok).toBe(true);
         const read = async () => Object.values(await chain.balances([cast.buyer.address, cast.seller.address])).map((b) => BigInt(b.amount));

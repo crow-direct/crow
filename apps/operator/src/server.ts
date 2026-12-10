@@ -66,7 +66,7 @@ import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, 
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
 import { fieldOf, problemBody, problemHeaders, statusOf, type ApiProblem, type ApiProblemType, type ProblemMembers } from './problems.js';
-import type { Registry } from './registry.js';
+import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
@@ -817,8 +817,7 @@ export class Operator {
 
   private async listingOf(stored: StoredRegistration): Promise<Record<string, unknown>> {
     const r = stored.record;
-    const zero = { token: r.fee.min.token, amount: '0' } as TokenAmount;
-    const bond = this.o.registry.adjudicators().find((x) => lc(x.address) === lc(r.address))?.bond ?? { junior: zero, senior: zero, reserved: zero };
+    const bond = noBond(r.fee.min.token);
     const defaults: Partial<Record<string, Address>> = this.o.registry.defaultAdjudicators ?? {};
     const defaultFor = (['primary', 'fallback', 'appeal'] as const).filter((role) => defaults[role] && lc(defaults[role]) === lc(r.address));
     return {

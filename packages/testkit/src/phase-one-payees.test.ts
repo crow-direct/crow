@@ -1,7 +1,7 @@
 // A club whose rulebook says `payoutsTo: any`, which is not in phase one, on a phase-one world (T-386). The phase-one contracts pay a mutual
 // SimChain-only fixtures run, the club's `any` still allows it (D23).
 import { commitmentId, type Payout, type SettlementProfile } from '@holdback/core';
-import { Deal, SIM_RULEBOOK, SimChain, sign, simActor, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
+import { Deal, SIM_RULEBOOK, SimChain, simActor, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
 import { keccak256, stringToBytes } from 'viem';
 import { describe, expect, it } from 'vitest';
 
@@ -22,11 +22,7 @@ async function heldDeal(profile: SettlementProfile): Promise<{ chain: SimChain; 
     d.id = commitmentId(d.terms);
     d.seed = keccak256(stringToBytes(`seed/${d.id}`));
   }
-  const accepted = await deal.accept();
-  if (accepted.kind !== 'adjudicator_accept') throw new Error('unreachable');
-  const { signature: _sig, ...body } = accepted.message; // eslint-disable-line @typescript-eslint/no-unused-vars
-  const acceptance = profile === 'phase_one' ? { kind: 'adjudicator_accept' as const, message: await sign(cast.primary, { ...body, bondReserved: { ...body.bondReserved, amount: '0' as typeof body.bondReserved.amount } }) } as typeof accepted : accepted;
-  for (const s of [await deal.offer(), acceptance, await deal.agreeAndFund()]) {
+  for (const s of [await deal.offer(), await deal.accept(), await deal.agreeAndFund()]) {
     const r = await chain.submit(s);
     if (!r.ok) throw new Error(`refused: ${r.problem.type}: ${r.problem.detail}`);
   }
