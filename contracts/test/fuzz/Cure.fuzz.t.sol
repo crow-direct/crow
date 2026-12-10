@@ -5,8 +5,6 @@ import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {CureBase} from "../unit/Cure.t.sol";
 
-/// crow#982, ADR-0062: fuzzed cure counts and times. A cure lands exactly while `now < deliverBy`, never moves money
-/// or a deadline, and never shares an instant with the reclaim: one splits time at `deliverBy` as the other does.
 contract CureFuzzTest is CureBase {
     function testFuzz_cures_countEachReturn_andMoveNoMoneyOrDeadline(uint8 rawN, uint256 timeSeed) public {
         uint256 n = bound(rawN, 1, 24);
@@ -47,8 +45,6 @@ contract CureFuzzTest is CureBase {
         assertEq(uint8(_stage(id)), uint8(late ? IHoldbackRules.Stage.Delivered : IHoldbackRules.Stage.Held));
     }
 
-    /// The race with the reclaim: at any instant, a deal returned for cure is either still curable (the seller may
-    /// redeliver) or reclaimable, never both and never neither.
     function testFuzz_redeliveryAndReclaim_splitTimeAtDeliverBy(uint64 rawAt) public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
@@ -65,8 +61,6 @@ contract CureFuzzTest is CureBase {
         assertEq(redelivered, at < t.timing.deliverBy);
     }
 
-    /// The race with the decision: a cure and a reject from the same adjudicator split time at deliverBy too, so a
-    /// defect found just before it is returned, and one found from it is rejected.
     function testFuzz_cureOrReject_neverBothAtOneInstant(uint64 rawAt) public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
@@ -83,8 +77,6 @@ contract CureFuzzTest is CureBase {
         assertEq(cured, at < t.timing.deliverBy);
     }
 
-    /// The buyer may take the returned delivery at any time while the deal stays in Held; once the reclaim lands,
-    /// it cannot.
     function testFuzz_buyerAcceptOfTheReturnedDelivery_racesOnlyTheReclaim(uint64 rawAt, bool reclaimFirst) public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);

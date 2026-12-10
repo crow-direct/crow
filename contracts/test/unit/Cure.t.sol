@@ -7,11 +7,7 @@ import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {Base} from "./Base.sol";
 
-/// crow#982, ADR-0062: the seller's right to cure. Before `deliverBy` the adjudicator whose turn it is may return a
-/// delivery with a defect; the deal goes back to Held, the seller delivers again with the same attempt, no fee is paid,
-/// no seed is revealed, and no deadline moves.
 abstract contract CureBase is Base {
-    /// The delivery a seller posts after its `n`-th return: the fixture's delivery with a later `submittedAt`.
     function _redelivery(uint256 n) internal view returns (H.Delivery memory d, H.KeyProof memory k) {
         (d, k) = _delivery();
         d.submittedAt += uint64(n);
@@ -22,7 +18,6 @@ abstract contract CureBase is Base {
         rules.deliver(t, d, _deliverySig(id, d, SELLER_PK));
     }
 
-    /// A cure decision: no seed, no beacon, no key, expiring at `deliverBy`.
     function _cure(H.Terms memory t, uint8 role) internal pure returns (H.Decision memory m) {
         m = _decision(role, H.OUTCOME_CURE);
         m.seed = bytes32(0);
@@ -38,7 +33,6 @@ abstract contract CureBase is Base {
         rules.decide(t, _primaryCure(t, id), _noDelivery(), "");
     }
 
-    /// Escalates a delivered deal and warps past the escalation's beacon round, as the appeal adjudicator waits.
     function _escalate(H.Terms memory t, bytes32 id) internal returns (uint64 round) {
         rules.decide(t, _primary(t, id, H.OUTCOME_ESCALATE), _noDelivery(), "");
         round = rules.BEACON().roundAt(rules.dealOf(id).t1) + 1;
@@ -124,7 +118,6 @@ contract CureTest is CureBase {
         rules.deliver(t, d, sig);
     }
 
-    /// The cure decision names the returned delivery, which can never be posted again, so it cannot apply twice.
     function test_cure_cannotBeReplayedAfterARedelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
@@ -223,8 +216,6 @@ contract CureTest is CureBase {
         assertFalse(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_CURE));
     }
 
-    /// crow#982 red team: an escalation publishes the primary's seed and fixes the appeal round, so a cure from
-    /// Escalated would let the seller redeliver against a panel it can compute. Only the primary cures, in Delivered.
     function test_appealAdjudicator_cannotCure_andRejectsTheDefectInstead() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
@@ -259,7 +250,6 @@ contract CureTest is CureBase {
         rules.decide(t, again, d, sig);
     }
 
-    /// A decision that carries a new delivery in Held after a return lands it as the cure, then applies.
     function test_decisionCarryingACure_landsItAndDecides() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
@@ -334,7 +324,6 @@ contract CureTest is CureBase {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Settled));
     }
 
-    /// ADR-0062 §9: a cure lands before deliverBy, so it keeps judgeBy, fallbackBy and the escrow's expiry.
     function test_windows_aCureMovesNoDeadline() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);

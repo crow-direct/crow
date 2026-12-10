@@ -6,10 +6,6 @@ import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {CureBase} from "../unit/Cure.t.sol";
 
-/// @title CureHandler
-/// @notice crow#982, ADR-0062: drives random interleavings of deliveries, cures, redeliveries, escalations, decisions,
-///         the buyer's accept of a returned delivery, the reclaim and the fallback, across `deliverBy`, from random
-///         relayers. Ghost counters record what the rules must never do; `CureInvariants` asserts them.
 contract CureHandler is CureBase {
     error Refused();
 
@@ -17,24 +13,24 @@ contract CureHandler is CureBase {
 
     H.Terms[] internal _t;
     bytes32[] public ids;
-    mapping(bytes32 => uint256) public nextDelivery; // the index of the seller's next fresh delivery
-    mapping(bytes32 => bytes32[]) internal _returned; // every delivery returned on the deal, in order
+    mapping(bytes32 => uint256) public nextDelivery;
+    mapping(bytes32 => bytes32[]) internal _returned;
 
-    mapping(bytes32 => uint256) public cures; // returns that landed
-    mapping(bytes32 => uint256) public landed; // deliveries that landed, the first included
+    mapping(bytes32 => uint256) public cures;
+    mapping(bytes32 => uint256) public landed;
     mapping(bytes32 => uint256) public closings;
-    mapping(bytes32 => uint8) public closedBy; // StateOracle's reason codes: 1 decided, 2 early, 4 reclaimed
-    mapping(bytes32 => uint8) public closedDecider; // StateOracle's decider codes: 1 primary
+    mapping(bytes32 => uint8) public closedBy;
+    mapping(bytes32 => uint8) public closedDecider;
     uint8 internal _reason;
     uint8 internal _decider;
-    uint256 public lateCure; // a cure landed at or after deliverBy
-    uint256 public cureMovedMoney; // a cure changed the escrow's hold or a balance
-    uint256 public returnedLanded; // a returned delivery landed again
-    uint256 public reclaimMismatch; // a reclaim of a Held deal refused when due, or applied before deliverBy
-    uint256 public timelyCureRefused; // a primary's well-formed cure in Delivered before deliverBy was refused
-    uint256 public escalatedCureTried; // cures relayed in Escalated (coverage)
-    uint256 public escalatedCureLanded; // a cure landed in Escalated, where the seeds are known
-    uint256 public deadlineMoved; // a primary decision landed at or after judgeBy, or triggerFallback was refused when due
+    uint256 public lateCure;
+    uint256 public cureMovedMoney;
+    uint256 public returnedLanded;
+    uint256 public reclaimMismatch;
+    uint256 public timelyCureRefused;
+    uint256 public escalatedCureTried;
+    uint256 public escalatedCureLanded;
+    uint256 public deadlineMoved;
     string public lastViolation;
 
     constructor() {
@@ -131,8 +127,6 @@ contract CureHandler is CureBase {
         }
     }
 
-    /// The index `n` whose `_redelivery(n)` hashes to `dh`: the seller's deliveries are its fixture with
-    /// `submittedAt` advanced by `n`.
     function _indexOf(bytes32 id, bytes32 dh) internal view returns (uint256 n) {
         for (; n < nextDelivery[id]; n++) {
             (H.Delivery memory d,) = _redelivery(n);
