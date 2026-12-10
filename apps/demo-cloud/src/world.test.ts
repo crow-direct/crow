@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { HOLD_MARGIN_SEC, LIVE_REGISTRY_2_URI, liveRegistry2, markerFake, placeholderRegistry } from '@holdback/adjudicator';
-import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, isPruned, offeredTermsOf, signTerms, verifyRegistration, type AdjudicatorRegistration, type AnyCommitmentTerms, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, isPruned, offeredTermsOf, signMessage, signTerms, verifyRegistration, type AdjudicatorRegistration, type AnyCommitmentTerms, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
 import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
 import { encodePublicKey, generateEncryptionKeyPair } from '@holdback/core/crypto';
@@ -425,7 +425,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
       expect(listed.map((x: J) => x.address)).toEqual(slate);
       for (const [i, x] of listed.entries()) {
         expect(await verifyRegistration(holdbackDomain(31337), x)).toBe(true);
-        expect(x.observed).toMatchObject({ bond: 'bonded', expired: false, defaultFor: [['primary', 'fallback', 'appeal'][i]] });
+        expect(x.observed).toMatchObject({ bond: 'none', expired: false, defaultFor: [['primary', 'fallback', 'appeal'][i]] });
       }
     }
     expect((await rows(storage)).map((r) => [r.record.address, r.seq])).toEqual(slate.map((a: string, i: number) => [a, i]).sort());
@@ -483,7 +483,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     expect(second.world.telemetry.usage().rows).toEqual({ ar: 5 });
   });
 
-  it('reads any named adjudicator\'s bond live: one without a bond gets a notice as primary and is refused as fallback (ADR-0030 §5)', async () => {
+  it('names no bond for an adjudicator without one, as primary or as fallback (crow-spec ADR-0072, D133)', async () => {
     const { urls } = await serve({}, new MemoryStorage(), undefined, { passes: false });
     const d = await discovery(urls);
     const outsider = testAccount('t-221/world-unbonded');
@@ -491,10 +491,9 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
     const asPrimary = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary: outsider.address, fallback, appeal } }))).json()) as J;
-    expect(asPrimary.notices.join(' ')).toMatch(new RegExp(`primary adjudicator ${outsider.address.toLowerCase()} has no bond`, 'i'));
-    const asFallback = await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary, fallback: outsider.address, appeal } }));
-    expect(asFallback.status).toBe(400);
-    expect(((await asFallback.json()) as J).detail).toMatch(/fallback adjudicator .* free bond, less than the price/);
+    expect((asPrimary.notices ?? []).join(' ')).not.toMatch(/bond/);
+    const asFallback = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary, fallback: outsider.address, appeal } }))).json()) as J;
+    expect([asFallback.detail ?? '', ...(asFallback.notices ?? [])].join(' ')).not.toMatch(/bond/);
   });
 
   it('a world created before registrations gets its rows on its next open; a changed record is signed again with a later issuedAt', async () => {
@@ -1350,6 +1349,15 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms as AnyCommitmentTerms) };
     return { [key]: e };
   };
+  const withReservedBond = async (w: Stored): Promise<Record<string, unknown>> => {
+    const [key, e] = (await journalOf(w.storage)).find(([, e]) => e.op === 'submit' && e.submission.kind === 'adjudicator_accept')!;
+    const { signature: _drop, ...unsigned } = e.submission.message;
+    void _drop;
+    const message = { ...unsigned, bondReserved: { token: 'tUSD', amount: '25000000' } };
+    const secret = (await w.storage.get<{ secret: string }>('meta'))!.secret;
+    e.submission.message = { ...message, signature: await signMessage(testAccount(`demo-adjudicator-a/${secret}`).privateKey, holdbackDomain(SIM_CHAIN_ID), message) };
+    return { [key]: e };
+  };
   const withAppealWindowPruned = async (w: Stored) => {
     const entry = await offerEntryOf(w.storage, w.id);
     expect(isPruned(entry[1].submission.commitment)).toBe(true);
@@ -1371,6 +1379,7 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     { name: 'terms with a non-zero appeal window, their bodies still stored', edit: withAppealWindowAndBodies, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
     // A party appeal is not in phase one, nor on SimChain: the replay refuses this old entry.
     { name: 'a party appeal after the first decision', edit: withPartyAppeal, kind: 'appeal', problem: /invalid_terms: SimChain takes no submission of kind appeal/ },
+    { name: 'an acceptance that reserved the price as a bond', edit: withReservedBond, kind: 'adjudicator_accept', problem: /acceptance_mismatch: no adjudicator bond exists/ },
   ];
 
   it.each(OLD_JOURNALS)('a full-profile journal with $name fails to open with one clear error and leaves storage as it was', async ({ edit, kind, problem }) => {

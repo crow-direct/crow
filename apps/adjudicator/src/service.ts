@@ -242,15 +242,11 @@ export class Adjudicator {
     const p = cfg.settlement;
     const ct = (uri: string) => `the store read of ${/(sha256:[0-9a-f]{64})$/.exec(uri)?.[1] ?? 'a ciphertext'}`;
     this.#port = {
-      get phaseOne() {
-        return p.phaseOne ?? false;
-      },
       now: () => p.now(),
       randomness: (c) => p.randomness(c),
       offers: (a) => this.#read('the offer list', () => p.offers(a)),
       tasks: (a) => this.#read('the task list', () => p.tasks(a)),
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
-      bondCover: (a, c) => this.#read('the bond read', () => p.bondCover(a, c)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
       ...(p.policy ? { policy: (h: Hex32) => this.#read('the policy read', () => p.policy!(h), `policy|${h}`) } : {}),
@@ -384,7 +380,7 @@ export class Adjudicator {
       await this.#unit(c.id, async () => {
         try {
           const declined =
-            this.#termsMismatch(c) ?? (await this.#turnProblem(c, 'fallback', { consented: c.adjudication.adjudicator.toLowerCase() === this.address, cover: true })) ?? (await this.#runnable(c, 'fallback'));
+            this.#termsMismatch(c) ?? this.#turnProblem(c, 'fallback', { consented: c.adjudication.adjudicator.toLowerCase() === this.address }) ?? (await this.#runnable(c, 'fallback'));
           if (declined) report.refused.push({ commitmentId: c.id, problem: declined });
           else if ((await port.triggerFallback(c.id)).ok) report.triggered.push(c.id);
         } catch (e) {
@@ -557,7 +553,7 @@ export class Adjudicator {
       policyHash: adjudication.policyHash,
       registryHash: adjudication.registryHash,
       fee: adjudication.fee,
-      bondReserved: this.#cfg.settlement.phaseOne ? ({ token: c.price.token, amount: '0' } as TokenAmount) : c.price,
+      bondReserved: { token: c.price.token, amount: '0' } as TokenAmount,
       nonce: keccak256(concat([toBytes(c.id), stringToBytes('holdback.acceptance-nonce.v1')])),
       expiresAt: c.timing.offerExpiresAt,
     };
@@ -602,7 +598,7 @@ export class Adjudicator {
   async declines(c: DecisionTask['commitment'], role: DecisionTask['role']): Promise<Problem | null> {
     if (role === 'primary') return this.#offerProblem(c) ?? (await this.#referenceProblem(c)) ?? (await this.#cfg.offerGate?.(c)) ?? (await this.#cfg.acceptLimit?.check(c)) ?? null;
     const consented = c.adjudication.adjudicator.toLowerCase() === this.address;
-    return this.#termsMismatch(c) ?? (await this.#turnProblem(c, role, { consented, cover: false, ahead: true })) ?? (await this.#runnable(c, role));
+    return this.#termsMismatch(c) ?? this.#turnProblem(c, role, { consented, ahead: true }) ?? (await this.#runnable(c, role));
   }
 
   async cannotJudge(c: Pick<DecisionTask['commitment'], 'adjudication'> & Partial<Pick<DecisionTask['commitment'], 'acceptance'>>, role: DecisionTask['role']): Promise<Problem | null> {
@@ -623,9 +619,7 @@ export class Adjudicator {
   #untrusted(role: 'fallback' | 'appeal', who: Address, what: 'offer' | 'fallback turn' | 'terms'): Problem | null {
     const trusted = this.#trusted();
     if (trusted.includes(who.toLowerCase())) return null;
-    const why = this.#port.phaseOne
-      ? `on the phase-one contracts the appeal adjudicator decides every escalation, and its decision is final; ${this.#cfg.name} escalates only to an adjudicator it trusts (ADR-0031 §8, D29)`
-      : `an appeal decided by an untrusted adjudicator could pay the price from this adjudicator's bond (${what === 'offer' ? 'T-212' : 'T-221, ADR-0030 §6'})`;
+    const why = `on the phase-one contracts the appeal adjudicator decides every escalation, and its decision is final; ${this.#cfg.name} escalates only to an adjudicator it trusts (ADR-0031 §8, D29)`;
     if (what === 'offer') return problem('invalid_terms', `${this.#cfg.name} does not trust ${who} as the ${role} adjudicator: ${why}; offer with a ${role} adjudicator it trusts`);
     if (what === 'terms') return problem('invalid_terms', `${this.#cfg.name} takes a fallback turn only under an appeal adjudicator it trusts (${trusted.join(', ')}), and ${who} is not one: ${why}`);
     return problem('invalid_terms', `${this.#cfg.name} does not trust ${who} as the appeal adjudicator, so it declines this deal's fallback turn: ${why}. So no adjudicator will decide this deal's first instance; the default outcome applies at fallbackBy unless the parties settle by mutual agreement first`);
@@ -634,7 +628,7 @@ export class Adjudicator {
   #windowsProblem(c: DecisionTask['commitment']): Problem | null {
     const max = (this.#cfg.appealLimits ?? DEFAULT_APPEAL_LIMITS).maxAppealDecideSec;
     if (c.timing.appealDecideSec <= max) return null;
-    const why = this.#port.phaseOne ? 'a deal it escalates stays open that long, and on the phase-one contracts nothing else bounds it' : 'a deal it escalates stays open that long, with a bond reserved for it';
+    const why = 'a deal it escalates stays open that long, and on the phase-one contracts nothing else bounds it';
     return problem('invalid_terms', `${this.#cfg.name} decides only deals whose appealDecideSec is at most ${max} s: ${why}, and this deal sets ${c.timing.appealDecideSec} s (T-211, D29)`);
   }
 
@@ -646,19 +640,11 @@ export class Adjudicator {
     return null;
   }
 
-  async #coverProblem(c: DecisionTask['commitment']): Promise<Problem | null> {
-    if (this.#port.phaseOne) return null;
-    const cover = await this.#port.bondCover(this.address, c);
-    if (cover >= BigInt(c.price.amount)) return null;
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    return problem('coverage_exceeded', `${this.#cfg.name} has ${cover} free bond for this deal and the price is ${c.price.amount} ${c.price.token}: a fallback's decision is backed by its bond, so it declines rather than sign one it cannot cover`);
-  }
-
   #termsMismatch(c: DecisionTask['commitment']): Problem | null {
     return commitmentId(termsOf(c)) === c.id ? null : problem('invalid_terms', `the terms handed to ${this.#cfg.name} do not hash to commitment ${c.id}; refusing`);
   }
 
-  async #turnProblem(c: DecisionTask['commitment'], role: 'fallback' | 'appeal', o: { consented: boolean; cover: boolean; ahead?: boolean }): Promise<Problem | null> {
+  #turnProblem(c: DecisionTask['commitment'], role: 'fallback' | 'appeal', o: { consented: boolean; ahead?: boolean }): Problem | null {
     if (role === 'fallback') {
       const untrusted = this.#untrusted('appeal', c.adjudication.appealAdjudicator, o.ahead ? 'terms' : 'fallback turn');
       if (untrusted) return untrusted;
@@ -667,7 +653,7 @@ export class Adjudicator {
       const terms = (role === 'fallback' ? this.#windowsProblem(c) : null) ?? this.#feeProblem(c);
       if (terms) return terms;
     }
-    return o.cover ? this.#coverProblem(c) : null;
+    return null;
   }
 
   async #boundPolicy(c: DecisionTask['commitment']): Promise<Result<{ policy: AdjudicatorPolicy; impl: PolicyImpl }, Problem>> {
@@ -769,10 +755,6 @@ export class Adjudicator {
     }
     const keptFirst = await this.#keep(key, judged);
     if (keptFirst) return err(keptFirst);
-    if (task.role === 'fallback' && judged.outcome !== 'escalate') {
-      const short = await this.#coverProblem(task.commitment);
-      if (short) return err(short);
-    }
     if (!judged.published) {
       try {
         await this.#port.publishRecord(judged.record);
@@ -873,8 +855,7 @@ export class Adjudicator {
     if (role !== 'primary') {
       const mine = (a: string | undefined) => a?.toLowerCase() === this.address;
       const consented = mine(commitment.adjudication.adjudicator) || (role === 'appeal' && mine(task.firstDecider));
-      const cached = this.#judged.get(judgedKey(task))?.outcome;
-      const declined = await this.#turnProblem(commitment, role, { consented, cover: role === 'fallback' && cached !== 'escalate' });
+      const declined = this.#turnProblem(commitment, role, { consented });
       if (declined) return err(declined);
     }
     const policyR = await this.#boundPolicy(commitment);

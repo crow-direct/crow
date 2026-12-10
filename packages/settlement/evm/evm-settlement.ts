@@ -397,8 +397,7 @@ export class EvmSettlement implements Settlement {
   private async setup(world: EvmWorld, gasFor: readonly Address[]): Promise<void> {
     const { token } = world.deployment;
     const parties = Object.keys(this.genesis.balances) as Address[];
-    const adjudicators = Object.keys(this.genesis.bonds) as Address[];
-    const everyone = [...new Set([...parties, ...adjudicators, ...gasFor].map(lc))] as Address[];
+    const everyone = [...new Set([...parties, ...gasFor].map(lc))] as Address[];
     for (const a of everyone) await world.rpc('anvil_setBalance', [a, toHex(10n ** 21n)]);
     const send = async (from: Address, to: Address, data: Hex) => {
       await world.rpc('anvil_impersonateAccount', [from]);
@@ -410,10 +409,6 @@ export class EvmSettlement implements Settlement {
     };
     const mint = (to: Address, amount: bigint) => send(to, token, encodeFunctionData({ abi: world.abis.token, functionName: 'mint', args: [to, amount] }));
     for (const [a, v] of Object.entries(this.genesis.balances)) if (BigInt(v) > 0n) await mint(a as Address, BigInt(v));
-    for (const [a, b] of Object.entries(this.genesis.bonds)) {
-      const amount = BigInt(b.junior) + BigInt(b.senior);
-      if (amount > 0n) await mint(a as Address, amount);
-    }
   }
 
   now(): Timestamp {
@@ -526,10 +521,6 @@ export class EvmSettlement implements Settlement {
   forgetBalances(addresses?: readonly Address[]): void {
     if (!addresses) return this.balanceCache.clear();
     for (const a of addresses) this.balanceCache.delete(lc(a));
-  }
-
-  pool(_adjudicator: Address): { junior: bigint; senior: bigint; reserved: bigint } { // eslint-disable-line @typescript-eslint/no-unused-vars
-    return { junior: 0n, senior: 0n, reserved: 0n };
   }
 
   async holdings(addresses: readonly Address[], _ids: readonly Hex32[]): Promise<{ parties: Record<string, bigint>; escrow: bigint; appealHold: bigint }> { // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -906,7 +897,7 @@ export class EvmSettlement implements Settlement {
         if (BigInt(m.bondReserved.amount) !== 0n) {
           refuse('acceptance_mismatch', `the acceptance reserves a bond of ${m.bondReserved.amount}; this settlement runs the phase-one contracts, which hold no bonds, so bondReserved must be 0 (ADR-0031 §8). Ask the adjudicator to sign its acceptance again with bondReserved 0`);
         }
-        const next = this.stepped(book.state, { type: 'adjudicator_accept', at, message: m, unencumberedBond: this.amount(0n) });
+        const next = this.stepped(book.state, { type: 'adjudicator_accept', at, message: m });
         if (dryRun) return m.commitmentId;
         this.useNonce(book, `${lc(m.adjudicator)}:${m.nonce}`, false);
         book.state = next;
@@ -2114,7 +2105,7 @@ export class EvmSettlement implements Settlement {
         const wide: Scope = { roles: ['buyer', 'seller'], maxPerCommitment: terms.price, maxDaily: { token: terms.price.token, amount: UINT256_MAX } as TokenAmount, expiresAt: '9999-12-31T23:59:59Z' };
         const zero = this.amount(0n);
         const steps = (at: Timestamp): EscrowEvent[] => [
-          ...(s.kind === 'Offered' ? [{ type: 'adjudicator_accept' as const, at, message: acceptance, unencumberedBond: this.amount(0n) }] : []),
+          ...(s.kind === 'Offered' ? [{ type: 'adjudicator_accept' as const, at, message: acceptance }] : []),
           ...(s.kind !== 'Agreed' ? [{ type: 'agree' as const, at, message: agree, buyerScope: wide, spentToday: zero, memberAdmitted: true }] : []),
           { type: 'fund', at, message: funding, buyerScope: wide, balance: this.amount(BigInt(funding.value)), gasBuffer: zero },
         ];

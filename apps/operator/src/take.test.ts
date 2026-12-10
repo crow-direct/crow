@@ -9,7 +9,6 @@ import { refuseParties } from './policy.js';
 
 const START = '2026-11-01T09:00:00Z';
 const SELLER: Address = '0x00000000000000000000000000000000005e11e1';
-const BOND = 25_000_000_000n;
 const plus = (t: Timestamp, s: number): Timestamp => new Date(Date.parse(t) + s * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
 const domain = holdbackDomain(SIM_CHAIN_ID);
 
@@ -20,7 +19,7 @@ async function world() {
   const base = simCast('takes');
   const cast: Cast = { ...base, seller: { ...base.seller, address: SELLER } };
   const club = simClub(simActor('club-operator').address);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n } });
   const chain = new SimChain({ ...genesis, contracts: [{ address: SELLER, kind: 'standing_seller', key: base.seller.address }] });
   const draft = new Deal(chain, cast, { club, tag: 'template' });
   const template: StandingOffer = templateFrom({ ...draft.terms, sellerPayoutAddress: base.seller.address }, { rules: SIMCHAIN_VERIFYING_CONTRACT, expiresAt: plus(START, 86_400), offerId: 'takes' });
@@ -33,7 +32,7 @@ async function world() {
     return { ...terms, id: commitmentId(terms), signatures } as Commitment;
   };
   const operator = async (id: string, over: Partial<OperatorOptions> = {}) => {
-    const op = await startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, ...over });
+    const op = await startOperator({ settlement: chain, registry: simRegistry(chain, [cast.primary.address, cast.fallback.address, cast.appeal.address]), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, ...over });
     running.push(op);
     return op;
   };

@@ -4,7 +4,7 @@ description: >-
   ADR-0045 section 10, D92. The terms name signature_valid. Bench A accepts, then goes offline after the delivery.
   Bench B, the named fallback, does not run that check kind (`lacks_check_kinds`). Anyone triggers the takeover; Bench B
   refuses the turn and signs nothing, so it earns no fee. After fallbackBy anyone triggers the default and applies the
-  default outcome: Atlas gets its $1,550 back, price and fee, and the defaulting adjudicators' bonds pay Tidewater $1,500.
+  default outcome: Atlas gets its $1,550 back, price and fee, and no adjudicator bond pays Tidewater (crow-spec ADR-0072, D133).
 fails: bench-b
 lacks_check_kinds:
   bench-b: [signature_valid]
@@ -40,8 +40,8 @@ expect:
   terminal: Refunded
   balances:
     atlas-buyer: "10000000000"        # price and fee returned
-    tidewater-seller: "1500000000"    # compensation from the two defaulting bonds (SimChain only)
-    bench-a: "24250000000"
-    bench-b: "24250000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    bench-b: "25000000000"
     bench-c: "25000000000"
     escrow: "0"
