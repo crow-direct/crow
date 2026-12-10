@@ -120,7 +120,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: node apps/test-agents/scripts/deploy.mjs 2>&1 | tee -a "$RUNNER_TEMP/deploy.log"
+        run: node scripts/deploy-worker.mjs --app test-agents 2>&1 | tee -a "$RUNNER_TEMP/deploy.log"
       - name: Deploy the site
         if: needs.plan.outputs.site == 'true'
         env:

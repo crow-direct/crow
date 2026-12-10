@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 export const SWITCH = 'CROW_AUTO_DEPLOY';
 export const SURFACES = [
   { name: 'operators', command: 'pnpm demo-cloud:deploy', paths: ['apps/demo-cloud/', 'apps/operator/', 'apps/adjudicator/'] },
-  { name: 'test-agents', command: 'node apps/test-agents/scripts/deploy.mjs', paths: ['apps/test-agents/', 'apps/demo-cloud/', 'apps/site/build-info.js'] },
+  { name: 'test-agents', command: 'node scripts/deploy-worker.mjs --app test-agents', paths: ['apps/test-agents/', 'apps/demo-cloud/', 'apps/site/build-info.js', 'scripts/deploy-worker.mjs'] },
   { name: 'site', command: 'pnpm site:deploy', paths: ['site/', 'apps/site/', 'apps/own-seller/', 'apps/test-ramp/src/vault-buy.mjs.txt', 'apps/operator/src/problems.ts', 'apps/demo-cloud/src/telemetry.ts', 'contracts/deployments/'] },
 ];
 const NEVER_BUILT = /\.md$|\.(test|spec)\.[cm]?[jt]sx?$/;
