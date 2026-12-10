@@ -2082,7 +2082,7 @@ export class EvmSettlement implements Settlement {
     const landed = this.decode(tx.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)) as unknown as Log[]).find((l) => l.eventName === 'JobSubmitted')?.args['deliverable'] as Hex32 | undefined;
     const delivery = (): Delivery | null => [known, book.carried, book.delivery, postedOf(book)].find((d): d is Delivery => !!d && deliveryHash(d) === landed) ?? null;
     const unread = `the seller's delivery landed in transaction ${tx.hash} without passing through this node, and the contract keeps only its hash (${landed}), so this node holds no envelopes for the adjudicators.`;
-    const carrying = (): Delivery | null | undefined => (s.kind === 'Held' ? delivery() : undefined);
+    const carrying = (): Delivery | null | undefined => (s.kind === 'Held' && !(landed === undefined && s.returned) ? delivery() : undefined);
     const yes = async () => true;
     switch (call.fn) {
       case 'agreeAndFund': {

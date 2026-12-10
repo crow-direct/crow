@@ -201,6 +201,7 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
+      appliesCure: anvil.appliesCure,
     };
     const lanes = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER }).lanes;
     for (const l of lanes) await anvil.rpc('anvil_setBalance', [l.address, '0x56bc75e2d63100000']);
