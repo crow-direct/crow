@@ -138,16 +138,18 @@ install -m 0644 -o root -g root "$R"/systemd/crow-* /etc/systemd/system/
 [ -f "$SRV/agent/agent.json" ] || { say "installed, not started: the agent folder is missing (deploy.sh --agent)"; systemctl daemon-reload; return 0; }
 host_start crow-slack.service crow-procure-resume.service
 [ -s "$ETC/op-token" ] || return 0
-if host_ready crow-slack.service "$CONNECTED" 90; then say "Crow's Slack app is connected to Slack"; return 0; fi
+if slack_up; then say "Crow's Slack app is connected to Slack and stayed up for $STAY s"; return 0; fi
 if [ -n "$swapped" ] && [ -d "$SRV/slack-app.prev" ]; then
   rm -rf "$SRV/slack-app.failed"
   mv "$SRV/slack-app" "$SRV/slack-app.failed"
   mv "$SRV/slack-app.prev" "$SRV/slack-app"
   systemctl restart crow-slack.service
-  host_ready crow-slack.service "$CONNECTED" 90 && die "the new Slack app did not connect in 90 s, so the previous one runs again. The new one is in $SRV/slack-app.failed: sudo journalctl -u crow-slack -n 50"
+  slack_up && die "the new Slack app did not connect in 90 s or did not stay up for $STAY s after it, so the previous one runs again. The new one is in $SRV/slack-app.failed: sudo journalctl -u crow-slack -n 50"
 fi
-die "Crow's Slack app did not connect to Slack in 90 s: sudo journalctl -u crow-slack -n 50"
+die "Crow's Slack app did not connect to Slack in 90 s or did not stay up for $STAY s after it: sudo journalctl -u crow-slack -n 50"
 }
 
 CONNECTED='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z socket: connected$'
+STAY=15
+slack_up() { host_ready crow-slack.service "$CONNECTED" 90 && host_stays crow-slack.service "$STAY"; }
 main "$@"
