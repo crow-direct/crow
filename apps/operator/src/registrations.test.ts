@@ -252,7 +252,7 @@ describe('Crow\'s adjudicators are the defaults; others get a warning', () => {
     expect(some.defaults['adjudicators']).toEqual({ primary: slate().primary, fallback: slate().fallback });
   });
 
-  it('names no bond when it prepares an offer whose adjudicators hold none (crow-spec ADR-0072, D132)', async () => {
+  it('names no bond when it prepares an offer whose adjudicators hold none (crow-spec ADR-0072, D133)', async () => {
     const r = await call('POST', '/v1/prepare/offer', offerInput({ ...slate(), appeal: outsider.address }));
     expect(r.status).toBe(200);
     expect((r.body.notices ?? []).join(' ')).not.toMatch(/bond/);
@@ -296,7 +296,7 @@ describe('Crow\'s adjudicators are the defaults; others get a warning', () => {
   });
 });
 
-describe('no adjudicator holds a bond, so the relay refuses no fallback for lacking one (crow-spec ADR-0072, D132)', () => {
+describe('no adjudicator holds a bond, so the relay refuses no fallback for lacking one (crow-spec ADR-0072, D133)', () => {
   const cast = simCast('t-221');
   const club = simClub(simActor('club-operator', 't-221').address);
   let chain: SimChain;

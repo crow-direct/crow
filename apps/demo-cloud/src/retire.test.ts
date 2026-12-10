@@ -199,7 +199,7 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
 });
 
 describe('neutrality.deletion-waits-for-final (ADR-0058)', () => {
-  it('on SimChain\'s full protocol a Released deal is final at the decision, the rails delete no earlier, and the payout stands (crow-spec ADR-0072, D132)', async () => {
+  it('on SimChain\'s full protocol a Released deal is final at the decision, the rails delete no earlier, and the payout stands (crow-spec ADR-0072, D133)', async () => {
     const storage = new ScanStorage();
     const { urls } = await open(storage, { simProfile: 'full' });
     const r = await deal(urls, { until: ['Released'] });

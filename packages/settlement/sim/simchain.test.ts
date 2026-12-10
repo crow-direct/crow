@@ -223,7 +223,7 @@ describe('fallback (primary silent)', () => {
     expect(await w.bal(w.cast.primary)).toBe(0n);
   });
 
-  it('defaults when the fallback is silent too: refunds the buyer and pays the seller nothing (crow-spec ADR-0072, D132)', async () => {
+  it('defaults when the fallback is silent too: refunds the buyer and pays the seller nothing (crow-spec ADR-0072, D133)', async () => {
     const w = await world();
     await delivered(w);
     w.chain.advanceTo(w.deal.terms.timing.judgeBy);
@@ -265,7 +265,7 @@ describe('escalation', () => {
     expect((await w.ok(w.deal.decide('appeal', 'reject'))).state.escrowState).toBe('Refunded');
   });
 
-  it('defaults after the escalation times out: the buyer gets the price and fee back, the seller nothing (crow-spec ADR-0072, D132)', async () => {
+  it('defaults after the escalation times out: the buyer gets the price and fee back, the seller nothing (crow-spec ADR-0072, D133)', async () => {
     const w = await world();
     await delivered(w);
     await w.ok(w.deal.decide('primary', 'escalate'));
@@ -497,7 +497,7 @@ describe('late-work settlement in Held (SC-5b)', () => {
   });
 });
 
-describe('no adjudicator bond (crow-spec ADR-0072, D132)', () => {
+describe('no adjudicator bond (crow-spec ADR-0072, D133)', () => {
   it('an adjudicator with no bond accepts a second deal while the first is open, and its acceptance reserves 0', async () => {
     const w = await world();
     await delivered(w);
@@ -528,6 +528,19 @@ describe('no adjudicator bond (crow-spec ADR-0072, D132)', () => {
     await w.ok(w.deal.trigger('default'));
     await w.ok(w.deal.trigger('apply_default'));
     expect([await w.bal(w.cast.buyer), await w.bal(w.cast.seller)]).toEqual([10_000_000_000n, 1_000_000_000n]);
+  });
+
+  it.each([{}, { phaseOne: true }])('a genesis an older build wrote, still carrying bonds, mints nothing for them and the ledger conserves, %o', async (over) => {
+    const w = await world(over);
+    await delivered(w);
+    await w.ok(w.deal.decide('primary', 'accept'));
+    const legacy = { ...w.genesis, bonds: { [w.cast.primary.address]: { junior: '25000000000', senior: '5000000000' } } };
+    const chain = new SimChain(legacy as typeof w.genesis);
+    expect(chain.minted()).toBe(10_000_000_000n + 1_000_000_000n);
+    expect(Object.keys(chain.ledger()).every((k) => /^0x[0-9a-f]{40}$/.test(k))).toBe(true);
+    const replayed = await SimChain.replay(legacy as typeof w.genesis, w.chain.journal());
+    expect(replayed.digest()).toBe(w.chain.digest());
+    expect(replayed.minted()).toBe(w.chain.minted());
   });
 });
 

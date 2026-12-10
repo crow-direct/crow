@@ -259,7 +259,7 @@ describe('neutrality.operator-lies-in-prepare', () => {
     }
   });
 
-  it('appeal: the operator prepares no party appeal, so there is nothing to sign (crow-spec ADR-0072, D132)', async () => {
+  it('appeal: the operator prepares no party appeal, so there is nothing to sign (crow-spec ADR-0072, D133)', async () => {
     const { id, terms } = await held();
     await seller.deliver(terms, new TextEncoder().encode('b\n2\n'));
     await buyer.waitFor(id, ['Refunded']);

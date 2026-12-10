@@ -29,7 +29,7 @@ import {
 import { decodePublicKey } from '@holdback/core/crypto';
 import { ChainSync, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
 import type { TimeoutKind } from '@holdback/settlement';
-import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
+import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, type JudgeProvider, type PanelConfig } from './judges.js';
 import { StorageInbox } from './inbox-store.js';
 import { StorageLanes } from './lanes.js';
@@ -164,6 +164,8 @@ const SEALED =
 const lc = (s: string) => s.toLowerCase();
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const jkey = (i: number) => `j:${String(i).padStart(12, '0')}`;
+export const staleJournal = (e: ReplayRefused): string =>
+  `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (WORLD_NAMES.sim).`;
 const SEPOLIA_EXPLORER = 'https://sepolia.etherscan.io';
 const LANE_FLOOR = 30_000_000_000_000_000n;
 const LANE_TOP_UP = 100_000_000_000_000_000n;
@@ -610,7 +612,10 @@ export class PublicWorld {
       live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor), cursor, timeouts };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
-      chain = await SimChain.replay(genesis, journal);
+      chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
+        if (e instanceof ReplayRefused && (meta.profile ?? 'full') === 'full') throw new Error(staleJournal(e), { cause: e });
+        throw e;
+      });
       journalLength = journal.length;
     }
     const ledger = ledgerOf(chain, o.live?.chain);
