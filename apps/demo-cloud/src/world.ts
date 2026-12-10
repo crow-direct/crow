@@ -461,14 +461,6 @@ export async function cannotJudgeNotice(
   return out.join(' ');
 }
 
-/**
- * When this world's adjudicators act on a commitment: `now` for a step they can take now, judgeBy for a fallback
- * takeover, nothing while it is a party's turn; null once no adjudicator can act on it again, so `look` drops it. The
- * primary accepts an offer before offerExpiresAt and decides a delivery before judgeBy; the fallback takes over at
- * judgeBy and decides before fallbackBy; the appeal adjudicator decides an escalation before appealDecideBy. On a chain
- * the operators send every other timeout themselves once it is due (offer expiry, reclaim, default; OperatorTimeouts,
- * T-231), and any party may trigger one sooner. A decided deal is final at once: no adjudicator acts on it again.
- */
 export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean): number[] | null {
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
   const roundReady = (role: 'fallback' | 'appeal', from: number) => Math.max(from, roundPublicAt(s, role, marginSec) ?? from);
