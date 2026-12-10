@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -40,15 +41,24 @@ async function json(req: IncomingMessage): Promise<J> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export async function freePort(): Promise<number> {
+export const PINNED_PORTS = Object.freeze({ first: 20000, last: 32767, tries: 50 });
+
+async function bindsOnLoopback(port: number): Promise<boolean> {
   const probe = createServer();
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', resolve);
+  const bound = await new Promise<boolean>((resolve, reject) => {
+    probe.once('error', (e: NodeJS.ErrnoException) => (e.code === 'EADDRINUSE' ? resolve(false) : reject(e)));
+    probe.listen(port, '127.0.0.1', () => resolve(true));
   });
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
+  if (bound) await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return bound;
+}
+
+export async function freePort(pick: () => number = () => randomInt(PINNED_PORTS.first, PINNED_PORTS.last + 1)): Promise<number> {
+  for (let tried = 0; tried < PINNED_PORTS.tries; tried += 1) {
+    const port = pick();
+    if (await bindsOnLoopback(port)) return port;
+  }
+  throw new Error(`no free port from ${PINNED_PORTS.first} to ${PINNED_PORTS.last} on the loopback address after ${PINNED_PORTS.tries} tries`);
 }
 
 export const sampleAddresses = (port: number) => ({ quote: `http://127.0.0.1:${port}/quote`, start: `http://127.0.0.1:${port}/jobs`, result: `http://127.0.0.1:${port}/jobs/{jobId}/result` });
