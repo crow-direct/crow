@@ -980,8 +980,9 @@ export class EvmSettlement implements Settlement {
         const book = this.bookOf(m.commitmentId);
         const t = book.state.terms;
         if (!(await verifyMutualSettlement(this.domain, m, t.buyer, t.seller, this.signerCheck()))) refuse('invalid_signature', 'the settlement is not signed by both the buyer and the seller');
-        const late = book.state.kind === 'Held' && m.releaseKey ? s.delivery : undefined;
-        const d = book.state.kind === 'Held' ? late : book.delivery;
+        const returned = book.state.kind === 'Held' ? book.state.returned : undefined;
+        const late = book.state.kind === 'Held' && !returned && m.releaseKey ? s.delivery : undefined;
+        const d = returned ?? (book.state.kind === 'Held' ? late : book.delivery);
         const proof = m.releaseKey && d ? (keyProof(d, t.buyer) ?? NO_KEY) : NO_KEY;
         const other = m.payouts.find((p) => lc(p.to) !== lc(t.buyerPaymentAddress) && lc(p.to) !== lc(t.sellerPayoutAddress));
         if (other) refuse('invalid_terms', `payout recipient ${other.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`);
@@ -2181,7 +2182,7 @@ export class EvmSettlement implements Settlement {
           sellerSignature: v['sellerSignature'] as Hex,
         };
         let late: Delivery | undefined;
-        if (s.kind === 'Held' && m.releaseKey && m.deliveryHash) {
+        if (s.kind === 'Held' && !s.returned && m.releaseKey && m.deliveryHash) {
           const want = lc(m.deliveryHash);
           const copies = [known, sub?.kind === 'mutual_settle' ? sub.delivery : undefined, book.carried, book.delivery, postedOf(book)];
           late = copies.find((d): d is Delivery => !!d && lc(deliveryHash(d)) === want);

@@ -476,13 +476,14 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   }
   const live = messageLive(m, e.at);
   if (!live.ok) return live;
-  if (s.kind === 'Held') {
+  const posted = s.kind === 'Held' ? s.returned : s.delivery;
+  if (s.kind === 'Held' && !posted) {
     const late = lateDelivery(s, m, e.delivery);
     if (!late.ok) return late;
-  } else if (m.deliveryHash !== deliveryHash(s.delivery)) {
+  } else if (posted && m.deliveryHash !== deliveryHash(posted)) {
     return fail('invalid_terms', 'deliveryHash does not name the current delivery');
-  } else if (m.releaseKey) {
-    const keyed = withBuyerEnvelope(s.delivery, s.terms.buyer, 'a settlement that releases the key');
+  } else if (posted && m.releaseKey) {
+    const keyed = withBuyerEnvelope(posted, s.terms.buyer, 'a settlement that releases the key');
     if (!keyed.ok) return keyed;
   }
   const why = mutualSettlementProblem(m, s.terms, e.rule);

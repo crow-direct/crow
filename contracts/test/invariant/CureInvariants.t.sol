@@ -17,7 +17,7 @@ contract CureInvariants is Test {
     function setUp() public {
         h = new CureHandler();
         rules = h.rulesAddress();
-        bytes4[] memory s = new bytes4[](9);
+        bytes4[] memory s = new bytes4[](10);
         s[0] = CureHandler.open.selector;
         s[1] = CureHandler.deliver.selector;
         s[2] = CureHandler.cure.selector;
@@ -27,6 +27,7 @@ contract CureInvariants is Test {
         s[6] = CureHandler.reclaim.selector;
         s[7] = CureHandler.triggerFallback.selector;
         s[8] = CureHandler.warp.selector;
+        s[9] = CureHandler.settle.selector;
         targetContract(address(h));
         targetSelector(StdInvariant.FuzzSelector({addr: address(h), selectors: s}));
     }
@@ -63,6 +64,8 @@ contract CureInvariants is Test {
 
     function _returnedNeverLandsAndSettleOnce() internal view {
         assertEq(h.returnedLanded(), 0, h.lastViolation());
+        assertEq(h.staleSettled(), 0, h.lastViolation());
+        assertEq(h.currentSettleRefused(), 0, h.lastViolation());
         for (uint256 i; i < h.dealCount(); i++) {
             assertLe(h.closings(h.ids(i)), 1, "a deal closed twice");
         }
