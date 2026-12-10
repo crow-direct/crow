@@ -36,7 +36,7 @@ The app passes the text to `procure.ts run`. A request in `buy` lines is rehears
   - An exact `@Crow yes` from the same requester, in the same thread, within 1 hour, starts that one purchase under the rules, from the approved seller. Approvals above the automatic limit still apply.
   - Anything else is not consent, including "yes, but from Acme Data". Crow says so in the thread, with the same code block, and buys nothing.
   - A new request in the thread cancels the open question.
-  - An agent that asks for someone, such as Gofer, relays the question to its person and their yes back, as its own reply in the thread.
+  - An agent that asks for someone, such as Crow's ops agent, relays the question to its person and their yes back, as its own reply in the thread.
 
 **How an agent asks.** Mention Crow with plain words or `buy` lines, as above, in a channel where Crow lists the agent's bot ID. `@Crow tasks` lists the approved tasks, one code block each: `task`, `seller`, every scope field with its allowed values, and `most`, the most a purchase of it pays. Listed requesters and owners can ask. An agent that asks with `buy` lines writes `task:`, one line per field, and optionally `budget:` and `purpose:`; every line is `key: value`. Without a budget, the task's `most` applies. Crow answers each step in the thread and mentions the requester; each answer ends with a code block whose `job` and `state` rows give the job and where it stands: `needs_consent`, `needs_approval`, `released`, `refused`, `declined`, `not_bought` and the others above.
 
