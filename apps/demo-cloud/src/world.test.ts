@@ -423,7 +423,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
       expect(listed.map((x: J) => x.address)).toEqual(slate);
       for (const [i, x] of listed.entries()) {
         expect(await verifyRegistration(holdbackDomain(31337), x)).toBe(true);
-        expect(x.observed).toMatchObject({ bond: 'bonded', expired: false, defaultFor: [['primary', 'fallback', 'appeal'][i]] });
+        expect(x.observed).toMatchObject({ bond: 'none', expired: false, defaultFor: [['primary', 'fallback', 'appeal'][i]] });
       }
     }
     expect((await rows(storage)).map((r) => [r.record.address, r.seq])).toEqual(slate.map((a: string, i: number) => [a, i]).sort());
@@ -481,7 +481,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     expect(second.world.telemetry.usage().rows).toEqual({ ar: 5 });
   });
 
-  it('reads any named adjudicator\'s bond live: one without a bond gets a notice as primary and is refused as fallback (ADR-0030 §5)', async () => {
+  it('names no bond for an adjudicator without one, as primary or as fallback (crow-spec ADR-0072, D132)', async () => {
     const { urls } = await serve({}, new MemoryStorage(), undefined, { passes: false });
     const d = await discovery(urls);
     const outsider = testAccount('t-221/world-unbonded');
@@ -489,10 +489,9 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
     const asPrimary = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary: outsider.address, fallback, appeal } }))).json()) as J;
-    expect(asPrimary.notices.join(' ')).toMatch(new RegExp(`primary adjudicator ${outsider.address.toLowerCase()} has no bond`, 'i'));
-    const asFallback = await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary, fallback: outsider.address, appeal } }));
-    expect(asFallback.status).toBe(400);
-    expect(((await asFallback.json()) as J).detail).toMatch(/fallback adjudicator .* free bond, less than the price/);
+    expect((asPrimary.notices ?? []).join(' ')).not.toMatch(/bond/);
+    const asFallback = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary, fallback: outsider.address, appeal } }))).json()) as J;
+    expect([asFallback.detail ?? '', ...(asFallback.notices ?? [])].join(' ')).not.toMatch(/bond/);
   });
 
   it('a world created before registrations gets its rows on its next open; a changed record is signed again with a later issuedAt', async () => {

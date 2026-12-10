@@ -67,8 +67,6 @@ const plus = (ts: string, sec: number) => new Date(ms(ts) + sec * 1000).toISOStr
 const acct = {
   party: (a: string) => lc(a),
   escrow: (id: string) => `escrow:${id}`,
-  junior: (a: string) => `bond:${lc(a)}:junior`,
-  senior: (a: string) => `bond:${lc(a)}:senior`,
 };
 const HOLDING = new Set(['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Defaulted']);
 
@@ -91,7 +89,6 @@ interface Ctx {
   defaultedFrom?: 'FallbackJudging' | 'Escalated';
   pending?: { by: string; role: Role; outcome: 'accept' | 'reject' } | undefined;
   paid: boolean;
-  slashed: bigint;
   lastRecordHash?: string;
 }
 
@@ -131,10 +128,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     minted += n;
   };
   for (const [a, n] of Object.entries(audit.genesis.balances)) mint(acct.party(a), BigInt(n));
-  for (const [a, b] of Object.entries(audit.genesis.bonds)) {
-    mint(acct.junior(a), BigInt(b.junior));
-    mint(acct.senior(a), BigInt(b.senior));
-  }
   for (const j of audit.journal) if (j.op === 'faucet') mint(acct.party(j.address), BigInt(j.amount));
   const post = (p: Posting, e: SettlementEvent) => {
     add(p.from, -p.amount);
@@ -184,7 +177,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         })
       : null;
     let expected: Posting[] | null = null;
-    /** Postings derived here because the event does not list them (bond.slashed, SimChain only; commitment.settled). */
+    /** Postings derived here because the event does not list them (commitment.settled). */
     let derived: Posting[] | null = null;
     const c = ctxs.get(id);
     if (e.type !== 'commitment.offered' && id && !c) {
@@ -218,7 +211,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           adjudicators: { primary: lc(a.adjudicator), fallback: lc(a.fallbackAdjudicator), appeal: lc(a.appealAdjudicator) },
           state: 'Offered',
           paid: false,
-          slashed: 0n,
         });
         if (actor !== lc(terms.seller)) within(e, `offered by ${actor}, not the seller`);
         break;
@@ -354,28 +346,10 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         step(c!, e, ['Offered', 'AcceptedByAdjudicator', 'Agreed'], 'Expired');
         c!.settledAt = e.at;
         break;
-      // SimChain only: an adjudicator's bond pays a default.
-      case 'bond.slashed': {
-        const a = lc(String(e.payload['adjudicator']));
-        const junior = BigInt((e.payload['junior'] as { amount: string }).amount);
-        const senior = BigInt((e.payload['senior'] as { amount: string }).amount);
-        const reason = e.payload['reason'];
-        let to = '';
-        if (reason === 'default') {
-          if (c!.via !== 'default_outcome') within(e, 'a default payout without the default outcome applied');
-          const liable = c!.defaultedFrom === 'Escalated' ? [c!.adjudicators.appeal] : [c!.adjudicators.primary, c!.adjudicators.fallback];
-          if (!liable.includes(a)) within(e, `slashes ${a}, who is not liable for a default from ${c!.defaultedFrom ?? 'nowhere'}`);
-          to = c!.seller;
-          c!.slashed += junior + senior;
-          const cap = (c!.price * BigInt(c!.club?.rulebook.defaultOutcome.judged.sellerCompensationRateBps ?? 0)) / BPS;
-          if (c!.slashed > cap) within(e, `default compensation of ${c!.slashed} exceeds the rulebook's ${cap}`);
-        } else within(e, `unknown slash reason ${String(reason)}`);
-        derived = [
-          { from: acct.junior(a), to: acct.party(to), amount: junior },
-          { from: acct.senior(a), to: acct.party(to), amount: senior },
-        ].filter((p) => p.amount !== 0n);
+      // Bonds are not in phase one, nor on SimChain (crow-spec ADR-0072): no adjudicator bond pays anyone.
+      case 'bond.slashed':
+        within(e, 'a bond payout, and no adjudicator holds a bond');
         break;
-      }
       case 'fallback.triggered':
         notBefore(e, c!.terms.timing.judgeBy, 'judgeBy');
         step(c!, e, ['Delivered'], 'FallbackJudging');
