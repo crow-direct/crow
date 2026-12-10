@@ -76,7 +76,7 @@ export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l:
       fromBlock: Number(d.fromBlock),
       token: { address: d.token, name: anvil.tokenDomain.name, version: anvil.tokenDomain.version, symbol: 'tUSDC', decimals: 6 },
       escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon,
-      expiryMarginSec: Number(anvil.expiryMargin),
+      expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure,
     };
     const chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     const publicClient = v.createPublicClient({ chain: v.defineChain({ id: anvil.chainId, name: 'anvil', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [anvil.rpcUrl] } } }), transport: v.http(anvil.rpcUrl), cacheTime: 0 });
