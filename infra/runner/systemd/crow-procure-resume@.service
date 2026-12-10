@@ -1,5 +1,5 @@
 [Unit]
-Description=Crow: follow deals funded before a restart to their end, in every agent folder
+Description=Crow: follow deals funded before a restart to their end, in every agent folder (run %i)
 Requires=crow-secrets.service
 After=crow-secrets.service network-online.target
 Wants=network-online.target
@@ -15,6 +15,3 @@ ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
-
-[Install]
-WantedBy=multi-user.target

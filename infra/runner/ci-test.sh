@@ -4,11 +4,13 @@ sha="${1:?holdback commit}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VAULT_COMMIT=b5322272a8a727829a02a55616be6442702430b6
 IN=/srv/crow/incoming
-dump() { journalctl -u crow-heartbeat -u crow-secrets -u crow-slack -u crow-procure-resume -n 60 --no-pager -o short-iso 2>/dev/null | grep -v 'CITEST' || true; }
+dump() { journalctl -u crow-heartbeat -u crow-secrets -u crow-slack -u 'crow-procure-resume*' -n 60 --no-pager -o short-iso 2>/dev/null | grep -v 'CITEST' || true; }
 fail() { printf 'ci-test: FAIL: %s\n' "$*" >&2; exit 1; }
 on_exit() { local rc=$?; [ "$rc" = 0 ] || { echo "ci-test: stopped with status $rc; the services' last log lines:" >&2; dump; }; }
 trap on_exit EXIT
 ok() { printf 'ci-test: ok: %s\n' "$*"; }
+checkout="$(git -c safe.directory='*' -C "$HERE" rev-parse HEAD)"
+[ "$checkout" = "$sha" ] || fail "this checkout is at $checkout, but install.sh installs holdback at $sha and sources its base.sh from there: check out $sha"
 
 install -d -m 0700 "$IN"
 work="$(mktemp -d)"
@@ -111,10 +113,17 @@ install -m 0600 /dev/null /etc/crow/op-token
 echo ops_CITESTTOKEN > /etc/crow/op-token
 mkdir -p /etc/systemd/system/crow-heartbeat.service.d
 printf '[Service]\nEnvironment=CROW_HEARTBEAT_MINUTES=0.05\n' > /etc/systemd/system/crow-heartbeat.service.d/ci.conf
-mkdir -p /etc/systemd/system/crow-procure-resume.service.d
-printf '[Service]\nExecStart=\nExecStart=/bin/true\n' > /etc/systemd/system/crow-procure-resume.service.d/ci.conf
+mkdir -p /etc/systemd/system/crow-procure-resume@.service.d
+printf '[Service]\nExecStart=\nExecStart=/bin/sleep infinity\n' > /etc/systemd/system/crow-procure-resume@.service.d/ci.conf
+printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/crow-procure-resume.service
+systemctl daemon-reload
+systemctl enable --now --quiet crow-procure-resume.service
 touch /var/tmp/crow-op-fail-once
 bash -s -- --holdback "$sha" < "$HERE/install.sh" | tee "$work/install2.log"
+[ ! -e /etc/systemd/system/crow-procure-resume.service ] || fail "install left the single resume unit of an older server"
+[ "$(systemctl is-active crow-procure-resume.service || true)" != active ] || fail "the single resume unit of an older server still runs after install"
+[ ! -e /etc/systemd/system/multi-user.target.wants/crow-procure-resume.service ] || fail "the single resume unit of an older server still starts at boot"
+ok "install stops, disables and removes the single resume unit of an older server"
 for u in crow-secrets crow-slack; do [ "$(systemctl is-active "$u")" = active ] || { journalctl -u "$u" -n 30 --no-pager; fail "$u is not active"; }; done
 journalctl -u crow-secrets --no-pager -o cat | grep -q 'trying again in 10 s' || fail "the loader did not try again after a failed read"
 grep -q "Crow's Slack app is connected to Slack" "$work/install2.log" || fail "install did not wait for the Slack app's socket"
@@ -174,12 +183,19 @@ done
 slack_log | grep -Eq 'probe show: exit (0|4)$' || { slack_log | grep probe; fail "the bridge refused a job command from inside the Slack service"; }
 slack_log | grep -q 'probe crontab: not allowed' || { slack_log | grep probe; fail "the Slack service may use cron"; }
 ok "inside the Slack service: no path out of the job folders, job commands run, no cron"
-before="$(systemctl show -p ExecMainStartTimestampMonotonic --value crow-procure-resume)"
+main_started() { systemctl show -p ExecMainStartTimestampMonotonic --value crow-procure-resume@main.service; }
+[ "$(systemctl is-active crow-procure-resume@main.service || true)" = active ] || fail "the Slack app's start did not start the resume run"
+before="$(main_started)"
 systemctl restart crow-slack; sleep 3
-[ "$(systemctl show -p ExecMainStartTimestampMonotonic --value crow-procure-resume)" != "$before" ] || fail "restarting the Slack app did not start the resume run"
-ok "every start of the Slack app starts the resume run"
+[ "$(main_started)" = "$before" ] || fail "restarting the Slack app restarted the resume run that was still running"
+id="$(systemctl show -p InvocationID --value crow-slack)"
+[ -n "$id" ] && [ "$(systemctl is-active "crow-procure-resume@$id.service" || true)" = active ] || { systemctl list-units --all --no-pager 'crow-procure-resume*'; fail "restarting the Slack app while a resume run ran started no second resume run"; }
+systemctl stop crow-procure-resume@main.service
+systemctl restart crow-slack; sleep 3
+[ "$(systemctl is-active crow-procure-resume@main.service || true)" = active ] || fail "restarting the Slack app with no resume run running did not start one"
+ok "every start of the Slack app starts a resume run, also while an earlier one still runs"
 
-systemctl reset-failed crow-procure-resume.service || true
+systemctl reset-failed 'crow-procure-resume@*' || true
 systemctl start crow-heartbeat.service; sleep 4; systemctl start crow-heartbeat.service
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'down:' && { journalctl -u crow-heartbeat --no-pager -n 20; fail "the heartbeat alerted while everything ran"; }
 systemctl stop crow-slack

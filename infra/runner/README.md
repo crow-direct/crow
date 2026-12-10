@@ -1,6 +1,6 @@
 # Crow's always-on runner
 
-State: built and tested in CI on a fresh Ubuntu 24.04 machine (T-659, row N265). Nothing is created yet. Rafa creates the server and the 1Password service account; this page says what to click and what to type.
+State: live. One server runs @Crow's Slack app and the procurement runner, and each update goes through `deploy.sh`. The build is tested in CI on a fresh Ubuntu 24.04 machine (T-659, row N265). The setup steps below say what to click and what to type to create a new server and its 1Password service account.
 
 The runner puts Crow's Slack app and the procurement runner on a small server, so @Crow answers when the Mac is closed. It is built on the shared machine base in `infra/host` (its README holds the choices every Crow machine shares). No key that can change the vault is on the server. For a vault owned by a passkey, the server plans each change and an owner approves it with Face ID on approve.crow.direct; for a vault owned by a key, the owner key stays on the Mac. Either way, a hijacked Slack account or server can make the agent buy within its limits, and cannot raise them.
 
@@ -9,7 +9,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | Part | Where | How |
 | --- | --- | --- |
 | Crow's Slack app | Server, user `crow-slack` | `crow-slack.service`, Socket Mode: no open port. Restarts 10 s after any stop |
-| The procurement runner | Server, user `crow-runner` | Started for each job by the Slack app through one sudo rule. `crow-procure-resume.service` follows deals funded before a restart, in every agent folder |
+| The procurement runner | Server, user `crow-runner` | Started for each job by the Slack app through one sudo rule. Each start of the Slack app starts a resume run, `crow-procure-resume@main.service`, or a second one named after that start while `@main` still runs. It follows deals funded before the restart, in every agent folder |
 | Secrets | Server memory (`/run/crow`) | `crow-secrets.service` reads them from 1Password at start. Stopping it removes them |
 | Heartbeat | Server | `crow-heartbeat.timer`, every minute. Posts to `#alerts` after 5 min down |
 | Owner planning (`owner.ts show`, `plan`, `adopt`) | Server, user `crow-runner`, for a vault owned by a passkey only | Started for each vault change by the Slack app through a second sudo rule (`owner.sh`). It makes the approve.crow.direct link; it never approves |
@@ -34,9 +34,9 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | `sudoers.crow` | Lets the Slack app's user start `procure.sh` and `owner.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
 | `slack.refs`, `slack.optional.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped: the runner then uses `agent.json`'s public RPC, and the Slack app's seller half posts no buy request. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
-| `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, the Slack socket from the app's own log lines, and the gas of the addresses that pay it (below) |
-| `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo. Each start also starts the resume run |
-| `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, in the first agent folder and in each adopted one at once (`procure.sh resume /srv/crow/agents`), then exits |
+| `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the first resume run (`@main`), the Slack socket from the app's own log lines, and the gas of the addresses that pay it (below) |
+| `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo. Each start also starts a resume run: `@main`, or, while `@main` still runs, one named after this start (its invocation ID) |
+| `systemd/crow-procure-resume@.service` | One resume run: after a restart, follows each deal funded before it to its end, in the first agent folder and in each adopted one at once (`procure.sh resume /srv/crow/agents`), then exits. Runs overlap safely: each job's lock (`.follow`, `.inbox-wait`, `.funds-wait`) lets one process at a time follow, wait for or fund it, and a later run acts on a job only when its holder has died. The heartbeat watches `@main` |
 | `ci-test.sh` | The CI check on a throwaway Ubuntu machine, with a stand-in `op`, Slack app and agent folder |
 
 **Low gas.** The heartbeat reads the Sepolia ETH of each address that pays gas every 15 minutes (the `gas` section of `heartbeat.json`; how it works: `infra/host/README.md`). Those are the relayer's funding lane and its three deal lanes, which both operators share (discovery's `demo.relayer`). The demo adjudicators and the faucet pay no gas: the adjudicators sign and a lane sends, and the faucet mints from the funding lane. So they are not listed.
@@ -224,7 +224,7 @@ The outside watch, which alerts when the whole server goes quiet, takes two more
 | Stop the Slack app (no new purchases) | `ssh crow@$CROW_RUNNER sudo systemctl stop crow-slack` |
 | Stop everything and wipe the secrets from memory | `ssh crow@$CROW_RUNNER sudo systemctl stop crow-secrets` |
 | Start again | `ssh crow@$CROW_RUNNER sudo systemctl start crow-slack crow-heartbeat.timer` |
-| Keep it off after a reboot | `ssh crow@$CROW_RUNNER sudo systemctl disable crow-secrets crow-slack crow-procure-resume crow-heartbeat.timer` |
+| Keep it off after a reboot | `ssh crow@$CROW_RUNNER sudo systemctl disable crow-secrets crow-slack crow-heartbeat.timer` |
 
 The journal keeps up to 1 GB and 90 days. The services print item names and states, never a secret value; CI checks the journal for the test values.
 
@@ -238,7 +238,7 @@ infra/runner/deploy.sh --host $CROW_RUNNER
 
 It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit>`; the summary then says "On main: NO" for a commit not merged), the Slack app at its clone's current commit, and the vault client at the commit `agent.json` pins. Pull the Slack app's clone first when it has changed.
 
-- **What a deploy interrupts:** it restarts the Slack app, which stops any purchase in flight. Each start of the Slack app also starts `crow-procure-resume`, which follows every funded deal to its end; a purchase not yet funded stops and the requester asks again.
+- **What a deploy interrupts:** it restarts the Slack app, which stops any purchase in flight. Each start of the Slack app also starts a resume run, which follows every funded deal to its end, also when an earlier run is still going; a purchase not yet funded stops and the requester asks again.
 - **When the new Slack app does not connect:** install waits 90 s for "socket: connected". Then it puts the previous app back, restarts it, and stops with an error that names the failed copy (`/srv/crow/slack-app.failed`). The deploy command then exits with an error.
 - **Node and the 1Password tool:** Node is pinned in `infra/host/node.sha256`; a merged change to that file updates it at the next deploy. Each deploy updates the 1Password tool from 1Password's repository. Ubuntu's security updates install every day and reboot the server at 04:30 when a fix needs it.
 

@@ -688,6 +688,25 @@ describe('a vault that holds less than the purchase needs', () => {
     assert.match(posts[1]!.text, /^<@UASKER> Not bought: the offer expired before funds arrived; ask again\./);
   });
 
+  it('posts a resumed job\'s relayed lines, its end included, in the purchase thread, and drops lines for another job or channel (crow#1072)', async () => {
+    const job = `slack-C1-${TS}`;
+    const end = { kind: 'job.end', job, state: 'released', outcome: 'Released', paidBaseUnits: '2043500000', commitmentId: `0x${'ab'.repeat(32)}`, task: 'code-review' };
+    const relays = [
+      { kind: 'relay', job, requester: 'slack:T1:UASKER', line: { kind: 'following', job, commitmentId: end.commitmentId } },
+      { kind: 'relay', job, requester: 'slack:T1:UASKER', line: end },
+      { kind: 'relay', job, requester: 'slack:T1:UASKER', line: { ...end, job: 'slack-C1-1764669700.000100' } },
+      { kind: 'relay', job: 'slack-C9-1764669700.000100', requester: 'slack:T1:UASKER', line: { ...end, job: 'slack-C9-1764669700.000100' } },
+    ];
+    const runner = fakeRunner((args) => (args[0] === 'notices' ? { lines: relays } : {}));
+    const a = new CrowSlackApp(api, runner, config({ deliver: 'hash' }), { now: () => NOW });
+    await a.notices();
+    const posts = made('chat.postMessage').map((c) => c.body);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0]!.thread_ts, TS);
+    assert.match(posts[0]!.text, /^<@UASKER> Delivered and paid\./);
+    assert.match(posts[0]!.text, /amount: 2043\.50 tUSDC/);
+  });
+
   it('says when the money arrived and carries on, and says plainly when the offer expired first', async () => {
     const { posts } = await run([short, { kind: 'funds.arrived', totalBaseUnits: '2043500000', balanceBaseUnits: '2044000000' }, { kind: 'held', holdBaseUnits: '2043500000', deliverBy: '2026-12-02T11:00:00Z' }]);
     assert.match(posts[1]!.text, /^Funds arrived: your vault holds \$2,044\.00\. Carrying on with this purchase\.$/);

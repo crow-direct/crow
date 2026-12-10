@@ -5,7 +5,7 @@ import { holdUntil, preflightDelivery } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
-import { FilesNotAdded, isRedirect, QuoteBusy, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
@@ -808,6 +808,9 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   }
   const startConfig = createHash('sha256').update(jcs({ baseUrl: isRecord(c.sellerApi) ? (c.sellerApi.baseUrl ?? null) : null, start: isRecord(c.sellerApi) ? (c.sellerApi.start ?? null) : null, workspace: isRecord(c.sellerApi) ? (c.sellerApi.workspace ?? null) : null }), 'utf8').digest('hex');
   const sellerApi = sellerApiClient(c.sellerApi, env, { scope: Object.keys(c.scope ?? {}), options: Object.keys(isRecord(c.options) ? c.options! : {}) });
+  const resultCall: J = isRecord(c.sellerApi) ? c.sellerApi.result : undefined;
+  const mergeMax: unknown = isRecord(resultCall) && isRecord(resultCall.merge) ? resultCall.merge.maxBytes : undefined;
+  if (typeof mergeMax === 'number' && mergeMax > DELIVERY_CAP_BYTES && c.reportMapping === undefined) throw new Error(`sellerApi.result.merge.maxBytes above the delivery cap of ${DELIVERY_CAP_BYTES} needs a reportMapping, which trims the result before the checks; without one, the result is delivered as merged`);
   const admit = gate(c, env);
   const refusal = refusalSettings(c, env);
   const valuesOf = (name: unknown, list: boolean): string[] => (typeof name === 'string' ? (list ? (env[name] ?? '').split(',').map((v) => v.trim()) : [env[name] ?? '']).filter(Boolean) : []);
@@ -1336,7 +1339,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (deal.jobMovedTo !== undefined) return;
     const reason = reasonOf(detail, deal.terms.acceptance);
     const changed = JSON.stringify(reason) !== JSON.stringify(deal.reason);
-    log(changed ? `${deal.id} REASON refused at ${reasonLine(reason)}` : `${deal.id} still refused, for the same reason (${reason.stage}).`);
+    log(changed ? `${deal.id} REASON refused at ${reasonLine(reason)}` : `${deal.id} still refused, for the same reason (${reason.stage})${reason.checks.length ? '' : `: ${plain(why)}`}.`);
     const deliverBy: string = deal.terms.timing.deliverBy;
     const every = refusal.refetchEverySec;
     const nextFetchAt = every === undefined ? undefined : new Date(now + every * 1000).toISOString();
