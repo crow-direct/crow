@@ -971,9 +971,6 @@ export class EvmSettlement implements Settlement {
         await this.decide(book, m, carry, options, dryRun);
         return m.commitmentId;
       }
-      case 'appeal':
-        this.bookOf(s.appeal.commitmentId);
-        return refuse('invalid_state', PHASE_ONE_NO_APPEAL);
       case 'mutual_settle': {
         const m = s.message;
         const book = this.bookOf(m.commitmentId);
@@ -2518,8 +2515,6 @@ function submissionCommitmentId(s: Submission): string {
       return s.agree.commitmentId;
     case 'deliver':
       return s.delivery.commitmentId;
-    case 'appeal':
-      return s.appeal.commitmentId;
     case 'trigger':
       return s.commitmentId;
     default:

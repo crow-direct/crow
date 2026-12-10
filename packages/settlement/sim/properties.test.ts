@@ -63,6 +63,7 @@ function checkInvariants(chain: SimChain, cast: Cast): void {
     expect(pool.reserved, `reserved counter equals the sum of reservations for ${a.name}`).toBe(byAdjudicator.get(a.address.toLowerCase()) ?? 0n);
     expect(pool.reserved <= pool.junior + pool.senior, `reserved bond is backed for ${a.name}`).toBe(true);
   }
+  expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D132)').toEqual([]);
 }
 
 function checkCommitments(chain: SimChain, deals: Deal[]): void {
@@ -73,14 +74,7 @@ function checkCommitments(chain: SimChain, deals: Deal[]): void {
     const escrow = ledger[account.escrow(d.id)] ?? 0n;
     if (TERMINAL.has(s.kind)) expect(escrow, `escrow empty once ${s.kind}`).toBe(0n);
     if ('hold' in s) expect(escrow, `escrow holds the hold in ${s.kind}`).toBe(BigInt(s.hold.amount.amount));
-    const appealOpen = (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open';
-    if (!appealOpen) {
-      expect(ledger[account.appealBond(d.id)] ?? 0n).toBe(0n);
-      expect(ledger[account.appealFee(d.id)] ?? 0n).toBe(0n);
-    }
-    const appealable = (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && (s.via.appeal.kind === 'none' || s.via.appeal.kind === 'open');
-    const live = !TERMINAL.has(s.kind) || appealable;
-    if (!live) expect(chain.reservations().filter((r) => r.commitmentId === d.id && r.amount > 0n)).toEqual([]);
+    if (TERMINAL.has(s.kind)) expect(chain.reservations().filter((r) => r.commitmentId === d.id && r.amount > 0n)).toEqual([]);
   }
 }
 
@@ -88,7 +82,6 @@ type Action =
   | { a: 'next'; d: number }
   | { a: 'decide'; d: number; role: 'primary' | 'fallback' | 'appeal'; outcome: 'accept' | 'reject' | 'escalate' }
   | { a: 'early'; d: number }
-  | { a: 'appeal'; d: number; who: 'buyer' | 'seller' }
   | { a: 'mutual'; d: number; sellerBps: number; releaseKey: boolean; over: boolean }
   | { a: 'trigger'; d: number; kind: TimeoutKind }
   | { a: 'advance'; seconds: number }
@@ -99,9 +92,8 @@ type Action =
 const deal = fc.integer({ min: 0, max: 2 });
 const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 6, arbitrary: deal.map((d) => ({ a: 'next' as const, d })) },
-  { weight: 3, arbitrary: fc.record({ a: fc.constant('decide' as const), d: deal, role: fc.constantFrom('primary' as const, 'fallback' as const, 'appeal' as const), outcome: fc.constantFrom('accept' as const, 'reject' as const, 'escalate' as const) }) },
+  { weight: 5, arbitrary: fc.record({ a: fc.constant('decide' as const), d: deal, role: fc.constantFrom('primary' as const, 'fallback' as const, 'appeal' as const), outcome: fc.constantFrom('accept' as const, 'reject' as const, 'escalate' as const) }) },
   { weight: 1, arbitrary: deal.map((d) => ({ a: 'early' as const, d })) },
-  { weight: 2, arbitrary: fc.record({ a: fc.constant('appeal' as const), d: deal, who: fc.constantFrom('buyer' as const, 'seller' as const) }) },
   { weight: 1, arbitrary: fc.record({ a: fc.constant('mutual' as const), d: deal, sellerBps: fc.integer({ min: 0, max: 10000 }), releaseKey: fc.boolean(), over: fc.boolean() }) },
   { weight: 3, arbitrary: fc.record({ a: fc.constant('trigger' as const), d: deal, kind: fc.constantFrom(...TIMEOUT_KINDS) }) },
   { weight: 3, arbitrary: fc.constantFrom(1, 5, 60, 300, 600, 1200, 3600).map((seconds) => ({ a: 'advance' as const, seconds })) },
@@ -136,9 +128,6 @@ async function nextFor(chain: SimChain, d: Deal): Promise<Submission | null> {
       return d.decide('appeal', 'accept');
     case 'Defaulted':
       return d.trigger('apply_default');
-    case 'Released':
-    case 'Refunded':
-      return s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' ? d.decide('appeal', s.kind === 'Released' ? 'reject' : 'accept') : null;
     default:
       return null;
   }
@@ -159,18 +148,12 @@ function timeoutFor(chain: SimChain, d: Deal): { at: string; kind: TimeoutKind }
       return { at: s.escalation.appealDecideBy, kind: 'default' };
     case 'Defaulted':
       return { at: chain.now(), kind: 'apply_default' };
-    case 'Released':
-    case 'Refunded':
-      if (s.via.kind !== 'first_instance') return null;
-      if (s.via.appeal.kind === 'none') return { at: s.via.appeal.appealBy, kind: 'appeal_expiry' };
-      if (s.via.appeal.kind === 'open') return { at: s.via.appeal.appealDecideBy, kind: 'appeal_expiry' };
-      return null;
     default:
       return null;
   }
 }
 
-async function toSubmission(chain: SimChain, deals: Deal[], x: Action, bondBps: number): Promise<Submission | null> {
+async function toSubmission(chain: SimChain, deals: Deal[], x: Action): Promise<Submission | null> {
   if (x.a === 'advance' || x.a === 'resubmit') return null;
   const d = deals[x.d]!;
   switch (x.a) {
@@ -187,8 +170,6 @@ async function toSubmission(chain: SimChain, deals: Deal[], x: Action, bondBps: 
       return x.role === 'appeal' && x.outcome === 'escalate' ? d.decide('appeal', 'accept') : d.decide(x.role, x.outcome);
     case 'early':
       return d.earlyAccept();
-    case 'appeal':
-      return d.appealBy(x.who, tusd((BigInt(d.terms.price.amount) * BigInt(bondBps) + 9999n) / 10000n));
     case 'mutual': {
       const price = BigInt(d.terms.price.amount);
       const payouts = x.over ? [{ to: d.terms.seller, amount: tusd(price + 1n) }] : d.split((price * BigInt(x.sellerBps)) / 10000n);
@@ -223,7 +204,7 @@ describe('random interleavings of messages and triggers', () => {
               expect(chain.digest(), 'resubmission has no effect').toBe(before);
             }
           } else if (x.a === 'validate') {
-            const s = await toSubmission(chain, deals, x, p.bondBps);
+            const s = await toSubmission(chain, deals, x);
             if (s) {
               const before = chain.digest();
               const log = chain.log().length;
@@ -232,7 +213,7 @@ describe('random interleavings of messages and triggers', () => {
               expect(chain.log().length).toBe(log);
             }
           } else {
-            const s = await toSubmission(chain, deals, x, p.bondBps);
+            const s = await toSubmission(chain, deals, x);
             if (s) {
               const key = `k${n++}`;
               const r = await chain.submit(s, { idempotencyKey: key });
@@ -254,8 +235,8 @@ describe('random interleavings of messages and triggers', () => {
     );
     expect(applied).toBeGreaterThan(Math.floor((400 * runs) / 120));
     expect(refusedCount).toBeGreaterThan(Math.floor((1000 * runs) / 120));
-    const reached = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'offer.expired', 'appeal.expired', 'fallback.triggered'];
-    const deep = ['appeal.filed', 'default.triggered', 'commitment.settled'];
+    const reached = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'offer.expired', 'fallback.triggered'];
+    const deep = ['default.triggered', 'commitment.settled'];
     for (const k of runs >= 120 ? [...reached, ...deep] : runs >= 40 ? reached : []) expect(kinds, k).toContain(k);
   }, 300_000);
 });
@@ -288,7 +269,7 @@ async function explore(profile: SettlementProfile, runs: number): Promise<{ kind
           }
           expect(r.events, 'SimChain events never carry the bodies').toEqual([]);
         } else if (x.a !== 'resubmit' && x.a !== 'validate') {
-          const s = await toSubmission(chain, deals, x, p.bondBps);
+          const s = await toSubmission(chain, deals, x);
           if (s) {
             const r = await chain.submit(s, { idempotencyKey: `k${n++}` });
             if (r.ok) for (const e of r.events) kinds.add(e.type);
@@ -366,15 +347,16 @@ describe('settle-once race between a mutual settlement and a decision', () => {
 });
 
 describe('bond pools (ADR-0014 §2a)', () => {
-  it('takes an overturn from junior first, then senior, and never beyond the commitment reservation', async () => {
-    const { chain, deals, cast } = await build({ prices: [2_000_000_000n], compBps: 1000, bondBps: 500, junior: 500_000_000n, senior: 4_000_000_000n });
+  it('takes a default payout from junior first, then senior, and never beyond the commitment reservation', async () => {
+    const { chain, deals, cast } = await build({ prices: [2_000_000_000n], compBps: 10000, bondBps: 500, junior: 500_000_000n, senior: 4_000_000_000n });
     const d = deals[0]!;
     for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) expect((await chain.submit(await s)).ok).toBe(true);
-    expect((await chain.submit(await d.decide('primary', 'reject'))).ok).toBe(true);
-    expect((await chain.submit(await d.appealBy('seller'))).ok).toBe(true);
-    chain.advance(1);
-    expect((await chain.submit(await d.decide('appeal', 'accept'))).ok).toBe(true);
-    expect(chain.pool(cast.primary.address)).toEqual({ junior: 0n, senior: 2_500_000_000n, reserved: 0n });
+    chain.advanceTo(d.terms.timing.judgeBy);
+    expect((await chain.submit(d.trigger('fallback'))).ok).toBe(true);
+    chain.advanceTo(d.terms.timing.fallbackBy);
+    expect((await chain.submit(d.trigger('default'))).ok).toBe(true);
+    expect((await chain.submit(d.trigger('apply_default'))).ok).toBe(true);
+    expect(chain.pool(cast.primary.address)).toEqual({ junior: 0n, senior: 3_500_000_000n, reserved: 0n });
   });
 
   it('pays a default from bonds rounded down, so the bonds keep the dust', async () => {
