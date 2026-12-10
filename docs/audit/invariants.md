@@ -103,7 +103,7 @@ The contract refuses at funding terms whose deadlines are not strictly ordered `
 | `AtomicKey` | action property | both | The key moves only in a step that pays out the escrow, every step into Released carries it, and it is never taken back | model only; no invariant. `_settleDecision` emits `KeyReleased` in the capture's transaction [inferred]; unit tests check the event (`Decide.t.sol`, `Settle.t.sol`, `LateWorkKey.t.sol`) but not that it shares the capture's transaction |
 | `NoCaptureAfterExpiry` | action property | both | After the escrow's expiry, whatever leaves it goes to the payment address in full | model only; no invariant. The escrow enforces it (`E:277`) [inferred]; `PhaseOneRedTeam.t.sol` warps to `authorizationExpiry` |
 | `FundedSettles` | liveness | both | Every funded commitment reaches Released, Refunded or Settled | `invariant_timeoutsExactlyWhenDue` (a due timeout always succeeds) [inferred] |
-| `PhaseOneCuts` | invariant | phase one | No `Expired` and no `Defaulted` state | the phase-one ABI (`NoOfferExpiry.t.sol`) |
+| `PhaseOneCuts` | invariant | phase one | No `Expired` and no `Defaulted` state | the phase-one ABI (`Stage` has neither; `NoOfferExpiry.t.sol` for `Expired`) |
 | `SignersHoldNothing` | invariant | both | A signing address apart from its money address holds nothing | `invariant_signingAddressesMoveNoMoney` |
 | `OfferEnds` | liveness | full; SimChain only | Every offer ends, expired or paid out | none: not in phase one |
 
@@ -125,7 +125,7 @@ An auditor comparing the phase-one profile with the contract will find these [do
 | Has no contract signer that changes its answer | Calls ERC-1271 signers in every check |
 | Makes the offer, the acceptance and the agreement three steps | Checks all three in one call (`agreeAndFund`) |
 
-The appeal fee, default compensation from bonds and bond coverage are in the full profile only; SimChain only.
+The appeal fee, default compensation from bonds and bond coverage are in neither the model nor the phase-one contracts (crow-spec ADR-0072, D132).
 
 ## Other property tests
 

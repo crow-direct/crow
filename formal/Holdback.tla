@@ -88,8 +88,8 @@ SharedBugs == {"none", "second_capture", "operator_authors", "early_reclaim", "k
                "double_refund", "late_judge_by", "capture_after_expiry", "refund_to_signer", "pay_signer",
                "fund_from_signer", "early_accept_keeps_fee", "reject_releases_key", "reject_refunds_fee",
                "settle_alone", "fund_without_payer", "early_fallback", "late_delivery", "wrong_decider",
-               "fee_to_other", "reason_not_written"}
-P1Bugs == {"default_pays_fee", "late_early_accept", "fund_after_expiry", "expire_recorded",
+               "fee_to_other", "reason_not_written", "default_pays_fee"}
+P1Bugs == {"late_early_accept", "fund_after_expiry", "expire_recorded",
            "default_recorded_decided", "default_recorded_reclaimed"}
 
 ASSUME Profile \in {"full", "phase_one"}
@@ -456,14 +456,16 @@ TriggerDefault(c) ==
   /\ UNCHANGED <<clk, escClk, key, down, cppv>>
 
 \* apply_default (full profile): Defaulted -> Refunded. escrow -> PayAddr (price + fee), or nothing after a CPP
-\* reclaim. Nobody else is paid.
+\* reclaim. Nobody else is paid. The default_pays_fee bug pays the fee to the fallback adjudicator here too.
 ApplyDefault(c) ==
   /\ ~P1
   /\ Trig
   /\ esc[c] = "Defaulted"
-  /\ wallet' = [wallet EXCEPT ![PayAddr] = @ + Refunds(c)]
-  /\ UNCHANGED fees
-  /\ Debit(c, Refunds(c))
+  /\ LET r == Refunds(c)
+         toAdj == IF Bug = "default_pays_fee" /\ r > 0 THEN Fee ELSE 0
+     IN /\ wallet' = [wallet EXCEPT ![PayAddr] = @ + r - toAdj]
+        /\ fees' = [fees EXCEPT !["fallback"] = @ + toAdj]
+        /\ Debit(c, r)
   /\ Close(c, "defaulted", "none")
   /\ esc' = [esc EXCEPT ![c] = "Refunded"]
   /\ Act("apply_default", TrigSigners, c)
@@ -792,14 +794,14 @@ PaymentAddressFunds ==
 SignersOnlyStake == [][\A p \in Apart : wallet'[p] = wallet[p]]_vars
 
 \* The first decision is final. Once a deal's escrow is paid out, its outcome, its key, its escrow and its ledger
-\* never change again. In phase one nothing about the deal changes: no later step naming it moves any money.
+\* never change again. Nothing about the deal changes: no later step naming it moves any money.
 FirstDecisionFinal ==
   [][\A c \in C :
        esc[c] \in MoneyDone
          => /\ esc'[c] = esc[c] /\ via'[c] = via[c] /\ key'[c] = key[c]
             /\ escrow'[c] = escrow[c] /\ out'[c] = out[c]
             /\ reason'[c] = reason[c] /\ decider'[c] = decider[c]
-            /\ (P1 /\ act'.c = c) => (wallet' = wallet /\ fees' = fees)]_vars
+            /\ (act'.c = c) => (wallet' = wallet /\ fees' = fees)]_vars
 
 \* An offer whose funding deadline has passed never funds: no later step revives it. In phase one this stands in
 \* for the Expire step the contract no longer has.

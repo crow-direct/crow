@@ -144,7 +144,7 @@ a step from the base's `Next`.
 | `AuthorizedSteps` | action property | both | Every step that changes a deal's stage is justified, whether or not it moves money: by the stage before it, the step's name and signers, and the deadline. A delivery needs the seller, before deliverBy. The fallback takes over only from judgeBy. Only the adjudicator whose turn it is escalates. The record of how a deal closed is the step that closed it, and so are the stored reason and decider: a default is stored as a default and a reclaim as a reclaim, although the money is the same. So the adjudicator `PaidAsClosed` and `ReasonMatchesMoney` find paid is the one whose turn it was. |
 | `PaymentAddressFunds` | action property | both | Whatever enters an escrow leaves the payment address in the same step, a funding that address signed, and no other holder's balance changes. |
 | `SignersOnlyStake` | action property | both | A signing address apart from its money address never pays or receives deal money: no step changes its balance. The name dates from the appeal stake, which the model no longer has. |
-| `FirstDecisionFinal` | action property | both | Once an escrow is paid out, the deal's outcome, key, escrow, ledger, stored reason and decider never change. In phase one nothing about the deal changes, and no later step that names it moves money. |
+| `FirstDecisionFinal` | action property | both | Once an escrow is paid out, the deal's outcome, key, escrow, ledger, stored reason and decider never change, and no later step that names it moves money. |
 | `LapsedOfferNeverFunds` | action property | both | An unfunded offer whose funding deadline has passed never funds. |
 | `AtomicKey` | action property | both | The key moves only in a step that pays out the escrow, every transition into Released carries it, and it is never taken back (ADR-0012). |
 | `NoCaptureAfterExpiry` | action property | both | After the escrow's expiry, whatever leaves it goes to the payment address in full and no fee is paid. |
@@ -190,7 +190,7 @@ what TLC must print; `check.sh` requires that TLC fails on that config and that 
 | `broken/phase-one/pay-signer.cfg`, `pay-signer-ledger.cfg` | an accept pays the seller's signing address | `SignersOnlyStake`, `EscrowLedger` |
 | `broken/phase-one/fund-from-signer.cfg` | funding pulls the hold from the buyer's signing address | `PaymentAddressFunds` |
 | `broken/phase-one/early-accept-keeps-fee.cfg` | an early accept pays the fee to the primary | `PaidAsClosed` |
-| `broken/phase-one/default-pays-fee.cfg` | a default pays the fee to the fallback adjudicator | `DefaultRefundsBuyer` |
+| `broken/*/default-pays-fee.cfg` | a default pays the fee to the fallback adjudicator: in phase one in the one call, in the full profile at its second step | `DefaultRefundsBuyer` |
 | `broken/phase-one/reject-releases-key.cfg` | a reject hands the buyer the key | `RefundedNeverReleasedKey` |
 | `broken/phase-one/reject-refunds-fee.cfg` | a reject pays the fee and also returns it | `Conservation` |
 | `broken/phase-one/default-recorded-decided.cfg` | a default is stored as the fallback's decision | `ReasonMatchesMoney` |
