@@ -177,7 +177,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         })
       : null;
     let expected: Posting[] | null = null;
-    /** Postings derived here because the event does not list them (commitment.settled). */
     let derived: Posting[] | null = null;
     const c = ctxs.get(id);
     if (e.type !== 'commitment.offered' && id && !c) {
