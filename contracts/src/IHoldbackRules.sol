@@ -428,7 +428,8 @@ interface IHoldbackRules {
 
     /// @notice Posts the seller-signed delivery, which stops a reclaim. Stage Held → Delivered. Optional: a decision or
     ///         an early accept may carry the delivery instead. After a return for cure it posts the cure: the same
-    ///         attempt, a new delivery.
+    ///         attempt, a new delivery. A signed delivery has no expiry, so anyone who holds a seller-signed draft may
+    ///         post it while the deal is in Held: a seller signs only the body it will post.
     /// @dev Refuses with `WrongStage` outside Held, `DeadlinePassed` at or after `deliverBy`, `InvalidMessage` when
     ///      the attempt is not 1, `DeliveryReturned` when the delivery was returned for cure before, and
     ///      `BadSignature` when the seller's signature fails. Emits `JobSubmitted`, then `Redelivered` when it
@@ -517,7 +518,8 @@ interface IHoldbackRules {
     ///      - `WrongStage` in None or a closed stage;
     ///      - `MessageExpired` at or after the settlement's `expiresAt`;
     ///      - `InvalidMessage` when a settlement without a delivery releases the key, names a delivery hash or comes
-    ///        after a delivery; when, after a delivery, it names another delivery than the posted one; when a payout
+    ///        after a delivery; when, after a delivery, it names another delivery than the posted one, in Held after a
+    ///        return for cure too, so a return never revives a settlement a delivery had ended; when a payout
     ///        is zero or names another address; or when the payouts do not add up to the price;
     ///      - `BadSignature` when the buyer's or the seller's signature fails;
     ///      - `BadKeyProof`, with `releaseKey`, when `dv` is not the named delivery or the key proof fails;
