@@ -9,6 +9,8 @@ fail() { printf 'ci-test: FAIL: %s\n' "$*" >&2; exit 1; }
 on_exit() { local rc=$?; [ "$rc" = 0 ] || { echo "ci-test: stopped with status $rc; the services' last log lines:" >&2; dump; }; }
 trap on_exit EXIT
 ok() { printf 'ci-test: ok: %s\n' "$*"; }
+checkout="$(git -c safe.directory='*' -C "$HERE" rev-parse HEAD)"
+[ "$checkout" = "$sha" ] || fail "this checkout is at $checkout, but install.sh installs holdback at $sha and sources its base.sh from there: check out $sha"
 
 install -d -m 0700 "$IN"
 work="$(mktemp -d)"
