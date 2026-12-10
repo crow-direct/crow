@@ -1999,6 +1999,7 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
       ['operators that serve different terms', async () => ({ d: other, s: { terms: [other.terms, { ...other.terms, nonce: `0x${'00'.repeat(32)}` }] } }), /^terms: the operators serve different terms/],
       ['a settlement that expires within 600 s', async () => ({ d: await deal({ expiresAt: '2026-12-10T12:05:00Z' }) }), /^time: the settlement expires at 2026-12-10T12:05:00Z, less than 600 s from now/],
       ['a buyer slot already filled', async () => ({ d: await deal({ edit: (s) => { s.buyerSignature = `0x${'11'.repeat(65)}`; } }) }), /^buyer slot: /],
+      ['an amount given as a number, not a decimal string', async () => ({ d: await deal({ edit: (s) => { s.payouts[0].amount.amount = 2000000000; } }) }), /^amount: the payout is 2000000000 base units, not the whole price/],
     ];
     for (const [name, make, why] of rows) {
       const { d, s } = await make();
@@ -2009,12 +2010,19 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
   });
 
   const PLAN = { price: '2000000', total: '2500000', to: VAULT, seller: SELLER, nonce: `0x${'9a'.repeat(32)}`, expiresAt: new Date(NOW + 23 * 3600_000).toISOString() };
-  function refundWorld(folder: string, o: { problems?: string[]; plan?: Partial<typeof PLAN>; submit?: 'fail' } = {}) {
+  function refundWorld(folder: string, o: { problems?: string[]; plan?: Partial<typeof PLAN>; submit?: 'fail' | 'sent'; during?: () => Promise<void> } = {}) {
     const w = fakeVault(() => offer({ total: '2500000' }), { folder });
     const calls = { checked: 0, submitted: [] as string[] };
     w.vault.follow = async (id) => { w.followed.push(id); return { outcome: 'not followed: still Held' }; };
-    w.vault.refundCheck = async () => { calls.checked++; return o.problems ? { ok: false, problems: o.problems } : { ok: true, plan: { ...PLAN, ...o.plan } }; };
-    w.vault.refund = async (id) => { calls.checked++; if (o.submit === 'fail') return { ok: false, refused: 'vault: the vault does not accept the agent\'s signature' }; calls.submitted.push(id); return { ok: true, state: 'Settled', tx: `0x${'5e'.repeat(32)}` }; };
+    w.vault.refundCheck = async (_id, a) => { calls.checked++; return o.problems ? { ok: false, problems: o.problems } : { ok: true, plan: { ...PLAN, ...(a?.settlement?.nonce ? { nonce: a.settlement.nonce } : {}), ...o.plan } }; };
+    w.vault.refund = async (id) => {
+      calls.checked++;
+      await o.during?.();
+      if (o.submit === 'fail') return { ok: false, refused: 'vault: the vault does not accept the agent\'s signature' };
+      calls.submitted.push(id);
+      if (o.submit === 'sent') return { ok: false, refused: 'an operator took the settlement, but it reads Held after 180 s', sent: true };
+      return { ok: true, state: 'Settled', tx: `0x${'5e'.repeat(32)}` };
+    };
     return { ...w, calls };
   }
   async function funded(o: Parameters<typeof refundWorld>[1] = {}) {
@@ -2075,6 +2083,42 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
     expect(showJob(f.folder, f.result.jobId, 'status')).toMatchObject({ state: 'unknown' });
   });
 
+  it('attack: a second refund staged while one is being signed, a restaged answer, or a send that may have landed never leads to a second signature or a false report', async () => {
+    let during: J;
+    const other = { settlement: { commitmentId: offer().commitmentId, nonce: `0x${'77'.repeat(32)}` } };
+    const r: Awaited<ReturnType<typeof funded>> = await funded({ during: async () => { during = await stageRefund({ ...r.env(), jobId: r.result.jobId, answer: other }); } });
+    const first = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId: first.requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(during).toMatchObject({ refused: expect.stringMatching(/being signed or was already submitted/) });
+    expect(r.world.calls.submitted).toHaveLength(1);
+    const d = await funded();
+    const staged = (await stageRefund({ ...d.env(), jobId: d.result.jobId, answer })) as J;
+    await approveJob({ ...d.env(), requestId: staged.requestId, answer: 'skip', by: 'slack:T1:U1' });
+    expect(await stageRefund({ ...d.env(), jobId: d.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already answered skip.*ask the seller for a fresh one/) });
+    const u = await funded({ submit: 'sent' });
+    const sent = (await stageRefund({ ...u.env(), jobId: u.result.jobId, answer })) as J;
+    expect(await approveJob({ ...u.env(), requestId: sent.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/may have been sent, but its settlement is not confirmed/) });
+    expect(u.lines.some((l) => l.kind === 'refund.refused')).toBe(false);
+    expect(u.lines.find((l) => l.kind === 'refund.unconfirmed')).toMatchObject({ commitmentId: offer().commitmentId });
+    expect(await stageRefund({ ...u.env(), jobId: u.result.jobId, answer: other })).toMatchObject({ state: 'needs_approval' });
+    u.world.vault.follow = async () => ({ outcome: 'Settled' });
+    expect(await resumeJobs(u.env())).toMatchObject([{ state: 'refunded' }]);
+  });
+
+  it('attack.refund-follower-race: a follower that ends the job while the approval waits for every operator is not undone by the approval', async () => {
+    const r: Awaited<ReturnType<typeof funded>> = await funded({ during: async () => {
+      r.world.vault.follow = async () => ({ outcome: 'Settled' });
+      await resumeJobs(r.env());
+    } });
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(showJob(r.folder, r.result.jobId, 'status')).toMatchObject({ state: 'refunded' });
+    expect(r.lines.filter((l) => l.kind === 'job.end' && l['state'] === 'refunded')).toHaveLength(1);
+    const seqs = r.lines.filter((l) => l.job === r.result.jobId).map((l) => l.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+
   it('a follower that sees the deal Settled after the refund ends the job refunded, not delivered and paid', async () => {
     const r = await funded();
     const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
@@ -2082,6 +2126,7 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
     expect(end).toMatchObject({ state: 'refunded' });
     expect(r.lines.some((l) => l.kind === 'job.end' && l['state'] === 'refunded')).toBe(false);
     expect(await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already submitted/) });
+
     r.world.vault.follow = async () => ({ outcome: 'Settled' });
     const done = await resumeJobs(r.env());
     expect(done).toMatchObject([{ state: 'refunded', outcome: 'refunded by agreement with the seller' }]);

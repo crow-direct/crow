@@ -795,6 +795,11 @@ export class CrowSlackApp {
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Refund settled: ${this.amount(l.backBaseUnits) ?? 'the hold'} back to the vault, by agreement with the seller.`, [['job', job.jobId], ['deal', l.commitmentId], ['to', l.to], ['transaction', l.tx]]) });
         return;
       }
+      if (l.kind === 'refund.unconfirmed') {
+        const why = (Array.isArray(l.why) ? l.why : [l.why]).slice(0, 5).map((w: unknown) => String(w ?? '')).join('; ');
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text('The refund may have been sent, but its settlement is not confirmed yet. Crow follows the deal and reports its end here.', [['job', job.jobId], ['deal', l.commitmentId], ['why', why]]) });
+        return;
+      }
       if (l.kind === 'refund.refused') {
         const why = (Array.isArray(l.why) ? l.why : [l.why]).slice(0, 5).map((w: unknown) => String(w ?? '')).join('; ');
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text('Refund not signed. The deal stays held until its deadline.', [['job', job.jobId], ['deal', l.commitmentId], ['why', why]]) });

@@ -75,14 +75,14 @@ export async function refundPlan(answer: J, seen: RefundSeen, recover: Recover):
   if (!only) p.push(`payees: the settlement names ${payouts.length} payouts; a refund names one, the vault`);
   else {
     if (typeof only.to !== 'string' || lc(only.to) !== vault) p.push(`payee: the settlement pays ${shown(only.to)}, not the vault ${vault}`);
-    if (lc(only.amount?.token) !== token) p.push(`token: the payout is in ${shown(only.amount?.token)}, not the pinned token ${token}`);
-    if (String(only.amount?.amount ?? '') !== price) p.push(`amount: the payout is ${shown(only.amount?.amount)} base units, not the whole price ${price}`);
+    if (typeof only.amount?.token !== 'string' || lc(only.amount.token) !== token) p.push(`token: the payout is in ${shown(only.amount?.token)}, not the pinned token ${token}`);
+    if (typeof only.amount?.amount !== 'string' || only.amount.amount !== price) p.push(`amount: the payout is ${shown(only.amount?.amount)} base units, not the whole price ${price}`);
   }
   if (p.length) return { ok: false, problems: p };
 
   const message = { type: 'MutualSettlement', commitmentId: id, deliveryHash: null, payouts: [{ to: only.to, amount: { token: only.amount.token, amount: only.amount.amount } }], releaseKey: false, nonce: s.nonce, expiresAt: s.expiresAt };
   let by = '';
   try { by = lc(await recover(typedOf('MutualSettlement', message, seen.domain), s.sellerSignature)); } catch { by = ''; }
-  if (by !== lc(t.seller)) return { ok: false, problems: [`signer: the seller's signature recovers to ${by || 'no address'}, not the terms' seller ${lc(t.seller)}, over this settlement under the pinned domain (chain ${seen.domain.chainId}, contract ${lc(seen.domain.verifyingContract)})`] };
+  if (!/^0x[0-9a-f]{40}$/.test(by) || by !== lc(t.seller)) return { ok: false, problems: [`signer: the seller's signature recovers to ${by || 'no address'}, not the terms' seller ${lc(t.seller)}, over this settlement under the pinned domain (chain ${seen.domain.chainId}, contract ${lc(seen.domain.verifyingContract)})`] };
   return { ok: true, plan: { message, sellerSignature: s.sellerSignature, price, total: (BigInt(price) + BigInt(fee)).toString(), to: vault, seller: lc(t.seller), nonce: s.nonce, expiresAt: s.expiresAt } };
 }

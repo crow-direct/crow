@@ -286,7 +286,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const j = lastJson(r.stdout);
       if (r.code === 0 && j?.refunded === true) return { ok: true, state: String(j.state), ...(typeof j.tx === 'string' ? { tx: j.tx } : {}) };
       if (Array.isArray(j?.problems) && j.problems.length) return { ok: false, refused: j.problems.slice(0, 20).map((x: unknown) => String(x)).join('; '), ...(j.sent === true ? { sent: true } : {}) };
-      return { ok: false, refused: `vault-offer exited ${r.code}: ${gist(r.stderr)}`, sent: true };
+      return { ok: false, refused: `the signing step stopped without an answer (exit ${r.code}: ${gist(r.stderr)}), so whether it sent the refund is unknown`, sent: true };
     },
     async follow(commitmentId: string): Promise<FollowResult> {
       const r = await run(['resume', commitmentId]);

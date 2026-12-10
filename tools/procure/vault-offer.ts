@@ -440,7 +440,7 @@ async function refund(mode: string, id: string): Promise<number> {
     }
   }
   if (!taken) {
-    out({ ok: false, sent: tried.some((t) => t.status === 0), problems: [`no operator took the settlement: ${tried.map((t) => `${t.operator} ${t.status} ${t.detail ?? ''}`.trim()).join('; ')}`], tried });
+    out({ ok: false, sent: tried.length > 0, problems: [`no operator took the settlement: ${tried.map((t) => `${t.operator} ${t.status} ${t.detail ?? ''}`.trim()).join('; ')}`], tried });
     return 5;
   }
   const seen = await s.vb.untilAll(id as `0x${string}`, ['Settled'], SETTLE_WAIT_MS).catch((e: Error) => e.message);
