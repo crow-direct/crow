@@ -54,6 +54,17 @@ Each is generated in memory by its script and piped to `wrangler secret bulk`; n
 | The hosted seller's company API key (the name `sellerApi.auth.env` gives) | crow-seller-`<slug>` | typed by Rafa at a hidden prompt; the company holds the original |
 | `SEPOLIA_RPC_URLS` (optional) | holdback-op1 | set by hand with Wrangler, when set |
 
+## Keys set by hand on the approve page
+
+Worker secrets on crow-approve (`apps/test-ramp`), set with Wrangler; no script in this repository sets them (measured by search, 2026-12-10). `https://approve.crow.direct/health` says whether each of the first three is set, by name only, and `node scripts/deploy-worker.mjs --app approve` rolls back when one is missing.
+
+| Name | What it is | Original |
+| --- | --- | --- |
+| `STRIPE_SECRET_KEY` | The Stripe sandbox's secret key; the page refuses to start unless it begins `sk_test_` | the Stripe sandbox |
+| `STRIPE_WEBHOOK_SECRET` | Signs the sandbox's checkout webhooks (`whsec_…`) | the webhook endpoint in the Stripe sandbox |
+| `RAMP_GAS_KEY` | A Sepolia-only key that pays the gas and tops up new wallets with test ETH; it never signs for an owner | none known: no 1Password item names it (inferred) |
+| `RAMP_MINT_KEY` (optional) | Signs tUSDC mints in place of `RAMP_GAS_KEY` when set | as above |
+
 ## Keys given per run: no stored home
 
 Whoever runs the one command gives the key for that run. If Rafa keeps one for reuse, it gets an item and a references line like the keys above.
@@ -77,6 +88,5 @@ The copy does not move these. Each sits in a file in Rafa's home folder that any
 
 - `ANTHROPIC_API_KEY`: Claude Code's own key in an isolated environment. The one-click harness strips it from the agent it starts.
 - `GITHUB_TOKEN`: GitHub Actions' token for one run. The workflows name no other secret (measured on `.github/workflows/`, 2026-11-15).
-- `STRIPE_SECRET_KEY`: tests of the no-real-money guard only.
 - `ETHERSCAN_API_KEY`: named only in the dated cutover record; Sourcify needs no key.
 - `TESTNET_DEPLOYER_PRIVATE_KEY`, `CHAIN_RPC_URL`, `CHAIN_ID`: lines of the removed `config/keys.template`. The deployer is a keystore now.
