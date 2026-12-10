@@ -723,9 +723,9 @@ export const HOME_JS = `(function () {
     if (now) { calls.forEach(function (l) { say(l[1], l[2]); }); return; }
     calls.forEach(function (l) { streamTimers.push(setTimeout(function () { say(l[1], l[2]); }, l[0] * K)); });
   }
-  // Four deals in turn, one every 6200 ms \u00d7 K. The code runs down both sides of the whole page, from the top of the hero
-  // to the footer, so on load two rounds of the four deals are written at once to fill it. A visitor who asks for reduced
-  // motion gets those lines and no animation.
+  // Four deals in turn, one every 6200 ms \u00d7 K. The code runs down both side margins of the whole page, top to bottom,
+  // so on load two rounds of the four deals are written at once to fill it. A visitor who asks for reduced motion gets
+  // those lines and no animation.
   var deal = 0;
   for (var k = 0; k < 8; k++) play(k % 4, true);
   if (!still) {
@@ -760,7 +760,7 @@ export const HOME_JS = `(function () {
   var box = document.createElement('p');
   var items = uses.map(function (u) { return '<span class="use">' + u + '</span>'; }).join('');
   box.className = 'uses';
-  box.innerHTML = '<span class="uses-label">Other deals agents could make</span><span class="uses-track">' + items + '</span>';
+  box.innerHTML = '<span class="ck-mark" aria-hidden="true"></span><span class="uses-label">Other deals agents could make</span><span class="uses-track">' + items + '</span>';
   var mount = document.getElementById('audit-demo'); mount.parentNode.insertBefore(box, mount.nextSibling);
 })();
 ` + drawerScript() + AUDIT_DEMO_JS;
@@ -769,21 +769,21 @@ export const HOME_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'row',
    leads; the value props sit quietly below it. Colours and type come from the kit's tokens. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { background: var(--page); color: var(--ink); font: var(--size-body)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body { position: relative; background: var(--page); color: var(--ink); font: var(--size-body)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 /* the agents' code (Rafa kept it, 2026-11-12): faint terminal text down each side of the hero, buyer left and seller
    right, misting out at the edges, behind the words. It stops above the value props. A mask reads only alpha. */
 html { overflow-x: clip; }
-.stream { position: absolute; z-index: 0; top: 0; bottom: 0; width: min(460px, calc(50vw - 500px)); contain: strict; /* the side margins of the whole page, top of the hero to the footer; the lines never size the page */
+.stream { position: absolute; z-index: 6; top: 0; bottom: 0; width: min(460px, calc(50vw - 500px)); contain: strict; /* the side margins of the whole page, top to bottom, drawn over the sticky header bar and the footer; the lines never size the page */
   display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; pointer-events: none; user-select: none;
-  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .22; text-align: left; white-space: pre; }
+  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .23; text-align: left; white-space: pre; }
 #stream-b { left: calc(50% - 50vw); padding: 0 12px 0 max(20px, env(safe-area-inset-left, 0px));
   -webkit-mask-image: linear-gradient(to right, black 55%, transparent); mask-image: linear-gradient(to right, black 55%, transparent); }
 #stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 12px;
   -webkit-mask-image: linear-gradient(to left, black 55%, transparent); mask-image: linear-gradient(to left, black 55%, transparent); }
 .stream div { overflow: hidden; flex-shrink: 0; min-height: 1.7em; } /* never squeeze lines when the stream is full */
 .hero > :not(.stream) { position: relative; z-index: 1; }
-.page { position: relative; max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
+.page { max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
 .hero { text-align: center; max-width: 760px; margin: 0 auto; padding: 96px 0 72px; }
 /* the hero's headline and lede: larger than the kit's section head, and centred (T-402 lists the difference) */
 h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.5)); line-height: 1.04; font-weight: var(--weight-bold); letter-spacing: -.035em; margin-top: 14px; }
@@ -801,11 +801,16 @@ h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.
 .signup .msg { flex-basis: 100%; color: var(--ink-2); font-size: var(--size-small); }
 .signup .msg:empty { display: none; }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
-/* the use cases under the demo's summary (script adds it): a small label, then the list, still and wrapped */
+/* the use cases under the demo's summary (script adds it): the crow mark as a break, a small label, then the list, still and wrapped */
 .uses { max-width: 720px; margin: -8px auto var(--space-7); text-align: center; font-size: var(--size-note); line-height: 1.9; color: var(--ink-2); }
 .uses-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .uses-track { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 28px; }
-@media (max-width: 600px) { .uses { text-align: left; } .uses-track { justify-content: flex-start; } }
+.uses .ck-mark { display: block; width: 28px; height: 28px; margin: 0 auto 24px; color: var(--ink-3); }
+/* the header's hairline spans the content only, so it never crosses the code in the side margins */
+.ck-bar { border-bottom: 0; }
+.ck-bar-in { position: relative; }
+.ck-bar-in::after { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); bottom: 0; border-bottom: 1px solid var(--hair); }
+@media (max-width: 600px) { .uses { text-align: left; } .uses .ck-mark { margin-left: 0; } .uses-track { justify-content: flex-start; } }
 /* the demo line above the eyebrow (T-564): the kit's pill as a link to the legal notice, on its own line */
 .live { margin-bottom: 20px; text-decoration: none; }
 .live:hover { border-color: var(--ink-3); }
