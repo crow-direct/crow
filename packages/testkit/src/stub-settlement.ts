@@ -118,7 +118,6 @@ export interface StubRun {
 }
 
 const ESCROW = 'escrow';
-const APPEAL_HOLD = 'appeal-hold';
 
 interface Slot {
   terms: CommitmentTerms | null;
@@ -180,15 +179,13 @@ function testKey(seed: number, name: string): Hex {
   return keccak256(stringToBytes(`holdback/testkit/v0/${seed}/${name}`));
 }
 
-type TimeoutStep = 'trigger_fallback' | 'trigger_default' | 'apply_default_outcome' | 'expire' | 'expire_appeal';
+type TimeoutStep = 'trigger_fallback' | 'trigger_default' | 'apply_default_outcome' | 'expire';
 
 const TIMEOUTS: Record<TimeoutStep, TimeoutKind> = {
   trigger_fallback: 'fallback',
   trigger_default: 'default',
   apply_default_outcome: 'apply_default',
   expire: 'expire_offer',
-  // SimChain only: the phase-one contracts have no appeal window, and the EVM adapter refuses this trigger.
-  expire_appeal: 'appeal_expiry',
 };
 
 export type DriverBackend = { kind: 'sim' } | { kind: 'local'; world: EvmWorld; judgments?: ReadonlyMap<string, JudgmentView> };
@@ -472,7 +469,6 @@ export class StubSettlement {
       const out: Record<string, bigint> = {};
       for (const a of this.actors) out[a.name] = h.parties[a.address.toLowerCase()] ?? 0n;
       out[ESCROW] = h.escrow;
-      out[APPEAL_HOLD] = h.appealHold;
       return out;
     }
     const ledger = (this.sim as SimChain).ledger();
@@ -481,7 +477,6 @@ export class StubSettlement {
       out[a.name] = (ledger[account.party(a.address)] ?? 0n) + (ledger[account.junior(a.address)] ?? 0n) + (ledger[account.senior(a.address)] ?? 0n);
     }
     out[ESCROW] = this.ids().reduce((a, id) => a + (ledger[account.escrow(id)] ?? 0n), 0n);
-    out[APPEAL_HOLD] = this.ids().reduce((a, id) => a + (ledger[account.appealBond(id)] ?? 0n) + (ledger[account.appealFee(id)] ?? 0n), 0n);
     return out;
   }
 
@@ -541,8 +536,6 @@ export class StubSettlement {
       case 'early_accept':
       case 'mutual_settle':
         return { actor: parties.buyer, via: s.via };
-      case 'appeal':
-        return { actor: parties[s.by], via: s.via };
       case 'adjudicator_accept':
         return { actor: this.scenario.adjudicators.primary, via: s.via };
       case 'judge':
@@ -553,7 +546,6 @@ export class StubSettlement {
       case 'trigger_default':
       case 'apply_default_outcome':
       case 'expire':
-      case 'expire_appeal':
         return { actor: 'anyone', via: s.via };
       case 'top_up':
         return { actor: s.from, via: OUTSIDE };
@@ -618,8 +610,6 @@ export class StubSettlement {
         return this.deliver(parties.seller, s.via, s.file, s.stubBytes === true, s.attempt ?? 1, s.buyerEnvelope, s.by === 'buyer' ? parties.buyer : undefined);
       case 'early_accept':
         return this.earlyAccept(parties.buyer, s.via, s.opened);
-      case 'appeal':
-        return this.appeal(s.by, s.grounds, s.bond, s.via);
       case 'mutual_settle':
         return this.mutualSettle(s.payouts, s.releaseKey, s.via, s.carry, s.names);
       case 'advance_clock':
@@ -649,7 +639,6 @@ export class StubSettlement {
       case 'trigger_default':
       case 'apply_default_outcome':
       case 'expire':
-      case 'expire_appeal':
         return this.timeout(s.kind, s.via);
     }
   }
@@ -714,7 +703,7 @@ export class StubSettlement {
         deliverBy: plus(now, 3600),
         judgeBy: plus(now, 3600 + 600),
         fallbackBy: plus(now, 3600 + 1200),
-        appealWindowSec: 300,
+        appealWindowSec: 0,
         appealDecideSec: 300,
         maxSubmissions: 1,
       },
@@ -924,9 +913,6 @@ export class StubSettlement {
       if (!bound) return this.refuse(name, call, 'direct', problem('policy_mismatch', `policy-hash-mismatch: no build registered policy ${c.terms.adjudication.policyHash}`));
       const boundRegistry = this.registryFor(c.terms);
       if (!boundRegistry) return this.refuse(name, call, 'direct', problem('registry_mismatch', `this build does not carry registry ${c.terms.adjudication.registryHash}`));
-      const st = c.state;
-      const firstOutcome =
-        role === 'appeal' && (st.kind === 'Released' || st.kind === 'Refunded') && st.via.kind === 'first_instance' ? (st.kind === 'Released' ? 'accept' : 'reject') : undefined;
       const judged = await runJudgment(
         {
           scenario: this.scenario.name,
@@ -943,7 +929,6 @@ export class StubSettlement {
           beaconRound: round,
           registry: boundRegistry,
           policy: bound,
-          ...(firstOutcome ? { firstOutcome } : {}),
         },
         this.judges,
       );
@@ -967,7 +952,6 @@ export class StubSettlement {
         commitment: c.terms as unknown as Commitment,
         role,
         deadline: this.decisionDeadline(st, role),
-        ...(role === 'appeal' && (st.kind === 'Released' || st.kind === 'Refunded') && st.via.kind === 'first_instance' ? { firstOutcome: st.kind === 'Released' ? ('accept' as const) : ('reject' as const) } : {}),
       },
       outcome,
       this.judgedAt.get(key)!,
@@ -1012,7 +996,6 @@ export class StubSettlement {
     if (role === 'primary') return s.terms.timing.judgeBy;
     if (role === 'fallback') return s.terms.timing.fallbackBy;
     if (s.kind === 'Escalated') return s.escalation.appealDecideBy;
-    if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && s.via.appeal.kind !== 'expired' && 'appealDecideBy' in s.via.appeal) return s.via.appeal.appealDecideBy;
     return s.terms.timing.judgeBy;
   }
 
@@ -1037,7 +1020,7 @@ export class StubSettlement {
     if (bypassed) this.outages.push({ step: this.stepNo, actor: bypassed, kind: 'timeout' });
     this.receipt(via, kind);
     this.row('anyone', kind, via, 'ok');
-    if (kind === 'apply_default_outcome' || kind === 'expire_appeal') this.balanceRows.push({ after: this.label(kind), balances: await this.snapshotBalances() });
+    if (kind === 'apply_default_outcome') this.balanceRows.push({ after: this.label(kind), balances: await this.snapshotBalances() });
   }
 
   private settle(who: string, via: string): void {
@@ -1085,30 +1068,6 @@ export class StubSettlement {
     this.receipt(via, 'early_accept');
     this.row(buyer, call, via, 'ok');
     this.balanceRows.push({ after: this.label('early_accept'), balances: await this.snapshotBalances() });
-  }
-
-  private async appeal(by: 'buyer' | 'seller', grounds: string, bondOverride: string | undefined, via: string): Promise<void> {
-    const who = this.scenario.parties[by];
-    const call = `appeal (${by})`;
-    const c = this.needCommitment(who, call, via);
-    if (!c) return;
-    const rate = BigInt(this.club!.rulebook.appealBondRateBps);
-    const required = (BigInt(c.terms.price.amount) * rate + 9_999n) / 10_000n;
-    const body = {
-      commitmentId: c.id,
-      // The Appeal message, SimChain only (see above).
-      appellant: by,
-      appellantAddress: this.address(who),
-      grounds,
-      bond: this.money(bondOverride ?? required.toString()),
-      filedAt: wholeSecond(Date.parse(this.ctx.clock.now())),
-    };
-    const signed = await this.sign(who, { ...body, type: 'Appeal' as const });
-    // SimChain only: on the phase-one contracts the EVM adapter refuses this submission.
-    if (!(await this.submit(who, call, via, { kind: 'appeal', appeal: { ...body, signature: signed.signature } }))) return;
-    this.receipt(via, 'appeal');
-    this.row(who, call, via, 'ok', undefined);
-    this.balanceRows.push({ after: this.label('appeal'), balances: await this.snapshotBalances() });
   }
 
   private async mutualSettle(payouts: Record<string, string>, releaseKey: boolean, via: string, carry?: string, names?: string): Promise<void> {
@@ -1240,7 +1199,7 @@ export class StubSettlement {
     const replay = await this.replay();
     const { parties, adjudicators, operators } = this.scenario;
     const money = [parties.buyerPayment, parties.sellerPayout].filter((n): n is string => n !== undefined);
-    const ordered = [parties.buyer, ...money, ESCROW, APPEAL_HOLD, parties.seller, adjudicators.primary, adjudicators.fallback, adjudicators.appeal, ...operators];
+    const ordered = [parties.buyer, ...money, ESCROW, parties.seller, adjudicators.primary, adjudicators.fallback, adjudicators.appeal, ...operators];
     const touched = (name: string) => this.balanceRows.some((r) => (r.balances[name] ?? 0n) !== 0n) || name === ESCROW;
     const state = this.state;
     return {

@@ -1,4 +1,3 @@
-// e2e-scenarios-appeal.ts, which runs on SimChain only. Every file imports from here or from a group, never from
 import { fileURLToPath } from 'node:url';
 import { paymentHashOf } from './e2e-chain.ts';
 import { logsOf, short, Waits, type Deal, type Run } from './e2e-run.ts';

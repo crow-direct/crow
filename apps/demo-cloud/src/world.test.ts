@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
+import type { Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { HOLD_MARGIN_SEC, LIVE_REGISTRY_2_URI, liveRegistry2, markerFake, placeholderRegistry } from '@holdback/adjudicator';
-import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, verifyRegistration, type AdjudicatorRegistration, type RegisteredAdjudicator } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, signTerms, termsOf, verifyRegistration, type AdjudicatorRegistration, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
+import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
 import { encodePublicKey, generateEncryptionKeyPair } from '@holdback/core/crypto';
 import { MemoryFeedbackStore, SIM_MAX_CIPHERTEXT_BYTES, signRegistration, testAccount, type StoredRegistration, type TestAccount } from '@holdback/operator';
@@ -72,7 +74,8 @@ describe('public mode', () => {
     const fullWorld = await serve({ simProfile: 'full' });
     expect((fullWorld.world.chain as unknown as { profile: string }).profile).toBe('full');
     const d2 = await discovery(fullWorld.urls);
-    expect((await post(`${fullWorld.urls[0]}/v1/prepare/offer`, offerRequest(d2, freshAgent(fullWorld.urls), freshAgent(fullWorld.urls), { timing: { appealWindowSec: 300 } }))).status).toBe(200);
+    const full = await post(`${fullWorld.urls[0]}/v1/prepare/offer`, offerRequest(d2, freshAgent(fullWorld.urls), freshAgent(fullWorld.urls), { timing: { appealWindowSec: 300 } }));
+    expect([full.status, await full.json()]).toEqual([400, expect.objectContaining({ type: 'invalid_terms', field: 'timing.appealWindowSec', detail: APPEAL_WINDOW_PROBLEM })]);
   });
 
   it('a world created before the profile existed keeps the full protocol on reopen (T-378)', async () => {
@@ -576,7 +579,7 @@ describe('the daily budget for the timeouts the operators send (T-231)', () => {
     expect(await budget.take('reclaim')).toEqual({ opensAt: midnight, offersOnly: false });
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 3, offers: 1 });
     const restarted = new TimeoutBudgetRows(storage, () => t, { perDay: 3, offersPerDay: 1 });
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+    // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072); the budget still counts any timeout kind it is asked for.
     expect(await restarted.take('appeal_expiry')).toEqual({ opensAt: midnight, offersOnly: false });
     t = midnight + 1;
     expect(await restarted.take('expire_offer')).toBe(true);
@@ -1289,4 +1292,87 @@ describe('live judges fail closed on a chain world when a model variable is miss
       expect(JSON.stringify(m)).not.toMatch(/fake judge/);
     }
   }, 120_000);
+});
+
+describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0072, D133)', () => {
+  type Stored = { storage: MemoryStorage; digest: string; sellerKey: Hex; buyer: string; id: Hex32 };
+  const dump = async (s: MemoryStorage) => s.list({ prefix: '' });
+  async function settledWorld(profile: 'full' | 'phase_one', keepProfile: boolean): Promise<Stored> {
+    const storage = new MemoryStorage();
+    const w = await serve({ simProfile: profile }, storage);
+    const index = ((await (await fetch(`${w.urls[0]}/`)).json()) as J).demo;
+    const sellerKey = generatePrivateKey();
+    const seller = new Agent(w.urls, sellerKey, nacl.randomBytes(32));
+    const buyer = freshAgent(w.urls);
+    for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
+    const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
+    const offer = await seller.offer({
+      template: 'checks-only',
+      clubId: index.clubId,
+      seller: seller.address,
+      buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
+      adjudicators: { primary, fallback, appeal },
+      price: { token: 'tUSD', amount: '25000000' },
+      deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },
+      checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
+      timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
+    });
+    await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    await buyer.agreeAndFund(offer.terms, 30_000_000n);
+    await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,ada@example.com\n'));
+    expect((await buyer.waitFor(offer.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
+    await w.close();
+    running.splice(running.indexOf(w), 1);
+    if (!keepProfile) {
+      const meta = (await storage.get<Record<string, unknown>>('meta'))!;
+      delete meta['profile'];
+      await storage.put({ meta });
+    }
+    return { storage, digest: w.world.digest(), sellerKey, buyer: buyer.address, id: offer.id as Hex32 };
+  }
+  const journalOf = async (s: MemoryStorage) => [...(await s.list<J>({ prefix: 'j:' }))];
+  const withAppealWindow = async (w: Stored): Promise<Record<string, unknown>> => {
+    const [key, e] = (await journalOf(w.storage)).find(([, e]) => e.op === 'submit' && e.submission.kind === 'offer')!;
+    const c = e.submission.commitment;
+    c.timing.appealWindowSec = 300;
+    const terms = termsOf(c);
+    c.id = commitmentId(terms);
+    c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms) };
+    return { [key]: e };
+  };
+  // A party appeal as an older build journaled it: not in phase one, nor on SimChain (crow-spec ADR-0072).
+  const withPartyAppeal = async (w: Stored): Promise<Record<string, unknown>> => {
+    const n = (await journalOf(w.storage)).length;
+    const appeal = { commitmentId: w.id, appellant: 'buyer', appellantAddress: w.buyer, grounds: 'the work fails the terms', nonce: 1, signature: '0x' };
+    // The removed submission kind, not in phase one, nor on SimChain, written as raw data.
+    return { [`j:${String(n).padStart(12, '0')}`]: { op: 'submit', submission: { kind: 'appeal', appeal }, options: {} } };
+  };
+  const OLD_JOURNALS: Array<{ name: string; edit: (w: Stored) => Promise<Record<string, unknown>>; kind: string; problem: RegExp }> = [
+    { name: 'terms with a non-zero appeal window', edit: withAppealWindow, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
+    // A party appeal is not in phase one, nor on SimChain: the replay refuses this old entry.
+    { name: 'a party appeal after the first decision', edit: withPartyAppeal, kind: 'appeal', problem: /invalid_terms: SimChain takes no submission of kind appeal/ },
+  ];
+
+  it.each(OLD_JOURNALS)('a full-profile journal with $name fails to open with one clear error and leaves storage as it was', async ({ edit, kind, problem }) => {
+    const w = await settledWorld('full', false);
+    await w.storage.put(await edit(w));
+    const before = await dump(w.storage);
+    const opened = PublicWorld.open({ storage: w.storage, env: {}, minWindowSec: 2 });
+    await expect(opened).rejects.toThrow(/^this sim world's journal was written under rules this build no longer runs \(party appeals and bonds left SimChain, crow-spec ADR-0072\): journal entry \d+ /);
+    const message = await opened.catch((e: Error) => e.message);
+    expect(message).toContain(`(${kind}) was refused`);
+    expect(message).toMatch(problem);
+    expect(message).toMatch(/Open the world with the build that wrote it, or start a new sim world name \(WORLD_NAMES\.sim\)\.$/);
+    expect(await dump(w.storage)).toEqual(before);
+  }, 60_000);
+
+  it.each([
+    { name: 'a world with no stored profile and none of those features', profile: 'full' as const, keepProfile: false },
+    { name: 'a phase-one world', profile: 'phase_one' as const, keepProfile: true },
+  ])('$name still opens and replays to the same digest', async ({ profile, keepProfile }) => {
+    const w = await settledWorld(profile, keepProfile);
+    const again = await serve({ minWindowSec: 99 }, w.storage, undefined, { passes: false });
+    expect(again.world.digest()).toBe(w.digest);
+    expect((again.world.chain as unknown as { profile: string }).profile).toBe(profile);
+  }, 60_000);
 });

@@ -134,7 +134,7 @@ function describeRaw(e: DemoEvent): string {
       return `${who} decrypts ${group(e.bytes)} bytes; ${short(e.plaintextSha256)} ${match}.${stripped}`;
     }
     case 'finality':
-      return `${nameOf(e.payee)}'s payment is final at the decision. The other party can appeal for ${group(e.appealWindowSec)} s; if it wins, ${nameOf(e.bondHolder)}'s bond pays ${formatAmount(e.bondAtRisk)}. Nothing takes the payment back from escrow.`;
+      return `${nameOf(e.payee)}'s payment is final at the decision, and so is the deal: 0 party appeals follow it. Nothing takes the payment back from escrow.`;
     case 'receipt':
       return `${who} signs a receipt, ${short(e.receiptHash)}.`;
     case 'neutrality': {

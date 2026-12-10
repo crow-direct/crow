@@ -1,6 +1,5 @@
 import { RoundAdjudicator, type AdjudicatorRole, type Serving } from './e2e-adjudicator.ts';
 import { buyerKeys, buyerOpens, deliver, delta, eventsOf, finish, fund, get, logsOf, openDeal, reason, short, shortWindows, trigger, until, waitPast, type Deal, type Run } from './e2e-run.ts';
-import { closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { CHECKS, CSV, DATASET, PRICE, lastBlock, lc, paidCheck, requires, settledChecks, type J, type Scenario } from './e2e-scenario-kit.ts';
 import { deliveryHashOf, freshNonce } from './verify.ts';
 
@@ -205,7 +204,6 @@ export const SILENT: Scenario[] = [
       const margin = round.chain ? await round.chain.beaconMarginSec() : 0;
       const want = clock ? fallbackRound(clock, deal.terms.timing.judgeBy, margin) : null;
       const rounds = decided.map((es) => es.at(-1)?.payload?.beaconRound ?? null);
-      await closeOnSimChain(r, deal, done);
       await finish(r, deal);
       const fee = BigInt(deal.terms.adjudication.fee.amount);
       r.check('the seller is paid the price', delta(deal.record, seller) === BigInt(price), `seller ${round.amount(delta(deal.record, seller))}`);

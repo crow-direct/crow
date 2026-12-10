@@ -36,7 +36,6 @@ export function simStartText(info: SimInfo, simUrl: string, o: { profile: 'full'
     ...(phaseOne
       ? ['  default outcome (no adjudicator decided in time): the buyer gets the price and the adjudication fee back; nothing compensates the seller']
       : [
-          `  appeal: bond ${pct(e['appealBondRateBps']!)} of the price (rounded up) plus a ${formatTusd(e['appealFee']!)} fee`,
           `  default outcome (no adjudicator decided in time): the buyer gets the price and the adjudication fee back, and the seller is compensated ${pct(e['defaultOutcomeSellerCompensationRateBps']!)} of the price from the bond`,
         ]),
     '',

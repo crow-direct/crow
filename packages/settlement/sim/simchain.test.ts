@@ -92,7 +92,7 @@ describe('beacon (ADR-0018)', () => {
 });
 
 describe('happy path (demo beats 1-4)', () => {
-  it('holds, delivers, releases with the key in the same step, and reaches finality when the appeal window closes', async () => {
+  it('holds, delivers, releases with the key in the same step, and is final at the decision (crow-spec ADR-0072)', async () => {
     const w = await world();
     const { chain, deal, cast } = w;
     await w.ok(deal.offer());
@@ -109,17 +109,12 @@ describe('happy path (demo beats 1-4)', () => {
 
     const decided = await w.ok(deal.decide('primary', 'accept'));
     expect(types(decided)).toEqual(['judgment.decided', 'settlement.released', 'key.released']);
-    expect(decided.state).toMatchObject({ escrowState: 'Released', appealState: 'none', settledAt: chain.now(), finalAt: null });
+    expect(decided.state).toMatchObject({ escrowState: 'Released', appealState: 'none', settledAt: chain.now(), finalAt: chain.now() });
+    expect(Object.keys(decided.state.deadlines)).not.toContain('appealBy');
     expect(await w.bal(cast.seller)).toBe(1_000_000_000n + PRICE);
     expect(await w.bal(cast.primary)).toBe(FEE);
     expect(chain.ledger()[`escrow:${deal.id}`] ?? 0n).toBe(0n);
     expect(await chain.keysFor(deal.id, cast.buyer.address)).toHaveLength(1);
-
-    chain.advance(300);
-    const view = await chain.state(deal.id);
-    expect(view?.finalAt).toBe(view?.deadlines['appealBy']);
-    expect(chain.pool(cast.primary.address).reserved).toBe(PRICE);
-    expect(types(await w.ok(deal.trigger('appeal_expiry')))).toEqual(['appeal.expired']);
     expect(chain.pool(cast.primary.address).reserved).toBe(0n);
   });
 
@@ -172,16 +167,15 @@ describe('happy path (demo beats 1-4)', () => {
     ]);
   });
 
-  it('keeps finalAt at appealBy when appeal expiry is triggered late (D20)', async () => {
-    const w = await world();
+  it.each([{}, { phaseOne: true }])('refuses the appeal-expiry trigger and a second decision after a first decision, %o (crow-spec ADR-0072)', async (over) => {
+    const w = await world(over);
     await delivered(w);
-    await w.ok(w.deal.decide('primary', 'accept'));
-    w.chain.advance(1_000);
-    const before = (await w.chain.state(w.deal.id))!;
-    expect(before.finalAt).toBe(before.deadlines['appealBy']);
-    const r = await w.ok(w.deal.trigger('appeal_expiry'));
-    expect(r.state.finalAt).toBe(before.finalAt);
-    expect((await w.chain.state(w.deal.id))?.finalAt).toBe(before.finalAt);
+    const r = await w.ok(w.deal.decide('primary', 'accept'));
+    const digest = w.chain.digest();
+    expect(await w.refused(w.deal.trigger('appeal_expiry'))).toBe('invalid_state');
+    expect(await w.refused(w.deal.decide('appeal', 'reject'))).toBe('invalid_state');
+    expect(w.chain.digest()).toBe(digest);
+    expect((await w.chain.state(w.deal.id))?.finalAt).toBe(r.state.settledAt);
   });
 });
 
@@ -294,124 +288,6 @@ describe('escalation', () => {
   });
 });
 
-describe('party appeal (D21: the appeal fee is held until decided)', () => {
-  async function rejected(w: World) {
-    await delivered(w);
-    await w.ok(w.deal.decide('primary', 'reject'));
-    w.chain.advance(10);
-  }
-  async function accepted(w: World) {
-    await delivered(w);
-    await w.ok(w.deal.decide('primary', 'accept'));
-    w.chain.advance(10);
-  }
-  const appealBond = 100_000_000n;
-  const appealFee = 25_000_000n;
-
-  it('overturned: the primary bond pays the seller the price, the appeal adjudicator gets the held fee, the appellant its bond back', async () => {
-    const w = await world();
-    await rejected(w);
-    expect(await w.refused(w.deal.appealBy('seller', tusd(appealBond - 1n)))).toBe('insufficient_funds');
-    const filed = await w.ok(w.deal.appealBy('seller'));
-    expect(types(filed)).toEqual(['appeal.filed', 'key.released']);
-    expect(w.chain.ledger()[`appealfee:${w.deal.id}`]).toBe(appealFee);
-    w.chain.advance(1);
-    const r = await w.ok(w.deal.decide('appeal', 'accept', { withoutKey: true }));
-    expect(types(r)).toEqual(['appeal.decided', 'bond.slashed']);
-    expect(r.state).toMatchObject({ escrowState: 'Refunded', appealState: 'overturned', finalAt: w.chain.now() });
-    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n - appealFee + PRICE);
-    expect(await w.bal(w.cast.appeal)).toBe(appealFee);
-    expect(w.chain.pool(w.cast.primary.address)).toEqual({ junior: BOND - PRICE, senior: 0n, reserved: 0n });
-    expect(await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).toEqual([]);
-  });
-
-  it.each([
-    ['an overturned rejection', rejected, 'seller', 'accept', 'overturned'],
-    ['an upheld rejection', rejected, 'seller', 'reject', 'upheld'],
-    ['an overturned accept', accepted, 'buyer', 'reject', 'overturned'],
-  ] as const)('refuses %s that carries the buyer key, with no effects', async (_name, first, appellant, outcome, verdict) => {
-    const w = await world();
-    await first(w);
-    await w.ok(w.deal.appealBy(appellant));
-    w.chain.advance(1);
-    const ledger = w.chain.ledger();
-    const keys = await w.chain.keysFor(w.deal.id, w.cast.buyer.address);
-    expect(await w.refused(w.deal.decide('appeal', outcome, { withKey: true }))).toBe('invalid_terms');
-    expect(w.chain.ledger()).toEqual(ledger);
-    expect(await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).toEqual(keys);
-    expect((await w.chain.state(w.deal.id))?.appealState).toBe('open');
-    const r = await w.ok(w.deal.decide('appeal', outcome, { withoutKey: true }));
-    expect(r.state.appealState).toBe(verdict);
-    expect(types(r)).not.toContain('key.released');
-  });
-
-  it('after an accept, an upheld appeal may carry the buyer key (ADR-0012 wrong-key ground)', async () => {
-    const w = await world();
-    await accepted(w);
-    await w.ok(w.deal.appealBy('buyer'));
-    w.chain.advance(1);
-    const r = await w.ok(w.deal.decide('appeal', 'accept'));
-    expect(r.state.appealState).toBe('upheld');
-    expect(types(r)).toEqual(['appeal.decided', 'key.released']);
-    expect(await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).toHaveLength(2);
-  });
-
-  it('upheld: the appellant bond goes to the primary junior tranche', async () => {
-    const w = await world();
-    await rejected(w);
-    await w.ok(w.deal.appealBy('seller'));
-    w.chain.advance(1);
-    const r = await w.ok(w.deal.decide('appeal', 'reject'));
-    expect(r.state.appealState).toBe('upheld');
-    expect(w.chain.pool(w.cast.primary.address)).toEqual({ junior: BOND + appealBond, senior: 0n, reserved: 0n });
-    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n - appealBond - appealFee);
-    expect(await w.bal(w.cast.appeal)).toBe(appealFee);
-  });
-
-  it('expired undecided: bond and fee return to the appellant and the first decision stands', async () => {
-    const w = await world();
-    await rejected(w);
-    await w.ok(w.deal.appealBy('seller'));
-    expect(await w.refused(w.deal.trigger('appeal_expiry'))).toBe('invalid_state');
-    const appealDecideBy = (await w.chain.state(w.deal.id))!.deadlines['appealDecideBy']!;
-    w.chain.advanceTo(appealDecideBy);
-    expect((await w.chain.state(w.deal.id))?.finalAt).toBe(appealDecideBy);
-    const r = await w.ok(w.deal.trigger('appeal_expiry'));
-    expect(types(r)).toEqual(['appeal.expired']);
-    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n);
-    expect(await w.bal(w.cast.appeal)).toBe(0n);
-    expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
-  });
-
-  it('expired late: finalAt stays at appealDecideBy, not the trigger time (D20)', async () => {
-    const w = await world();
-    await rejected(w);
-    await w.ok(w.deal.appealBy('seller'));
-    const appealDecideBy = (await w.chain.state(w.deal.id))!.deadlines['appealDecideBy']!;
-    w.chain.advanceTo(appealDecideBy);
-    w.chain.advance(1_000);
-    expect((await w.chain.state(w.deal.id))?.finalAt).toBe(appealDecideBy);
-    const r = await w.ok(w.deal.trigger('appeal_expiry'));
-    expect(r.state.finalAt).toBe(appealDecideBy);
-  });
-
-  it('rounds the appeal bond up when the price does not divide exactly (ADR-0022)', async () => {
-    const w = await world();
-    const price = 2_000_000_001n;
-    const deal = new Deal(w.chain, w.cast, { club: w.club, price: tusd(price), tag: 'odd-price' });
-    await w.ok(deal.offer());
-    await w.ok(deal.accept());
-    await w.ok(deal.agreeAndFund());
-    await w.ok(deal.deliver());
-    w.chain.advance(5);
-    await w.ok(deal.decide('primary', 'reject'));
-    w.chain.advance(10);
-    expect(await w.refused(deal.appealBy('seller', tusd(100_000_000n)))).toBe('insufficient_funds');
-    const filed = await w.ok(deal.appealBy('seller', tusd(100_000_001n)));
-    expect(types(filed)).toContain('appeal.filed');
-  });
-});
-
 describe('timeouts with nothing judged', () => {
   it('reclaim returns price and fee when nothing was delivered', async () => {
     const w = await world();
@@ -504,10 +380,6 @@ describe("the book drops the terms' bodies at the final state (ADR-0058 section 
     expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
     expect(w.chain.terms(w.deal.id)).toMatchObject({ acceptance: w.deal.terms.acceptance });
     await w.ok(w.deal.decide('primary', 'accept'));
-    if (!phaseOne) {
-      expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
-      w.chain.advance(w.deal.terms.timing.appealWindowSec);
-    }
     const pruned = await w.chain.pruneSettled(w.deal.id);
     expect(pruned).toEqual({ removed: [{ kind: 'terms_body', body: { deliverable: w.deal.terms.deliverable, acceptance: w.deal.terms.acceptance } }], events: [] });
     const terms = w.chain.terms(w.deal.id)!;
@@ -637,43 +509,30 @@ describe('late-work settlement in Held (SC-5b)', () => {
 });
 
 describe('coverage gate (ADR-0014 §2a, ADR-0007)', () => {
-  it('pays an overturn only from the overturned commitment reservation, never from units another commitment reserved', async () => {
-    const w = await world({ bonds: { primary: BOND, fallback: 2_500_000_000n, appeal: BOND } });
-    const club = simClub(simActor('club-operator').address);
-    const b = new Deal(w.chain, w.cast, { club, tag: 'b' });
+  it('pays a default only from the defaulted commitment reservation, never from units another commitment reserved', async () => {
+    const rulebook = { ...SIM_RULEBOOK, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: 10000 } } };
+    const w = await world({ bonds: { primary: BOND, fallback: 2_500_000_000n, appeal: BOND }, rulebook });
+    const b = new Deal(w.chain, w.cast, { club: w.club, tag: 'b' });
     for (const d of [w.deal, b]) for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) await w.ok(s);
     w.chain.advanceTo(w.deal.terms.timing.judgeBy);
     await w.ok(w.deal.trigger('fallback'));
     await w.ok(b.trigger('fallback'));
     expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: 2_500_000_000n, senior: 0n, reserved: 2_500_000_000n });
-    await w.ok(b.decide('fallback', 'reject'));
-    await w.ok(b.appealBy('seller'));
-    w.chain.advance(1);
+    w.chain.advanceTo(b.terms.timing.fallbackBy);
+    await w.ok(b.trigger('default'));
     const sellerBefore = await w.bal(w.cast.seller);
-    await w.ok(b.decide('appeal', 'accept'));
-    expect(await w.bal(w.cast.seller)).toBe(sellerBefore + 500_000_000n + 100_000_000n);
+    await w.ok(b.trigger('apply_default'));
+    expect(await w.bal(w.cast.seller)).toBe(sellerBefore + 1_000_000_000n + 500_000_000n);
     expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: 2_000_000_000n, senior: 0n, reserved: 2_000_000_000n });
   });
 
-  it('refuses an appeal the appellant cannot pay for, with no effects', async () => {
-    const w = await world({ balances: { buyer: 10_000_000_000n } });
-    await delivered(w);
-    await w.ok(w.deal.decide('primary', 'reject'));
-    const before = w.chain.digest();
-    expect(await w.refused(w.deal.appealBy('seller'))).toBe('insufficient_funds');
-    expect(w.chain.digest()).toBe(before);
-  });
-
-
-  it('counts reserved bond once: a second guaranteed commitment waits until the first leaves its appeal window', async () => {
+  it('counts reserved bond once: a second guaranteed commitment waits until the first settles', async () => {
     const w = await world({ bonds: { primary: 3_000_000_000n, fallback: BOND, appeal: BOND } });
     await delivered(w);
-    await w.ok(w.deal.decide('primary', 'accept'));
     const second = new Deal(w.chain, w.cast, { club: simClub(simActor('club-operator').address), tag: 'second' });
     await w.ok(second.offer());
     expect(await w.refused(second.accept())).toBe('coverage_exceeded');
-    w.chain.advance(300);
-    await w.ok(w.deal.trigger('appeal_expiry'));
+    await w.ok(w.deal.decide('primary', 'accept'));
     await w.ok(second.accept());
   });
 });
@@ -758,8 +617,7 @@ describe('event log, read model and replay', () => {
   it('emits schema-valid, hash-chained events and read models, and a replay of the journal reproduces the chain', async () => {
     const w = await world();
     await delivered(w);
-    await w.ok(w.deal.decide('primary', 'reject'));
-    await w.ok(w.deal.appealBy('seller'));
+    await w.ok(w.deal.decide('primary', 'escalate'));
     w.chain.advance(1);
     await w.ok(w.deal.decide('appeal', 'accept'));
     const log = w.chain.log();
@@ -778,7 +636,7 @@ describe('event log, read model and replay', () => {
     if (!parsedView.ok) throw new Error(JSON.stringify(parsedView.error));
     const offered = log.find((e) => e.type === 'commitment.offered')!;
     expect(offered.payload['termsHash']).toBe(w.deal.id);
-    expect(log.filter((e) => e.type === 'judgment.decided' || e.type === 'appeal.decided').every((e) => typeof e.payload['recordHash'] === 'string')).toBe(true);
+    expect(log.filter((e) => e.type === 'judgment.decided').every((e) => typeof e.payload['recordHash'] === 'string')).toBe(true);
 
     const replayed = await SimChain.replay(w.genesis, w.chain.journal());
     expect(replayed.digest()).toBe(w.chain.digest());

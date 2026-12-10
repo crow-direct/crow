@@ -1,4 +1,3 @@
-// party appeals, SimChain only, in e2e-scenarios-appeal.ts), and SCENARIOS below registers all of them, in scenario
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -23,7 +22,6 @@ import {
   type J,
   type Scenario,
 } from './e2e-scenario-kit.ts';
-import { APPEAL, closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { ADDRESSES } from './e2e-scenarios-addresses.ts';
 import { DIRECT } from './e2e-scenarios-direct.ts';
 import { ESCALATION } from './e2e-scenarios-escalation.ts';
@@ -87,7 +85,6 @@ const BUILT: Scenario[] = [
       const scripted = members.some((m) => String(m.model).startsWith('placeholder-') || String(m.verdict?.rationale ?? '').startsWith('[fake judge'));
       r.check('a live panel judged', members.length > 0 && !scripted, members.length ? (scripted ? 'the panel was scripted (no model ran): the live budget was spent or the keys are missing' : `${members.length} pinned models`) : 'no judgment record served');
       if (done.escrowState === 'Released') r.check('the buyer opens the work with its released key', await buyerOpens(r, deal, FRENCH), 'decrypted, sha256 checked against the delivery');
-      await closeOnSimChain(r, deal, done);
       await finish(r, deal);
       const price = BigInt(PRICE);
       const fee = BigInt(deal.terms.adjudication.fee.amount);
@@ -119,7 +116,6 @@ const BUILT: Scenario[] = [
       const keys = await buyerKeys(deal);
       r.check('no key reaches the buyer', keys.every((n) => n === 0), `the key read serves ${keys.join(' and ')} envelope(s) to the buyer`);
       const posted = await Promise.all(deal.buyer.sources().map(async (api) => (await eventsOf(deal.buyer, deal.id, api)).find((e) => e.type === 'delivery.submitted')?.payload?.deliveryHash ?? null));
-      await closeOnSimChain(r, deal, done);
       await finish(r, deal);
       const fee = BigInt(deal.terms.adjudication.fee.amount);
       r.check('the buyer gets the price back; the adjudication and operator fees are spent', delta(deal.record, buyer) === -(fee + (deal.operatorFee ?? 0n)), `buyer ${round.amount(delta(deal.record, buyer))}`);
@@ -240,7 +236,7 @@ function registry(...lists: Scenario[][]): Scenario[] {
   return all.sort(order);
 }
 
-export const SCENARIOS: Scenario[] = registry(BUILT, SILENT, APPEAL, ESCALATION, DIRECT, ADDRESSES);
+export const SCENARIOS: Scenario[] = registry(BUILT, SILENT, ESCALATION, DIRECT, ADDRESSES);
 
 export function pick(ids: readonly string[]): Scenario[] {
   if (ids.includes('all')) return SCENARIOS;

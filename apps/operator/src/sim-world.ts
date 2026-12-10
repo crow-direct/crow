@@ -12,7 +12,7 @@ import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
 import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
-import { awaitsAppealExpiry, FileUses, MapStorage, Retirement } from './retire.js';
+import { FileUses, MapStorage, Retirement } from './retire.js';
 import { TUSD } from './units.js';
 
 export interface SimPublicAccount {
@@ -289,7 +289,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     for (const id of [...open]) {
       const view = await chain.state(id);
       const s = chain.escrowState(id);
-      if (!view?.finalAt || !s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired') || awaitsAppealExpiry(s, chain.profile)) continue;
+      if (!view?.finalAt || !s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) continue;
       await retirement.retire(id, { state: s.kind, finalAt: view.finalAt });
       open.delete(id);
     }

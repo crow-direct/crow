@@ -1,5 +1,4 @@
 import { buyerKeys, buyerOpens, deliver, delta, finish, fund, holdingsNow, logsOf, openDeal, short, until, type Deal, type Run } from './e2e-run.ts';
-import { closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { BAD_CSV, CHECKS, CSV, DATASET, PRICE, lc, paidCheck, settledChecks, type Scenario } from './e2e-scenario-kit.ts';
 
 async function signersUntouched(r: Run, deal: Deal, step: string): Promise<void> {
@@ -31,7 +30,6 @@ export const ADDRESSES: Scenario[] = [
       const released = await until(r, paid.buyer, paid.id, ['Released', 'Refunded', 'Escalated'], 300_000);
       r.check('the first deal ends Released', released.escrowState === 'Released', released.escrowState);
       if (released.escrowState === 'Released') r.check('the buyer opens the work with its released key', await buyerOpens(r, paid, CSV), 'decrypted with the signing key\'s encryption key, sha256 checked');
-      await closeOnSimChain(r, paid, released);
       await finish(r, paid);
       await signersUntouched(r, paid, 'the release');
       const price = BigInt(PRICE);
@@ -58,7 +56,6 @@ export const ADDRESSES: Scenario[] = [
       r.check('the second deal ends Refunded', rejected.escrowState === 'Refunded', rejected.escrowState);
       const keys = await buyerKeys(refunded);
       r.check('no key reaches the buyer', keys.every((n) => n === 0), `the key read serves ${keys.join(' and ')} envelope(s) to the buyer`);
-      await closeOnSimChain(r, refunded, rejected);
       await finish(r, refunded);
       await signersUntouched(r, refunded, 'the refund');
       r.check('the payment address gets the price back; the adjudication and operator fees are spent', delta(refunded.record, payment) === -(fee(refunded) + (refunded.operatorFee ?? 0n)), `payment ${round.amount(delta(refunded.record, payment))}`);

@@ -47,7 +47,7 @@ async function open(storage: ScanStorage, options: Partial<PublicWorldOptions> =
 
 const agent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
 
-async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; appealWindowSec?: number; until?: string[]; description?: string } = {}) {
+async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; until?: string[]; description?: string } = {}) {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const [buyer, seller] = [agent(urls), agent(urls)];
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -62,7 +62,7 @@ async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; 
     deliverable: { kind: 'dataset', description: o.description ?? 'the customer list', format: 'text/csv', ...(o.sellerKey ? { sellerEncryptionPublicKey: seller.encryptionPublicKey } : {}) },
     checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: o.rubric ? ['customer_id', CHECK_CANARY] : ['customer_id', 'email'] }, ...(o.rubric ? [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 5 }] : [])],
     ...(o.rubric ? { rubric: { passThreshold: 300, criteria: [{ id: 'fits', description: 'Fits.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] } } : {}),
-    timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: o.appealWindowSec ?? 0, appealDecideSec: 2 },
+    timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   await buyer.agreeAndFund(offer.terms, 40_000_000n);
@@ -204,15 +204,13 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
 });
 
 describe('neutrality.deletion-waits-for-final (ADR-0058)', () => {
-  it('on SimChain\'s full protocol a Released deal keeps everything while a party may still appeal, then the rails delete, and the payout stands', async () => {
+  it('on SimChain\'s full protocol a Released deal is final at the decision, the rails delete no earlier, and the payout stands (crow-spec ADR-0072, D133)', async () => {
     const storage = new ScanStorage();
     const { urls } = await open(storage, { simProfile: 'full' });
-    const r = await deal(urls, { appealWindowSec: 6, until: ['Released'] });
+    const r = await deal(urls, { until: ['Released'] });
     const id = r.id;
     const view = (await r.buyer.call('GET', `/v1/commitments/${id}`)) as J;
-    expect(view.finalAt).toBeNull();
-    expect((await fetch(`${urls[0]}/v1/commitments/${id}/deletion`)).status).toBe(404);
-    expect([...(await storage.list({ prefix: 'jd:' })).keys()].some((k) => k.includes(id))).toBe(true);
+    expect(view.finalAt).toBe(view.settledAt);
     const record = await deletionOf(urls, id);
     const after = (await r.buyer.call('GET', `/v1/commitments/${id}`)) as J;
     expect(after.escrowState).toBe('Released');

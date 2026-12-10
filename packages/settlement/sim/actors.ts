@@ -182,7 +182,7 @@ export class Deal {
         deliverBy: plusSeconds(now, 3600),
         judgeBy: plusSeconds(now, 4200),
         fallbackBy: plusSeconds(now, 4800),
-        appealWindowSec: 300,
+        appealWindowSec: 0,
         appealDecideSec: 300,
         maxSubmissions: 1,
       },
@@ -320,8 +320,7 @@ export class Deal {
 
   async decide(role: Role, outcome: Decision['outcome'], over: { seed?: Hex32; withoutKey?: boolean; withKey?: boolean; withoutAppealEnvelope?: boolean; signer?: SimActor; deliveryHash?: Hex32 } = {}): Promise<Submission> {
     const actor = role === 'primary' ? this.cast.primary : role === 'fallback' ? this.cast.fallback : this.cast.appeal;
-    const refunded = this.chain.escrowState(this.id)?.kind === 'Refunded';
-    const key = (outcome === 'accept' && !refunded && !over.withoutKey) || over.withKey ? { keyForBuyer: { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: this.envelope(this.terms.buyer).ciphertext } } : {};
+    const key = (outcome === 'accept' && !over.withoutKey) || over.withKey ? { keyForBuyer: { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: this.envelope(this.terms.buyer).ciphertext } } : {};
     const appealEnvelope = outcome === 'escalate' && !over.withoutAppealEnvelope ? { encryptedKeys: [this.envelope(this.terms.adjudication.appealAdjudicator)] } : {};
     const message = await sign(over.signer ?? actor, {
       type: 'Decision',
@@ -341,20 +340,6 @@ export class Deal {
       ...appealEnvelope,
     } as const);
     return { kind: 'decide', message: message as Decision };
-  }
-
-  async appealBy(who: 'buyer' | 'seller', bond?: TokenAmount): Promise<Submission> {
-    const actor = who === 'buyer' ? this.cast.buyer : this.cast.seller;
-    const body = {
-      commitmentId: this.id,
-      appellant: who,
-      appellantAddress: actor.address,
-      grounds: 'wrong-outcome',
-      bond: bond ?? tusd('100000000'),
-      filedAt: this.chain.now(),
-    };
-    const { signature } = await sign(actor, { ...body, type: 'Appeal' as const });
-    return { kind: 'appeal', appeal: { ...body, signature } };
   }
 
   split(toSeller: bigint): Payout[] {

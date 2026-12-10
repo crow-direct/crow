@@ -388,7 +388,7 @@ describe('phase one on a chain settlement: no unbonded-fallback refusal, no appe
       const body = { commitmentId: deal.id, appellant: cast.buyer.address };
       const refused = await post(onChain.url, '/v1/prepare/appeal', body);
       expect([refused.status, String(refused.body.type).split('/').at(-1)]).toEqual([409, 'invalid_state']);
-      expect(refused.body.detail).toMatch(/phase-one contracts, which have no party appeals and no bonds \(ADR-0031, D57\)/);
+      expect(refused.body.detail).toMatch(/phase-one contracts have no party appeals and no bonds \(ADR-0031, D57\)/);
       expect(refused.body.needs).toBeUndefined();
     } finally {
       await onChain.close();

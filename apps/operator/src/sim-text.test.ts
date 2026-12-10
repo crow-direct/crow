@@ -24,11 +24,11 @@ describe('pnpm sim start-up text (T-389)', () => {
     expect(lines[2]).toBe('Operator fee: none (the nodes publish no fees.operator): a buyer pays the price plus the adjudication fee.');
   });
 
-  it('on the full profile: keeps the bond and the appeal economics', () => {
+  it('on the full profile: keeps the bond economics and names no appeal figure (crow-spec ADR-0072)', () => {
     const text = simStartText(world.info, world.url, { profile: 'full', fee: null });
     expect(text).not.toContain('Phase-one rules');
     expect(text).toContain('  each bonded 25,000 tUSD, minimum fee 1 tUSD');
-    expect(text).toMatch(/ {2}appeal: bond [0-9.]+% of the price \(rounded up\) plus a [0-9.,]+ tUSD fee/);
+    expect(text).not.toMatch(/appeal: bond/);
     expect(text).toMatch(/default outcome \(no adjudicator decided in time\): the buyer gets the price and the adjudication fee back, and the seller is compensated [0-9.]+% of the price from the bond/);
   });
 

@@ -11,7 +11,6 @@ const EXEMPT: Record<string, string> = {
   'examples/e2e-round.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-direct.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-escalation.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
-  'examples/e2e-scenarios-appeal.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-silent.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-settle.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'tests/metrics/pitch-evidence-direct.test.ts': 'a measurement run by scripts/metrics/pitch-evidence.mjs direct, not a regression gate (T-425)',

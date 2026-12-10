@@ -162,28 +162,6 @@ describe('RED TEAM T-550: a standing delivery on SimChain', () => {
     });
   }
 
-  it('[full] party appeal after an accept on a standing delivery, ground missing-or-wrong-key. Expected: the appeal decision may carry a second key to the buyer', async () => {
-    const w = await world('full');
-    await standing(w);
-    await w.ok(w.deal.decide('primary', 'accept'));
-    await w.ok(w.deal.appealBy('buyer'));
-    expect(await w.chain.keysFor(w.deal.id, w.cast.appeal.address)).toHaveLength(1);
-    const r = await w.ok(w.deal.decide('appeal', 'accept'));
-    expect(r.state.appealState).toBe('upheld');
-    expect(await w.buyerKeys()).toHaveLength(2);
-  });
-
-  it('[full] party appeal after a reject on a standing delivery, overturned. Expected: the seller is paid from the bond, the buyer keeps its refund and gets no key', async () => {
-    const w = await world('full');
-    await standing(w);
-    await w.ok(w.deal.decide('primary', 'reject'));
-    await w.ok(w.deal.appealBy('seller'));
-    expect((await w.refused(w.deal.decide('appeal', 'accept', { withKey: true }))).type).toBe('invalid_terms');
-    const r = await w.ok(w.deal.decide('appeal', 'accept', { withoutKey: true }));
-    expect(r.state).toMatchObject({ escrowState: 'Refunded', appealState: 'overturned' });
-    expect(await w.buyerKeys()).toEqual([]);
-  });
-
   it('Info: the seller signs a standing and a per-buyer delivery for one deal; anyone posts the standing one first. Expected: the buyer loses only the early accept; the primary still settles with the key', async () => {
     const w = await world('full');
     await funded(w);

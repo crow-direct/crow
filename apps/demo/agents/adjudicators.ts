@@ -200,7 +200,6 @@ export interface ProfileView {
     appealPanelSize?: number;
     minFamiliesAppeal?: number;
     deadline: { sec: number; after: 'deliverBy' | 'judgeBy' | 'appeal' };
-    appealWindowSec: number;
     bond: TokenAmount;
     freeBond: TokenAmount;
     registryHash?: Hex32;
@@ -257,7 +256,6 @@ export function profileViews(listings: readonly Listing[], proposal: Adjudicator
           ...opt('appealPanelSize', int(policy.appealPanelSize)),
           ...opt('minFamiliesAppeal', int(policy.minFamiliesAppeal)),
           deadline,
-          appealWindowSec: terms.timing.appealWindowSec,
           bond: amount(base(pool.junior) + base(pool.senior)),
           freeBond: amount(freeBond(l)),
           ...(registryHash ? { registryHash } : {}),

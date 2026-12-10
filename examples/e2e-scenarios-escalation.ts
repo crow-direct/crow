@@ -1,7 +1,6 @@
 import { keccak256, parseAbi, toBytes, type Hex } from 'viem';
 import { STAGES } from './e2e-chain.ts';
 import { buyerKeys, buyerOpens, delta, deliver, eventsOf, finish, fund, get, logsOf, openDeal, reason, retry, short, shortWindows, sleep, trigger, until, waitPast, type Deal, type Run } from './e2e-run.ts';
-import { appeal } from './e2e-scenarios-appeal.ts';
 import { checksLine, judgment, lc, paidCheck, PRICE, requires, RUBRIC, settledChecks, TRANSLATION, type J, type Scenario } from './e2e-scenario-kit.ts';
 
 export const NOTES = { kind: 'dataset', description: 'notes.csv, one row per customer with the account notes', format: 'text/csv' };
@@ -171,7 +170,9 @@ async function decidedOnAppeal(r: Run): Promise<void> {
   r.check('a flagged escalation is accepted only on a unanimous clean panel (D27a)', outcome === 'reject' || unanimous, `${outcome}: ${(record?.aggregate?.reasons ?? []).join('; ')}`);
   const scripted = members.some((m) => String(m.model).startsWith('placeholder-') || String(m.verdict?.rationale ?? '').startsWith('[fake judge'));
   r.note(scripted ? 'the appeal panel was scripted (no model ran): the live budget was spent or the keys are missing' : `the appeal panel ran ${members.length} live models`);
-  const later = await appeal(r, deal, outcome === 'accept' ? 'buyer' : 'seller').then(() => 'accepted', (e: Error) => reason(e));
+  // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072): the operators refuse its prepare.
+  const appellant = outcome === 'accept' ? deal.buyer : deal.seller;
+  const later = await appellant.call('POST', '/v1/prepare/appeal', { commitmentId: deal.id, appellant: appellant.address }).then(() => 'accepted', (e: Error) => reason(e));
   r.check('a later appeal is refused (invalid_state)', /invalid_state/.test(later), later);
   if (outcome === 'accept') r.check('the buyer opens the work with its released key', await buyerOpens(r, deal, FRENCH_SOFT_HYPHENS), 'decrypted, sha256 checked against the delivery');
   await finish(r, deal);

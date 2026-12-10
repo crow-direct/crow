@@ -118,19 +118,15 @@ describe('the notice text (ADR-0036 section 5)', () => {
     expect(n).not.toMatch(/The primary can judge it/);
   });
 
-  it('a deal still inside its appeal window is open, and the notice says an appeal would go unheard (red team M2)', async () => {
-    const released = state('Released', { via: { kind: 'first_instance', appeal: { kind: 'none', appealBy: '2099-01-01T00:00:00Z', appealDecideBy: '2099-01-02T00:00:00Z' } } });
-    expect(rolesAhead(released, '2026-11-20T00:00:00Z')).toEqual(['appeal']);
-    expect(rolesAhead(released, '2099-01-01T00:00:01Z')).toEqual([]);
-    expect(await cannotJudgeNotice(released, ours({ [C]: 'cannot' }), PAYS, '2026-11-20T00:00:00Z')).toMatch(/cannot judge an appeal of this deal: .*a party may still appeal until appealBy 2099-01-01T00:00:00Z, but the appeal would go unheard and expire at 2099-01-02T00:00:00Z, and the first decision would stand\./);
-    expect(await cannotJudgeNotice(released, ours({ [C]: 'cannot' }), PAYS, '2099-01-01T00:00:01Z')).toBeNull();
+  it('a decided deal has no role ahead and no notice: the first decision is final at once (crow-spec ADR-0072)', async () => {
+    const released = state('Released', { via: { kind: 'first_instance' } });
+    expect(rolesAhead(released)).toEqual([]);
+    expect(await cannotJudgeNotice(released, ours({ [C]: 'cannot' }), PAYS)).toBeNull();
   });
 
-  it('an escalation the appeal adjudicator cannot judge defaults at appealDecideBy; an open appeal expires and the first decision stands', async () => {
+  it('an escalation the appeal adjudicator cannot judge defaults at appealDecideBy', async () => {
     const esc = await cannotJudgeNotice(state('Escalated', { escalation: { by: 'primary', at: '2026-11-20T09:00:00Z', appealDecideBy: '2026-11-22T10:00:00Z' } }), ours({ [C]: 'cannot' }), PAYS);
     expect(esc).toMatch(/cannot judge this deal's escalation: .*from appealDecideBy 2026-11-22T10:00:00Z anyone can apply the default outcome/);
-    const appeal = await cannotJudgeNotice(state('Released', { via: { kind: 'first_instance', appeal: { kind: 'open', appealDecideBy: '2026-11-23T10:00:00Z' } } }), ours({ [C]: 'cannot' }), PAYS);
-    expect(appeal).toMatch(/cannot judge this deal's appeal: .*the appeal expires at 2026-11-23T10:00:00Z, and the first decision stands\./);
   });
 
   it('open means from the acceptance until no adjudicator can decide again', () => {

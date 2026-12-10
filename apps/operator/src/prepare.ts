@@ -9,7 +9,6 @@ import {
   isSealed,
   eip712Types,
   messageDigest,
-  mulBps,
   operatorFeeDue,
   operatorFeeRule,
   splitBps,
@@ -296,7 +295,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     ...(input['fee'] !== undefined ? { fee: amountIn(input['fee'], 'fee') } : {}),
     ...(input['timing'] !== undefined ? { timing: timingIn(input['timing'])! } : {}),
   };
-  if (ctx.phaseOne && (base.timing?.appealWindowSec ?? 0) !== 0) bad(APPEAL_WINDOW_PROBLEM, 'timing.appealWindowSec');
+  if ((base.timing?.appealWindowSec ?? 0) !== 0) bad(APPEAL_WINDOW_PROBLEM, 'timing.appealWindowSec');
   let draft: TermsDraft;
   try {
     draft =
@@ -326,7 +325,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
   if (otherToken) throw new PrepareError(otherToken);
   if (ctx.phaseOne && BigInt(terms.price.amount) === 0n && BigInt(terms.adjudication.fee.amount) === 0n) bad(ZERO_HOLD_PROBLEM, 'price');
   if (ctx.phaseOne) {
-    const timed = validateTiming(terms.timing, { minWindowsSec: { ...club.rulebook.minWindowsSec, appealWindow: 0 } });
+    const timed = validateTiming(terms.timing, club.rulebook);
     if (!timed.ok) bad(timed.error.detail, 'timing');
   }
   const id = commitmentId(terms);
@@ -693,39 +692,6 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
   };
 }
 
-async function appeal(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
-  const c = await commitmentIn(ctx, input);
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  if (!isAddress(input['appellant'])) bad('appellant (your address) is required', 'appellant');
-  const who = lc(input['appellant'] as string);
-  const appellant: 'buyer' | 'seller' = who === lc(c.buyer) ? 'buyer' : who === lc(c.seller) ? 'seller' : bad(`${who} is neither party to ${c.id}`, 'appellant');
-  const s = await ctx.state(c.id);
-  const against = s?.escrowState === 'Released' ? 'buyer' : s?.escrowState === 'Refunded' ? 'seller' : undefined;
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  if (against && appellant !== against) bad(`the decision went against the ${against}, so only the ${against} may appeal`, 'appellant');
-  const rulebook = ctx.club(c.clubId)?.rulebook ?? bad(`no club ${c.clubId}`);
-  const bond = mulBps(c.price, BigInt(rulebook.appealBondRateBps), 'ceil');
-  if (!bond.ok) return bad('cannot compute the appeal bond');
-  const givenAt = timestamp(input['filedAt'], 'filedAt');
-  const filedAt = givenAt ?? ctx.now();
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  const body = { commitmentId: c.id, appellant, appellantAddress: who as Address, grounds: typeof input['grounds'] === 'string' ? input['grounds'] : 'wrong-outcome', bond: bond.value, filedAt };
-  const fee = rulebook.appealFee;
-  return {
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    kind: 'appeal',
-    commitmentId: c.id,
-    sign: [{ slot: 'signature', signer: body.appellantAddress, ...forMessage(ctx.domain, { ...body, type: 'Appeal' }) }],
-    submit: { method: 'POST', path: `/v1/commitments/${c.id}/appeals`, body: { ...body, signature: null } },
-    check: [
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      `you appeal as the ${appellant}`,
-      `you post a bond of ${amountText(bond.value)} (${rulebook.appealBondRateBps} bps of the price, rounded up) and a fee of ${amountText(fee)}, ${amountText({ token: fee.token, amount: (BigInt(bond.value.amount) + BigInt(fee.amount)).toString() } as TokenAmount)} in all, from your balance; you lose the bond if the decision is upheld`,
-    ],
-    defaults: givenAt ? {} : { filedAt },
-  };
-}
-
 function lateDeliveryIn(c: AnyCommitment, v: unknown): Delivery | undefined {
   if (v === undefined) return undefined;
   const r = parseDelivery(v);
@@ -813,22 +779,16 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
   };
 }
 
-const PREPARERS: Record<PrepareKind, (ctx: PrepareContext, input: Record<string, unknown>) => Promise<Prepared>> = {
+const PREPARERS: Record<Exclude<PrepareKind, 'appeal'>, (ctx: PrepareContext, input: Record<string, unknown>) => Promise<Prepared>> = {
   offer,
   'agree-and-fund': agreeAndFund,
   delivery,
   'early-accept': earlyAccept,
-  appeal,
   settlement,
 };
 
 const STATE_GATES: Partial<Record<PrepareKind, { needs: string; states: string[]; open(s: CommitmentStateView): boolean }>> = {
   'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' },
-  appeal: {
-    needs: 'an appeal needs a first-instance decision (Released or Refunded) whose appeal window is open and unused; escalated decisions are final',
-    states: ['Released', 'Refunded'],
-    open: (s) => (s.escrowState === 'Released' || s.escrowState === 'Refunded') && s.appealState === 'none' && !s.finalAt,
-  },
   settlement: { needs: 'a settlement needs Held, Delivered, FallbackJudging or Escalated', states: ['Held', 'Delivered', 'FallbackJudging', 'Escalated'], open: (s) => ['Held', 'Delivered', 'FallbackJudging', 'Escalated'].includes(s.escrowState) },
 };
 
@@ -837,7 +797,7 @@ async function stateGate(kind: PrepareKind, ctx: PrepareContext, input: Record<s
   if (!gate || !isHex32(input['commitmentId'])) return;
   const s = await ctx.state(input['commitmentId'] as Hex32);
   if (!s || gate.open(s)) return;
-  const why = s.finalAt ? `, final since ${s.finalAt}` : s.appealState !== 'none' ? `, appeal ${s.appealState}` : '';
+  const why = s.finalAt ? `, final since ${s.finalAt}` : '';
   const needs = gate.states.includes(s.escrowState) ? {} : { needs: gate.states };
   throw new PrepareError({ type: 'invalid_state', detail: `commitment ${s.commitmentId} is ${s.escrowState}${why}; ${gate.needs}`, state: s.escrowState, ...needs });
 }
@@ -846,9 +806,9 @@ export function prepare(kind: string, ctx: PrepareContext, input: unknown): Prom
   if (!(PREPARE_KINDS as readonly string[]).includes(kind)) notFound(`nothing to prepare for ${kind}; kinds: ${PREPARE_KINDS.join(', ')}`);
   if (!isObj(input)) bad('the body must be a JSON object');
   const run = async () => {
-    if (kind === 'appeal' && ctx.phaseOne) throw new PrepareError({ type: 'invalid_state', detail: PHASE_ONE_NO_APPEAL });
+    if (kind === 'appeal') throw new PrepareError({ type: 'invalid_state', detail: PHASE_ONE_NO_APPEAL });
     await stateGate(kind as PrepareKind, ctx, input as Record<string, unknown>);
-    return PREPARERS[kind as PrepareKind](ctx, input as Record<string, unknown>);
+    return PREPARERS[kind as Exclude<PrepareKind, 'appeal'>](ctx, input as Record<string, unknown>);
   };
   return run().catch((e: unknown) => {
     if (e instanceof RangeError || e instanceof TypeError) bad(`a value cannot be encoded: ${e.message}`);
