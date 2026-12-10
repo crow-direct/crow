@@ -433,6 +433,7 @@ interface History {
   references?: { sha256: string; text?: string; hex?: string }[];
   budget?: number;
   vector?: string;
+  example?: string;
   expect?: CheckRun & { spent: number };
 }
 interface Vector {
@@ -469,8 +470,9 @@ function resolve(h: History): Case {
     return { checks: [v.check], mime: 'application/json', text: v.delivery, references: new Map(), budget: CHECK_BUDGET };
   }
   const bytes = (r: { text?: string; hex?: string }) => (r.hex !== undefined ? new Uint8Array(Buffer.from(named(r.hex), 'hex')) : utf8(named(r.text!)));
+  const example = () => (JSON.parse(readFileSync(new URL(`../../../../spec/examples/${h.example}`, import.meta.url), 'utf8')) as { acceptance: { deterministicChecks: Obj[] } }).acceptance.deterministicChecks;
   return {
-    checks: subst(h.checks) as Record<string, unknown>[],
+    checks: h.example !== undefined ? example() : (subst(h.checks) as Record<string, unknown>[]),
     mime: h.mime!,
     text: typeof h.text === 'string' ? named(h.text) : expand(h.text!.parts),
     references: new Map((h.references ?? []).map((r) => [subst(r.sha256) as string, bytes(r)])),
@@ -506,7 +508,12 @@ const NOT_MODELLED = /^(inconclusive|a value is nested deeper|a pattern met a st
 
 describe('checks.fixed-histories: every case today\'s tests named gives the answer they asserted', () => {
   it.each(book.histories.map((h) => [`${h.kind}: ${h.name}`, h] as const))('%s', (_, h) => {
-    expect(run(resolve(h))).toEqual(h.expect);
+    const c = resolve(h);
+    if (h.example === undefined) expect(run(c)).toEqual(h.expect);
+    else {
+      expect(c.checks).not.toHaveLength(0);
+      for (const o of run(c).outcomes) expect(o.detail ?? '', o.checkId).not.toMatch(/^check invalid: /);
+    }
   });
 });
 
@@ -629,6 +636,70 @@ const seriesCheck: fc.Arbitrary<Record<string, unknown>> = fc.oneof(
     .map(({ extra: x, ...r }) => ({ id: 'waypoints', type: 'passes_through', required: true, ...r, ...x })),
 );
 
+const columnValid = fc
+  .record({
+    rows: fc.array(fc.tuple(fc.constantFrom('2024-02-29', '2023-02-28', '2024-01-02T03:04:05Z', '2024-12-31', '', '2023-02-29'), fc.constantFrom('1', '2', '3', '12', '7', '', 'x')), { maxLength: 6 }),
+    json: fc.boolean(),
+    check: fc.oneof(
+      fc.constantFrom<Obj>({ type: 'csv_columns_exact', columns: ['a', 'b'] }, { type: 'csv_columns_exact', columns: ['a', 'b'] }, { type: 'csv_columns_exact', columns: ['b', 'a'] }, { type: 'csv_columns_exact', columns: ['a'] }),
+      fc.constantFrom<Obj>({ type: 'iso8601_date_column', column: 'a' }, { type: 'unique_key', columns: ['a'] }, { type: 'unique_key', columns: ['b'] }, { type: 'unique_key', columns: ['a', 'b'] }),
+      fc.record({ column: fc.constantFrom('a', 'b'), maxBps: fc.constantFrom(0, 2500, 5000, 10_000) }).map((r) => ({ type: 'null_rate_max', ...r })),
+      fc.record({ pattern: fc.constantFrom('\\d', '\\d+', '[0-9]{1,2}', '1|2|3', '[0-9]'), minBps: fc.constantFrom(0, 5000, 6667, 8000, 10_000) }).map((r) => ({ type: 'regex_match_rate_min', column: 'b', ...r })),
+      fc.record({ min: fc.integer({ min: 0, max: 6 }), max: fc.integer({ min: 0, max: 6 }) }).map((r) => ({ type: 'row_count_range', min: Math.min(r.min, r.max), max: Math.max(r.min, r.max) })),
+    ),
+  })
+  .map(({ rows, json, check }) => ({
+    check: { ...base, ...check } as Obj,
+    mime: (json ? 'application/json' : 'text/csv') as MimeType,
+    text: json ? JSON.stringify(rows.map(([a, b]) => ({ a, b }))) : ['a,b', ...rows.map((r) => r.join(','))].join('\n'),
+  }));
+
+const values = (n: number) =>
+  fc.oneof(
+    fc.array(fc.integer({ min: -4, max: 4 }), { minLength: n, maxLength: n }),
+    fc.array(fc.integer({ min: 0, max: 3 }), { minLength: n, maxLength: n }).map((ds) => ds.reduce<number[]>((acc, d) => [...acc, (acc.at(-1) ?? 0) + d], [])),
+  );
+const seriesValid = fc
+  .integer({ min: 0, max: 6 })
+  .chain((n) =>
+    fc.record({
+      cols: fc.tuple(values(n), values(n), values(n)),
+      skew: fc.constantFrom(false, false, false, true),
+      form: fc.constantFrom('pointer', 'pointer', 'csv', 'json-table'),
+      kind: fc.constantFrom('equal_lengths', 'monotonic_column', 'passes_through'),
+      minStep: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
+      maxStep: fc.option(fc.integer({ min: 0, max: 4 }), { nil: undefined }),
+      axes: fc.integer({ min: 1, max: 3 }),
+      picks: fc.array(fc.nat(), { minLength: 1, maxLength: 4 }),
+      jitter: fc.array(fc.integer({ min: -2, max: 2 }), { minLength: 12, maxLength: 12 }),
+      tolerance: fc.integer({ min: 0, max: 2 }),
+    }),
+  )
+  .map(({ cols, skew, form, kind, minStep, maxStep, axes, picks, jitter, tolerance }) => {
+    const names = ['a', 'b', 'c'];
+    const n = cols[0].length;
+    const shape = kind === 'equal_lengths' ? 'pointer' : form;
+    const data = shape === 'pointer' && skew ? [cols[0], cols[1], [...cols[2], 0]] : cols;
+    const text =
+      shape === 'pointer'
+        ? JSON.stringify(Object.fromEntries(names.map((k, i) => [k, data[i]])))
+        : shape === 'csv'
+          ? ['a,b,c', ...Array.from({ length: n }, (_, r) => cols.map((c) => c[r]).join(','))].join('\n')
+          : JSON.stringify(Array.from({ length: n }, (_, r) => Object.fromEntries(names.map((k, i) => [k, cols[i]![r]]))));
+    const mime: MimeType = shape === 'csv' ? 'text/csv' : 'application/json';
+    const ref = (k: string) => (shape === 'pointer' ? { pointer: `/${k}` } : { column: k });
+    const used = names.slice(0, kind === 'equal_lengths' ? Math.max(2, axes) : axes).concat(skew && kind !== 'monotonic_column' && axes < 3 ? ['c'] : []);
+    if (kind === 'equal_lengths') return { check: { id: 'lengths', type: 'equal_lengths', required: true, series: used.map(ref) } as Obj, mime, text };
+    if (kind === 'monotonic_column') {
+      const [lo, hi] = minStep !== undefined && maxStep !== undefined && minStep > maxStep ? [maxStep, minStep] : [minStep, maxStep];
+      return { check: { id: 'time', type: 'monotonic_column', required: true, series: ref(skew ? 'c' : 'a'), ...(lo === undefined ? {} : { minStep: lo }), ...(hi === undefined ? {} : { maxStep: hi }) } as Obj, mime, text };
+    }
+    const idx = used.map((k) => names.indexOf(k));
+    const rows = n ? [...picks.map((p) => p % n)].sort((x, y) => x - y) : [0];
+    const waypoints = rows.map((r, k) => idx.map((i, s) => (n ? data[i]![r]! : 0) + jitter[(k * 3 + s) % 12]!));
+    return { check: { id: 'waypoints', type: 'passes_through', required: true, series: used.map(ref), waypoints, tolerance } as Obj, mime, text };
+  });
+
 const referenceCase = fc
   .record({
     delivery: table,
@@ -663,7 +734,8 @@ const law = (name: string, arb: fc.Arbitrary<{ check: Record<string, unknown>; m
   });
 
 describe('checks.generated: on generated checks and deliveries, hostile and malformed ones included, production gives the model\'s answer', () => {
-  law('column checks on CSV and JSON tables', fc.record({ check: columnCheck, delivery: table }).map(({ check, delivery }) => ({ check, ...delivery })), 1500);
+  law('column checks fitted to the delivered columns', columnValid, 1500);
+  law('column checks on CSV and JSON tables',fc.record({ check: columnCheck, delivery: table }).map(({ check, delivery }) => ({ check, ...delivery })), 1500);
   law(
     'null_rate_max on one generated cell of blanks, format characters, surrogates and words',
     fc
@@ -673,7 +745,8 @@ describe('checks.generated: on generated checks and deliveries, hostile and malf
   );
   law('reference_row_match_min against a reference file', referenceCase, 600);
   law('hidden_characters_max per class', hiddenCase, 400);
-  law('equal_lengths, monotonic_column and passes_through, with their failure lines and work units', fc.record({ check: seriesCheck, delivery: seriesDelivery }).map(({ check, delivery }) => ({ check, ...delivery })), 2500);
+  law('equal_lengths, monotonic_column and passes_through on well-formed checks, with their failure lines and work units', seriesValid, 3000);
+  law('equal_lengths, monotonic_column and passes_through on malformed checks and hostile deliveries', fc.record({ check: seriesCheck, delivery: seriesDelivery }).map(({ check, delivery }) => ({ check, ...delivery })), 1500);
   law(
     'json_schema refuses every keyword outside the subset',
     fc.constantFrom('contains', 'if', '$ref', '$defs', 'format', 'patternProperties', 'prefixItems', 'propertyNames', 'multipleOf', 'dependentRequired', 'x-custom').map((k) => ({ check: { ...base, type: 'json_schema', schema: { type: 'object', [k]: {} } }, mime: 'application/json' as MimeType, text: '{}' })),
@@ -733,6 +806,7 @@ describe('checks.budget: every run fits its work budget, and a smaller budget on
   const arb = fc.oneof(
     fc.record({ check: columnCheck, delivery: table }).map(({ check, delivery }) => ({ check, ...delivery, references: new Map<string, Uint8Array>() })),
     fc.record({ check: seriesCheck, delivery: seriesDelivery }).map(({ check, delivery }) => ({ check, ...delivery, references: new Map<string, Uint8Array>() })),
+    seriesValid.map((s) => ({ ...s, references: new Map<string, Uint8Array>() })),
     referenceCase,
     hiddenCase.map((h) => ({ ...h, references: new Map<string, Uint8Array>() })),
   );
