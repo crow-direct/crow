@@ -30,7 +30,7 @@ class BalancedSequencer extends BaseSequencer {
 
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts', 'packages/*/src/**/*.test.ts', 'packages/core/oracles/*.oracle.test.ts','packages/settlement/sim/**/*.test.ts', 'packages/settlement/evm/**/*.test.ts','apps/*/src/**/*.test.ts', 'apps/demo/agents/**/*.test.ts', 'examples/*.test.ts', 'tools/sim/*.test.ts', 'tools/duet/*.test.ts', 'tools/procure/*.test.ts', 'tools/selection-bench/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'packages/*/src/**/*.test.ts', 'packages/core/oracles/*.oracle.test.ts', 'packages/settlement/sim/**/*.test.ts', 'packages/settlement/evm/**/*.test.ts','apps/*/src/**/*.test.ts', 'apps/demo/agents/**/*.test.ts', 'examples/*.test.ts', 'tools/sim/*.test.ts', 'tools/duet/*.test.ts', 'tools/procure/*.test.ts', 'tools/selection-bench/*.test.ts'],
     sequence: { sequencer: BalancedSequencer },
     env: { ORACLE_SEED: process.env['ORACLE_SEED'] ?? '20261210' },
     testTimeout: 30_000,
