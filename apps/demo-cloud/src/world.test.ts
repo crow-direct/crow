@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { HOLD_MARGIN_SEC, LIVE_REGISTRY_2_URI, liveRegistry2, markerFake, placeholderRegistry } from '@holdback/adjudicator';
-import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, signTerms, termsOf, verifyRegistration, type AdjudicatorRegistration, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, isPruned, offeredTermsOf, signTerms, verifyRegistration, type AdjudicatorRegistration, type AnyCommitmentTerms, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
 import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
 import { encodePublicKey, generateEncryptionKeyPair } from '@holdback/core/crypto';
@@ -1295,8 +1295,16 @@ describe('live judges fail closed on a chain world when a model variable is miss
 });
 
 describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0072, D133)', () => {
-  type Stored = { storage: MemoryStorage; digest: string; sellerKey: Hex; buyer: string; id: Hex32 };
+  type Stored = { storage: MemoryStorage; digest: string; sellerKey: Hex; buyer: string; id: Hex32; offerWithBodies: [string, J] };
   const dump = async (s: MemoryStorage) => s.list({ prefix: '' });
+  const offerEntryOf = async (s: MemoryStorage, id: Hex32): Promise<[string, J]> =>
+    [...(await s.list<J>({ prefix: 'j:' }))].find(([, e]) => e.op === 'submit' && e.submission.kind === 'offer' && e.submission.commitment.id === id)!;
+  async function prunedAtTheFinalState(s: MemoryStorage, id: Hex32): Promise<void> {
+    for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+      if ([...(await s.list<J>({ prefix: 'j:' }))].some(([, e]) => e.op === 'prune' && e.commitmentId === id)) return;
+    }
+    throw new Error(`the world never pruned ${id}'s bodies from its journal`);
+  }
   async function settledWorld(profile: 'full' | 'phase_one', keepProfile: boolean): Promise<Stored> {
     const storage = new MemoryStorage();
     const w = await serve({ simProfile: profile }, storage);
@@ -1318,9 +1326,11 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
       timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    const offerWithBodies = structuredClone(await offerEntryOf(storage, offer.id as Hex32));
     await buyer.agreeAndFund(offer.terms, 30_000_000n);
     await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,ada@example.com\n'));
     expect((await buyer.waitFor(offer.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
+    await prunedAtTheFinalState(storage, offer.id as Hex32);
     await w.close();
     running.splice(running.indexOf(w), 1);
     if (!keepProfile) {
@@ -1328,17 +1338,26 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
       delete meta['profile'];
       await storage.put({ meta });
     }
-    return { storage, digest: w.world.digest(), sellerKey, buyer: buyer.address, id: offer.id as Hex32 };
+    return { storage, digest: w.world.digest(), sellerKey, buyer: buyer.address, id: offer.id as Hex32, offerWithBodies };
   }
   const journalOf = async (s: MemoryStorage) => [...(await s.list<J>({ prefix: 'j:' }))];
-  const withAppealWindow = async (w: Stored): Promise<Record<string, unknown>> => {
-    const [key, e] = (await journalOf(w.storage)).find(([, e]) => e.op === 'submit' && e.submission.kind === 'offer')!;
+  const resignedWithAppealWindow = async (w: Stored, [key, stored]: [string, J]): Promise<Record<string, unknown>> => {
+    const e = structuredClone(stored);
     const c = e.submission.commitment;
     c.timing.appealWindowSec = 300;
-    const terms = termsOf(c);
+    const terms = offeredTermsOf(c);
     c.id = commitmentId(terms);
-    c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms) };
+    c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms as AnyCommitmentTerms) };
     return { [key]: e };
+  };
+  const withAppealWindowPruned = async (w: Stored) => {
+    const entry = await offerEntryOf(w.storage, w.id);
+    expect(isPruned(entry[1].submission.commitment)).toBe(true);
+    return resignedWithAppealWindow(w, entry);
+  };
+  const withAppealWindowAndBodies = async (w: Stored) => {
+    expect(isPruned(w.offerWithBodies[1].submission.commitment)).toBe(false);
+    return resignedWithAppealWindow(w, w.offerWithBodies);
   };
   // A party appeal as an older build journaled it: not in phase one, nor on SimChain (crow-spec ADR-0072).
   const withPartyAppeal = async (w: Stored): Promise<Record<string, unknown>> => {
@@ -1348,7 +1367,8 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     return { [`j:${String(n).padStart(12, '0')}`]: { op: 'submit', submission: { kind: 'appeal', appeal }, options: {} } };
   };
   const OLD_JOURNALS: Array<{ name: string; edit: (w: Stored) => Promise<Record<string, unknown>>; kind: string; problem: RegExp }> = [
-    { name: 'terms with a non-zero appeal window', edit: withAppealWindow, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
+    { name: 'terms with a non-zero appeal window, their bodies pruned at the final state', edit: withAppealWindowPruned, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
+    { name: 'terms with a non-zero appeal window, their bodies still stored', edit: withAppealWindowAndBodies, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
     // A party appeal is not in phase one, nor on SimChain: the replay refuses this old entry.
     { name: 'a party appeal after the first decision', edit: withPartyAppeal, kind: 'appeal', problem: /invalid_terms: SimChain takes no submission of kind appeal/ },
   ];
