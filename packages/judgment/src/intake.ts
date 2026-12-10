@@ -1,12 +1,12 @@
 import type { Address, Delivery, Judgment, MimeType } from '@holdback/core';
 import { err, ok, type Result } from '@holdback/core';
-import { sha256 } from '@holdback/core/crypto';
+import { MAX_CIPHERTEXT_BYTES as STORE_MAX_CIPHERTEXT_BYTES, sha256 } from '@holdback/core/crypto';
 import { decodeJsonEscapes } from './hidden.js';
 import { normalizeText } from './normalize.js';
 import { UntrustedData } from './untrusted.js';
 
-export const MAX_PLAINTEXT_BYTES = 10 * 1024 * 1024;
-export const MAX_CIPHERTEXT_BYTES = MAX_PLAINTEXT_BYTES + 28;
+export const MAX_CIPHERTEXT_BYTES = STORE_MAX_CIPHERTEXT_BYTES;
+export const MAX_PLAINTEXT_BYTES = MAX_CIPHERTEXT_BYTES - 28;
 export const JUDGED_MAX_PLAINTEXT_BYTES = 1024 * 1024;
 export const ALLOWED_MIME: readonly MimeType[] = ['text/csv', 'application/json', 'text/plain', 'text/markdown'];
 

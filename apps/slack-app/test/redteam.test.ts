@@ -19,16 +19,24 @@ const config = (o: Partial<Config> = {}): Config => ({ teamId: 'T1', channels: [
 
 type Script = (args: string[], stdin: string) => Promise<Partial<RunnerResult> & { lines?: J[] }> | Partial<RunnerResult> & { lines?: J[] };
 
-function fakeRunner(script: Script): Runner & { calls: Array<{ args: string[]; stdin: string }> } {
+function fakeRunner(script: Script): Runner & { calls: Array<{ args: string[]; stdin: string }>; rehearsals: Array<{ args: string[]; stdin: string }> } {
   const calls: Array<{ args: string[]; stdin: string }> = [];
+  const rehearsals: Array<{ args: string[]; stdin: string }> = [];
   const r = (async (args, o = {}) => {
+    if (args[0] === 'rehearse') {
+      rehearsals.push({ args, stdin: o.stdin ?? '' });
+      const own = await script(args, o.stdin ?? '');
+      const lines = own.lines?.some((l) => l?.kind === 'rehearsal') ? own.lines : [{ kind: 'rehearsal', pass: true, findings: [] }];
+      return { code: own.code ?? 0, lines, stderr: own.stderr ?? '', stdout: Buffer.alloc(0) };
+    }
     calls.push({ args, stdin: o.stdin ?? '' });
     const out = await script(args, o.stdin ?? '');
     const lines = out.lines ?? [];
     for (const l of lines) o.onLine?.(l);
     return { code: out.code ?? 0, lines, stderr: out.stderr ?? '', stdout: out.stdout ?? Buffer.alloc(0) };
-  }) as Runner & { calls: typeof calls };
+  }) as Runner & { calls: typeof calls; rehearsals: typeof calls };
   r.calls = calls;
+  r.rehearsals = rehearsals;
   return r;
 }
 

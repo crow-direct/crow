@@ -5,8 +5,9 @@ import { holdUntil, preflightDelivery } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
-import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteFailed, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
+import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
@@ -261,32 +262,54 @@ export interface RunningAdapter {
   close(): Promise<void>;
 }
 
+export type PriceCause = { code: 'api_refused' | 'api_busy' | 'api_status' | 'api_unreachable' | 'api_answer' | 'token_mismatch' | 'price_unreadable' | 'timing_unreadable' | 'seller_setup'; apiStatus?: number; retryAfterSec?: number };
+
 class Refused extends Error {
   readonly status: number;
   readonly type: string;
   readonly headers: Record<string, string>;
   readonly sellerReason: string | undefined;
   readonly busy: QuoteBusy | undefined;
-  constructor(status: number, type: string, detail: string, headers: Record<string, string> = {}, sellerReason?: string, busy?: QuoteBusy) {
+  readonly priceCause: PriceCause | undefined;
+  constructor(status: number, type: string, detail: string, headers: Record<string, string> = {}, sellerReason?: string, busy?: QuoteBusy, cause?: PriceCause) {
     super(detail);
     this.status = status;
     this.type = type;
     this.headers = headers;
     this.sellerReason = sellerReason;
     this.busy = busy;
+    this.priceCause = cause;
   }
-  body(): { type: string; detail: string; sellerReason?: string } {
-    return { type: this.type, detail: this.message, ...(this.sellerReason === undefined ? {} : { sellerReason: this.sellerReason }) };
+  body(): { type: string; detail: string; sellerReason?: string; cause?: PriceCause } {
+    return { type: this.type, detail: this.message, ...(this.sellerReason === undefined ? {} : { sellerReason: this.sellerReason }), ...(this.priceCause === undefined ? {} : { cause: this.priceCause }) };
   }
 }
 
-function notPriced(e: unknown, log: (line: string) => void): Refused {
+export function causeWords(c: PriceCause, symbol: string): string {
+  if (c.code === 'api_refused') return "the seller's API refused to price it";
+  if (c.code === 'api_busy') return `the seller's API is busy; ask again ${c.retryAfterSec === undefined ? 'later' : `in ${c.retryAfterSec} s`}`;
+  if (c.code === 'api_status') return `the seller's API answered HTTP ${c.apiStatus}`;
+  if (c.code === 'api_unreachable') return "the seller's API did not answer";
+  if (c.code === 'api_answer') return "the seller's API sent an answer the seller cannot read";
+  if (c.code === 'token_mismatch') return `the seller's API priced in another token than ${plain(symbol).slice(0, 20)}`;
+  if (c.code === 'price_unreadable') return "the seller's API sent a price that is not base units";
+  if (c.code === 'timing_unreadable') return "the seller's API sent a delivery or validity time that is not whole seconds";
+  return "the seller's adapter could not ask its API";
+}
+
+function cannotPrice(cause: PriceCause, symbol: string, sellerReason?: string, busy?: QuoteBusy): Refused {
+  return new Refused(502, 'seller_api_failed', `the seller could not price this scope: ${causeWords(cause, symbol)}`, {}, sellerReason, busy, cause);
+}
+
+function notPriced(e: unknown, log: (line: string) => void, symbol: string): Refused {
   if (e instanceof QuoteRefused) {
     log(`Quote refused by the seller API: "${e.reason}".`);
-    return new Refused(502, 'seller_api_failed', 'the seller could not price this scope', {}, e.reason);
+    return cannotPrice({ code: 'api_refused' }, symbol, e.reason);
   }
   log(`Quote failed: ${plain((e as Error).message)}.`);
-  return new Refused(502, 'seller_api_failed', 'the seller could not price this scope', {}, undefined, e instanceof QuoteBusy ? e : undefined);
+  if (e instanceof QuoteBusy) return cannotPrice({ code: 'api_busy', ...(e.retryAfterSec === undefined ? {} : { retryAfterSec: e.retryAfterSec }) }, symbol, undefined, e);
+  if (e instanceof QuoteFailed) return cannotPrice({ code: e.fault, ...(e.apiStatus === undefined ? {} : { apiStatus: e.apiStatus }) }, symbol);
+  return cannotPrice({ code: 'seller_setup' }, symbol);
 }
 
 const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
@@ -373,6 +396,16 @@ function loadTemplate(c: SellerAdapterConfig, token: { id: string; symbol: strin
   if (template.rubric !== undefined && !(isRecord(template.rubric) && Array.isArray(template.rubric.criteria))) throw new Error(`${c.template}: rubric must be a rubric, an object with criteria`);
   if (template.optionalRubric !== undefined && !(isRecord(template.optionalRubric) && Array.isArray(template.optionalRubric.criteria) && template.optionalRubric.criteria.length > 0)) throw new Error(`${c.template}: optionalRubric must be a rubric, an object with one or more criteria`);
   return template;
+}
+
+const HAS_PLACEHOLDER = /\{\{[^{}]*\}\}/;
+
+function runnableChecks(c: SellerAdapterConfig, template: J): void {
+  const lists: Array<[string, J]> = [[`${c.template}: checks`, template.checks], ...(c.termsRules ?? []).map((r, i): [string, J] => [`termsRules[${i}].checks`, r.checks])];
+  for (const [where, checks] of lists) {
+    const [first] = refusedChecks(checks, (k) => HAS_PLACEHOLDER.test(JSON.stringify(k)));
+    if (first) throw new Error(`${where}[${first.at}]: ${refusedText(first)}. The seller offers no terms its own check run refuses: fix the check, then start again`);
+  }
 }
 
 function checkRules(c: SellerAdapterConfig): void {
@@ -857,6 +890,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   const fromDiscovery = { club: c.clubId === undefined, adjudicators: c.adjudicators === undefined };
   checkRules(c);
   const template = loadTemplate(c, token, io.readText);
+  runnableChecks(c, template);
   const defaults = JSON.stringify({
     version: 1, deliverable: template.deliverable, checks: template.checks, ...(template.rubric === undefined ? {} : { rubric: template.rubric }),
     ...(template.optionalRubric === undefined ? {} : { optionalRubric: template.optionalRubric }),
@@ -1068,12 +1102,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       quoted = await sellerApi.quote({ buyer, scope, options });
     } catch (e) {
-      throw notPriced(e, log);
+      throw notPriced(e, log, token.symbol);
     }
     const price = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
-    if (!price || typeof price.token !== 'string' || typeof price.amount !== 'string' || !BASE_UNITS.test(price.amount) || price.token.toLowerCase() !== token.id.toLowerCase()) {
-      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
-    }
+    if (!price || typeof price.token !== 'string' || typeof price.amount !== 'string' || !BASE_UNITS.test(price.amount)) throw cannotPrice({ code: 'price_unreadable' }, token.symbol);
+    if (price.token.toLowerCase() !== token.id.toLowerCase()) throw cannotPrice({ code: 'token_mismatch' }, token.symbol);
     return { token: price.token, amount: price.amount };
   }
 
@@ -1093,23 +1126,28 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       quoted = await sellerApi.quote({ buyer, scope, options });
       sellerApiQuoteMs = Date.now() - asked;
     } catch (e) {
-      throw notPriced(e, log);
+      throw notPriced(e, log, token.symbol);
     }
     const catalogue = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
     if (!catalogue || typeof catalogue.token !== 'string' || typeof catalogue.amount !== 'string' || !BASE_UNITS.test(catalogue.amount)) {
       log('Quote refused: the seller API\'s price is not {token, amount} with the amount in base units as a decimal string.');
-      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+      throw cannotPrice({ code: 'price_unreadable' }, token.symbol);
     }
     if (catalogue.token.toLowerCase() !== token.id.toLowerCase()) {
       log(`Quote refused: the seller API priced in ${plain(catalogue.token).slice(0, 80)}; this settlement layer's token is ${token.id} (${token.symbol}).`);
-      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+      throw cannotPrice({ code: 'token_mismatch' }, token.symbol);
     }
     const price = over.price ? over.price({ token: catalogue.token, amount: catalogue.amount }) : catalogue;
     const deliverWithinSec = quoted.deliverWithinSec;
-    if (deliverWithinSec !== undefined && (!Number.isSafeInteger(deliverWithinSec) || deliverWithinSec < 0)) throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+    if (deliverWithinSec !== undefined && (!Number.isSafeInteger(deliverWithinSec) || deliverWithinSec < 0)) throw cannotPrice({ code: 'timing_unreadable' }, token.symbol);
     const validForSec = quoted.validForSec;
-    if (validForSec !== undefined && (!Number.isSafeInteger(validForSec) || validForSec < 0)) throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+    if (validForSec !== undefined && (!Number.isSafeInteger(validForSec) || validForSec < 0)) throw cannotPrice({ code: 'timing_unreadable' }, token.symbol);
     const built = termsFor(c, template, scope, options, deliverWithinSec);
+    const [unrunnable] = refusedChecks(built.checks);
+    if (unrunnable) {
+      log(`Quote refused for ${buyer}: ${refusedText(unrunnable)}. No offer is signed.`);
+      throw new Refused(400, 'invalid_request', `this scope would give terms in which ${refusedText(unrunnable)}; the seller offers no such terms`);
+    }
     if (validForSec !== undefined) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
     const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
     let signer = seller;
@@ -1304,6 +1342,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const { bytes, pre } = checked;
       log(`${id} preflight: ${pre.result}, ${pre.bytes} bytes, ${pre.plaintextSha256}.`);
       for (const f of checked.failed) log(`  ${checkLine(f)}`);
+      if (pre.panelRead?.sampling === 'stride') log(`  WARN the judges read at most ${pre.panelRead.maxChars} characters and this report is ${pre.panelRead.chars}: they will see a sample, so the deal escalates instead of being decided, and under rubric terms can end with the buyer refunded. Delivering anyway, as the terms allow.`);
       const attempt = (deal.refusals ?? 0) + 1;
       if (deal.jobMovedTo !== undefined || (deal.stage as Stage) === 'closed') return;
       record(deal, { stage: 'delivering', ready: false, note: `delivering ${pre.bytes} bytes, ${pre.plaintextSha256}` });
@@ -1922,7 +1961,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       return send(200, answer);
     } catch (err) {
       const e = err as Error;
-      emit('quote.refused', { status: e instanceof Refused ? e.status : 500, reason: e instanceof Refused ? e.type : 'internal', ms: Date.now() - asked });
+      emit('quote.refused', { status: e instanceof Refused ? e.status : 500, reason: e instanceof Refused ? e.type : 'internal', ...(e instanceof Refused && e.priceCause ? { cause: e.priceCause.code } : {}), ms: Date.now() - asked });
       if (e instanceof Refused) return send(e.status, e.body(), e.headers);
       log(`Quote failed: ${plain(e.message)}.`);
       return send(500, { type: 'internal', detail: 'the adapter could not answer' });

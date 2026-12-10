@@ -1,5 +1,5 @@
 import type { Address, Hex } from 'viem';
-import { createApp, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
+import { createApp, health, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
 import type { Pending } from './owner.ts';
 import type { IssuedToken, Registration, StoredPasskey } from './register.ts';
@@ -96,6 +96,7 @@ export class Ramp {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.method === 'GET' && new URL(request.url).pathname === '/health') return health(strings(env));
     const headers = new Headers(request.headers);
     headers.set(CLIENT, request.headers.get('cf-connecting-ip') ?? 'unknown');
     try {

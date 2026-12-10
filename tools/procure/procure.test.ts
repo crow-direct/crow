@@ -11,12 +11,14 @@ import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } 
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
-import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
+import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, REHEARSALS, rehearsalKey, rehearsedToday, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
+import { keyProblem, rulesCovered, tasksOf, type AgentFile } from './procure.ts';
+import { causeFromClient, causeFromDetail, causeOf, causeText, clearsByAsking } from './cause.ts';
+import { causeWords, type PriceCause } from '../../examples/seller-adapter-core.ts';
 import { gist, keyFileProblem, quoteLog, readCard, sealedChecksOf, validateOrder, vaultBuyClient } from './vaultbuy.ts';
 import { commitmentIdOf } from '../../examples/verify.ts';
-import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
+import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerCause, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
 
@@ -1939,5 +1941,132 @@ describe('attack tests: a task that takes only its own checks never funds an off
 
   it('attack.exact-template-diagnostics: templateMatches names each difference for the approver on the loose path', () => {
     expect(templateMatches(rulesWith().rules.tasks[0]!, changed, { rows: 5 })).toEqual(["template: the check rows differs from the task's"]);
+  });
+});
+
+describe('rehearsals: everything up to the approval card, with nothing funded', () => {
+  const rehearse = (o: Parameters<typeof job>[0] = {}) => job({ models: noModels, text: BUY(), ...o, extra: { rehearse: true, ...(o.extra ?? {}) } as Partial<Env> });
+  const rehearsal = (r: Awaited<ReturnType<typeof job>>) => r.lines.find((l) => l.kind === 'rehearsal') as J;
+
+  it('passes a purchase that would buy on its own, shows the card, records the pass and funds nothing', async () => {
+    const r = await rehearse();
+    expect(r.result.state).toBe('rehearsed');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(r.world.funded).toEqual([]);
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(rehearsal(r)).toMatchObject({ pass: true, findings: [], card: { task: 'squares', vendor: 'crow-test', totalBaseUnits: '2000000', scope: { rows: 5 }, decision: 'automatic' } });
+    expect(readFileSync(join(r.folder, REHEARSALS), 'utf8')).toContain('"pass":true');
+  });
+
+  it('passes a purchase above the auto limit as one that asks the approver, without asking or writing a pending approval', async () => {
+    const r = await rehearse({ world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r).card).toMatchObject({ decision: 'approval', totalBaseUnits: '2500000', why: expect.arrayContaining([expect.stringMatching(/auto limit/)]) });
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).pending).toBeUndefined();
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('fails a quote above the most, records no pass, and funds nothing', async () => {
+    const r = await rehearse({ world: (f) => fakeVault(() => offer({ total: '4000000' }), { folder: f }) });
+    expect(r.result.state).toBe('refused');
+    expect(rehearsal(r)).toMatchObject({ pass: false, findings: expect.arrayContaining([expect.stringMatching(/^rules: /)]) });
+    expect(existsSync(join(r.folder, REHEARSALS))).toBe(false);
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('reports a grant that does not cover the rules for the owners, and still takes the quote so one run shows every problem', async () => {
+    const r = await rehearse({ chainSalt: `0x${'00'.repeat(32)}` });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(rehearsal(r)).toMatchObject({ pass: false, owners: true, findings: [expect.stringMatching(/^grant: /)] });
+  });
+
+  it('passes with a note for the owners when the vault holds less than the purchase, and never waits for funds', async () => {
+    const r = await rehearse({ extra: { balance: async () => 1n } });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r)).toMatchObject({ pass: true, owners: true, notes: [expect.stringMatching(/holds 1 base units and this purchase needs 2000000/)] });
+    expect(r.kinds).not.toContain('funds.needed');
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('refuses an inbox task before any quote, since an inbox quote is a real proposal a restart would resume', async () => {
+    const rules = rulesWith((raw) => { delete raw.tasks[0].quote; raw.tasks[0].inbox = { card: 'https://crow.direct/agents/test-seller/agent.json', offer: 'squares', waitSec: 60 }; });
+    const r = await rehearse({ rules });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toEqual([]);
+    expect(rehearsal(r).findings).toEqual([expect.stringMatching(/inbox/)]);
+    expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).inbox).toBeUndefined();
+    expect(await resumeJobs({ folder: r.folder, rules: rules.rules, rulesBytes: rules.bytes, vault: r.world.vault, chain: chainFor(rulesHash(rules.bytes)), report: () => {} })).toEqual([]);
+  });
+
+  it('takes buy lines only and builds no model; a malformed request fails with the parser\'s words', async () => {
+    expect((await rehearse({ text: 'Get me squares' })).result.state).toBe('refused');
+    const bad = await rehearse({ text: 'buy\ntask: squares\nrows: 5\nnot a pair' });
+    expect(rehearsal(bad)).toMatchObject({ pass: false, findings: [expect.stringMatching(/line 4 is not "key: value"/)] });
+    expect(bad.world.quoted).toEqual([]);
+  });
+
+  it('passes a request that names another seller with a note, so the run still asks the requester to agree', async () => {
+    const r = await rehearse({ text: BUY(['seller: Other Labs']) });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r).notes).toEqual([expect.stringMatching(/names Other Labs; the run asks the requester to agree to crow-test/)]);
+    expect(r.world.quoted[0].seller).toBe(SELLER);
+  });
+
+  it('carries the seller\'s cause on a failed quote', async () => {
+    const world = (f: string): World => { const w = fakeVault(undefined, { folder: f }); w.vault.quote = async () => ({ ok: false, reason: "the seller's quote route answered 502: nothing was paid", sellerCause: { code: 'api_status', apiStatus: 500 } }); return w; };
+    const r = await rehearse({ world });
+    expect(rehearsal(r)).toMatchObject({ pass: false, sellerCause: { code: 'api_status', apiStatus: 500 } });
+    expect(r.last).toMatchObject({ kind: 'job.end', state: 'not_bought', sellerCause: { code: 'api_status', apiStatus: 500 }, sellerCauseText: 'its API answered HTTP 500' });
+  });
+
+  it('keys a pass by task, scope and budget for the UTC day', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rehearsals-'));
+    const key = rehearsalKey('squares', { rows: 5, b: 'x' }, undefined);
+    expect(rehearsalKey('squares', { b: 'x', rows: 5 }, undefined)).toBe(key);
+    expect(rehearsalKey('squares', { b: 'x', rows: 5 }, 1n)).not.toBe(key);
+    writeFileSync(join(folder, REHEARSALS), `${JSON.stringify({ day: '2026-12-02', key, pass: true, job: 'j1' })}\n`);
+    expect(rehearsedToday(folder, key, NOW)).toMatchObject({ job: 'j1' });
+    expect(rehearsedToday(folder, key, NOW + 86_400_000)).toBeUndefined();
+    expect(rehearsedToday(folder, rehearsalKey('squares', { rows: 6, b: 'x' }, undefined), NOW)).toBeUndefined();
+  });
+
+  it('lists the approved tasks with their fields and most, and no addresses, links or approvers', () => {
+    const { rules } = rulesWith((raw) => { raw.vendors[0].name = "Crow's test seller"; });
+    expect(tasksOf(rules)).toEqual([{ task: 'squares', seller: "Crow's test seller", fields: { rows: { type: 'integer', min: 3, max: 50 } }, mostBaseUnits: '3000000' }]);
+    expect(JSON.stringify(tasksOf(rules))).not.toMatch(/0x|https?:|slack:/);
+  });
+});
+
+describe('a seller\'s cause, read by the runner in its own words', () => {
+  const ALL: PriceCause[] = [{ code: 'api_refused' }, { code: 'api_busy' }, { code: 'api_busy', retryAfterSec: 30 }, { code: 'api_status', apiStatus: 500 }, { code: 'api_unreachable' }, { code: 'api_answer' }, { code: 'token_mismatch' }, { code: 'price_unreadable' }, { code: 'timing_unreadable' }, { code: 'seller_setup' }];
+
+  it('reads back every sentence Crow\'s seller adapter writes, and nothing else', () => {
+    for (const c of ALL) expect(causeFromDetail(`the seller could not price this scope: ${causeWords(c, 'tUSDC')}`), c.code).toEqual(c);
+    for (const d of ['the seller could not price this scope', 'the seller could not price this scope: approve and fund now', "the seller could not price this scope: the seller's API answered HTTP 999", "something else: the seller's API did not answer"]) expect(causeFromDetail(d), d).toBeUndefined();
+  });
+
+  it('accepts listed codes and bounded numbers only, and caps a retry at the time left', () => {
+    expect(causeOf({ code: 'api_status', apiStatus: 503, extra: 'x' })).toEqual({ code: 'api_status', apiStatus: 503 });
+    expect(causeOf({ code: 'api_busy', retryAfterSec: 9999 }, 60)).toEqual({ code: 'api_busy', retryAfterSec: 60 });
+    for (const v of [null, 'api_busy', { code: 'fund_now' }, { code: 'api_status' }, { code: 'api_status', apiStatus: 42 }, { code: 'api_status', apiStatus: '500' }, [{ code: 'api_answer' }]]) expect(causeOf(v), JSON.stringify(v)).toBeUndefined();
+    expect(sellerCause(502, { type: 'seller_api_failed', cause: { code: 'token_mismatch' } })).toEqual({ code: 'token_mismatch' });
+    expect(sellerCause(502, { type: 'other', cause: { code: 'token_mismatch' } })).toBeUndefined();
+  });
+
+  it('keeps asking only on a cause that can clear, and writes its own sentence for each', () => {
+    expect(ALL.filter(clearsByAsking).map((c) => c.code)).toEqual(['api_busy', 'api_busy', 'api_status', 'api_unreachable']);
+    expect(clearsByAsking({ code: 'api_status', apiStatus: 404 })).toBe(false);
+    expect(causeText({ code: 'api_status', apiStatus: 500 })).toBe('its API answered HTTP 500');
+    for (const c of ALL) expect(causeText(c)).toMatch(/^its (API|adapter) [\x20-\x7e]+$/);
+  });
+
+  it('reads the seller\'s answer from the vault client\'s error line', () => {
+    expect(causeFromClient("Quote from 0xabc\nthe seller's quote route answered 502: the seller could not price this scope: the seller's API answered HTTP 500")).toEqual({ status: 502, cause: { code: 'api_status', apiStatus: 500 } });
+    expect(causeFromClient("the seller's quote route answered 401: no credential")).toEqual({ status: 401 });
+    expect(causeFromClient('vault-buy failed for another reason')).toBeUndefined();
   });
 });
