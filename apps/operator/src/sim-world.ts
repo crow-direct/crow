@@ -258,6 +258,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       },
     },
     adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+    caches: operators.map((o) => o.operator),
     finalEvent: (id) => {
       const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
       return e ? { seq: e.seq, hash: e.hash } : null;
