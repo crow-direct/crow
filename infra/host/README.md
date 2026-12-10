@@ -28,6 +28,7 @@ A machine is this base plus its own install script, units and files. The base fi
   - `install_host <manifest> <heartbeat config> <refs files…>` installs the shared scripts and units and the machine's files.
   - `host_start <units…>` starts the machine, or names the missing token. It waits up to 120 s for the secrets, and fails if they did not load.
   - `host_ready <unit> <pattern> <seconds> [settle]` waits until a unit is active and, with a pattern, until its log since this start has a line matching it. The seconds count only while systemd has no job queued for the unit, so an old process that is still stopping, or a start waiting on the secrets, does not use them up; the wait ends after seconds plus settle (default 180 s) in all. A machine's install uses it to fail a deploy that did not come up.
+  - `host_stays <unit> <seconds>` passes when the unit's current run stays active for that long: it fails at once if the unit stops or systemd restarts it as a new run. A machine's install calls it after `host_ready` to roll back an app that connects and then crashes.
 - `load-secrets.sh` and `systemd/crow-secrets.service`: the secrets loader.
 - `heartbeat.mjs`, `systemd/crow-heartbeat.service` and `.timer`: the heartbeat.
 

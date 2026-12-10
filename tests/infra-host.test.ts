@@ -332,16 +332,19 @@ describe('pinned_key in base.sh', () => {
   });
 });
 
-describe('host_ready in base.sh', () => {
-  const fn = readFileSync(join(H, 'base.sh'), 'utf8').match(/^host_ready\(\) \{[\s\S]*?^\}$/m)![0];
-  const connected = readFileSync(join(ROOT, 'infra/runner/install.sh'), 'utf8').match(/^CONNECTED='(.*)'$/m)![1]!;
+describe('host_ready and host_stays in base.sh', () => {
+  const base = readFileSync(join(H, 'base.sh'), 'utf8');
+  const install = readFileSync(join(ROOT, 'infra/runner/install.sh'), 'utf8');
+  const fn = ['host_ready', 'host_stays'].map((name) => base.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$`, 'm'))![0]).join('\n');
+  const connected = install.match(/^CONNECTED='(.*)'$/m)![1]!;
+  const slackUp = `CONNECTED='${connected}'\n${install.match(/^STAY=\d+$/m)![0]}\n${install.match(/^slack_up\(\) \{.*\}$/m)![0]}`;
   const systemd = `T=0
 sleep() { T=$((T + 1)); }
 systemctl() {
   case "$*" in
     "show -p Job --value "*) if [ "$T" -lt "$JOB_UNTIL" ]; then echo 4242; fi ;;
-    "show -p InvocationID --value "*) if [ "$T" -lt "$JOB_UNTIL" ]; then echo old; elif [ "$T" -ge "$ACTIVE_FROM" ]; then echo new; fi ;;
-    "is-active "*) if [ "$T" -lt "$JOB_UNTIL" ] || [ "$T" -ge "$ACTIVE_FROM" ]; then echo active; else echo activating; return 3; fi ;;
+    "show -p InvocationID --value "*) if [ "$T" -lt "$JOB_UNTIL" ]; then echo old; elif [ -n "$EXIT_AT" ] && [ "$T" -ge $((EXIT_AT + RESTART_SEC)) ]; then echo newer; elif [ "$T" -ge "$ACTIVE_FROM" ]; then echo new; fi ;;
+    "is-active "*) if [ "$T" -lt "$JOB_UNTIL" ]; then echo active; elif [ -n "$EXIT_AT" ] && [ "$T" -ge "$EXIT_AT" ] && [ "$T" -lt $((EXIT_AT + RESTART_SEC)) ]; then echo activating; return 3; elif [ "$T" -ge "$ACTIVE_FROM" ]; then echo active; else echo activating; return 3; fi ;;
   esac
 }
 journalctl() {
@@ -350,13 +353,23 @@ journalctl() {
     *_SYSTEMD_INVOCATION_ID=new)
       echo "2026-12-09T15:16:29.000Z Crow's Slack app started for workspace T0TEST, 1 channel(s)"
       if [ -n "$CONNECT_AT" ] && [ "$T" -ge "$CONNECT_AT" ]; then echo "2026-12-09T15:16:29.500Z socket: connected"; yes "2026-12-09T15:16:30.000Z seller: polled" | head -n 5000; fi ;;
+    *_SYSTEMD_INVOCATION_ID=newer) echo "2026-12-09T15:16:45.000Z socket: connected" ;;
   esac
 }`;
-  const wait = (pattern: string, secs: number, timeline: { jobUntil: number; activeFrom: number; connectAt?: number }) =>
-    spawnSync('bash', ['-c', `${systemd}\n${fn}\nset -euo pipefail\nif host_ready crow-slack.service "$1" "$2"; then echo "ready at $T s"; else echo "gave up at $T s"; fi`, 'x', pattern, String(secs)], {
+  type Timeline = { jobUntil: number; activeFrom: number; connectAt?: number; exitAt?: number; restartSec?: number };
+  const run = (check: string, pattern: string, secs: number, timeline: Timeline) =>
+    spawnSync('bash', ['-c', `${systemd}\n${fn}\n${slackUp}\nset -euo pipefail\nif ${check}; then echo "ready at $T s"; else echo "gave up at $T s"; fi`, 'x', pattern, String(secs)], {
       encoding: 'utf8',
-      env: { PATH: process.env['PATH'], JOB_UNTIL: String(timeline.jobUntil), ACTIVE_FROM: String(timeline.activeFrom), CONNECT_AT: timeline.connectAt === undefined ? '' : String(timeline.connectAt) },
+      env: {
+        PATH: process.env['PATH'],
+        JOB_UNTIL: String(timeline.jobUntil),
+        ACTIVE_FROM: String(timeline.activeFrom),
+        CONNECT_AT: timeline.connectAt === undefined ? '' : String(timeline.connectAt),
+        EXIT_AT: timeline.exitAt === undefined ? '' : String(timeline.exitAt),
+        RESTART_SEC: String(timeline.restartSec ?? 10),
+      },
     }).stdout.trim();
+  const wait = (pattern: string, secs: number, timeline: Timeline) => run('host_ready crow-slack.service "$1" "$2"', pattern, secs, timeline);
 
   it.each([
     ['keeps an app that connects after the old one took 90 s to stop and the secrets 5 s to load, with more log lines after the connect', connected, 90, { jobUntil: 95, activeFrom: 95, connectAt: 97 }, 'ready at 97 s'],
@@ -366,6 +379,17 @@ journalctl() {
     ['gives up on a job that never ends after the seconds plus 180 s', '', 90, { jobUntil: 1e6, activeFrom: 1e6 }, 'gave up at 270 s'],
   ])('%s', (_name, pattern, secs, timeline, outcome) => {
     expect(wait(pattern, secs, timeline)).toBe(outcome);
+  });
+
+  it.each([
+    ['keeps an app that connects and stays up for the 15 s window', { jobUntil: 2, activeFrom: 2, connectAt: 4 }, 'ready at 19 s'],
+    ['keeps an app that connects after a 90 s stop and stays up', { jobUntil: 95, activeFrom: 95, connectAt: 97 }, 'ready at 112 s'],
+    ['keeps an app that exits after the window', { jobUntil: 2, activeFrom: 2, connectAt: 4, exitAt: 25 }, 'ready at 19 s'],
+    ['rolls back an app that connects and exits 3 s later, while systemd waits 10 s to restart it', { jobUntil: 2, activeFrom: 2, connectAt: 4, exitAt: 7 }, 'gave up at 7 s'],
+    ['rolls back an app that connects, exits and is restarted at once as a new invocation', { jobUntil: 2, activeFrom: 2, connectAt: 4, exitAt: 10, restartSec: 0 }, 'gave up at 10 s'],
+    ['rolls back an app that never connects', { jobUntil: 2, activeFrom: 2 }, 'gave up at 92 s'],
+  ])("install.sh's slack_up %s (crow#1071)", (_name, timeline, outcome) => {
+    expect(run('slack_up', '', 0, timeline)).toBe(outcome);
   });
 });
 

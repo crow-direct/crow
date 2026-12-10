@@ -136,6 +136,8 @@ describe('the artifacts call (T-501): deals', () => {
     await fund(buyer, id);
     await until('the refusal', () => dealOf(running, id)?.stage === 'refused');
     expect(lines.join('\n')).toMatch(/FILES NOT ADDED the artifacts call: the seller API's answer to the artifacts call is larger than 1048576 bytes/);
+    await until('a refetch', () => lines.some((l) => l.includes(`${id} still refused`)));
+    expect(lines.find((l) => l.includes(`${id} still refused`))).toMatch(/still refused, for the same reason \(files_not_added\): its artifacts could not be added: the artifacts call: the seller API's answer to the artifacts call is larger than 1048576 bytes/);
     expect(await deliveries(buyer, id)).toEqual([]);
   }, 45_000);
 });

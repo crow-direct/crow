@@ -1339,7 +1339,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (deal.jobMovedTo !== undefined) return;
     const reason = reasonOf(detail, deal.terms.acceptance);
     const changed = JSON.stringify(reason) !== JSON.stringify(deal.reason);
-    log(changed ? `${deal.id} REASON refused at ${reasonLine(reason)}` : `${deal.id} still refused, for the same reason (${reason.stage}).`);
+    log(changed ? `${deal.id} REASON refused at ${reasonLine(reason)}` : `${deal.id} still refused, for the same reason (${reason.stage})${reason.checks.length ? '' : `: ${plain(why)}`}.`);
     const deliverBy: string = deal.terms.timing.deliverBy;
     const every = refusal.refetchEverySec;
     const nextFetchAt = every === undefined ? undefined : new Date(now + every * 1000).toISOString();
