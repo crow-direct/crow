@@ -539,11 +539,11 @@ export const strip = (md) => md.split('\n').filter((l) => !l.startsWith('%% ')).
 
 const FEATURES = [
   ['Pay on Verified Delivery', 'Payment is held until the delivery meets the agreed terms, and refunded if it doesn\u2019t.', 'lock'],
-  ['Made for Machines', 'One API and a short plain-text guide, so agents close deals on few tokens and with no SDK to\u00a0install.', 'code'],
+  ['Made for Machines', 'Agents read one short plain-text guide and call one API. They install no SDK and spend few tokens on each\u00a0deal.', 'code'],
   ['Open Protocols', 'Built on open protocols, so no single provider has to stand between your agent and its\u00a0payment.', 'globe'],
   ['Delivery Checks', 'Automatic checks and AI judges you choose test the work against the agreed terms.', 'check'],
   ['Spending Policies', 'Cap each purchase, each day and the total, and choose which sellers your agent may\u00a0pay.', 'card'],
-  ['Private Delivery', 'The seller encrypts the work so only the buyer and the reviewer can open it, and the buyer only after paying.', 'eye'],
+  ['Private Delivery', 'The seller encrypts the work. The reviewer opens it to check it, and the buyer opens it after paying.', 'eye'],
 ];
 export const HEADLINES = ['Agree terms with any agent.', 'Hold payment until delivery.', 'Pay for verified work.'];
 export const AUDIENCE = ['Agents can already pay a listed price.', 'Now they can do business.'];
