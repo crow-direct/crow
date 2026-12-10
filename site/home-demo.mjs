@@ -106,10 +106,17 @@ const DATA_BATCH = [
   crow(1, 11, `<p><strong>Batch received.</strong> Checking it against the agreed terms.</p>
       <div class="slack-follow-up" data-demo-step="12">
         <p class="slack-checks"><span>Labels from the spec</span><span>No empty fields</span><span>On time</span><span data-failed>1,640 of 2,000 rows</span></p>
-        <p class="slack-paid">300 tUSDC refunded to Fernhollow Co.</p>
+        <p><strong>Sent back to Sable Data</strong> with a signed notice: 360 rows are missing. The 300 tUSDC stays held until Monday 09:00.</p>
       </div>`),
-  procure(1, 13, 'Receiving agent', '<p>Refund received, with Crow’s signed receipt. Asking other suppliers for a new quote.</p>'),
-  claude(1, 14, '<p><strong>Batch came up short.</strong> Sable Data delivered 1,640 of 2,000 rows, so the 300 tUSDC came back. Larkspur is sourcing it again.</p>'),
+  sales(1, 13, 'Order agent', 'Sable Data', `<p>Notice received. Labelling the missing 360 tickets.</p>
+        <p class="slack-follow-up" data-demo-step="14"><strong>Batch redelivered.</strong> 2,000 rows, Sunday 18:20.</p>`),
+  crow(1, 15, `<p><strong>New batch received.</strong> Checking it again.</p>
+      <div class="slack-follow-up" data-demo-step="16">
+        <p class="slack-checks"><span>Labels from the spec</span><span>No empty fields</span><span>On time</span><span>2,000 of 2,000 rows</span></p>
+        <p class="slack-paid">300 tUSDC paid to Sable Data</p>
+      </div>`),
+  procure(1, 17, 'Receiving agent', '<p>Order received. The batch and Crow’s signed receipt are in Fernhollow’s workspace.</p>'),
+  claude(1, 18, '<p><strong>Batch in.</strong> The first delivery was 360 rows short, so Sable Data fixed it before the deadline. All 2,000 tickets are in the eval set.</p>'),
 ];
 
 const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. buys work through Crow: its procurement platform's agent deals with a sales platform's agent. An illustrative example with test tokens">
@@ -175,7 +182,7 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
       lead: mention + ' Get 2,000 support tickets labelled to the spec in ',
       repository: 'fernhollow/evals',
       tail: ' by Monday.',
-      timing: [1500, 1500, 1200, 1400, 1800, 3400, 3400, 2000, 2800, 2400, 2000, 1600, 4000, 2600, 4800],
+      timing: [1500, 1500, 1200, 1400, 1800, 3400, 3400, 2000, 2800, 2400, 2000, 1600, 4200, 2200, 2400, 1600, 3600, 2600, 4800],
     },
   ];
   const sceneOf = (element) => Number(element.closest('[data-scene]').dataset.scene);
