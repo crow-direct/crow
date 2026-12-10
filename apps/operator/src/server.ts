@@ -22,6 +22,7 @@ import {
   trimTrailingSlashes,
   verifyCoSigned,
   verifyDealKey,
+  verifyMessage,
   verifyTerms,
   isTakeSignature,
   type AcceptanceSpec,
@@ -696,10 +697,15 @@ export class Operator {
     ctx.unsent = true;
     // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses each one.
     const appeal = parsed(parseAppeal(dryRun ? withSig(body, 'signature') : body));
-    this.admit(`w:${lc(appeal.appellantAddress)}`, budget);
+    const signer = appeal.appellantAddress;
     const long = oversizedPartySignature({ kind: 'appeal', appeal });
+    this.admit(`w:${lc(signer)}`, budget);
+    const unsigned = typeof body['signature'] !== 'string' || body['signature'] === '' || body['signature'] === '0x';
     const refuse = async (): Promise<ApiProblem> => {
       if (long) return problem('payload_too_large', long);
+      if (this.o.settlement.kind === 'sim' && !(dryRun && unsigned) && !(await verifyMessage(this.domain, { ...appeal, type: 'Appeal' }, signer, this.o.settlement.signerCheck?.()))) {
+        return problem('invalid_signature', `Appeal signature does not recover to ${signer}`);
+      }
       const s = await this.o.settlement.state(id).catch(() => null);
       return s ? { ...problem('invalid_state', PHASE_ONE_NO_APPEAL), state: s.escrowState } : problem('not_found', `no commitment ${id}`);
     };

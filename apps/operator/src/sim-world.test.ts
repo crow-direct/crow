@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { deliveryHash, holdbackDomain, PHASE_ONE_NO_APPEAL, termsDigest, type CommitmentTerms, type Delivery, type DeterministicCheck, type Hex32, type MutualSettlement } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, deliveryHash, holdbackDomain, PHASE_ONE_NO_APPEAL, termsDigest, type CommitmentTerms, type Delivery, type DeterministicCheck, type Hex32, type MutualSettlement } from '@holdback/core';
 import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
 import { hashTypedData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -212,7 +212,8 @@ describe('operator API: prepare, sign, submit', () => {
     expect((await timed({ deliverWithinSec: 400 * 365 * 86_400 })).status).toBe(200);
     expect((await call('POST', '/v1/prepare/offer', { ...offerInput('buyer-1', 'seller-1'), createdAt: '2020-01-01T00:00:00Z' })).status).toBe(200);
     expect((await timed({ deliverWithinSec: 9_000_000_000_000 })).body.detail).toMatch(/cannot be represented|not a valid commitment/);
-    expect((await timed({ appealWindowSec: 2 ** 32 })).body.detail).toMatch(/not a valid commitment/);
+    expect((await timed({ appealWindowSec: 2 ** 32 })).body.detail).toBe(APPEAL_WINDOW_PROBLEM);
+    expect((await timed({ appealDecideSec: 2 ** 32 })).body.detail).toMatch(/not a valid commitment/);
     expect((await timed({ offerExpiresInSec: 0 })).body.detail).toMatch(/createdAt must be before/);
     const y = await call('POST', '/v1/prepare/offer', { ...offerInput('buyer-1', 'seller-1'), createdAt: '+020270-01-01T00:00:00Z' });
     expect([y.status, y.body.detail]).toEqual([400, expect.stringMatching(/RFC 3339/)]);
@@ -389,7 +390,7 @@ describe('operator API: sim batch 1 friction', () => {
     await waitFor(id, ['Released']);
     const late = await call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: nonce(), toSellerBps: 5000});
     expect([late.status, late.body.type]).toEqual([409, 'invalid_state']);
-    expect(late.body.detail).toMatch(/is Released; a settlement needs Held, Delivered, FallbackJudging or Escalated/);
+    expect(late.body.detail).toMatch(/is Released, final since [^;]+; a settlement needs Held, Delivered, FallbackJudging or Escalated/);
     expect((await call('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce: nonce() })).status).toBe(409);
     // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072).
     const decided = await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('buyer-1').address });

@@ -101,7 +101,7 @@ describe('attack.seller-low-order-notes-key-paid: under the full protocol the se
       adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },
       deliverable: { kind: 'dataset', description: 'the customer list', format: 'text/csv', sellerEncryptionPublicKey: mode === 'self-deal' ? seller.encryptionPublicKey : ZERO_POINT },
       checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
-      timing: { offerExpiresInSec: 15, fundWithinSec: 18, deliverWithinSec: 25, judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 2, appealDecideSec: 2 },
+      timing: { offerExpiresInSec: 15, fundWithinSec: 18, deliverWithinSec: 25, judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
     const balance = async () => BigInt(((await seller.call('GET', `/v1/balances/${seller.address}`)) as J).balances?.find?.((b: J) => b.token === 'tUSD' || b.symbol === 'tUSD')?.amount ?? ((await seller.call('GET', `/v1/balances/${seller.address}`)) as J).amount ?? 0);
@@ -176,7 +176,7 @@ describe('attack.deletion-replay: a deletion record lifted onto another deal or 
 });
 
 describe('attack.early-deletion: no call a party or stranger can make deletes before the final state', () => {
-  it('a delivered deal still being judged has no deletion record, keeps its kept copies, and a GET on its deletion route deletes nothing', async () => {
+  it('a funded deal not yet final has no deletion record and no call deletes it; the record comes only once the decision makes it final (crow-spec ADR-0072, D132)', async () => {
     const storage = new MemoryStorage();
     const { urls } = await open(storage, { simProfile: 'full' });
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
@@ -189,19 +189,20 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
       adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },
       deliverable: { kind: 'dataset', description: 'the customer list', format: 'text/csv' },
       checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
-      timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 8, appealDecideSec: 2 },
+      timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
     await buyer.agreeAndFund(offer.terms, 40_000_000n);
-    await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,a@example.com\n'));
-    await buyer.waitFor(offer.id, ['Released']);
+    await buyer.waitFor(offer.id, ['Held']);
     for (let i = 0; i < 5; i++) {
       for (const u of urls) expect((await fetch(`${u}/v1/commitments/${offer.id}/deletion`)).status).toBe(404);
       for (const u of urls) await fetch(`${u}/v1/commitments/${offer.id}/deletion`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `k${i}` }, body: '{}' });
       for (const u of urls) await fetch(`${u}/v1/commitments/${offer.id}/deletion`, { method: 'DELETE' });
     }
-    expect([...(await storage.list({ prefix: 'jd:' })).keys()].some((k) => k.includes(offer.id))).toBe(true);
+    await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,a@example.com\n'));
+    await buyer.waitFor(offer.id, ['Released']);
     const published = (await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`)) as Judgment;
-    expect(published.redacted).toBeUndefined();
+    expect(published.recordHash).toEqual(expect.any(String));
+    expect(await deletionOf(urls, offer.id)).not.toBeNull();
   }, 90_000);
 });

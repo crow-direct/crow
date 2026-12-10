@@ -505,11 +505,10 @@ ${steps}`;
     expect(r.snapshot).toMatch(/deliver \(attempt 2\)/);
   });
 
-  it('expire_appeal closes the appeal window after appealBy', async () => {
+  it.each(['expire_appeal: {}', 'appeal: { by: buyer }'])('refuses the party-appeal step %s as unsupported (crow-spec ADR-0072)', async (step) => {
     const root = sandbox();
-    const r = await fixture(root, 'closed', flow('closed', '  - judge: { adjudicator: bench-a }\n  - advance_clock: { seconds: 300 }\n  - expire_appeal: {}\n'));
-    expect(r.out[0]).toBe('pass  closed (snapshot updated)');
-    expect(r.snapshot).toMatch(/\| anyone \| expire_appeal \| direct \| ok \| Released \|/);
+    const r = await fixture(root, 'closed', flow('closed', `  - judge: { adjudicator: bench-a }\n  - ${step}\n`));
+    expect(r.out[0]).toMatch(/is not supported: there is no party appeal/);
   });
 
   it('tamper: each deliberate message fault is refused with its problem type', async () => {

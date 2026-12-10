@@ -147,8 +147,12 @@ describe('pnpm sim runs the phase-one rules (T-378)', () => {
       const known = await post(w, `/v1/commitments/${id}/appeals`, appeal);
       expect(known).toMatchObject({ status: 409, body: { type: 'invalid_state', state: expect.stringMatching(/^(Offered|AcceptedByAdjudicator)$/), detail: expect.stringMatching(/phase-one contracts, which have no party appeals/) } });
       const unknownId = `0x${'ab'.repeat(32)}`;
-      const unknown = await post(w, `/v1/commitments/${unknownId}/appeals`, { ...appeal, commitmentId: unknownId });
+      const elsewhere = { ...body, commitmentId: unknownId };
+      const unknown = await post(w, `/v1/commitments/${unknownId}/appeals`, { ...elsewhere, signature: await signMessage(buyer.privateKey, holdbackDomain(w.info.domain.chainId), { ...elsewhere, type: 'Appeal' } as UnsignedMessage) });
       expect([unknown.status, unknown.body['type']]).toEqual([404, 'not_found']);
+      const seller = w.info.accounts.find((a) => a.label === 'seller-1')!;
+      const forged = await post(w, `/v1/commitments/${id}/appeals`, { ...appeal, signature: await signMessage(seller.privateKey, holdbackDomain(w.info.domain.chainId), { ...body, type: 'Appeal' } as UnsignedMessage) });
+      expect([forged.status, forged.body['type']]).toEqual([401, 'invalid_signature']);
       const malformed = await post(w, `/v1/commitments/${id}/appeals`, { commitmentId: id });
       expect([malformed.status, malformed.body['type']]).toEqual([400, 'invalid_terms']);
       // The appeal window's expiry is not in phase one, nor on SimChain.
