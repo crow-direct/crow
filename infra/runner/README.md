@@ -1,6 +1,6 @@
 # Crow's always-on runner
 
-State: built and tested in CI on a fresh Ubuntu 24.04 machine (T-659, row N265). Nothing is created yet. Rafa creates the server and the 1Password service account; this page says what to click and what to type.
+State: live. One server runs @Crow's Slack app and the procurement runner, and each update goes through `deploy.sh`. The build is tested in CI on a fresh Ubuntu 24.04 machine (T-659, row N265). The setup steps below say what to click and what to type to create a new server and its 1Password service account.
 
 The runner puts Crow's Slack app and the procurement runner on a small server, so @Crow answers when the Mac is closed. It is built on the shared machine base in `infra/host` (its README holds the choices every Crow machine shares). No key that can change the vault is on the server. For a vault owned by a passkey, the server plans each change and an owner approves it with Face ID on approve.crow.direct; for a vault owned by a key, the owner key stays on the Mac. Either way, a hijacked Slack account or server can make the agent buy within its limits, and cannot raise them.
 
