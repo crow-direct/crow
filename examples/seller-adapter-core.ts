@@ -7,6 +7,7 @@ import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
 import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteFailed, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
+import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
@@ -395,6 +396,16 @@ function loadTemplate(c: SellerAdapterConfig, token: { id: string; symbol: strin
   if (template.rubric !== undefined && !(isRecord(template.rubric) && Array.isArray(template.rubric.criteria))) throw new Error(`${c.template}: rubric must be a rubric, an object with criteria`);
   if (template.optionalRubric !== undefined && !(isRecord(template.optionalRubric) && Array.isArray(template.optionalRubric.criteria) && template.optionalRubric.criteria.length > 0)) throw new Error(`${c.template}: optionalRubric must be a rubric, an object with one or more criteria`);
   return template;
+}
+
+const HAS_PLACEHOLDER = /\{\{[^{}]*\}\}/;
+
+function runnableChecks(c: SellerAdapterConfig, template: J): void {
+  const lists: Array<[string, J]> = [[`${c.template}: checks`, template.checks], ...(c.termsRules ?? []).map((r, i): [string, J] => [`termsRules[${i}].checks`, r.checks])];
+  for (const [where, checks] of lists) {
+    const [first] = refusedChecks(checks, (k) => HAS_PLACEHOLDER.test(JSON.stringify(k)));
+    if (first) throw new Error(`${where}[${first.at}]: ${refusedText(first)}. The seller offers no terms its own check run refuses: fix the check, then start again`);
+  }
 }
 
 function checkRules(c: SellerAdapterConfig): void {
@@ -879,6 +890,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   const fromDiscovery = { club: c.clubId === undefined, adjudicators: c.adjudicators === undefined };
   checkRules(c);
   const template = loadTemplate(c, token, io.readText);
+  runnableChecks(c, template);
   const defaults = JSON.stringify({
     version: 1, deliverable: template.deliverable, checks: template.checks, ...(template.rubric === undefined ? {} : { rubric: template.rubric }),
     ...(template.optionalRubric === undefined ? {} : { optionalRubric: template.optionalRubric }),
@@ -1131,6 +1143,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const validForSec = quoted.validForSec;
     if (validForSec !== undefined && (!Number.isSafeInteger(validForSec) || validForSec < 0)) throw cannotPrice({ code: 'timing_unreadable' }, token.symbol);
     const built = termsFor(c, template, scope, options, deliverWithinSec);
+    const [unrunnable] = refusedChecks(built.checks);
+    if (unrunnable) {
+      log(`Quote refused for ${buyer}: ${refusedText(unrunnable)}. No offer is signed.`);
+      throw new Refused(400, 'invalid_request', `this scope would give terms in which ${refusedText(unrunnable)}; the seller offers no such terms`);
+    }
     if (validForSec !== undefined) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
     const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
     let signer = seller;

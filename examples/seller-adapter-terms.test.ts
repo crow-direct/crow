@@ -273,6 +273,28 @@ async function proxies(): Promise<{ urls: string[]; fee: J; close(): Promise<voi
   };
 }
 
+describe("seller adapter: a check Crow's checks refuse (crow#1092)", () => {
+  const request = (commit: string) => ({ id: 'request', type: 'json_schema', required: true, schema: { type: 'object', required: ['targets'], properties: { targets: { type: 'array', minItems: 1, allOf: [{ contains: { type: 'object', required: ['base_commit'], properties: { base_commit: { const: commit } } } }] } } } });
+  const REFUSED = /the check "request" is one Crow's checks refuse \(schema refused: keyword contains is not supported\), so no delivery can pass it/;
+
+  it('refuses to start on a template check that uses contains, naming it', async () => {
+    const file = join(tmp('t1092-template-'), 'template.json');
+    writeFileSync(file, JSON.stringify({ ...TEMPLATE, checks: [...TEMPLATE.checks, request(SAMPLE.commit)] }));
+    await expect(adapter({ template: file })).rejects.toThrow(new RegExp(`template\\.json: checks\\[${TEMPLATE.checks.length}\\]: ${REFUSED.source}\\. The seller offers no terms its own check run refuses`));
+  });
+
+  it('refuses to quote when the scope fills a rule check that uses contains: a log line, a 400 and no offer', async () => {
+    const { running, lines } = await adapter({ termsRules: [{ when: [], checks: [request('{{commit}}')] }] });
+    const buyer = agent('buyer-1');
+    const r = await quoteFor(running, buyer, SMALL);
+    expect(r.status, JSON.stringify(r.body)).toBe(400);
+    expect(r.body.type).toBe('invalid_request');
+    expect(r.body.detail).toMatch(REFUSED);
+    expect(lines.find((l) => l.includes('Quote refused for'))).toMatch(new RegExp(`Quote refused for ${buyer.address}: ${REFUSED.source}\\. No offer is signed\\.$`));
+    expect(running.deals()).toEqual([]);
+  });
+});
+
 describe('buyer signer: differencesOf', () => {
   const a = { id: 'a', type: 'contains', required: true, value: '0xDEADBEEF' };
   const b = { id: 'b', type: 'contains', required: true, value: 'x' };
