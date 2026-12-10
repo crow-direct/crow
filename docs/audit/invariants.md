@@ -1,6 +1,6 @@
 # Invariants
 
-The phase-one contracts are checked against the stateful-fuzzing invariants of `RulesInvariants.t.sol`, the commitment state machine, and the properties of a TLA+ model in two profiles. This page lists each property in plain words, the test or model property that checks it, and the contract functions it constrains. A property that a mutant breaks must make its check fail; that is how each invariant was shown to bite (T-203) [documented: the NatSpec of `RulesInvariants.t.sol`]. SimChain keeps the full protocol, appeals and bonds included; where this page names the full profile it says so.
+The phase-one contracts are checked against the stateful-fuzzing invariants of `RulesInvariants.t.sol`, the commitment state machine, and the properties of a TLA+ model in two profiles. This page lists each property in plain words, the test or model property that checks it, and the contract functions it constrains. A property that a mutant breaks must make its check fail; that is how each invariant was shown to bite (T-203) [documented: the NatSpec of `RulesInvariants.t.sol`]. Where this page names the formal model's full profile it says so; SimChain runs no party appeal and no bond (crow-spec ADR-0072, D133).
 
 Labels: **measured** (read from the named file at the frozen commit, or produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading). The frozen commit is the annotated tag `contracts-phase-one-1`, whose `contracts/src` equals the deployment record's `commit` ([`scope.md`](scope.md)). Contract code is cited by function name in `HoldbackRules.sol` at that commit; test code by file and function name.
 
@@ -33,7 +33,7 @@ No invariant counts a refused funding. The handler's out-of-order offers, unrepr
 Three invariants of the vault and the party appeal are not in phase one: T-346 removed them with the vault, and its task file says why.
 
 What the suite does not check [inferred]:
-- Party appeals and bonds: not in phase one. The formal model has neither, in either profile (crow-spec ADR-0072, D133).
+- Party appeals and bonds: not in phase one, nor on SimChain. The formal model has neither, in either profile (crow-spec ADR-0072, D133).
 - Tokens with transfer fees or callbacks: the handler uses mock ERC-3009 tokens. A phase-one deployment's token must be a plain ERC-20 with ERC-3009 ([`scope.md`](scope.md)).
 - The beacon: the handler runs the local-chain test beacon from `Base.sol`, not drand. The drand verifier has its own unit and cross-check tests, and the margin's tests are `BeaconMargin.t.sol`.
 
@@ -77,7 +77,7 @@ The contract refuses at funding terms whose deadlines are not strictly ordered `
 
 ## The formal model
 
-`formal/Holdback.tla` models the state machine of `packages/core/src/state.ts` in two profiles: the full protocol, which SimChain runs, and phase one, which the contracts run [documented: `formal/README.md`, "The two profiles"]. `formal/check.sh` runs TLC on the safety configs `phase-one/safety-*.cfg` and `full/safety-*.cfg`, the liveness configs `phase-one/live-<actor>.cfg` and `full/live-<actor>.cfg`, the reach witnesses of `formal/reach.list`, and the planted faults `broken/phase-one/<name>.cfg` and `broken/full/<name>.cfg`, each of which must fail.
+`formal/Holdback.tla` models the state machine of `packages/core/src/state.ts` in two profiles: full, which SimChain runs, and phase one, which the contracts run; neither has party appeals or bonds (crow-spec ADR-0072, D133) [documented: `formal/README.md`, "The two profiles"]. `formal/check.sh` runs TLC on the safety configs `phase-one/safety-*.cfg` and `full/safety-*.cfg`, the liveness configs `phase-one/live-<actor>.cfg` and `full/live-<actor>.cfg`, the reach witnesses of `formal/reach.list`, and the planted faults `broken/phase-one/<name>.cfg` and `broken/full/<name>.cfg`, each of which must fail.
 
 | Property | Kind | Profile | In plain words | Contract counterpart |
 | --- | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ An auditor comparing the phase-one profile with the contract will find these [do
 | Has no contract signer that changes its answer | Calls ERC-1271 signers in every check |
 | Makes the offer, the acceptance and the agreement three steps | Checks all three in one call (`agreeAndFund`) |
 
-The appeal fee, default compensation from bonds and bond coverage are in neither the model nor the phase-one contracts (crow-spec ADR-0072, D133).
+The appeal fee, default compensation from bonds and bond coverage are in none of the model, the phase-one contracts and SimChain (crow-spec ADR-0072, D133).
 
 ## Other property tests
 

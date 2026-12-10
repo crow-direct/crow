@@ -112,6 +112,13 @@ describe('the notice text (ADR-0036 section 5)', () => {
     );
   });
 
+  it('the appeal adjudicator cannot, before any escalation: a first decision is final, with no party appeal (crow-spec ADR-0072)', async () => {
+    const n = await cannotJudgeNotice(state('Delivered'), ours({ [A]: 'can', [B]: 'can', [C]: 'cannot' }), PAYS);
+    expect(n).toBe(
+      `The appeal adjudicator bench-cc (${C}) cannot judge this deal: this build does not carry screen screen-0. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${PAYS}. Any other first decision is final: there is no party appeal. The parties can settle by mutual agreement before then.`,
+    );
+  });
+
   it('an outside primary is unknown, never "can judge" (red team M5)', async () => {
     const n = await cannotJudgeNotice(state('Delivered'), ours({ [B]: 'cannot', [C]: 'can' }), PAYS);
     expect(n).toMatch(new RegExp(`What follows: Whether the primary adjudicator ${A} can judge it is unknown: this operator does not run it\\. If it does not decide by judgeBy, no fallback will decide`));
