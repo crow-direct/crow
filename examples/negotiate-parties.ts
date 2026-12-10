@@ -85,13 +85,12 @@ export interface Deal {
 }
 export type BuyerEnd = { agreed: true; deal: Deal } | { agreed: false; reason: string; by: 'buyer' | 'seller' };
 
-type Answer = { offer: { id: Hex; terms: J }; draft: Draft; said: string | undefined } | { offer: undefined; said: string };
-async function answerTo(me: Party, seller: string, id: string, asked: Draft, signal: AbortSignal): Promise<Answer> {
-  const token = me.w.pin.token.id;
+export type Answer<T> = { offer: { id: Hex; terms: J }; draft: T; said: string | undefined } | { offer: undefined; said: string };
+export async function answerTo<T extends object>(me: Party, seller: string, id: string, read: (terms: J) => T | string, agreed: (draft: T) => boolean, signal?: AbortSignal): Promise<Answer<T>> {
   let last = 'no offer and no decline';
   let offeredAt = 0;
   for (const end = Date.now() + ANSWER_MS; Date.now() < end; await sleep(500)) {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     let said: string | undefined;
     let offer: Awaited<ReturnType<Party['offerFor']>>;
     try {
@@ -105,10 +104,10 @@ async function answerTo(me: Party, seller: string, id: string, asked: Draft, sig
       if (said !== undefined) return { offer, said };
       continue;
     }
-    const draft = draftOfTerms(offer.terms, token);
+    const draft = read(offer.terms);
     if (typeof draft === 'string') return refuse(`the seller's offer is not the contract on the table: ${draft}`);
     offeredAt ||= Date.now();
-    if (sameDraft(draft, asked) || said !== undefined || Date.now() - offeredAt > REASON_MS) return { offer, draft, said };
+    if (agreed(draft) || said !== undefined || Date.now() - offeredAt > REASON_MS) return { offer, draft, said };
   }
   throw new Error(`no answer from the seller within ${ANSWER_MS / 1000} s (${plain(last)})`);
 }
@@ -160,7 +159,8 @@ export async function buy(me: Party, card: Card, o: BuyerRun): Promise<BuyerEnd>
       ...(open ? { answers: open } : {}),
     });
     tell({ by: 'buyer', kind: 'request', requestId: id, draft: mine, reason: move.reason, ...(open ? { answers: open } : {}) });
-    const answer = await answerTo(me, seller, id, mine, o.signal);
+    const asked = mine;
+    const answer = await answerTo(me, seller, id, (t) => draftOfTerms(t, token), (d) => sameDraft(d, asked), o.signal);
     if (!answer.offer) return { agreed: false, reason: answer.said, by: 'seller' };
     open = answer.offer.id;
     theirs = answer.draft;
@@ -168,15 +168,22 @@ export async function buy(me: Party, card: Card, o: BuyerRun): Promise<BuyerEnd>
   }
 }
 
-async function readAsk(me: Party, row: Row): Promise<{ id: Hex32; from: string; buyer: string; encryptionPublicKey: string; expiresAt: string; want: string | undefined; draft: Draft } | { id: Hex32; why: string }> {
-  const r = await readRow(row, { domain: me.domain, to: me.agent.address, now: await me.agent.settlementNow(), secretKey: me.agent.encryptionSecretKey });
+export type Asked = { id: Hex32; from: string; encryptionPublicKey: string; expiresAt: string; want: string | undefined; proposal: J };
+export async function readProposal(me: Party, row: Row): Promise<Asked | { id: Hex32; why: string }> {
+  const secretKey = me.agent.encryptionSecretKey;
+  const r = await readRow(row, { domain: me.domain, to: me.agent.address, now: await me.agent.settlementNow(), secretKey });
   if (!r.ok) return { id: r.id, why: r.why };
   const from = row.request.from.toLowerCase();
   if (r.proposal.buyer !== from) return { id: r.id, why: 'the proposal names a buyer other than its sender' };
-  const terms = JSON.parse(new TextDecoder().decode(await openProposal(row.request.sealed, me.agent.encryptionSecretKey))).terms;
-  const draft = draftOf(terms, terms?.timing?.deliverWithinSec, me.w.pin.token.id);
-  if (typeof draft === 'string') return { id: r.id, why: draft };
-  return { id: r.id, from, buyer: r.proposal.buyer, encryptionPublicKey: r.proposal.buyerEncryptionPublicKey, expiresAt: r.expiresAt, want: quotedWords(r.proposal.want), draft };
+  const proposal = JSON.parse(new TextDecoder().decode(await openProposal(row.request.sealed, secretKey)));
+  return { id: r.id, from, encryptionPublicKey: r.proposal.buyerEncryptionPublicKey, expiresAt: r.expiresAt, want: quotedWords(r.proposal.want), proposal };
+}
+
+async function readAsk(me: Party, row: Row): Promise<(Asked & { draft: Draft }) | { id: Hex32; why: string }> {
+  const ask = await readProposal(me, row);
+  if ('why' in ask) return ask;
+  const draft = draftOf(ask.proposal.terms, ask.proposal.terms?.timing?.deliverWithinSec, me.w.pin.token.id);
+  return typeof draft === 'string' ? { id: ask.id, why: draft } : { ...ask, draft };
 }
 
 export interface SellerRun {
@@ -194,14 +201,14 @@ export async function sell(me: Party, o: SellerRun): Promise<void> {
   const seen = new Set<string>();
   const offers = new Map<Hex, J>();
   const talks = new Map<string, { mine: Draft | undefined; round: number }>();
-  const offer = async (to: { buyer: string; encryptionPublicKey: string }, draft: Draft, nonce: Hex32): Promise<Hex> => {
+  const offer = async (to: { from: string; encryptionPublicKey: string }, draft: Draft, nonce: Hex32): Promise<Hex> => {
     const c = contractOf(draft, w.pin.token.id);
     const made = await agent.offer({
       nonce,
       template: c.template,
       clubId: w.clubId,
       seller: agent.address,
-      buyer: { address: to.buyer, encryptionPublicKey: to.encryptionPublicKey },
+      buyer: { address: to.from, encryptionPublicKey: to.encryptionPublicKey },
       adjudicators: w.adjudicators,
       price: c.price,
       deliverable: c.deliverable,
@@ -221,9 +228,9 @@ export async function sell(me: Party, o: SellerRun): Promise<void> {
         o.ignored(ask.why);
         continue;
       }
-      const talk = talks.get(ask.buyer) ?? { mine: undefined, round: 0 };
+      const talk = talks.get(ask.from) ?? { mine: undefined, round: 0 };
       talk.round++;
-      talks.set(ask.buyer, talk);
+      talks.set(ask.from, talk);
       const move = await decide('seller', o.brief, o.negotiator, { mine: talk.mine, theirs: ask.draft, said: ask.want, round: talk.round });
       if (o.signal.aborted) return;
       if (move.kind === 'accept') {

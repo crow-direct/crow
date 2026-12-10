@@ -51,10 +51,10 @@ function options(args: string[]): Options | string {
   }
 }
 
-async function simWorld(): Promise<() => Promise<void>> {
+export async function simWorld(faucetPerClient?: number): Promise<() => Promise<void>> {
   const { MemoryStorage, PublicWorld } = await import('@holdback/demo-cloud');
   const { serveTwoOrigins } = await import('./two-origins.ts');
-  const served = await serveTwoOrigins(await PublicWorld.open({ storage: new MemoryStorage(), env: {} }), { tickMs: 100 });
+  const served = await serveTwoOrigins(await PublicWorld.open({ storage: new MemoryStorage(), env: {}, ...(faucetPerClient ? { faucetPerClient } : {}) }), { tickMs: 100 });
   process.env['HOLDBACK_OPERATORS'] = served.urls.join(',');
   return served.close;
 }
