@@ -107,7 +107,6 @@ export function bodyKey(text: string): ContentKey {
   if (bytes.length !== CONTENT_KEY_BYTES || bytes.toString('base64url') !== text) throw new CryptoError('invalid_key');
   return ContentKey.fromBytes(new Uint8Array(bytes));
 }
-export const encodeBodyKey = (key: ContentKey): string => b64(key.exportBytes());
 
 export function projectionOf(c: AnyCommitment, disclosed?: SettlementProjection['disclosed']): SettlementProjection {
   const a = c.adjudication;

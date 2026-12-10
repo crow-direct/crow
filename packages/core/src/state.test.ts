@@ -6,10 +6,10 @@ import { DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, roundAfter } from './beacon.
 import { rulebookHash } from './canonical.js';
 import { commitmentId, deliveryHash, holdbackDomain, messageDigest, termsOf } from './eip712.js';
 import type { TokenAmount } from './money/index.js';
-import { parseAppeal, parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
+import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
-import { APPEAL_WINDOW_PROBLEM, HOLD_TOO_LARGE_PROBLEM, MAX_HOLD, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput } from './state.js';
-import type { AdjudicatorAcceptance, Agree, Appeal, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope } from './types.js';
+import { APPEAL_WINDOW_PROBLEM, HOLD_TOO_LARGE_PROBLEM, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
+import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope } from './types.js';
 
 function load(file: string): unknown {
   return JSON.parse(readFileSync(new URL(`../../../spec/examples/${file}`, import.meta.url), 'utf8'));
@@ -26,7 +26,7 @@ const tusd = (amount: string): TokenAmount => ({ token: 'tUSD', amount: amount a
 const rulebook = parsedClub.value.rulebook;
 function commitmentFor(rb: Rulebook, patch: Partial<CommitmentTerms> = {}): Commitment {
   const base = termsOf(exampleCommitment);
-  const t = { ...base, buyerPaymentAddress: base.buyer, sellerPayoutAddress: base.seller, timing: { ...base.timing, appealWindowSec: 300 }, ...patch, rulebookHash: rulebookHash(rb) };
+  const t = { ...base, buyerPaymentAddress: base.buyer, sellerPayoutAddress: base.seller, ...patch, rulebookHash: rulebookHash(rb) };
   return { ...t, id: commitmentId(t), signatures: { seller: SIG } };
 }
 const commitment = commitmentFor(rulebook);
@@ -51,10 +51,7 @@ const T = {
   judgeBy: '2026-11-01T10:02:00Z',
   fallbackDecide: '2026-11-01T10:03:00Z',
   fallbackBy: '2026-11-01T10:04:00Z',
-  appealFiled: '2026-11-01T10:05:00Z',
-  appealDecided: '2026-11-01T10:07:00Z',
-  appealBy: '2026-11-01T10:06:00Z',
-  appealDecideBy: '2026-11-01T10:11:00Z',
+  afterDecide: '2026-11-01T10:05:00Z',
 };
 
 const scope = (roles: Scope['roles'], over: Partial<Scope> = {}): Scope => ({
@@ -82,7 +79,7 @@ const acceptance = (over: Partial<AdjudicatorAcceptance> = {}): AdjudicatorAccep
   policyHash,
   registryHash,
   fee: terms.adjudication.fee,
-  bondReserved: terms.price,
+  bondReserved: tusd('0'),
   nonce: ZERO32,
   expiresAt: T.offerExpiry,
   signature: SIG,
@@ -122,17 +119,6 @@ const decision = (role: Decision['role'], outcome: Decision['outcome'], over: Pa
   ...over,
 });
 
-const appeal = (over: Partial<Appeal> = {}): Appeal => ({
-  commitmentId: id,
-  appellant: 'buyer',
-  appellantAddress: buyer,
-  grounds: 'wrong-outcome',
-  bond: tusd('100000000'),
-  filedAt: T.appealFiled,
-  signature: SIG,
-  ...over,
-});
-
 const split = (toSeller: string, toBuyer: string) =>
   [
     { to: seller, amount: tusd(toSeller) },
@@ -141,11 +127,10 @@ const split = (toSeller: string, toBuyer: string) =>
 const outsider: Hex = '0x00000000000000000000000000000000000000ab';
 
 const ev = {
-  accept: (over: Partial<AdjudicatorAcceptance> = {}, at = T.accept, bond = tusd('10000000000')): EscrowEvent => ({
+  accept: (over: Partial<AdjudicatorAcceptance> = {}, at = T.accept): EscrowEvent => ({
     type: 'adjudicator_accept',
     at,
     message: acceptance(over),
-    unencumberedBond: bond,
   }),
   agree: (at = T.agree, over: { buyerScope?: Scope; spentToday?: TokenAmount; memberAdmitted?: boolean; commitmentId?: Hex; message?: Partial<Agree> } = {}): EscrowEvent => ({
     type: 'agree',
@@ -187,14 +172,6 @@ const ev = {
     at,
     message: decision(role, outcome, over),
   }),
-  fileAppeal: (at = T.appealFiled, over: Partial<Appeal> = {}, facts: { requiredBond?: TokenAmount; requiredFee?: TokenAmount; feePaid?: TokenAmount } = {}): EscrowEvent => ({
-    type: 'file_appeal',
-    at,
-    appeal: appeal(over),
-    requiredBond: facts.requiredBond ?? tusd('100000000'),
-    requiredFee: facts.requiredFee ?? tusd('25000000'),
-    feePaid: facts.feePaid ?? tusd('25000000'),
-  }),
   mutual: (at: string, over: Partial<MutualSettlement> = {}, rule: { allowed: boolean; payoutsTo: 'parties' | 'any' } = { allowed: true, payoutsTo: 'parties' }): EscrowEvent => ({
     type: 'mutual_settle',
     at,
@@ -212,7 +189,7 @@ const ev = {
     },
     rule,
   }),
-  at: (type: 'reclaim' | 'trigger_fallback' | 'trigger_default' | 'expire' | 'apply_default_outcome' | 'expire_appeal', at: string): EscrowEvent => ({ type, at }),
+  at: (type: 'reclaim' | 'trigger_fallback' | 'trigger_default' | 'expire' | 'apply_default_outcome', at: string): EscrowEvent => ({ type, at }),
 };
 
 const testBeacon = (round: number): Hex => keccak256(`0x${round.toString(16).padStart(16, '0')}`);
@@ -253,13 +230,7 @@ const escalatedAt = '2026-11-01T10:01:00Z';
 const escalationDecideBy = '2026-11-01T10:06:00Z';
 const toReleased = [...toDelivered, ev.decide('primary', 'accept', T.decide)];
 const toRefunded = [...toDelivered, ev.decide('primary', 'reject', T.decide)];
-const toAppealOpen = [...toReleased, ev.fileAppeal()];
 const toDefaulted = [...toFallback, ev.at('trigger_default', T.fallbackBy)];
-
-function appealKind(s: EscrowState): string | undefined {
-  if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance') return s.via.appeal.kind;
-  return undefined;
-}
 
 describe('offer', () => {
   it('opens an Offered commitment', () => {
@@ -313,18 +284,22 @@ describe('offer', () => {
     }
   });
 
-  it.each([1, 300, 2 ** 32])('phase one refuses an appeal window of %i s with APPEAL_WINDOW_PROBLEM', (sec) => {
-    const r = offer(phaseOne({ timing: { ...exampleCommitment.timing, appealWindowSec: sec } }));
+  it.each<[number, SettlementProfile]>([
+    [1, 'phase_one'],
+    [300, 'phase_one'],
+    [2 ** 32, 'phase_one'],
+    [1, 'full'],
+    [300, 'full'],
+    [2 ** 32, 'full'],
+  ])('refuses an appeal window of %i s with APPEAL_WINDOW_PROBLEM on the %s profile (crow-spec ADR-0072)', (sec, profile) => {
+    const r = offer({ ...phaseOne({ timing: { ...exampleCommitment.timing, appealWindowSec: sec } }), profile });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatchObject({ type: 'invalid_terms', detail: APPEAL_WINDOW_PROBLEM });
   });
 
-  it('phase one takes an appeal window of 0 under a rulebook whose minimum is 300 s; the full protocol keeps the minimum', () => {
+  it.each<SettlementProfile>(['phase_one', 'full'])('the %s profile takes an appeal window of 0 under a rulebook whose minimum is 300 s', (profile) => {
     const strict = { ...rulebook, minWindowsSec: { ...rulebook.minWindowsSec, appealWindow: 300 } };
-    const zero = { timing: { ...exampleCommitment.timing, appealWindowSec: 0 } };
-    expect(offer(phaseOne(zero, strict)).ok).toBe(true);
-    expect(offer(offerInput(withRulebook(strict, zero)))).toMatchObject({ ok: false, error: { type: 'invalid_terms' } });
-    expect(offer(offerInput(withRulebook(strict, { timing: { ...exampleCommitment.timing, appealWindowSec: 300 } }))).ok).toBe(true);
+    expect(offer({ ...phaseOne({ timing: { ...exampleCommitment.timing, appealWindowSec: 0 } }, strict), profile }).ok).toBe(true);
   });
 
   describe('the bounds core and the contract share (T-380)', () => {
@@ -362,7 +337,7 @@ describe('offer', () => {
   });
 });
 
-type Legal = [name: string, path: EscrowEvent[], event: EscrowEvent, to: EscrowState['kind'], appeal?: string];
+type Legal = [name: string, path: EscrowEvent[], event: EscrowEvent, to: EscrowState['kind']];
 
 const legal: Legal[] = [
   ['Offered -> AcceptedByAdjudicator (primary accepts)', [], ev.accept(), 'AcceptedByAdjudicator'],
@@ -374,31 +349,25 @@ const legal: Legal[] = [
   ['Held -> Delivered (seller delivers)', toHeld, ev.deliver(), 'Delivered'],
   ['Held -> Refunded (reclaim after deliverBy)', toHeld, ev.at('reclaim', T.deliverBy), 'Refunded'],
   ['Delivered -> Released (buyer accepts early)', toDelivered, ev.earlyAccept(), 'Released'],
-  ['Delivered -> Released (primary accepts)', toDelivered, ev.decide('primary', 'accept', T.decide), 'Released', 'none'],
-  ['Delivered -> Refunded (primary rejects)', toDelivered, ev.decide('primary', 'reject', T.decide), 'Refunded', 'none'],
+  ['Delivered -> Released (primary accepts)', toDelivered, ev.decide('primary', 'accept', T.decide), 'Released'],
+  ['Delivered -> Refunded (primary rejects)', toDelivered, ev.decide('primary', 'reject', T.decide), 'Refunded'],
   ['Delivered -> Escalated (primary escalates)', toDelivered, ev.decide('primary', 'escalate', T.decide), 'Escalated'],
   ['Delivered -> FallbackJudging (judgeBy passed)', toDelivered, ev.at('trigger_fallback', T.judgeBy), 'FallbackJudging'],
-  ['FallbackJudging -> Released (fallback accepts)', toFallback, ev.decide('fallback', 'accept', T.fallbackDecide), 'Released', 'none'],
-  ['FallbackJudging -> Refunded (fallback rejects)', toFallback, ev.decide('fallback', 'reject', T.fallbackDecide), 'Refunded', 'none'],
+  ['FallbackJudging -> Released (fallback accepts)', toFallback, ev.decide('fallback', 'accept', T.fallbackDecide), 'Released'],
+  ['FallbackJudging -> Refunded (fallback rejects)', toFallback, ev.decide('fallback', 'reject', T.fallbackDecide), 'Refunded'],
   ['FallbackJudging -> Escalated (fallback escalates)', toFallback, ev.decide('fallback', 'escalate', T.fallbackDecide), 'Escalated'],
   ['FallbackJudging -> Defaulted (fallbackBy passed)', toFallback, ev.at('trigger_default', T.fallbackBy), 'Defaulted'],
   ['Escalated -> Released (appeal adjudicator accepts)', toEscalated, ev.decide('appeal', 'accept', T.fallbackDecide), 'Released'],
   ['Escalated -> Refunded (appeal adjudicator rejects)', toEscalated, ev.decide('appeal', 'reject', T.fallbackDecide), 'Refunded'],
   ['Escalated -> Defaulted (appealDecideBy passed)', toEscalated, ev.at('trigger_default', escalationDecideBy), 'Defaulted'],
   ['Defaulted -> Refunded (default outcome)', toDefaulted, ev.at('apply_default_outcome', T.fallbackBy), 'Refunded'],
-  ['appeal none -> open (party appeals before appealBy)', toReleased, ev.fileAppeal(), 'Released', 'open'],
-  ['appeal none -> expired (appealBy passed)', toRefunded, ev.at('expire_appeal', T.appealBy), 'Refunded', 'expired'],
-  ['appeal open -> upheld (appeal adjudicator upholds)', toAppealOpen, ev.decide('appeal', 'accept', T.appealDecided), 'Released', 'upheld'],
-  ['appeal open -> overturned (appeal adjudicator overturns)', toAppealOpen, ev.decide('appeal', 'reject', T.appealDecided), 'Released', 'overturned'],
-  ['appeal open -> expired (appealDecideBy passed)', toAppealOpen, ev.at('expire_appeal', T.appealDecideBy), 'Released', 'expired'],
 ];
 
 describe('legal transitions', () => {
-  it.each(legal)('%s', (_name, path, event, to, appealState) => {
+  it.each(legal)('%s', (_name, path, event, to) => {
     const r = stepF(run(path), event);
     if (!r.ok) throw new Error(`${r.error.type}: ${r.error.detail}`);
     expect(r.value.kind).toBe(to);
-    expect(appealKind(r.value)).toBe(appealState);
   });
 
   it.each([
@@ -418,7 +387,7 @@ describe('legal transitions', () => {
     if (!start.ok) throw new Error(start.error.detail);
     const hid = huge.id;
     const events: EscrowEvent[] = [
-      { type: 'adjudicator_accept', at: T.accept, message: acceptance({ commitmentId: hid, bondReserved: MAX }), unencumberedBond: MAX },
+      { type: 'adjudicator_accept', at: T.accept, message: acceptance({ commitmentId: hid }) },
       { type: 'agree', at: T.agree, message: { type: 'Agree', commitmentId: hid, buyer, nonce: ZERO32, expiresAt: far, signature: SIG }, buyerScope: big, spentToday: tusd('0'), memberAdmitted: true },
     ];
     let s: EscrowState = start.value;
@@ -436,13 +405,12 @@ describe('legal transitions', () => {
     expect(s.kind === 'Held' && s.hold.amount).toEqual(tusd('2050000000'));
   });
 
-  it('opens the appeal window at the first-instance decision', () => {
-    const s = run(toReleased);
-    expect(s.kind === 'Released' && s.via.kind === 'first_instance' && s.via.appeal).toEqual({
-      kind: 'none',
-      appealBy: T.appealBy.replace('Z', '.000Z'),
-      appealDecideBy: T.appealDecideBy.replace('Z', '.000Z'),
-    });
+  it.each<SettlementProfile>(['full', 'phase_one'])('a first-instance decision is final at once on the %s profile: the next decision is refused (crow-spec ADR-0072)', (profile) => {
+    for (const path of [toReleased, toRefunded]) {
+      const s = run(path);
+      expect(s.kind === 'Released' || s.kind === 'Refunded' ? s.via : null).toEqual({ kind: 'first_instance', role: 'primary', decision: decision('primary', path === toReleased ? 'accept' : 'reject'), delivery: delivery() });
+      expect(step(s, ev.decide('appeal', 'reject', T.afterDecide), profile)).toMatchObject({ ok: false, error: { type: 'invalid_state', detail: NO_PARTY_APPEAL } });
+    }
   });
 
   it('gives an escalated case appealDecideSec from the escalation', () => {
@@ -462,8 +430,8 @@ const illegal: Illegal[] = [
   ['acceptance with another fee', [], ev.accept({ fee: tusd('1') }), 'acceptance_mismatch'],
   ['acceptance for another commitment', [], ev.accept({ commitmentId: ZERO32 }), 'acceptance_mismatch'],
   ['acceptance by the fallback adjudicator', [], ev.accept({ adjudicator: fallback }), 'not_your_turn'],
-  ['acceptance reserving less bond than the price', [], ev.accept({ bondReserved: tusd('1999999999') }), 'coverage_exceeded'],
-  ['acceptance without enough unencumbered bond', [], ev.accept({}, T.accept, tusd('1999999999')), 'coverage_exceeded'],
+  ['acceptance reserving a bond of one base unit, where no bond exists', [], ev.accept({ bondReserved: tusd('1') }), 'acceptance_mismatch'],
+  ['acceptance reserving the price as a bond, where no bond exists', [], ev.accept({ bondReserved: terms.price }), 'acceptance_mismatch'],
   ['agreement to other terms', toAccepted, ev.agree(T.agree, { commitmentId: ZERO32 }), 'invalid_terms'],
   ['agreement without the buyer role', toAccepted, ev.agree(T.agree, { buyerScope: scope(['seller']) }), 'scope_exceeded'],
   ['agreement above the daily cap', toAccepted, ev.agree(T.agree, { spentToday: tusd('7000000001') }), 'scope_exceeded'],
@@ -503,19 +471,13 @@ const illegal: Illegal[] = [
   ['expiring an offer early', [], ev.at('expire', T.accept), 'invalid_state'],
   ['expiring an agreed commitment before fundBy', toAgreed, ev.at('expire', T.offerExpiry), 'invalid_state'],
   ['applying a default outcome without a default', toFallback, ev.at('apply_default_outcome', T.fallbackBy), 'invalid_state'],
-  ['appealing a decision reached through escalation', [...toEscalated, ev.decide('appeal', 'accept', T.fallbackDecide)], ev.fileAppeal(), 'invalid_state'],
-  ['appealing an early acceptance', [...toDelivered, ev.earlyAccept()], ev.fileAppeal(), 'invalid_state'],
-  ['appealing a reclaim', [...toHeld, ev.at('reclaim', T.deliverBy)], ev.fileAppeal(T.deliverBy), 'invalid_state'],
-  ['appealing at appealBy', toReleased, ev.fileAppeal(T.appealBy), 'deadline_passed'],
-  ['appealing twice', toAppealOpen, ev.fileAppeal(), 'invalid_state'],
-  ['appealing as the buyer from the seller address', toReleased, ev.fileAppeal(T.appealFiled, { appellantAddress: seller }), 'invalid_signature'],
-  ['appealing an accept as the seller it favoured', toReleased, ev.fileAppeal(T.appealFiled, { appellant: 'seller', appellantAddress: seller }), 'invalid_terms'],
-  ['appealing a reject as the buyer it refunded', toRefunded, ev.fileAppeal(T.appealFiled, { appellant: 'buyer', appellantAddress: buyer }), 'invalid_terms'],
-  ['an appeal decision with no appeal open', toReleased, ev.decide('appeal', 'reject', T.appealFiled), 'invalid_state'],
-  ['an appeal decision by the primary', toAppealOpen, ev.decide('primary', 'reject', T.appealDecided), 'not_your_turn'],
-  ['an appeal decision at appealDecideBy', toAppealOpen, ev.decide('appeal', 'reject', T.appealDecideBy), 'deadline_passed'],
-  ['expiring an open appeal before appealDecideBy', toAppealOpen, ev.at('expire_appeal', T.appealDecided), 'invalid_state'],
-  ['expiring the appeal window early', toReleased, ev.at('expire_appeal', T.appealFiled), 'invalid_state'],
+  ['a second decision after a decision reached through escalation', [...toEscalated, ev.decide('appeal', 'accept', T.fallbackDecide)], ev.decide('appeal', 'reject', T.afterDecide), 'invalid_state'],
+  ['a decision after an early acceptance', [...toDelivered, ev.earlyAccept()], ev.decide('appeal', 'reject', T.afterDecide), 'invalid_state'],
+  ['a decision after a reclaim', [...toHeld, ev.at('reclaim', T.deliverBy)], ev.decide('appeal', 'reject', T.afterDecide), 'invalid_state'],
+  ['an appeal adjudicator decision on an accept the primary reached', toReleased, ev.decide('appeal', 'reject', T.afterDecide), 'invalid_state'],
+  ['an appeal adjudicator decision on a reject the primary reached', toRefunded, ev.decide('appeal', 'accept', T.afterDecide), 'invalid_state'],
+  ['a fallback decision on a released commitment', toReleased, ev.decide('fallback', 'reject', T.afterDecide), 'invalid_state'],
+  ['an appeal ground on an escalation decision, in the full profile too (crow-spec ADR-0072)', toEscalated, ev.decide('appeal', 'accept', T.fallbackDecide, { appealGround: 'wrong-outcome' }), 'invalid_terms'],
   ['acceptance message already expired', [], ev.accept({ expiresAt: T.offer }), 'deadline_passed'],
   ['agreement signed by the seller', toAccepted, ev.agree(T.agree, { message: { buyer: seller } }), 'invalid_signature'],
   ['an expired agreement message', toAccepted, ev.agree(T.agree, { message: { expiresAt: T.accept } }), 'deadline_passed'],
@@ -532,17 +494,9 @@ const illegal: Illegal[] = [
   ['a primary decision about another signed delivery', toDelivered, ev.decide('primary', 'accept', T.decide, { deliveryHash: OTHER_DH }), 'invalid_terms'],
   ['a fallback decision about another signed delivery', toFallback, ev.decide('fallback', 'reject', T.fallbackDecide, { deliveryHash: OTHER_DH }), 'invalid_terms'],
   ['an escalation decision about another signed delivery', toEscalated, ev.decide('appeal', 'accept', T.fallbackDecide, { deliveryHash: OTHER_DH }), 'invalid_terms'],
-  ['an appeal decision about another body than the first instance judged', toAppealOpen, ev.decide('appeal', 'reject', T.appealDecided, { deliveryHash: OTHER_DH }), 'invalid_terms'],
   ['a decision for another commitment', toDelivered, ev.decide('primary', 'accept', T.decide, { commitmentId: ZERO32 }), 'invalid_terms'],
   ['an appeal ground on a first-instance decision', toDelivered, ev.decide('primary', 'reject', T.decide, { appealGround: 'wrong-outcome' }), 'invalid_terms'],
   ['the appeal adjudicator signing as primary on an escalation', toEscalated, ev.decide('primary', 'accept', T.fallbackDecide, { adjudicator: appealAdj }), 'not_your_turn'],
-  ['the appeal adjudicator signing as fallback on an open appeal', toAppealOpen, ev.decide('fallback', 'reject', T.appealDecided, { adjudicator: appealAdj }), 'not_your_turn'],
-  ['an appeal decision that escalates', toAppealOpen, ev.decide('appeal', 'escalate', T.appealDecided), 'invalid_terms'],
-  ['an appeal for another commitment', toReleased, ev.fileAppeal(T.appealFiled, { commitmentId: ZERO32 }), 'invalid_terms'],
-  ['an appeal bond in another token', toReleased, ev.fileAppeal(T.appealFiled, { bond: { token: 'tEUR', amount: '100000000' as TokenAmount['amount'] } }), 'invalid_terms'],
-  ['a zero appeal bond', toReleased, ev.fileAppeal(T.appealFiled, { bond: tusd('0') }), 'insufficient_funds'],
-  ['an appeal bond below the rulebook rate', toReleased, ev.fileAppeal(T.appealFiled, { bond: tusd('99999999') }), 'insufficient_funds'],
-  ['an appeal fee below the rulebook fee', toReleased, ev.fileAppeal(T.appealFiled, {}, { feePaid: tusd('24999999') }), 'insufficient_funds'],
   ['a delivery without a key for the primary', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== primary) }), 'invalid_terms'],
   ['a delivery without a key for the fallback', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== fallback) }), 'invalid_terms'],
   ['a delivery without a key for the appeal adjudicator', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== appealAdj) }), 'invalid_terms'],
@@ -551,7 +505,7 @@ const illegal: Illegal[] = [
   ['acceptance after offer expiry with a message valid beyond it', [], ev.accept({ expiresAt: far }, T.offerExpiry), 'deadline_passed'],
   ['a gas buffer in another token', toAgreed, ev.fund(T.fund, { gasBuffer: { token: 'tEUR', amount: '1' as TokenAmount['amount'] } }), 'invalid_terms'],
   ['a balance in another token', toAgreed, ev.fund(T.fund, { balance: { token: 'tEUR', amount: '3000000000' as TokenAmount['amount'] } }), 'invalid_terms'],
-  ['an acceptance bond in another token', [], ev.accept({ bondReserved: { token: 'tEUR', amount: '2000000000' as TokenAmount['amount'] } }), 'invalid_terms'],
+  ['an acceptance bond in another token', [], ev.accept({ bondReserved: { token: 'tEUR', amount: '2000000000' as TokenAmount['amount'] } }), 'acceptance_mismatch'],
   ['a daily spend in another token', toAccepted, ev.agree(T.agree, { spentToday: { token: 'tEUR', amount: '0' as TokenAmount['amount'] } }), 'invalid_terms'],
   ['a daily cap in another token', toAccepted, ev.agree(T.agree, { buyerScope: scope(['buyer'], { maxDaily: { token: 'tEUR', amount: '9000000000' as TokenAmount['amount'] } }) }), 'invalid_terms'],
   ['a funding value that is not canonical base units', toAgreed, ev.fund(T.fund, { message: { value: '02050000000' } }), 'invalid_terms'],
@@ -560,7 +514,6 @@ const illegal: Illegal[] = [
   ['reclaiming with an unparseable time', toHeld, ev.at('reclaim', 'garbage'), 'invalid_terms'],
   ['triggering fallback with an unparseable time', toDelivered, ev.at('trigger_fallback', 'garbage'), 'invalid_terms'],
   ['triggering default with an empty time', toFallback, ev.at('trigger_default', ''), 'invalid_terms'],
-  ['expiring an appeal with an unparseable time', toReleased, ev.at('expire_appeal', 'garbage'), 'invalid_terms'],
   ['deciding with an unparseable time', toDelivered, ev.decide('primary', 'accept', 'garbage'), 'invalid_terms'],
   ['any event after expiry', [ev.at('expire', T.offerExpiry)], ev.accept(), 'invalid_state'],
   ['deciding a released commitment again as primary', toReleased, ev.decide('primary', 'reject', T.decide), 'invalid_state'],
@@ -596,10 +549,9 @@ describe('totality', () => {
     ev.earlyAccept(),
     ev.decide('primary', 'accept', T.decide),
     ev.decide('fallback', 'reject', T.fallbackDecide),
-    ev.decide('appeal', 'accept', T.appealDecided),
-    ev.fileAppeal(),
+    ev.decide('appeal', 'accept', T.afterDecide),
     ev.mutual(T.deliver),
-    ...(['reclaim', 'trigger_fallback', 'trigger_default', 'expire', 'apply_default_outcome', 'expire_appeal'] as const).map((t) => ev.at(t, far)),
+    ...(['reclaim', 'trigger_fallback', 'trigger_default', 'expire', 'apply_default_outcome'] as const).map((t) => ev.at(t, far)),
   ];
 
   it('reaches every escrow state kind', () => {
@@ -635,18 +587,13 @@ describe('panel seed per role (ADR-0018)', () => {
     };
   };
 
-  it('fixes the fallback round at judgeBy, the escalation round one after the escalation, and the appeal round one after filing', () => {
+  it('fixes the fallback round at judgeBy and the escalation round one after the escalation; a settled decision has no appeal round', () => {
     expect(beaconRoundFor(run(toDelivered), 'fallback')).toBe(judgeByRound);
     expect(beaconRoundFor(run(toFallback), 'fallback')).toBe(judgeByRound);
     expect(beaconRoundFor(run(toEscalated), 'appeal')).toBe(secondsOf(escalatedAt) + 1);
-    expect(beaconRoundFor(run(toAppealOpen), 'appeal')).toBe(secondsOf(T.appealFiled) + 1);
     expect(beaconRoundFor(run(toReleased), 'appeal')).toBeNull();
+    expect(beaconRoundFor(run(toRefunded), 'appeal')).toBeNull();
     expect(beaconRoundFor(run(toHeld), 'fallback')).toBeNull();
-  });
-
-  it('records when the settlement layer opened the appeal', () => {
-    const s = run(toAppealOpen);
-    expect(s.kind === 'Released' && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' && s.via.appeal.openedAt).toBe(T.appealFiled);
   });
 
   it.each<[string, EscrowEvent[], EscrowEvent, ProblemType | EscrowState['kind']]>([
@@ -658,9 +605,6 @@ describe('panel seed per role (ADR-0018)', () => {
     ['the appeal adjudicator after escalation with its round', toEscalated, decideWith('appeal', 'reject', T.fallbackDecide, secondsOf(escalatedAt) + 1), 'Refunded'],
     ['the appeal adjudicator after escalation with the fallback round', toEscalated, decideWith('appeal', 'reject', T.fallbackDecide, judgeByRound), 'seed_mismatch'],
     ['the appeal adjudicator after escalation with a seed it chose', toEscalated, chosen('appeal', 'reject', T.fallbackDecide), 'seed_mismatch'],
-    ['the appeal adjudicator on a party appeal with its round', toAppealOpen, decideWith('appeal', 'reject', T.appealDecided, secondsOf(T.appealFiled) + 1), 'Released'],
-    ['the appeal adjudicator on a party appeal with a seed it chose', toAppealOpen, chosen('appeal', 'reject', T.appealDecided), 'seed_mismatch'],
-    ['the appeal adjudicator on a party appeal with the round at filing', toAppealOpen, decideWith('appeal', 'reject', T.appealDecided, secondsOf(T.appealFiled)), 'seed_mismatch'],
   ])('%s', (_name, path, event, expected) => {
     const r = step(run(path), event);
     expect(r.ok ? r.value.kind : r.error.type).toBe(expected);
@@ -669,7 +613,6 @@ describe('panel seed per role (ADR-0018)', () => {
   it.each<[string, EscrowEvent[], 'fallback' | 'appeal', string, number]>([
     ['the fallback', toFallback, 'fallback', T.fallbackDecide, judgeByRound],
     ['the appeal adjudicator after escalation', toEscalated, 'appeal', T.fallbackDecide, secondsOf(escalatedAt) + 1],
-    ['the appeal adjudicator on a party appeal', toAppealOpen, 'appeal', T.appealDecided, secondsOf(T.appealFiled) + 1],
   ])('binds %s to the delivered attempt, even with the matching seed for another', (_name, path, role, at, round) => {
     const s = run(path);
     const value = testBeacon(round);
@@ -732,9 +675,6 @@ describe('beacon rounds on the clock the rulebook names (ADR-0018 §6, T-217)', 
     ['Escalated', toEscalated],
     ['Released by the primary', toReleased],
     ['Refunded by the primary', toRefunded],
-    ['an open appeal', toAppealOpen],
-    ['an overturning appeal', [...toAppealOpen, ev.decide('appeal', 'reject', T.appealDecided)]],
-    ['an expired appeal', [...toReleased, ev.at('expire_appeal', far)]],
     ['Released by the fallback', [...toFallback, ev.decide('fallback', 'accept', T.fallbackDecide)]],
     ['Refunded after an escalation', [...toEscalated, ev.decide('appeal', 'reject', T.fallbackDecide)]],
     ['Defaulted', toDefaulted],
@@ -750,7 +690,6 @@ describe('beacon rounds on the clock the rulebook names (ADR-0018 §6, T-217)', 
   it('counts the fallback and appeal rounds on the quicknet clock, and the sim rounds as before', () => {
     expect(beaconRoundFor(run(toFallback, drandOffered()), 'fallback')).toBe(roundAt(secondsOf(T.judgeBy) - 1) + 1);
     expect(beaconRoundFor(run(toEscalated, drandOffered()), 'appeal')).toBe(roundAt(secondsOf(escalatedAt)) + 1);
-    expect(beaconRoundFor(run(toAppealOpen, drandOffered()), 'appeal')).toBe(roundAt(secondsOf(T.appealFiled)) + 1);
     expect(beaconRoundFor(run(toFallback), 'fallback')).toBe(secondsOf(T.judgeBy));
     const { beaconSource: _, ...saved } = run(toFallback); // eslint-disable-line @typescript-eslint/no-unused-vars
     expect(beaconRoundFor(saved as EscrowState, 'fallback')).toBe(secondsOf(T.judgeBy));
@@ -772,9 +711,6 @@ describe('beacon rounds on the clock the rulebook names (ADR-0018 §6, T-217)', 
     const escalated = run(toEscalated, drandOffered());
     if (escalated.kind !== 'Escalated') throw new Error('setup');
     expect(beaconRoundFor({ ...escalated, escalation: { ...escalated.escalation, at: atSecond(t) } }, 'appeal')).toBe(roundAt(t) + 1);
-    const filed = run(toAppealOpen, drandOffered());
-    if (filed.kind !== 'Released' || filed.via.kind !== 'first_instance' || filed.via.appeal.kind !== 'open') throw new Error('setup');
-    expect(beaconRoundFor({ ...filed, via: { ...filed.via, appeal: { ...filed.via.appeal, openedAt: atSecond(t) } } }, 'appeal')).toBe(roundAt(t) + 1);
   });
 
   it('settles a fallback decision seeded from the quicknet round, and refuses one seeded from the sim round', () => {
@@ -847,7 +783,7 @@ describe('postedDeliveryHash', () => {
     ['FallbackJudging', toFallback, DH],
     ['Escalated', toEscalated, DH],
     ['Released by the primary', toReleased, DH],
-    ['an open appeal', toAppealOpen, DH],
+    ['Refunded by the primary', toRefunded, DH],
     ['Released by an early accept', [...toDelivered, ev.earlyAccept()], DH],
     ['Settled after a delivery', [...toDelivered, ev.mutual(T.decide, { deliveryHash: DH })], DH],
     ['Settled before a delivery', [...toHeld, ev.mutual(T.deliver)], undefined],
@@ -897,7 +833,7 @@ describe('mutual settlement (ADR-0019, D23 payouts)', () => {
     ['settling twice', [...toHeld, ev.mutual(T.deliver)], ev.mutual(T.deliver), 'invalid_state'],
     ['a decision after the settlement (race: settlement applied first)', [...toDelivered, ev.mutual(T.decide, { deliveryHash: dh })], ev.decide('primary', 'accept', T.decide), 'invalid_state'],
     ['a settlement after the decision (race: decision applied first)', [...toDelivered, ev.decide('primary', 'accept', T.decide)], ev.mutual(T.decide, { deliveryHash: dh }), 'invalid_state'],
-    ['appealing a settlement', [...toHeld, ev.mutual(T.deliver)], ev.fileAppeal(), 'invalid_state'],
+    ['a decision on a settlement', [...toHeld, ev.mutual(T.deliver)], ev.decide('appeal', 'reject', T.afterDecide), 'invalid_state'],
   ])('refuses %s', (_name, path, event, type) => {
     const r = stepF(run(path), event);
     expect(r.ok ? `ok: ${r.value.kind}` : r.error.type).toBe(type);
@@ -1024,7 +960,7 @@ function nudge(v: unknown): unknown {
 const SEED = 20261030;
 
 describe('step never throws on parsed input', () => {
-  const states: EscrowEvent[][] = [[], toAccepted, toAgreed, toHeld, toDelivered, toFallback, toEscalated, toReleased, toAppealOpen, toDefaulted];
+  const states: EscrowEvent[][] = [[], toAccepted, toAgreed, toHeld, toDelivered, toFallback, toEscalated, toReleased, toRefunded, toDefaulted];
   const built = states.map((path) => run(path));
   const anyValue = fc.oneof(
     fc.constant(NUDGE),
@@ -1058,7 +994,6 @@ describe('step never throws on parsed input', () => {
   const fundEvent = ev.fund();
   const agreeEvent = ev.agree();
   const acceptEvent = ev.accept();
-  const appealEvent = ev.fileAppeal();
   type Case = [string, unknown, (json: unknown) => EscrowEvent | undefined];
   const cases: Case[] = [
     ['Decision', decision('primary', 'accept'), (j) => { const r = parseMessage(j); return r.ok && r.value.type === 'Decision' ? { type: 'decide', at: T.decide, message: r.value } : undefined; }],
@@ -1067,7 +1002,6 @@ describe('step never throws on parsed input', () => {
     ['AdjudicatorAcceptance', acceptance(), (j) => { const r = parseMessage(j); return r.ok && r.value.type === 'AdjudicatorAcceptance' ? { ...(acceptEvent as Extract<EscrowEvent, { type: 'adjudicator_accept' }>), message: r.value } : undefined; }],
     ['FundingAuthorization', (fundEvent as Extract<EscrowEvent, { type: 'fund' }>).message, (j) => { const r = parseMessage(j); return r.ok && r.value.type === 'FundingAuthorization' ? { ...(fundEvent as Extract<EscrowEvent, { type: 'fund' }>), message: r.value } : undefined; }],
     ['Delivery', delivery(), (j) => { const r = parseDelivery(j); return r.ok ? { type: 'deliver', at: T.deliver, delivery: r.value } : undefined; }],
-    ['Appeal', appeal(), (j) => { const r = parseAppeal(j); return r.ok ? { ...(appealEvent as Extract<EscrowEvent, { type: 'file_appeal' }>), appeal: r.value } : undefined; }],
   ];
 
   it.each(cases)('%s', (_name, base, toEvent) => {
@@ -1100,11 +1034,11 @@ describe('phase_one profile', () => {
     return s;
   };
   const zeroBond = { bondReserved: tusd('0') };
-  const toHeldP1 = [ev.accept(zeroBond, T.accept, tusd('0')), ev.agree(), ev.fund()];
+  const toHeldP1 = [ev.accept(zeroBond), ev.agree(), ev.fund()];
   const toDeliveredP1 = [...toHeldP1, ev.deliver()];
 
   it('takes an acceptance that reserves 0 and reads no free bond', () => {
-    expect(phaseOne([ev.accept(zeroBond, T.accept, tusd('0'))]).kind).toBe('AcceptedByAdjudicator');
+    expect(phaseOne([ev.accept(zeroBond)]).kind).toBe('AcceptedByAdjudicator');
   });
 
   it.each([
@@ -1132,7 +1066,7 @@ describe('phase_one profile', () => {
   });
 
   it('refuses a Permit2 funding authorization, which the full protocol takes', () => {
-    const agreed = phaseOne([ev.accept(zeroBond, T.accept, tusd('0')), ev.agree()]);
+    const agreed = phaseOne([ev.accept(zeroBond), ev.agree()]);
     const permit2 = ev.fund(T.fund, { message: { scheme: 'permit2' } });
     const r = step(agreed, fill(agreed, permit2), 'phase_one');
     expect(r.ok).toBe(false);
@@ -1146,44 +1080,35 @@ describe('phase_one profile', () => {
     expect(full.ok ? full.value.kind : full.error.type).toBe('Held');
   });
 
-  it('keeps the full rule by default: an acceptance reserving 0 is below the price', () => {
+  it('the full profile takes the same acceptance: it reserves 0, and a bond above 0 is refused (crow-spec ADR-0072, D133)', () => {
     const r = step(offered(), ev.accept(zeroBond));
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error.type).toBe('coverage_exceeded');
+    expect(r.ok ? r.value.kind : r.error.type).toBe('AcceptedByAdjudicator');
+    const priced = step(offered(), ev.accept({ bondReserved: terms.price }));
+    expect(priced.ok ? priced.value.kind : priced.error.type).toBe('acceptance_mismatch');
   });
 
   it.each([
     ['primary accept', ev.decide('primary', 'accept', T.decide), 'Released'],
     ['primary reject', ev.decide('primary', 'reject', T.decide), 'Refunded'],
-  ])('a %s is final at the decision: its appeal state is closed with no appeal', (_, decide, kind) => {
+  ])('a %s is final at the decision', (_, decide, kind) => {
     const s = phaseOne([...toDeliveredP1, decide]);
     expect(s.kind).toBe(kind);
-    if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance') {
-      expect(s.via.appeal).toEqual({ kind: 'expired', appeal: null });
-    } else {
-      throw new Error('not a first-instance decision');
-    }
+    expect((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind).toBe('first_instance');
   });
 
   it("the fallback's decision is final at the decision too", () => {
     const s = phaseOne([...toDeliveredP1, ev.at('trigger_fallback', T.judgeBy), ev.decide('fallback', 'accept', T.fallbackDecide)]);
     expect(s.kind).toBe('Released');
-    if (s.kind === 'Released' && s.via.kind === 'first_instance') {
-      expect(s.via.appeal).toEqual({ kind: 'expired', appeal: null });
-    }
+    expect(s.kind === 'Released' && s.via.kind).toBe('first_instance');
   });
 
-  it.each([
-    ['a party appeal', ev.fileAppeal(T.decide)],
-    ['an appeal expiry', ev.at('expire_appeal', T.appealBy)],
-    ['an appeal decision', ev.decide('appeal', 'reject', T.appealFiled)],
-  ])('refuses %s on a decided deal', (_, e) => {
+  it('refuses an appeal decision on a decided deal', () => {
     const s = phaseOne([...toDeliveredP1, ev.decide('primary', 'accept', T.decide)]);
-    const r = step(s, fill(s, e), 'phase_one');
+    const r = step(s, fill(s, ev.decide('appeal', 'reject', T.afterDecide)), 'phase_one');
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error.type).toBe('invalid_state');
-      expect(r.error.detail).toContain('phase one has no party appeal');
+      expect(r.error.detail).toBe(NO_PARTY_APPEAL);
     }
   });
 
@@ -1201,7 +1126,7 @@ describe('phase_one profile', () => {
     expect(step(full, withBeacon).ok).toBe(true);
   });
 
-  it('refuses a decision on an escalation that names an appeal ground, which the full protocol ignores', () => {
+  it('refuses a decision on an escalation that names an appeal ground, as the full protocol does', () => {
     const escalated = phaseOne([...toDeliveredP1, ev.decide('primary', 'escalate', escalatedAt)]);
     const at = escalationDecideBy.replace('10:06', '10:02');
     const grounded = fill(escalated, ev.decide('appeal', 'accept', at, { appealGround: 'wrong-outcome' }));
@@ -1213,7 +1138,7 @@ describe('phase_one profile', () => {
     }
     expect(phaseOne([ev.decide('appeal', 'accept', at)], escalated).kind).toBe('Released');
     const full = run(toEscalated);
-    expect(step(full, fill(full, ev.decide('appeal', 'accept', T.fallbackDecide, { appealGround: 'wrong-outcome' }))).ok).toBe(true);
+    expect(step(full, fill(full, ev.decide('appeal', 'accept', T.fallbackDecide, { appealGround: 'wrong-outcome' })))).toMatchObject({ ok: false, error: { type: 'invalid_terms' } });
   });
 
   it('an escalation is still decided by the appeal adjudicator, finally', () => {
@@ -1273,7 +1198,7 @@ describe('two money addresses (ADR-0033)', () => {
   };
   const agreedApart = (): EscrowState => {
     let s = offeredApart();
-    for (const e of [ev.accept({ commitmentId: aid, bondReserved: tusd('0') }, T.accept, tusd('0')), ev.agree(T.agree, { commitmentId: aid })]) {
+    for (const e of [ev.accept({ commitmentId: aid, bondReserved: tusd('0') }), ev.agree(T.agree, { commitmentId: aid })]) {
       const r = p1(s, e);
       if (!r.ok) throw new Error(r.error.detail);
       s = r.value;
@@ -1295,8 +1220,8 @@ describe('two money addresses (ADR-0033)', () => {
   });
 
   it('the agreement and the early accept stay on the signing address', () => {
-    expect(p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') }, T.accept, tusd('0'))).ok).toBe(true);
-    const accepted = (p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') }, T.accept, tusd('0'))) as { value: EscrowState }).value;
+    expect(p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') })).ok).toBe(true);
+    const accepted = (p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') })) as { value: EscrowState }).value;
     expect(p1(accepted, ev.agree(T.agree, { commitmentId: aid, message: { buyer: PAYMENT } }))).toMatchObject({ ok: false, error: { type: 'invalid_signature' } });
     const delivered = (p1(heldApart(), ev.deliver(T.deliver, { commitmentId: aid })) as { value: EscrowState }).value;
     expect(p1(delivered, ev.earlyAccept(T.decide, PAYMENT, { commitmentId: aid, deliveryHash: adh }))).toMatchObject({ ok: false });

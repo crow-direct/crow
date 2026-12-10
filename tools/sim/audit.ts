@@ -10,7 +10,7 @@ export interface Audit {
   now: string;
   chainId: number;
   token: string;
-  genesis: { balances: Record<string, string>; bonds: Record<string, { junior: string; senior: string }>; clubs: Club[] };
+  genesis: { balances: Record<string, string>; clubs: Club[] };
   minted: string;
   ledger: Record<string, string>;
   journal: JournalEntry[];
@@ -57,7 +57,7 @@ export function auditOf(chain: SimChain, runId: string): Audit {
     now: chain.now(),
     chainId: g.chainId,
     token: g.token,
-    genesis: { balances: g.balances, bonds: g.bonds, clubs: g.clubs },
+    genesis: { balances: g.balances, clubs: g.clubs },
     minted: chain.minted(),
     ledger: chain.ledger(),
     journal: chain.journal(),

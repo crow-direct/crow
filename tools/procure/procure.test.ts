@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
@@ -11,12 +12,15 @@ import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } 
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
-import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
+import { approveJob, stageRefund, FUNDS_LAPSED, FUNDS_RESTARTED, REHEARSALS, rehearsalKey, rehearsedToday, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
+import { keyProblem, rulesCovered, tasksOf, type AgentFile } from './procure.ts';
+import { causeFromClient, causeFromDetail, causeOf, causeText, clearsByAsking } from './cause.ts';
+import { causeWords, type PriceCause } from '../../examples/seller-adapter-core.ts';
 import { gist, keyFileProblem, quoteLog, readCard, sealedChecksOf, validateOrder, vaultBuyClient } from './vaultbuy.ts';
-import { commitmentIdOf } from '../../examples/verify.ts';
-import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
+import { commitmentIdOf, typedOf } from '../../examples/verify.ts';
+import { refundPlan, type RefundSeen } from './refund.ts';
+import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerCause, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
 
@@ -1939,5 +1943,322 @@ describe('attack tests: a task that takes only its own checks never funds an off
 
   it('attack.exact-template-diagnostics: templateMatches names each difference for the approver on the loose path', () => {
     expect(templateMatches(rulesWith().rules.tasks[0]!, changed, { rows: 5 })).toEqual(["template: the check rows differs from the task's"]);
+  });
+});
+
+describe('a refund by agreement before delivery (interim for crow#1159)', () => {
+  const req = createRequire(new URL('../../examples/package.json', import.meta.url));
+  const viem = (): Promise<J> => import(req.resolve('viem'));
+  const accounts = (): Promise<J> => import(req.resolve('viem/accounts'));
+  const VAULT = '0x65cc00000000000000000000000000000000a241';
+  const TOKEN = `0x${'7c'.repeat(20)}`;
+  const DOMAIN = { name: 'Holdback' as const, version: '0.8', chainId: 11155111, verifyingContract: `0x${'4b'.repeat(20)}` as `0x${string}` };
+  const SELLER_KEY = `0x${'51'.repeat(32)}` as const;
+  const OTHER_KEY = `0x${'52'.repeat(32)}` as const;
+  const NOW_MS = Date.parse('2026-12-10T12:00:00Z');
+  const LATER = '2026-12-11T11:00:00Z';
+
+  async function deal(o: { key?: `0x${string}`; domain?: typeof DOMAIN; edit?: (s: J) => void; payouts?: (price: string) => J[]; deliveryHash?: string | null; releaseKey?: boolean; expiresAt?: string } = {}) {
+    const seller = (await accounts()).privateKeyToAccount(SELLER_KEY);
+    const terms: J = JSON.parse(readFileSync(new URL('../../spec/examples/commitment.example.json', import.meta.url), 'utf8'));
+    for (const k of ['id', 'signatures', 'adjudicatorAcceptance']) delete terms[k];
+    Object.assign(terms, { buyer: VAULT, buyerPaymentAddress: VAULT, seller: seller.address.toLowerCase(), sellerPayoutAddress: seller.address.toLowerCase(), price: { token: TOKEN, amount: '2000000000' } });
+    terms.adjudication.fee = { token: TOKEN, amount: '43500000' };
+    terms.settlement.token = TOKEN;
+    const id = commitmentIdOf(terms).toLowerCase();
+    const message: J = { type: 'MutualSettlement', commitmentId: id, deliveryHash: o.deliveryHash ?? null, payouts: o.payouts ? o.payouts('2000000000') : [{ to: VAULT, amount: { token: TOKEN, amount: '2000000000' } }], releaseKey: o.releaseKey ?? false, nonce: `0x${'9a'.repeat(32)}`, expiresAt: o.expiresAt ?? LATER };
+    const signer = (await accounts()).privateKeyToAccount(o.key ?? SELLER_KEY);
+    const sellerSignature = (await signer.signTypedData(typedOf('MutualSettlement', message, o.domain ?? DOMAIN))).toLowerCase();
+    const settlement = { ...message, buyerSignature: null, sellerSignature };
+    o.edit?.(settlement);
+    return { id, terms, answer: { commitmentId: id, settlement, expiresAt: settlement.expiresAt } };
+  }
+  const seen = (d: Awaited<ReturnType<typeof deal>>, o: Partial<RefundSeen> = {}): RefundSeen => ({ commitmentId: d.id, vault: VAULT, domain: DOMAIN, token: TOKEN, operators: 2, terms: [d.terms, d.terms], states: ['Held', 'Held'], nowMs: NOW_MS, ...o });
+  const recover = async (typed: J, signature: string) => (await viem()).recoverTypedDataAddress({ ...typed, signature });
+
+  it('passes the full refund of the price to the vault, and returns the price and the fee', async () => {
+    const d = await deal();
+    const r = await refundPlan(d.answer, seen(d), recover);
+    expect(r).toMatchObject({ ok: true, plan: { price: '2000000000', total: '2043500000', to: VAULT, nonce: `0x${'9a'.repeat(32)}` } });
+  });
+
+  it('refuses anything but a full refund to the vault, signed by the terms\' seller under the pinned domain, on a Held deal, with nothing signed', async () => {
+    const other = await deal();
+    const rows: Array<[string, () => Promise<{ d: Awaited<ReturnType<typeof deal>>; s?: Partial<RefundSeen> }>, RegExp]> = [
+      ['a partial refund', async () => ({ d: await deal({ payouts: () => [{ to: VAULT, amount: { token: TOKEN, amount: '1000000000' } }] }) }), /^amount: the payout is 1000000000 base units, not the whole price 2000000000$/],
+      ['another payee', async () => ({ d: await deal({ payouts: (p) => [{ to: OTHER, amount: { token: TOKEN, amount: p } }] }) }), /^payee: the settlement pays 0x0+bad, not the vault/],
+      ['a split between payees', async () => ({ d: await deal({ payouts: () => [{ to: VAULT, amount: { token: TOKEN, amount: '1000000000' } }, { to: OTHER, amount: { token: TOKEN, amount: '1000000000' } }] }) }), /^payees: the settlement names 2 payouts/],
+      ['another token', async () => ({ d: await deal({ payouts: (p) => [{ to: VAULT, amount: { token: COIN, amount: p } }] }) }), /^token: the payout is in 0xe+, not the pinned token/],
+      ['a released key', async () => ({ d: await deal({ releaseKey: true }) }), /^key: /],
+      ['a named delivery', async () => ({ d: await deal({ deliveryHash: `0x${'de'.repeat(32)}` }) }), /^delivery: /],
+      ['a wrong signer', async () => ({ d: await deal({ key: OTHER_KEY }) }), /^signer: the seller's signature recovers to 0x[0-9a-f]{40}, not the terms' seller/],
+      ['a wrong domain', async () => ({ d: await deal({ domain: { ...DOMAIN, chainId: 1 } }) }), /^signer: .*under the pinned domain \(chain 11155111/],
+      ['a wrong digest: a field changed after the seller signed', async () => ({ d: await deal({ edit: (s) => { s.expiresAt = '2026-12-11T11:00:01Z'; } }) }), /^signer: /],
+      ['a deal that is not Held', async () => ({ d: other, s: { states: ['Held', 'Delivered'] } }), /^state: the operators read Held, Delivered, not Held at each of 2/],
+      ['an operator that cannot be read', async () => ({ d: other, s: { states: ['Held'], terms: [other.terms] } }), /^state: .*not Held at each of 2/],
+      ['a replay of another deal\'s refund', async () => ({ d: other, s: { commitmentId: `0x${'0d'.repeat(32)}` } }), /^deal: the settlement is for 0x[0-9a-f]{64}, not this job's deal 0x0d0d/],
+      ['terms naming another buyer', async () => { const d = await deal(); return { d, s: { vault: OTHER } }; }, /buyer: the terms name buyer 0x65cc/],
+      ['operators that serve different terms', async () => ({ d: other, s: { terms: [other.terms, { ...other.terms, nonce: `0x${'00'.repeat(32)}` }] } }), /^terms: the operators serve different terms/],
+      ['a settlement that expires within 600 s', async () => ({ d: await deal({ expiresAt: '2026-12-10T12:05:00Z' }) }), /^time: the settlement expires at 2026-12-10T12:05:00Z, less than 600 s from now/],
+      ['a buyer slot already filled', async () => ({ d: await deal({ edit: (s) => { s.buyerSignature = `0x${'11'.repeat(65)}`; } }) }), /^buyer slot: /],
+      ['an amount given as a number, not a decimal string', async () => ({ d: await deal({ edit: (s) => { s.payouts[0].amount.amount = 2000000000; } }) }), /^amount: the payout is 2000000000 base units, not the whole price/],
+    ];
+    for (const [name, make, why] of rows) {
+      const { d, s } = await make();
+      const r = await refundPlan(d.answer, seen(d, s), recover);
+      expect(r.ok, name).toBe(false);
+      expect(r.ok ? [] : r.problems, name).toContainEqual(expect.stringMatching(why));
+    }
+  });
+
+  const PLAN = { price: '2000000', total: '2500000', to: VAULT, seller: SELLER, nonce: `0x${'9a'.repeat(32)}`, expiresAt: new Date(NOW + 23 * 3600_000).toISOString() };
+  function refundWorld(folder: string, o: { problems?: string[]; plan?: Partial<typeof PLAN>; submit?: 'fail' | 'sent'; during?: () => Promise<void> } = {}) {
+    const w = fakeVault(() => offer({ total: '2500000' }), { folder });
+    const calls = { checked: 0, submitted: [] as string[] };
+    w.vault.follow = async (id) => { w.followed.push(id); return { outcome: 'not followed: still Held' }; };
+    w.vault.refundCheck = async (_id, a) => { calls.checked++; return o.problems ? { ok: false, problems: o.problems } : { ok: true, plan: { ...PLAN, ...(a?.settlement?.nonce ? { nonce: a.settlement.nonce } : {}), ...o.plan } }; };
+    w.vault.refund = async (id) => {
+      calls.checked++;
+      await o.during?.();
+      if (o.submit === 'fail') return { ok: false, refused: 'vault: the vault does not accept the agent\'s signature' };
+      calls.submitted.push(id);
+      if (o.submit === 'sent') return { ok: false, refused: 'an operator took the settlement, but it reads Held after 180 s', sent: true };
+      return { ok: true, state: 'Settled', tx: `0x${'5e'.repeat(32)}` };
+    };
+    return { ...w, calls };
+  }
+  async function funded(o: Parameters<typeof refundWorld>[1] = {}) {
+    let world!: ReturnType<typeof refundWorld>;
+    const r = await job({ text: BUY(), models: noModels, answer: 'fund', world: (f) => (world = refundWorld(f, o)) });
+    expect(r.result).toMatchObject({ state: 'unknown', commitmentId: offer().commitmentId, paid: '2500000' });
+    const env = (now = NOW, extra: Partial<Env> = {}) => ({ folder: r.folder, rules: rulesWith().rules, rulesBytes: rulesWith().bytes, vault: world.vault, chain: chainFor(rulesHash(rulesWith().bytes)), report: (l: Line) => r.lines.push(l), now: () => now, processAlive: () => false, ...extra });
+    return { ...r, world, env };
+  }
+  const answer = { settlement: { commitmentId: offer().commitmentId } };
+
+  it('stages one card for a funded deal: the request, the amount back to the vault and the approvers, with nothing signed', async () => {
+    const r = await funded();
+    const staged = await stageRefund({ ...r.env(), jobId: r.result.jobId, answer });
+    expect(staged).toMatchObject({ state: 'needs_approval', requestId: expect.stringMatching(/^r-[0-9a-f]{24}$/) });
+    expect(r.lines.find((l) => l.kind === 'refund.needed')).toMatchObject({ commitmentId: offer().commitmentId, totalBaseUnits: '2500000', priceBaseUnits: '2000000', to: VAULT, approvers: ['slack:T1:U1'], task: 'squares' });
+    expect(showJob(r.folder, r.result.jobId, 'status')).toMatchObject({ refundRequestId: (staged as J).requestId });
+    expect(r.world.calls.submitted).toEqual([]);
+  });
+
+  it('refuses to stage a refund the checks refuse, for a deal that ended or was never funded, or that returns another amount than the hold', async () => {
+    const bad = await funded({ problems: ['payee: the settlement pays 0x0000000000000000000000000000000000000bad, not the vault'] });
+    expect(await stageRefund({ ...bad.env(), jobId: bad.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/payee: the settlement pays 0x0+bad/) });
+    const short = await funded({ plan: { total: '2400000' } });
+    expect(await stageRefund({ ...short.env(), jobId: short.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/returns 2400000 base units, but the job held 2500000/) });
+    const ended = await job({ text: BUY(), models: noModels, answer: 'fund', world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(await stageRefund({ ...short.env(), folder: ended.folder, jobId: ended.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already ended released/) });
+    const waiting = await job({ text: BUY(), models: noModels, inProcess: false, world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(await stageRefund({ ...short.env(), folder: waiting.folder, jobId: waiting.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/funded no deal/) });
+    expect([...bad.world.calls.submitted, ...short.world.calls.submitted]).toEqual([]);
+  });
+
+  it('signs only on a listed approver\'s yes before the request lapses, refunds once, ends the job refunded, replays the same answer and refuses a different one', async () => {
+    const r = await funded();
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    expect(await approveJob({ ...r.env(), requestId, answer: 'fund', by: 'slack:T1:U9' })).toMatchObject({ refused: expect.stringMatching(/not a listed approver/) });
+    expect(await approveJob({ ...r.env(NOW + 23 * 3600_000), requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/lapsed/) });
+    expect(r.world.calls.submitted).toEqual([]);
+    const s = await funded();
+    const staged = (await stageRefund({ ...s.env(), jobId: s.result.jobId, answer })) as J;
+    const end = await approveJob({ ...s.env(), requestId: staged.requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(end).toMatchObject({ state: 'refunded', outcome: 'refunded by agreement with the seller' });
+    expect(s.lines.at(-1)).toMatchObject({ kind: 'job.end', state: 'refunded', refund: { byAgreement: true, backBaseUnits: '2500000', to: VAULT } });
+    expect(await approveJob({ ...s.env(), requestId: staged.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refunded', replayed: true });
+    expect(await approveJob({ ...s.env(), requestId: staged.requestId, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/already answered/) });
+    expect(await stageRefund({ ...s.env(), jobId: s.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already ended refunded|already submitted/) });
+    expect(s.world.calls.submitted).toEqual([offer().commitmentId]);
+  });
+
+  it('signs nothing on a decline, and reports a refusal at signing time with the job still following the deal', async () => {
+    const r = await funded();
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    expect(await approveJob({ ...r.env(), requestId, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/declined by slack:T1:U1: nothing was signed/) });
+    expect(r.world.calls.submitted).toEqual([]);
+    const f = await funded({ submit: 'fail' });
+    const staged = (await stageRefund({ ...f.env(), jobId: f.result.jobId, answer })) as J;
+    expect(await approveJob({ ...f.env(), requestId: staged.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/does not accept the agent's signature/) });
+    expect(showJob(f.folder, f.result.jobId, 'status')).toMatchObject({ state: 'unknown' });
+  });
+
+  it('attack: a second refund staged while one is being signed, a restaged answer, or a send that may have landed never leads to a second signature or a false report', async () => {
+    let during: J;
+    const other = { settlement: { commitmentId: offer().commitmentId, nonce: `0x${'77'.repeat(32)}` } };
+    const r: Awaited<ReturnType<typeof funded>> = await funded({ during: async () => { during = await stageRefund({ ...r.env(), jobId: r.result.jobId, answer: other }); } });
+    const first = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId: first.requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(during).toMatchObject({ refused: expect.stringMatching(/being signed or was already submitted/) });
+    expect(r.world.calls.submitted).toHaveLength(1);
+    const d = await funded();
+    const staged = (await stageRefund({ ...d.env(), jobId: d.result.jobId, answer })) as J;
+    await approveJob({ ...d.env(), requestId: staged.requestId, answer: 'skip', by: 'slack:T1:U1' });
+    expect(await stageRefund({ ...d.env(), jobId: d.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already answered skip.*ask the seller for a fresh one/) });
+    const u = await funded({ submit: 'sent' });
+    const sent = (await stageRefund({ ...u.env(), jobId: u.result.jobId, answer })) as J;
+    expect(await approveJob({ ...u.env(), requestId: sent.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/may have been sent, but its settlement is not confirmed/) });
+    expect(u.lines.some((l) => l.kind === 'refund.refused')).toBe(false);
+    expect(u.lines.find((l) => l.kind === 'refund.unconfirmed')).toMatchObject({ commitmentId: offer().commitmentId });
+    expect(await stageRefund({ ...u.env(), jobId: u.result.jobId, answer: other })).toMatchObject({ state: 'needs_approval' });
+    u.world.vault.follow = async () => ({ outcome: 'Settled' });
+    expect(await resumeJobs(u.env())).toMatchObject([{ state: 'refunded' }]);
+  });
+
+  it('attack.refund-follower-race: a follower that ends the job while the approval waits for every operator is not undone by the approval', async () => {
+    const r: Awaited<ReturnType<typeof funded>> = await funded({ during: async () => {
+      r.world.vault.follow = async () => ({ outcome: 'Settled' });
+      await resumeJobs(r.env());
+    } });
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(showJob(r.folder, r.result.jobId, 'status')).toMatchObject({ state: 'refunded' });
+    expect(r.lines.filter((l) => l.kind === 'job.end' && l['state'] === 'refunded')).toHaveLength(1);
+    const seqs = r.lines.filter((l) => l.job === r.result.jobId).map((l) => l.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+
+  it('a follower that sees the deal Settled after the refund ends the job refunded, not delivered and paid', async () => {
+    const r = await funded();
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    const end = await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(end).toMatchObject({ state: 'refunded' });
+    expect(r.lines.some((l) => l.kind === 'job.end' && l['state'] === 'refunded')).toBe(false);
+    expect(await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already submitted/) });
+
+    r.world.vault.follow = async () => ({ outcome: 'Settled' });
+    const done = await resumeJobs(r.env());
+    expect(done).toMatchObject([{ state: 'refunded', outcome: 'refunded by agreement with the seller' }]);
+    expect(r.lines.at(-1)).toMatchObject({ kind: 'job.end', state: 'refunded', refund: { byAgreement: true } });
+  });
+});
+
+describe('rehearsals: everything up to the approval card, with nothing funded', () => {
+  const rehearse = (o: Parameters<typeof job>[0] = {}) => job({ models: noModels, text: BUY(), ...o, extra: { rehearse: true, ...(o.extra ?? {}) } as Partial<Env> });
+  const rehearsal = (r: Awaited<ReturnType<typeof job>>) => r.lines.find((l) => l.kind === 'rehearsal') as J;
+
+  it('passes a purchase that would buy on its own, shows the card, records the pass and funds nothing', async () => {
+    const r = await rehearse();
+    expect(r.result.state).toBe('rehearsed');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(r.world.funded).toEqual([]);
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(rehearsal(r)).toMatchObject({ pass: true, findings: [], card: { task: 'squares', vendor: 'crow-test', totalBaseUnits: '2000000', scope: { rows: 5 }, decision: 'automatic' } });
+    expect(readFileSync(join(r.folder, REHEARSALS), 'utf8')).toContain('"pass":true');
+  });
+
+  it('passes a purchase above the auto limit as one that asks the approver, without asking or writing a pending approval', async () => {
+    const r = await rehearse({ world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r).card).toMatchObject({ decision: 'approval', totalBaseUnits: '2500000', why: expect.arrayContaining([expect.stringMatching(/auto limit/)]) });
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).pending).toBeUndefined();
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('fails a quote above the most, records no pass, and funds nothing', async () => {
+    const r = await rehearse({ world: (f) => fakeVault(() => offer({ total: '4000000' }), { folder: f }) });
+    expect(r.result.state).toBe('refused');
+    expect(rehearsal(r)).toMatchObject({ pass: false, findings: expect.arrayContaining([expect.stringMatching(/^rules: /)]) });
+    expect(existsSync(join(r.folder, REHEARSALS))).toBe(false);
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('reports a grant that does not cover the rules for the owners, and still takes the quote so one run shows every problem', async () => {
+    const r = await rehearse({ chainSalt: `0x${'00'.repeat(32)}` });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(rehearsal(r)).toMatchObject({ pass: false, owners: true, findings: [expect.stringMatching(/^grant: /)] });
+  });
+
+  it('passes with a note for the owners when the vault holds less than the purchase, and never waits for funds', async () => {
+    const r = await rehearse({ extra: { balance: async () => 1n } });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r)).toMatchObject({ pass: true, owners: true, notes: [expect.stringMatching(/holds 1 base units and this purchase needs 2000000/)] });
+    expect(r.kinds).not.toContain('funds.needed');
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('refuses an inbox task before any quote, since an inbox quote is a real proposal a restart would resume', async () => {
+    const rules = rulesWith((raw) => { delete raw.tasks[0].quote; raw.tasks[0].inbox = { card: 'https://crow.direct/agents/test-seller/agent.json', offer: 'squares', waitSec: 60 }; });
+    const r = await rehearse({ rules });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toEqual([]);
+    expect(rehearsal(r).findings).toEqual([expect.stringMatching(/inbox/)]);
+    expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).inbox).toBeUndefined();
+    expect(await resumeJobs({ folder: r.folder, rules: rules.rules, rulesBytes: rules.bytes, vault: r.world.vault, chain: chainFor(rulesHash(rules.bytes)), report: () => {} })).toEqual([]);
+  });
+
+  it('takes buy lines only and builds no model; a malformed request fails with the parser\'s words', async () => {
+    expect((await rehearse({ text: 'Get me squares' })).result.state).toBe('refused');
+    const bad = await rehearse({ text: 'buy\ntask: squares\nrows: 5\nnot a pair' });
+    expect(rehearsal(bad)).toMatchObject({ pass: false, findings: [expect.stringMatching(/line 4 is not "key: value"/)] });
+    expect(bad.world.quoted).toEqual([]);
+  });
+
+  it('passes a request that names another seller with a note, so the run still asks the requester to agree', async () => {
+    const r = await rehearse({ text: BUY(['seller: Other Labs']) });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r).notes).toEqual([expect.stringMatching(/names Other Labs; the run asks the requester to agree to crow-test/)]);
+    expect(r.world.quoted[0].seller).toBe(SELLER);
+  });
+
+  it('carries the seller\'s cause on a failed quote', async () => {
+    const world = (f: string): World => { const w = fakeVault(undefined, { folder: f }); w.vault.quote = async () => ({ ok: false, reason: "the seller's quote route answered 502: nothing was paid", sellerCause: { code: 'api_status', apiStatus: 500 } }); return w; };
+    const r = await rehearse({ world });
+    expect(rehearsal(r)).toMatchObject({ pass: false, sellerCause: { code: 'api_status', apiStatus: 500 } });
+    expect(r.last).toMatchObject({ kind: 'job.end', state: 'not_bought', sellerCause: { code: 'api_status', apiStatus: 500 }, sellerCauseText: 'its API answered HTTP 500' });
+  });
+
+  it('keys a pass by task, scope and budget for the UTC day', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rehearsals-'));
+    const key = rehearsalKey('squares', { rows: 5, b: 'x' }, undefined);
+    expect(rehearsalKey('squares', { b: 'x', rows: 5 }, undefined)).toBe(key);
+    expect(rehearsalKey('squares', { b: 'x', rows: 5 }, 1n)).not.toBe(key);
+    writeFileSync(join(folder, REHEARSALS), `${JSON.stringify({ day: '2026-12-02', key, pass: true, job: 'j1' })}\n`);
+    expect(rehearsedToday(folder, key, NOW)).toMatchObject({ job: 'j1' });
+    expect(rehearsedToday(folder, key, NOW + 86_400_000)).toBeUndefined();
+    expect(rehearsedToday(folder, rehearsalKey('squares', { rows: 6, b: 'x' }, undefined), NOW)).toBeUndefined();
+  });
+
+  it('lists the approved tasks with their fields and most, and no addresses, links or approvers', () => {
+    const { rules } = rulesWith((raw) => { raw.vendors[0].name = "Crow's test seller"; });
+    expect(tasksOf(rules)).toEqual([{ task: 'squares', seller: "Crow's test seller", fields: { rows: { type: 'integer', min: 3, max: 50 } }, mostBaseUnits: '3000000' }]);
+    expect(JSON.stringify(tasksOf(rules))).not.toMatch(/0x|https?:|slack:/);
+  });
+});
+
+describe('a seller\'s cause, read by the runner in its own words', () => {
+  const ALL: PriceCause[] = [{ code: 'api_refused' }, { code: 'api_busy' }, { code: 'api_busy', retryAfterSec: 30 }, { code: 'api_status', apiStatus: 500 }, { code: 'api_unreachable' }, { code: 'api_answer' }, { code: 'token_mismatch' }, { code: 'price_unreadable' }, { code: 'timing_unreadable' }, { code: 'seller_setup' }];
+
+  it('reads back every sentence Crow\'s seller adapter writes, and nothing else', () => {
+    for (const c of ALL) expect(causeFromDetail(`the seller could not price this scope: ${causeWords(c, 'tUSDC')}`), c.code).toEqual(c);
+    for (const d of ['the seller could not price this scope', 'the seller could not price this scope: approve and fund now', "the seller could not price this scope: the seller's API answered HTTP 999", "something else: the seller's API did not answer"]) expect(causeFromDetail(d), d).toBeUndefined();
+  });
+
+  it('accepts listed codes and bounded numbers only, and caps a retry at the time left', () => {
+    expect(causeOf({ code: 'api_status', apiStatus: 503, extra: 'x' })).toEqual({ code: 'api_status', apiStatus: 503 });
+    expect(causeOf({ code: 'api_busy', retryAfterSec: 9999 }, 60)).toEqual({ code: 'api_busy', retryAfterSec: 60 });
+    for (const v of [null, 'api_busy', { code: 'fund_now' }, { code: 'api_status' }, { code: 'api_status', apiStatus: 42 }, { code: 'api_status', apiStatus: '500' }, [{ code: 'api_answer' }]]) expect(causeOf(v), JSON.stringify(v)).toBeUndefined();
+    expect(sellerCause(502, { type: 'seller_api_failed', cause: { code: 'token_mismatch' } })).toEqual({ code: 'token_mismatch' });
+    expect(sellerCause(502, { type: 'other', cause: { code: 'token_mismatch' } })).toBeUndefined();
+  });
+
+  it('keeps asking only on a cause that can clear, and writes its own sentence for each', () => {
+    expect(ALL.filter(clearsByAsking).map((c) => c.code)).toEqual(['api_busy', 'api_busy', 'api_status', 'api_unreachable']);
+    expect(clearsByAsking({ code: 'api_status', apiStatus: 404 })).toBe(false);
+    expect(causeText({ code: 'api_status', apiStatus: 500 })).toBe('its API answered HTTP 500');
+    for (const c of ALL) expect(causeText(c)).toMatch(/^its (API|adapter) [\x20-\x7e]+$/);
+  });
+
+  it('reads the seller\'s answer from the vault client\'s error line', () => {
+    expect(causeFromClient("Quote from 0xabc\nthe seller's quote route answered 502: the seller could not price this scope: the seller's API answered HTTP 500")).toEqual({ status: 502, cause: { code: 'api_status', apiStatus: 500 } });
+    expect(causeFromClient("the seller's quote route answered 401: no credential")).toEqual({ status: 401 });
+    expect(causeFromClient('vault-buy failed for another reason')).toBeUndefined();
   });
 });

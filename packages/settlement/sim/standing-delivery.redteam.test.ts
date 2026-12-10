@@ -8,12 +8,11 @@ const START = '2026-11-01T09:00:00Z';
 const PRICE = 2_000_000_000n;
 const BUYER0 = 10_000_000_000n;
 const SELLER0 = 1_000_000_000n;
-const BOND = 25_000_000_000n;
 
 async function world(profile: 'full' | 'phase_one' = 'full') {
   const cast: Cast = simCast('t550-rt');
   const club = simClub(simActor('club-operator', 't550-rt').address, SIM_RULEBOOK);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BUYER0, seller: SELLER0 }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BUYER0, seller: SELLER0 } });
   const chain = new SimChain({ ...genesis, ...(profile === 'phase_one' ? { profile } : {}) });
   const deal = new Deal(chain, cast, { club });
   const bal = async (a: { address: `0x${string}` }) => BigInt((await chain.balances([a.address]))[a.address]!.amount);
@@ -161,28 +160,6 @@ describe('RED TEAM T-550: a standing delivery on SimChain', () => {
       expect(await w.buyerKeys()).toEqual([]);
     });
   }
-
-  it('[full] party appeal after an accept on a standing delivery, ground missing-or-wrong-key. Expected: the appeal decision may carry a second key to the buyer', async () => {
-    const w = await world('full');
-    await standing(w);
-    await w.ok(w.deal.decide('primary', 'accept'));
-    await w.ok(w.deal.appealBy('buyer'));
-    expect(await w.chain.keysFor(w.deal.id, w.cast.appeal.address)).toHaveLength(1);
-    const r = await w.ok(w.deal.decide('appeal', 'accept'));
-    expect(r.state.appealState).toBe('upheld');
-    expect(await w.buyerKeys()).toHaveLength(2);
-  });
-
-  it('[full] party appeal after a reject on a standing delivery, overturned. Expected: the seller is paid from the bond, the buyer keeps its refund and gets no key', async () => {
-    const w = await world('full');
-    await standing(w);
-    await w.ok(w.deal.decide('primary', 'reject'));
-    await w.ok(w.deal.appealBy('seller'));
-    expect((await w.refused(w.deal.decide('appeal', 'accept', { withKey: true }))).type).toBe('invalid_terms');
-    const r = await w.ok(w.deal.decide('appeal', 'accept', { withoutKey: true }));
-    expect(r.state).toMatchObject({ escrowState: 'Refunded', appealState: 'overturned' });
-    expect(await w.buyerKeys()).toEqual([]);
-  });
 
   it('Info: the seller signs a standing and a per-buyer delivery for one deal; anyone posts the standing one first. Expected: the buyer loses only the early accept; the primary still settles with the key', async () => {
     const w = await world('full');

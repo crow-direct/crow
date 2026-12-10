@@ -6,8 +6,9 @@ import { liveProvider, type Provider } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
 import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
-import { checkRules, rulesHash, type Rules } from './rules.ts';
-import { approveJob, reporterTo, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
+import { checkRules, limitsFor, rulesHash, type Rules } from './rules.ts';
+import { parseRequest } from './request.ts';
+import { approveJob, jobOfRequest, REFUNDED, rehearsalKey, rehearsedToday, reporterTo, resumeJobs, runJob, showJob, stageRefund, takeNotices, takeRelay, type ApproveEnd, type RefundStaged, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
 import { pinProblem, vaultBuyClient } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -208,7 +209,20 @@ function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?:
   return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)), balance: vaultBalance(env['CREST_RPC'] || agent.rpc, agent.vault) };
 }
 
-export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal; sellerConsent?: string }): Promise<JobEnd> {
+export function tasksOf(rules: Rules): J[] {
+  return rules.tasks.filter((t) => t.policy !== 'refuse' && rules.vendors.find((v) => v.id === t.vendor)?.policy !== 'refuse').map((t) => {
+    const v = rules.vendors.find((x) => x.id === t.vendor)!;
+    return { task: t.id, seller: v.name ?? v.id, fields: t.scope, mostBaseUnits: limitsFor(rules, t, []).budget.toString() };
+  });
+}
+
+export function rehearsedBefore(folder: string, job: string, nowMs = Date.now()): J | undefined {
+  const { rules } = loadFolder(folder);
+  const p = parseRequest(job, rules, Math.floor(nowMs / 1000));
+  return p.ok ? rehearsedToday(folder, rehearsalKey(p.task.id, p.scope, p.budget), nowMs) : undefined;
+}
+
+export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal; sellerConsent?: string; rehearse?: boolean }): Promise<JobEnd> {
   const env = o.env ?? process.env;
   const e = envFor(folder, env, o.also, o.jobId);
   await onTestChain(e.agent, env);
@@ -216,21 +230,27 @@ export async function runFolder(folder: string, job: string, o: { jobId: string;
     ...e, job, jobId: o.jobId, ...(o.requester ? { requester: o.requester } : {}),
     models: () => providers(e.agent, env),
     fetchCard: async (url) => { const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); return (await r.text()).slice(0, 200_000); },
-    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}), ...(o.sellerConsent ? { sellerConsent: o.sellerConsent } : {}),
+    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}), ...(o.sellerConsent ? { sellerConsent: o.sellerConsent } : {}), ...(o.rehearse ? { rehearse: true } : {}),
   });
 }
 
 export async function approveFolder(folder: string, requestId: string, answer: 'fund' | 'skip', by: string, env = process.env): Promise<ApproveEnd> {
   const base = envFor(folder, env);
   await onTestChain(base.agent, env);
-  const jobs = join(folder, 'jobs');
-  const { readdirSync } = await import('node:fs');
-  const jobId = existsSync(jobs) ? readdirSync(jobs).find((d) => existsSync(join(jobs, d, 'job.json')) && JSON.parse(readFileSync(join(jobs, d, 'job.json'), 'utf8')).pending?.requestId === requestId) : undefined;
+  const jobId = jobOfRequest(folder, requestId)?.jobId;
   const e = jobId ? envFor(folder, env, undefined, jobId) : base;
   return approveJob({ ...e, requestId, answer, by });
 }
 
-const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, needs_funds: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, unknown: 1 };
+export const REFUND_ANSWER_MAX = 65_536;
+
+export async function refundFolder(folder: string, jobId: string, answer: J, env = process.env): Promise<RefundStaged> {
+  const e = envFor(folder, env, undefined, jobId);
+  await onTestChain(e.agent, env);
+  return stageRefund({ ...e, relay: true, jobId, answer });
+}
+
+const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, needs_funds: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, rehearsed: 0, unknown: 1 };
 
 export const terminalApprover: Approver = async (req) => {
   if (!process.stdin.isTTY) return 'skip';
@@ -257,8 +277,8 @@ async function readStdin(): Promise<string> {
 export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
-  if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show', 'notices'].includes(cmd ?? '')) {
-    console.error('node tools/procure/procure.ts setup|check|covered|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
+  if (!folder || !['check', 'covered', 'run', 'rehearse', 'tasks', 'resume', 'approve', 'show', 'notices', 'refund'].includes(cmd ?? '')) {
+    console.error('node tools/procure/procure.ts setup|check|covered|run|rehearse|tasks|approve|show|refund|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  rehearse <folder> --job-id <id> [--requester <id>] [--reuse-today] "<buy lines>" | -\n  tasks <folder>\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart\n  refund <folder> <job> - (the seller\'s signed full refund, as its POST /deals/<id>/refund answered, on stdin)');
     return 2;
   }
   const dir = resolve(folder);
@@ -284,6 +304,26 @@ export async function main(argv: string[]): Promise<number> {
     const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), ...(sellerConsent ? { sellerConsent } : {}), ask, ...(ask ? { approve: terminalApprover } : {}) });
     return EXIT[end.state];
   }
+  if (cmd === 'tasks') {
+    for (const t of tasksOf(loadFolder(dir).rules)) console.log(JSON.stringify(t));
+    return 0;
+  }
+  if (cmd === 'rehearse') {
+    const args = [...rest];
+    const jobId = flag(args, 'job-id') ?? `r-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${Math.random().toString(16).slice(2, 8)}`;
+    const requester = flag(args, 'requester');
+    const reuse = args.includes('--reuse-today');
+    const words = args.filter((a) => a !== '--reuse-today');
+    const job = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ');
+    if (!job.trim()) throw new Error('rehearse takes the request as "buy" lines, or - to read them from stdin');
+    const before = reuse ? rehearsedBefore(dir, job) : undefined;
+    if (before) {
+      console.log(JSON.stringify({ kind: 'rehearsal', job: jobId, pass: true, reused: { job: before.job, at: before.at, decision: before.decision, totalBaseUnits: before.totalBaseUnits }, findings: [] }));
+      return 0;
+    }
+    const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), rehearse: true });
+    return end.state === 'rehearsed' ? 0 : end.state === 'unknown' ? 1 : 4;
+  }
   if (cmd === 'approve') {
     const args = [...rest];
     const by = flag(args, 'by');
@@ -294,7 +334,25 @@ export async function main(argv: string[]): Promise<number> {
       console.error(end.refused);
       return 4;
     }
-    return EXIT[end.state];
+    return end.state === 'refunded' && end.outcome === REFUNDED ? 0 : EXIT[end.state];
+  }
+  if (cmd === 'refund') {
+    const [jobId, dash] = rest;
+    if (!jobId || dash !== '-' || rest.length !== 2) throw new Error("refund <folder> <job> - takes the seller's signed refund on stdin");
+    const raw = await readStdin();
+    if (Buffer.byteLength(raw) > REFUND_ANSWER_MAX) throw new Error(`the seller's refund is over ${REFUND_ANSWER_MAX / 1024} KiB`);
+    let answer: J;
+    try {
+      answer = JSON.parse(raw);
+    } catch {
+      throw new Error("the seller's refund on stdin is not JSON");
+    }
+    const end = await refundFolder(dir, jobId, answer);
+    if ('refused' in end) {
+      console.error(end.refused);
+      return 4;
+    }
+    return 3;
   }
   if (cmd === 'show') {
     const [jobId, what] = rest;

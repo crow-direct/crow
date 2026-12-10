@@ -35,7 +35,6 @@ export type Served = { urls: [string, string]; requests: string[]; close(): Prom
 export const serve = (world: PublicWorld, tickMs: number): Promise<Served> => serveTwoOrigins(world, { tickMs });
 
 export async function simWorld(env: FeeEnv = ENV): Promise<Served> {
-  // The round's own harness runs the SimChain-only scenarios here (party appeals, the bond's default compensation), so this
   return serve(await PublicWorld.open({ storage: new MemoryStorage(), env, ...WORLD, simProfile: 'full' }), 100);
 }
 

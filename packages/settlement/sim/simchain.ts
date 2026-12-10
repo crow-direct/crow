@@ -8,10 +8,10 @@ import {
   deliveryHash,
   holdbackDomain,
   MAINNET_CHAIN_IDS,
+  NO_PARTY_APPEAL,
   contractSignerRule,
   recoversFrom,
   standingApproval,
-  mulBps,
   offer,
   postedDeliveryHash,
   problem,
@@ -59,13 +59,12 @@ export interface Genesis {
   mandates: Mandate[];
   members: Array<{ clubId: string; member: Address }>;
   balances: Record<Address, string>;
-  bonds: Record<Address, { junior: string; senior: string }>;
   gasBuffer?: string;
   expiryMarginSec?: number;
   /**
-   * The protocol this SimChain enforces (T-378): `full` (the default) keeps party appeals and bonds, for `pnpm snap` and the
-   * SimChain-only fixtures; `phase_one` runs core's phase-one profile, as the contracts do (ADR-0031 §8), for the local
-   * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses. On `phase_one` no bond is reserved.
+   * The protocol this SimChain enforces (T-378): `full` (the default), for `pnpm snap` and the SimChain-only
+   * fixtures; `phase_one` runs core's phase-one profile, as the contracts do (ADR-0031 §8), for the local
+   * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses.
    */
   profile?: SettlementProfile;
   contracts?: SimContract[];
@@ -90,17 +89,13 @@ export type JournalEntry =
 
 const MAINNETS: ReadonlySet<number> = new Set(MAINNET_CHAIN_IDS);
 const GENESIS_HASH: Hex32 = `0x${'00'.repeat(32)}`;
-const ALL_BPS = 10000n;
-const HALF_BPS = 5000n;
 const UINT256_MAX = (2n ** 256n - 1n).toString();
 
 interface Rec {
   state: EscrowState;
   club: Club;
-  reservations: Record<string, bigint>;
   held: EncryptedKey[];
   released: EncryptedKey[];
-  appealClosedAt?: Timestamp;
   lastEventSeq: number;
   updatedAt: Timestamp;
 }
@@ -108,7 +103,6 @@ interface Rec {
 type Posting = { from: string; to: string; amount: TokenAmount; why: string };
 
 const lc = (a: string): string => a.toLowerCase();
-const min = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 const signedEnvelope = (k: EncryptedKey): EncryptedKey => ({
   recipient: k.recipient,
   scheme: k.scheme,
@@ -121,7 +115,6 @@ interface Stores {
   ledger: Map<string, bigint>;
   recs: Map<Hex32, Rec>;
   nonces: Set<string>;
-  reserved: Map<string, bigint>;
   spent: Map<string, bigint>;
   log: SettlementEvent[];
 }
@@ -130,7 +123,6 @@ class Tx {
   readonly ledger = new Map<string, bigint>();
   readonly recs = new Map<Hex32, Rec>();
   readonly nonces = new Set<string>();
-  readonly reserved = new Map<string, bigint>();
   readonly spent = new Map<string, bigint>();
   readonly events: SettlementEvent[] = [];
 
@@ -156,9 +148,6 @@ class Tx {
   useNonce(key: string): void {
     if (this.nonceUsed(key)) refuse('nonce_reused', `nonce ${key} was used before`);
     this.nonces.add(key);
-  }
-  reservedOf(a: string): bigint {
-    return this.reserved.get(lc(a)) ?? this.base.reserved.get(lc(a)) ?? 0n;
   }
   spentOf(key: string): bigint {
     return this.spent.get(key) ?? this.base.spent.get(key) ?? 0n;
@@ -198,7 +187,6 @@ class Tx {
     for (const [k, v] of this.ledger) this.base.ledger.set(k, v);
     for (const [k, v] of this.recs) this.base.recs.set(k, v);
     for (const k of this.nonces) this.base.nonces.add(k);
-    for (const [k, v] of this.reserved) this.base.reserved.set(k, v);
     for (const [k, v] of this.spent) this.base.spent.set(k, v);
     this.base.log.push(...this.events);
   }
@@ -207,28 +195,34 @@ class Tx {
 export const account = {
   party: (a: string) => lc(a),
   escrow: (id: Hex32) => `escrow:${id}`,
-  appealBond: (id: Hex32) => `appealbond:${id}`,
-  appealFee: (id: Hex32) => `appealfee:${id}`,
-  junior: (a: string) => `bond:${lc(a)}:junior`,
-  senior: (a: string) => `bond:${lc(a)}:senior`,
 };
 
-const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'appeal', 'mutual_settle']);
+const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'mutual_settle']);
 
-const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle'>, EscrowEvent['type']> = {
+const TRIGGER_EVENT: Partial<Record<TimeoutKind, EscrowEvent['type']>> = {
   expire_offer: 'expire',
   reclaim: 'reclaim',
   fallback: 'trigger_fallback',
   default: 'trigger_default',
   apply_default: 'apply_default_outcome',
-  appeal_expiry: 'expire_appeal',
 };
+
+export class ReplayRefused extends Error {
+  constructor(
+    readonly index: number,
+    readonly kind: string,
+    readonly problem: Problem,
+  ) {
+    super(`replay entry ${index} (${kind}) was refused: ${problem.type}: ${problem.detail}`);
+    this.name = 'ReplayRefused';
+  }
+}
 
 export class SimChain implements Settlement {
   readonly kind = 'sim' as const;
   readonly beaconMarginSec = 0;
   private readonly domain;
-  private readonly w: Stores = { ledger: new Map(), recs: new Map(), nonces: new Set(), reserved: new Map(), spent: new Map(), log: [] };
+  private readonly w: Stores = { ledger: new Map(), recs: new Map(), nonces: new Set(), spent: new Map(), log: [] };
   private readonly idempotency = new Map<string, { body: Hex32; result: Extract<SubmitResult, { ok: true }> }>();
   private readonly entries: JournalEntry[] = [];
   private readonly rewritten = new Set<number>();
@@ -247,10 +241,6 @@ export class SimChain implements Settlement {
     this.clockMs = start;
     this.domain = holdbackDomain(genesis.chainId);
     for (const [a, v] of Object.entries(genesis.balances)) this.mint(account.party(a), BigInt(v));
-    for (const [a, b] of Object.entries(genesis.bonds)) {
-      this.mint(account.junior(a), BigInt(b.junior));
-      this.mint(account.senior(a), BigInt(b.senior));
-    }
     for (const m of genesis.mandates) this.mandates.set(`${lc(m.agent)}|${m.clubId}`, m);
     for (const c of genesis.contracts ?? []) this.contracts.set(lc(c.address), c);
     this.ready = this.verifyGenesis();
@@ -326,20 +316,12 @@ export class SimChain implements Settlement {
     return this.w.recs.get(id)?.state ?? null;
   }
 
-  pool(a: Address): { junior: bigint; senior: bigint; reserved: bigint } {
-    return { junior: this.w.ledger.get(account.junior(a)) ?? 0n, senior: this.w.ledger.get(account.senior(a)) ?? 0n, reserved: this.w.reserved.get(lc(a)) ?? 0n };
-  }
-
   ledger(): Record<string, bigint> {
     return Object.fromEntries([...this.w.ledger].filter(([, v]) => v !== 0n));
   }
 
   minted(): bigint {
     return this.mintedTotal;
-  }
-
-  reservations(): Array<{ commitmentId: Hex32; adjudicator: string; amount: bigint }> {
-    return [...this.w.recs].flatMap(([commitmentId, r]) => Object.entries(r.reservations).map(([adjudicator, amount]) => ({ commitmentId, adjudicator, amount })));
   }
 
   log(): SettlementEvent[] {
@@ -370,7 +352,6 @@ export class SimChain implements Settlement {
         ledger: sorted(this.w.ledger),
         recs: sorted(this.w.recs),
         nonces: [...this.w.nonces].sort(),
-        reserved: sorted(this.w.reserved),
         spent: sorted(this.w.spent),
         idempotency: sorted(this.idempotency).map(([k, v]) => [k, v.body]),
         head: this.w.log.at(-1)?.hash ?? GENESIS_HASH,
@@ -400,10 +381,10 @@ export class SimChain implements Settlement {
       } else if (e.op === 'faucet') chain.faucet(e.address, BigInt(e.amount));
       else if (e.op === 'admit') {
         const p = await chain.admit(e.mandate);
-        if (p) throw new Error(`replay entry ${i} (admit) was refused: ${p.type}: ${p.detail}`);
+        if (p) throw new ReplayRefused(i, 'admit', p);
       } else {
         const r = await chain.enqueue(() => chain.process(e.submission, e.options, false, e.body));
-        if (!r.ok) throw new Error(`replay entry ${i} (${e.submission.kind}) was refused: ${r.problem.type}: ${r.problem.detail}`);
+        if (!r.ok) throw new ReplayRefused(i, String(e.submission.kind), r.problem);
       }
     }
     chain.replaying = false;
@@ -569,9 +550,6 @@ export class SimChain implements Settlement {
       case 'decide':
         await check(s.message, s.message.adjudicator, 'Decision');
         break;
-      case 'appeal':
-        await check({ ...s.appeal, type: 'Appeal' }, s.appeal.appellantAddress, 'Appeal', true);
-        break;
       case 'mutual_settle': {
         const t = terms(s.message.commitmentId);
         if (!(await verifyMutualSettlement(this.domain, s.message, t.buyer, t.seller, party))) refuse('invalid_signature', 'the settlement is not signed by both the buyer and the seller');
@@ -590,8 +568,6 @@ export class SimChain implements Settlement {
         return blank(s.agree.signature) || blank(s.funding.signature) || (s.operatorFee !== undefined && blank(s.operatorFee.signature));
       case 'deliver':
         return blank(s.delivery.signature);
-      case 'appeal':
-        return blank(s.appeal.signature);
       case 'mutual_settle':
         return blank(s.message.buyerSignature) || blank(s.message.sellerSignature);
       case 'agree':
@@ -638,49 +614,6 @@ export class SimChain implements Settlement {
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
-  private reserve(tx: Tx, id: Hex32, a: string, amount: bigint): void {
-    if (amount === 0n || this.profile === 'phase_one') return;
-    const r = tx.rec(id)!;
-    tx.setRec(id, { ...r, reservations: { ...r.reservations, [lc(a)]: (r.reservations[lc(a)] ?? 0n) + amount } });
-    tx.reserved.set(lc(a), tx.reservedOf(a) + amount);
-  }
-
-  private available(tx: Tx, a: string): bigint {
-    return tx.bal(account.junior(a)) + tx.bal(account.senior(a)) - tx.reservedOf(a);
-  }
-
-  private reserveUpTo(tx: Tx, id: Hex32, a: string, price: bigint): void {
-    const free = this.available(tx, a);
-    this.reserve(tx, id, a, min(price, free > 0n ? free : 0n));
-  }
-
-  private release(tx: Tx, id: Hex32, a: string): void {
-    const r = tx.rec(id)!;
-    const held = r.reservations[lc(a)] ?? 0n;
-    if (held === 0n) return;
-    const rest = { ...r.reservations };
-    delete rest[lc(a)];
-    tx.setRec(id, { ...r, reservations: rest });
-    tx.reserved.set(lc(a), tx.reservedOf(a) - held);
-  }
-
-  private releaseAll(tx: Tx, id: Hex32): void {
-    for (const a of Object.keys(tx.rec(id)!.reservations)) this.release(tx, id, a);
-  }
-
-  private payFromBond(tx: Tx, id: Hex32, a: string, to: string, amount: bigint, reason: 'overturn' | 'default', postings: Posting[]): void {
-    const r = tx.rec(id)!;
-    const cap = min(amount, r.reservations[lc(a)] ?? 0n);
-    const fromJunior = min(cap, tx.bal(account.junior(a)));
-    const fromSenior = min(cap - fromJunior, tx.bal(account.senior(a)));
-    tx.post(account.junior(a), to, fromJunior, `${reason} payout from junior`, postings);
-    tx.post(account.senior(a), to, fromSenior, `${reason} payout from senior`, postings);
-    const paid = fromJunior + fromSenior;
-    tx.setRec(id, { ...r, reservations: { ...r.reservations, [lc(a)]: (r.reservations[lc(a)] ?? 0n) - paid } });
-    tx.reserved.set(lc(a), tx.reservedOf(a) - paid);
-    tx.emit('bond.slashed', id, 'anyone', { adjudicator: a, junior: tx.amount(fromJunior), senior: tx.amount(fromSenior), reason });
-  }
-
   private releaseKey(tx: Tx, id: Hex32, envelope: EncryptedKey, actor: Address | 'anyone', path: string): void {
     const r = tx.rec(id)!;
     tx.setRec(id, { ...r, released: [...r.released, envelope] });
@@ -721,7 +654,7 @@ export class SimChain implements Settlement {
         const r = offer({ commitment: c, allowPruned: this.replaying, at, sellerScope, rulebook: club?.rulebook ?? null, nonceUsed: tx.nonceUsed(nonce), profile: this.profile });
         if (!r.ok) refuse(r.error.type, r.error.detail);
         tx.useNonce(nonce);
-        tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, reservations: {}, held: [], released: [], lastEventSeq: 0, updatedAt: at });
+        tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, held: [], released: [], lastEventSeq: 0, updatedAt: at });
         tx.emit('commitment.offered', c.id, t.seller, { termsHash: c.id, terms: hashedTermsOf(t), sellerSignature: c.signatures.seller });
         return c.id;
       }
@@ -729,15 +662,9 @@ export class SimChain implements Settlement {
         const m = s.message;
         const rec = this.recOf(tx, m.commitmentId);
         tx.useNonce(`${lc(m.adjudicator)}:${m.nonce}`);
-        const unencumbered = this.available(tx, m.adjudicator);
-        const next = this.stepped(rec.state, { type: 'adjudicator_accept', at, message: m, unencumberedBond: tx.amount(unencumbered > 0n ? unencumbered : 0n) });
+        const next = this.stepped(rec.state, { type: 'adjudicator_accept', at, message: m });
         this.setState(tx, m.commitmentId, next);
-        const required = mulBps(next.terms.price, ALL_BPS, 'ceil');
-        if (!required.ok) refuse('invalid_terms', required.error.kind);
-        const need = this.profile === 'phase_one' ? 0n : BigInt(required.ok ? required.value.amount : '0');
-        if (unencumbered < need) refuse('coverage_exceeded', `free bond ${unencumbered} is below ${need}`);
-        this.reserve(tx, m.commitmentId, m.adjudicator, need);
-        tx.emit('adjudicator.accepted', m.commitmentId, m.adjudicator, { seedCommitment: m.seedCommitment, bondReserved: tx.amount(need) });
+        tx.emit('adjudicator.accepted', m.commitmentId, m.adjudicator, { seedCommitment: m.seedCommitment, bondReserved: tx.amount(0n) });
         return m.commitmentId;
       }
       case 'agree':
@@ -777,33 +704,18 @@ export class SimChain implements Settlement {
         const postings: Posting[] = [];
         tx.post(account.escrow(m.commitmentId), account.party(sellerPayoutAddress), BigInt(price.amount), 'price to the seller', postings);
         tx.post(account.escrow(m.commitmentId), account.party(buyerPaymentAddress), BigInt(adjudication.fee.amount), 'fee back to the buyer: no adjudicator judged', postings);
-        this.releaseAll(tx, m.commitmentId);
         tx.emit('settlement.released', m.commitmentId, buyer, { via: 'early_accept', postings });
         this.releaseHeld(tx, m.commitmentId, buyer, buyer, 'early_accept');
         return m.commitmentId;
       }
       case 'decide':
         return this.decide(tx, s.message);
-      case 'appeal': {
-        const p = s.appeal;
-        const rec = this.recOf(tx, p.commitmentId);
-        const { price } = rec.state.terms;
-        const rulebook = rec.club.rulebook;
-        const bond = mulBps(price, BigInt(rulebook.appealBondRateBps), 'ceil');
-        if (!bond.ok) refuse('invalid_terms', bond.error.kind);
-        const next = this.stepped(rec.state, { type: 'file_appeal', at, appeal: p, requiredBond: bond.ok ? bond.value : price, requiredFee: rulebook.appealFee, feePaid: rulebook.appealFee });
-        this.setState(tx, p.commitmentId, next);
-        const postings: Posting[] = [];
-        tx.post(account.party(p.appellantAddress), account.appealBond(p.commitmentId), BigInt(p.bond.amount), 'appeal bond', postings);
-        tx.post(account.party(p.appellantAddress), account.appealFee(p.commitmentId), BigInt(rulebook.appealFee.amount), 'appeal fee, held until decided (D21)', postings);
-        tx.emit('appeal.filed', p.commitmentId, p.appellantAddress, { appellant: p.appellant, grounds: p.grounds, bond: p.bond, fee: rulebook.appealFee, postings });
-        this.releaseHeld(tx, p.commitmentId, next.terms.adjudication.appealAdjudicator, p.appellantAddress, 'appeal');
-        return p.commitmentId;
-      }
       case 'mutual_settle':
         return this.mutualSettle(tx, s.message, s.delivery);
       case 'trigger':
         return this.trigger_(tx, s.commitmentId, s.timeout);
+      default:
+        return refuse('invalid_terms', `SimChain takes no submission of kind ${String((s as { kind: unknown }).kind)}`);
     }
   }
 
@@ -865,38 +777,11 @@ export class SimChain implements Settlement {
     const beacon = this.beaconFact(prev, m.role);
     const next = this.stepped(prev, { type: 'decide', at: tx.at, message: m, beacon });
     const keyed = (m.keyForBuyer?.ciphertext ?? '') !== '';
-    if (keyed && (m.outcome !== 'accept' || prev.kind === 'Refunded')) {
-      refuse('invalid_terms', prev.kind === 'Refunded' ? 'a decision on a refunded deal carries no key for the buyer' : `a ${m.outcome} decision carries no key for the buyer`);
-    }
+    if (keyed && m.outcome !== 'accept') refuse('invalid_terms', `a ${m.outcome} decision carries no key for the buyer`);
     const { terms } = next;
     const { price, adjudication, buyer, buyerPaymentAddress, sellerPayoutAddress } = terms;
     const seedSource = m.role === 'primary' ? { seedSource: 'commit-reveal' } : { seedSource: 'beacon', beaconRound: beacon?.round };
     const decidedBy = { role: m.role, outcome: m.outcome, recordHash: m.judgmentRecordHash, ...seedSource };
-
-    if ((prev.kind === 'Released' || prev.kind === 'Refunded') && prev.via.kind === 'first_instance' && prev.via.appeal.kind === 'open') {
-      if (next.kind !== 'Released' && next.kind !== 'Refunded') refuse('invalid_state', 'appeal decision changed the escrow state');
-      const after = (next as typeof prev).via;
-      const verdict = after.kind === 'first_instance' ? after.appeal.kind : 'none';
-      tx.setRec(id, { ...rec, state: next, appealClosedAt: tx.at });
-      const postings: Posting[] = [];
-      const first = prev.via.decision.adjudicator;
-      const appeal = prev.via.appeal.appeal;
-      tx.post(account.appealFee(id), account.party(adjudication.appealAdjudicator), tx.bal(account.appealFee(id)), 'appeal fee to the appeal adjudicator', postings);
-      if (verdict === 'upheld') {
-        tx.post(account.appealBond(id), account.junior(first), tx.bal(account.appealBond(id)), 'forfeited appeal bond to junior (ADR-0014 §2a)', postings);
-      } else {
-        tx.post(account.appealBond(id), account.party(appeal.appellantAddress), tx.bal(account.appealBond(id)), 'appeal bond back to the appellant', postings);
-      }
-      tx.emit('appeal.decided', id, m.adjudicator, { ...decidedBy, appealState: verdict, postings });
-      if (verdict === 'overturned') {
-        const wronged = prev.kind === 'Released' ? buyerPaymentAddress : sellerPayoutAddress;
-        const bondPostings: Posting[] = [];
-        this.payFromBond(tx, id, first, account.party(wronged), BigInt(price.amount), 'overturn', bondPostings);
-      }
-      this.releaseAll(tx, id);
-      if (keyed) this.releaseKey(tx, id, sealedFor(buyer, m.keyForBuyer!), m.adjudicator, 'appeal decision');
-      return id;
-    }
 
     if (m.outcome === 'accept' && !keyed) refuse('invalid_terms', 'an accept must carry the content key for the buyer (two-sided hold)');
     if (m.outcome === 'escalate' && !(m.encryptedKeys ?? []).some((k) => lc(k.recipient) === lc(adjudication.appealAdjudicator))) {
@@ -911,14 +796,10 @@ export class SimChain implements Settlement {
       tx.post(escrow, account.party(m.adjudicator), BigInt(adjudication.fee.amount), `fee to the ${m.role} adjudicator, whose decision settles`, postings);
       tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
       tx.emit(next.kind === 'Released' ? 'settlement.released' : 'settlement.refunded', id, m.adjudicator, { postings });
-      if (m.role === 'appeal') this.releaseAll(tx, id);
-      else for (const a of Object.keys(tx.rec(id)!.reservations)) if (a !== lc(m.adjudicator)) this.release(tx, id, a);
       if (next.kind === 'Released') this.releaseKey(tx, id, sealedFor(buyer, m.keyForBuyer!), m.adjudicator, 'decision');
       return id;
     }
     if (next.kind === 'Escalated') {
-      this.releaseAll(tx, id);
-      this.reserveUpTo(tx, id, adjudication.appealAdjudicator, BigInt(price.amount));
       tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
       const env = (m.encryptedKeys ?? []).find((k) => lc(k.recipient) === lc(adjudication.appealAdjudicator))!;
       this.releaseKey(tx, id, signedEnvelope(env), m.adjudicator, 'escalation');
@@ -952,7 +833,6 @@ export class SimChain implements Settlement {
       tx.post(escrow, account.party(sitting), BigInt(fee.value.share.amount), 'fee share to the sitting adjudicator', postings);
       tx.post(escrow, account.party(buyerPaymentAddress), BigInt(fee.value.remainder.amount), 'fee back to the buyer', postings);
     }
-    this.releaseAll(tx, id);
     tx.emit('commitment.settled', id, 'anyone', { payouts: next.payouts, keyReleased: next.keyReleased });
     if (next.keyReleased && late) {
       const env = late.encryptedKeys.find((k) => lc(k.recipient) === lc(buyer))!;
@@ -969,36 +849,33 @@ export class SimChain implements Settlement {
     tx.emit('default.triggered', id, 'anyone', { from: prev.kind });
     tx.post(escrow, account.party(next.terms.buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
     tx.emit('settlement.refunded', id, 'anyone', { via: 'default_outcome', from: prev.kind, postings });
-    this.releaseAll(tx, id);
     return id;
   }
 
   private trigger_(tx: Tx, id: Hex32, timeout: TimeoutKind): Hex32 {
     const rec = this.recOf(tx, id);
-    if (timeout === 'settle') refuse('invalid_state', 'settle applies to settle_after_window (Phase 4); guaranteed_on_decision settles at the decision');
+    if (timeout === 'settle') return refuse('invalid_state', 'settle applies to settle_after_window (Phase 4); guaranteed_on_decision settles at the decision');
     if (this.profile === 'phase_one') {
       if (timeout === 'apply_default') return rec.state.kind === 'Refunded' && rec.state.via.kind === 'default_outcome' ? id : refuse('invalid_state', 'no default to apply');
       if (timeout === 'default') return this.defaultInOneCall(tx, id, rec.state);
     }
+    const type = TRIGGER_EVENT[timeout];
+    if (!type) return refuse('invalid_state', NO_PARTY_APPEAL);
     const prev = rec.state;
-    const type = TRIGGER_EVENT[timeout as Exclude<TimeoutKind, 'settle'>];
     const next = this.stepped(prev, { type, at: tx.at } as EscrowEvent);
     this.setState(tx, id, next);
-    const { price, adjudication, buyerPaymentAddress, sellerPayoutAddress } = next.terms;
+    const { adjudication, buyerPaymentAddress } = next.terms;
     const escrow = account.escrow(id);
     const postings: Posting[] = [];
     switch (type) {
       case 'expire':
-        this.releaseAll(tx, id);
         tx.emit('offer.expired', id, 'anyone', { from: prev.kind });
         break;
       case 'reclaim':
         tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: nothing delivered', postings);
-        this.releaseAll(tx, id);
         tx.emit('settlement.reclaimed', id, 'anyone', { postings });
         break;
       case 'trigger_fallback':
-        this.reserveUpTo(tx, id, adjudication.fallbackAdjudicator, BigInt(price.amount));
         tx.emit('fallback.triggered', id, 'anyone', { beaconRound: beaconRoundFor(next, 'fallback') });
         this.releaseHeld(tx, id, adjudication.fallbackAdjudicator, 'anyone', 'fallback takeover');
         break;
@@ -1009,35 +886,6 @@ export class SimChain implements Settlement {
         if (prev.kind !== 'Defaulted') return refuse('invalid_state', 'no default to apply');
         tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
         tx.emit('settlement.refunded', id, 'anyone', { via: 'default_outcome', from: prev.from, postings });
-        const comp = mulBps(price, BigInt(rec.club.rulebook.defaultOutcome.judged.sellerCompensationRateBps), 'floor');
-        if (!comp.ok) return refuse('invalid_terms', comp.error.kind);
-        const bondPostings: Posting[] = [];
-        if (prev.from === 'Escalated') {
-          this.payFromBond(tx, id, adjudication.appealAdjudicator, account.party(sellerPayoutAddress), BigInt(comp.value.amount), 'default', bondPostings);
-        } else {
-          const split = splitBps(comp.value, HALF_BPS);
-          if (!split.ok) return refuse('invalid_terms', split.error.kind);
-          this.payFromBond(tx, id, adjudication.adjudicator, account.party(sellerPayoutAddress), BigInt(split.value.remainder.amount), 'default', bondPostings);
-          this.payFromBond(tx, id, adjudication.fallbackAdjudicator, account.party(sellerPayoutAddress), BigInt(split.value.share.amount), 'default', bondPostings);
-        }
-        this.releaseAll(tx, id);
-        break;
-      }
-      case 'expire_appeal': {
-        let closedAt: Timestamp = tx.at;
-        if ((prev.kind === 'Released' || prev.kind === 'Refunded') && prev.via.kind === 'first_instance') {
-          const a = prev.via.appeal;
-          if (a.kind === 'none') closedAt = a.appealBy;
-          if (a.kind === 'open') {
-            closedAt = a.appealDecideBy;
-            const appellant = a.appeal.appellantAddress;
-            tx.post(account.appealBond(id), account.party(appellant), tx.bal(account.appealBond(id)), 'appeal bond back: undecided', postings);
-            tx.post(account.appealFee(id), account.party(appellant), tx.bal(account.appealFee(id)), 'appeal fee back: undecided (D21)', postings);
-          }
-        }
-        this.releaseAll(tx, id);
-        tx.setRec(id, { ...tx.rec(id)!, appealClosedAt: closedAt });
-        tx.emit('appeal.expired', id, 'anyone', { postings });
         break;
       }
     }
@@ -1048,16 +896,7 @@ export class SimChain implements Settlement {
     const s = rec.state;
     const t = s.terms.timing;
     const deadlines: Record<string, Timestamp> = { offerExpiresAt: t.offerExpiresAt, fundBy: t.fundBy, deliverBy: t.deliverBy, judgeBy: t.judgeBy, fallbackBy: t.fallbackBy };
-    let appealState: CommitmentStateView['appealState'] = 'none';
-    if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && this.profile !== 'phase_one') {
-      const a = s.via.appeal;
-      appealState = a.kind;
-      if (a.kind === 'none') {
-        deadlines['appealBy'] = a.appealBy;
-        deadlines['appealDecideBy'] = a.appealDecideBy;
-      }
-      if (a.kind === 'open') deadlines['appealDecideBy'] = a.appealDecideBy;
-    }
+    const appealState: CommitmentStateView['appealState'] = 'none';
     if (s.kind === 'Escalated') deadlines['appealDecideBy'] = s.escalation.appealDecideBy;
     const hold = 'hold' in s ? { hold: { amount: s.hold.amount, railRef: `sim:${account.escrow(id)}` } } : {};
     const attempt = 'delivery' in s ? s.delivery.attempt : s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? 1 : 0;
@@ -1084,21 +923,13 @@ export class SimChain implements Settlement {
 
   private finalAt(rec: Rec): Timestamp | null {
     const s = rec.state;
-    const now = this.clockMs;
-    const passed = (ts: Timestamp) => now >= Date.parse(ts);
     switch (s.kind) {
       case 'Expired':
         return s.expiredAt;
       case 'Settled':
-        return s.settledAt;
       case 'Released':
-      case 'Refunded': {
-        if (s.via.kind !== 'first_instance' || this.profile === 'phase_one') return s.settledAt;
-        const a = s.via.appeal;
-        if (a.kind === 'none') return passed(a.appealBy) ? a.appealBy : null;
-        if (a.kind === 'open') return passed(a.appealDecideBy) ? a.appealDecideBy : null;
-        return rec.appealClosedAt ?? null;
-      }
+      case 'Refunded':
+        return s.settledAt;
       default:
         return null;
     }

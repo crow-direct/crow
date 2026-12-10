@@ -67,10 +67,6 @@ const plus = (ts: string, sec: number) => new Date(ms(ts) + sec * 1000).toISOStr
 const acct = {
   party: (a: string) => lc(a),
   escrow: (id: string) => `escrow:${id}`,
-  appealBond: (id: string) => `appealbond:${id}`,
-  appealFee: (id: string) => `appealfee:${id}`,
-  junior: (a: string) => `bond:${lc(a)}:junior`,
-  senior: (a: string) => `bond:${lc(a)}:senior`,
 };
 const HOLDING = new Set(['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Defaulted']);
 
@@ -92,12 +88,7 @@ interface Ctx {
   escalationDecideBy?: string;
   defaultedFrom?: 'FallbackJudging' | 'Escalated';
   pending?: { by: string; role: Role; outcome: 'accept' | 'reject' } | undefined;
-  first?: { by: string; outcome: 'accept' | 'reject' };
-  /** A party appeal, SimChain only. */
-  appeal: { state: 'none' | 'open' | 'upheld' | 'overturned' | 'expired'; appealBy?: string; decideBy?: string; closedAt?: string; appellant?: string };
-  owedOverturn: boolean;
   paid: boolean;
-  slashed: bigint;
   lastRecordHash?: string;
 }
 
@@ -137,10 +128,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     minted += n;
   };
   for (const [a, n] of Object.entries(audit.genesis.balances)) mint(acct.party(a), BigInt(n));
-  for (const [a, b] of Object.entries(audit.genesis.bonds)) {
-    mint(acct.junior(a), BigInt(b.junior));
-    mint(acct.senior(a), BigInt(b.senior));
-  }
   for (const j of audit.journal) if (j.op === 'faucet') mint(acct.party(j.address), BigInt(j.amount));
   const post = (p: Posting, e: SettlementEvent) => {
     add(p.from, -p.amount);
@@ -190,7 +177,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         })
       : null;
     let expected: Posting[] | null = null;
-    /** Postings derived here because the event does not list them (bond.slashed, SimChain only; commitment.settled). */
     let derived: Posting[] | null = null;
     const c = ctxs.get(id);
     if (e.type !== 'commitment.offered' && id && !c) {
@@ -223,10 +209,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           seller: lc(terms.seller),
           adjudicators: { primary: lc(a.adjudicator), fallback: lc(a.fallbackAdjudicator), appeal: lc(a.appealAdjudicator) },
           state: 'Offered',
-          appeal: { state: 'none' },
-          owedOverturn: false,
           paid: false,
-          slashed: 0n,
         });
         if (actor !== lc(terms.seller)) within(e, `offered by ${actor}, not the seller`);
         break;
@@ -317,11 +300,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           const role = p?.role ?? 'primary';
           step(c!, e, [role === 'primary' ? 'Delivered' : role === 'fallback' ? 'FallbackJudging' : 'Escalated'], released ? 'Released' : 'Refunded');
           c!.via = role === 'appeal' ? 'escalation' : 'first_instance';
-          if (c!.via === 'first_instance') {
-            const appealBy = plus(e.at, c!.terms.timing.appealWindowSec);
-            c!.appeal = { state: 'none', appealBy, decideBy: plus(appealBy, c!.terms.timing.appealDecideSec) };
-            c!.first = { by: actor, outcome: want };
-          }
           expected = [
             { from: acct.escrow(id), to: acct.party(released ? c!.seller : c!.buyer), amount: c!.price },
             { from: acct.escrow(id), to: acct.party(actor), amount: c!.fee },
@@ -367,98 +345,10 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         step(c!, e, ['Offered', 'AcceptedByAdjudicator', 'Agreed'], 'Expired');
         c!.settledAt = e.at;
         break;
-      // SimChain only, to the end of bond.slashed: party appeals and bonds (ADR-0031 §8).
-      case 'appeal.filed': {
-        const appellant = actor;
-        if (![c!.buyer, c!.seller].includes(appellant)) within(e, `appeal filed by ${appellant}, who is not a party`);
-        if (!['Released', 'Refunded'].includes(c!.state) || c!.via !== 'first_instance' || c!.appeal.state !== 'none') within(e, `nothing appealable (state ${c!.state}, ${c!.via ?? 'no decision'}, appeal ${c!.appeal.state})`);
-        before(e, c!.appeal.appealBy, 'appealBy');
-        const rb = c!.club?.rulebook;
-        const required = rb ? (c!.price * BigInt(rb.appealBondRateBps) + BPS - 1n) / BPS : 0n;
-        const bond = BigInt((e.payload['bond'] as { amount: string }).amount);
-        if (bond < required) within(e, `appeal bond ${bond} is below the required ${required}`);
-        const fee = BigInt(rb?.appealFee.amount ?? '0');
-        // SimChain only: the signed Appeal message.
-        const ok = await take('appeal', id, (s) => s.appeal, (a) => lc(a.appellantAddress) === appellant && lc(a.appellant === 'buyer' ? c!.buyer : c!.seller) === appellant && BigInt(a.bond.amount) === bond && signedBy({ ...a, type: 'Appeal' } as SignableMessage, appellant));
-        if (!ok) within(e, `no unused appeal with bond ${bond} signed by ${appellant}`);
-        // SimChain only: the appellant posts the bond and the fee, and the appeal opens.
-        expected = [{ from: acct.party(appellant), to: acct.appealBond(id), amount: bond }, { from: acct.party(appellant), to: acct.appealFee(id), amount: fee }].filter((p) => p.amount !== 0n);
-        c!.appeal = { ...c!.appeal, state: 'open', appellant };
+      // Bonds are not in phase one, nor on SimChain (crow-spec ADR-0072): no adjudicator bond pays anyone.
+      case 'bond.slashed':
+        within(e, 'a bond payout, and no adjudicator holds a bond');
         break;
-      }
-      // SimChain only: the appeal adjudicator decides a party appeal.
-      case 'appeal.decided': {
-        const appealAdj = c!.adjudicators.appeal;
-        if (actor !== appealAdj) within(e, `decided by ${actor}, not the appeal adjudicator`);
-        if (c!.appeal.state !== 'open' || !c!.first) within(e, `no open appeal against a first decision (appeal ${c!.appeal.state})`);
-        before(e, c!.appeal.decideBy, 'appealDecideBy');
-        const m = await take('decide', id, (s) => s.message, (d: Decision) => lc(d.adjudicator) === appealAdj && d.role === 'appeal' && d.outcome !== 'escalate' && signedBy(d, appealAdj));
-        if (!m) within(e, `no unused appeal decision signed by ${appealAdj}`);
-        const verdict = m && c!.first ? (m.outcome === c!.first.outcome ? 'upheld' : 'overturned') : 'upheld';
-        if (e.payload['appealState'] !== verdict) within(e, `the event says ${String(e.payload['appealState'])}; the signed appeal decision makes it ${verdict}`);
-        if (m && e.payload['recordHash'] !== m.judgmentRecordHash) within(e, 'the event names another judgment record than the signed decision');
-        if (m) c!.lastRecordHash = m.judgmentRecordHash;
-        const bond = ledger.get(acct.appealBond(id)) ?? 0n;
-        const fee = ledger.get(acct.appealFee(id)) ?? 0n;
-        expected = [
-          { from: acct.appealFee(id), to: acct.party(appealAdj), amount: fee },
-          // SimChain only: an upheld appeal's bond goes to the first adjudicator; an overturn returns it to the appellant.
-          verdict === 'upheld' ? { from: acct.appealBond(id), to: acct.junior(c!.first?.by ?? ''), amount: bond } : { from: acct.appealBond(id), to: acct.party(c!.appeal.appellant ?? ''), amount: bond },
-        ].filter((p) => p.amount !== 0n);
-        c!.appeal = { ...c!.appeal, state: verdict, closedAt: e.at };
-        if (verdict === 'overturned') {
-          c!.owedOverturn = true;
-          if (c!.first?.outcome === 'reject') c!.paid = true;
-        }
-        break;
-      }
-      // SimChain only: the appeal window closes.
-      case 'appeal.expired': {
-        const a = c!.appeal;
-        if (a.state === 'none') notBefore(e, a.appealBy, 'appealBy');
-        else if (a.state === 'open') notBefore(e, a.decideBy, 'appealDecideBy');
-        else within(e, `the appeal is already ${a.state}`);
-        if (c!.via !== 'first_instance') within(e, 'no first-instance decision to close');
-        expected =
-          a.state === 'open'
-            ? [
-                // SimChain only: an undecided appeal returns the bond and the fee to the appellant.
-                { from: acct.appealBond(id), to: acct.party(a.appellant ?? ''), amount: ledger.get(acct.appealBond(id)) ?? 0n },
-                { from: acct.appealFee(id), to: acct.party(a.appellant ?? ''), amount: ledger.get(acct.appealFee(id)) ?? 0n },
-              ].filter((p) => p.amount !== 0n)
-            : [];
-        c!.appeal = { ...a, state: 'expired', closedAt: a.state === 'open' ? a.decideBy! : (a.appealBy ?? e.at) };
-        break;
-      }
-      // SimChain only: an adjudicator's bond pays an overturn or a default.
-      case 'bond.slashed': {
-        const a = lc(String(e.payload['adjudicator']));
-        const junior = BigInt((e.payload['junior'] as { amount: string }).amount);
-        const senior = BigInt((e.payload['senior'] as { amount: string }).amount);
-        const reason = e.payload['reason'];
-        let to = '';
-        if (reason === 'overturn') {
-          if (c!.appeal.state !== 'overturned' || !c!.first) within(e, 'a bond paid out for an overturn that no signed appeal decided');
-          if (c!.first && a !== c!.first.by) within(e, `slashes ${a}, not the adjudicator whose decision was overturned`);
-          to = c!.first?.outcome === 'accept' ? c!.buyer : c!.seller;
-          c!.slashed += junior + senior;
-          c!.owedOverturn = false;
-          if (c!.slashed > c!.price) within(e, `overturn payouts of ${c!.slashed} exceed the price ${c!.price}`);
-        } else if (reason === 'default') {
-          if (c!.via !== 'default_outcome') within(e, 'a default payout without the default outcome applied');
-          const liable = c!.defaultedFrom === 'Escalated' ? [c!.adjudicators.appeal] : [c!.adjudicators.primary, c!.adjudicators.fallback];
-          if (!liable.includes(a)) within(e, `slashes ${a}, who is not liable for a default from ${c!.defaultedFrom ?? 'nowhere'}`);
-          to = c!.seller;
-          c!.slashed += junior + senior;
-          const cap = (c!.price * BigInt(c!.club?.rulebook.defaultOutcome.judged.sellerCompensationRateBps ?? 0)) / BPS;
-          if (c!.slashed > cap) within(e, `default compensation of ${c!.slashed} exceeds the rulebook's ${cap}`);
-        } else within(e, `unknown slash reason ${String(reason)}`);
-        derived = [
-          { from: acct.junior(a), to: acct.party(to), amount: junior },
-          { from: acct.senior(a), to: acct.party(to), amount: senior },
-        ].filter((p) => p.amount !== 0n);
-        break;
-      }
       case 'fallback.triggered':
         notBefore(e, c!.terms.timing.judgeBy, 'judgeBy');
         step(c!, e, ['Delivered'], 'FallbackJudging');
@@ -494,7 +384,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
   }
   for (const [id, c] of ctxs) {
     if (c.pending) v['within-terms'].push(`commitment ${short(id)}: a signed ${c.pending.outcome} decision moved no money`);
-    if (c.owedOverturn) v['within-terms'].push(`commitment ${short(id)}: the appeal overturned the decision but no bond paid the wronged party`);
   }
 
   const sum = (xs: Iterable<bigint>) => [...xs].reduce((a, b) => a + b, 0n);
@@ -514,7 +403,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
   for (const [id, c] of ctxs) {
     const per = reads.map((r) => ({ op: r.operator, read: r.commitments[id] }));
     const logged = audit.log.filter((e) => e.commitmentId === id).map((e) => e.hash);
-    const appealState = c.via === 'first_instance' ? c.appeal.state : 'none';
+    const appealState = 'none';
     for (const { op, read } of per) {
       if (!read?.view) {
         v['records-match'].push(`${op} does not serve commitment ${short(id)}`);
@@ -546,8 +435,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     if (HOLDING.has(c.state) ? escrow !== hold : escrow !== 0n) {
       v['terminal-or-explained'].push(`commitment ${short(id)} is ${c.state} but escrow holds ${escrow} (expected ${HOLDING.has(c.state) ? hold : 0n})`);
     }
-    const appealHeld = (ledger.get(acct.appealBond(id)) ?? 0n) + (ledger.get(acct.appealFee(id)) ?? 0n);
-    if (appealHeld !== 0n && appealState !== 'open') v['terminal-or-explained'].push(`commitment ${short(id)} holds ${appealHeld} for an appeal that is ${appealState}`);
     const [status, explanation] = classify(c, now);
     if (status === 'unexplained') v['terminal-or-explained'].push(`commitment ${short(id)}: ${explanation}`);
     commitments.push({ id, buyer: c.buyer, seller: c.seller, price: c.price.toString(), fee: c.fee.toString(), escrowState: c.state, appealState, status, explanation });
@@ -606,12 +493,7 @@ function classify(c: Ctx, now: number): ['final' | 'open' | 'unexplained', strin
     case 'Released':
     case 'Refunded': {
       const what = c.state.toLowerCase();
-      if (c.via !== 'first_instance') return ['final', `${what} (${c.via}); final at ${c.settledAt}`];
-      const a = c.appeal;
-      if (a.state === 'none') return now >= ms(a.appealBy!) ? ['final', `${what}; final at ${a.appealBy}`] : ['open', `${what}; a party may appeal until ${a.appealBy}`];
-      // SimChain only: a party appeal, and the appeal-expiry timeout that closes it.
-      if (a.state === 'open') return now >= ms(a.decideBy!) ? ['final', `${what}; the appeal went undecided, final at ${a.decideBy}`] : until(a.decideBy, `${what}; the appeal adjudicator decides`, 'appeal-expiry');
-      return ['final', `${what}; appeal ${a.state}, final at ${a.closedAt}`];
+      return ['final', c.via === 'first_instance' ? `${what}; final at ${c.settledAt}` : `${what} (${c.via}); final at ${c.settledAt}`];
     }
     // A transaction on SimChain (SimChain only); on the phase-one contracts the operators record the expiry by their clock, with no transaction.
     case 'Offered':
@@ -642,8 +524,6 @@ function idOf(s: Submission): string {
       return s.agree.commitmentId;
     case 'deliver':
       return s.delivery.commitmentId;
-    case 'appeal':
-      return s.appeal.commitmentId;
     case 'trigger':
       return s.commitmentId;
     default:

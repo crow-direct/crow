@@ -57,18 +57,12 @@ function describeRaw(e: DemoEvent): string {
         : `None excluded by the ${CAST.club.name} rulebook.`;
       return `${who} reads ${e.registrations} published adjudicators and proposes ${slate(e.proposed)}. ${why} ${offChain}`;
     }
-    case 'adjudicator-agreement': {
-      const frees = new Set(e.bonds.map((b) => b.free.amount));
-      const bond =
-        frees.size === 1 && e.bonds[0]
-          ? `free bond ${formatAmount(e.bonds[0].free)} covers ${formatAmount(e.bondRequired)}`
-          : `free bond covers ${formatAmount(e.bondRequired)} (${e.bonds.map((b) => `${nameOf(b.who)} ${formatAmount(b.free)}`).join(', ')})`;
-      return `${who} checks all three against its own policy (${[...e.policy, bond].join(', ')}) and agrees; the offer names exactly these. ${offChain}`;
-    }
+    case 'adjudicator-agreement':
+      return `${who} checks all three against its own policy (${e.policy.join(', ')}) and agrees; the offer names exactly these. ${offChain}`;
     case 'offer':
       return `${who} offers ${formatAmount(e.price)} plus a ${formatAmount(e.fee)} adjudication fee, commitment ${short(e.commitmentId)}. The two agents chose the adjudicators: ${nameOf(e.primary)} (primary), ${nameOf(e.fallback)} (fallback), ${nameOf(e.appeal)} (appeal). Disclosure: ${e.disclosure}.`;
     case 'acceptance':
-      return `${who} accepts the commitment and reserves ${formatAmount(e.bondReserved)} of its bond; panel seed committed as ${short(e.seedCommitment)}.`;
+      return `${who} accepts the commitment; panel seed committed as ${short(e.seedCommitment)}.`;
     case 'hold':
       return `${who} signs and holds ${formatAmount(e.amount)} in escrow in one call, ${relay(e.via)}. Neither party can move it alone.`;
     case 'delivery':
@@ -134,7 +128,7 @@ function describeRaw(e: DemoEvent): string {
       return `${who} decrypts ${group(e.bytes)} bytes; ${short(e.plaintextSha256)} ${match}.${stripped}`;
     }
     case 'finality':
-      return `${nameOf(e.payee)}'s payment is final at the decision. The other party can appeal for ${group(e.appealWindowSec)} s; if it wins, ${nameOf(e.bondHolder)}'s bond pays ${formatAmount(e.bondAtRisk)}. Nothing takes the payment back from escrow.`;
+      return `${nameOf(e.payee)}'s payment is final at the decision, and so is the deal: 0 party appeals follow it. Nothing takes the payment back from escrow.`;
     case 'receipt':
       return `${who} signs a receipt, ${short(e.receiptHash)}.`;
     case 'neutrality': {
@@ -142,7 +136,7 @@ function describeRaw(e: DemoEvent): string {
       return `NEUTRALITY: ${labelOf(e.target)} ${verb}. ${e.consequence}.`;
     }
     case 'balances': {
-      const rows = e.rows.map((r) => `${nameOf(r.who)} ${formatAmount(r.amount)}${r.reserved ? ` (${formatAmount(r.reserved)} reserved)` : ''}`).join('; ');
+      const rows = e.rows.map((r) => `${nameOf(r.who)} ${formatAmount(r.amount)}`).join('; ');
       return `Balances ${e.label}: ${rows}.`;
     }
     case 'signed':

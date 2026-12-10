@@ -11,7 +11,6 @@ const EXEMPT: Record<string, string> = {
   'examples/e2e-round.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-direct.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-escalation.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
-  'examples/e2e-scenarios-appeal.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-silent.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-settle.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'tests/metrics/pitch-evidence-direct.test.ts': 'a measurement run by scripts/metrics/pitch-evidence.mjs direct, not a regression gate (T-425)',
@@ -41,6 +40,17 @@ describe('gated test files and CI', () => {
   it('the workflow reads every list in ci/ and names no test path itself', () => {
     for (const list of [...CI_ANVIL_LISTS, CI_DOCS_LIST, CI_MACOS_LIST]) expect(workflow).toContain(list);
     expect(workflow.match(/[\w./-]+\.test\.ts/g) ?? []).toEqual([]);
+  });
+
+  it.each([
+    ['docs/operations.md', false],
+    ['README.md', false],
+    ['apps/slack-app/src/app.ts', false],
+    ['apps/demo-cloud/src/worker.ts', true],
+    ['packages/core/src/index.ts', true],
+    ['pnpm-lock.yaml', true],
+  ])('the Worker end-to-end deal runs for %s: %s', (path, runs) => {
+    expect(new RegExp(workflow.match(/WORKERS='([^']+)'/)![1]).test(path)).toBe(runs);
   });
 
   it('every gated test file is named in CI or exempt here with a reason', () => {

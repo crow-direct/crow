@@ -4,7 +4,6 @@ export type CastKey =
   | 'benchA'
   | 'benchB'
   | 'benchC'
-  | 'backer'
   | 'observer'
   | 'club'
   | 'op1'
@@ -38,7 +37,6 @@ export interface JudgeSeat {
 export interface BalanceRow {
   who: CastKey;
   amount: Amount;
-  reserved?: Amount;
 }
 
 interface At {
@@ -97,16 +95,9 @@ export interface JudgingTiming {
 
 export type DemoEvent =
   | (At & { kind: 'adjudicator-proposal'; actor: CastKey; registrations: number; rules: string[]; considered: ConsideredAdjudicator[]; proposed: SlateKeys })
-  | (At & {
-      kind: 'adjudicator-agreement';
-      actor: CastKey;
-      agreed: SlateKeys;
-      policy: string[];
-      bondRequired: Amount;
-      bonds: { who: CastKey; free: Amount }[];
-    })
+  | (At & { kind: 'adjudicator-agreement'; actor: CastKey; agreed: SlateKeys; policy: string[] })
   | (At & { kind: 'offer'; actor: CastKey; commitmentId: string; price: Amount; fee: Amount; primary: CastKey; fallback: CastKey; appeal: CastKey; disclosure: 'public' | 'judgment' | 'private' })
-  | (At & { kind: 'acceptance'; actor: CastKey; bondReserved: Amount; seedCommitment: string })
+  | (At & { kind: 'acceptance'; actor: CastKey; seedCommitment: string })
   | (At & { kind: 'hold'; actor: CastKey; amount: Amount; via: Via })
   | (At & { kind: 'delivery'; actor: CastKey; deliveryHash: string; plaintextSha256: string; ciphertextBytes: number; keyRecipients: CastKey[]; via: Via })
   | (At & { kind: 'checks'; actor: CastKey; results: CheckResult[] })
@@ -127,7 +118,7 @@ export type DemoEvent =
   | (At & { kind: 'escalation'; actor: CastKey; to: CastKey; reason: string; panelSize: number; families: number })
   | (At & { kind: 'settlement'; actor: CastKey; settlement: 'release' | 'refund' | 'mutual'; payouts: { to: CastKey; amount: Amount; reason: string }[]; keyReleasedTo?: CastKey; via: Via })
   | (At & { kind: 'open'; actor: CastKey; plaintextSha256: string; matchesDelivery: boolean; bytes: number; stripped?: { what: string; count: number } })
-  | (At & { kind: 'finality'; actor: CastKey; payee: CastKey; appealWindowSec: number; bondAtRisk: Amount; bondHolder: CastKey })
+  | (At & { kind: 'finality'; actor: CastKey; payee: CastKey })
   | (At & { kind: 'receipt'; actor: CastKey; receiptHash: string })
   | (At & { kind: 'neutrality'; actor: CastKey; target: CastKey; failure: 'refused' | 'offline' | 'revoked'; consequence: string; via?: Via })
   | (At & {

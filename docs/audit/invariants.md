@@ -33,7 +33,7 @@ No invariant counts a refused funding. The handler's out-of-order offers, unrepr
 Three invariants of the vault and the party appeal are not in phase one: T-346 removed them with the vault, and its task file says why.
 
 What the suite does not check [inferred]:
-- Party appeals and bonds: not in phase one. SimChain keeps both, and the formal model's full profile checks their bookkeeping.
+- Party appeals and bonds: not in phase one. The formal model has neither, in either profile (crow-spec ADR-0072, D133).
 - Tokens with transfer fees or callbacks: the handler uses mock ERC-3009 tokens. A phase-one deployment's token must be a plain ERC-20 with ERC-3009 ([`scope.md`](scope.md)).
 - The beacon: the handler runs the local-chain test beacon from `Base.sol`, not drand. The drand verifier has its own unit and cross-check tests, and the margin's tests are `BeaconMargin.t.sol`.
 
@@ -103,11 +103,11 @@ The contract refuses at funding terms whose deadlines are not strictly ordered `
 | `AtomicKey` | action property | both | The key moves only in a step that pays out the escrow, every step into Released carries it, and it is never taken back | model only; no invariant. `_settleDecision` emits `KeyReleased` in the capture's transaction [inferred]; unit tests check the event (`Decide.t.sol`, `Settle.t.sol`, `LateWorkKey.t.sol`) but not that it shares the capture's transaction |
 | `NoCaptureAfterExpiry` | action property | both | After the escrow's expiry, whatever leaves it goes to the payment address in full | model only; no invariant. The escrow enforces it (`E:277`) [inferred]; `PhaseOneRedTeam.t.sol` warps to `authorizationExpiry` |
 | `FundedSettles` | liveness | both | Every funded commitment reaches Released, Refunded or Settled | `invariant_timeoutsExactlyWhenDue` (a due timeout always succeeds) [inferred] |
-| `PhaseOneCuts` | invariant | phase one | No party appeal, no bond, no `Expired` and no `Defaulted` state | the phase-one ABI (`PhaseOneNoBonds.t.sol`) |
-| `SignersHoldNothing` | invariant | phase one | A signing address apart from its money address holds nothing | `invariant_signingAddressesMoveNoMoney` |
-| `BondMoneyLands`, `FundedFinal`, `OfferEnds`, `BondsFreed` | action property, liveness | full; SimChain only | The full protocol's appeal and bond money, the appeal state's close, an offer's recorded expiry, and every encumbered bond freed | none: not in phase one |
+| `PhaseOneCuts` | invariant | phase one | No `Expired` and no `Defaulted` state | the phase-one ABI (`Stage` has neither; `NoOfferExpiry.t.sol` for `Expired`) |
+| `SignersHoldNothing` | invariant | both | A signing address apart from its money address holds nothing | `invariant_signingAddressesMoveNoMoney` |
+| `OfferEnds` | liveness | full; SimChain only | Every offer ends, expired or paid out | none: not in phase one |
 
-`formal/README.md` lists each planted fault with the property it must fail ("Configs") and maps each phase-one action and variable to a contract line ("Model to code: phase one"), and the full profile to SimChain ("Model to code: full profile"). Its citations are pinned at the lane's commit `74fa299`, before the freeze, and are not yet pinned at the tag `contracts-phase-one-1`. Not in phase one: the model's `Expire`, `FileAppeal`, `DecideAppeal`, `ExpireAppeal`, `TickAppeal` and `ApplyDefault` steps, which the phase-one profile disables.
+`formal/README.md` lists each planted fault with the property it must fail ("Configs") and maps each phase-one action and variable to a contract line ("Model to code: phase one"), and the full profile to SimChain ("Model to code: full profile"). Its citations are pinned at the lane's commit `74fa299`, before the freeze, and are not yet pinned at the tag `contracts-phase-one-1`. Not in phase one: the model's `Expire` and `ApplyDefault` steps, which the phase-one profile disables.
 
 ### Where the model and the contract differ
 
@@ -125,7 +125,7 @@ An auditor comparing the phase-one profile with the contract will find these [do
 | Has no contract signer that changes its answer | Calls ERC-1271 signers in every check |
 | Makes the offer, the acceptance and the agreement three steps | Checks all three in one call (`agreeAndFund`) |
 
-The appeal fee, default compensation from bonds and bond coverage are in the full profile only; SimChain only.
+The appeal fee, default compensation from bonds and bond coverage are in neither the model nor the phase-one contracts (crow-spec ADR-0072, D133).
 
 ## Other property tests
 

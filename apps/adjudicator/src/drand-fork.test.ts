@@ -143,7 +143,7 @@ describe.skipIf(!forkReady)(`drand quicknet decisions on a Sepolia fork (T-217)$
       const body = { principal: principal.address, agent: who.address, clubId: club.id, scope: { roles: ['buyer', 'seller'], maxPerCommitment: big, maxDaily: big, expiresAt: plusSeconds(start, 86_400) }, nonce: keccak256(stringToBytes(`mandate/${who.name}/${start}`)), issuedAt: start } as Omit<Mandate, 'signature'>;
       mandates.push({ ...body, signature: await signMessage(principal.key, domain, { ...body, type: 'Mandate' } as UnsignedMessage) } as Mandate);
     }
-    const genesis: Genesis = { start, simSeed: keccak256(stringToBytes('t-217-fork')), chainId: deployment.chainId, token, clubs: [club], mandates, members: [], balances: {}, bonds: {} };
+    const genesis: Genesis = { start, simSeed: keccak256(stringToBytes('t-217-fork')), chainId: deployment.chainId, token, clubs: [club], mandates, members: [], balances: {} };
     const evm = await EvmSettlement.restore(chain, genesis);
 
     const price = 5_000_000n;

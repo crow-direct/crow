@@ -8,10 +8,22 @@ node tools/procure/procure.ts check <folder>
 node tools/procure/procure.ts run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] "<job>" | -
 node tools/procure/procure.ts approve <folder> <request> fund|skip --by <identity>
 node tools/procure/procure.ts show <folder> <job> status|details|why|work|chart
+node tools/procure/procure.ts refund <folder> <job> - < seller-signed-refund.json
 node tools/procure/procure.ts resume <folder>
+node tools/procure/procure.ts rehearse <folder> --job-id <id> [--requester <id>] [--reuse-today] "<buy lines>" | -
+node tools/procure/procure.ts tasks <folder>
 ```
 
-Exit status: 0 released, 3 waiting for an approver, 4 not bought (refused, declined or refunded), 5 refused by the vault, 1 error.
+Exit status: 0 released, or a refund by agreement approved; 3 waiting for an approver; 4 not bought (refused, declined or refunded); 5 refused by the vault; 1 error.
+
+**A rehearsal** runs a structured request up to the approval card and funds nothing. It parses the request, checks the grant, takes the seller's free quote, and checks the offer against the rules, the grant's counts and the vault balance. It ends with one `rehearsal` line: `pass`, every finding, and the `card` an approver would see (the task, the seller, the scope, the total in base units, the delivery time, and whether it buys on its own or asks). `owners: true` marks a finding that is the owners' to fix: a grant that does not cover the rules, or a vault that holds less than the purchase needs (a note, not a failure: the run asks for funds as usual). A pass ends the job `rehearsed` (exit 0) and adds a line to `rehearsals.jsonl`; a failure exits 4. `--reuse-today` answers from a pass earlier that UTC day for the same task, scope and budget, with no new quote.
+- It costs one quote: the seller signs an offer that lapses unfunded. Nothing is written on the chain.
+- It refuses plain words (they need the models) and tasks that buy through the seller's inbox (an inbox quote is a real proposal, which `resume` would carry on after a restart).
+- A pass says nothing about the run's price: the run quotes again and makes every check again.
+
+**`tasks`** prints one JSON line per approved task: `task`, `seller` (its name), `fields` (the task's scope rules) and `mostBaseUnits` (the lower of the task's `most` and `mostPerJob`). It prints no address, link or approver.
+
+**A seller that cannot price a quote** may say why in `cause` (`site/ref/seller-adapter.txt`). The runner reports it as `sellerCause` (`{code, apiStatus?, retryAfterSec?}`) on `quote.failed` and `job.end`, with `sellerCauseText`, its own sentence for it, such as "its API answered HTTP 500". It takes only the listed codes and bounded numbers, and writes its own words for them. On the vault client's route it reads the seller's answer from the client's error line and matches only the sentences Crow's seller adapter writes. With `waitSec`, it stops asking at once on a cause that does not clear by asking again.
 
 **A request that names another seller.** The rules choose the seller. When a request names a seller other than the task's approved one, by `from`, `via`, `through`, `trading as` or a `seller:` line, the runner buys nothing and ends the job `refused` with `sellerConsent`: the task, the approved seller, the name the request gave and the most it would pay. A request that names the approved seller by its id, name or alias goes ahead. The classifier always reads the whole request, and says with `onlySeller` whether the seller is the only thing that keeps it from routine. A chat app asks its requester, and on a yes runs the same words again with `--seller-consent <task>`. That run records a `seller.consent` line, tells the buyer model what was agreed, and buys from the rules' seller under every other rule: a request unusual for any other reason still goes to an approver. It asks again when the request matches another task.
 
@@ -121,6 +133,13 @@ node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder>
 - Like `adopt`, `adopt-vault` takes only a folder with a `.planned` mark, here one `setup` wrote, and removes the mark after the move, so a folder is adopted once and `adopt` and `adopt-vault` never take each other's folders.
 - `adopt-vault` does not change `owner.json`. Until the next deploy rewrites it from the new agent folder, limit, seller and pause commands refuse with "the current agent belongs to another vault".
 - The chat messages of this flow carry no address or hash; the Slack app's log keeps them.
+
+### A refund by agreement before delivery
+
+A funded deal the seller cannot deliver can come back before its deadline when both parties sign one full refund (`site/ref/after-funding.txt`, settlement by agreement). The seller signs first, for example through its adapter's `POST /deals/<id>/refund`, and the runner signs the vault's half only after a listed approver says yes. This is the interim path until a seller can cancel on its own (crow-direct/crow#1159).
+
+- `refund <folder> <job> -` reads the seller's signed answer on stdin and checks it against both operators: the served terms agree and hash to the job's deal, the vault is the buyer and the payment address, every operator reads `Held`, the settlement pays the whole price, and only the price, to the vault in the pinned token, with `deliveryHash` null and `releaseKey` false, at least 600 s before it expires, and the seller's signature recovers to the terms' seller over the typed data the runner rebuilds under the pinned domain. The amount back must equal the job's hold. It signs nothing. On a pass it writes `refund.json` in the job folder and reports `refund.needed` with a request ID, the amount back and the task's approvers; the chat app posts a card with Approve refund and Decline. Exit status 3 waiting for an approver, 4 refused.
+- `approve <folder> <request> fund|skip --by <identity>` answers the card through the purchase path: only a listed approver of the job's task, only before the seller's expiry less 600 s, once. On a yes the vault client checks everything again from the operators, signs the MutualSettlement with the agent key, wraps the signature for the vault (`abi.encode(module, mutualMessage(id, vault, settlement), signature)`, which the vault answers through ERC-1271), asks the vault on chain whether it accepts it, and only then submits to the operators' `/v1/commitments/<id>/settlements`. It reports `refund.settled` once every operator reads `Settled`, and the job ends `refunded` with `refund.byAgreement`. A runner already following the deal ends the job the same way when it sees `Settled`. The same answer again replays; a different one is refused; a decline signs nothing and the deal stays held until its deadline. A submit that may have reached an operator without a confirmed `Settled` reports `refund.unconfirmed`, never "not signed"; the follower still ends the job `refunded` if it settles, and a fresh seller refund (a new nonce) can be staged. One signing runs at a time per job (`.refund-signing`).
 
 ### A vault that holds less than the purchase needs
 

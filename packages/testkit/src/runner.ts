@@ -50,24 +50,15 @@ function settlementRefusal(s: SettlementBackend): string | null {
 }
 
 /**
- * Fixtures that stay SimChain-only: until Phase 4 economics are on chain (T-202 Decisions, question 4), and, since
- * T-346, because the phase-one contracts have no party appeal and no bond (SC-7, ADR-0031). SimChain keeps both as
- * the full protocol's reference. A local run prints this list; nothing else is skipped. Each reason names what the
- * contract does not do.
+ * Fixtures that stay SimChain-only because the contract does not do what they test. A local run prints this list;
+ * nothing else is skipped. Each reason names what the contract does not do. None is left since adjudicator bonds left
+ * SimChain (crow-spec ADR-0072).
  */
 export const LOCAL_EXCLUSIONS: Readonly<Record<string, string>> = {
-  'neutrality.fallback-lacks-check-kind': 'Phase 4: seller compensation from the primary and fallback bonds on default (triggerDefault refunds the buyer only); not in phase one: no bonds (SC-7, ADR-0031)',
-  'neutrality.adjudicator-and-fallback-offline': 'Phase 4: seller compensation from the primary and fallback bonds on default (triggerDefault refunds the buyer only); not in phase one: no bonds (SC-7, ADR-0031)',
-  'neutrality.appeal-adjudicator-offline-after-escalation': 'Phase 4: seller compensation from the appeal adjudicator’s bond on default; not in phase one: no bonds (SC-7, ADR-0031)',
-  'honest-seller-survives-judge-noise-on-appeal': 'Phase 4: the rulebook appeal fee is not collected on chain and the appeal bond rate is not checked; not in phase one: no party appeals (SC-7, ADR-0031)',
-  'neutrality.store-withholds-reference': 'not in phase one: the default pays the seller from the primary and fallback bonds on SimChain, and phase one has no bonds (SC-7, ADR-0031)',
-  'error.early-accept-wrong-key-envelope': 'not in phase one: a party appeal step, and phase one has no party appeals (SC-7, ADR-0031)',
-  'error.coverage-exceeded': 'not in phase one: the bond coverage refusal, and phase one has no bonds (SC-7, ADR-0031)',
-  'attack.adjudicator-self-dealing': 'not in phase one: the bond coverage refusal, and phase one has no bonds (SC-7, ADR-0031)',
 };
 
 const DEFAULT_DIFFERENCE_REASON =
-  'not in phase one: `triggerDefault` refunds in the same call, so no Defaulted state, and the default pays the seller nothing from the bonds; SimChain keeps both (SC-7, ADR-0031; formal/README.md, The two profiles, Default)';
+  "not in phase one: `triggerDefault` refunds in the same call, so no Defaulted state; SimChain's full profile keeps the two-step default (ADR-0031; formal/README.md, The two profiles, Default)";
 
 /**
  * Fixtures that run on the contract and differ from their SimChain run by exactly these transcript lines (D88).
@@ -75,37 +66,26 @@ const DEFAULT_DIFFERENCE_REASON =
  * run fails a fixture whose difference is not exactly its entry (no entry means no lines), and fails an entry whose
  * fixture no longer differs. Distinct from LOCAL_EXCLUSIONS: these fixtures still run on the contract.
  */
+const defaultDifference = (step: number, from: 'FallbackJudging' | 'Escalated'): { reason: string; diff: readonly string[] } => ({
+  reason: DEFAULT_DIFFERENCE_REASON,
+  diff: [
+    `- step ${step}: anyone | trigger_default | op-2 | ok | Defaulted`,
+    `+ step ${step}: anyone | trigger_default | op-2 | ok | Refunded`,
+    `- states: Offered > AcceptedByAdjudicator > Agreed > Held > Delivered > ${from} > Defaulted > Refunded`,
+    `+ states: Offered > AcceptedByAdjudicator > Agreed > Held > Delivered > ${from} > Refunded`,
+    `- events step ${step}: default.triggered`,
+    `- events step ${step + 1}: settlement.refunded`,
+    `+ events step ${step}: default.triggered, settlement.refunded`,
+  ],
+});
+
 export const LOCAL_KNOWN_DIFFERENCES: Readonly<Record<string, { reason: string; diff: readonly string[] }>> = {
-  'neutrality.store-withholds-delivery': {
-    reason: DEFAULT_DIFFERENCE_REASON,
-    diff: [
-      "- step 11: anyone | trigger_default | op-2 | ok | Defaulted",
-      "+ step 11: anyone | trigger_default | op-2 | ok | Refunded",
-      "- states: Offered > AcceptedByAdjudicator > Agreed > Held > Delivered > FallbackJudging > Defaulted > Refunded",
-      "+ states: Offered > AcceptedByAdjudicator > Agreed > Held > Delivered > FallbackJudging > Refunded",
-      "- balances after apply_default_outcome: atlas-buyer=10000000000 tidewater-seller=2000000000 bench-a=24000000000 bench-b=24000000000 bench-c=25000000000",
-      "+ balances after apply_default_outcome: atlas-buyer=10000000000 bench-a=25000000000 bench-b=25000000000 bench-c=25000000000",
-      "- events step 11: default.triggered",
-      // SimChain only, not in phase one: the bonds pay the seller on default.
-      "- events step 12: settlement.refunded, bond.slashed, bond.slashed",
-      "+ events step 11: default.triggered, settlement.refunded",
-    ],
-  },
-  'neutrality.store-drops-standing-ciphertext': {
-    reason: DEFAULT_DIFFERENCE_REASON,
-    diff: [
-      "- step 12: anyone | trigger_default | op-2 | ok | Defaulted",
-      "+ step 12: anyone | trigger_default | op-2 | ok | Refunded",
-      "- states: Offered > AcceptedByAdjudicator > Agreed > Held > Delivered > FallbackJudging > Defaulted > Refunded",
-      "+ states: Offered > AcceptedByAdjudicator > Agreed > Held > Delivered > FallbackJudging > Refunded",
-      "- balances after apply_default_outcome: atlas-buyer=10000000000 tidewater-seller=2000000000 bench-a=24000000000 bench-b=24000000000 bench-c=25000000000",
-      "+ balances after apply_default_outcome: atlas-buyer=10000000000 bench-a=25000000000 bench-b=25000000000 bench-c=25000000000",
-      "- events step 12: default.triggered",
-      // SimChain only, not in phase one: the bonds pay the seller on default.
-      "- events step 13: settlement.refunded, bond.slashed, bond.slashed",
-      "+ events step 12: default.triggered, settlement.refunded",
-    ],
-  },
+  'neutrality.adjudicator-and-fallback-offline': defaultDifference(12, 'FallbackJudging'),
+  'neutrality.appeal-adjudicator-offline-after-escalation': defaultDifference(10, 'Escalated'),
+  'neutrality.fallback-lacks-check-kind': defaultDifference(11, 'FallbackJudging'),
+  'neutrality.store-drops-standing-ciphertext': defaultDifference(12, 'FallbackJudging'),
+  'neutrality.store-withholds-delivery': defaultDifference(11, 'FallbackJudging'),
+  'neutrality.store-withholds-reference': defaultDifference(10, 'FallbackJudging'),
 };
 
 export function parityProblem(diff: readonly string[], known: readonly string[] | undefined): string | null {

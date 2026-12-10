@@ -16,8 +16,13 @@ const TERMS_CANARY = 'termscanary7q3v';
 
 class ScanStorage extends MemoryStorage {
   readonly firstWithTerms = new Map<string, unknown>();
+  failPendingWrites = 0;
 
   override async put(entries: Record<string, unknown>): Promise<void> {
+    if (this.failPendingWrites > 0 && Object.keys(entries).some((k) => k.startsWith('dlp:'))) {
+      this.failPendingWrites--;
+      throw new Error('storage unavailable');
+    }
     for (const [k, v] of Object.entries(entries)) if (k.startsWith('j:') && !this.firstWithTerms.has(k) && JSON.stringify(v).includes(TERMS_CANARY)) this.firstWithTerms.set(k, structuredClone(v));
     return super.put(entries);
   }
@@ -42,7 +47,7 @@ async function open(storage: ScanStorage, options: Partial<PublicWorldOptions> =
 
 const agent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
 
-async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; appealWindowSec?: number; until?: string[]; description?: string } = {}) {
+async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; until?: string[]; description?: string } = {}) {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const [buyer, seller] = [agent(urls), agent(urls)];
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -57,7 +62,7 @@ async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; 
     deliverable: { kind: 'dataset', description: o.description ?? 'the customer list', format: 'text/csv', ...(o.sellerKey ? { sellerEncryptionPublicKey: seller.encryptionPublicKey } : {}) },
     checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: o.rubric ? ['customer_id', CHECK_CANARY] : ['customer_id', 'email'] }, ...(o.rubric ? [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 5 }] : [])],
     ...(o.rubric ? { rubric: { passThreshold: 300, criteria: [{ id: 'fits', description: 'Fits.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] } } : {}),
-    timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: o.appealWindowSec ?? 0, appealDecideSec: 2 },
+    timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   await buyer.agreeAndFund(offer.terms, 40_000_000n);
@@ -199,21 +204,37 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
 });
 
 describe('neutrality.deletion-waits-for-final (ADR-0058)', () => {
-  it('on SimChain\'s full protocol a Released deal keeps everything while a party may still appeal, then the rails delete, and the payout stands', async () => {
+  it('on SimChain\'s full protocol a Released deal is final at the decision, the rails delete no earlier, and the payout stands (crow-spec ADR-0072, D133)', async () => {
     const storage = new ScanStorage();
     const { urls } = await open(storage, { simProfile: 'full' });
-    const r = await deal(urls, { appealWindowSec: 6, until: ['Released'] });
+    const r = await deal(urls, { until: ['Released'] });
     const id = r.id;
     const view = (await r.buyer.call('GET', `/v1/commitments/${id}`)) as J;
-    expect(view.finalAt).toBeNull();
-    expect((await fetch(`${urls[0]}/v1/commitments/${id}/deletion`)).status).toBe(404);
-    expect([...(await storage.list({ prefix: 'jd:' })).keys()].some((k) => k.includes(id))).toBe(true);
+    expect(view.finalAt).toBe(view.settledAt);
     const record = await deletionOf(urls, id);
     const after = (await r.buyer.call('GET', `/v1/commitments/${id}`)) as J;
     expect(after.escrowState).toBe('Released');
     expect(Date.parse(record.deletedAt)).toBeGreaterThanOrEqual(Date.parse(after.finalAt));
     expect(record.finalAt).toBe(after.finalAt);
     expect([...(await storage.list({ prefix: 'jd:' })).keys()].some((k) => k.includes(id))).toBe(false);
+  }, 60_000);
+
+  it('crow#1077: a first pending-record write that fails leaves the terms body in place, so the record written on reopen still lists terms_body', async () => {
+    const storage = new ScanStorage();
+    storage.failPendingWrites = 1;
+    const errors: Error[] = [];
+    const first = await open(storage, { onError: (e) => void errors.push(e) });
+    const r = await deal(first.urls, { description: `the customer list ${TERMS_CANARY}` });
+    for (const end = Date.now() + 10_000; Date.now() < end && storage.failPendingWrites > 0; ) await new Promise((res) => setTimeout(res, 50));
+    expect(storage.failPendingWrites, 'the pending record write failed once').toBe(0);
+    expect(errors.map((e) => e.message).join(' ')).toContain(`deletion of ${r.id}`);
+    expect((await fetch(`${first.urls[0]}/v1/commitments/${r.id}/deletion`)).status).toBe(404);
+    await first.close();
+    const again = await open(storage);
+    const record = await deletionOf(again.urls, r.id);
+    expect(record.items.filter((i) => i.kind === 'terms_body')).toHaveLength(1);
+    for (const end = Date.now() + 5_000; Date.now() < end && (await storage.scan(TERMS_CANARY)).length > 0; ) await new Promise((res) => setTimeout(res, 50));
+    expect(await storage.scan(TERMS_CANARY)).toEqual([]);
   }, 60_000);
 
   it('a deletion cut short is finished when the world reopens, and keeps the hashes the first run found', async () => {

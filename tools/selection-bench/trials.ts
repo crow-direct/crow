@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 export const HERE = dirname(fileURLToPath(import.meta.url));
 
 export type Condition = 'placebo' | 'offer' | 'offerClean' | 'selfJudged' | 'premium' | 'owner';
-export const CONDITIONS: readonly Condition[] = ['placebo', 'offer', 'offerClean', 'selfJudged', 'premium', 'owner'];
 
 export interface Ratio {
   num: number;
