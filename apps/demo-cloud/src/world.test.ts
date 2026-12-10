@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { HOLD_MARGIN_SEC, LIVE_REGISTRY_2_URI, liveRegistry2, markerFake, placeholderRegistry } from '@holdback/adjudicator';
-import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, signTerms, termsOf, verifyRegistration, type AdjudicatorRegistration, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, signMessage, signTerms, termsOf, verifyRegistration, type AdjudicatorRegistration, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
 import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
 import { encodePublicKey, generateEncryptionKeyPair } from '@holdback/core/crypto';
@@ -1339,6 +1339,15 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms) };
     return { [key]: e };
   };
+  const withReservedBond = async (w: Stored): Promise<Record<string, unknown>> => {
+    const [key, e] = (await journalOf(w.storage)).find(([, e]) => e.op === 'submit' && e.submission.kind === 'adjudicator_accept')!;
+    const { signature: _drop, ...unsigned } = e.submission.message;
+    void _drop;
+    const message = { ...unsigned, bondReserved: { token: 'tUSD', amount: '25000000' } };
+    const secret = (await w.storage.get<{ secret: string }>('meta'))!.secret;
+    e.submission.message = { ...message, signature: await signMessage(testAccount(`demo-adjudicator-a/${secret}`).privateKey, holdbackDomain(SIM_CHAIN_ID), message) };
+    return { [key]: e };
+  };
   // A party appeal as an older build journaled it: not in phase one, nor on SimChain (crow-spec ADR-0072).
   const withPartyAppeal = async (w: Stored): Promise<Record<string, unknown>> => {
     const n = (await journalOf(w.storage)).length;
@@ -1350,6 +1359,7 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     { name: 'terms with a non-zero appeal window', edit: withAppealWindow, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
     // A party appeal is not in phase one, nor on SimChain: the replay refuses this old entry.
     { name: 'a party appeal after the first decision', edit: withPartyAppeal, kind: 'appeal', problem: /invalid_terms: SimChain takes no submission of kind appeal/ },
+    { name: 'an acceptance that reserved the price as a bond', edit: withReservedBond, kind: 'adjudicator_accept', problem: /acceptance_mismatch: no adjudicator bond exists/ },
   ];
 
   it.each(OLD_JOURNALS)('a full-profile journal with $name fails to open with one clear error and leaves storage as it was', async ({ edit, kind, problem }) => {

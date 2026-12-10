@@ -529,6 +529,19 @@ describe('no adjudicator bond (crow-spec ADR-0072, D133)', () => {
     await w.ok(w.deal.trigger('apply_default'));
     expect([await w.bal(w.cast.buyer), await w.bal(w.cast.seller)]).toEqual([10_000_000_000n, 1_000_000_000n]);
   });
+
+  it.each([{}, { phaseOne: true }])('a genesis an older build wrote, still carrying bonds, mints nothing for them and the ledger conserves, %o', async (over) => {
+    const w = await world(over);
+    await delivered(w);
+    await w.ok(w.deal.decide('primary', 'accept'));
+    const legacy = { ...w.genesis, bonds: { [w.cast.primary.address]: { junior: '25000000000', senior: '5000000000' } } };
+    const chain = new SimChain(legacy as typeof w.genesis);
+    expect(chain.minted()).toBe(10_000_000_000n + 1_000_000_000n);
+    expect(Object.keys(chain.ledger()).every((k) => /^0x[0-9a-f]{40}$/.test(k))).toBe(true);
+    const replayed = await SimChain.replay(legacy as typeof w.genesis, w.chain.journal());
+    expect(replayed.digest()).toBe(w.chain.digest());
+    expect(replayed.minted()).toBe(w.chain.minted());
+  });
 });
 
 describe('idempotency and resubmission', () => {
