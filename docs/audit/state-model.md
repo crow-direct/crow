@@ -2,7 +2,7 @@
 
 ## Summary
 
-This page lists every state a deal can be in on chain under the phase-one contracts: the rules contract and the Commerce Payments escrow, at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). Phase one has no party appeals and no bonds (D57). SimChain keeps the full protocol, appeals and bonds included; this page does not describe it. The model of the contracts the live demo settled on until 2026-11-13 (EIP-712 domain 0.7, with party appeals and the bond vault) is `main`'s version of this page at commit `e29d387`; this page calls it the 0.7 model. This page changes no code.
+This page lists every state a deal can be in on chain under the phase-one contracts: the rules contract and the Commerce Payments escrow, at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). Phase one has no party appeals and no bonds (D57). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D132); this page does not describe it. The model of the contracts the live demo settled on until 2026-11-13 (EIP-712 domain 0.7, with party appeals and the bond vault) is `main`'s version of this page at commit `e29d387`; this page calls it the 0.7 model. This page changes no code.
 
 - **Each legal word is one row of section 9.3** (P01 to P17), and each row names the function that writes it [measured: read in `HoldbackRules.sol`].
 - **Every other combination is illegal** (section 4), each with the code that makes it unreachable [inferred from reading every write to the word]. `invariant_legalDealStates` checks every deal against section 9.3's rows after every step of the fuzzing campaign [documented: its NatSpec in `contracts/test/invariant/RulesInvariants.t.sol`]. One state is reachable that the word does not show: a funded deal whose escrow the buyer's payment address has already emptied (section 5.2).
@@ -268,13 +268,13 @@ Verdicts: **enforce** (the contract refuses a value it cannot honour), **remove*
 
 | # | Field | Verdict | Reason |
 | --- | --- | --- | --- |
-| 1 | `timing.maxSubmissions` | **Enforced:** the contract refuses terms where it is not 1 (`agreeAndFund`) | The contract takes one attempt (`_acceptDelivery`). The schema allows 1 to 3 for the full protocol, which SimChain runs |
+| 1 | `timing.maxSubmissions` | **Enforced:** the contract refuses terms where it is not 1 (`agreeAndFund`) | The contract takes one attempt (`_acceptDelivery`). The schema allows 1 to 3 for the full protocol |
 | 2 | `timing.disputeBy` | **Enforced:** the contract refuses terms where it is not 0 (`agreeAndFund`; T-529) | An optimistic-mode field. The schema forbids it in `guaranteed_on_decision` (`spec/schemas/commitment.schema.json`), the only mode the contract settles; core encodes its absence as zero (`packages/core/src/eip712.ts`) |
 | 3 | `timing.disputeJudgeSec` | **Enforced:** must be 0 (T-529) | The same |
 | 4 | `timing.disputeFallbackSec` | **Enforced:** must be 0 (T-529) | The same |
 | 5 | `createdAt` | **Assumption** | The seller's claim of when it wrote the terms. No deadline derives from it, and any value settles the same way. Refusing a future value would restrict a parameter the parties manage (D31) |
 | 6 | Delivery `submittedAt` | **Assumption** | The seller's claim. The delivery's time for every deadline is the block time of the call that lands it (`_acceptDelivery`) |
-| 7 | Appeal `filedAt` | Not in phase one: the contract takes no appeal. SimChain keeps it | — |
+| 7 | Appeal `filedAt` | Not in phase one: the contract takes no appeal, nor does SimChain | — |
 | 8 | Decision `appealGround` | **Enforced empty** at every role: the primary and the fallback (`_firstInstance`), and the appeal adjudicator's decision after an escalation (`_escalationDecision`; T-529) | Phase one has no party appeal, so the field has no meaning on chain [measured: `contracts/test/unit/SignedFieldsRefused.t.sol`] |
 | 9 | Decision `beacon.source` | **Assumption** | The contract proves the round against its immutable beacon, so the name is a label. The on-chain proof stays (SC-8 is not cut). If a later decision removes the proof, the name becomes the only link to a beacon, and the contract should then hash its deployment's source name the way it hashes the settlement mode |
 | 10 | Decision `encryptedKeys` | **Assumption** | The envelopes an escalating adjudicator hands to the next one (ADR-0020). The contract sees a hash and cannot check a ciphertext |
@@ -285,7 +285,7 @@ Verdicts: **enforce** (the contract refuses a value it cannot honour), **remove*
 | 15 | `remedy` | **Assumption** | The schema fixes it to `full_refund`, which is what a reject does. A second remedy would need a schema version and contract code |
 | 16 | Delivery `encryptedKeys` recipients; Decision `keyForBuyer` content | **Assumption** | The contract sees hashes and ciphertext. Core checks the recipients; the buyer checks the key it receives. The key proof takes any entry addressed to the buyer, so a delivery with two such entries lets whoever relays the paying call choose which envelope `KeyReleased` carries; the buyer's reference check refuses such a delivery before it signs (`examples/verify.ts`; the whole-diff review's finding I-4) |
 | 17 | The primary's acceptance is named by no other signature | **Assumption;** binding it needs a change to a signed type | The buyer's Agree signs the ID, its own address, a nonce and an expiry (`H.agreeHash`), and the seller signs the ID. Neither names the acceptance, so whoever funds chooses which acceptance to carry. A primary that signed two fixes its seed commitment only at funding. This extends known issue DS-1: the primary already chooses its own panel seed |
-| 18 | `timing.appealWindowSec` | **Enforced:** must be 0 on a phase-one deployment (`agreeAndFund`; ADR-0033 §2b, schema v0.11) | Phase one has no party appeal. SimChain keeps each club's minimum window for the full protocol |
+| 18 | `timing.appealWindowSec` | **Enforced:** must be 0 on a phase-one deployment (`agreeAndFund`; ADR-0033 §2b, schema v0.11) | Phase one has no party appeal. SimChain refuses any value but 0 too |
 
 **Three checks recorded for the outside audit at the first build are built in the fixed build** (T-529; the whole-diff reviews, T-388, findings L-1 and I-1; an outside scan's group G4): the three dispute fields (rows 2 to 4), an escalation decision's appeal ground (row 8) and a primary's beacon fields (row 11). Each is one comparison that refuses with `InvalidMessage` [measured: `contracts/test/unit/SignedFieldsRefused.t.sol`, which replaced the three tests that pinned the first build's behaviour]. Core's phase-one profile refuses the two decision fields too, with the reason, before a relay simulates the call (T-540). The deployed first build still takes all three; [`known-issues.md`](known-issues.md) gives each one's status.
 
@@ -297,7 +297,7 @@ Phase one is an escrow with a neutral decider: hold, deliver, decide (the primar
 
 ### 9.1 What phase one changed from the 0.7 contracts
 
-- **No party appeals and no bond vault** (SC-7, D57; not in phase one, SimChain keeps both). The word has no appeal state, flags or second time. An accept or a reject by the primary or the fallback is final when written (`_firstInstance`); an escalate hands the deal to the appeal adjudicator, whose accept or reject is final too. The appeal adjudicator stays, for escalations only (`_escalationDecision`).
+- **No party appeals and no bond vault** (SC-7, D57; not in phase one, nor on SimChain). The word has no appeal state, flags or second time. An accept or a reject by the primary or the fallback is final when written (`_firstInstance`); an escalate hands the deal to the appeal adjudicator, whose accept or reject is final too. The appeal adjudicator stays, for escalations only (`_escalationDecision`).
 - **No record of an unfunded offer's expiry** (SC-6). The stage list ends at Settled (`enum Stage`), and the operators record `Expired` by their own clock, with no transaction.
 - **Funding refuses terms that settlement cannot process** (SC-5, `agreeAndFund`): deadlines not strictly in order up to `fallbackBy`; `maxSubmissions` other than 1; an `appealDecideSec` of 0; and an `appealWindowSec` other than 0 (ADR-0033 §2b). A zero price stays allowed (ADR-0031 §6; section 12).
 - **Funding refuses terms core cannot represent** (T-380, PR 420): a deadline after 9999-12-31T23:59:59-23:59, an escalation window above 2^32 − 1 s and a hold above 2^120 − 1 base units, each with `Unrepresentable()`.
@@ -405,12 +405,12 @@ Each cut, its decision, and what it changed in the contract. Appendix A lists wh
 | SC-5: refuse deadlines out of order, `maxSubmissions` other than 1, and an `appealDecideSec` of 0 | built (`agreeAndFund`) | A zero price stays allowed (ADR-0031 §6), and `H > 0` stays the funding condition (`E:179`). Verdict 1 of section 8.3 lands here. Finding F-2 stays a stated limit |
 | SC-5b: a settlement in Held cannot name a delivery or release a key | **not cut:** the path stays | None on chain. P15 is reached with or without a named delivery and a key. Core, ADR-0019 and the formal model changed to allow it (T-357), which closed finding F-1 |
 | SC-6: no on-chain record of an unfunded offer's expiry | built | Not in phase one: the stage Expired and its entry point are gone |
-| SC-7: no party appeals and no bonds | built (D57) | Not in phase one; SimChain keeps both. The word lost its appeal state, flags and second time, and gained the closing reason and decider (RF-4) |
+| SC-7: no party appeals and no bonds | built (D57) | Not in phase one, nor on SimChain. The word lost its appeal state, flags and second time, and gained the closing reason and decider (RF-4) |
 | SC-8: no on-chain proof of the beacon | **not cut:** the proof stays for now | None. Had it been cut, the beacon guards of the fallback and escalation decisions would go, and verdict 9 would change |
 
 ## 10. Where this page differs from the formal model, core and the docs
 
-`formal/Holdback.tla` models core in two profiles: the full protocol, which SimChain runs, and phase one, which the contracts run (T-337, T-376). Its README maps each phase-one action and variable to the contract ("Model to code: phase one"). The differences between the phase-one profile and the contract that remain [documented: `formal/README.md`, "Not modelled" and "The two profiles"]:
+`formal/Holdback.tla` models core in two profiles: the full protocol, whose appeals and bonds SimChain no longer runs, and phase one, which the contracts run (T-337, T-376). Its README maps each phase-one action and variable to the contract ("Model to code: phase one"). The differences between the phase-one profile and the contract that remain [documented: `formal/README.md`, "Not modelled" and "The two profiles"]:
 
 | # | The phase-one profile | The contract |
 | --- | --- | --- |
@@ -432,7 +432,6 @@ The 0.7 model's other differences (the Offered states and `Expired`, the two-ste
 Other documents:
 
 - [`docs/architecture.md`](../architecture.md), the transition table, says early accept needs the state Delivered. The contract also takes it in Held with the delivery (`earlyAccept`). The plan's IS-8.
-- [`docs/neutrality.md`](../neutrality.md) describes the full protocol, where defaulting adjudicators' bonds compensate the seller. That is not in phase one: a default refunds the buyer's payment address and pays nobody from a bond (`triggerDefault`).
 - The comment on `Deal.t1` (`IHoldbackRules.sol`) says the last of `triggerFallback`, an escalation or a first-instance decision sets it. After an escalation decision (P10, P11), `t1` is still the escalation's time, and the decision's time is in no field.
 - Core and ADR-0019 took the contract's rule for a settlement in Held that names an unposted delivery (T-357), so finding F-1 is closed.
 - **A late early accept.** Core takes an early accept in Delivered whenever its message is live, whatever the time (`packages/core/src/state.ts`, `messageLive`). The contract has no deadline of its own for it either, but past the escrow's expiry a capture reverts (`E:277`). So with a price above 0 a late early accept reverts on chain and closes the deal in core, and with price 0 it runs no capture, only the fee's void [inferred from `earlyAccept` and section 5.2; no test was run] (added 2026-11-18, T-533).
@@ -480,7 +479,7 @@ What the tests show [measured by the tests]:
 
 ## Appendix A. What is not in phase one
 
-Each cut is deliberate. Nothing in this table is in phase one; SimChain keeps all of it as the full protocol's reference.
+Each cut is deliberate. Nothing in this table is in phase one.
 
 | Not in phase one | What left the model |
 | --- | --- |

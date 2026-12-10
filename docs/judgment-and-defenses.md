@@ -71,8 +71,8 @@ The parties see the numbers twice. Before signing, `GET /v1/adjudicators/{addres
 | Accept supermajority (`acceptSupermajority`, a fraction) | ≥ 2/3 pass, with pass verdicts from ≥ 2 families | ≥ 4/5, with passes from ≥ 2 families |
 | Reject supermajority (`rejectSupermajority`, a fraction) | ≥ 2/3 fail; from `agg-4`, when any seat gave no valid verdict, with fail verdicts from ≥ 2 families | ≥ 4/5 fail; the same family rule from `agg-4` |
 | Families behind any decision (`agg-4`) | valid verdicts from ≥ 2 families, else escalate | same |
-| Flagged (screen, `injectionSuspected`, filter abstention, sampled read) | escalate | after an escalation: accept only if every seat passes validly on the whole file from the family minimum with no injection suspected, otherwise reject (D27a, D27b). On a party appeal (SimChain only): escalate, so the first decision stands (D27c, D28) |
-| Otherwise | escalate | after an escalation, the default outcome applies, a refund on a chain; on SimChain only, after a party appeal the first decision stands and the appealing party's bond is returned |
+| Flagged (screen, `injectionSuspected`, filter abstention, sampled read) | escalate | after an escalation: accept only if every seat passes validly on the whole file from the family minimum with no injection suspected, otherwise reject (D27a, D27b) |
+| Otherwise | escalate | after an escalation, the default outcome applies: a refund |
 | Judge timeout | 60 s, then abstain | 90 s |
 | Retries | 1, on transport error only, same inputs | same |
 | Temperature | Lowest supported | same |
@@ -83,7 +83,7 @@ The parties see the numbers twice. Before signing, `GET /v1/adjudicators/{addres
 2. In its decision, it reveals `seed`; the settlement layer checks it against `seedCommitment`.
 3. The panel is a deterministic seeded shuffle, keyed by `seed ‖ commitmentId`, of the active entries in the registry whose hash the commitment binds (`adjudication.registryHash`), subject to the family constraints.
 4. Anyone can recompute the panel.
-5. The fallback and appeal adjudicators commit to nothing in advance. Their seed is derived from a public beacon round fixed by `judgeBy` or the escalation, plus the deployment's beacon margin (ADR-0018, ADR-0032), or on SimChain only by a party appeal's filing, so they cannot choose their panel after reading the work.
+5. The fallback and appeal adjudicators commit to nothing in advance. Their seed is derived from a public beacon round fixed by `judgeBy` or the escalation, plus the deployment's beacon margin (ADR-0018, ADR-0032), so they cannot choose their panel after reading the work.
 
 Neither party, nor the adjudicator after seeing the delivery, can steer which models judge.
 
@@ -99,7 +99,7 @@ Neither party, nor the adjudicator after seeing the delivery, can steer which mo
 if any required deterministic check failed            -> REJECT  (no panel)
 if all checks passed and rubric is empty              -> ACCEPT  (no panel; add reason "screen flagged; see screen.signals" if flagged)
 verdicts = run panel
-if screen.flagged or any verdict.injectionSuspected   -> ESCALATE at the primary, the fallback and (SimChain only) a party appeal;
+if screen.flagged or any verdict.injectionSuspected   -> ESCALATE at the primary and the fallback;
                                                          at the appeal after an escalation (also on a filter
                                                          abstention or a sampled read): ACCEPT only if every seat
                                                          passes validly on the whole file, from the appeal family
@@ -125,7 +125,7 @@ otherwise                                             -> ESCALATE
 - `agg-9`: reads the panel numbers from the policy, and drops the pass-over-fail tie rule, because shares that sum to more than 1 already keep an accept and a reject from both holding (ADR-0068).
 - `agg-10`: `agg-9`'s rule; the record also states the numbers the panel ran under (ADR-0069).
 
-**The appeal decides a flagged case** (ADR-0021 amendment, D25, review finding L3-1). There is no instance after the appeal, and an escalation there means no decision. On SimChain under the full protocol the default outcome would then pay an injecting seller from the appeal adjudicator's bond; on a chain it refunds the buyer, and the rule still gives every escalated case a decision. At the appeal after an escalation, a seller-controllable condition never escalates: a screen flag, a judge's injection suspicion, a filter abstention, or a sampled read the seller can force with one overlong record. The case is accepted only by a unanimous valid panel over the whole file, from all available families, in which no judge suspects injection; otherwise it is rejected (D27a, D27b). The red team showed that a steered supermajority, a split panel and a forced sample each paid the injector. On a party appeal against a first decision (SimChain only), these conditions escalate and the first decision stands, so judge noise cannot overturn an honest accept (D27c; D28: after an accept the appealing buyer carries the burden). The flag stays in the signed record.
+**The appeal decides a flagged case** (ADR-0021 amendment, D25, review finding L3-1). There is no instance after the appeal, and an escalation there means no decision. The default outcome would refund the buyer; the rule still gives every escalated case a decision. At the appeal after an escalation, a seller-controllable condition never escalates: a screen flag, a judge's injection suspicion, a filter abstention, or a sampled read the seller can force with one overlong record. The case is accepted only by a unanimous valid panel over the whole file, from all available families, in which no judge suspects injection; otherwise it is rejected (D27a, D27b). The red team showed that a steered supermajority, a split panel and a forced sample each paid the injector. The flag stays in the signed record.
 
 **No decision rests on one model family after a judge fault** (ADR-0043; T-570). A seat faults when it returns no valid verdict: a timeout, an HTTP error, a filter abstention or a schema-valid abstain. When the valid verdicts come from one family, the case escalates. After a fault, a reject needs fail verdicts from two families, as an accept always needs passes from two. Neither rule changes a decision where every seat returned a valid verdict on a panel of two or more families: two fails from one family still outvote one pass from another, as before. This is aggregation version `agg-4`. The build carries it beside `agg-3`, and deals bind `agg-3` until the default moves in a second deploy. `aggregate.test.ts` pins each kept version to digests of its decision table.
 
@@ -164,11 +164,11 @@ Unit-test this function exhaustively with table-driven cases.
 | T11 | Double spend, races | Parallel fund calls | Idempotency keys; serializable state transitions; settled-once guard | `error.concurrent-overdraft`, property tests |
 | T12 | Replay or forged messages | Reuse of a signed offer | EIP-712 with nonce, expiry, chainId and verifying contract; rulebook hash; scope check | `error.replay`, `error.scope-exceeded` |
 | T13 | Agent key compromise | A stolen key signs large commitments | The payment address's balance and the principal's own wallet bound the loss: money leaves only on the payment address's signatures for one deal. On a chain the contracts read no mandate (ADR-0038, D69). The cap per commitment and the mandate's expiry bind only through the operators that relay a deal and a counterparty that checks. The daily cap binds only through each operator's own count. A principal cannot revoke a mandate today. On a live commitment the loss is bounded by the holds already funded, and the protocol offers no recourse; recourse lies between the principal and its agent provider (residual 12, D22) | none yet: `error.revoked-agent` waits for revocation (ADR-0038) |
-| T14 | Adjudicator insolvency | Bond too small for open exposure | Not in phase one: no adjudicator posts a bond, and a default refunds the buyer. On SimChain under the full protocol, a coverage-ratio gate on assignment, and defaults compensated from the bond | `error.coverage-exceeded` (SimChain only) |
+| T14 | Adjudicator insolvency | Bond too small for open exposure | No adjudicator posts a bond in this version, so nothing depends on its solvency: a default refunds the buyer from the escrow. Bonds and coverage are the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec (crow-spec ADR-0072, D132) | none needed |
 | T15 | Exfiltration through judge output | A judge is induced to write secrets or URLs | Judges hold no secrets; schema-limited output; URL and length filter (from `agg-5` overlong text is cut to the cap, the tail discarded, ADR-0049); under `agg-6` no judge-written string reaches the record: closed codes, anchors and counts capped at 9 (ADR-0050) | `attack.exfil-attempt`; `attack.coded-*` in `coded.pipeline.test.ts` |
 | T16 | Operator tampering | An operator drops or alters messages | Signed messages; escape hatch; hash-chained log; receipts | `neutrality.operator-refuses` |
-| T18 | Adjudicator self-dealing | An adjudicator accepts every case for sellers it controls in guaranteed mode | In phase one: the parties' choice of all three adjudicators, commit-reveal and beacon panels, and the signed record (D26); no on-chain defense beyond those. On SimChain under the full protocol, 100% bond coverage per guaranteed commitment open to appeal, appeals to a different adjudicator, and encumbered bond never counted twice | `attack.adjudicator-self-dealing` (SimChain only) |
-| T19 | Wrong or missing key release | The decision pays the seller but releases a key that does not decrypt the committed plaintext | Buyer verifies against the plaintext hash and holds the signed decision as evidence (D26); on SimChain only, "missing or wrong key" is a bonded appeal ground, and an appeal decision may carry the key | `appeal-bad-key-release` (planned; SimChain only) |
+| T18 | Adjudicator self-dealing | An adjudicator accepts every case for sellers it controls in guaranteed mode | The parties' choice of all three adjudicators, commit-reveal and beacon panels, and the signed record (D26, D32). Nothing caps an adjudicator's open volume in this version, on chain or in SimChain: the loss per deal is bounded by its price and fee, and a buyer's defence is to refuse terms that name an adjudicator it does not know (ADR-0031, "What gets weaker") | none |
+| T19 | Wrong or missing key release | The decision pays the seller but releases a key that does not decrypt the committed plaintext | Buyer verifies against the plaintext hash and holds the signed decision as evidence (D26) | none |
 | T21 | Late panel selection | A fallback or appeal adjudicator reads the work, calls every judge once, then picks the seed whose panel gives the outcome it wants | Non-primary seeds come from a beacon round fixed by settlement state (ADR-0018); no substitute source; unprovable round leads to fallback or default | `attack.fallback-panel-shopping`, `attack.appeal-panel-shopping-after-escalation`, `attack.timing-grind`, `error.seed-mismatch` |
 | T22 | Hidden payload aimed at the buyer's agent | With an empty rubric, the work passes every check but carries Unicode tag characters spelling instructions for the buyer's own agent | The screen report is in the signed record and the SDK surfaces it, handing the agent a normalized view by default; parties may require `hidden_characters_max`, which rejects without a panel; escalation on high-risk signals is a Phase 3 `screenPolicy` option (ADR-0021) | `attack.injection-tags-empty-rubric`, `attack.injection-tags-required-check`, `neutrality.seller-multilingual-text` |
 | T23 | A judgment fault refunds work the buyer wanted | A panel rejects work that passed every check, and the refund lands in the reject's own transaction | Crow's adjudicators publish a rubric deal's reject at once and sign it at the turn's window less 600 s (ADR-0051, interim for ADR-0048), so the buyer may accept or both may settle first. The rule reads only the signed terms and the outcome; an accept is never held | `held-reject-buyer-accepts`, `held-reject-settled`, `held-reject-signed-at-end`, `attack.held-reject-missed-deadline`, `attack.held-reject-restart-no-second-panel`, `neutrality.held-reject-adjudicator-offline` |
@@ -218,12 +218,11 @@ Not a CI gate: live models are stochastic and cost money. The harness runs on de
 ```
 fee = max(minFee,
           price × (FAR × lossIfWrongAccept + FRR × lossIfWrongReject)
-          + capitalChargeRate × bondAllocated
           + expectedModelCost)
 ```
 
-- FAR and FRR come from the latest calibration, smoothed with appeal outcomes (Beta prior).
-- `bondAllocated = coverageRatio × price`. The bond terms are the full protocol's; on a chain in phase one `bondAllocated` is 0.
+- FAR and FRR come from the latest calibration (Beta prior).
+- No bond term: this version has no bonds. The bond terms belong to the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 - Quotes are served at `POST /v1/adjudicators/{id}/quote`, a planned route that answers 501 today (T-306, Phase 3).
 
 ## References

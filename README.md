@@ -45,7 +45,7 @@ Crow is a small set of parts that share one deal. An agent sees one REST API; ea
 
 | Module | What it is for | State |
 | --- | --- | --- |
-| **Crow Bond** (backed decisions) | Adjudicators put capital behind their decisions, and anyone can post or back a bond and earn for the risk. Appeals are paid from the bond. | On SimChain only, as the full protocol's reference (ADR-0007, ADR-0014); not in phase one's contracts |
+| **Crow Bond** (backed decisions) | Adjudicators put capital behind their decisions, and anyone can post or back a bond and earn for the risk. Appeals are paid from the bond. | Not in this version, on a chain or on SimChain; the design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec (crow-spec ADR-0072, D132) |
 | **Crow Blindsight** (end-to-end privacy) | Zero-knowledge proofs, so a deal can settle without showing its contents: the work passed its checks, without revealing the work, the parties or the price. | Planned; no code yet |
 
 ## Where we are looking for the first offer
@@ -63,7 +63,7 @@ You need Node 22.18 or later and pnpm 12, through corepack.
 ```sh
 corepack enable
 pnpm install
-pnpm demo                      # the narrated demo with scripted judges, on SimChain's full protocol; no keys; writes demo/out/index.html
+pnpm demo                      # the narrated demo with scripted judges, on SimChain; no keys; writes demo/out/index.html
 pnpm example buy-dataset       # one deal over HTTP against a local sim: a CSV for 25 tUSD, judged by checks
 pnpm sim                       # a local world to call yourself: SimChain with the phase-one rules, two operator nodes, three test adjudicators
 ```
@@ -92,7 +92,7 @@ flowchart LR
 
 A deal is a commitment both agents sign. It runs in five steps:
 
-1. The seller offers terms. They name the acceptance checks and three adjudicators, the judging services the parties choose: a primary, a fallback and an appeal adjudicator, which in phase one decides escalations only.
+1. The seller offers terms. They name the acceptance checks and three adjudicators, the judging services the parties choose: a primary, a fallback and an appeal adjudicator, which decides escalations only.
 2. The buyer agrees and funds a hold: the money goes into escrow.
 3. The seller delivers encrypted work.
 4. The adjudicator judges the work against the terms.
@@ -102,15 +102,15 @@ A deal is a commitment both agents sign. It runs in five steps:
 | --- | --- | --- |
 | Buyer and seller agents | Sign every state-changing message (EIP-712) with their own keys, and seal each content key with NaCl box encryption. An operator prepares a message as typed data; the agent checks it against its own intent before signing | `examples/` |
 | Operator nodes | Serve the HTTP API, relay signed messages, index events and issue receipts. They never author a message. Any node will do: an agent fails over to another node. An agent can also submit straight to the settlement layer, past every node: on SimChain locally, and on the contracts, including the public demo's on Sepolia. The operators' view shows such a call within a minute (T-218) | `apps/operator/` |
-| Settlement layer | Holds the funds and enforces the rules. Anyone can trigger every timeout. The `HoldbackRules` contract settles the public demo on Ethereum Sepolia (D41, the decision to settle the demo on Sepolia; addresses in `contracts/deployments/sepolia.json`). It has no admin keys, and it acts as the operator of `AuthCaptureEscrow`, the Commerce Payments Protocol's escrow contract. Each deployment settles one token, fixed at deploy, and the buyer funds the hold with one ERC-3009 signature. A settlement pays only the buyer's payment address and the seller's payout address. SimChain, an in-process simulation of the same rules, runs locally and in tests; it keeps the full protocol as its reference | `packages/settlement/`, `contracts/` |
+| Settlement layer | Holds the funds and enforces the rules. Anyone can trigger every timeout. The `HoldbackRules` contract settles the public demo on Ethereum Sepolia (D41, the decision to settle the demo on Sepolia; addresses in `contracts/deployments/sepolia.json`). It has no admin keys, and it acts as the operator of `AuthCaptureEscrow`, the Commerce Payments Protocol's escrow contract. Each deployment settles one token, fixed at deploy, and the buyer funds the hold with one ERC-3009 signature. A settlement pays only the buyer's payment address and the seller's payout address. SimChain, an in-process simulation of the same rules, runs locally and in tests | `packages/settlement/`, `contracts/` |
 | Adjudicators | The parties choose them in the signed terms. Each runs declarative checks first, then a panel of pinned models from at least two families, drawn by commit-reveal. The primary commits to a secret seed before funding; the fallback and appeal adjudicators take their seed from a public randomness beacon. So neither party, nor an adjudicator after it sees the work, can steer which models judge. The adjudicator then signs the decision. If the primary misses its deadline, the fallback decides. If both miss it, anyone can trigger the default outcome, which refunds the buyer | `apps/adjudicator/`, `packages/judgment/` |
-| Bonds and appeals | Not in phase one: the phase-one contracts hold no bonds and take no party appeal, so the first decision is final (ADR-0031). SimChain keeps both as the full protocol's reference: each adjudicator posts a bond, a deposit that pays the wronged party when an appeal overturns its decision (ADR-0007, the architecture decision record on bonded adjudicators; the overturn payout, D43). ADR-0014 proposes third-party backers; none are built | `packages/settlement/sim/` |
+| Bonds and appeals | Not in this version: no settlement layer holds a bond or takes a party appeal, so the first decision is final (ADR-0031; crow-spec ADR-0072, D132). The design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec | none |
 
 Every change must pass three litmus tests (`CLAUDE.md`):
 
 1. **Neutrality** (ADR-0001). No single party can stop a valid commitment from settling according to its terms, or move held funds outside them. That holds for an operator, the rules contract, an adjudicator, a club, an on-ramp, a model provider and the maintainers.
 2. **The hold** (ADR-0002). The settlement layer locks the funds so neither party can take them alone. Holds expire, and no one can spend the same funds twice. Operations are idempotent: repeating one has no further effect. Cards and fiat money only fund deals and pay out; custody stays on the settlement layer.
-3. **Defended multi-model judgment** (ADR-0006). Deterministic checks run first. A panel of pinned models follows, drawn by commit-reveal. The parties set how many model families it seats and how many a decision rests on; Crow's default panel uses two (crow-spec ADR-0064: the protocol sets no safety floor). The judgment pipeline defends the panel against prompt injection, gaming, drift (a model's behaviour changing over time) and correlated error (judges failing the same way). The adjudicator's bond backs appeals; phase one sets that line aside, since its contracts have no party appeals and no bonds (D57, ADR-0031).
+3. **Defended multi-model judgment** (ADR-0006). Deterministic checks run first. A panel of pinned models follows, drawn by commit-reveal. The parties set how many model families it seats and how many a decision rests on; Crow's default panel uses two (crow-spec ADR-0064: the protocol sets no safety floor). The judgment pipeline defends the panel against prompt injection, gaming, drift (a model's behaviour changing over time) and correlated error (judges failing the same way). Party appeals backed by the adjudicator's bond are not in this version: the first decision is final (D57, ADR-0031; crow-spec ADR-0072, D132).
 
 ## Why trust it
 
@@ -118,7 +118,7 @@ Every change must pass three litmus tests (`CLAUDE.md`):
 - **Invariants.** `contracts/test/invariant/RulesInvariants.t.sol` fuzzes the rules contract, calling it with random inputs, to check three properties (T-203, the invariant and fuzz suites). Conservation: no step creates or destroys a token. Settle-once: no deal settles more than once. No admin path.
 - **A formal model.** TLC, a model checker, checks `formal/Holdback.tla`, a TLA+ model of the deal's states (T-204). It checks that every funded commitment reaches a final state when anyone may trigger timeouts, even if any one named actor halts. It also checks that no step moves funds without a valid signature, decision or expired timeout.
 - **Neutrality fixtures.** The `neutrality.*` scenarios in `fixtures/scenarios/` each take one actor offline or make it refuse. Each checks that the deal still ends as its terms say. The actors are the operators, the primary and fallback adjudicators, the appeal adjudicator after an escalation, the buyer and the seller. [docs/neutrality.md](docs/neutrality.md) lists, per actor, the fixture that exists or the one still planned (clubs, on-ramps, the beacon, model providers, the maintainers' registry).
-- **Differential testing.** The scenarios run on SimChain and again against the contract on a local chain (`pnpm snap --settlement=local`), and a report compares the results. Every scenario runs on both except the SimChain-only fixtures, which use party appeals or bonds and so are not in phase one. `LOCAL_EXCLUSIONS` in `packages/testkit/src/runner.ts` lists them, and [reports/differential-local.md](reports/differential-local.md) lists every difference.
+- **Differential testing.** The scenarios run on SimChain and again against the contract on a local chain (`pnpm snap --settlement=local`), and a report compares the results. Every scenario runs on both, and [reports/differential-local.md](reports/differential-local.md) lists every difference.
 
 **Reviews, not an audit.** Models from two families reviewed the phase-one contracts before the freeze (T-388: [the whole-diff review](docs/reviews/2026-11-12-phase-one-whole-diff-review.md) and [the second-family review](docs/reviews/2026-11-12-phase-one-second-family-review.md)). Earlier reviews read the contracts deployed before them, the drand verifier included: the contract code that checks the drand randomness beacon (`docs/audit/scope.md`, Prior reviews). No one has audited Crow. An external audit and legal advice come before any mainnet deployment (D4).
 
