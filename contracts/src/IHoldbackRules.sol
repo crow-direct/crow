@@ -21,20 +21,27 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///
 ///         **The stages.** None → Held (funded) → Delivered (the delivery landed). From Delivered to
 ///         FallbackJudging when the primary misses `judgeBy`, and from Delivered or FallbackJudging to Escalated when
-///         the primary or the fallback escalates. Every open stage closes into Released, Refunded or Settled. Held
-///         closes directly by an early accept, a mutual settlement or a reclaim, and a decision that carries the
-///         delivery moves a Held deal through Delivered in the same call. The closed stages are final: no call changes
-///         a deal after it reaches one of them.
+///         the primary or the fallback escalates. Before `deliverBy`, the primary in Delivered or the appeal
+///         adjudicator in Escalated may return the delivery for cure (ADR-0062): the deal goes back to Held with the
+///         same attempt, and the seller may deliver again until `deliverBy`. Every open stage closes into Released,
+///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement or a reclaim, and a
+///         decision that carries the delivery moves a Held deal through Delivered in the same call. The closed stages
+///         are final: no call changes a deal after it reaches one of them.
 ///
 ///         **The deciders.** The primary adjudicator decides in Delivered; the fallback adjudicator in FallbackJudging;
 ///         the appeal adjudicator, which in phase one hears escalations only, in Escalated. The first decision that
-///         accepts or rejects is final. Phase one has no party appeal and no bond.
+///         accepts or rejects is final. A cure is not a decision on the work: no judge was called, no seed is
+///         revealed and no fee is paid. The cap on returns lives in the acceptance body, which the terms bind by
+///         `acceptanceHash` and settlement cannot read, so the deciding adjudicator applies it (ADR-0062 §6); the
+///         contract counts the returns (`curesOf`). There is no party appeal and no bond.
 ///
 ///         **The deadlines.** Each is a Unix time in seconds. A step needs `now < deadline`; the matching timeout,
 ///         where there is one, needs `now >= deadline`. The terms' five deadlines are strictly increasing, which
 ///         `agreeAndFund` requires:
 ///         - `offerExpiresAt` and `fundBy`: funding needs `now` before both (`agreeAndFund`).
-///         - `deliverBy`: a delivery must land before it; from it, `reclaim` refunds an undelivered deal.
+///         - `deliverBy`: a delivery, a redelivery after a cure included, must land before it, and so must a cure;
+///           from it, `reclaim` refunds a deal in Held, one whose delivery was returned included. A cure never moves
+///           a deadline: every delivery lands before `deliverBy`, so its windows count from `deliverBy` (ADR-0062 §9).
 ///         - `judgeBy`: the primary's deadline; from it, `triggerFallback`.
 ///         - `fallbackBy`: the fallback's deadline; from it, `triggerDefault`.
 ///         Two more follow from them:
@@ -61,7 +68,8 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 interface IHoldbackRules {
     // Types
 
-    /// @notice Where a deal stands. Stages only move forward, in this order; a closed stage never changes.
+    /// @notice Where a deal stands. Stages move forward, in this order, with one exception: a cure returns Delivered
+    ///         or Escalated to Held before `deliverBy`. A closed stage never changes.
     /// @dev `None`: not funded (nothing stored). `Held`: funded, nothing delivered on chain. `Delivered`: the
     ///      delivery landed; the primary's turn. `FallbackJudging`: the primary missed `judgeBy` and someone
     ///      triggered the fallback; the fallback's turn. `Escalated`: the primary or the fallback escalated; the appeal
@@ -109,7 +117,8 @@ interface IHoldbackRules {
     ///      fallback's accept or reject; 0 before any of them. An appeal adjudicator's decision, an early accept, a
     ///      settlement, a reclaim and a default leave it as it was. `seedTag`: `H.seedTag` of the primary's seed
     ///      commitment and the commitment ID, written at funding (known issue L-4). `reason` and `decider`: why the
-    ///      deal closed and whose decision closed it, written with the closing stage.
+    ///      deal closed and whose decision closed it, written with the closing stage. A cure leaves `attempt` and
+    ///      `t1` as they were, so a Held deal whose delivery was returned has `attempt` 1 and `curesOf` above 0.
     struct Deal {
         Stage stage;
         uint8 attempt;
@@ -198,6 +207,30 @@ interface IHoldbackRules {
         bytes32 seed
     );
 
+    /// @notice The adjudicator whose turn it was returned the posted delivery for cure, before `deliverBy`
+    ///         (ADR-0062). The deal is back in Held; no money moved and no seed was revealed. `Decided` comes first.
+    /// @param id The commitment ID.
+    /// @param adjudicator The adjudicator that returned it: the primary or the appeal adjudicator.
+    /// @param role `H.ROLE_PRIMARY` or `H.ROLE_APPEAL`.
+    /// @param deliverable The returned delivery's struct hash. It can never land again on this deal.
+    /// @param judgmentRecordHash The hash of the judgment record that names the defect's class.
+    /// @param cures The deal's returns so far, this one included.
+    event ReturnedForCure(
+        bytes32 indexed id,
+        address indexed adjudicator,
+        uint8 role,
+        bytes32 deliverable,
+        bytes32 judgmentRecordHash,
+        uint32 cures
+    );
+
+    /// @notice The seller delivered again after a return for cure, with the same attempt. `JobSubmitted` comes first.
+    /// @param jobId The commitment ID.
+    /// @param provider The seller.
+    /// @param deliverable The new delivery's struct hash, now the posted one.
+    /// @param replaced The returned delivery's struct hash.
+    event Redelivered(bytes32 indexed jobId, address indexed provider, bytes32 deliverable, bytes32 replaced);
+
     /// @notice The buyer's sealed content key, emitted in the same transaction as the payment it goes with
     ///         (ADR-0012).
     /// @param id The commitment ID.
@@ -273,6 +306,11 @@ interface IHoldbackRules {
     ///         not give.
     error BadSeed();
 
+    /// @notice The delivery was returned for cure on this deal before, so it cannot land again. A redelivery must
+    ///         differ from every returned one; a fresh `submittedAt` is enough. This also stops a cure from being
+    ///         applied twice.
+    error DeliveryReturned();
+
     /// @notice A beacon margin of 0 on a chain other than the local one (chain ID 31337) (ADR-0032 §3.4): a
     ///         deploy-time check on the deployer.
     error NoBeaconMargin();
@@ -329,9 +367,21 @@ interface IHoldbackRules {
     // Views
 
     /// @notice The posted delivery's EIP-712 struct hash, or zero before a delivery landed. Every later decision,
-    ///         early accept and mutual settlement must name it (ADR-0029).
+    ///         early accept and mutual settlement must name it (ADR-0029). After a cure it still names the returned
+    ///         delivery, which the buyer may accept in Held, until a redelivery replaces it.
     /// @param commitmentId The commitment ID.
     function deliveryHashOf(bytes32 commitmentId) external view returns (bytes32);
+
+    /// @notice How many times the deal's deliveries were returned for cure (ADR-0062). Only a cure writes it, adding
+    ///         1. The cap on returns is the adjudicator's to apply, from the acceptance body; this is the count.
+    /// @param commitmentId The commitment ID.
+    function curesOf(bytes32 commitmentId) external view returns (uint32);
+
+    /// @notice Whether delivery `deliveryHash` was returned for cure on commitment `commitmentId`. A returned
+    ///         delivery never lands again (`DeliveryReturned`).
+    /// @param commitmentId The commitment ID.
+    /// @param deliveryHash A delivery's EIP-712 struct hash.
+    function returnedOf(bytes32 commitmentId, bytes32 deliveryHash) external view returns (bool);
 
     /// @notice A deal's stored state; all fields zero (stage None) for a commitment that was never funded.
     /// @param id The commitment ID.
@@ -375,9 +425,12 @@ interface IHoldbackRules {
     ) external returns (bytes32 id);
 
     /// @notice Posts the seller-signed delivery, which stops a reclaim. Stage Held → Delivered. Optional: a decision or
-    ///         an early accept may carry the delivery instead.
+    ///         an early accept may carry the delivery instead. After a return for cure it posts the cure: the same
+    ///         attempt, a new delivery.
     /// @dev Refuses with `WrongStage` outside Held, `DeadlinePassed` at or after `deliverBy`, `InvalidMessage` when
-    ///      the attempt is not 1, and `BadSignature` when the seller's signature fails. Emits `JobSubmitted`.
+    ///      the attempt is not 1, `DeliveryReturned` when the delivery was returned for cure before, and
+    ///      `BadSignature` when the seller's signature fails. Emits `JobSubmitted`, then `Redelivered` when it
+    ///      replaces a returned delivery.
     /// @param t The deal's settlement view.
     /// @param dv The delivery's field encodings.
     /// @param sellerSignature The seller's signature over the delivery's struct hash.
@@ -388,7 +441,11 @@ interface IHoldbackRules {
     ///         before the escalation's deadline. An accept pays the price to the seller's payout address and the fee
     ///         to the decider, and releases the buyer's key; a reject pays the fee to the decider and returns the
     ///         price to the buyer's payment address; both are final. An escalation (primary or fallback only) moves no
-    ///         money and gives the case to the appeal adjudicator: stage → Escalated, `t1` the block time.
+    ///         money and gives the case to the appeal adjudicator: stage → Escalated, `t1` the block time. A cure (the
+    ///         primary in Delivered or the appeal adjudicator in Escalated, before `deliverBy`) returns the delivery
+    ///         for a defect found before any judge: stage → Held, `curesOf` plus 1, no money moved, no fee, no seed
+    ///         (ADR-0062). The seller may deliver again with the same attempt until `deliverBy`; the same panel, still
+    ///         secret, judges whichever delivery reaches it.
     /// @dev In Held the call must carry the delivery the decision judged, seller-signed, before `deliverBy`; the
     ///      deal moves to Delivered first. Outside Held `dv` and `sellerSignature` are ignored. The fallback's seed
     ///      comes from the first beacon round published after `judgeBy − 1 + BEACON_MARGIN`; the appeal
@@ -400,12 +457,14 @@ interface IHoldbackRules {
     ///      - `InvalidMessage` when the role is not the one whose turn it is, the attempt or the delivery hash is not
     ///        the posted one's, the outcome is not one the role may decide (the appeal adjudicator cannot escalate), a
     ///        key travels with an outcome other than accept, an accept carries no key, any decision names an appeal
-    ///        ground, or a primary's decision carries a beacon field (source, round, value or proof);
-    ///      - `DeadlinePassed` at or after the role's deadline;
+    ///        ground, or a primary's decision carries a beacon field (source, round, value or proof); or a cure carries
+    ///        a seed, a beacon field, or an `expiresAt` after `deliverBy`;
+    ///      - `DeadlinePassed` at or after the role's deadline, and for a cure at or after `deliverBy`;
     ///      - `BadSeed` when the seed is wrong (see the error), and the beacon's own error when its proof fails;
     ///      - `BadSignature` when the adjudicator's signature fails.
-    ///      Emits `JobSubmitted` (in Held) and `Decided`; then, on an accept, `JobCompleted`, `PaymentReleased` and
-    ///      `KeyReleased`; on a reject, `JobRejected` and `Refunded`; on either, `FeePaid` when the fee is above zero.
+    ///      Emits `JobSubmitted` (in Held, and `Redelivered` after a return) and `Decided`; then, on an accept,
+    ///      `JobCompleted`, `PaymentReleased` and `KeyReleased`; on a reject, `JobRejected` and `Refunded`; on either,
+    ///      `FeePaid` when the fee is above zero; on a cure, `ReturnedForCure`.
     /// @param t The deal's settlement view.
     /// @param m The signed decision.
     /// @param dv The delivery judged, when the deal is in Held; ignored otherwise.
@@ -417,7 +476,9 @@ interface IHoldbackRules {
     ///         buyer's payment address (no adjudicator judged), and the buyer's envelope from the delivery the buyer
     ///         named, in one transaction (ADR-0012, ADR-0029). Stage Held or Delivered → Released.
     /// @dev In Held the call carries the delivery, seller-signed, before `deliverBy`; in Delivered it carries the
-    ///      posted one, whose signature was checked when it landed. Refuses with
+    ///      posted one, whose signature was checked when it landed. In Held after a return for cure, it may carry
+    ///      the returned delivery, which is still the posted one, at any time until the deal closes (ADR-0062 §7);
+    ///      any other delivery it carries lands as a cure first. Refuses with
     ///      - `WrongStage` outside Held and Delivered;
     ///      - `MessageExpired` at or after the message's `expiresAt`;
     ///      - `BadSignature` when the buyer's signature fails;
@@ -469,8 +530,8 @@ interface IHoldbackRules {
     function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.KeyProof calldata k)
         external;
 
-    /// @notice Timeout: nothing was delivered on chain by `deliverBy`; price + fee go back to the buyer's payment
-    ///         address. Stage Held → Refunded.
+    /// @notice Timeout: nothing was delivered on chain by `deliverBy`, or the last delivery was returned for cure and
+    ///         not replaced; price + fee go back to the buyer's payment address. Stage Held → Refunded.
     /// @dev Refuses with `WrongStage` outside Held and `TooEarly` before `deliverBy`. Emits `Refunded` (unless the
     ///      payment address had already reclaimed the hold on the escrow after its expiry), then `JobExpired`.
     /// @param t The deal's settlement view.

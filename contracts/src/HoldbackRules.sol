@@ -65,8 +65,10 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     ///      change a deal's stage.
     mapping(bytes32 commitmentId => Deal) internal _deals;
     /// @inheritdoc IHoldbackRules
-    /// @dev Written once, by whichever call lands the delivery (`_acceptDelivery`).
+    /// @dev Written by whichever call lands a delivery (`_acceptDelivery`): once, and again for each cure.
     mapping(bytes32 commitmentId => bytes32) public deliveryHashOf;
+    mapping(bytes32 commitmentId => mapping(bytes32 deliveryHash => bool)) public returnedOf;
+    mapping(bytes32 commitmentId => uint32) public curesOf;
 
     /// @notice Fixes the deployment's parameters; nothing can change them later.
     /// @dev Refuses with `ZeroAddress` when the escrow, the collector, the beacon or the token is the zero address,
@@ -242,7 +244,9 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         // ADR-0012 (formal model KeyOnlyWithPayment): the buyer's key travels only with an accept.
         if (bytes(m.keyCiphertext).length > 0 && m.outcome != H.OUTCOME_ACCEPT) revert InvalidMessage();
         if (block.timestamp >= deadline) revert DeadlinePassed();
-        if (role == H.ROLE_PRIMARY) {
+        if (m.outcome == H.OUTCOME_CURE) {
+            _requireCure(t, m);
+        } else if (role == H.ROLE_PRIMARY) {
             // The primary proves no beacon round, so its beacon fields are empty, as core encodes them (T-529).
             if (
                 m.beaconSourceHash != H.EMPTY_HASH || m.beaconRound != 0 || m.beaconValue != bytes32(0)
@@ -264,8 +268,27 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         _requireSigned(adjudicator, H.decisionHash(id, adjudicator, t, m), m.signature);
         emit Decided(id, adjudicator, m.role, m.outcome, m.judgmentRecordHash, m.seed);
 
-        if (s == Stage.Escalated) _escalationDecision(id, t, d, m);
+        if (m.outcome == H.OUTCOME_CURE) _returnForCure(id, d, m, adjudicator);
+        else if (s == Stage.Escalated) _escalationDecision(id, t, d, m);
         else _firstInstance(id, t, d, m, adjudicator);
+    }
+
+    function _requireCure(H.Terms calldata t, H.Decision calldata m) internal view {
+        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();
+        if (
+            m.expiresAt > t.timing.deliverBy || m.seed != bytes32(0) || m.appealGroundHash != H.EMPTY_HASH
+                || m.beaconSourceHash != H.EMPTY_HASH || m.beaconRound != 0 || m.beaconValue != bytes32(0)
+                || m.beaconSignature.length != 0
+        ) revert InvalidMessage();
+    }
+
+    function _returnForCure(bytes32 id, Deal memory d, H.Decision calldata m, address adjudicator) internal {
+        d.stage = Stage.Held;
+        _deals[id] = d;
+        uint32 cures = curesOf[id] + 1;
+        curesOf[id] = cures;
+        returnedOf[id][m.deliveryHash] = true;
+        emit ReturnedForCure(id, adjudicator, m.role, m.deliveryHash, m.judgmentRecordHash, cures);
     }
 
     /// @dev Whose turn stage `s` is, until when, and which beacon round fixes the seed (ADR-0016, ADR-0018, ADR-0032):
@@ -353,8 +376,11 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (s != Stage.Held && s != Stage.Delivered) revert WrongStage(s);
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         _requireSigned(t.buyer, H.earlyAcceptHash(id, t.buyer, m), m.signature);
-        bytes32 dh = s == Stage.Held ? _acceptDelivery(id, t, dv, sellerSignature) : H.deliveryHash(id, dv);
-        if (s == Stage.Held) d.attempt = dv.attempt;
+        bytes32 dh = H.deliveryHash(id, dv);
+        if (s == Stage.Held && dh != deliveryHashOf[id]) {
+            _acceptDelivery(id, t, dv, sellerSignature);
+            d.attempt = dv.attempt;
+        }
         // The buyer names the delivery it opened; the carried delivery must be it and the posted one (ADR-0029).
         if (m.attempt != dv.attempt || m.deliveryHash != dh || dh != deliveryHashOf[id]) revert InvalidMessage();
         _requireKeyProof(t.buyer, dv.encryptedKeysHash, k);
@@ -533,10 +559,10 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         emit Refunded(id, t.buyer, pi.maxAmount);
     }
 
-    /// @dev Verifies the seller-signed delivery for attempt 1 (core allows one submission: maxSubmissions is 1). Whichever
-    ///      call lands it (deliver, or a decision or early accept that carries it), it must land before deliverBy, as
-    ///      in SimChain; otherwise it races the reclaim. Stores and returns its hash (ADR-0029). It does not touch the
-    ///      deal's word: each caller sets the attempt in its own write (RF-2, T-375).
+    /// @dev Verifies the seller-signed delivery for attempt 1 (maxSubmissions is 1; a cure keeps its attempt), never a
+    ///      returned one, before deliverBy, whichever call lands it (deliver, or a decision or early accept that carries
+    ///      it); otherwise it races the reclaim. Stores and returns its hash (ADR-0029). It does not touch the deal's
+    ///      word: each caller sets the attempt in its own write (RF-2, T-375).
     function _acceptDelivery(bytes32 id, H.Terms calldata t, H.Delivery calldata dv, bytes calldata sellerSignature)
         internal
         returns (bytes32 dh)
@@ -544,9 +570,12 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();
         if (dv.attempt != ONLY_ATTEMPT) revert InvalidMessage();
         dh = H.deliveryHash(id, dv);
+        if (returnedOf[id][dh]) revert DeliveryReturned();
         _requireSigned(t.seller, dh, sellerSignature);
+        bytes32 replaced = deliveryHashOf[id];
         deliveryHashOf[id] = dh;
         emit JobSubmitted(id, t.seller, dh);
+        if (replaced != bytes32(0)) emit Redelivered(id, t.seller, dh, replaced);
     }
 
     /// @dev Requires `k` to prove the recipient's envelope: the envelope's hash, addressed to `recipient`, sits at
