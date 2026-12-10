@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Address } from 'viem';
-import { createApp } from './app.ts';
+import { createApp, health } from './app.ts';
 import { fileStore } from './store.ts';
 
 const env = process.env;
@@ -34,7 +34,7 @@ createServer(async (req, res) => {
     headers,
     ...(method === 'GET' || method === 'HEAD' ? {} : { body: Buffer.concat(chunks) }),
   });
-  const response = await handle(request, String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? 'unknown'));
+  const response = method === 'GET' && new URL(request.url).pathname === '/health' ? await health(env) : await handle(request, String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? 'unknown'));
   res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
   res.end(Buffer.from(await response.arrayBuffer()));
 }).listen(port, () => console.log(`test ramp listening on http://localhost:${port}; agents read /agents.txt; people start from their agent. Stripe test mode only, tUSDC worth nothing`));

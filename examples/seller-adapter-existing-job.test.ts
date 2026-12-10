@@ -21,6 +21,15 @@ const TEMPLATE = {
   checks: [{ id: 'report', type: 'json_schema', required: true, schema: { type: 'object', required: ['summary', 'target', 'notes'], properties: { target: { const: '{{target}}' }, notes: { type: 'array', minItems: 1 } } } }],
 };
 
+const FIXED_START = { target: 'vault-core', depth: 2 };
+const MATCH = { '/run/input/target': 'vault-core', '/run/input/depth': 2 };
+const matching = (b: string) => {
+  const a = api(b, { jobScope: null });
+  a.start.body.input = FIXED_START;
+  a.result.jobMatch = MATCH;
+  return a;
+};
+
 function api(base: string, over: { merge?: J; jobScope?: J; resultPointer?: string | null } = {}): J {
   const a = jobStubSellerApi(base);
   delete a.result.files;
@@ -48,12 +57,13 @@ afterEach(async () => {
   stub = undefined;
 });
 
-async function adapter(o: Partial<JobStubOptions>, shape: (base: string) => J = (b) => api(b)) {
+async function adapter(o: Partial<JobStubOptions>, shape: (base: string) => J = (b) => api(b), mapping?: J) {
   stub = await startJobStub({ key: KEY, readsUntilComplete: 1, workspaces: true, ...o });
   const dir = mkdtempSync(join(tmpdir(), 't501-'));
   writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE));
+  if (mapping !== undefined) writeFileSync(join(dir, 'mapping.json'), JSON.stringify(mapping));
   const file = join(dir, 'seller.json');
-  writeFileSync(file, JSON.stringify({ port: 0, pollMs: 50, journal: join(dir, 'journal.json'), template: 'template.json', scope: SCOPE_RULES, redelivery: { refetchEverySec: 0, readyAuth: { kind: 'bearer', env: 'READY_CREDENTIALS' } }, sellerApi: shape(stub.base) }));
+  writeFileSync(file, JSON.stringify({ port: 0, pollMs: 50, journal: join(dir, 'journal.json'), template: 'template.json', ...(mapping === undefined ? {} : { reportMapping: 'mapping.json' }), scope: SCOPE_RULES, redelivery: { refetchEverySec: 0, readyAuth: { kind: 'bearer', env: 'READY_CREDENTIALS' } }, sellerApi: shape(stub.base) }));
   const lines: string[] = [];
   const running = await startSellerAdapter({ ...loadConfig(file), log: (l) => lines.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(','), JOBS_API_KEY: KEY, READY_CREDENTIALS: READY });
   adapters.push(running);
@@ -126,6 +136,34 @@ describe('the artifacts call (T-501): deals', () => {
     await fund(buyer, id);
     await until('the refusal', () => dealOf(running, id)?.stage === 'refused');
     expect(lines.join('\n')).toMatch(/FILES NOT ADDED the artifacts call: the seller API's answer to the artifacts call is larger than 1048576 bytes/);
+    await until('a refetch', () => lines.some((l) => l.includes(`${id} still refused`)));
+    expect(lines.find((l) => l.includes(`${id} still refused`))).toMatch(/still refused, for the same reason \(files_not_added\): its artifacts could not be added: the artifacts call: the seller API's answer to the artifacts call is larger than 1048576 bytes/);
+    expect(await deliveries(buyer, id)).toEqual([]);
+  }, 45_000);
+});
+
+const BIG_NOTES = [{ kind: 'note', text: 'x'.repeat(1_100_000) }];
+const LARGER_MERGE = (b: string) => api(b, { merge: { path: 'runs/{{jobId}}/notes', into: '/output/notes', maxBytes: 4_194_304 } });
+const TRIM = (item: J) => ({ version: 1, compact: true, report: { summary: { $path: 'summary' }, target: { $path: 'target' }, notes: { $each: 'notes', $item: item } } });
+
+describe('the artifacts call: merge.maxBytes above the delivery cap, with a report mapping', () => {
+  it('reads an answer over 1 MiB, and delivers the report the mapping trims under the judged limit', async () => {
+    const { running, lines } = await adapter({ notesBody: BIG_NOTES }, LARGER_MERGE, TRIM({ kind: { $path: 'kind' } }));
+    const { buyer, id } = await quote(running, 'buyer-1');
+    await fund(buyer, id);
+    expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
+    const delivered = await buyer.openDelivery(id);
+    expect(JSON.parse(delivered).notes).toEqual([{ kind: 'note' }]);
+    expect(delivered).not.toContain('\n');
+    expect(lines.join('\n')).toMatch(/converted the result with the report mapping: 1100\d{3} bytes to \d{2,3} bytes/);
+  }, 45_000);
+
+  it('holds the delivery when the trimmed report is still over the judged limit of 1 MiB', async () => {
+    const { running, lines } = await adapter({ notesBody: BIG_NOTES }, LARGER_MERGE, TRIM({ kind: { $path: 'kind' }, text: { $path: 'text' } }));
+    const { buyer, id } = await quote(running, 'buyer-1');
+    await fund(buyer, id);
+    await until('the refusal', () => dealOf(running, id)?.stage === 'refused');
+    expect(lines.join('\n')).toMatch(/REFUSED payload_too_large: plaintext is 1100\d{3} bytes; judgment reads at most 1048576/);
     expect(await deliveries(buyer, id)).toEqual([]);
   }, 45_000);
 });
@@ -149,6 +187,26 @@ describe('the artifacts call (T-501): the mapping', () => {
     both.result.reportCall = { path: 'workspaces/{{workspace}}/runs/{{jobId}}/report' };
     expect(() => client(both)).toThrow('sellerApi.result.merge and sellerApi.result.reportCall');
   });
+  it('takes merge.maxBytes up to 10 MiB, and above the delivery cap only beside a report mapping', async () => {
+    const merge = (maxBytes: J) => api(base, { merge: { path: 'runs/{{jobId}}/notes', into: '/output/notes', maxBytes } });
+    expect(() => client(merge(10_485_760))).not.toThrow();
+    for (const bad of [0, 10_485_761, 1.5, '4194304']) expect(() => client(merge(bad)), String(bad)).toThrow('sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most 10485760');
+    await expect(adapter({}, LARGER_MERGE)).rejects.toThrow('sellerApi.result.merge.maxBytes above the delivery cap of 1048576 needs a reportMapping');
+  });
+
+  it('checks an existing job by jobMatch when the start sends no scope, and refuses a jobMatch it cannot read', () => {
+    expect(client(matching(base))).toMatchObject({ checksJob: true });
+    expect(client(matching(base)).describe).toContain('a job whose result differs at /run/input/target, /run/input/depth from the configured values is not delivered');
+    const scoped = matching(base);
+    scoped.start.body.input = '{{scope}}';
+    expect(client(scoped)).toMatchObject({ checksJob: false, checksJobNot: 'sellerApi.result.jobScope must also name target, depth, which the start sends' });
+    for (const bad of [{}, [], 'x', { 'run/input': 'x' }]) {
+      const a = matching(base);
+      a.result.jobMatch = bad;
+      expect(() => client(a), JSON.stringify(bad)).toThrow(/sellerApi\.result\.jobMatch/);
+    }
+  });
+
   it('refuses a jobScope field the scope rules do not define', () => {
     expect(() => client(api(base, { jobScope: { colour: '/run/input/colour' } }))).toThrow('sellerApi.result.jobScope names colour');
     expect(() => client(api(base, { jobScope: {} }))).toThrow('sellerApi.result.jobScope must name one or more');
@@ -224,6 +282,19 @@ describe('an existing job for a new deal (T-501)', () => {
     expect(starts()).toBe(1);
     const late = await name(running, id, { jobId: 'done-7', existing: true });
     expect([late.status, ((await late.json()) as J).type]).toEqual([409, 'not_waiting']);
+  }, 60_000);
+
+  it('names and delivers a job that matches jobMatch, and refuses one that differs, when the start sends no scope', async () => {
+    const { running, lines } = await adapter({ seedRuns: seeded }, matching);
+    const other = await quote(running, 'buyer-2');
+    const differs = await name(running, other.id, { jobId: 'other-1', existing: true });
+    expect([differs.status, ((await differs.json()) as J).type]).toEqual([409, 'wrong_scope']);
+    const { buyer, id } = await quote(running, 'buyer-1');
+    expect((await name(running, id, { jobId: 'done-7', existing: true })).status).toBe(202);
+    await fund(buyer, id);
+    expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
+    expect(starts()).toBe(0);
+    expect(lines.join('\n')).toContain('an existing job, named by the seller\'s operator; no start was sent');
   }, 60_000);
 
   it('refuses every existing job when the configuration cannot check the job\'s scope or workspace', async () => {
