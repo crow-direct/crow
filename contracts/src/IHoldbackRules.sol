@@ -21,9 +21,11 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///
 ///         **The stages.** None → Held (funded) → Delivered (the delivery landed). From Delivered to
 ///         FallbackJudging when the primary misses `judgeBy`, and from Delivered or FallbackJudging to Escalated when
-///         the primary or the fallback escalates. Before `deliverBy`, the primary in Delivered or the appeal
-///         adjudicator in Escalated may return the delivery for cure (ADR-0062): the deal goes back to Held with the
-///         same attempt, and the seller may deliver again until `deliverBy`. Every open stage closes into Released,
+///         the primary or the fallback escalates. Before `deliverBy`, the primary in Delivered may return the
+///         delivery for cure (ADR-0062): the deal goes back to Held with the same attempt, and the seller may deliver
+///         again until `deliverBy`. Only the primary may cure, and only in Delivered: an escalation publishes the
+///         primary's seed and fixes the appeal adjudicator's beacon round, so a delivery returned from Escalated
+///         would be redelivered against a panel the seller can already compute (crow#982 red team). Every open stage closes into Released,
 ///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement or a reclaim, and a
 ///         decision that carries the delivery moves a Held deal through Delivered in the same call. The closed stages
 ///         are final: no call changes a deal after it reaches one of them.
@@ -69,7 +71,7 @@ interface IHoldbackRules {
     // Types
 
     /// @notice Where a deal stands. Stages move forward, in this order, with one exception: a cure returns Delivered
-    ///         or Escalated to Held before `deliverBy`. A closed stage never changes.
+    ///         to Held before `deliverBy`. A closed stage never changes.
     /// @dev `None`: not funded (nothing stored). `Held`: funded, nothing delivered on chain. `Delivered`: the
     ///      delivery landed; the primary's turn. `FallbackJudging`: the primary missed `judgeBy` and someone
     ///      triggered the fallback; the fallback's turn. `Escalated`: the primary or the fallback escalated; the appeal
@@ -207,11 +209,11 @@ interface IHoldbackRules {
         bytes32 seed
     );
 
-    /// @notice The adjudicator whose turn it was returned the posted delivery for cure, before `deliverBy`
-    ///         (ADR-0062). The deal is back in Held; no money moved and no seed was revealed. `Decided` comes first.
+    /// @notice The primary returned the posted delivery for cure, before `deliverBy` (ADR-0062). The deal is back in
+    ///         Held; no money moved and no seed was revealed. `Decided` comes first.
     /// @param id The commitment ID.
-    /// @param adjudicator The adjudicator that returned it: the primary or the appeal adjudicator.
-    /// @param role `H.ROLE_PRIMARY` or `H.ROLE_APPEAL`.
+    /// @param adjudicator The primary adjudicator.
+    /// @param role `H.ROLE_PRIMARY`.
     /// @param deliverable The returned delivery's struct hash. It can never land again on this deal.
     /// @param judgmentRecordHash The hash of the judgment record that names the defect's class.
     /// @param cures The deal's returns so far, this one included.
@@ -442,10 +444,10 @@ interface IHoldbackRules {
     ///         to the decider, and releases the buyer's key; a reject pays the fee to the decider and returns the
     ///         price to the buyer's payment address; both are final. An escalation (primary or fallback only) moves no
     ///         money and gives the case to the appeal adjudicator: stage → Escalated, `t1` the block time. A cure (the
-    ///         primary in Delivered or the appeal adjudicator in Escalated, before `deliverBy`) returns the delivery
-    ///         for a defect found before any judge: stage → Held, `curesOf` plus 1, no money moved, no fee, no seed
-    ///         (ADR-0062). The seller may deliver again with the same attempt until `deliverBy`; the same panel, still
-    ///         secret, judges whichever delivery reaches it.
+    ///         primary in Delivered, before `deliverBy`) returns the delivery for a defect found before any judge:
+    ///         stage → Held, `curesOf` plus 1, no money moved, no fee, no seed (ADR-0062). The fallback and the appeal
+    ///         adjudicator cannot cure: in Escalated a defect rejects. The seller may deliver again with the same attempt
+    ///         until `deliverBy`; the same panel, still secret, judges whichever delivery reaches it.
     /// @dev In Held the call must carry the delivery the decision judged, seller-signed, before `deliverBy`; the
     ///      deal moves to Delivered first. Outside Held `dv` and `sellerSignature` are ignored. The fallback's seed
     ///      comes from the first beacon round published after `judgeBy − 1 + BEACON_MARGIN`; the appeal
@@ -455,7 +457,8 @@ interface IHoldbackRules {
     ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`, `BadSignature`);
     ///      - `WrongStage` in None or a closed stage, where no adjudicator has a turn;
     ///      - `InvalidMessage` when the role is not the one whose turn it is, the attempt or the delivery hash is not
-    ///        the posted one's, the outcome is not one the role may decide (the appeal adjudicator cannot escalate), a
+    ///        the posted one's, the outcome is not one the role may decide (the appeal adjudicator cannot escalate; only
+    ///        the primary may cure), a
     ///        key travels with an outcome other than accept, an accept carries no key, any decision names an appeal
     ///        ground, or a primary's decision carries a beacon field (source, round, value or proof); or a cure carries
     ///        a seed, a beacon field, or an `expiresAt` after `deliverBy`;

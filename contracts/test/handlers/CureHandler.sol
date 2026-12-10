@@ -23,11 +23,17 @@ contract CureHandler is CureBase {
     mapping(bytes32 => uint256) public cures; // returns that landed
     mapping(bytes32 => uint256) public landed; // deliveries that landed, the first included
     mapping(bytes32 => uint256) public closings;
+    mapping(bytes32 => uint8) public closedBy; // StateOracle's reason codes: 1 decided, 2 early, 4 reclaimed
+    mapping(bytes32 => uint8) public closedDecider; // StateOracle's decider codes: 1 primary
+    uint8 internal _reason;
+    uint8 internal _decider;
     uint256 public lateCure; // a cure landed at or after deliverBy
     uint256 public cureMovedMoney; // a cure changed the escrow's hold or a balance
     uint256 public returnedLanded; // a returned delivery landed again
     uint256 public reclaimMismatch; // a reclaim of a Held deal refused when due, or applied before deliverBy
     uint256 public timelyCureRefused; // a primary's well-formed cure in Delivered before deliverBy was refused
+    uint256 public escalatedCureTried; // cures relayed in Escalated (coverage)
+    uint256 public escalatedCureLanded; // a cure landed in Escalated, where the seeds are known
     uint256 public deadlineMoved; // a primary decision landed at or after judgeBy, or triggerFallback was refused when due
     string public lastViolation;
 
@@ -72,7 +78,19 @@ contract CureHandler is CureBase {
             || before == IHoldbackRules.Stage.FallbackJudging || before == IHoldbackRules.Stage.Escalated;
         bool closed =
             s == IHoldbackRules.Stage.Released || s == IHoldbackRules.Stage.Refunded || s == IHoldbackRules.Stage.Settled;
-        if (open && closed) closings[id]++;
+        if (open && closed) {
+            closings[id]++;
+            (closedBy[id], closedDecider[id]) = (_reason, _decider);
+        }
+        (_reason, _decider) = (0, 0);
+    }
+
+    function holdOf(uint256 i) external view returns (uint120 capturable_, uint120 refundable) {
+        (, capturable_, refundable) = escrow.paymentState(escrow.getHash(_pi(_t[i])));
+    }
+
+    function seedTagOf(bytes32 id) external pure returns (uint144) {
+        return H.seedTag(keccak256(abi.encodePacked(SEED)), id);
     }
 
     function open(uint256 seed) external {
@@ -129,6 +147,7 @@ contract CureHandler is CureBase {
         H.Decision memory m = _cure(t, appeal ? H.ROLE_APPEAL : H.ROLE_PRIMARY);
         if (shape % 7 == 0) m.expiresAt = type(uint64).max;
         m = appeal ? _signDecision(t, id, m, appealAdj, AP_PK) : _signDecision(t, id, m, adjudicator, ADJ_PK);
+        if (appeal) escalatedCureTried++;
         bytes32 dh = rules.deliveryHashOf(id);
         uint256[4] memory b0 = _balances(t);
         bool timely = w.stage == IHoldbackRules.Stage.Delivered && block.timestamp < t.timing.deliverBy
@@ -140,6 +159,10 @@ contract CureHandler is CureBase {
             if (block.timestamp >= t.timing.deliverBy) {
                 lateCure++;
                 _flag("a cure landed at or after deliverBy");
+            }
+            if (appeal) {
+                escalatedCureLanded++;
+                _flag("a cure landed in Escalated");
             }
             uint256[4] memory b1 = _balances(t);
             for (uint256 k; k < 4; k++) {
@@ -172,6 +195,7 @@ contract CureHandler is CureBase {
         (, H.Terms memory t, bytes32 id) = _pick(dealSeed);
         IHoldbackRules.Stage before = _stage(id);
         H.Decision memory m = _primary(t, id, accept ? H.OUTCOME_ACCEPT : H.OUTCOME_REJECT);
+        (_reason, _decider) = (1, 1);
         try rules.decide(t, m, _noDelivery(), "") {
             if (block.timestamp >= t.timing.judgeBy) {
                 deadlineMoved++;
@@ -189,6 +213,7 @@ contract CureHandler is CureBase {
         IHoldbackRules.Stage before = _stage(id);
         (H.Delivery memory d, H.KeyProof memory k) = _redelivery(_indexOf(id, rules.deliveryHashOf(id)));
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+        (_reason, _decider) = (2, 0);
         try rules.earlyAccept(t, e, d, "", k) {
             _close(id, before);
         } catch {
@@ -201,6 +226,7 @@ contract CureHandler is CureBase {
         IHoldbackRules.Stage before = _stage(id);
         bool due = before == IHoldbackRules.Stage.Held && block.timestamp >= t.timing.deliverBy;
         vm.prank(address(uint160(callerSeed | 1)));
+        (_reason, _decider) = (4, 0);
         try rules.reclaim(t) {
             if (!due) {
                 reclaimMismatch++;

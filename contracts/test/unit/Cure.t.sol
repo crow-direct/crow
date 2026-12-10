@@ -217,37 +217,25 @@ contract CureTest is CureBase {
         rules.decide(t, m, _noDelivery(), "");
     }
 
-    function test_fallback_cannotCure() public {
+    function test_onlyThePrimary_mayCure() public {
         assertFalse(H.isValidOutcome(H.ROLE_FALLBACK, H.OUTCOME_CURE));
         assertTrue(H.isValidOutcome(H.ROLE_PRIMARY, H.OUTCOME_CURE));
-        assertTrue(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_CURE));
+        assertFalse(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_CURE));
     }
 
-    function test_appealAdjudicatorCure_endsTheEscalation_andTheRedeliveryGoesToThePrimary() public {
+    /// crow#982 red team: an escalation publishes the primary's seed and fixes the appeal round, so a cure from
+    /// Escalated would let the seller redeliver against a panel it can compute. Only the primary cures, in Delivered.
+    function test_appealAdjudicator_cannotCure_andRejectsTheDefectInstead() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        _escalate(t, id);
+        uint64 round = _escalate(t, id);
         H.Decision memory m = _signDecision(t, id, _cure(t, H.ROLE_APPEAL), appealAdj, AP_PK);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.decide(t, m, _noDelivery(), "");
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held));
-        assertEq(rules.curesOf(id), 1);
-
-        _redeliver(t, id, 1);
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Delivered));
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
-    }
-
-    function test_appealAdjudicatorCure_atOrAfterDeliverBy_isRefused() public {
-        (H.Terms memory t, bytes32 id) = _funded();
-        _deliver(t, id);
-        vm.warp(t.timing.deliverBy);
-        _escalate(t, id);
-        H.Decision memory m = _cure(t, H.ROLE_APPEAL);
-        m.expiresAt = type(uint64).max;
-        m = _signDecision(t, id, m, appealAdj, AP_PK);
-        vm.expectRevert(IHoldbackRules.DeadlinePassed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        H.Decision memory r = _beaconDecision(id, H.ROLE_APPEAL, H.OUTCOME_REJECT, round);
+        rules.decide(t, _signDecision(t, id, r, appealAdj, AP_PK), _noDelivery(), "");
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
+        assertEq(rules.curesOf(id), 0);
     }
 
     function test_staleCure_namingAnotherDelivery_isRefused() public {

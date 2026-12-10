@@ -339,6 +339,8 @@ The reason fixes the stage: `decided` gives Released or Refunded, `accepted_earl
 | P15 | Settled | 0 | settled | none | 0 | 0 | `mutualSettle` from Held, with or without a named delivery |
 | P16 | Settled | 1 | settled | none | 0 | ≠ 0 | `mutualSettle` from Delivered |
 | P17 | Settled | 1 | settled | none | > 0 | ≠ 0 | `mutualSettle` from FallbackJudging or Escalated |
+| P18 | Held | 1 | open | none | 0 | ≠ 0, the returned delivery | `_returnForCure`, from P03 before `deliverBy`; next contract version only (ADR-0062, crow#982) |
+| P19 | Refunded | 1 | reclaimed | none | 0 | ≠ 0, the returned delivery | `_refundAll`, from `reclaim` in P18; next contract version only |
 
 `seedTag` is zero in P01 and unchanged from funding in every other row.
 
@@ -381,12 +383,14 @@ The escrow only: phase one has no vault.
 | Rows | Escrow capturable | Escrow refundable | Tokens that have left, and to whom |
 | --- | --- | --- | --- |
 | P01 | 0 (no payment) | 0 | none |
-| P02 to P05 | `H`, or 0 after the payment address's own reclaim from the escrow's expiry (5.2) | 0 | none, or `H` to the payment address |
+| P02 to P05, P18 | `H`, or 0 after the payment address's own reclaim from the escrow's expiry (5.2) | 0 | none, or `H` to the payment address |
 | P06, P08, P10 | 0 | `H` | `P` to the payout address, `F` to the decider (`_settleDecision`) |
 | P07, P09, P11 | 0 | `F` | `P` to the payment address, `F` to the decider |
-| P12, P14 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
+| P12, P14, P19 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
 | P13 | 0 | `P` | `P` to the payout address, `F` back to the payment address (`earlyAccept`) |
 | P15, P16, P17 | 0 | `s` | With `s` the seller's share: `s` to the payout address, `P − s + F` to the payment address (`_payOut`) |
+
+From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them.
 
 A settlement whose two money addresses are equal counts every payout as the seller's share, so `s = P` [measured: `_payOut`].
 

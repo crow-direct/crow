@@ -8,6 +8,7 @@ import {HoldbackRules} from "../../src/HoldbackRules.sol";
 import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {CureHandler} from "../handlers/CureHandler.sol";
+import {StateOracle} from "./StateOracle.sol";
 
 /// @title CureInvariants
 /// @notice crow#982, ADR-0062: stateful fuzzing of the right to cure. Cure loops cannot stall a deal, a cure never
@@ -47,13 +48,15 @@ contract CureInvariants is Test {
         }
     }
 
-    /// A cure lands only before deliverBy, never moves money, and every well-formed one in time lands.
+    /// A cure lands only before deliverBy and only on the primary's turn, never moves money, and every well-formed one
+    /// in time lands.
     /// forge-config: default.invariant.runs = 256
     /// forge-config: default.invariant.depth = 60
     function invariant_curesOnlyBeforeDeliverByAndMoveNoMoney() public view {
         assertEq(h.lateCure(), 0, h.lastViolation());
         assertEq(h.cureMovedMoney(), 0, h.lastViolation());
         assertEq(h.timelyCureRefused(), 0, h.lastViolation());
+        assertEq(h.escalatedCureLanded(), 0, h.lastViolation());
     }
 
     /// No stall: a Held deal, one whose delivery was returned included, is reclaimable exactly from deliverBy, and
@@ -72,6 +75,23 @@ contract CureInvariants is Test {
         assertEq(h.returnedLanded(), 0, h.lastViolation());
         for (uint256 i; i < h.dealCount(); i++) {
             assertLe(h.closings(h.ids(i)), 1, "a deal closed twice");
+        }
+    }
+
+    /// Every deal is in a legal state of the state model, section 9.3, the cure rows P18 and P19 included.
+    /// forge-config: default.invariant.runs = 256
+    /// forge-config: default.invariant.depth = 60
+    function invariant_legalDealStates() public view {
+        for (uint256 i; i < h.dealCount(); i++) {
+            bytes32 id = h.ids(i);
+            StateOracle.State memory s;
+            s.d = rules.dealOf(id);
+            s.deliveryHash = rules.deliveryHashOf(id);
+            s.reason = h.closedBy(id);
+            s.decider = h.closedDecider(id);
+            (s.capturable, s.refundable) = h.holdOf(i);
+            s.seedTag = h.seedTagOf(id);
+            assertEq(StateOracle.check(s, h.termsOf(i), StateOracle.rows()), "", "illegal deal state");
         }
     }
 

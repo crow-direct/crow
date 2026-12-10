@@ -191,11 +191,11 @@ library HoldbackTypes {
     uint8 internal constant OUTCOME_CURE = 3;
 
     /// @notice Whether `role` may decide `outcome`: accept or reject for every role, escalate for every role but
-    ///         `ROLE_APPEAL`, cure for every role but `ROLE_FALLBACK`, whose turn starts after `deliverBy` (ADR-0062).
+    ///         `ROLE_APPEAL`, and cure for `ROLE_PRIMARY` only, whose seed is still secret (ADR-0062, crow#982).
     ///         The test is by value, so it does not depend on the constants' numeric order (RF-5, T-384).
     function isValidOutcome(uint8 role, uint8 outcome) internal pure returns (bool) {
         return outcome == OUTCOME_ACCEPT || outcome == OUTCOME_REJECT
-            || (outcome == OUTCOME_ESCALATE && role != ROLE_APPEAL) || (outcome == OUTCOME_CURE && role != ROLE_FALLBACK);
+            || (outcome == OUTCOME_ESCALATE && role != ROLE_APPEAL) || (outcome == OUTCOME_CURE && role == ROLE_PRIMARY);
     }
 
     // Type hashes (eip712.ts)
