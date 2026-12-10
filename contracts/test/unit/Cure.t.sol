@@ -192,6 +192,21 @@ contract CureTest is CureBase {
         rules.decide(t, m, _noDelivery(), "");
     }
 
+    function test_cure_carryingEscalationKeysOrAKeyScheme_isRefused() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        _deliver(t, id);
+        H.Decision memory m = _cure(t, H.ROLE_PRIMARY);
+        m.encryptedKeysHash = keccak256("appeal envelope");
+        m = _signDecision(t, id, m, adjudicator, ADJ_PK);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.decide(t, m, _noDelivery(), "");
+        H.Decision memory k = _cure(t, H.ROLE_PRIMARY);
+        k.keyScheme = KEY_SCHEME;
+        k = _signDecision(t, id, k, adjudicator, ADJ_PK);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.decide(t, k, _noDelivery(), "");
+    }
+
     function test_cure_namingAnAppealGround_isRefused() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
