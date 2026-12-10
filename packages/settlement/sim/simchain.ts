@@ -27,7 +27,6 @@ import {
   type AnyCommitment,
   type AnyCommitmentTerms,
   type PrunedCommitmentTerms,
-  appliesCureByDefault,
   type BeaconFact,
   type Club,
   type Commitment,
@@ -639,7 +638,7 @@ export class SimChain implements Settlement {
   }
 
   get appliesCure(): boolean {
-    return this.genesis.appliesCure ?? appliesCureByDefault(this.profile);
+    return this.genesis.appliesCure ?? false;
   }
 
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {

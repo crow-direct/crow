@@ -8,7 +8,7 @@ import { commitmentId, deliveryHash, holdbackDomain, messageDigest, termsOf } fr
 import type { TokenAmount } from './money/index.js';
 import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
-import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, HOLD_TOO_LARGE_PROBLEM, ZERO_SEED, appliesCureByDefault, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
+import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, HOLD_TOO_LARGE_PROBLEM, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
 import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope } from './types.js';
 
 function load(file: string): unknown {
@@ -1310,7 +1310,6 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
       expect(!refused.ok && refused.error.detail).toBe(CURE_NOT_APPLIED);
       const taken = step(d, cure(), profile, 0, true);
       expect(taken.ok && taken.value.kind).toBe('Held');
-      expect(appliesCureByDefault(profile)).toBe(false);
     }
   });
 
