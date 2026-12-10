@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { simWorld } from '../../examples/negotiate.ts';
+import { onlyThese, simWorld } from '../../examples/negotiate.ts';
 import { inputPrice } from '../duet/measures.ts';
 import { liveProvider, pinnedModel, type Provider } from '../duet/providers.ts';
 import { GOALS, type Goal } from './goals.ts';
@@ -71,7 +71,8 @@ export async function main(args: string[]): Promise<number> {
     return 2;
   }
   const closeWorld = await simWorld(500);
-  const { connect, faucet, units } = await import('../../examples/goal-kit.ts');
+  const { connect, faucet, OPERATORS, units } = await import('../../examples/goal-kit.ts');
+  onlyThese(OPERATORS);
   const { runArm, BUDGET, MODEL_CAP } = await import('./agent.ts');
   const { Purchase, Shop } = await import('./market.ts');
   const { modelWork, preparedWork } = await import('./seller.ts');

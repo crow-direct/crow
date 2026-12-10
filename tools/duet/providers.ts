@@ -14,7 +14,7 @@ export interface Call {
 
 export type Turn =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; text: string; calls: Call[]; raw?: unknown }
+  | { role: 'assistant'; text: string; calls: Call[]; raw?: unknown; reasoning?: string }
   | { role: 'results'; results: Array<{ id: string; content: string; isError: boolean }> };
 
 export interface Usage {
@@ -30,6 +30,7 @@ export interface Answer {
   usage: Usage;
   stop: string;
   raw?: unknown;
+  reasoning?: string;
 }
 
 export interface Provider {
@@ -150,8 +151,10 @@ export function anthropic(model: string, key: string, f: typeof fetch = fetch, w
   };
 }
 
-export function openaiCompatible(model: string, key: string, baseUrl: string, f: typeof fetch = fetch): Provider {
-  const extra = new URL(baseUrl).host === 'api.deepseek.com' ? { thinking: { type: 'disabled' } } : {};
+export const THINKING_OUTPUT_TOKENS = 32_768;
+
+export function openaiCompatible(model: string, key: string, baseUrl: string, f: typeof fetch = fetch, thinking = false): Provider {
+  const extra = new URL(baseUrl).host === 'api.deepseek.com' ? { thinking: { type: thinking ? 'enabled' : 'disabled' } } : {};
   return {
     vendor: 'deepseek',
     model,
@@ -162,10 +165,10 @@ export function openaiCompatible(model: string, key: string, baseUrl: string, f:
       const messages: J[] = [{ role: 'system', content: system }];
       for (const t of history) {
         if (t.role === 'user') messages.push({ role: 'user', content: t.text });
-        else if (t.role === 'assistant') messages.push({ role: 'assistant', content: t.text || (t.calls.length ? null : '(no reply)'), ...(t.calls.length ? { tool_calls: t.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } })) } : {}) });
+        else if (t.role === 'assistant') messages.push({ role: 'assistant', content: t.text || (t.calls.length ? null : '(no reply)'), ...(thinking ? { reasoning_content: t.reasoning ?? '' } : {}), ...(t.calls.length ? { tool_calls: t.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } })) } : {}) });
         else for (const r of t.results) messages.push({ role: 'tool', tool_call_id: r.id, content: r.content });
       }
-      const b = await post(`${baseUrl.replace(/\/$/, '')}/chat/completions`, { authorization: `Bearer ${key}` }, { model: providerModelId(model), messages, tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input } })), max_tokens: MAX_OUTPUT_TOKENS, ...extra }, f, signal);
+      const b = await post(`${baseUrl.replace(/\/$/, '')}/chat/completions`, { authorization: `Bearer ${key}` }, { model: providerModelId(model), messages, tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input } })), max_tokens: thinking ? THINKING_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS, ...extra }, f, signal);
       const choice = b?.choices?.[0];
       const calls: Call[] = (Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : []).map((c: J, i: number) => {
         let input: J = {};
@@ -173,7 +176,7 @@ export function openaiCompatible(model: string, key: string, baseUrl: string, f:
         return { id: String(c?.id ?? `call-${i}`), name: String(c?.function?.name ?? ''), input: input && typeof input === 'object' && !Array.isArray(input) ? input : {} };
       });
       const hit = count(b?.usage?.prompt_cache_hit_tokens);
-      return { text: String(choice?.message?.content ?? ''), calls, usage: { input: count(b?.usage?.prompt_tokens), output: count(b?.usage?.completion_tokens), cacheRead: hit, cacheWrite: 0 }, stop: String(choice?.finish_reason ?? 'unknown') };
+      return { text: String(choice?.message?.content ?? ''), calls, usage: { input: count(b?.usage?.prompt_tokens), output: count(b?.usage?.completion_tokens), cacheRead: hit, cacheWrite: 0 }, stop: String(choice?.finish_reason ?? 'unknown'), ...(thinking && typeof choice?.message?.reasoning_content === 'string' ? { reasoning: choice.message.reasoning_content } : {}) };
     },
   };
 }
@@ -220,11 +223,11 @@ export function scripted(steps: readonly ScriptStep[], model = 'scripted'): Prov
 
 export const WORKSPACE_ENV = 'HOLDBACK_AGENT_ANTHROPIC_WORKSPACE_ID';
 
-export function liveProvider(vendor: 'anthropic' | 'deepseek', model: string, env: Env): Provider | string {
+export function liveProvider(vendor: 'anthropic' | 'deepseek', model: string, env: Env, o: { thinking?: boolean } = {}): Provider | string {
   const key = env[KEY_ENV[vendor]];
   if (!key) return `${vendor} needs ${KEY_ENV[vendor]} in the environment: nothing was sent`;
   if (vendor === 'anthropic') return anthropic(model, key, fetch, env[WORKSPACE_ENV] || undefined);
   const base = env[BASE_URL_ENV];
   if (!base || !base.startsWith('https://')) return `deepseek needs an https ${BASE_URL_ENV} in the environment: nothing was sent`;
-  return openaiCompatible(model, key, base);
+  return openaiCompatible(model, key, base, fetch, o.thinking ?? false);
 }

@@ -1,7 +1,7 @@
 import { preflightDelivery, validateCheck } from '@holdback/judgment';
 import { plain, type J } from './goal-kit.ts';
 
-export type Format = 'text/csv' | 'application/json';
+export type Format = 'text/csv' | 'application/json' | 'text/plain' | 'text/markdown';
 
 export function checkProblem(check: J): string | undefined {
   if (typeof check?.type !== 'string') return 'a check needs a type';

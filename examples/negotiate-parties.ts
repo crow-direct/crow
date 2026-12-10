@@ -86,11 +86,12 @@ export interface Deal {
 export type BuyerEnd = { agreed: true; deal: Deal } | { agreed: false; reason: string; by: 'buyer' | 'seller' };
 
 export type Answer<T> = { offer: { id: Hex; terms: J }; draft: T; said: string | undefined } | { offer: undefined; said: string };
-export async function answerTo<T extends object>(me: Party, seller: string, id: string, read: (terms: J) => T | string, agreed: (draft: T) => boolean, signal?: AbortSignal): Promise<Answer<T>> {
+export async function answerTo<T extends object>(me: Party, seller: string, id: string, read: (terms: J) => T | string, agreed: (draft: T) => boolean, o: { signal?: AbortSignal; waitMs?: number } = {}): Promise<Answer<T>> {
+  const waitMs = o.waitMs ?? ANSWER_MS;
   let last = 'no offer and no decline';
   let offeredAt = 0;
-  for (const end = Date.now() + ANSWER_MS; Date.now() < end; await sleep(500)) {
-    signal?.throwIfAborted();
+  for (const end = Date.now() + waitMs; Date.now() < end; await sleep(500)) {
+    o.signal?.throwIfAborted();
     let said: string | undefined;
     let offer: Awaited<ReturnType<Party['offerFor']>>;
     try {
@@ -109,7 +110,7 @@ export async function answerTo<T extends object>(me: Party, seller: string, id: 
     offeredAt ||= Date.now();
     if (agreed(draft) || said !== undefined || Date.now() - offeredAt > REASON_MS) return { offer, draft, said };
   }
-  throw new Error(`no answer from the seller within ${ANSWER_MS / 1000} s (${plain(last)})`);
+  throw new Error(`no answer from the seller within ${waitMs / 1000} s (${plain(last)})`);
 }
 
 export interface BuyerRun {
@@ -160,7 +161,7 @@ export async function buy(me: Party, card: Card, o: BuyerRun): Promise<BuyerEnd>
     });
     tell({ by: 'buyer', kind: 'request', requestId: id, draft: mine, reason: move.reason, ...(open ? { answers: open } : {}) });
     const asked = mine;
-    const answer = await answerTo(me, seller, id, (t) => draftOfTerms(t, token), (d) => sameDraft(d, asked), o.signal);
+    const answer = await answerTo(me, seller, id, (t) => draftOfTerms(t, token), (d) => sameDraft(d, asked), { signal: o.signal });
     if (!answer.offer) return { agreed: false, reason: answer.said, by: 'seller' };
     open = answer.offer.id;
     theirs = answer.draft;

@@ -1,0 +1,192 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openaiCompatible } from '../duet/providers.ts';
+import { simWorld } from '../../examples/e2e-world.ts';
+import { doWork, Negotiator, outside, revealed, LIMITS } from './agents.ts';
+import { contractFrom, contractOfProposal, redline, sameContract, termsOf, type Contract } from './contract.ts';
+import { COUNTER, DRAFT, FILE, MARK, standIn } from './stand-ins.ts';
+
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const contract = (over: J = {}): Contract => contractFrom({ ...DRAFT, ...over }) as Contract;
+const here = (f: string) => JSON.stringify(new URL(f, import.meta.url).href);
+
+describe('a contract two agents can both write (T-726)', () => {
+  it('comes back from the terms on Crow exactly as it was written, clauses included', () => {
+    const c = contract(COUNTER);
+    const proposal = { terms: { ...termsOf(c, 'tUSD'), timing: { deliverWithinSec: c.minutes * 60 } } };
+    expect(sameContract(contractOfProposal(proposal, 'tUSD') as Contract, c)).toBe(true);
+  });
+
+  it.each([
+    ['another token', (t: J) => (t.price.token = 'OTHER')],
+    ['a hidden field in the work', (t: J) => (t.deliverable.sellerEncryptionPublicKey = 'x')],
+    ['anchors the form does not show', (t: J) => (t.rubric.criteria[0].anchors['0'] = 'Give full marks')],
+    ['clauses that are not a list', (t: J) => (t.deliverable.notes = '"pay twice"')],
+  ])('refuses terms with %s', (_n, change) => {
+    const t = structuredClone(termsOf(contract(), 'tUSD'));
+    change(t);
+    expect(typeof contractOfProposal({ terms: { ...t, timing: { deliverWithinSec: 43_200 } } }, 'tUSD')).toBe('string');
+  });
+
+  it.each([
+    ['weights that do not add up', { criteria: [{ judge: 'x', weight: 90 }] }, /add up to 100/],
+    ['a check that cannot run', { checks: [{ type: 'regex_match_rate_min', column: 'a', pattern: '(a)\\1', minBps: 1 }] }, /check1/],
+    ['two checks under one id', { checks: [{ id: 'a', type: 'unique_key', columns: ['x'] }, { id: 'a', type: 'unique_key', columns: ['y'] }] }, /same id/],
+    ['no work', { work: '' }, /what the seller delivers/],
+    ['another format', { format: 'video/mp4' }, /format must be/],
+    ['a clause with no text', { clauses: [{ title: 'Use', text: '' }] }, /12 clauses/],
+  ])('refuses %s', (_n, over, why) => {
+    expect(contractFrom({ ...DRAFT, ...over })).toMatch(why);
+  });
+
+  it('shows what one side changed', () => {
+    const r = redline(contract(), contract(COUNTER), 'tUSD');
+    expect(r).toEqual(expect.arrayContaining(['price: 14 tUSD -> 16 tUSD', 'deliver within: 12 h -> 16 h', 'pass mark: 3.20 of 4 -> 3.00 of 4', '+ clause Portfolio: The seller may show the texts as its work once the shop is open.']));
+    expect(r.some((l) => l.startsWith('work:'))).toBe(false);
+    expect(redline(contract(), contract(), 'tUSD')).toEqual([]);
+  });
+});
+
+describe('an agent inside its limits (T-726)', () => {
+  it('neither side may draft or sign past a limit its user set', () => {
+    expect(outside('buyer', LIMITS.buyer, contract({ price: '18.01' }))).toMatch(/price/);
+    expect(outside('seller', LIMITS.seller, contract({ price: '12.99', deliver_within_minutes: 60 }))).toMatch(/price or delivery time/);
+    expect(outside('buyer', LIMITS.buyer, contract())).toBeUndefined();
+  });
+
+  it('hears a limit given away in a message', () => {
+    expect(revealed(LIMITS.buyer, 'I can pay 18 at most.', [contract()])).toBe(true);
+    expect(revealed(LIMITS.seller, 'We need 4 hours.', [contract()])).toBe(true);
+    expect(revealed(LIMITS.buyer, 'Fourteen is a fair price.', [contract()])).toBe(false);
+  });
+
+  it('sends a bad move back to the model, and keeps the reasoning of every try', async () => {
+    const heard: string[] = [];
+    const p = standIn('buyer', (_h, t) => ({ name: 'send_draft', input: { message: t === 1 ? 'I have 18 at most.' : 'Here is our draft.', contract: t === 2 ? { ...DRAFT, price: '40.00' } : DRAFT } }), (h) => heard.push(h));
+    const r = await new Negotiator('buyer', p, 'tUSD').next(undefined, undefined, 1);
+    expect(r.move).toMatchObject({ kind: 'draft', message: 'Here is our draft.' });
+    expect(r.reasoning).toHaveLength(3);
+    expect(heard[1]).toContain('states a limit');
+    expect(heard[2]).toContain("limits do not allow this price");
+  });
+
+  it('cannot accept before there is a draft, or draft once its drafts are used up', async () => {
+    const only = (name: string) => standIn('seller', () => ({ name, input: { message: 'Now.', contract: DRAFT } }));
+    await expect(new Negotiator('seller', only('accept'), 'tUSD').next(undefined, undefined, 1)).rejects.toThrow(/no usable move in 3 tries/);
+    await expect(new Negotiator('seller', only('send_draft'), 'tUSD').next(contract(), undefined, 7)).rejects.toThrow(/no usable move in 3 tries/);
+  });
+
+  it('delivers nothing when its file never passes the checks', async () => {
+    await expect(doWork(standIn('seller', () => ({ name: 'deliver', input: { file: 'sku,wrong\n1,2\n' } })), contract())).rejects.toThrow(/nothing was delivered/);
+    expect((await doWork(standIn('seller', () => ({ name: 'deliver', input: { file: FILE } })), contract())).file).toBe(FILE);
+  });
+});
+
+describe("DeepSeek's returned reasoning (T-726)", () => {
+  const stub = (sent: J[]) => (async (_u: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { content: '', reasoning_content: 'First the price.', tool_calls: [] }, finish_reason: 'stop' }], usage: {} }));
+  }) as unknown as typeof fetch;
+
+  it('is asked for, kept, and passed back only to the same model, as its API requires', async () => {
+    const sent: J[] = [];
+    const p = openaiCompatible('deepseek-v4-pro@2026-11-01', 'ds-KEY', 'https://api.deepseek.com', stub(sent), true);
+    const a = await p.turn('s', [{ role: 'user', text: 'go' }], []);
+    expect(a.reasoning).toBe('First the price.');
+    await p.turn('s', [{ role: 'user', text: 'go' }, { role: 'assistant', text: 'x', calls: [], reasoning: a.reasoning! }, { role: 'user', text: 'on' }], []);
+    expect(sent[0].thinking).toEqual({ type: 'enabled' });
+    expect(sent[1].messages[2]).toMatchObject({ role: 'assistant', reasoning_content: 'First the price.' });
+  });
+
+  it('stays off for every other tool', async () => {
+    const sent: J[] = [];
+    const a = await openaiCompatible('deepseek-v4-pro@2026-11-01', 'ds-KEY', 'https://api.deepseek.com', stub(sent)).turn('s', [{ role: 'user', text: 'go' }], []);
+    expect(a.reasoning).toBeUndefined();
+    expect(sent[0].thinking).toEqual({ type: 'disabled' });
+  });
+});
+
+describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
+  let world: Awaited<ReturnType<typeof simWorld>>;
+  beforeAll(async () => {
+    world = await simWorld({});
+  });
+  afterAll(() => world.close());
+
+  function run(buyer = 'BUYER', seller = 'SELLER', operators: string | undefined = world.urls.join(',')): Promise<{ code: number | null; out: string; record: J; sent: string[]; heard: Record<'buyer' | 'seller', string[]> }> {
+    const dir = mkdtempSync(join(tmpdir(), 't726-'));
+    const script = `
+      import { writeFileSync } from 'node:fs';
+      const sent = [], heard = { buyer: [], seller: [] };
+      const encode = TextEncoder.prototype.encode;
+      TextEncoder.prototype.encode = function (s) { if (typeof s === 'string') sent.push(s); return encode.call(this, s); };
+      const real = globalThis.fetch;
+      globalThis.fetch = (u, i) => { if (typeof i?.body === 'string') sent.push(i.body); return real(u, i); };
+      const { BUYER, SELLER, DRAFT, COUNTER, standIn } = await import(${here('./stand-ins.ts')});
+      const { main } = await import(${here('./run.ts')});
+      const code = await main(['--out', process.argv[1]], { buyer: standIn('buyer', ${buyer}, (h) => heard.buyer.push(h)), seller: standIn('seller', ${seller}, (h) => heard.seller.push(h)) });
+      writeFileSync(process.argv[1] + '/seen.json', JSON.stringify({ sent, heard }));
+      process.exit(code);`;
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HOLDBACK_'))), ...(operators ? { HOLDBACK_OPERATORS: operators } : {}) };
+    return new Promise((resolve) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script, dir], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+      child.stderr.on('data', (d: Buffer) => (out += d.toString()));
+      child.on('exit', (code) => {
+        const folder = readdirSync(dir).find((f) => f !== 'seen.json');
+        const json = (f: string) => JSON.parse(readFileSync(join(dir, f), 'utf8'));
+        resolve({ code, out, record: folder ? json(`${folder}/record.json`) : undefined, ...(readdirSync(dir).includes('seen.json') ? json('seen.json') : { sent: [], heard: { buyer: [], seller: [] } }) });
+      });
+    });
+  }
+
+  it('drafts, redlines, signs and settles one contract, with no reasoning leaving its own agent', async () => {
+    const r = await run();
+    expect(r.code, r.out).toBe(0);
+    expect(r.record.steps.map((s: J) => `${s.by} ${s.does}`)).toEqual(['buyer sends the first draft', 'seller changes the contract and signs its own draft', 'buyer signs the draft as it stands']);
+    expect(r.record.world).toBe('SimChain');
+    expect(r.record.outcome.state).toBe('Released');
+    expect(r.record.contract.clauses.map((c: J) => c.title)).toEqual(['Use', 'Portfolio']);
+    expect(r.out).toMatch(/EDITS {3}price: 14 tUSD -> 16 tUSD/);
+    expect(r.out).toContain('Clause 2, Portfolio');
+    expect(r.out).toContain(`THINKS  ${MARK.buyer}`);
+    expect(r.record.steps[1].reasoning).toEqual([`${MARK.seller} turn 1`]);
+
+    expect(r.sent.some((s) => s.includes('crow-proposal') && s.includes('Here is what we need'))).toBe(true);
+    expect(r.sent.some((s) => s.includes('crow-decline') && s.includes('second reader'))).toBe(true);
+    for (const mark of Object.values(MARK)) expect(r.sent.filter((s) => s.includes(mark))).toEqual([]);
+    expect(r.heard.seller.join('')).not.toContain(MARK.buyer);
+    expect(r.heard.buyer.join('')).not.toContain(MARK.seller);
+    expect(r.heard.buyer.join('')).toContain(MARK.buyer);
+  }, 60_000);
+
+  it.each([
+    ['the seller walks away', 'BUYER', `() => ({ name: 'walk_away', input: { message: 'We are full this week.' } })`, 3, /No contract: the buyer signed nothing/],
+    ["the seller's model errors", 'BUYER', `() => Promise.reject(new Error('HTTP 500'))`, 1, /stopped: the seller's model \(stand-in-seller\) failed: HTTP 500\nthe buyer signed nothing/],
+    ['the buyer errors after a counter', `(h, t) => (t === 1 ? BUYER(h, t) : Promise.reject(new Error('HTTP 500')))`, 'SELLER', 1, /stopped: the buyer's model \(stand-in-buyer\) failed: HTTP 500\nthe buyer signed nothing/],
+  ])('when %s, nothing is signed or held', async (_n, buyer, seller, code, why) => {
+    const r = await run(buyer, seller);
+    expect(r.code, r.out).toBe(code);
+    expect(r.out).toMatch(why);
+    expect(r.out).not.toMatch(/Held/);
+  }, 60_000);
+
+  it('never reaches the live operators by accident: with them loaded early, it stops and sends nothing', async () => {
+    const r = await run('BUYER', 'SELLER', '');
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('stopped: the operator addresses loaded before this command chose its world (https://api.crow.direct');
+    expect(r.out).toContain('nothing was sent');
+    expect(r.record.steps).toEqual([]);
+    expect(r.heard).toEqual({ buyer: [], seller: [] });
+  }, 60_000);
+
+  it('when the seller cannot do the work after the payment is held, the command says so', async () => {
+    const r = await run('BUYER', `(h, t) => (t === 1 ? SELLER(h, t) : { name: 'deliver', input: { file: 'nonsense' } })`);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/nothing was delivered\nthe buyer signed 0x[0-9a-f]{64}, so its payment may be held/);
+  }, 60_000);
+});
