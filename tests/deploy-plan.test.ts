@@ -15,7 +15,7 @@ describe('the automatic deploy plan (crow#1094)', () => {
   });
 
   it.each([
-    [['docs/operations.md', '.github/workflows/ci.yml', 'apps/operator/src/app.test.ts', 'contracts/src/Rules.sol', 'apps/slack-app/src/app.ts'], []],
+    [['formal/Holdback.tla', 'apps/demo-cloud/notes.md', '.github/workflows/ci.yml', 'apps/operator/src/app.test.ts', 'contracts/src/Rules.sol', 'apps/slack-app/src/app.ts'], []],
     [['apps/adjudicator/src/kept-policies.json'], ['operators']],
     [['apps/demo-cloud/src/worker.ts'], ['operators', 'test-agents']],
     [['apps/test-agents/src/buyer.ts'], ['test-agents']],
