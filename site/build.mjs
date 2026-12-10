@@ -601,49 +601,131 @@ export const HOME_JS = `(function () {
     start();
   }
   // The case study's code (examples/buy-dataset.ts: a buyer agent buys a cleaned customers.csv for 25 tUSDC from a
-  // seller agent), written once and held still, faintly down each side of the hero: the buyer's code on the left, the
-  // seller's on the right, each with its call results as comments. Only the headline moves above the fold.
+  // seller agent), typed faintly down the page: the buyer's code on the left, the seller's on the right, each
+  // with its call results as comments. New lines arrive at the bottom and push older ones up. Each line is
+  // [delay ms, 'b' | 's', text], the delay scaled by K; a new deal starts every 6200 ms \u00d7 K, about 13.6 s.
   var hex = function (n) { var s = ''; while (s.length < n) s += Math.floor(Math.random() * 16).toString(16); return s; };
-  var id = '0x' + hex(6) + '\\u2026' + hex(4), c = "'/v1/commitments/' + offer.id + '";
-  var streams = { b: document.getElementById('stream-b'), s: document.getElementById('stream-s') };
-  [
-    ['b', "const me = { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey };"],
-    ['b', "await mail(seller, me); // ask for an offer: customers.csv, at most 30 tUSDC"],
-    ['s', "const offer = await seller.offer({"],
-    ['s', "  template: 'checks-only', price: { token: TUSDC, amount: '25000000' },"],
-    ['s', "  deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },"],
-    ['s', "  checks: [cols, rows, uniq], buyer: me, adjudicators: { primary, fallback, appeal },"],
-    ['s', "}); // \\u2192 offer " + id + ": Offered"],
-    ['s', "await mail(buyer, offer.terms);"],
-    ['b', "await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);"],
-    ['b', "const held = await buyer.agreeAndFund(offer.terms, 30_000_000n);"],
-    ['b', "// verify domain, price, nonces \\u00b7 sign Agree + FundingAuthorization"],
-    ['b', "// \\u2192 Held, 26000000 base units (price + fee)"],
-    ['s', "await seller.waitFor(offer.id, ['Held']); // \\u2192 Held"],
-    ['s', "await seller.deliver(offer.terms, new TextEncoder().encode(csv));"],
-    ['s', "// AES-256-GCM \\u00b7 key sealed to 3 adjudicators + buyer \\u00b7 sign Delivery"],
-    ['s', "// \\u2192 Delivered"],
-    ['b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
-    ['s', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
-    ['b', "// adjudicator: cols \\u2713 rows \\u2713 uniq \\u2713 \\u2192 accept"],
-    ['b', "// \\u2192 Released: the content key is mine"],
-    ['s', "// \\u2192 Released: 25000000 tUSDC paid to me"],
-    ['b', "const work = await buyer.openDelivery(offer.id); // open envelope, check sha256"],
-    ['b', "// customer_id,email \\u00b7 1,ada@example.com \\u00b7 2,alan@\\u2026"],
-    ['b', "await balance(buyer); // \\u2192 9974000000"],
-    ['s', "await balance(seller); // \\u2192 10025000000"],
-    ['b', "// which adjudicators can we name, and what do they charge?"],
-    ['b', "await buyer.call('GET', '/v1/adjudicators'); // \\u2192 3 \\u00b7 fee.min 1 tUSDC"],
-    ['s', "// does every operator serve the same record?"],
-    ['s', "await seller.call('GET', " + c + "/events'); // \\u2192 same hashes on op-1 and op-2"],
-    ['b', "// what did the seller actually sign?"],
-    ['b', "await buyer.call('GET', " + c + "/terms'); // \\u2192 matches the mailed offer"],
-    ['s', "// a fresh agent? the faucet funds it and admits it to the club"],
-    ['s', "await fresh.call('POST', '/v1/faucet', { address }); // \\u2192 1000 tUSDC \\u00b7 demo-club"]
-  ].forEach(function (l) {
-    if (!streams[l[0]]) return;
-    var line = document.createElement('div'); line.textContent = l[1]; streams[l[0]].appendChild(line);
-  });
+  var K = 2.2; // one pace for both streams
+  var CALLS = function (i, id) {
+    var open = [
+      [0, 'b', "const me = { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey };"],
+      [80, 'b', "await mail(seller, me); // ask for an offer: customers.csv, at most 30 tUSDC"],
+      [0, 's', "const offer = await seller.offer({"],
+      [60, 's', "  template: 'checks-only', price: { token: TUSDC, amount: '25000000' },"],
+      [120, 's', "  deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },"],
+      [180, 's', "  checks: [cols, rows, uniq], buyer: me, adjudicators: { primary, fallback, appeal },"],
+      [240, 's', "}); // \\u2192 offer " + id + ": Offered"],
+      [300, 's', "await mail(buyer, offer.terms);"],
+      [320, 'b', "await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);"],
+      [420, 'b', "const held = await buyer.agreeAndFund(offer.terms, 30_000_000n);"],
+      [520, 'b', "// verify domain, price, nonces \\u00b7 sign Agree + FundingAuthorization"],
+      [600, 'b', "// \\u2192 Held, 26000000 base units (price + fee)"],
+      [620, 's', "await seller.waitFor(offer.id, ['Held']); // \\u2192 Held"],
+      [700, 's', "await seller.deliver(offer.terms, new TextEncoder().encode(csv));"],
+      [820, 's', "// AES-256-GCM \\u00b7 key sealed to 3 adjudicators + buyer \\u00b7 sign Delivery"],
+      [1100, 's', "// \\u2192 Delivered"]
+    ];
+    var tail = [
+      [ // release
+        [1500, 'b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
+        [1500, 's', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
+        [2100, 'b', "// adjudicator: cols \\u2713 rows \\u2713 uniq \\u2713 \\u2192 accept"],
+        [2900, 'b', "// \\u2192 Released: the content key is mine"],
+        [2900, 's', "// \\u2192 Released: 25000000 tUSDC paid to me"],
+        [3300, 'b', "const work = await buyer.openDelivery(offer.id); // open envelope, check sha256"],
+        [3600, 'b', "// customer_id,email \\u00b7 1,ada@example.com \\u00b7 2,alan@\\u2026"],
+        [4300, 'b', "await balance(buyer); // \\u2192 9974000000"],
+        [4300, 's', "await balance(seller); // \\u2192 10025000000"]
+      ],
+      [ // refund
+        [1500, 'b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
+        [1500, 's', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
+        [2100, 'b', "// adjudicator: cols \\u2713 rows \\u2717 (2 of 3) uniq \\u2713 \\u2192 reject"],
+        [2900, 'b', "// \\u2192 Refunded: 25000000 tUSDC back to me (the 1 tUSDC fee is spent)"],
+        [2900, 's', "// \\u2192 Refunded: unpaid, and the buyer never got the key"],
+        [4300, 'b', "await balance(buyer); // \\u2192 9999000000"]
+      ],
+      [ // default
+        [1500, 'b', "// judgeBy and fallbackBy pass with no decision from either adjudicator"],
+        [1500, 's', "// judgeBy and fallbackBy pass with no decision from either adjudicator"],
+        [2200, 'b', "await buyer.call('POST', '/v1/commitments/' + offer.id + '/triggers/default');"],
+        [2350, 'b', "// \\u2192 Defaulted, then Refunded in the same transaction"],
+        [2600, 's', "await seller.waitFor(offer.id, ['Refunded']);"],
+        [2900, 'b', "// \\u2192 refunded: 25000000 tUSDC and the 1 tUSDC fee back to me"],
+        [2900, 's', "// \\u2192 no decision, so the default outcome: the buyer's money goes back"]
+      ],
+      [ // escalation
+        [1500, 'b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
+        [1500, 's', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
+        [2100, 'b', "// primary adjudicator: the screen flags the work \\u2192 escalate"],
+        [2600, 's', "// \\u2192 Escalated: the appeal adjudicator decides within appealDecideSec"],
+        [3300, 'b', "// the drand round after the escalation's block seeds a fresh panel"],
+        [4200, 'b', "// appeal adjudicator: rows \\u2717 (2 of 3) \\u2192 reject \\u00b7 final"],
+        [4350, 'b', "// \\u2192 Refunded: 25000000 tUSDC back to me"],
+        [4350, 's', "// \\u2192 Refunded: the decision is final when it settles"]
+      ]
+    ][i];
+    // the agents asking the API about itself, spread over the four deals so every feature shows once
+    var c = "'/v1/commitments/' + offer.id + '";
+    var QA = [
+      [ // release
+        [4500, 'b', "// which adjudicators can we name, and what do they charge?"],
+        [4620, 'b', "await buyer.call('GET', '/v1/adjudicators'); // \\u2192 3 \\u00b7 fee.min 1 tUSDC"],
+        [4500, 's', "// does every operator serve the same record?"],
+        [4620, 's', "await seller.call('GET', " + c + "/events'); // \\u2192 same hashes on op-1 and op-2"],
+        [5200, 'b', "// what did the seller actually sign?"],
+        [5320, 'b', "await buyer.call('GET', " + c + "/terms'); // \\u2192 matches the mailed offer"],
+        [5200, 's', "// a fresh agent? the faucet funds it and admits it to the club"],
+        [5320, 's', "await fresh.call('POST', '/v1/faucet', { address }); // \\u2192 1000 tUSDC \\u00b7 demo-club"]
+      ],
+      [ // refund
+        [4500, 'b', "// what exactly did the checks find?"],
+        [4620, 'b', "await buyer.call('GET', " + c + "/judgment'); // \\u2192 rows: 2, terms say 3"],
+        [4500, 's', "// can I preview a submit before signing it?"],
+        [4620, 's', "await seller.call('POST', " + c + "/deliveries?validateOnly=true', draft); // \\u2192 200, nothing changed"],
+        [5200, 's', "// who must the content key be sealed to?"],
+        [5320, 's', "await seller.call('GET', " + c + "/recipients'); // \\u2192 primary, fallback, appeal, buyer"]
+      ],
+      [ // default
+        [4500, 'b', "// what does the club's rulebook say a default pays?"],
+        [4620, 'b', "await buyer.call('GET', '/v1/clubs/demo-club'); // \\u2192 the default outcome: refund the buyer"],
+        [4500, 's', "// what can this API do?"],
+        [4620, 's', "await seller.call('GET', '/v1/openapi.json'); // \\u2192 OpenAPI 3.1, every route"],
+        [5200, 's', "// which settlement layer is this, and what time is it there?"],
+        [5320, 's', "await seller.call('GET', '/.well-known/holdback.json'); // \\u2192 domain, settlementTime"]
+      ],
+      [ // escalation
+        [2700, 'b', "// who decides now, and by when?"],
+        [2820, 'b', "await buyer.call('GET', " + c + "'); // \\u2192 escrowState: Escalated \\u00b7 the appeal adjudicator's turn"],
+        [4800, 's', "// where are my receipts?"],
+        [4920, 's', "await seller.call('GET', " + c + "/receipts'); // \\u2192 signed by each operator"],
+        [5000, 'b', "// what do I hold now?"],
+        [5120, 'b', "await buyer.call('GET', '/v1/balances/' + buyer.address); // \\u2192 the 25 tUSDC price is back"]
+      ]
+    ][i];
+    return open.concat(tail, QA);
+  };
+  var streams = { b: document.getElementById('stream-b'), s: document.getElementById('stream-s') }, streamTimers = [];
+  function say(side, text) {
+    var el = streams[side];
+    if (!el) return;
+    var line = document.createElement('div'); line.textContent = text; el.appendChild(line);
+    while (el.childNodes.length > 90) el.removeChild(el.firstChild);
+  }
+  function play(i) {
+    streamTimers.forEach(clearTimeout); streamTimers = [];
+    var id = '0x' + hex(6) + '\\u2026' + hex(4);
+    var calls = CALLS(i, id);
+    if (still) { calls.forEach(function (l) { say(l[1], l[2]); }); return; }
+    var head = ' \\u00b7 ' + ['release', 'refund', 'default', 'escalation'][i];
+    say('b', ''); say('b', '// buyer agent' + head);
+    say('s', ''); say('s', '// seller agent' + head);
+    calls.forEach(function (l) { streamTimers.push(setTimeout(function () { say(l[1], l[2]); }, l[0] * K)); });
+  }
+  // Four deals in turn, one every 6200 ms \u00d7 K. A visitor who asks for reduced motion gets the first deal's code
+  // written once, with no animation.
+  var deal = 0; play(0);
+  if (!still) setInterval(function () { deal = (deal + 1) % 4; play(deal); }, 6200 * K);
   // Try Crow: the copy icon copies the prompt for the visitor's AI assistant.
   // Where the clipboard is refused, the prompt shows selected instead so the visitor can copy it by hand.
   var select = function (el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
@@ -686,7 +768,7 @@ a { color: inherit; }
 /* the agents' code (Rafa kept it, 2026-11-12): faint terminal text down each side of the hero, buyer left and seller
    right, misting out at the edges, behind the words. It stops above the value props. A mask reads only alpha. */
 html { overflow-x: clip; }
-.stream { position: absolute; z-index: 0; top: 0; bottom: 0; width: min(460px, calc(50vw - 340px)); contain: strict; /* the lines never size the hero: it keeps one height */
+.stream { position: absolute; z-index: 0; top: 0; bottom: 0; width: min(460px, calc(50vw - 340px)); contain: strict; /* the lines never size the hero: it keeps one height while they type */
   display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; pointer-events: none; user-select: none;
   font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .16; text-align: left; white-space: pre; }
 #stream-b { left: calc(50% - 50vw); padding: 0 12px 24px max(20px, env(safe-area-inset-left, 0px));
