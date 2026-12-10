@@ -1304,6 +1304,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const { bytes, pre } = checked;
       log(`${id} preflight: ${pre.result}, ${pre.bytes} bytes, ${pre.plaintextSha256}.`);
       for (const f of checked.failed) log(`  ${checkLine(f)}`);
+      if (pre.panelRead?.sampling === 'stride') log(`  WARN the judges read at most ${pre.panelRead.maxChars} characters and this report is ${pre.panelRead.chars}: they will see a sample, so the deal escalates instead of being decided, and under rubric terms can end with the buyer refunded. Delivering anyway, as the terms allow.`);
       const attempt = (deal.refusals ?? 0) + 1;
       if (deal.jobMovedTo !== undefined || (deal.stage as Stage) === 'closed') return;
       record(deal, { stage: 'delivering', ready: false, note: `delivering ${pre.bytes} bytes, ${pre.plaintextSha256}` });
