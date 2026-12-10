@@ -1,4 +1,5 @@
-import { canonicalKeccak, type Hex32 } from '@holdback/core';
+import { canonicalKeccak, type Hex32, type Sha256 } from '@holdback/core';
+import { sha256 } from '@holdback/core/crypto';
 
 export interface StoredResponse {
   status: number;
@@ -20,6 +21,7 @@ export const fingerprint = (method: string, path: string, body: unknown): Hex32 
 export class IdempotencyStore {
   private readonly done = new Map<string, Done>();
   private readonly byDeal = new Map<Hex32, Set<string>>();
+  private readonly forgotten = new Map<Hex32, { state: string; dropped: Sha256[] }>();
   private readonly locks = new Map<string, Promise<unknown>>();
 
   has(key: string): boolean {
@@ -31,15 +33,22 @@ export class IdempotencyStore {
     return seen && seen.fingerprint === fp ? outcomeOf(seen) : undefined;
   }
 
-  forget(about: Hex32, state: string): number {
-    const keys = this.byDeal.get(about);
-    if (!keys) return 0;
-    for (const k of keys) {
+  gone(about: Hex32): Gone | undefined {
+    const f = this.forgotten.get(about);
+    return f ? { commitmentId: about, state: f.state } : undefined;
+  }
+
+  forget(about: Hex32, state: string): Sha256[] {
+    const f = this.forgotten.get(about) ?? { state, dropped: [] };
+    for (const k of this.byDeal.get(about) ?? []) {
       const seen = this.done.get(k);
-      if (seen) this.done.set(k, { fingerprint: seen.fingerprint, gone: { commitmentId: about, state } });
+      if (!seen || 'gone' in seen) continue;
+      f.dropped.push(sha256(new TextEncoder().encode(seen.response.body)));
+      this.done.set(k, { fingerprint: seen.fingerprint, gone: { commitmentId: about, state: f.state } });
     }
     this.byDeal.delete(about);
-    return keys.size;
+    this.forgotten.set(about, f);
+    return [...f.dropped];
   }
 
   async run(key: string, fp: Hex32, handler: () => Promise<StoredResponse>, about?: Hex32): Promise<IdempotencyOutcome> {
@@ -57,10 +66,14 @@ export class IdempotencyStore {
     const seen = this.done.get(key);
     if (seen) return seen.fingerprint === fp ? outcomeOf(seen) : { kind: 'conflict' };
     const response = await handler();
-    if (response.status < 300) {
-      this.done.set(key, { fingerprint: fp, response, ...(about ? { about } : {}) });
-      if (about) this.byDeal.set(about, (this.byDeal.get(about) ?? new Set()).add(key));
+    if (response.status >= 300) return { kind: 'fresh', response };
+    const gone = about ? this.gone(about) : undefined;
+    if (gone) {
+      this.done.set(key, { fingerprint: fp, gone });
+      return { kind: 'gone', gone };
     }
+    this.done.set(key, { fingerprint: fp, response, ...(about ? { about } : {}) });
+    if (about) this.byDeal.set(about, (this.byDeal.get(about) ?? new Set()).add(key));
     return { kind: 'fresh', response };
   }
 }

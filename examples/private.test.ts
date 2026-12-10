@@ -242,6 +242,8 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
       for (const end = Date.now() + 10_000; Date.now() < end && (await rawGet(`${api}/v1/commitments/${id}/deletion`)).status !== 200; ) await new Promise((r) => setTimeout(r, 50));
       expect((await rawGet(`${api}/v1/commitments/${id}/deletion`)).status).toBe(200);
     }
+    const record = JSON.parse((await rawGet(`${api}/v1/commitments/${d.id}/deletion`)).text);
+    expect(record.items.map((i: J) => i.kind).sort()).toEqual(expect.arrayContaining(['cached_response', 'terms_body']));
     expect(leaks(world.operators.map((o) => o.operator), [...canaries, relayed])).toEqual([]);
     for (const op of world.info.operators) {
       for (const key of ['crow1076-disclose', 'crow1076-after']) {

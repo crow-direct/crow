@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  canonicalJson,
   bodyKey,
   canonicalKeccak,
   holdbackDomain,
@@ -983,8 +984,7 @@ export class Operator {
     const c = (await this.prepareContext().commitment(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
     if (!isSealed(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
     const sealed = c as unknown as Extract<AnyCommitment, { privateTerms: unknown }>;
-    const deleted = this.o.registry.deletion?.(sealed.id, this.signer);
-    if (deleted) goneProblem({ commitmentId: sealed.id, state: deleted.finalState });
+    this.refuseDeleted(sealed.id);
     const current = this.disclosures.get(sealed.id) ?? { level: sealed.disclosure.level, disclosed: {} };
     let level = current.level;
     const p = body.publish;
@@ -1014,15 +1014,26 @@ export class Operator {
       if (level !== 'public') fail('invalid_state', `at level ${level} only the acceptance is published; a co-signed Publish to public discloses the deliverable`);
       disclosed.deliverable = (await open('deliverable', body.keys.deliverableKey)) as Deliverable;
     }
+    this.refuseDeleted(sealed.id);
     this.disclosures.set(sealed.id, { level, disclosed });
     return this.ok(this.projection(sealed));
   }
 
-  forget(id: Hex32, state: string): number {
+  forget(id: Hex32, state: string): Array<{ kind: 'terms_body' | 'cached_response'; sha256: Sha256 }> {
     const pub = this.disclosures.get(id);
-    const opened = pub && Object.keys(pub.disclosed).length > 0 ? 1 : 0;
-    if (opened) this.disclosures.set(id, { level: pub!.level, disclosed: {} });
-    return opened + this.idempotency.forget(id, state);
+    const opened = pub && Object.keys(pub.disclosed).length > 0 ? pub : null;
+    if (opened) this.disclosures.set(id, { level: opened.level, disclosed: {} });
+    return [
+      ...(opened ? [{ kind: 'terms_body' as const, sha256: sha256(new TextEncoder().encode(canonicalJson(opened.disclosed))) }] : []),
+      ...this.idempotency.forget(id, state).map((h) => ({ kind: 'cached_response' as const, sha256: h })),
+    ];
+  }
+
+  private refuseDeleted(id: Hex32): void {
+    const gone = this.idempotency.gone(id);
+    if (gone) goneProblem(gone);
+    const deleted = this.o.registry.deletion?.(id, this.signer);
+    if (deleted) goneProblem({ commitmentId: id, state: deleted.finalState });
   }
 
   private projection(c: AnyCommitment): SettlementProjection {

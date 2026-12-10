@@ -43,7 +43,7 @@ export interface RetireDeps {
   cosigners?: ReadonlyArray<{ address: Address; key: Hex }>;
   records: { of(id: Hex32): Judgment[]; replace(r: Judgment): Promise<void> };
   adjudicators: ReadonlyArray<{ address: string; forget(id: Hex32): number }>;
-  caches?: ReadonlyArray<{ forget(id: Hex32, state: FinalState): number }>;
+  caches?: ReadonlyArray<{ forget(id: Hex32, state: FinalState): Item[] }>;
   finalEvent(id: Hex32): { seq: number; hash: Hex32 } | null;
   settlement?: { pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }>; rewriteEvents(seqs: readonly number[]): Promise<void> };
   references?: {
@@ -308,9 +308,8 @@ export class Retirement {
       if (f.kind === 'reference_file' && late!.has(f.sha256, id) && (await this.d.references!.read(f.sha256))) shared.push(f.sha256);
       else items.push(f);
     }
-    const unsigned: Unsigned = { ...header, items };
     await this.keepFiles(shared);
-    this.pending.set(id, unsigned);
+    this.pending.set(id, { ...header, items });
     for (const f of items) if (f.kind === 'reference_file' && (await this.d.references!.read(f.sha256))) await this.d.references!.remove(f.sha256);
     for (const l of legacy) await this.d.records.replace(l.redacted);
     for (const { a, rows } of kept) {
@@ -320,15 +319,16 @@ export class Retirement {
     }
     if (dealKeys.length) await this.d.storage.delete(dealKeys.map(([k]) => k));
     if (pruned.events.length) await this.d.settlement!.rewriteEvents(pruned.events);
+    const dropped = (this.d.caches ?? []).flatMap((c) => c.forget(id, final.state));
+    const unsigned: Unsigned = { ...header, items: [...items, ...dropped.filter((d, i) => !items.some((x) => same(x, d)) && dropped.findIndex((x) => same(x, d)) === i)] };
     const record: DeletionRecord = { ...unsigned, signature: await signMessage(this.d.operator.key, this.d.domain, unsigned) };
     const copies = await this.copiesOf(record);
     await this.d.storage.put({ [`dl:${id}`]: record, ...copies });
     await this.d.storage.delete([`dlp:${id}`]);
     this.pending.delete(id);
     this.done.set(id, record);
-    for (const c of this.d.caches ?? []) c.forget(id, final.state);
     this.keep(copies);
-    this.d.counted([...new Set(items.map((i) => i.kind))]);
+    this.d.counted([...new Set(unsigned.items.map((i) => i.kind))]);
     await this.sweepFiles();
     return record;
   }
