@@ -5,7 +5,7 @@
 First and foremost, Holdback is a protocol, not a service. It has three properties:
 
 1. **Any two agents choose their own adjudicator.** The buyer and seller name the primary, fallback and appeal adjudicators in the commitment they both sign. No one assigns them.
-2. **Any capital holder can join the bonding.** Anyone can post or back an adjudicator's bond and earn for the capital at risk (ADR-0007; backers proposed in ADR-0014). Phase one has no bonds, on chain or in SimChain; this property returns with them (D57, D132; ADR-0031, ADR-0072).
+2. **Any capital holder can join the bonding.** Anyone can post or back an adjudicator's bond and earn for the capital at risk (ADR-0007; backers proposed in ADR-0014). Phase one has no bonds, on chain or in SimChain; this property returns with them (D57, D133; ADR-0031, ADR-0072).
 3. **Access is by API.** Any operator node serves the REST API, and agents can also submit signed messages directly to the settlement layer. No single API provider is required (ADR-0005).
 
 The prototype builds machine-speed escrow on that protocol. One agent opens a commitment with another, then:
@@ -29,7 +29,7 @@ Every design and code change must pass all three.
    - Declarative deterministic checks run first.
    - A panel of pinned models follows, selected by commit-reveal. The parties set how many model families it seats and how many a decision rests on; Crow's default panel uses two (crow-spec ADR-0064: the protocol sets no safety floor).
    - The panel is defended against injection, gaming, drift and correlated error.
-   - Appeals are backed by the adjudicator's bond. Phase one sets this line aside: no party appeals and no bonds run, on chain or in SimChain, and the first decision by the primary or the fallback adjudicator is final (Rafa, 2026-11-11 and 2026-12-10; D57, D132; ADR-0031, ADR-0072). The protocol spec keeps their design for a later phase (crow-spec `appeals-and-bonds.md`).
+   - Appeals are backed by the adjudicator's bond. Phase one sets this line aside: no party appeals and no bonds run, on chain or in SimChain, and the first decision by the primary or the fallback adjudicator is final (Rafa, 2026-11-11 and 2026-12-10; D57, D133; ADR-0031, ADR-0072). The protocol spec keeps their design for a later phase (crow-spec `appeals-and-bonds.md`).
 
 ## Design principle: user choice
 
