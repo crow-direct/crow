@@ -10,7 +10,7 @@ import { declineOf, InboxReader, readRow, sendDecline, type Row } from './seller
 
 const OFFER_ID = 'shop-texts-fr';
 export const FEES_MAX = 5_000_000n;
-const ANSWER_MS = 120_000;
+const ANSWER_MS = 330_000;
 const REASON_MS = 10_000;
 
 export interface Card {
@@ -21,7 +21,7 @@ export interface Card {
 export type Message =
   | { by: 'buyer'; kind: 'request'; requestId: string; draft: Draft; reason: string; answers?: string }
   | { by: 'seller'; kind: 'decline'; requestId: string; reason: string; draft?: Draft; offer?: string }
-  | { by: 'seller'; kind: 'offer'; requestId: string; draft: Draft; offer: string };
+  | { by: 'seller'; kind: 'offer'; requestId: string; draft: Draft; offer: string; reason?: string };
 export type Tell = (m: Message) => void;
 
 export class Party {
@@ -86,11 +86,12 @@ export interface Deal {
 export type BuyerEnd = { agreed: true; deal: Deal } | { agreed: false; reason: string; by: 'buyer' | 'seller' };
 
 type Answer = { offer: { id: Hex; terms: J }; draft: Draft; said: string | undefined } | { offer: undefined; said: string };
-async function answerTo(me: Party, seller: string, id: string, asked: Draft): Promise<Answer> {
+async function answerTo(me: Party, seller: string, id: string, asked: Draft, signal: AbortSignal): Promise<Answer> {
   const token = me.w.pin.token.id;
   let last = 'no offer and no decline';
   let offeredAt = 0;
   for (const end = Date.now() + ANSWER_MS; Date.now() < end; await sleep(500)) {
+    signal.throwIfAborted();
     let said: string | undefined;
     let offer: Awaited<ReturnType<Party['offerFor']>>;
     try {
@@ -112,7 +113,17 @@ async function answerTo(me: Party, seller: string, id: string, asked: Draft): Pr
   throw new Error(`no answer from the seller within ${ANSWER_MS / 1000} s (${plain(last)})`);
 }
 
-export async function buy(me: Party, card: Card, brief: Brief, negotiator: Negotiator, tell: Tell, accepted: (draft: Draft, seller: string) => void): Promise<BuyerEnd> {
+export interface BuyerRun {
+  brief: Brief;
+  negotiator: Negotiator;
+  tell: Tell;
+  accepted: (draft: Draft, reason: string | undefined) => void;
+  funding: (id: Hex) => void;
+  signal: AbortSignal;
+}
+
+export async function buy(me: Party, card: Card, o: BuyerRun): Promise<BuyerEnd> {
+  const { brief, negotiator, tell } = o;
   const { w, agent } = me;
   const token = w.pin.token.id;
   const seller = card.seller.toLowerCase();
@@ -122,13 +133,16 @@ export async function buy(me: Party, card: Card, brief: Brief, negotiator: Negot
   let open: Hex | undefined;
   for (let round = 1; ; round++) {
     const move = await decide('buyer', brief, negotiator, { mine, theirs, said, round });
+    o.signal.throwIfAborted();
     if (move.kind === 'walk') return { agreed: false, reason: move.reason, by: 'buyer' };
     if (move.kind === 'accept') {
       const draft = theirs!;
-      accepted(draft, seller);
+      o.accepted(draft, move.reason);
       const c = contractOf(draft, token);
       const windows = { offer: WINDOWS.offerExpiresInSec, fund: WINDOWS.fundWithinSec, deliverBy: Number(draft.deliverWithinSec), judge: WINDOWS.judgeWithinSec, fallback: WINDOWS.fallbackWithinSec, appealWindow: WINDOWS.appealWindowSec, appealDecide: WINDOWS.appealDecideSec };
       const terms = await checkOffer(w, agent, open!, seller, { price: c.price, deliverable: c.deliverable, checks: c.checks, rubric: c.rubric, windows });
+      o.signal.throwIfAborted();
+      o.funding(open!);
       await fund(w, agent, terms, draft.price + FEES_MAX);
       return { agreed: true, deal: { id: open!, terms, draft } };
     }
@@ -146,7 +160,7 @@ export async function buy(me: Party, card: Card, brief: Brief, negotiator: Negot
       ...(open ? { answers: open } : {}),
     });
     tell({ by: 'buyer', kind: 'request', requestId: id, draft: mine, reason: move.reason, ...(open ? { answers: open } : {}) });
-    const answer = await answerTo(me, seller, id, mine);
+    const answer = await answerTo(me, seller, id, mine, o.signal);
     if (!answer.offer) return { agreed: false, reason: answer.said, by: 'seller' };
     open = answer.offer.id;
     theirs = answer.draft;
@@ -211,9 +225,10 @@ export async function sell(me: Party, o: SellerRun): Promise<void> {
       talk.round++;
       talks.set(ask.buyer, talk);
       const move = await decide('seller', o.brief, o.negotiator, { mine: talk.mine, theirs: ask.draft, said: ask.want, round: talk.round });
+      if (o.signal.aborted) return;
       if (move.kind === 'accept') {
         const id = await offer(ask, ask.draft, ask.id);
-        o.tell({ by: 'seller', kind: 'offer', requestId: ask.id, draft: ask.draft, offer: id });
+        o.tell({ by: 'seller', kind: 'offer', requestId: ask.id, draft: ask.draft, offer: id, ...(move.reason ? { reason: move.reason } : {}) });
         continue;
       }
       const reason = quotedWords(move.reason) ?? 'Not at these terms.';

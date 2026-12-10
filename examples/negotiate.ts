@@ -19,6 +19,7 @@ const USAGE = [
 const LIVE_OPERATORS = 'https://api.crow.direct,https://api2.crow.direct';
 const OUT = fileURLToPath(new URL('../demo/out/negotiated', import.meta.url));
 const WIDTH = 13;
+export const MODEL_CAP_MICRO_USD = 1_000_000;
 const H = 3600n;
 
 export const GOAL = 'Open our online tea shop in France on Monday.';
@@ -60,14 +61,18 @@ async function simWorld(): Promise<() => Promise<void>> {
 
 async function models(): Promise<{ buyer: J; seller: J } | string> {
   const duet = (await import(new URL('../tools/duet/providers.ts', import.meta.url).href)) as J;
+  const { Budget } = (await import(new URL('../tools/duet/approvals.ts', import.meta.url).href)) as J;
   const buyer = duet.liveProvider('deepseek', duet.pinnedModel('deepseek').model, process.env);
   const seller = duet.liveProvider('anthropic', duet.pinnedModel('anthropic').model, process.env);
-  return typeof buyer === 'string' ? buyer : typeof seller === 'string' ? seller : { buyer, seller };
+  if (typeof buyer === 'string') return buyer;
+  if (typeof seller === 'string') return seller;
+  return { buyer: new Budget(MODEL_CAP_MICRO_USD).guard(buyer), seller: new Budget(MODEL_CAP_MICRO_USD).guard(seller) };
 }
 
+const UNSENT = ' (shown here only: signing is the answer the other agent gets)';
 const strings = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v);
 
-export async function main(args: string[]): Promise<number> {
+export async function main(args: string[], standIns?: { buyer: J; seller: J }): Promise<number> {
   const o = options(args);
   if (typeof o === 'string') {
     const help = o === USAGE;
@@ -76,7 +81,7 @@ export async function main(args: string[]): Promise<number> {
   }
   let pair: { buyer: J; seller: J } | undefined;
   if (o.live) {
-    const found = await models();
+    const found = standIns ?? (await models());
     if (typeof found === 'string') {
       console.error(found);
       return 2;
@@ -88,7 +93,7 @@ export async function main(args: string[]): Promise<number> {
   const printed: string[] = [];
   const log = console.log;
   console.log = (text = '') => {
-    const row = text === '' || /^[A-Z][A-Z ]+$/.test(text) || printed.length < 2 ? String(text) : `  ${text}`;
+    const row = text === '' || /^[A-Z][A-Z ]+$/.test(text) || !printed.includes('') ? String(text) : `  ${text}`;
     printed.push(row);
     log(row);
   };
@@ -102,6 +107,7 @@ export async function main(args: string[]): Promise<number> {
     record.stopped = plain((e as Error).message, 2000);
     console.log('');
     console.log(`${refused ? 'refused' : 'stopped'}: ${record.stopped}`);
+    console.log(record.fundingStarted ? `the buyer signed ${record.fundingStarted}, so its payment may be held: read that commitment on the operators, and if no work is delivered in time the payment goes back` : 'the buyer signed nothing, and no money moved');
     return refused ? 3 : 1;
   } finally {
     console.log = log;
@@ -128,6 +134,7 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
   record.world = world;
   console.log('Two agents negotiate a contract and execute it on Crow');
   console.log(`${pair ? `model agents (buyer ${pair.buyer.model}, seller ${pair.seller.model})` : 'scripted agents'}, ${judges}, ${world}; test tokens only`);
+  if (pair) console.log(`the words in quotes are what each model says openly, not a record of how it decided; at most $${MODEL_CAP_MICRO_USD / 1_000_000} of model use for each agent`);
 
   const brief = { buyer: buyerBrief(o.budget), seller: sellerBrief() };
   console.log('');
@@ -167,12 +174,14 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
     else if (m.kind === 'offer') head(`SELLER ${who(seller)} agrees to the counter and signs it as offer ${short(m.offer)}`);
     else if (m.offer) head(`SELLER ${who(seller)} declines${m.requestId === record.messages[0].requestId ? ', and signs the offer it prefers' : ' again, and signs a closer offer'}, ${short(m.offer)}`);
     else head(`SELLER ${who(seller)} declines, with no other offer`);
-    if ('reason' in m && m.reason) under(`"${plain(m.reason)}"`);
+    if ('reason' in m && m.reason) under(`"${plain(m.reason)}"${m.kind === 'offer' ? UNSENT : ''}`);
     if (m.draft) under(line(m.draft, symbol));
   };
-  const accepted = (draft: Draft): void => {
+  const accepted = (draft: Draft, reason?: string): void => {
     record.agreed = draft;
+    if (reason) record.acceptReason = plain(reason, 200);
     head(`BUYER ${who(buyer)} accepts: every term is within its limits`);
+    if (reason) under(`"${plain(reason, 200)}"${UNSENT}`);
     console.log('');
     console.log('HOW THE CONTRACT CAME TOGETHER');
     const cell = (s: string) => s.padEnd(WIDTH + 2);
@@ -183,7 +192,7 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
   };
 
   const stop = new AbortController();
-  const make = (side: 'buyer' | 'seller'): Negotiator => (pair ? modelNegotiator(side, brief[side], pair[side], symbol) : bargain(side, brief[side], symbol));
+  const make = (side: 'buyer' | 'seller'): Negotiator => (pair ? modelNegotiator(side, brief[side], pair[side], symbol, { signal: stop.signal }) : bargain(side, brief[side], symbol));
   const selling = sell(seller, {
     brief: brief.seller,
     negotiator: make('seller'),
@@ -196,9 +205,10 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
     },
     signal: stop.signal,
   });
+  const buying = buy(buyer, seller.card, { brief: brief.buyer, negotiator: make('buyer'), tell, accepted, funding: (id) => (record.fundingStarted = id), signal: stop.signal });
   const failed = selling.then(() => new Promise<never>(() => {}));
   try {
-    const end = await Promise.race([buy(buyer, seller.card, brief.buyer, make('buyer'), tell, accepted), failed]);
+    const end = await Promise.race([buying, failed]);
     if (!end.agreed) {
       record.outcome = { state: 'no agreement', by: end.by, reason: end.reason };
       if (end.by === 'buyer') head(`BUYER ${who(buyer)} walks away`);
@@ -218,8 +228,8 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
     record.secondsFromRequestToEnd = Math.round((Date.now() - asked) / 1000);
     return await outcome({ id, draft, terms, state: done.escrowState });
   } finally {
-    stop.abort();
-    await selling.catch(() => {});
+    stop.abort(new Error('the run ended'));
+    await Promise.allSettled([selling, buying]);
   }
 
   async function outcome(d: { id: Hex; draft: Draft; terms: J; state: string }): Promise<number> {
