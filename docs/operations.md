@@ -346,7 +346,7 @@ Development is moving off Rafa's own Mac to a development host that holds only C
 
 These wait for the maintainer's go-ahead:
 
-- a deploy to any public target or public chain. A mainnet deploy also needs an audit and his written approval;
+- a deploy to any public target or public chain, except the Worker deploys the deploy workflow runs after CI passes on `main` while it is switched on ("Automatic deploys", above; Rafa, 2026-12-10). A deploy run by hand, contract deploys, a new world or chain, the hosted sellers and the two servers still wait. A mainnet deploy also needs an audit and his written approval;
 - real keys or real money;
 - anything published or sent to other people;
 - force pushes, history rewrites and repository settings.
