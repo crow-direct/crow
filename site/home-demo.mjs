@@ -1,14 +1,20 @@
-const RESTART_FADE_MS = 260;
-
 const CLAUDE_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg>';
 const ALICE_PHOTO = '<img src="/people-alice.jpg" alt="" width="34" height="34">';
 const CHARLIE_PHOTO = '<img src="/people-charlie.jpg" alt="" width="34" height="34">';
 const BOB_PHOTO = '<img src="/people-bob.jpg" alt="" width="18" height="18">';
 const LARKSPUR_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 21V7"/><circle cx="12" cy="4.5" r="1.8"/><path d="M12 9.5c-1.6-1.4-3.4-1.2-4.2.2 1.5 1 3 .9 4.2-.2zM12 9.5c1.6-1.4 3.4-1.2 4.2.2-1.5 1-3 .9-4.2-.2zM12 14c-1.6-1.4-3.4-1.2-4.2.2 1.5 1 3 .9 4.2-.2zM12 14c1.6-1.4 3.4-1.2 4.2.2-1.5 1-3 .9-4.2-.2z"/></svg>';
 const ASH_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 21v-8"/><path d="M12 14.5c-4.2 0-6.5-2.6-6.5-5.7C5.5 5.6 8.4 3 12 3s6.5 2.6 6.5 5.8c0 3.1-2.3 5.7-6.5 5.7z"/><path d="m12 13-2.6-2.6M12 11l2.6-2.6"/></svg>';
-const REPOSITORY = '<span class="slack-repository"><span>GitHub</span> fernhollow/payments-api</span>';
+const repository = (name) => `<span class="slack-repository"><span>GitHub</span> ${name}</span>`;
 
-const claude = (step, body) => `<li class="slack-message slack-buyer" data-demo-step="${step}">
+const alice = (scene, step, body) => `<li class="slack-message slack-buyer" data-scene="${scene}" data-demo-step="${step}">
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
+      <div class="slack-message-body">
+        <p class="slack-sender">Alice</p>
+        ${body}
+      </div>
+    </li>`;
+
+const claude = (scene, step, body) => `<li class="slack-message slack-buyer" data-scene="${scene}" data-demo-step="${step}">
       <span class="slack-avatar slack-avatar-claude" aria-hidden="true">${CLAUDE_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Claude <span class="slack-app">App</span></p>
@@ -16,7 +22,7 @@ const claude = (step, body) => `<li class="slack-message slack-buyer" data-demo-
       </div>
     </li>`;
 
-const procure = (step, role, body) => `<li class="slack-message slack-buyer slack-procure" data-demo-step="${step}">
+const procure = (scene, step, role, body) => `<li class="slack-message slack-buyer slack-procure" data-scene="${scene}" data-demo-step="${step}">
       <span class="slack-avatar slack-avatar-procure" aria-hidden="true">${LARKSPUR_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Larkspur Procure <span class="slack-app">App</span></p>
@@ -25,28 +31,81 @@ const procure = (step, role, body) => `<li class="slack-message slack-buyer slac
       </div>
     </li>`;
 
-const sales = (step, role, body) => `<li class="slack-message slack-seller" data-demo-step="${step}">
+const sales = (scene, step, role, seller, body) => `<li class="slack-message slack-seller" data-scene="${scene}" data-demo-step="${step}">
       <span class="slack-avatar slack-avatar-sales" aria-hidden="true">${ASH_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Ashgrove Sales <span class="slack-app">App</span></p>
-        <p class="slack-role">${role} · for Halden Security</p>
+        <p class="slack-role">${role} · for ${seller}</p>
         ${body}
       </div>
     </li>`;
 
-const crow = (step, body) => `<li class="slack-crow" data-demo-step="${step}">
+const crow = (scene, step, body) => `<li class="slack-crow" data-scene="${scene}" data-demo-step="${step}">
       <p class="slack-crow-name"><span class="ck-mark" aria-hidden="true"></span>Crow</p>
       ${body}
     </li>`;
 
-const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. buys a security test through Crow: its procurement platform's agent deals with a sales platform's agent. An illustrative example with test tokens">
+const quote = (title, price, line, terms) => `<div class="slack-audit-quote">
+          <div class="slack-audit-quote-head">
+            <strong>${title}</strong>
+            <span>Quote <strong>${price}</strong></span>
+          </div>
+          <p>${line}</p>
+          <p class="slack-muted">${terms}</p>
+        </div>`;
+
+const CHECKS = '<p class="slack-checks"><span>Approved category</span><span>Within purchase limit</span><span>Budget available</span></p>';
+
+const SECURITY_TEST = [
+  alice(0, 0, `<p><span class="slack-mention">@claude</span> Get ${repository('fernhollow/payments-api')} at v0.4.2 security-tested before Friday’s launch.</p>`),
+  claude(0, 1, '<p>I sent the request to Larkspur Procure, our procurement platform. Its agents buy within our spending policy.</p>'),
+  procure(0, 2, 'Intake agent', `<p>Request received: a security test of fernhollow/payments-api at v0.4.2, report by Friday 17:00.</p>
+        ${CHECKS}`),
+  sales(0, 3, 'Quote agent', 'Halden Security', `${quote('Security test', '450 tUSDC', 'fernhollow/payments-api · v0.4.2', 'Report due Friday 17:00. Paid when the report passes the agreed checks.')}
+        <p>New buyer, so the quote waits for approval from Bob, our sales lead.</p>
+        <p class="slack-approval slack-follow-up" data-demo-step="4">${BOB_PHOTO}<span><strong>Bob</strong> approved the quote. Sent to Larkspur Procure.</span></p>`),
+  procure(0, 5, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>'),
+  crow(0, 6, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>'),
+  crow(0, 7, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>'),
+  sales(0, 8, 'Order agent', 'Halden Security', `<p>Payment is held. Starting the test.</p>
+        <p class="slack-follow-up" data-demo-step="9"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`),
+  crow(0, 10, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
+      <div class="slack-follow-up" data-demo-step="11">
+        <p class="slack-checks"><span>Right version</span><span>Required sections</span><span>Evidence for each finding</span><span>On time</span><span>Two AI judges agree</span></p>
+        <p class="slack-paid">450 tUSDC paid to Halden Security</p>
+      </div>`),
+  procure(0, 12, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>'),
+  sales(0, 13, 'Billing agent', 'Halden Security', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>'),
+  claude(0, 14, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code>.</p>`),
+];
+
+const DATA_BATCH = [
+  alice(1, 0, `<p><span class="slack-mention">@claude</span> Get 2,000 support tickets labelled to the spec in ${repository('fernhollow/evals')} by Monday.</p>`),
+  claude(1, 1, '<p>Sent to Larkspur Procure.</p>'),
+  procure(1, 2, 'Intake agent', `<p>Request received: 2,000 support tickets labelled to the fernhollow/evals spec, due Monday 09:00.</p>
+        ${CHECKS}`),
+  sales(1, 3, 'Quote agent', 'Sable Data', quote('Labelled data batch', '300 tUSDC', '2,000 tickets · fernhollow/evals spec', 'Due Monday 09:00. Paid when the batch passes the agreed checks.')),
+  procure(1, 4, 'Sourcing agent', '<p>Quote accepted. Awarded to Sable Data.</p>'),
+  crow(1, 5, '<p><strong>Terms signed by both agents.</strong> 2,000 rows, only labels from the spec, no empty fields, due Monday 09:00.</p>'),
+  crow(1, 6, '<p><strong>300 tUSDC held.</strong> Neither side can take it alone.</p>'),
+  sales(1, 7, 'Order agent', 'Sable Data', '<p><strong>Batch delivered.</strong> tickets-labelled.csv</p>'),
+  crow(1, 8, `<p><strong>Batch received.</strong> Checking it against the agreed terms.</p>
+      <div class="slack-follow-up" data-demo-step="9">
+        <p class="slack-checks"><span>Labels from the spec</span><span>No empty fields</span><span>On time</span><span data-failed>1,640 of 2,000 rows</span></p>
+        <p class="slack-paid">300 tUSDC refunded to Fernhollow Co.</p>
+      </div>`),
+  procure(1, 10, 'Receiving agent', '<p>Refund received, with Crow’s signed receipt. Asking other suppliers for a new quote.</p>'),
+  claude(1, 11, '<p><strong>Batch came up short.</strong> Sable Data delivered 1,640 of 2,000 rows, so the 300 tUSDC came back. Larkspur is sourcing it again.</p>'),
+];
+
+const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. buys work through Crow: its procurement platform's agent deals with a sales platform's agent. An illustrative example with test tokens">
   <header class="slack-chrome">
     <div class="slack-window-title">
       <div class="window-lights" aria-hidden="true"><span></span><span></span><span></span></div>
       <span class="slack-product">Fernhollow Co.</span>
     </div>
     <div class="slack-controls">
-      <h2 class="slack-channel-title">#payments-launch</h2>
+      <h2 class="slack-channel-title">#product</h2>
       <button class="slack-playback" id="demo-playback" type="button" aria-controls="slack-thread" aria-label="Pause demo" data-playing hidden>
         <svg class="ck-icon" data-playback-icon="pause" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5v10M13 5v10"/></svg>
         <svg class="ck-icon" data-playback-icon="play" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 8 5-8 5z"/></svg>
@@ -54,7 +113,7 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
     </div>
   </header>
 
-  <ol role="list" class="slack-thread" id="slack-thread" aria-label="Security test conversation" tabindex="0">
+  <ol role="list" class="slack-thread" id="slack-thread" aria-label="Purchases through Crow" tabindex="0">
     <li class="slack-message slack-buyer" data-earlier>
       <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
       <div class="slack-message-body">
@@ -77,40 +136,8 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
       </div>
     </li>
     <li class="slack-divider" role="separator" aria-label="Today"><span>Today</span></li>
-    <li class="slack-message slack-buyer" data-demo-step="0">
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Alice</p>
-        <p><span class="slack-mention">@claude</span> Get ${REPOSITORY} at v0.4.2 security-tested before Friday’s launch.</p>
-      </div>
-    </li>
-    ${claude(1, '<p>I sent the request to Larkspur Procure, our procurement platform. Its agents buy within our spending policy.</p>')}
-    ${procure(2, 'Intake agent', `<p>Request received: a security test of fernhollow/payments-api at v0.4.2, report by Friday 17:00.</p>
-        <p class="slack-checks"><span>Approved category</span><span>Within purchase limit</span><span>Budget available</span></p>`)}
-    ${sales(3, 'Quote agent', `<div class="slack-audit-quote">
-          <div class="slack-audit-quote-head">
-            <strong>Security test</strong>
-            <span>Quote <strong>450 tUSDC</strong></span>
-          </div>
-          <p>fernhollow/payments-api · v0.4.2</p>
-          <p class="slack-muted">Report due Friday 17:00. Paid when the report passes the agreed checks.</p>
-        </div>
-        <p>New buyer, so the quote waits for approval from Bob, our sales lead.</p>
-        <p class="slack-approval slack-follow-up" data-demo-step="4">${BOB_PHOTO}<span><strong>Bob</strong> approved the quote. Sent to Larkspur Procure.</span></p>`)}
-    ${procure(5, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>')}
-    ${crow(6, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>')}
-    ${crow(7, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>')}
-    ${sales(8, 'Order agent', `<p>Payment is held. Starting the test.</p>
-        <p class="slack-follow-up" data-demo-step="9"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`)}
-    ${crow(10, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
-      <div class="slack-follow-up" data-demo-step="11">
-        <p class="slack-checks"><span>Right version</span><span>Required sections</span><span>Evidence for each finding</span><span>On time</span><span>Two AI judges agree</span></p>
-        <p class="slack-paid">450 tUSDC paid to Halden Security</p>
-        <p>A failed check would have refunded Fernhollow Co.</p>
-      </div>`)}
-    ${procure(12, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>')}
-    ${sales(13, 'Billing agent', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>')}
-    ${claude(14, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code> on ${REPOSITORY}.</p>`)}
+    ${SECURITY_TEST.join('\n    ')}
+    ${DATA_BATCH.join('\n    ')}
   </ol>
 
   <div class="slack-composer" id="slack-composer" aria-hidden="true">
@@ -119,7 +146,7 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
       <div class="slack-draft">
         <p class="slack-draft-author">Alice</p>
         <p class="slack-draft-text">
-          <span id="draft-placeholder">Message #payments-launch</span><span id="draft-mention" class="slack-mention" hidden>@claude</span><span id="draft-lead"></span><span id="draft-repository" class="slack-repository" hidden><span>GitHub</span> fernhollow/payments-api</span><span id="draft-tail"></span><span class="slack-caret"></span>
+          <span id="draft-placeholder">Message #product</span><span id="draft-mention" class="slack-mention" hidden>@claude</span><span id="draft-lead"></span><span id="draft-repository" class="slack-repository" hidden><span>GitHub</span> <span id="draft-repository-name"></span></span><span id="draft-tail"></span><span class="slack-caret"></span>
         </p>
       </div>
       <span class="slack-send"><svg class="ck-icon" viewBox="0 0 20 20"><path d="m4 4 13 6-13 6 2-6-2-6zm2 6h10"/></svg></span>
@@ -140,42 +167,54 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   const draftMention = document.getElementById('draft-mention');
   const draftLead = document.getElementById('draft-lead');
   const draftRepository = document.getElementById('draft-repository');
+  const draftRepositoryName = document.getElementById('draft-repository-name');
   const draftTail = document.getElementById('draft-tail');
 
   const mention = '@claude';
-  const lead = mention + ' Get ';
-  const repository = '@fernhollow/payments-api';
-  const tail = ' at v0.4.2 security-tested before Friday’s launch.';
+  const scenes = [
+    {
+      lead: mention + ' Get ',
+      repository: 'fernhollow/payments-api',
+      tail: ' at v0.4.2 security-tested before Friday’s launch.',
+      timing: [1400, 2400, 3400, 3400, 2200, 2000, 2800, 2400, 1900, 2300, 1600, 3800, 2600, 2400, 4800],
+    },
+    {
+      lead: mention + ' Get 2,000 support tickets labelled to the spec in ',
+      repository: 'fernhollow/evals',
+      tail: ' by Monday.',
+      timing: [1400, 1800, 3400, 3400, 2000, 2800, 2400, 2000, 1600, 4000, 2600, 4800],
+    },
+  ];
+  const sceneOf = (element) => Number(element.closest('[data-scene]').dataset.scene);
+  const sceneItems = scenes.map((_, scene) => [...thread.querySelectorAll(':scope > [data-scene="' + scene + '"]')]);
 
   function type(text, render) {
     return Array.from(text, (_, index) => ({ draft: render(text.slice(0, index + 1)), delay: 29 }));
   }
 
-  const openingFrames = [
-    { draft: {}, delay: 360 },
-    ...type(lead + repository, (text) => ({ lead: text })),
-    { draft: { lead: lead + repository }, delay: 260 },
-    { draft: { lead, tagged: true }, delay: 280 },
-    ...type(tail, (text) => ({ lead, tagged: true, tail: text })),
-    { draft: { lead, tagged: true, tail, ready: true }, delay: 420 },
-  ];
-  const messageTiming = [
-    1400, 2400, 3400, 3400, 2200, 2000, 2800, 2400,
-    1900, 2300, 1600, 3800, 2600, 2400, 5100,
-  ];
-  const frames = [...openingFrames, ...messageTiming.map((delay, step) => ({ delay, step }))];
+  function sceneFrames({ lead, repository, tail, timing }, scene) {
+    const typed = lead + '@' + repository;
+    const tagged = { lead, repository, tagged: true };
+    return [
+      { draft: {}, delay: 360 },
+      ...type(typed, (text) => ({ lead: text })),
+      { draft: { lead: typed }, delay: 260 },
+      { draft: tagged, delay: 280 },
+      ...type(tail, (text) => ({ ...tagged, tail: text })),
+      { draft: { ...tagged, tail, ready: true }, delay: 420 },
+      ...timing.map((delay, step) => ({ delay, step })),
+    ].map((frame) => ({ ...frame, scene }));
+  }
+
+  const frames = scenes.flatMap(sceneFrames);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const lastFrame = frames.length - 1;
+  const played = scenes.map(() => reducedMotion);
   let playing = !reducedMotion;
   let inView = typeof IntersectionObserver !== 'function';
   let frame = playing ? 0 : lastFrame;
   let timer;
-
-  function showEarlier() {
-    // Open at the end of the earlier conversation so the new messages arrive just below it.
-    thread.scrollTop = reducedMotion ? 0 : thread.scrollHeight;
-  }
 
   function showDraft(draft) {
     const text = draft?.lead ?? '';
@@ -184,16 +223,17 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
     draftMention.hidden = !mentioned;
     draftLead.textContent = mentioned ? text.slice(mention.length) : text;
     draftRepository.hidden = !draft?.tagged;
+    draftRepositoryName.textContent = draft?.repository ?? '';
     draftTail.textContent = draft?.tail ?? '';
     composer.toggleAttribute('data-typing', Boolean(draft));
     composer.toggleAttribute('data-send-ready', Boolean(draft?.ready));
   }
 
   function showFrame(animate = false) {
-    const { step = -1, draft } = frames[frame];
+    const { scene, step = -1, draft } = frames[frame];
     showDraft(draft);
     for (const message of messages) {
-      const pending = Number(message.dataset.demoStep) > step;
+      const pending = sceneOf(message) === scene ? Number(message.dataset.demoStep) > step : !played[sceneOf(message)];
       const arriving = animate && message.hasAttribute('data-pending') && !pending;
       message.toggleAttribute('data-pending', pending);
       message.toggleAttribute('data-arriving', arriving);
@@ -201,15 +241,19 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   }
 
   function nextFrame() {
-    const restarting = frame === lastFrame;
     const following = thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 24;
+    const leaving = frames[frame].scene;
 
-    frame = restarting ? 0 : frame + 1;
-    showFrame(!restarting && !reducedMotion);
+    frame = frame === lastFrame ? 0 : frame + 1;
+    const { scene } = frames[frame];
+    if (scene !== leaving) {
+      played[leaving] = true;
+      thread.append(...sceneItems[scene]);
+      for (const message of messages) if (sceneOf(message) === scene) message.setAttribute('data-pending', '');
+    }
+    showFrame(!reducedMotion);
 
-    if (restarting) {
-      showEarlier();
-    } else if (!frames[frame].draft && following && thread.scrollHeight > thread.clientHeight) {
+    if (!frames[frame].draft && following && thread.scrollHeight > thread.clientHeight) {
       thread.scrollTo({ top: thread.scrollHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
     }
     schedule();
@@ -217,17 +261,8 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
 
   function schedule() {
     clearTimeout(timer);
-    thread.removeAttribute('data-restarting');
     if (!playing || !inView || document.hidden) return;
-
-    timer = setTimeout(() => {
-      if (frame === lastFrame && !reducedMotion) {
-        thread.setAttribute('data-restarting', '');
-        timer = setTimeout(nextFrame, ${RESTART_FADE_MS});
-      } else {
-        nextFrame();
-      }
-    }, frames[frame].delay);
+    timer = setTimeout(nextFrame, frames[frame].delay);
   }
 
   function syncPlayback() {
@@ -237,17 +272,11 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
 
   playback.addEventListener('click', () => {
     playing = !playing;
-    if (playing && frame === lastFrame) {
-      frame = 0;
-      showFrame();
-      showEarlier();
-    }
     syncPlayback();
     schedule();
   });
 
   if (!inView) {
-    // Start when Alice’s message box enters the viewport so visitors can see her opening request.
     new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting;
       schedule();
@@ -256,7 +285,7 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   document.addEventListener('visibilitychange', schedule);
 
   showFrame();
-  showEarlier();
+  thread.scrollTop = reducedMotion ? 0 : thread.scrollHeight;
   syncPlayback();
   playback.hidden = false;
   schedule();
@@ -345,9 +374,6 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
 }
 .slack-thread [data-pending] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .slack-thread { transition: opacity ${RESTART_FADE_MS}ms ease; }
-  .slack-thread[data-restarting] { opacity: 0; }
-
   .slack-thread [data-arriving] {
     animation: slack-message-in 380ms cubic-bezier(.2, .72, .25, 1) both;
   }
@@ -523,6 +549,8 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   color: var(--slack-muted);
 }
 .slack-checks span::before { content: "✓"; color: var(--slack-green); margin-right: var(--space-1); }
+.slack-checks [data-failed] { color: var(--slack-ink); font-weight: var(--weight-strong); }
+.slack-checks [data-failed]::before { content: "✕"; color: var(--warn); }
 .slack-follow-up { margin-top: var(--space-2); }
 .slack-audit-quote {
   margin-top: var(--space-2);
