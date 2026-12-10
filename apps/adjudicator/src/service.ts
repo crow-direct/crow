@@ -1020,7 +1020,7 @@ export class Adjudicator {
       if (!run.ok) return run;
       const failed = failedRequiredChecks(run.value);
       if (!held.value && failed.length && this.#port.appliesCure && this.#settlementCures(task)) {
-        return ok({ defect: 'check' as const, fault: { code: 'required_check_failed' as const, detail: `required deterministic check failed: ${failed.join(', ')}` }, deterministic: run.value.deterministic });
+        return ok({ defect: 'check' as const, fault: { code: 'required_check_failed' as const, detail: `required deterministic check failed: ${failed.join(', ')}` }, deterministic: run.value.deterministic, screen: run.value.screen, intake: run.value.intake });
       }
       if (!held.value) this.#drafts.set(key, { draft: run.value, deliveryHash: dHash, seed });
       draft = run.value;
@@ -1122,7 +1122,7 @@ export class Adjudicator {
     return ok({ decision: null, record, cure: { defect, until, detail } });
   }
 
-  async #returnForCure(task: DecisionTask, pre: Preflight, found: { defect: Defect; fault: DeliveryFault; deterministic?: Judgment['deterministic'] }): Promise<Result<Outcome, Problem>> {
+  async #returnForCure(task: DecisionTask, pre: Preflight, found: { defect: Defect; fault: DeliveryFault; deterministic?: Judgment['deterministic']; screen?: Judgment['screen']; intake?: Judgment['intake'] }): Promise<Result<Outcome, Problem>> {
     const { defect, fault } = found;
     const until = task.commitment.timing.deliverBy;
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}|decision`;
@@ -1130,9 +1130,9 @@ export class Adjudicator {
     if (!record) {
       try {
         record = await this.#record(task, {
-          intake: { plaintextHashVerified: defect === 'check', mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
+          intake: found.intake ?? { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
           deterministic: found.deterministic ?? [],
-          screen: { flagged: false, signals: [] },
+          screen: found.screen ?? { flagged: false, signals: [] },
           panel: { policyId: pre.policy.id, policyHash: task.commitment.adjudication.policyHash, seedSource: 'commit-reveal', seedCommitment: keccak256(pre.seed), ran: false, members: [] },
           aggregate: { decision: 'cure', weightedScore: null, reasons: [defect === 'check' ? fault.detail : ZERO_SCORE_REASON(fault.code), `defect ${defect}: returned for cure before deliverBy ${until}, not a verdict (ADR-0062)`] },
         });
