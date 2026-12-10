@@ -177,6 +177,27 @@ A later deploy is step 5's command without `--check-only`. It refuses while a de
 
 Workers rules learned the hard way (T-029, T-233): generate no code, at startup or inside a request. Core's validators are compiled ahead of time (T-233): a compile inside a request fails with error 1101, and one at startup spends the 1 s startup CPU limit (code 10021). A failed Durable Object alarm must be re-armed. Deploy only from a branch that has merged main, or a deploy can drop the custom domains.
 
+## Automatic deploys
+
+`.github/workflows/deploy.yml` ships switched off. Switched on, it deploys the Workers after CI passes on main (crow#1094). It runs the same three commands as "Deploy" above, with their pre-flight, deal guard, smoke deal and automatic rollback, and adds no deploy logic of its own:
+
+1. After a `ci` run for a push to main passes, `scripts/deploy-plan.mjs` lists the files changed since the last commit an automatic deploy completed (the newest successful deployment to the GitHub environment `production`). It maps them to surfaces in a fixed order: the operator nodes, then the test agents, then the site. Docs, tests, contracts and the other apps deploy nothing; a shared file (a package, `examples/`, the lockfile) deploys all three; with no earlier automatic deploy, all three deploy.
+2. The deploy job runs one at a time (concurrency group `deploy-workers`, never cancelled mid-deploy). It refuses, before any upload, a commit that is no longer main's newest, so an older commit never deploys over a newer one.
+3. It prints each script's record line. With the secret `CROW_OPS_RECORDS_TOKEN` it adds them to crow-ops-private `control/deploy-records.md`, newest first; with `CROW_ALERTS_WEBHOOK` it posts the result there as Slack-style JSON (`{"text": …}`). Without either secret that step is skipped.
+
+**To switch it on** (Rafa, once):
+1. Create the environment `production` (Settings, Environments) and limit its deployment branches to `main`.
+2. Add a Cloudflare API token to it as the environment secret `CLOUDFLARE_API_TOKEN`. Scope it to the one account and the zones `crow.direct` and `escrow.stream`: Account, Workers Scripts, Edit; Account, Account Settings, Read; Zone, Workers Routes, Edit; Zone, Zone, Read. If wrangler asks for the account, add the repository variable `CLOUDFLARE_ACCOUNT_ID`.
+3. Optional: the environment secrets `CROW_OPS_RECORDS_TOKEN` (a fine-grained token with Contents read and write on crow-ops-private only) and `CROW_ALERTS_WEBHOOK` (the alerts channel's incoming webhook URL).
+4. Run it once by hand to see its plan: Actions, deploy, Run workflow, with a commit. A manual run never deploys.
+5. Set the repository variable `CROW_AUTO_DEPLOY` to `on`.
+
+**To pause it,** set `CROW_AUTO_DEPLOY` to anything but `on`, or delete it. The workflow still runs after each CI pass, prints its plan and deploys nothing. A deploy already running finishes.
+
+**What stays manual:** contract deploys and a new world (`docs/redeploy-contracts.md`), the hosted sellers, the approve page and early-access sign-ups (both on `scripts/deploy-worker.mjs`, not yet in the plan), and the two servers ("Machines"). Each keeps Rafa's go-ahead.
+
+**To roll back by hand,** read the rollback targets from the run's record lines, then run `pnpm exec wrangler rollback <target> --name <worker>` for each Worker it changed, both operators together, as in "Deploy" above. Pause the workflow first, or the next CI pass on main deploys again.
+
 ## Security headers (T-451, T-462)
 
 **Each public Worker sets its security headers in one function, on every answer on its way out.** The site's is `secured()` in `apps/site/headers.js`: HSTS, nosniff, `X-Frame-Options: DENY`, a referrer policy and a permissions policy on every answer, and on HTML pages a content security policy and the cross-origin opener and resource policies. The policy allows scripts and styles from the site and the inline ones the build wrote: `site/csp.mjs` hashes them into `csp-hashes.json` at the build's root, the Worker reads that file once per instance, and `site/check.mjs` (group 18) fails a build whose pages carry inline code the policy would block. A page that adds an inline script needs no edit here: the next build hashes it. A page that calls a new outside origin, or loads a script or stylesheet from one, needs that origin added in `headers.js`. The operators' is `secured()` in `apps/demo-cloud/src/headers.ts`: HSTS, nosniff, no framing, no referrer and a same-origin resource policy, with CORS and `Cache-Control` left as the World writes them. Neither touches a body, so the pinned bundles keep their hashes. T-451's task file (kept privately) has the headers as measured before and after.
