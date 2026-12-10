@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { quotedWords } from '../../examples/plain.ts';
+import { causeOf, clearsByAsking, type SellerCause } from './cause.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -129,6 +130,10 @@ export function quoteRetry(status: number, body: J): boolean {
   return status === 202 || status === 429 || status === 502 || status === 503 || (status >= 200 && status < 300 && String(body?.status ?? '').toLowerCase() === 'pending');
 }
 
+export function sellerCause(status: number, body: J, maxRetrySec?: number): SellerCause | undefined {
+  return status === 502 && body?.type === 'seller_api_failed' ? causeOf(body?.cause, maxRetrySec) : undefined;
+}
+
 export function sellerRefusal(status: number, body: J): string | undefined {
   return status === 502 && body?.type === 'seller_api_failed' ? quotedWords(body?.sellerReason) : undefined;
 }
@@ -176,6 +181,7 @@ async function quoteHttp(): Promise<number> {
   const body = JSON.stringify({ buyer: s.vault, buyerEncryptionPublicKey: await s.vb.publicKey(), buyerPaymentAddress: s.vault, scope: input.scope, ...(input.options !== undefined ? { options: input.options } : {}) });
   const deadline = Date.now() + input.waitSec * 1000;
   let said = false;
+  let lastCause: SellerCause | undefined;
   for (let attempt = 0; ; attempt++) {
     let status = 0;
     let q: J = null;
@@ -199,15 +205,21 @@ async function quoteHttp(): Promise<number> {
       }
       return adoptAndShow(s, p, id, { waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000) }, await s.vb.served(id as `0x${string}`, { sentAt, scope: input.scope, ...(defaults !== undefined ? { defaults } : {}) }));
     }
+    const cause = sellerCause(status, q, Math.max(0, Math.round((deadline - Date.now()) / 1000)));
     const sellerReason = sellerRefusal(status, q);
     if (sellerReason !== undefined) {
-      out({ noOffer: true, refused: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerReason });
+      out({ noOffer: true, refused: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerReason, ...(cause ? { sellerCause: cause } : {}) });
       return 4;
     }
+    if (cause && !clearsByAsking(cause)) {
+      out({ noOffer: true, stopped: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerCause: cause });
+      return 4;
+    }
+    lastCause = cause;
     if (!quoteRetry(status, q)) throw new Error(`the seller's quote route answered ${status}${typeof q?.detail === 'string' ? `: ${printable(q.detail, 200)}` : ''}`);
     const wait = backoffMs(attempt);
     if (Date.now() + wait > deadline) {
-      out({ noOffer: true, waitedSec: input.waitSec, lastStatus: status });
+      out({ noOffer: true, waitedSec: input.waitSec, lastStatus: status, ...(lastCause ? { sellerCause: lastCause } : {}) });
       return 4;
     }
     if (!said) {
