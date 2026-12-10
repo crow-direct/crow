@@ -5,7 +5,6 @@ import type {
   AdjudicatorRegistration,
   Address,
   AdjudicatorRole,
-  AppealGround,
   Commitment,
   DealKey,
   Decision,
@@ -27,10 +26,7 @@ export interface DecisionTask {
   delivery: Delivery;
   releasedKey?: EncryptedKey;
   roundFixedAt?: Timestamp;
-  firstOutcome?: 'accept' | 'reject';
   firstDecider?: Address;
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  appealGround?: AppealGround;
   deadline: Timestamp;
 }
 
@@ -47,9 +43,6 @@ export interface AdjudicatorSettlement {
   tasks(adjudicator: Hex32): Promise<DecisionTask[]>;
   takeoversDue(adjudicator: Hex32): Promise<Commitment[]>;
   triggerFallback(commitmentId: Hex32): Promise<Result<unknown, Problem>>;
-  appealExpiriesDue(adjudicator: Hex32): Promise<Hex32[]>;
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  expireAppeal(commitmentId: Hex32): Promise<Result<unknown, Problem>>;
   // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
   bondCover(adjudicator: Hex32, commitment: Commitment): Promise<bigint>;
   ciphertext(uri: string): Promise<Uint8Array>;

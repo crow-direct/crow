@@ -164,12 +164,12 @@ async function world(o: WorldOptions = {}) {
       registryHash: registry.hash,
       policyHash: policyHashOf(primary.adj.policy),
     },
-    timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 300, appealDecideSec: 300, maxSubmissions: 1 },
+    timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
     remedy: { onReject: 'full_refund' },
     disclosure: { level: 'public' },
     buyerEncryptionPublicKey: encodePublicKey(buyerEnc.publicKey),
-    nonce: keccak256(stringToBytes('t570-faults/terms')),
+    nonce: keccak256(stringToBytes('t570-faults/terms/1')),
     createdAt: now,
   };
   const id = commitmentId(terms);

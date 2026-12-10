@@ -131,7 +131,6 @@ export interface KeptRegistry {
 export interface RunReport {
   accepted: Hex32[];
   declined: Array<{ commitmentId: Hex32; reason: string }>;
-  expired: Hex32[];
   triggered: Hex32[];
   keyed: Hex32[];
   decided: Array<{ commitmentId: Hex32; role: DecisionTask['role']; outcome: DecisionOutcome }>;
@@ -139,7 +138,7 @@ export interface RunReport {
   held: Array<{ commitmentId: Hex32; role: DecisionTask['role']; until: Timestamp }>;
   cured: Array<{ commitmentId: Hex32; role: DecisionTask['role']; defect: Defect; until: Timestamp; detail: string }>;
   refused: Array<{ commitmentId: Hex32; problem: Problem }>;
-  unavailable: Array<{ step: 'appeal expiries' | 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
+  unavailable: Array<{ step: 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
 export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash';
@@ -252,7 +251,6 @@ export class Adjudicator {
       offers: (a) => this.#read('the offer list', () => p.offers(a)),
       tasks: (a) => this.#read('the task list', () => p.tasks(a)),
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
-      appealExpiriesDue: (a) => this.#read('the appeal expiry list', () => p.appealExpiriesDue(a)),
       bondCover: (a, c) => this.#read('the bond read', () => p.bondCover(a, c)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
@@ -266,8 +264,6 @@ export class Adjudicator {
           }
         : {}),
       triggerFallback: (id) => p.triggerFallback(id),
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      expireAppeal: (id) => p.expireAppeal(id),
       publishRecord: (r) => p.publishRecord(r),
       submit: (m) => p.submit(m),
       ...(p.dealKeysDue ? { dealKeysDue: (a: Hex32) => this.#read('the deal key list', () => p.dealKeysDue!(a)) } : {}),
@@ -383,15 +379,7 @@ export class Adjudicator {
 
   async #pass(seen: Set<Hex32>): Promise<RunReport> {
     const port = this.#port;
-    const report: RunReport = { accepted: [], declined: [], expired: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], cured: [], refused: [], unavailable: [] };
-    for (const id of port.phaseOne ? [] : await this.#list('appeal expiries', report, () => port.appealExpiriesDue(this.address))) {
-      try {
-        // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-        if ((await port.expireAppeal(id)).ok) report.expired.push(id);
-      } catch (e) {
-        report.refused.push({ commitmentId: id, problem: problem('adjudicator_unavailable', `appeal expiry failed (${errorClass(e)}); retrying on the next pass`) });
-      }
-    }
+    const report: RunReport = { accepted: [], declined: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], cured: [], refused: [], unavailable: [] };
     const takeovers = await this.#list('takeovers', report, () => port.takeoversDue(this.address));
     for (const c of this.#ordered(takeovers, (x) => x.id)) {
       await this.#unit(c.id, async () => {
@@ -887,10 +875,9 @@ export class Adjudicator {
       if (!kept.ok) return kept;
       if (!kept.value) return err(unrunKind);
     }
-    const rerelease = role === 'appeal' && task.appealGround === 'missing-or-wrong-key' && task.firstOutcome === 'accept';
     if (role !== 'primary') {
       const mine = (a: string | undefined) => a?.toLowerCase() === this.address;
-      const consented = mine(commitment.adjudication.adjudicator) || (role === 'appeal' && mine(task.firstDecider)) || rerelease;
+      const consented = mine(commitment.adjudication.adjudicator) || (role === 'appeal' && mine(task.firstDecider));
       const cached = this.#judged.get(judgedKey(task))?.outcome;
       const declined = await this.#turnProblem(commitment, role, { consented, cover: role === 'fallback' && cached !== 'escalate' });
       if (declined) return err(declined);
@@ -899,7 +886,7 @@ export class Adjudicator {
     if (!policyR.ok) return policyR;
     const judges = this.#boundRegistry(commitment);
     if (!judges.ok) return judges;
-    const unrunnable = rerelease ? null : this.#seatProblem(policyR.value.policy, role, judges.value.registry);
+    const unrunnable = this.#seatProblem(policyR.value.policy, role, judges.value.registry);
     if (unrunnable) return err(unrunnable);
     if (task.delivery.commitmentId !== id) {
       return err(problem('invalid_terms', `the delivery handed to this adjudicator is for commitment ${task.delivery.commitmentId}, not ${id}; refusing before judging`));
@@ -986,14 +973,6 @@ export class Adjudicator {
         panel: { ran: false, members: [] },
         aggregate: { decision: 'reject', weightedScore: null, reasons: [ZERO_SCORE_REASON(intaken.error.code), ...(defect ? [`defect ${defect}: no cure fits before deliverBy, so it rejects (adjudication.md 8.4)`] : [])] },
       };
-    } else if (appeal && task.appealGround === 'missing-or-wrong-key' && task.firstOutcome === 'accept') {
-      draft = {
-        intake: intaken.value.record,
-        deterministic: [],
-        screen: { flagged: false, signals: [] },
-        panel: { ran: false, members: [] },
-        aggregate: { decision: 'accept', weightedScore: null, reasons: ['appeal ground missing-or-wrong-key: the content key is released to the buyer with this decision'] },
-      };
     } else {
       const size = appeal ? policy.appealPanelSize : policy.panelSize;
       const familiesAvailable = new Set(registry.active.map((e) => e.family)).size;
@@ -1031,14 +1010,14 @@ export class Adjudicator {
         sampleSeed: plan.value.sampleSeed,
         template: appeal ? 'appeal' : 'first-instance',
         references,
-        ...(appeal ? { appealKind: task.firstOutcome ? ('party' as const) : ('escalated' as const) } : {}),
+        ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
       if (!run.ok) return run;
       if (!held.value) this.#drafts.set(key, { draft: run.value, deliveryHash: dHash, seed });
       draft = run.value;
     }
 
-    const outcome: DecisionOutcome | null = impl.aggregation.signedOutcome(draft.aggregate.decision, { appeal, ...(task.firstOutcome ? { firstOutcome: task.firstOutcome } : {}) });
+    const outcome: DecisionOutcome | null = impl.aggregation.signedOutcome(draft.aggregate.decision, { appeal });
     let record: Judgment;
     try {
       record = await this.#record(task, { ...draft, panel: { ...panelBase, ran: draft.panel.ran, members: draft.panel.members, ...(draft.panel.numbers ? { numbers: draft.panel.numbers } : {}) } });
@@ -1142,9 +1121,8 @@ export class Adjudicator {
       nonce: keccak256(concat([toBytes(id), stringToBytes(`holdback.decision-nonce.v1:${role}:${attempt}`)])),
       expiresAt: task.deadline,
       ...(pre.beacon ? { beacon: pre.beacon } : {}),
-      ...(role === 'appeal' && task.appealGround ? { appealGround: task.appealGround } : {}),
     };
-    if (outcome === 'accept' && judged.contentKey && task.firstOutcome !== 'reject') unsigned.keyForBuyer = wrapKey(judged.contentKey, pre.buyerKey);
+    if (outcome === 'accept' && judged.contentKey) unsigned.keyForBuyer = wrapKey(judged.contentKey, pre.buyerKey);
     if (outcome === 'escalate' && judged.contentKey && pre.appealKey) {
       unsigned.encryptedKeys = wrapKeyForRecipients(judged.contentKey, [{ recipient: commitment.adjudication.appealAdjudicator, publicKey: pre.appealKey }]);
     }

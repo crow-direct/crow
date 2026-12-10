@@ -113,7 +113,7 @@ async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_00
       registryHash: registry.hash,
       policyHash: policyHashOf(primary.adj.policy),
     },
-    timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 300, appealDecideSec: 300, maxSubmissions: 1 },
+    timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
     remedy: { onReject: 'full_refund' },
     disclosure: { level: 'public' },
@@ -283,27 +283,18 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(report.decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'accept' }]);
   });
 
-  it('a seller appeal that overturns a reject: the appeal pays the seller from the bond, and no key reaches the refunded buyer', async () => {
+  it('the appeal adjudicator has no task once a first decision settles: a reject is final at once (crow-spec ADR-0072)', async () => {
     const w = await delivered();
-    const { chain, cast, terms, id } = w;
+    const { chain, cast, id } = w;
     w.judges.script = Object.fromEntries(REGISTRY.judges.map((j) => [j.id, 'fail' as const]));
     chain.advance(30);
     expect((await w.primary.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'reject' }]);
-    chain.advance(10);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const body = { commitmentId: id, appellant: 'seller' as const, appellantAddress: cast.seller.address, grounds: 'wrong-outcome', bond: tusd('100000000'), filedAt: chain.now() };
-    const { signature } = await sign(cast.seller, { ...body, type: 'Appeal' as const });
-    must(await chain.submit({ kind: 'appeal', appeal: { ...body, signature } }));
     w.judges.script = {};
     chain.advance(5);
-    expect((await w.settlement.tasks(cast.appeal.address)).map((t) => [t.firstOutcome, t.firstDecider?.toLowerCase()])).toEqual([['reject', cast.primary.address.toLowerCase()]]);
-    const sellerBefore = await sellerBalance(w);
-    expect((await w.appeal.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'appeal', outcome: 'accept' }]);
-    const s = chain.escrowState(id)!;
-    expect(s.kind === 'Refunded' && s.via.kind === 'first_instance' && s.via.appeal.kind).toBe('overturned');
-    expect(s.kind === 'Refunded' && s.via.kind === 'first_instance' && s.via.appeal.kind === 'overturned' && s.via.appeal.decision.keyForBuyer).toBeUndefined();
-    expect(await chain.keysFor(id, cast.buyer.address as Address)).toEqual([]);
-    expect((await sellerBalance(w)) - sellerBefore).toBe(BigInt(terms.price.amount) + 100_000_000n);
+    expect(await w.settlement.tasks(cast.appeal.address)).toEqual([]);
+    expect((await w.appeal.adj.runOnce()).decided).toEqual([]);
+    expect(chain.escrowState(id)?.kind).toBe('Refunded');
+    expect((await chain.state(id))?.finalAt).toBe((await chain.state(id))?.settledAt);
   });
 
   it('the accept after an escalation carries the key, and the buyer opens the work', async () => {
@@ -314,7 +305,7 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect((await w.primary.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'escalate' }]);
     w.judges.script = {};
     chain.advance(5);
-    expect((await w.settlement.tasks(w.cast.appeal.address)).map((t) => [t.firstOutcome, t.firstDecider])).toEqual([[undefined, w.cast.primary.address]]);
+    expect((await w.settlement.tasks(w.cast.appeal.address)).map((t) => [t.role, t.firstDecider])).toEqual([['appeal', w.cast.primary.address]]);
     const sellerBefore = await sellerBalance(w);
     expect((await w.appeal.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'appeal', outcome: 'accept' }]);
     expect(chain.escrowState(id)?.kind).toBe('Released');
@@ -339,19 +330,11 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(await w.fallback.adj.runOnce()).toMatchObject({ triggered: [], refused: [], decided: [] });
   });
 
-  it("expires the appeal of its own decision once appealBy passes, which releases SimChain's reservation", async () => {
+  it("releases SimChain's reservation of the fallback's bond at its decision, with no appeal window (crow-spec ADR-0072)", async () => {
     const w = await delivered();
-    const { chain, cast, terms, id } = w;
+    const { chain, cast, terms } = w;
     chain.advanceTo(terms.timing.judgeBy);
     expect((await w.fallback.adj.runOnce()).decided.map((d) => d.role)).toEqual(['fallback']);
-    expect(chain.pool(cast.fallback.address as Address).reserved).toBe(2_000_000_000n);
-    chain.advance(299);
-    expect(await w.settlement.appealExpiriesDue(cast.fallback.address)).toEqual([]);
-    expect((await w.fallback.adj.runOnce()).expired).toEqual([]);
-    chain.advance(1);
-    expect(await w.settlement.appealExpiriesDue(cast.fallback.address)).toEqual([id]);
-    expect((await w.primary.adj.runOnce()).expired).toEqual([]);
-    expect((await w.fallback.adj.runOnce()).expired).toEqual([id]);
     expect(chain.pool(cast.fallback.address as Address).reserved).toBe(0n);
   });
 
@@ -377,25 +360,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     const sellerBefore = await sellerBalance(w);
     expect((await w.fallback.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'accept' }]);
     expect((await sellerBalance(w)) - sellerBefore).toBe(BigInt(terms.price.amount));
-  });
-
-  it('lists an open appeal of its own decision as due only once appealDecideBy passes', async () => {
-    const w = await delivered();
-    const { chain, cast, id } = w;
-    chain.advance(30);
-    expect((await w.primary.adj.runOnce()).decided.map((d) => d.outcome)).toEqual(['accept']);
-    chain.advance(10);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const body = { commitmentId: id, appellant: 'buyer' as const, appellantAddress: cast.buyer.address, grounds: 'wrong-outcome', bond: tusd('100000000'), filedAt: chain.now() };
-    const { signature } = await sign(cast.buyer, { ...body, type: 'Appeal' as const });
-    must(await chain.submit({ kind: 'appeal', appeal: { ...body, signature } }));
-    const s = chain.escrowState(id)!;
-    const decideBy = s.kind === 'Released' && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' ? s.via.appeal.appealDecideBy : '';
-    chain.advanceTo(plus(decideBy, -1));
-    expect(await w.settlement.appealExpiriesDue(cast.primary.address)).toEqual([]);
-    chain.advanceTo(decideBy);
-    expect(await w.settlement.appealExpiriesDue(cast.primary.address)).toEqual([id]);
-    expect((await w.primary.adj.runOnce()).expired).toEqual([id]);
   });
 
   it('SimChain keeps sim only: a club naming drand-quicknet reads drand rounds, and SimChain refuses the decision it cannot verify', async () => {
@@ -468,9 +432,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     const port = (kind: string) => new SettlementAdapter({ chain: { kind, escrowState: () => null } as unknown as SettlementReads, store: { ciphertext: async () => new Uint8Array(), publishRecord: async () => '' }, registration: async () => null });
     it('is phase one on kind local and testnet, and not on sim', () => {
       expect([port('local').phaseOne, port('testnet').phaseOne, port('sim').phaseOne]).toEqual([true, true, false]);
-    });
-    it('expires no appeal on a chain settlement', async () => {
-      expect(await port('local').appealExpiriesDue(`0x${'a1'.repeat(32)}`)).toEqual([]);
     });
   });
 });
