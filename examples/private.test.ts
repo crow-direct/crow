@@ -66,7 +66,8 @@ interface Deal {
   sellerDelegation: J;
 }
 
-async function privateDeal(level: 'private' | 'judgment' = 'private'): Promise<Deal> {
+async function privateDeal(level: 'private' | 'judgment' = 'private', o: { until?: 'Held'; mark?: string } = {}): Promise<Deal> {
+  const mark = o.mark ?? '';
   const clubId = world.info.clubId;
   const { deal: buyer, delegation: buyerDelegation } = await buyerLT.dealKeys(clubId, 'buyer', PRICE);
   const { deal: seller, delegation: sellerDelegation } = await sellerLT.dealKeys(clubId, 'seller', PRICE);
@@ -76,8 +77,8 @@ async function privateDeal(level: 'private' | 'judgment' = 'private'): Promise<D
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary, fallback, appeal },
     price: PRICE,
-    deliverable: { kind: 'dataset', description: `customers.csv ${CANARY_D}`, format: 'text/csv', notes: `deliver by noon ${CANARY_D}` },
-    acceptance: { deterministicChecks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', CANARY_A] }], rubric: { criteria: [], passThreshold: 0 } },
+    deliverable: { kind: 'dataset', description: `customers.csv ${CANARY_D}${mark}`, format: 'text/csv', notes: `deliver by noon ${CANARY_D}${mark}` },
+    acceptance: { deterministicChecks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', `${CANARY_A}${mark}`] }], rubric: { criteria: [], passThreshold: 0 } },
     level,
   });
   expect(offer.state.escrowState).toBe('Offered');
@@ -88,10 +89,15 @@ async function privateDeal(level: 'private' | 'judgment' = 'private'): Promise<D
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   const held = await buyer.agreeAndFund(opened, 10_000_000n);
   expect(held.escrowState).toBe('Held');
-  const { delivery } = await seller.deliverAndShare(offer.terms, new TextEncoder().encode(`customer_id,${CANARY_A}\n1,${CANARY_W}\n`));
-  const done = await buyer.earlyAccept(opened, delivery);
+  const d = { id: offer.id, terms: offer.terms, keys: offer.keys, buyer, seller, buyerDelegation, sellerDelegation };
+  if (o.until !== 'Held') await release(d, mark);
+  return d;
+}
+
+async function release(d: Deal, mark = ''): Promise<void> {
+  const { delivery } = await d.seller.deliverAndShare(d.terms, new TextEncoder().encode(`customer_id,${CANARY_A}${mark}\n1,${CANARY_W}${mark}\n`));
+  const done = await d.buyer.earlyAccept(d.terms, delivery);
   expect(done.escrowState).toBe('Released');
-  return { id: offer.id, terms: offer.terms, keys: offer.keys, buyer, seller, buyerDelegation, sellerDelegation };
 }
 
 let deal: Deal;
@@ -183,7 +189,7 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
   });
 
   it('publish.judgment-discloses-acceptance-only: two keys, so publishing the acceptance leaves the deliverable sealed', async () => {
-    const d = await privateDeal();
+    const d = await privateDeal('private', { until: 'Held' });
     const outsiderView = async () => (await rawGet(`${world.info.operators[0]}/v1/commitments/${d.id}/terms`)).text;
     expect(leaks(await outsiderView())).toEqual([]);
     const m = { commitmentId: d.id, level: 'judgment' as const, nonce: freshNonce().toLowerCase() as Hex, expiresAt: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z') };
@@ -204,6 +210,35 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     const full = JSON.parse(await outsiderView());
     expect(full.disclosed.deliverable).toEqual(d.terms.deliverable);
     expect(leaks(full)).toEqual([CANARY_D, CANARY_A]);
+  });
+
+  it('crow#1076: once the rails delete a disclosed deal, no operator keeps its bodies or a response that carries them, and a replay names the deletion record', async () => {
+    const mark = '-crow1076';
+    const canaries = CANARIES.map((c) => `${c}${mark}`);
+    const d = await privateDeal('private', { until: 'Held', mark });
+    const m = { commitmentId: d.id, level: 'public' as const, nonce: freshNonce().toLowerCase() as Hex, expiresAt: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z') };
+    const publish = { type: 'Publish', ...m, buyerSignature: await d.buyer.signPublish(m), sellerSignature: await d.seller.signPublish(m) };
+    const b64 = (k: Uint8Array) => Buffer.from(k).toString('base64url');
+    const body = JSON.stringify({ commitmentId: d.id, publish, keys: { acceptanceKey: b64(d.keys.acceptance), deliverableKey: b64(d.keys.deliverable) } });
+    const disclose = (api: string, key: string) => fetch(`${api}/v1/commitments/${d.id}/disclosure`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body });
+    for (const api of world.info.operators) expect(leaks(await (await disclose(api, 'crow1076-disclose')).json(), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
+    expect(leaks(world.operators.map((o) => o.operator), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
+
+    await release(d, mark);
+    const api = world.info.operators[0]!;
+    for (const end = Date.now() + 10_000; Date.now() < end && (await rawGet(`${api}/v1/commitments/${d.id}/deletion`)).status !== 200; ) await new Promise((r) => setTimeout(r, 50));
+    expect((await rawGet(`${api}/v1/commitments/${d.id}/deletion`)).status).toBe(200);
+    expect(leaks(world.operators.map((o) => o.operator), canaries)).toEqual([]);
+    for (const op of world.info.operators) {
+      for (const key of ['crow1076-disclose', 'crow1076-after']) {
+        const res = await disclose(op, key);
+        const problem = (await res.json()) as J;
+        expect([res.status, problem.type, problem.state], `${op} ${key}`).toEqual([409, 'invalid_state', 'Released']);
+        expect(problem.detail).toContain(`/v1/commitments/${d.id}/deletion`);
+      }
+    }
+    expect(leaks(world.operators.map((o) => o.operator), canaries)).toEqual([]);
+    expect(leaks(JSON.parse((await rawGet(`${api}/v1/commitments/${d.id}/terms`)).text), canaries)).toEqual([]);
   });
 
   it('the recipe: the agent builds the terms and typed data with no operator call, and the hash-only prepare agrees', async () => {
