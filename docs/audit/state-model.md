@@ -410,7 +410,7 @@ Each cut, its decision, and what it changed in the contract. Appendix A lists wh
 
 ## 10. Where this page differs from the formal model, core and the docs
 
-`formal/Holdback.tla` models core in two profiles: the full protocol, whose appeals and bonds SimChain no longer runs, and phase one, which the contracts run (T-337, T-376). Its README maps each phase-one action and variable to the contract ("Model to code: phase one"). The differences between the phase-one profile and the contract that remain [documented: `formal/README.md`, "Not modelled" and "The two profiles"]:
+`formal/Holdback.tla` models core in two profiles: full, which SimChain runs, and phase one, which the contracts run; neither has party appeals or bonds (T-337, T-376; crow-spec ADR-0072, D132). Its README maps each phase-one action and variable to the contract ("Model to code: phase one"). The differences between the phase-one profile and the contract that remain [documented: `formal/README.md`, "Not modelled" and "The two profiles"]:
 
 | # | The phase-one profile | The contract |
 | --- | --- | --- |
