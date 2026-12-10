@@ -16,8 +16,13 @@ const TERMS_CANARY = 'termscanary7q3v';
 
 class ScanStorage extends MemoryStorage {
   readonly firstWithTerms = new Map<string, unknown>();
+  failPendingWrites = 0;
 
   override async put(entries: Record<string, unknown>): Promise<void> {
+    if (this.failPendingWrites > 0 && Object.keys(entries).some((k) => k.startsWith('dlp:'))) {
+      this.failPendingWrites--;
+      throw new Error('storage unavailable');
+    }
     for (const [k, v] of Object.entries(entries)) if (k.startsWith('j:') && !this.firstWithTerms.has(k) && JSON.stringify(v).includes(TERMS_CANARY)) this.firstWithTerms.set(k, structuredClone(v));
     return super.put(entries);
   }
@@ -212,6 +217,24 @@ describe('neutrality.deletion-waits-for-final (ADR-0058)', () => {
     expect(Date.parse(record.deletedAt)).toBeGreaterThanOrEqual(Date.parse(after.finalAt));
     expect(record.finalAt).toBe(after.finalAt);
     expect([...(await storage.list({ prefix: 'jd:' })).keys()].some((k) => k.includes(id))).toBe(false);
+  }, 60_000);
+
+  it('crow#1077: a first pending-record write that fails leaves the terms body in place, so the record written on reopen still lists terms_body', async () => {
+    const storage = new ScanStorage();
+    storage.failPendingWrites = 1;
+    const errors: Error[] = [];
+    const first = await open(storage, { onError: (e) => void errors.push(e) });
+    const r = await deal(first.urls, { description: `the customer list ${TERMS_CANARY}` });
+    for (const end = Date.now() + 10_000; Date.now() < end && storage.failPendingWrites > 0; ) await new Promise((res) => setTimeout(res, 50));
+    expect(storage.failPendingWrites, 'the pending record write failed once').toBe(0);
+    expect(errors.map((e) => e.message).join(' ')).toContain(`deletion of ${r.id}`);
+    expect((await fetch(`${first.urls[0]}/v1/commitments/${r.id}/deletion`)).status).toBe(404);
+    await first.close();
+    const again = await open(storage);
+    const record = await deletionOf(again.urls, r.id);
+    expect(record.items.filter((i) => i.kind === 'terms_body')).toHaveLength(1);
+    for (const end = Date.now() + 5_000; Date.now() < end && (await storage.scan(TERMS_CANARY)).length > 0; ) await new Promise((res) => setTimeout(res, 50));
+    expect(await storage.scan(TERMS_CANARY)).toEqual([]);
   }, 60_000);
 
   it('a deletion cut short is finished when the world reopens, and keeps the hashes the first run found', async () => {

@@ -11,7 +11,6 @@ export const ERROR_WORDS = ['timeout', 'unreachable', 'http', 'moved', 'too-larg
 export const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 export const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 export const UINT = /^(0|[1-9][0-9]*)$/;
-export const INT = /^(0|-?[1-9][0-9]*)$/;
 
 export const DEFAULTS = {
   op1: 'https://api.crow.direct',

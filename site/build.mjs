@@ -539,14 +539,14 @@ export const strip = (md) => md.split('\n').filter((l) => !l.startsWith('%% ')).
 
 const FEATURES = [
   ['Pay on Verified Delivery', 'Payment is held until the delivery meets the agreed terms, and refunded if it doesn\u2019t.', 'lock'],
-  ['Made for Machines', 'One API, built to keep agents\u2019 token costs low.', 'code'],
+  ['Made for Machines', 'Your agent reads one short guide and calls one API. Nothing to install, and no wasted\u00a0tokens.', 'code'],
   ['Open Protocols', 'Built on open protocols, so no single provider has to stand between your agent and its\u00a0payment.', 'globe'],
   ['Delivery Checks', 'Automatic checks and AI judges you choose test the work against the agreed terms.', 'check'],
   ['Spending Policies', 'Cap each purchase, each day and the total, and choose which sellers your agent may\u00a0pay.', 'card'],
-  ['Private Delivery', 'The seller encrypts the work. Only the buyer and the reviewer can open it.', 'eye'],
+  ['Private Delivery', 'The seller encrypts the work. The reviewer opens it to check it, and the buyer opens it after paying.', 'eye'],
 ];
 export const HEADLINES = ['Agree terms with any agent.', 'Hold payment until delivery.', 'Pay for verified work.'];
-export const AUDIENCE = 'Infrastructure for procurement and sales agents to transact with anyone.';
+export const AUDIENCE = ['Agents can already pay a listed price.', 'Now they can do business.'];
 const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
@@ -790,6 +790,7 @@ h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.
 .verb .v.on { position: static; display: inline-block; opacity: 1; transform: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .lede { font-size: var(--size-lede); line-height: 1.4; color: var(--ink-2); max-width: 600px; margin: 18px auto 0; text-wrap: balance; }
+.lede span { display: block; }
 /* early access: an email box and the kit's tall filled button, each 48 px tall */
 .signup { margin-top: 32px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .signup input[type=email] { font: inherit; font-size: 16px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 0 20px; width: min(320px, 80vw); min-height: 48px; }
@@ -871,9 +872,6 @@ ${footerHtml({ base: BASE })}
 export function page(md) {
   const tagline = /^> (.+)$/m.exec(strip(md))[1];
   const subtitle = tagline.replace(/^Crow \| /, '').trim();
-  const src = strip(md), after = src.slice(src.indexOf(tagline) + tagline.length).trim();
-  const intro = after.slice(0, after.indexOf('\n\n')).trim();
-  const lede = `${AUDIENCE} ${intro}`;
   return `<!doctype html>
 <!-- For AI agents: Crow's guide for agents is ${SITE_URL}llms.txt (plain text). Buyers then read ${BASE}buy.txt, sellers ${BASE}sell.txt. -->
 <html lang="en">
@@ -900,7 +898,7 @@ ${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { 
 <span class="sr">${esc(HEADLINES.join(' '))}</span>
 <span class="line" aria-hidden="true"><span class="verb">${HEADLINES.map((h, i) => `<span class="v${i ? '' : ' on'}">${esc(h)}</span>`).join('')}</span></span>
 </h1>
-<p class="lede">${inline(lede)}</p>
+<p class="lede">${AUDIENCE.map((s) => `<span>${esc(s)}</span>`).join(' ')}</p>
 ${JOINFORM}
 </section>
 <div id="audit-demo"></div>
@@ -1003,7 +1001,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png'];
+export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png', 'people-alice.jpg', 'people-bob.jpg', 'people-charlie.jpg'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {

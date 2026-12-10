@@ -1,4 +1,4 @@
-import { canonicalJson, dealKeyDigest, isPruned, isSealed, signMessage, splitNotes, wholeSecond, type Address, type AnyCommitmentTerms, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type PrunedCommitmentTerms, type Sha256, type Timestamp } from '@holdback/core';
+import { canonicalJson, dealKeyDigest, isPruned, isSealed, pruneTerms, signMessage, splitNotes, wholeSecond, type Address, type AnyCommitmentTerms, type CommitmentTerms, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type PrunedCommitmentTerms, type Sha256, type Timestamp } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 
@@ -43,6 +43,7 @@ export interface RetireDeps {
   cosigners?: ReadonlyArray<{ address: Address; key: Hex }>;
   records: { of(id: Hex32): Judgment[]; replace(r: Judgment): Promise<void> };
   adjudicators: ReadonlyArray<{ address: string; forget(id: Hex32): number }>;
+  caches?: ReadonlyArray<{ forget(id: Hex32, state: FinalState): Item[] }>;
   finalEvent(id: Hex32): { seq: number; hash: Hex32 } | null;
   settlement?: { pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }>; rewriteEvents(seqs: readonly number[]): Promise<void> };
   references?: {
@@ -121,6 +122,10 @@ export class FileUses {
   }
 }
 
+function bodyOf(terms: AnyCommitmentTerms | PrunedCommitmentTerms | null | undefined): unknown | null {
+  return terms && !isPruned(terms) && !isSealed(terms) ? pruneTerms(terms as CommitmentTerms).removed : null;
+}
+
 function digest(body: unknown): Sha256 {
   let text: string;
   try {
@@ -164,6 +169,8 @@ export class Retirement {
     private readonly files: Set<Sha256>,
     private readonly copies: Map<string, DeletionRecord>,
   ) {}
+
+  private readonly unwritten = new Map<Hex32, number[]>();
 
   static async load(d: RetireDeps): Promise<Retirement> {
     const done = new Map<Hex32, DeletionRecord>(Array.from(await d.storage.list<DeletionRecord>({ prefix: 'dl:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
@@ -265,22 +272,17 @@ export class Retirement {
       }
     }
     const dealKeys = (await Promise.all(this.d.adjudicators.map((a) => this.d.storage.list<DealSecret>({ prefix: `dk:${a.address.toLowerCase()}|${id}` })))).flatMap((m) => [...m]);
-    const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
+    const body = bodyOf(this.d.terms?.(id));
     const found: Item[] = [
       ...files,
       ...legacy.map((l) => l.item),
       ...kept.flatMap(({ rows }) => [...rows.values()].map((v) => ({ kind: 'adjudicator_copy', sha256: digest(v) }) as Item)),
-      ...pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item),
+      ...(body === null ? [] : [{ kind: 'terms_body', sha256: digest(body) } as Item]),
       ...dealKeys.map(([k, v]) => ({ kind: 'deal_key', sha256: typeof v?.publicKey === 'string' ? dealKeyDigest(v.publicKey) : digest({ unreadable: k }) }) as Item),
     ];
-    const merged = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => b.kind === f.kind && b.sha256 === f.sha256))] : found;
-    const late = merged.some((f) => f.kind === 'reference_file') ? this.d.references!.uses() : null;
-    const items: Item[] = [];
-    for (const f of merged) {
-      if (f.kind === 'reference_file' && late!.has(f.sha256, id) && (await this.d.references!.read(f.sha256))) shared.push(f.sha256);
-      else items.push(f);
-    }
-    const unsigned: Unsigned = {
+    const same = (a: Item, b: Item) => a.kind === b.kind && a.sha256 === b.sha256;
+    const merged = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => same(b, f)))] : found;
+    const header: Omit<Unsigned, 'items'> = {
       type: 'Deletion',
       commitmentId: id,
       operator: this.d.operator.address,
@@ -289,12 +291,26 @@ export class Retirement {
       ...(final.source ? { finalSource: final.source } : {}),
       ...(this.d.finalEvent(id) ? { finalEvent: this.d.finalEvent(id)! } : {}),
       deletedAt: at,
-      items,
       outsideReach: before?.outsideReach.length ? before.outsideReach : outsideReach(records),
     };
     await this.keepFiles(shared);
-    await this.d.storage.put({ [`dlp:${id}`]: unsigned });
-    this.pending.set(id, unsigned);
+    await this.d.storage.put({ [`dlp:${id}`]: { ...header, items: merged } });
+    this.pending.set(id, { ...header, items: merged });
+    const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
+    const events = [...new Set([...(this.unwritten.get(id) ?? []), ...pruned.events])];
+    if (events.length) this.unwritten.set(id, events);
+    const held = bodyOf(this.d.terms?.(id)) !== null;
+    const removed = pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item);
+    const settled = [...merged.filter((f) => !(held && f.kind === 'terms_body')), ...removed.filter((r) => !merged.some((m) => same(m, r)))];
+    const late = settled.some((f) => f.kind === 'reference_file') ? this.d.references!.uses() : null;
+    const items: Item[] = [];
+    for (const f of settled) {
+      if (f.kind === 'reference_file' && late!.has(f.sha256, id) && (await this.d.references!.read(f.sha256))) shared.push(f.sha256);
+      else items.push(f);
+    }
+    await this.keepFiles(shared);
+    if (items.length !== merged.length || items.some((x, i) => !same(x, merged[i]!))) await this.d.storage.put({ [`dlp:${id}`]: { ...header, items } });
+    this.pending.set(id, { ...header, items });
     for (const f of items) if (f.kind === 'reference_file' && (await this.d.references!.read(f.sha256))) await this.d.references!.remove(f.sha256);
     for (const l of legacy) await this.d.records.replace(l.redacted);
     for (const { a, rows } of kept) {
@@ -303,7 +319,16 @@ export class Retirement {
       a.forget(id);
     }
     if (dealKeys.length) await this.d.storage.delete(dealKeys.map(([k]) => k));
-    if (pruned.events.length) await this.d.settlement!.rewriteEvents(pruned.events);
+    if (events.length) {
+      await this.d.settlement!.rewriteEvents(events);
+      this.unwritten.delete(id);
+    }
+    const dropped = (this.d.caches ?? []).flatMap((c) => c.forget(id, final.state));
+    const unsigned: Unsigned = { ...header, items: [...items, ...dropped.filter((d, i) => !items.some((x) => same(x, d)) && dropped.findIndex((x) => same(x, d)) === i)] };
+    if (unsigned.items.length !== items.length) {
+      await this.d.storage.put({ [`dlp:${id}`]: unsigned });
+      this.pending.set(id, unsigned);
+    }
     const record: DeletionRecord = { ...unsigned, signature: await signMessage(this.d.operator.key, this.d.domain, unsigned) };
     const copies = await this.copiesOf(record);
     await this.d.storage.put({ [`dl:${id}`]: record, ...copies });
@@ -311,7 +336,7 @@ export class Retirement {
     this.pending.delete(id);
     this.done.set(id, record);
     this.keep(copies);
-    this.d.counted([...new Set(items.map((i) => i.kind))]);
+    this.d.counted([...new Set(unsigned.items.map((i) => i.kind))]);
     await this.sweepFiles();
     return record;
   }

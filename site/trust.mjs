@@ -298,7 +298,6 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
   ].join('\n');
 }
 
-export const LEGAL_UPDATED = '2026-11-19';
 const LEGAL_UPDATED_WORDS = '19 November 2026';
 
 const legalParagraphs = (site) => [
