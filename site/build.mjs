@@ -712,7 +712,7 @@ export const HOME_JS = `(function () {
     var line = document.createElement('div'); line.textContent = text; el.appendChild(line);
     while (el.childNodes.length > 90) el.removeChild(el.firstChild);
   }
-  function play(i) {
+  function play(i, now) {
     streamTimers.forEach(clearTimeout); streamTimers = [];
     var id = '0x' + hex(6) + '\\u2026' + hex(4);
     var calls = CALLS(i, id);
@@ -720,11 +720,15 @@ export const HOME_JS = `(function () {
     var head = ' \\u00b7 ' + ['release', 'refund', 'default', 'escalation'][i];
     say('b', ''); say('b', '// buyer agent' + head);
     say('s', ''); say('s', '// seller agent' + head);
+    if (now) { calls.forEach(function (l) { say(l[1], l[2]); }); return; }
     calls.forEach(function (l) { streamTimers.push(setTimeout(function () { say(l[1], l[2]); }, l[0] * K)); });
   }
-  // Four deals in turn, one every 6200 ms \u00d7 K. A visitor who asks for reduced motion gets the first deal's code
+  // Four deals in turn, one every 6200 ms \u00d7 K. On load the two deals before the first are written at once, so the code
+  // runs the full height of both sides from the start. A visitor who asks for reduced motion gets the first deal's code
   // written once, with no animation.
-  var deal = 0; play(0);
+  var deal = 0;
+  if (!still) { play(2, true); play(3, true); }
+  play(0);
   if (!still) setInterval(function () { deal = (deal + 1) % 4; play(deal); }, 6200 * K);
   // Try Crow: the copy icon copies the prompt for the visitor's AI assistant.
   // Where the clipboard is refused, the prompt shows selected instead so the visitor can copy it by hand.
@@ -771,10 +775,10 @@ html { overflow-x: clip; }
 .stream { position: absolute; z-index: 0; top: 0; bottom: 0; width: min(460px, calc(50vw - 340px)); contain: strict; /* the lines never size the hero: it keeps one height while they type */
   display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; pointer-events: none; user-select: none;
   font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .16; text-align: left; white-space: pre; }
-#stream-b { left: calc(50% - 50vw); padding: 0 12px 24px max(20px, env(safe-area-inset-left, 0px));
-  -webkit-mask-image: radial-gradient(ellipse 95% 75% at 35% 60%, black 25%, transparent 78%); mask-image: radial-gradient(ellipse 95% 75% at 35% 60%, black 25%, transparent 78%); }
-#stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 24px 12px;
-  -webkit-mask-image: radial-gradient(ellipse 95% 75% at 65% 60%, black 25%, transparent 78%); mask-image: radial-gradient(ellipse 95% 75% at 65% 60%, black 25%, transparent 78%); }
+#stream-b { left: calc(50% - 50vw); padding: 0 12px 0 max(20px, env(safe-area-inset-left, 0px));
+  -webkit-mask-image: linear-gradient(to right, black 55%, transparent); mask-image: linear-gradient(to right, black 55%, transparent); }
+#stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 12px;
+  -webkit-mask-image: linear-gradient(to left, black 55%, transparent); mask-image: linear-gradient(to left, black 55%, transparent); }
 .stream div { overflow: hidden; flex-shrink: 0; min-height: 1.7em; } /* never squeeze lines when the stream is full */
 .hero { position: relative; }
 .hero > :not(.stream) { position: relative; z-index: 1; }
@@ -822,7 +826,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 .try-line { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; min-height: 44px; } /* beside the footer's links, a 44 px target */
 .copied { margin-left: 6px; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
 .copied:empty { display: none; }
-@media (max-width: 1100px) { .stream { width: 50vw; opacity: .14; } }
+@media (max-width: 999px) { .stream { display: none; } }
 /* the 404 page: the kit's section head, then the ways back as the kit's list rows */
 .nf { max-width: 640px; padding-top: 88px; padding-bottom: 88px; }
 .nf .ck-rows { margin-top: 32px; }
