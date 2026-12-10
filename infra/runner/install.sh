@@ -43,7 +43,7 @@ A="$SRV/agents"
 install -d -m 0700 -o crow-runner -g crow-runner "$A"
 if [ -d "$SRV/agent" ] && [ ! -L "$SRV/agent" ]; then
   [ ! -e "$A/initial" ] || die "both $SRV/agent and $A/initial exist: move one of them aside by hand, then install again"
-  systemctl stop crow-slack.service crow-procure-resume.service 2>/dev/null || true
+  systemctl stop crow-slack.service crow-procure-resume.service 'crow-procure-resume@*.service' 2>/dev/null || true
   mv "$SRV/agent" "$A/initial"
   say "agent folder moved to $A/initial; $SRV/agent now links to it"
 fi
@@ -132,12 +132,17 @@ install_host "$R/secrets.manifest" "$R/heartbeat.json" "$R/slack.refs" "$R/slack
 install -m 0755 -o root -g root "$R/procure.sh" "$R/owner.sh" "$LIB/"
 visudo -cqf "$R/sudoers.crow" || die "sudoers.crow does not pass visudo"
 install -m 0440 -o root -g root "$R/sudoers.crow" /etc/sudoers.d/crow
+if [ -f /etc/systemd/system/crow-procure-resume.service ]; then
+  systemctl disable --now --quiet crow-procure-resume.service 2>/dev/null || true
+  rm -f /etc/systemd/system/crow-procure-resume.service
+  say "the single resume unit is replaced by one resume run per start of the Slack app"
+fi
 install -m 0644 -o root -g root "$R"/systemd/crow-* /etc/systemd/system/
 
 [ -f "$ETC/slack-config.json" ] || { say "installed, not started: the Slack app config is missing (deploy.sh uploads it)"; systemctl daemon-reload; return 0; }
 [ -f "$SRV/agent/agent.json" ] || { say "installed, not started: the agent folder is missing (deploy.sh --agent)"; systemctl daemon-reload; return 0; }
 slack_up() { host_ready crow-slack.service "$CONNECTED" 90 && host_stays crow-slack.service "$STAY"; }
-host_start crow-slack.service crow-procure-resume.service
+host_start crow-slack.service
 [ -s "$ETC/op-token" ] || return 0
 if slack_up; then say "Crow's Slack app is connected to Slack and stayed up for $STAY s"; return 0; fi
 if [ -n "$swapped" ] && [ -d "$SRV/slack-app.prev" ]; then

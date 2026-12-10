@@ -367,9 +367,27 @@ describe('the files that go to the server', () => {
   it('starts every service from a file install.sh installs, as a user other than root', () => {
     const install = read('install.sh');
     for (const f of ['procure.sh', 'owner.sh', 'secrets.manifest', 'heartbeat.json', 'slack.refs', 'slack.optional.refs', 'runner.refs', 'runner.optional.refs']) expect(install).toContain(`"$R/${f}"`);
-    for (const u of ['crow-slack.service', 'crow-procure-resume.service']) expect(read(`systemd/${u}`)).toMatch(/^User=crow-/m);
+    for (const u of ['crow-slack.service', 'crow-procure-resume@.service']) expect(read(`systemd/${u}`)).toMatch(/^User=crow-/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Restart=always$/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Requires=crow-secrets.service$/m);
+  });
+
+  it('starts a resume run at each start of the Slack app, a second one while the first still runs, and watches the first (crow#1073)', () => {
+    expect(readdirSync(join(R, 'systemd')).filter((f) => f.includes('resume'))).toEqual(['crow-procure-resume@.service']);
+    const unit = read('systemd/crow-procure-resume@.service');
+    expect(unit).toMatch(/^ExecStart=\/usr\/local\/lib\/crow\/procure\.sh resume \/srv\/crow\/agents$/m);
+    expect(unit).toMatch(/^Requires=crow-secrets.service$/m);
+    expect(unit).not.toMatch(/^\[Install\]/m);
+    const post = read('systemd/crow-slack.service').split('\n').filter((l) => l.startsWith('ExecStartPost='));
+    expect(post).toEqual(["ExecStartPost=+/bin/sh -c 'if /usr/bin/systemctl is-active -q crow-procure-resume@main.service; then exec /usr/bin/systemctl start --no-block crow-procure-resume@$${INVOCATION_ID}.service; fi; exec /usr/bin/systemctl start --no-block crow-procure-resume@main.service'"]);
+    const beat = JSON.parse(read('heartbeat.json'));
+    expect(beat.units.filter((u: { unit: string }) => u.unit.includes('resume'))).toEqual([{ unit: 'crow-procure-resume@main.service', name: 'the runner (resume after restart)', mustRun: false }]);
+    expect(beat.logs).toContain("-u 'crow-procure-resume@*'");
+    const install = read('install.sh');
+    expect(install).toContain('host_start crow-slack.service\n');
+    expect(install).toContain('systemctl disable --now --quiet crow-procure-resume.service');
+    expect(install).toContain('rm -f /etc/systemd/system/crow-procure-resume.service');
+    expect(read('sudoers.crow')).not.toContain('systemctl');
   });
 
   it('pins one Node release of the major version .nvmrc names, for both server architectures', () => {
