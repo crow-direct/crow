@@ -278,7 +278,7 @@ describe('sim:check catches a violation', () => {
     expect(why).toMatch(/another judgment record/);
   });
 
-  it('a bond payout forged into the log: bonds are not in phase one, nor on SimChain (crow-spec ADR-0072, D132)', async () => {
+  it('a bond payout forged into the log: bonds are not in phase one, nor on SimChain (crow-spec ADR-0072, D133)', async () => {
     const audit = clone(f.audit);
     const i = audit.log.findIndex((e) => e.commitmentId === f.ids['defaulted'] && e.type === 'settlement.refunded');
     audit.log.splice(i + 1, 0, { ...audit.log[i]!, type: 'bond.slashed', payload: { adjudicator: f.cast.primary.address, junior: tusd('1'), senior: tusd('0'), reason: 'default' } });

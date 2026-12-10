@@ -1080,7 +1080,7 @@ describe('phase_one profile', () => {
     expect(full.ok ? full.value.kind : full.error.type).toBe('Held');
   });
 
-  it('the full profile takes the same acceptance: it reserves 0, and a bond above 0 is refused (crow-spec ADR-0072, D132)', () => {
+  it('the full profile takes the same acceptance: it reserves 0, and a bond above 0 is refused (crow-spec ADR-0072, D133)', () => {
     const r = step(offered(), ev.accept(zeroBond));
     expect(r.ok ? r.value.kind : r.error.type).toBe('AcceptedByAdjudicator');
     const priced = step(offered(), ev.accept({ bondReserved: terms.price }));

@@ -354,7 +354,7 @@ describe('T-570: a judge that answers after the timeout is no vote', () => {
   });
 });
 
-describe('T-570: on SimChain a judge fault at the appeal never pays the seller on a flagged escalation (L3-1, D27a; crow-spec ADR-0072, D132)', () => {
+describe('T-570: on SimChain a judge fault at the appeal never pays the seller on a flagged escalation (L3-1, D27a; crow-spec ADR-0072, D133)', () => {
   async function escalatedFlagged() {
     const w = await delivered(INJECTED_CSV);
     expect((await w.primary.adj.runOnce()).decided).toEqual([{ commitmentId: w.id, role: 'primary', outcome: 'escalate' }]);

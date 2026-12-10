@@ -153,7 +153,7 @@ describe('acceptance (commit)', () => {
     expect(acc.bondReserved).toEqual({ token: commitment.price.token, amount: '0' });
   });
 
-  it.each([true, false])('signs bondReserved 0 in the price token, and the deal goes on (phase one: %s; crow-spec ADR-0072, D132)', async (phaseOne) => {
+  it.each([true, false])('signs bondReserved 0 in the price token, and the deal goes on (phase one: %s; crow-spec ADR-0072, D133)', async (phaseOne) => {
     const w = await setup({ phaseOne });
     const acc = w.s.submitted.find((m) => m.type === 'AdjudicatorAcceptance');
     expect(acc?.type === 'AdjudicatorAcceptance' ? acc.bondReserved : null).toEqual({ token: w.commitment.price.token, amount: '0' });
@@ -981,7 +981,7 @@ describe('declines fallback turns outside its terms, and appeal turns below its 
     expect(r.decided).toEqual([{ commitmentId: c.id, role: 'fallback', outcome: 'accept' }]);
   });
 
-  it.each([true, false])('the fallback triggers, judges and signs with no bond at all (phase one: %s; crow-spec ADR-0072, D132)', async (phaseOne) => {
+  it.each([true, false])('the fallback triggers, judges and signs with no bond at all (phase one: %s; crow-spec ADR-0072, D133)', async (phaseOne) => {
     const { s, b, id } = await setup({ phaseOne });
     s.at('2026-11-01T10:02:00Z');
     const report = await b.adj.runOnce();
@@ -1096,7 +1096,7 @@ describe('declines fallback turns outside its terms, and appeal turns below its 
       });
     }
 
-    it('decides a task with no bond at all (crow-spec ADR-0072, D132)', async () => {
+    it('decides a task with no bond at all (crow-spec ADR-0072, D133)', async () => {
       const { who, task } = await turn();
       const r = await who.adj.decideTask(task);
       expect(r.ok && r.value.decision?.role).toBe(role);

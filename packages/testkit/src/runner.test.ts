@@ -226,7 +226,7 @@ describe('pnpm snap', () => {
     expect(r.text).toMatch(/T-206/);
   });
 
-  it('keeps no fixture on SimChain alone: every fixture runs on the contract too (crow-spec ADR-0072, D132)', () => {
+  it('keeps no fixture on SimChain alone: every fixture runs on the contract too (crow-spec ADR-0072, D133)', () => {
     expect(LOCAL_EXCLUSIONS).toEqual({});
   });
 

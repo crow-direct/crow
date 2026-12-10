@@ -24,7 +24,7 @@ describe('pnpm sim start-up text (T-389)', () => {
     expect(lines[2]).toBe('Operator fee: none (the nodes publish no fees.operator): a buyer pays the price plus the adjudication fee.');
   });
 
-  it('on the full profile: names no bond or appeal figure either (crow-spec ADR-0072, D132)', () => {
+  it('on the full profile: names no bond or appeal figure either (crow-spec ADR-0072, D133)', () => {
     const text = simStartText(world.info, world.url, { profile: 'full', fee: null });
     expect(text).not.toContain('Phase-one rules');
     expect(text).not.toMatch(/bond(ed)? [0-9]|appeal: bond|compensated/);

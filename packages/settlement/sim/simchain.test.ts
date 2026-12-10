@@ -223,7 +223,7 @@ describe('fallback (primary silent)', () => {
     expect(await w.bal(w.cast.primary)).toBe(0n);
   });
 
-  it('defaults when the fallback is silent too: refunds the buyer and pays the seller nothing (crow-spec ADR-0072, D132)', async () => {
+  it('defaults when the fallback is silent too: refunds the buyer and pays the seller nothing (crow-spec ADR-0072, D133)', async () => {
     const w = await world();
     await delivered(w);
     w.chain.advanceTo(w.deal.terms.timing.judgeBy);
@@ -265,7 +265,7 @@ describe('escalation', () => {
     expect((await w.ok(w.deal.decide('appeal', 'reject'))).state.escrowState).toBe('Refunded');
   });
 
-  it('defaults after the escalation times out: the buyer gets the price and fee back, the seller nothing (crow-spec ADR-0072, D132)', async () => {
+  it('defaults after the escalation times out: the buyer gets the price and fee back, the seller nothing (crow-spec ADR-0072, D133)', async () => {
     const w = await world();
     await delivered(w);
     await w.ok(w.deal.decide('primary', 'escalate'));
@@ -497,7 +497,7 @@ describe('late-work settlement in Held (SC-5b)', () => {
   });
 });
 
-describe('no adjudicator bond (crow-spec ADR-0072, D132)', () => {
+describe('no adjudicator bond (crow-spec ADR-0072, D133)', () => {
   it('an adjudicator with no bond accepts a second deal while the first is open, and its acceptance reserves 0', async () => {
     const w = await world();
     await delivered(w);

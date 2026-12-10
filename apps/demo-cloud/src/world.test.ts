@@ -483,7 +483,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     expect(second.world.telemetry.usage().rows).toEqual({ ar: 5 });
   });
 
-  it('names no bond for an adjudicator without one, as primary or as fallback (crow-spec ADR-0072, D132)', async () => {
+  it('names no bond for an adjudicator without one, as primary or as fallback (crow-spec ADR-0072, D133)', async () => {
     const { urls } = await serve({}, new MemoryStorage(), undefined, { passes: false });
     const d = await discovery(urls);
     const outsider = testAccount('t-221/world-unbonded');

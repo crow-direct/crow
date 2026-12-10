@@ -49,7 +49,7 @@ function checkInvariants(chain: SimChain): void {
   for (const e of chain.log()) if (SETTLING.has(e.type)) settlements.set(e.commitmentId!, (settlements.get(e.commitmentId!) ?? 0) + 1);
   for (const [id, n] of settlements) expect(n, `settled more than once: ${id}`).toBe(1);
   expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D133)').toEqual([]);
-  expect(chain.log().filter((e) => e.type.startsWith('bond.')), 'no adjudicator bond moves in either profile (crow-spec ADR-0072, D132)').toEqual([]);
+  expect(chain.log().filter((e) => e.type.startsWith('bond.')), 'no adjudicator bond moves in either profile (crow-spec ADR-0072, D133)').toEqual([]);
   for (const k of Object.keys(ledger)) expect(/^0x[0-9a-f]{40}$|^escrow:0x[0-9a-f]{64}$/.test(k), `the ledger holds only party and escrow accounts, not ${k}`).toBe(true);
 }
 
@@ -328,7 +328,7 @@ describe('settle-once race between a mutual settlement and a decision', () => {
   }, 120_000);
 });
 
-describe('the default outcome with no adjudicator bond (crow-spec ADR-0072, D132)', () => {
+describe('the default outcome with no adjudicator bond (crow-spec ADR-0072, D133)', () => {
   it('refunds the buyer the price and the fee and pays the seller nothing, whatever compensation rate the rulebook names', async () => {
     await fc.assert(
       fc.asyncProperty(fc.bigInt({ min: 1n, max: 3_000_000_000n }), fc.integer({ min: 0, max: 10000 }), async (price, compBps) => {
