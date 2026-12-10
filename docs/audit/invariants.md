@@ -33,7 +33,7 @@ No invariant counts a refused funding. The handler's out-of-order offers, unrepr
 Three invariants of the vault and the party appeal are not in phase one: T-346 removed them with the vault, and its task file says why.
 
 What the suite does not check [inferred]:
-- Party appeals and bonds: not in phase one. The formal model has neither, in either profile (crow-spec ADR-0072, D132).
+- Party appeals and bonds: not in phase one. The formal model has neither, in either profile (crow-spec ADR-0072, D133).
 - Tokens with transfer fees or callbacks: the handler uses mock ERC-3009 tokens. A phase-one deployment's token must be a plain ERC-20 with ERC-3009 ([`scope.md`](scope.md)).
 - The beacon: the handler runs the local-chain test beacon from `Base.sol`, not drand. The drand verifier has its own unit and cross-check tests, and the margin's tests are `BeaconMargin.t.sol`.
 
@@ -125,7 +125,7 @@ An auditor comparing the phase-one profile with the contract will find these [do
 | Has no contract signer that changes its answer | Calls ERC-1271 signers in every check |
 | Makes the offer, the acceptance and the agreement three steps | Checks all three in one call (`agreeAndFund`) |
 
-The appeal fee, default compensation from bonds and bond coverage are in neither the model nor the phase-one contracts (crow-spec ADR-0072, D132).
+The appeal fee, default compensation from bonds and bond coverage are in neither the model nor the phase-one contracts (crow-spec ADR-0072, D133).
 
 ## Other property tests
 
