@@ -1080,6 +1080,7 @@ describe('a rehearsal before the approval card (crow#1157)', () => {
     const r = fakeRunner((args) => (args[0] === 'tasks' ? { lines: [{ task: 'zk-diff-review', seller: 'Pilot diff review seller', fields: { review: { type: 'enum', values: ['era-contracts-and-zk-governance'] } }, mostBaseUnits: '2043500000' }, { task: '<!channel>', seller: 'x', fields: {}, mostBaseUnits: '1' }] } : {}));
     await app(r).handle(mention({ text: '<@UCROW> tasks', user: 'UASSIST', bot_id: 'BASSIST' }));
     const t = made('chat.postMessage')[0]!.body.text as string;
+    assert.match(t, /^<@UASSIST> Approved tasks\./);
     assert.match(t, /```\ntask: zk-diff-review\nseller: Pilot diff review seller\nfields: review \(one of: era-contracts-and-zk-governance\)\nmost: 2043\.50 tUSDC\n```/);
     assert.doesNotMatch(t, /<!channel>/);
     s.calls.length = 0;

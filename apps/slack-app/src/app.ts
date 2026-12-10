@@ -246,7 +246,7 @@ export class CrowSlackApp {
       const fields = t.fields && typeof t.fields === 'object' ? Object.entries(t.fields as Record<string, J>).slice(0, 8).map(([k, f]) => `${k} (${Array.isArray(f?.values) ? `one of: ${f.values.slice(0, 10).join(', ')}` : f?.type === 'integer' ? `a whole number${Number.isSafeInteger(f.min) && Number.isSafeInteger(f.max) ? ` from ${f.min} to ${f.max}` : ''}` : String(f?.type ?? 'text')})`).join('; ') : '';
       return `task: ${esc(t.task)}\nseller: ${esc(t.seller)}\nfields: ${esc(fields || 'none')}\nmost: ${esc(this.amount(t.mostBaseUnits) ?? 'unread')}`;
     });
-    const asker = automated(e) ? '' : `<@${who}>`;
+    const asker = !automated(e) ? `<@${who}>` : typeof e.user === 'string' && /^[UW][A-Z0-9]{2,20}$/.test(e.user) ? `<@${e.user}>` : '';
     await this.api.post({ channel: e.channel, thread_ts: thread, text: rows.length ? `${line(asker, 'Approved tasks. Ask with "@Crow buy", then one line each: task, every field, and optionally budget and purpose.')}\n${rows.map((x) => '```\n' + x + '\n```').join('\n')}` : line(asker, 'No approved tasks could be read.') });
   }
 
