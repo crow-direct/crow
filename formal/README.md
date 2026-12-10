@@ -8,7 +8,7 @@
 - **Phase one:** what `contracts/src/HoldbackRules.sol` runs (ADR-0031, ADR-0033).
 
 Neither profile has a party appeal or an adjudicator bond, and in both the first decision is final (crow-spec
-ADR-0072, D132). The model at `fbeb908976fdb51d1d7431f0de195e45331901c1` still has both, in the full profile.
+ADR-0072, D133). The model at `fbeb908976fdb51d1d7431f0de195e45331901c1` still has both, in the full profile.
 
 For each profile it checks what `docs/neutrality.md` promises:
 
@@ -115,7 +115,7 @@ a step from the base's `Next`.
 - **A third-party payout in a settlement,** and a share of the fee for the sitting adjudicator. The full protocol
   allows both where the rulebook does (D23). The model splits the price between the two money addresses and
   returns the whole fee, in both profiles.
-- **Party appeals and adjudicator bonds.** Neither profile has them (crow-spec ADR-0072, D132).
+- **Party appeals and adjudicator bonds.** Neither profile has them (crow-spec ADR-0072, D133).
 - **The rest:** `settle_after_window` and the `settle` timeout, scopes and mandates, rulebook checks, more than
   one delivery attempt, the operator fee, and dispute clauses beyond core's default rules.
 
@@ -358,5 +358,5 @@ runs with the machine's load. The run of the first pass, at `6a15d2a` on the sam
 halting-actor safety configs took 202 s (full) and 19 s (phase one), and its liveness configs 1,360 s and 241 s.
 An earlier run beside another job took up to 1,773 s for one full-profile liveness config.
 
-The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D132), which made
+The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D133), which made
 its state space smaller. The pull request for crow-direct/crow#1132 records the counts after it.
