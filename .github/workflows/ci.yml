@@ -29,6 +29,7 @@ jobs:
       vault: ${{ steps.files.outputs.vault }}
       slack: ${{ steps.files.outputs.slack }}
       sandbox: ${{ steps.files.outputs.sandbox }}
+      workers: ${{ steps.files.outputs.workers }}
     steps:
       - id: files
         env:
@@ -48,6 +49,8 @@ jobs:
           vault=true
           slack=true
           sandbox=true
+          workers=true
+          WORKERS='^(apps/(demo-cloud|operator|adjudicator)/|packages/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'
           FORMAL='^(formal/|\.github/workflows/ci\.yml$)'
           CONTRACTS='^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)'
           CHAIN='^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/(workflows|actions)/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)'
@@ -75,6 +78,7 @@ jobs:
             printf '%s\n' "$files" | grep -Eq "$VAULT" || vault=false
             printf '%s\n' "$files" | grep -Eq "$SLACK" || slack=false
             printf '%s\n' "$files" | grep -Eq "$SANDBOX" || sandbox=false
+            printf '%s\n' "$files" | grep -Eq "$WORKERS" || workers=false
             echo "$EVENT: $(printf '%s\n' "$files" | wc -l) changed files"
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
@@ -84,6 +88,7 @@ jobs:
           echo "vault=$vault" | tee -a "$GITHUB_OUTPUT"
           echo "slack=$slack" | tee -a "$GITHUB_OUTPUT"
           echo "sandbox=$sandbox" | tee -a "$GITHUB_OUTPUT"
+          echo "workers=$workers" | tee -a "$GITHUB_OUTPUT"
 
   static:
     name: typecheck, lint, spec, snap
@@ -414,8 +419,26 @@ jobs:
           pnpm vitest run $(cat ci/macos-sandbox.txt) --reporter=verbose | tee sandbox-tests.log
           if grep -Eq "[0-9]+ skipped" sandbox-tests.log; then echo "sandbox tests skipped: sandbox-exec or python3 missing" >&2; exit 1; fi
 
+  workers-e2e:
+    name: Worker end-to-end deal
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.workers == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: ci/pnpm-install.sh
+      - run: pnpm demo-cloud:e2e
+
   check:
-    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app, sandbox]
+    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app, sandbox, workers-e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -427,6 +450,7 @@ jobs:
           if [ "${{ needs.changes.outputs.slack }}" = false ]; then echo "apps/slack-app/ untouched: the Slack app's checks were skipped"; else echo "slack-app=${{ needs.slack-app.result }}"; test "${{ needs.slack-app.result }}" = success; fi
           if [ "${{ needs.changes.outputs.sandbox }}" = false ]; then echo "tools/ and examples/ untouched: the macOS sandbox attack tests were skipped"; else echo "sandbox=${{ needs.sandbox.result }}"; test "${{ needs.sandbox.result }}" = success; fi
           if [ "${{ needs.changes.outputs.code }}" = false ]; then echo "docs only: the heavy jobs were skipped; docs-tests=${{ needs.docs-tests.result }}"; test "${{ needs.docs-tests.result }}" = success; exit 0; fi
+          if [ "${{ needs.changes.outputs.workers }}" = false ]; then echo "Workers untouched: the Worker end-to-end deal was skipped"; else echo "workers-e2e=${{ needs.workers-e2e.result }}"; test "${{ needs.workers-e2e.result }}" = success; fi
           echo "static=${{ needs.static.result }} test=${{ needs.test.result }} contracts=${{ needs.contracts.result }} anvil=${{ needs.anvil.result }} formal=${{ needs.formal.result }}"
           test "${{ needs.static.result }}" = success
           test "${{ needs.test.result }}" = success
@@ -472,3 +496,22 @@ jobs:
           fi
           echo "gitleaks git --log-opts=\"$opts\""
           "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner --log-opts="$opts" .
+
+  ci-time-budget:
+    needs: [check, gitleaks]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-time-budget.mjs
+          sparse-checkout-cone-mode: false
+      - name: wall time within 15 min, from creation or the rerun's start (log in the "CI duration log" issue)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci-time-budget.mjs "${{ github.repository }}" "${{ github.run_id }}" "${{ github.run_attempt }}" 15

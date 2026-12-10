@@ -307,7 +307,7 @@ The old world's storage stays: never delete it, because a rollback serves it aga
 
 **Who:** Rafa, or a session on his word.
 
-1. **Deploy:** `CROW_DEPLOY_UNMERGED=$(git -C $W rev-parse HEAD) node $W/apps/test-agents/scripts/deploy.mjs`. It waits for the seller's health to read `operational`, and rolls back otherwise. Then `curl -s https://crow.direct/agents/test-buyer/health` reads `"status": "operational"`.
+1. **Deploy:** `CROW_DEPLOY_UNMERGED=$(git -C $W rev-parse HEAD) node $W/scripts/deploy-worker.mjs --app test-agents`. It waits for the seller's and the buyer's health to read `operational`, and rolls back otherwise.
 2. **Buy from the test seller with the new bundle, from an empty folder.** The live site still serves the old bundle, so run the worktree's copy. The bundle carries its two libraries and needs no install (the header of `site/try.mjs`):
 
    ```sh
