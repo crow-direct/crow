@@ -14,6 +14,14 @@ const alice = (scene, step, body) => `<li class="slack-message slack-buyer" data
       </div>
     </li>`;
 
+const charlie = (scene, step, body) => `<li class="slack-message slack-buyer" data-scene="${scene}" data-demo-step="${step}">
+      <span class="slack-avatar slack-avatar-charlie" aria-hidden="true">${CHARLIE_PHOTO}</span>
+      <div class="slack-message-body">
+        <p class="slack-sender">Charlie</p>
+        ${body}
+      </div>
+    </li>`;
+
 const claude = (scene, step, body) => `<li class="slack-message slack-buyer" data-scene="${scene}" data-demo-step="${step}">
       <span class="slack-avatar slack-avatar-claude" aria-hidden="true">${CLAUDE_ICON}</span>
       <div class="slack-message-body">
@@ -57,45 +65,51 @@ const quote = (title, price, line, terms) => `<div class="slack-audit-quote">
 const CHECKS = '<p class="slack-checks"><span>Approved category</span><span>Within purchase limit</span><span>Budget available</span></p>';
 
 const SECURITY_TEST = [
-  alice(0, 0, `<p><span class="slack-mention">@claude</span> Get ${repository('fernhollow/payments-api')} at v0.4.2 security-tested before Friday’s launch.</p>`),
-  claude(0, 1, '<p>I sent the request to Larkspur Procure, our procurement platform. Its agents buy within our spending policy.</p>'),
-  procure(0, 2, 'Intake agent', `<p>Request received: a security test of fernhollow/payments-api at v0.4.2, report by Friday 17:00.</p>
+  alice(0, 0, '<p>Charlie, the new payment flow goes to enterprise customers on Friday.</p>'),
+  charlie(0, 1, '<p>It’s merged and tagged v0.4.2.</p>'),
+  alice(0, 2, '<p>Thanks. It needs an outside security test before launch.</p>'),
+  alice(0, 3, `<p><span class="slack-mention">@claude</span> Get ${repository('fernhollow/payments-api')} at v0.4.2 security-tested before Friday’s launch.</p>`),
+  claude(0, 4, '<p>I sent the request to Larkspur Procure, our procurement platform. Its agents buy within our spending policy.</p>'),
+  procure(0, 5, 'Intake agent', `<p>Request received: a security test of fernhollow/payments-api at v0.4.2, report by Friday 17:00.</p>
         ${CHECKS}`),
-  sales(0, 3, 'Quote agent', 'Halden Security', `${quote('Security test', '450 tUSDC', 'fernhollow/payments-api · v0.4.2', 'Report due Friday 17:00. Paid when the report passes the agreed checks.')}
+  sales(0, 6, 'Quote agent', 'Halden Security', `${quote('Security test', '450 tUSDC', 'fernhollow/payments-api · v0.4.2', 'Report due Friday 17:00. Paid when the report passes the agreed checks.')}
         <p>New buyer, so the quote waits for approval from Bob, our sales lead.</p>
-        <p class="slack-approval slack-follow-up" data-demo-step="4">${BOB_PHOTO}<span><strong>Bob</strong> approved the quote. Sent to Larkspur Procure.</span></p>`),
-  procure(0, 5, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>'),
-  crow(0, 6, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>'),
-  crow(0, 7, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>'),
-  sales(0, 8, 'Order agent', 'Halden Security', `<p>Payment is held. Starting the test.</p>
-        <p class="slack-follow-up" data-demo-step="9"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`),
-  crow(0, 10, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
-      <div class="slack-follow-up" data-demo-step="11">
+        <p class="slack-approval slack-follow-up" data-demo-step="7">${BOB_PHOTO}<span><strong>Bob</strong> approved the quote. Sent to Larkspur Procure.</span></p>`),
+  procure(0, 8, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>'),
+  crow(0, 9, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>'),
+  crow(0, 10, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>'),
+  sales(0, 11, 'Order agent', 'Halden Security', `<p>Payment is held. Starting the test.</p>
+        <p class="slack-follow-up" data-demo-step="12"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`),
+  crow(0, 13, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
+      <div class="slack-follow-up" data-demo-step="14">
         <p class="slack-checks"><span>Right version</span><span>Required sections</span><span>Evidence for each finding</span><span>On time</span><span>Two AI judges agree</span></p>
         <p class="slack-paid">450 tUSDC paid to Halden Security</p>
       </div>`),
-  procure(0, 12, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>'),
-  sales(0, 13, 'Billing agent', 'Halden Security', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>'),
-  claude(0, 14, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code>.</p>`),
+  procure(0, 15, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>'),
+  sales(0, 16, 'Billing agent', 'Halden Security', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>'),
+  claude(0, 17, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code>.</p>`),
 ];
 
 const DATA_BATCH = [
-  alice(1, 0, `<p><span class="slack-mention">@claude</span> Get 2,000 support tickets labelled to the spec in ${repository('fernhollow/evals')} by Monday.</p>`),
-  claude(1, 1, '<p>Sent to Larkspur Procure.</p>'),
-  procure(1, 2, 'Intake agent', `<p>Request received: 2,000 support tickets labelled to the fernhollow/evals spec, due Monday 09:00.</p>
+  alice(1, 0, '<p>Charlie, the support bot’s new eval set goes live next week.</p>'),
+  charlie(1, 1, '<p>The labelling spec is in fernhollow/evals.</p>'),
+  alice(1, 2, '<p>Thanks. Let’s get the tickets labelled outside the team.</p>'),
+  alice(1, 3, `<p><span class="slack-mention">@claude</span> Get 2,000 support tickets labelled to the spec in ${repository('fernhollow/evals')} by Monday.</p>`),
+  claude(1, 4, '<p>Sent to Larkspur Procure.</p>'),
+  procure(1, 5, 'Intake agent', `<p>Request received: 2,000 support tickets labelled to the fernhollow/evals spec, due Monday 09:00.</p>
         ${CHECKS}`),
-  sales(1, 3, 'Quote agent', 'Sable Data', quote('Labelled data batch', '300 tUSDC', '2,000 tickets · fernhollow/evals spec', 'Due Monday 09:00. Paid when the batch passes the agreed checks.')),
-  procure(1, 4, 'Sourcing agent', '<p>Quote accepted. Awarded to Sable Data.</p>'),
-  crow(1, 5, '<p><strong>Terms signed by both agents.</strong> 2,000 rows, only labels from the spec, no empty fields, due Monday 09:00.</p>'),
-  crow(1, 6, '<p><strong>300 tUSDC held.</strong> Neither side can take it alone.</p>'),
-  sales(1, 7, 'Order agent', 'Sable Data', '<p><strong>Batch delivered.</strong> tickets-labelled.csv</p>'),
-  crow(1, 8, `<p><strong>Batch received.</strong> Checking it against the agreed terms.</p>
-      <div class="slack-follow-up" data-demo-step="9">
+  sales(1, 6, 'Quote agent', 'Sable Data', quote('Labelled data batch', '300 tUSDC', '2,000 tickets · fernhollow/evals spec', 'Due Monday 09:00. Paid when the batch passes the agreed checks.')),
+  procure(1, 7, 'Sourcing agent', '<p>Quote accepted. Awarded to Sable Data.</p>'),
+  crow(1, 8, '<p><strong>Terms signed by both agents.</strong> 2,000 rows, only labels from the spec, no empty fields, due Monday 09:00.</p>'),
+  crow(1, 9, '<p><strong>300 tUSDC held.</strong> Neither side can take it alone.</p>'),
+  sales(1, 10, 'Order agent', 'Sable Data', '<p><strong>Batch delivered.</strong> tickets-labelled.csv</p>'),
+  crow(1, 11, `<p><strong>Batch received.</strong> Checking it against the agreed terms.</p>
+      <div class="slack-follow-up" data-demo-step="12">
         <p class="slack-checks"><span>Labels from the spec</span><span>No empty fields</span><span>On time</span><span data-failed>1,640 of 2,000 rows</span></p>
         <p class="slack-paid">300 tUSDC refunded to Fernhollow Co.</p>
       </div>`),
-  procure(1, 10, 'Receiving agent', '<p>Refund received, with Crow’s signed receipt. Asking other suppliers for a new quote.</p>'),
-  claude(1, 11, '<p><strong>Batch came up short.</strong> Sable Data delivered 1,640 of 2,000 rows, so the 300 tUSDC came back. Larkspur is sourcing it again.</p>'),
+  procure(1, 13, 'Receiving agent', '<p>Refund received, with Crow’s signed receipt. Asking other suppliers for a new quote.</p>'),
+  claude(1, 14, '<p><strong>Batch came up short.</strong> Sable Data delivered 1,640 of 2,000 rows, so the 300 tUSDC came back. Larkspur is sourcing it again.</p>'),
 ];
 
 const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. buys work through Crow: its procurement platform's agent deals with a sales platform's agent. An illustrative example with test tokens">
@@ -114,28 +128,6 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
   </header>
 
   <ol role="list" class="slack-thread" id="slack-thread" aria-label="Purchases through Crow" tabindex="0">
-    <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Alice</p>
-        <p>Charlie, the new payment flow goes to enterprise customers on Friday.</p>
-      </div>
-    </li>
-    <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-charlie" aria-hidden="true">${CHARLIE_PHOTO}</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Charlie</p>
-        <p>It’s merged and tagged v0.4.2.</p>
-      </div>
-    </li>
-    <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Alice</p>
-        <p>Thanks. It needs an outside security test before launch.</p>
-      </div>
-    </li>
-    <li class="slack-divider" role="separator" aria-label="Today"><span>Today</span></li>
     ${SECURITY_TEST.join('\n    ')}
     ${DATA_BATCH.join('\n    ')}
   </ol>
@@ -171,18 +163,19 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   const draftTail = document.getElementById('draft-tail');
 
   const mention = '@claude';
+  const OPENING = 3;
   const scenes = [
     {
       lead: mention + ' Get ',
       repository: 'fernhollow/payments-api',
       tail: ' at v0.4.2 security-tested before Friday’s launch.',
-      timing: [1400, 2400, 3400, 3400, 2200, 2000, 2800, 2400, 1900, 2300, 1600, 3800, 2600, 2400, 4800],
+      timing: [1500, 1500, 1200, 1400, 2400, 3400, 3400, 2200, 2000, 2800, 2400, 1900, 2300, 1600, 3800, 2600, 2400, 4800],
     },
     {
       lead: mention + ' Get 2,000 support tickets labelled to the spec in ',
       repository: 'fernhollow/evals',
       tail: ' by Monday.',
-      timing: [1400, 1800, 3400, 3400, 2000, 2800, 2400, 2000, 1600, 4000, 2600, 4800],
+      timing: [1500, 1500, 1200, 1400, 1800, 3400, 3400, 2000, 2800, 2400, 2000, 1600, 4000, 2600, 4800],
     },
   ];
   const sceneOf = (element) => Number(element.closest('[data-scene]').dataset.scene);
@@ -195,15 +188,16 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   function sceneFrames({ lead, repository, tail, timing }, scene) {
     const typed = lead + '@' + repository;
     const tagged = { lead, repository, tagged: true };
-    return [
+    const steps = timing.map((delay, step) => ({ delay, step }));
+    const typing = [
       { draft: {}, delay: 360 },
       ...type(typed, (text) => ({ lead: text })),
       { draft: { lead: typed }, delay: 260 },
       { draft: tagged, delay: 280 },
       ...type(tail, (text) => ({ ...tagged, tail: text })),
       { draft: { ...tagged, tail, ready: true }, delay: 420 },
-      ...timing.map((delay, step) => ({ delay, step })),
-    ].map((frame) => ({ ...frame, scene }));
+    ].map((frame) => ({ ...frame, step: OPENING - 1 }));
+    return [...steps.slice(0, OPENING), ...typing, ...steps.slice(OPENING)].map((frame) => ({ ...frame, scene }));
   }
 
   const frames = scenes.flatMap(sceneFrames);
@@ -213,7 +207,7 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   const played = scenes.map(() => reducedMotion);
   let playing = !reducedMotion;
   let inView = typeof IntersectionObserver !== 'function';
-  let frame = playing ? 0 : lastFrame;
+  let frame = playing ? OPENING - 1 : lastFrame;
   let timer;
 
   function showDraft(draft) {
@@ -382,20 +376,6 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
   }
-}
-.slack-divider {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--slack-muted);
-  font-size: 12px;
-  font-weight: var(--weight-strong);
-}
-.slack-divider::before, .slack-divider::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--slack-line);
 }
 .slack-message, .slack-crow {
   display: grid;
