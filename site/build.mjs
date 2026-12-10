@@ -756,7 +756,7 @@ export const HOME_JS = `(function () {
   });
   // use cases: a still list under the demo's summary, after the story and out of the hero, so only the headline moves
   // above the fold. The script adds it, so the page without script has none.
-  var uses = ['Book a security test', 'Source training data', 'Run a lab experiment', 'Get a legal opinion', 'Inspect a building facade', 'Monitor a field site', 'Machine a custom part', 'Fact-check a report', 'Sell my services on commission', 'Inventory my warehouse', 'Courier a sample', 'Run a market survey', 'Design a brand kit', 'Model a financing deal'];
+  var uses = ['Source training data', 'Run a lab experiment', 'Get a legal opinion', 'Inspect a building facade', 'Monitor a field site', 'Machine a custom part', 'Book a security audit', 'Fact-check a report', 'Sell my services on commission', 'Inventory my warehouse', 'Courier a sample', 'Run a market survey', 'Design a brand kit', 'Model a financing deal'];
   var box = document.createElement('p');
   var items = uses.map(function (u) { return '<span class="use">' + u + '</span>'; }).join('');
   box.className = 'uses';
