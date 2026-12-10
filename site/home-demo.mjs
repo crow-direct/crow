@@ -1,8 +1,9 @@
 const RESTART_FADE_MS = 260;
 
 const CLAUDE_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg>';
-const ALICE_ICON = '<svg class="ck-icon" viewBox="4 3.5 16 17.5"><circle cx="12" cy="9.5" r="3.6"/><path d="M8 10.5V9c0-3 1.8-5 4-5s4 2 4 5v3.5M5 22c.9-4.2 3.6-6.6 7-6.6s6.1 2.4 7 6.6"/></svg>';
-const CHARLIE_ICON = '<svg class="ck-icon" viewBox="4 3.5 16 17.5"><circle cx="12" cy="9.5" r="3.6"/><path d="M8.6 8.2C9.3 6.3 10.5 5.5 12 5.5s2.7.8 3.4 2.7M5 22c.9-4.2 3.6-6.6 7-6.6s6.1 2.4 7 6.6"/></svg>';
+const ALICE_PHOTO = '<img src="/people-alice.jpg" alt="" width="34" height="34">';
+const CHARLIE_PHOTO = '<img src="/people-charlie.jpg" alt="" width="34" height="34">';
+const BOB_PHOTO = '<img src="/people-bob.jpg" alt="" width="18" height="18">';
 const LARKSPUR_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 21V7"/><circle cx="12" cy="4.5" r="1.8"/><path d="M12 9.5c-1.6-1.4-3.4-1.2-4.2.2 1.5 1 3 .9 4.2-.2zM12 9.5c1.6-1.4 3.4-1.2 4.2.2-1.5 1-3 .9-4.2-.2zM12 14c-1.6-1.4-3.4-1.2-4.2.2 1.5 1 3 .9 4.2-.2zM12 14c1.6-1.4 3.4-1.2 4.2.2-1.5 1-3 .9-4.2-.2z"/></svg>';
 const ASH_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 21v-8"/><path d="M12 14.5c-4.2 0-6.5-2.6-6.5-5.7C5.5 5.6 8.4 3 12 3s6.5 2.6 6.5 5.8c0 3.1-2.3 5.7-6.5 5.7z"/><path d="m12 13-2.6-2.6M12 11l2.6-2.6"/></svg>';
 const REPOSITORY = '<span class="slack-repository"><span>GitHub</span> fernhollow/payments-api</span>';
@@ -55,21 +56,21 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
 
   <ol role="list" class="slack-thread" id="slack-thread" aria-label="Security test conversation" tabindex="0">
     <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_ICON}</span>
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Alice</p>
         <p>Charlie, the new payment flow goes to enterprise customers on Friday.</p>
       </div>
     </li>
     <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-charlie" aria-hidden="true">${CHARLIE_ICON}</span>
+      <span class="slack-avatar slack-avatar-charlie" aria-hidden="true">${CHARLIE_PHOTO}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Charlie</p>
         <p>It’s merged and tagged v0.4.2.</p>
       </div>
     </li>
     <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_ICON}</span>
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Alice</p>
         <p>Thanks. It needs an outside security test before launch.</p>
@@ -77,7 +78,7 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
     </li>
     <li class="slack-divider" role="separator" aria-label="Today"><span>Today</span></li>
     <li class="slack-message slack-buyer" data-demo-step="0">
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_ICON}</span>
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_PHOTO}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Alice</p>
         <p><span class="slack-mention">@claude</span> Get ${REPOSITORY} at v0.4.2 security-tested before Friday’s launch.</p>
@@ -93,26 +94,28 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
           </div>
           <p>fernhollow/payments-api · v0.4.2</p>
           <p class="slack-muted">Report due Friday 17:00. Paid when the report passes the agreed checks.</p>
-        </div>`)}
-    ${procure(4, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>')}
-    ${crow(5, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>')}
-    ${crow(6, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>')}
-    ${sales(7, 'Order agent', `<p>Payment is held. Starting the test.</p>
-        <p class="slack-follow-up" data-demo-step="8"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`)}
-    ${crow(9, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
-      <div class="slack-follow-up" data-demo-step="10">
+        </div>
+        <p>New buyer, so the quote waits for approval from Bob, our sales lead.</p>
+        <p class="slack-approval slack-follow-up" data-demo-step="4">${BOB_PHOTO}<span><strong>Bob</strong> approved the quote. Sent to Larkspur Procure.</span></p>`)}
+    ${procure(5, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>')}
+    ${crow(6, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>')}
+    ${crow(7, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>')}
+    ${sales(8, 'Order agent', `<p>Payment is held. Starting the test.</p>
+        <p class="slack-follow-up" data-demo-step="9"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`)}
+    ${crow(10, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
+      <div class="slack-follow-up" data-demo-step="11">
         <p class="slack-checks"><span>Right version</span><span>Required sections</span><span>Evidence for each finding</span><span>On time</span><span>Two AI judges agree</span></p>
         <p class="slack-paid">450 tUSDC paid to Halden Security</p>
         <p>A failed check would have refunded Fernhollow Co.</p>
       </div>`)}
-    ${procure(11, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>')}
-    ${sales(12, 'Billing agent', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>')}
-    ${claude(13, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code> on ${REPOSITORY}.</p>`)}
+    ${procure(12, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>')}
+    ${sales(13, 'Billing agent', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>')}
+    ${claude(14, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code> on ${REPOSITORY}.</p>`)}
   </ol>
 
   <div class="slack-composer" id="slack-composer" aria-hidden="true">
     <div class="slack-composer-box">
-      <span class="slack-avatar slack-avatar-alice">${ALICE_ICON}</span>
+      <span class="slack-avatar slack-avatar-alice">${ALICE_PHOTO}</span>
       <div class="slack-draft">
         <p class="slack-draft-author">Alice</p>
         <p class="slack-draft-text">
@@ -157,7 +160,7 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
     { draft: { lead, tagged: true, tail, ready: true }, delay: 420 },
   ];
   const messageTiming = [
-    1400, 2400, 3400, 3800, 2000, 2800, 2400,
+    1400, 2400, 3400, 3400, 2200, 2000, 2800, 2400,
     1900, 2300, 1600, 3800, 2600, 2400, 5100,
   ];
   const frames = [...openingFrames, ...messageTiming.map((delay, step) => ({ delay, step }))];
@@ -404,7 +407,14 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
 .slack-avatar-procure { background: var(--slack-blue); color: var(--slack-white); }
 .slack-avatar-sales { background: var(--slack-green); color: var(--slack-white); }
 .slack-avatar .ck-icon { width: 22px; height: 22px; }
-:is(.slack-avatar-alice, .slack-avatar-charlie) .ck-icon { width: 100%; height: 100%; stroke-width: 1.4; }
+.slack-avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.slack-approval {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+.slack-approval img { flex: none; border-radius: var(--space-1); }
 .slack-message-body {
   border-radius: 4px var(--space-3) var(--space-3);
   padding: var(--space-2) var(--space-3);
