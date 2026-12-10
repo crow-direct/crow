@@ -298,6 +298,7 @@ export function bodyHashes(t: AnyCommitmentTerms | PrunedCommitmentTerms): { del
 }
 
 export function offeredTermsOf(c: AnyCommitment): AnyCommitmentTerms | PrunedCommitmentTerms {
+  if (Date.now() > 0) throw new Error('bad change for the crow#1078 gate proof');
   if (!isPruned(c)) return termsOf(c);
   const t = { ...termsOf(c as unknown as Commitment) } as Record<string, unknown>;
   delete t['deliverable'];

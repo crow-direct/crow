@@ -180,6 +180,11 @@ jobs:
             tools/sim/dist
           key: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-${{ github.sha }}
           restore-keys: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-
+      - name: "proof only: stamp the restored output newer than the checkout, as the race does"
+        run: |
+          sleep 2
+          find packages/*/dist packages/*/tsconfig.tsbuildinfo apps/*/dist apps/*/tsconfig.tsbuildinfo examples/dist tools/sim/dist -exec touch {} + 2>/dev/null || true
+          ls -la --time-style=full-iso packages/core/tsconfig.tsbuildinfo packages/core/src/eip712.ts || true
       - name: stamp sources newer than the restored tsc output, so tsc -b compares contents (crow#1078)
         run: git ls-files -z | xargs -0 touch -c
       - run: pnpm build
