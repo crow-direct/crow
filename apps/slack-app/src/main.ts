@@ -11,7 +11,7 @@ import { runSocket } from './socket.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
-const NOTICES_MS = 5 * 60_000;
+const NOTICES_MS = 60_000;
 const DRAIN_MS = 5000;
 
 export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; alerts?: { channel: string; sellers?: WatchedSeller[]; vaults?: WatchedSeller[]; operator?: string }; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string; optional?: boolean } } } {

@@ -7,7 +7,7 @@ import { Secrets } from '../duet/record.ts';
 import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
 import { checkRules, rulesHash, type Rules } from './rules.ts';
-import { approveJob, reporterTo, resumeJobs, runJob, showJob, takeNotices, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
+import { approveJob, reporterTo, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
 import { pinProblem, vaultBuyClient } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -311,11 +311,12 @@ export async function main(argv: string[]): Promise<number> {
     const e = envFor(dir, process.env);
     const quiet: Reporter = (l) => { writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); writeFileSync(join(dir, 'jobs', l.job, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); };
     for (const n of takeNotices({ ...e, report: quiet })) console.log(JSON.stringify({ kind: 'notice', ...n }));
+    for (const r of takeRelay(e)) console.log(JSON.stringify({ kind: 'relay', ...r }));
     return 0;
   }
   const e = envFor(dir, process.env);
   await onTestChain(e.agent, process.env);
-  const done = await resumeJobs({ ...e, report: (l) => { console.log(JSON.stringify(l)); writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); writeFileSync(join(dir, 'jobs', l.job, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); } });
+  const done = await resumeJobs({ ...e, relay: true, report: (l) => { console.log(JSON.stringify(l)); writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); writeFileSync(join(dir, 'jobs', l.job, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); } });
   if (done.length === 0) console.error('No funded deal to follow.');
   return 0;
 }
