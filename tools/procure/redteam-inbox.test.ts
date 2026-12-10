@@ -52,7 +52,7 @@ function inboxRules(patch: (t: J) => void = () => {}, card = 'http://127.0.0.1:8
     id: 'arm-run', vendor: 'arm-lab', description: 'one recorded robot arm run of the order, signed by the lab key', policy: 'auto', autoLimit: '4000000', most: '5000000',
     inbox: { card, offer: 'robot-arm-run', waitSec: 60 },
     scope: {}, order: { template: ORDER_T },
-    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: '{{orderSha256}}' }], maxSubmissions: 1 },
+    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: '{{orderSha256}}' } }], maxSubmissions: 1 },
     verify: { command: ['/usr/bin/true'], timeoutSec: 30 },
     approvers: ['slack:T1:U1'],
   };
@@ -93,7 +93,7 @@ async function inboxRun(o: RunOpts = {}) {
         price: { token: COIN, amount: price },
         fees: { adjudication: { amount: '1000000' }, operator: { amount: '0' }, total: { token: COIN, amount: total } },
         deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` },
-        checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }],
+        checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: x?.values?.orderSha256 } }],
         rubric: { criteria: [], passThreshold: 0 },
         deadlines: { deliverBy: new Date(NOW + 3600_000).toISOString(), offerExpiresAt: new Date(NOW + 1800_000).toISOString(), fundBy: new Date(NOW + 2400_000).toISOString(), maxSubmissions: 1 },
         adjudicators: ADJ, sellerPayoutAddress: LAB, sealedChecks: null,
@@ -161,7 +161,7 @@ describe('attack.inbox-counter-offer: a counter-offer goes through the rules lik
   it('never funds automatically an offer whose checks or deliverable differ from the proposal', async () => {
     const shapes: Array<(o: Offer) => Offer> = [
       (o) => ({ ...o, checks: [{ ...o.checks[0], max: 1 }, o.checks[1]] }),
-      (o) => ({ ...o, checks: [o.checks[0], { ...o.checks[1], sha256: 'ff'.repeat(32) }] }),
+      (o) => ({ ...o, checks: [o.checks[0], { ...o.checks[1], schema: { const: 'ff'.repeat(32) } }] }),
       (o) => ({ ...o, checks: [...o.checks, { id: 'extra', type: 'row_count_range', required: false, min: 0, max: 1 }] }),
       (o) => ({ ...o, deliverable: { kind: 'dataset', description: 'something else' } }),
       (o) => ({ ...o, rubric: { criteria: [{ id: 'looks-good', text: 'the seller says so' }], passThreshold: 0 } }),

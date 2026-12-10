@@ -532,6 +532,18 @@ describe('structured requests', () => {
     expect(r.kinds).not.toContain('model.end');
   });
 
+  it("refuses an offer with a check Crow's checks refuse, and pays nothing; the same offer without it is bought (crow#1092)", async () => {
+    const request = { id: 'request', type: 'json_schema', required: true, schema: { type: 'object', required: ['targets'], properties: { targets: { type: 'array', allOf: [{ contains: { type: 'object', properties: { target_id: { const: 'repo-a' } } } }] } } } };
+    const refused = await job({ text: BUY(['budget: 3 tUSDC']), models: noModels, world: (f) => fakeVault(() => offer({ checks: [...offer().checks, request] }), { folder: f }) });
+    expect(refused.result).toMatchObject({ state: 'refused', outcome: 'refused: nothing bought' });
+    expect(refused.world.funded).toEqual([]);
+    expect(refused.lines.find((l) => l.kind === 'decision')).toMatchObject({ action: 'refuse', why: ['checks: the check "request" is one Crow\'s checks refuse (schema refused: keyword contains is not supported), so no delivery can pass it'] });
+    const supported = { ...request, schema: { type: 'object', required: ['targets'], properties: { targets: { type: 'array', items: { type: 'object', required: ['target_id'] } } } } };
+    const bought = await job({ text: BUY(['budget: 3 tUSDC']), models: noModels, answer: 'fund', world: (f) => fakeVault(() => offer({ checks: [...offer().checks, supported] }), { folder: f }) });
+    expect(bought.result.state).toBe('released');
+    expect(bought.world.funded).toHaveLength(1);
+  });
+
   it('refuses a malformed request with one reply naming the line, and asks no quote', async () => {
     const r = await job({ text: 'buy\ntask: squares', models: noModels });
     expect(r.result.state).toBe('refused');
@@ -1074,7 +1086,7 @@ describe('resume', () => {
     writeFileSync(join(plain, 'jobs', 'j-left', 'job.json'), JSON.stringify({ jobId: 'j-left', lines: 0, requester: 'slack:T1:UASKER', inbox: { purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000', task: 'arm-run', values: { orderSha256: 'ff', nonce: '01' }, until: NOW / 1000 + 30, ref: 'q1', plain: true, label: 'routine', labelTask: 'arm-run', ask: true, limits: { budget: '4000000' } } }));
     const vault: VaultClient = {
       async quote() { throw new Error('no new quote'); },
-      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: 'ff' }] } as Offer, vaultAllows: true }; },
+      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: 'ff' } }] } as Offer, vaultAllows: true }; },
       async fund() { throw new Error('funded'); },
       async follow() { throw new Error('followed'); },
     };
@@ -1098,7 +1110,7 @@ describe('resume', () => {
       async adopt(task, seller, s, waitSec, x) {
         adopted.push({ task: task.id, seller, ...s, waitSec });
         const of = offer({ total: '4000000' });
-        return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer, vaultAllows: true };
+        return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: x?.values?.orderSha256 } }] } as Offer, vaultAllows: true };
       },
       async fund(id) { funded.push(id); return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
       async follow() { return { outcome: 'Released' }; },
@@ -1128,7 +1140,7 @@ describe('resume', () => {
     };
     const vault: VaultClient = {
       async quote() { throw new Error('no new quote'); },
-      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: 'ff' }] } as Offer, vaultAllows: true }; },
+      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: 'ff' } }] } as Offer, vaultAllows: true }; },
       async fund() { throw new Error('funded'); },
       async follow() { throw new Error('followed'); },
     };
@@ -1273,7 +1285,7 @@ const inboxRules = (patch: (t: J) => void = () => {}) => rulesWith((r) => {
     id: 'arm-run', vendor: 'arm-lab', description: 'one recorded robot arm run of the order, signed by the lab key', policy: 'auto', autoLimit: '4000000', most: '5000000',
     inbox: { card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 },
     scope: {}, order: { template: ORDER_T },
-    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: '{{orderSha256}}' }], maxSubmissions: 1 },
+    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: '{{orderSha256}}' } }], maxSubmissions: 1 },
     verify: { command: ['/usr/bin/true'], timeoutSec: 30 },
     approvers: ['slack:T1:U1'],
   };
@@ -1419,7 +1431,7 @@ describe('a robot run from one message, through the inbox', () => {
         x?.progress?.('proposal.sent', { requestId: `0x${'aa'.repeat(32)}`, priceBaseUnits: (budget - 1000000n).toString() });
         const price = o.counterPrice ?? (budget - 1000000n).toString();
         const of = offer({ total: (BigInt(price) + 1000000n).toString() });
-        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: o.otherChecks ? 100001 : 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
+        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: o.otherChecks ? 100001 : 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: x?.values?.orderSha256 } }] } as Offer;
         x?.progress?.('offer.received', { commitmentId: of.commitmentId, priceBaseUnits: price, totalBaseUnits: filled.fees.total.amount, counter: o.counterPrice !== undefined });
         return { ok: true, offer: filled, vaultAllows: true };
       },
