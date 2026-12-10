@@ -1,13 +1,51 @@
 const RESTART_FADE_MS = 260;
 
-const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. audit and fix review demo, an illustrative example with test tokens">
+const CLAUDE_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg>';
+const ALICE_ICON = '<svg class="ck-icon" viewBox="4 3.5 16 17.5"><circle cx="12" cy="9.5" r="3.6"/><path d="M8 10.5V9c0-3 1.8-5 4-5s4 2 4 5v3.5M5 22c.9-4.2 3.6-6.6 7-6.6s6.1 2.4 7 6.6"/></svg>';
+const CHARLIE_ICON = '<svg class="ck-icon" viewBox="4 3.5 16 17.5"><circle cx="12" cy="9.5" r="3.6"/><path d="M8.6 8.2C9.3 6.3 10.5 5.5 12 5.5s2.7.8 3.4 2.7M5 22c.9-4.2 3.6-6.6 7-6.6s6.1 2.4 7 6.6"/></svg>';
+const LARKSPUR_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 21V7"/><circle cx="12" cy="4.5" r="1.8"/><path d="M12 9.5c-1.6-1.4-3.4-1.2-4.2.2 1.5 1 3 .9 4.2-.2zM12 9.5c1.6-1.4 3.4-1.2 4.2.2-1.5 1-3 .9-4.2-.2zM12 14c-1.6-1.4-3.4-1.2-4.2.2 1.5 1 3 .9 4.2-.2zM12 14c1.6-1.4 3.4-1.2 4.2.2-1.5 1-3 .9-4.2-.2z"/></svg>';
+const ASH_ICON = '<svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 21v-8"/><path d="M12 14.5c-4.2 0-6.5-2.6-6.5-5.7C5.5 5.6 8.4 3 12 3s6.5 2.6 6.5 5.8c0 3.1-2.3 5.7-6.5 5.7z"/><path d="m12 13-2.6-2.6M12 11l2.6-2.6"/></svg>';
+const REPOSITORY = '<span class="slack-repository"><span>GitHub</span> fernhollow/payments-api</span>';
+
+const claude = (step, body) => `<li class="slack-message slack-buyer" data-demo-step="${step}">
+      <span class="slack-avatar slack-avatar-claude" aria-hidden="true">${CLAUDE_ICON}</span>
+      <div class="slack-message-body">
+        <p class="slack-sender">Claude <span class="slack-app">App</span></p>
+        ${body}
+      </div>
+    </li>`;
+
+const procure = (step, role, body) => `<li class="slack-message slack-buyer slack-procure" data-demo-step="${step}">
+      <span class="slack-avatar slack-avatar-procure" aria-hidden="true">${LARKSPUR_ICON}</span>
+      <div class="slack-message-body">
+        <p class="slack-sender">Larkspur Procure <span class="slack-app">App</span></p>
+        <p class="slack-role">${role} · for Fernhollow Co.</p>
+        ${body}
+      </div>
+    </li>`;
+
+const sales = (step, role, body) => `<li class="slack-message slack-seller" data-demo-step="${step}">
+      <span class="slack-avatar slack-avatar-sales" aria-hidden="true">${ASH_ICON}</span>
+      <div class="slack-message-body">
+        <p class="slack-sender">Ashgrove Sales <span class="slack-app">App</span></p>
+        <p class="slack-role">${role} · for Halden Security</p>
+        ${body}
+      </div>
+    </li>`;
+
+const crow = (step, body) => `<li class="slack-crow" data-demo-step="${step}">
+      <p class="slack-crow-name"><span class="ck-mark" aria-hidden="true"></span>Crow</p>
+      ${body}
+    </li>`;
+
+const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. buys a security test through Crow: its procurement platform's agent deals with a sales platform's agent. An illustrative example with test tokens">
   <header class="slack-chrome">
     <div class="slack-window-title">
       <div class="window-lights" aria-hidden="true"><span></span><span></span><span></span></div>
       <span class="slack-product">Fernhollow Co.</span>
     </div>
     <div class="slack-controls">
-      <h2 class="slack-channel-title">#relaykit-audit</h2>
+      <h2 class="slack-channel-title">#payments-launch</h2>
       <button class="slack-playback" id="demo-playback" type="button" aria-controls="slack-thread" aria-label="Pause demo" data-playing hidden>
         <svg class="ck-icon" data-playback-icon="pause" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5v10M13 5v10"/></svg>
         <svg class="ck-icon" data-playback-icon="play" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 8 5-8 5z"/></svg>
@@ -15,142 +53,70 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
     </div>
   </header>
 
-  <ol role="list" class="slack-thread" id="slack-thread" aria-label="Audit and fix review conversation" tabindex="0">
+  <ol role="list" class="slack-thread" id="slack-thread" aria-label="Security test conversation" tabindex="0">
     <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">A</span>
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Alice</p>
-        <p>Charlie, please finish single sign-on and a new payment flow for enterprise customers this sprint, based on our synthesis of enterprise implementation feedback.</p>
+        <p>Charlie, the new payment flow goes to enterprise customers on Friday.</p>
       </div>
     </li>
     <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-charlie" aria-hidden="true">C</span>
+      <span class="slack-avatar slack-avatar-charlie" aria-hidden="true">${CHARLIE_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Charlie</p>
-        <p>Done. Single sign-on and the new payment flow are merged and tagged v0.4.2.</p>
+        <p>It’s merged and tagged v0.4.2.</p>
       </div>
     </li>
     <li class="slack-message slack-buyer" data-earlier>
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">A</span>
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Alice</p>
-        <p>Thanks. Before we ship it to customers, let’s get it audited.</p>
+        <p>Thanks. It needs an outside security test before launch.</p>
       </div>
     </li>
     <li class="slack-divider" role="separator" aria-label="Today"><span>Today</span></li>
     <li class="slack-message slack-buyer" data-demo-step="0">
-      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">A</span>
+      <span class="slack-avatar slack-avatar-alice" aria-hidden="true">${ALICE_ICON}</span>
       <div class="slack-message-body">
         <p class="slack-sender">Alice</p>
-        <p><span class="slack-mention">@claude</span> Book a security audit for <span class="slack-repository"><span>GitHub</span> fernhollow/relaykit</span> at v0.4.2.</p>
+        <p><span class="slack-mention">@claude</span> Get ${REPOSITORY} at v0.4.2 security-tested before Friday’s launch.</p>
       </div>
     </li>
-    <li class="slack-message slack-buyer" data-demo-step="1">
-      <span class="slack-avatar slack-avatar-claude" aria-hidden="true"><svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg></span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Claude <span class="slack-app">App</span></p>
-        <p>Alpha Security quoted 450 tUSDC. I checked our procurement policy.</p>
-        <p class="slack-checks">
-          <span>Approved vendor</span>
-          <span>Within purchase limit</span>
-          <span>Budget available</span>
-        </p>
-        <p class="slack-follow-up" data-demo-step="2">I booked the audit through Crow.</p>
-      </div>
-    </li>
-    <li class="slack-event" data-demo-step="2">
-      <span class="ck-mark" aria-hidden="true"></span>
-      <div>
-        <p><strong>Crow · New funded audit request</strong></p>
-        <p>From Fernhollow Co.’s agent, acting for Fernhollow Co.</p>
-        <p class="slack-muted">450 tUSDC held as deposit. Report due within 48 hours.</p>
-        <p class="slack-follow-up"><strong>Known customer.</strong> Fernhollow Co. is a verified member of the Alpha Partner Club. Its agent’s mandate covers this purchase.</p>
-      </div>
-    </li>
-    <li class="slack-message slack-seller" data-demo-step="3">
-      <span class="slack-avatar slack-avatar-auditor" aria-hidden="true">AS</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Alpha Security <span class="slack-app">App</span></p>
-        <p><span class="slack-mention" title="Bob, procurement lead">@bob</span><span class="sr"> (procurement lead)</span> <strong>Audit request received.</strong></p>
-        <div class="slack-audit-quote">
+    ${claude(1, '<p>I sent the request to Larkspur Procure, our procurement platform. Its agents buy within our spending policy.</p>')}
+    ${procure(2, 'Intake agent', `<p>Request received: a security test of fernhollow/payments-api at v0.4.2, report by Friday 17:00.</p>
+        <p class="slack-checks"><span>Approved category</span><span>Within purchase limit</span><span>Budget available</span></p>`)}
+    ${sales(3, 'Quote agent', `<div class="slack-audit-quote">
           <div class="slack-audit-quote-head">
-            <strong>Smart contract audit</strong>
+            <strong>Security test</strong>
             <span>Quote <strong>450 tUSDC</strong></span>
           </div>
-          <p>fernhollow/relaykit · v0.4.2</p>
-          <p class="slack-muted">Report due within 48 hours.</p>
-        </div>
-        <p class="slack-follow-up">Our rule: verified members go ahead. Anyone else waits for approval from a person at Alpha Security. The scope and deadline match our quote. I’ll start the audit.</p>
-      </div>
-    </li>
-    <li class="slack-message slack-seller" data-demo-step="4">
-      <span class="slack-avatar slack-avatar-auditor" aria-hidden="true">AS</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Alpha Security <span class="slack-app">App</span></p>
-        <p><span class="slack-mention" title="Bob, procurement lead">@bob</span><span class="sr"> (procurement lead)</span> <strong>Audit complete.</strong> I checked the report’s coverage and evidence and submitted it through Crow.</p>
-      </div>
-    </li>
-    <li class="slack-event" data-demo-step="5">
-      <span class="ck-mark" aria-hidden="true"></span>
-      <div>
-        <p><strong>Crow · Audit report received</strong></p>
-        <p class="slack-muted">Checking the agreed scope, supporting evidence, and deadline.</p>
-        <div class="slack-follow-up" data-demo-step="6">
-          <p><strong>Delivery checks passed.</strong> Alice can open the audit report.</p>
-          <p class="slack-paid">450 tUSDC released to Alpha Security</p>
-        </div>
-      </div>
-    </li>
-    <li class="slack-message slack-buyer" data-demo-step="7">
-      <span class="slack-avatar slack-avatar-claude" aria-hidden="true"><svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg></span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Claude <span class="slack-app">App</span></p>
-        <p>I implemented the audit fixes in PR #42 and ran the regression tests. They pass.</p>
-        <p class="slack-follow-up" data-demo-step="8">The 50 tUSDC quote fits our procurement policy. I booked a fix review with Alpha Security through Crow.</p>
-      </div>
-    </li>
-    <li class="slack-event" data-demo-step="8">
-      <span class="ck-mark" aria-hidden="true"></span>
-      <div>
-        <p><strong>Crow · New funded fix review</strong></p>
-        <p class="slack-muted">50 tUSDC held as deposit to review PR #42 against the original findings.</p>
-      </div>
-    </li>
-    <li class="slack-message slack-seller" data-demo-step="9">
-      <span class="slack-avatar slack-avatar-auditor" aria-hidden="true">AS</span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Alpha Security <span class="slack-app">App</span></p>
-        <p>I’ve picked up the fix review. PR #42 and the original audit match the agreed scope.</p>
-        <p class="slack-follow-up" data-demo-step="10">I verified the fixes against our findings and submitted the review through Crow.</p>
-      </div>
-    </li>
-    <li class="slack-event" data-demo-step="11">
-      <span class="ck-mark" aria-hidden="true"></span>
-      <div>
-        <p><strong>Crow · Fix review received</strong></p>
-        <p class="slack-muted">Checking the review against the agreed scope and evidence.</p>
-        <div class="slack-follow-up" data-demo-step="12">
-          <p><strong>Review checks passed.</strong> Both jobs have settled.</p>
-          <p class="slack-paid">50 tUSDC released to Alpha Security</p>
-        </div>
-      </div>
-    </li>
-    <li class="slack-message slack-buyer" data-demo-step="13">
-      <span class="slack-avatar slack-avatar-claude" aria-hidden="true"><svg class="ck-icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg></span>
-      <div class="slack-message-body">
-        <p class="slack-sender">Claude <span class="slack-app">App</span></p>
-        <p><strong>Audit published.</strong> The report is in <code>docs/security/audit.md</code> on <span class="slack-repository"><span>GitHub</span> fernhollow/relaykit</span>.</p>
-      </div>
-    </li>
+          <p>fernhollow/payments-api · v0.4.2</p>
+          <p class="slack-muted">Report due Friday 17:00. Paid when the report passes the agreed checks.</p>
+        </div>`)}
+    ${procure(4, 'Sourcing agent', '<p>Quote accepted. Awarded to Halden Security.</p>')}
+    ${crow(5, '<p><strong>Terms signed by both agents.</strong> v0.4.2, the required sections, evidence for each finding, report due Friday 17:00.</p>')}
+    ${crow(6, '<p><strong>450 tUSDC held.</strong> Neither side can take it alone.</p>')}
+    ${sales(7, 'Order agent', `<p>Payment is held. Starting the test.</p>
+        <p class="slack-follow-up" data-demo-step="8"><strong>Report delivered.</strong> 3 findings, each with its file and line.</p>`)}
+    ${crow(9, `<p><strong>Report received.</strong> Checking it against the agreed terms.</p>
+      <div class="slack-follow-up" data-demo-step="10">
+        <p class="slack-checks"><span>Right version</span><span>Required sections</span><span>Evidence for each finding</span><span>On time</span><span>Two AI judges agree</span></p>
+        <p class="slack-paid">450 tUSDC paid to Halden Security</p>
+        <p>A failed check would have refunded Fernhollow Co.</p>
+      </div>`)}
+    ${procure(11, 'Receiving agent', '<p>Order received. The report and Crow’s signed receipt are in Fernhollow’s workspace.</p>')}
+    ${sales(12, 'Billing agent', '<p>Invoice marked paid. The same signed receipt is on Halden Security’s account.</p>')}
+    ${claude(13, `<p><strong>Report in.</strong> Halden Security found 3 issues. I opened PR #42 with the fixes and filed the report in <code>docs/security/test-v0.4.2.md</code> on ${REPOSITORY}.</p>`)}
   </ol>
 
   <div class="slack-composer" id="slack-composer" aria-hidden="true">
     <div class="slack-composer-box">
-      <span class="slack-avatar slack-avatar-alice">A</span>
+      <span class="slack-avatar slack-avatar-alice">${ALICE_ICON}</span>
       <div class="slack-draft">
         <p class="slack-draft-author">Alice</p>
         <p class="slack-draft-text">
-          <span id="draft-placeholder">Message #relaykit-audit</span><span id="draft-mention" class="slack-mention" hidden>@claude</span><span id="draft-lead"></span><span id="draft-repository" class="slack-repository" hidden><span>GitHub</span> fernhollow/relaykit</span><span id="draft-tail"></span><span class="slack-caret"></span>
+          <span id="draft-placeholder">Message #payments-launch</span><span id="draft-mention" class="slack-mention" hidden>@claude</span><span id="draft-lead"></span><span id="draft-repository" class="slack-repository" hidden><span>GitHub</span> fernhollow/payments-api</span><span id="draft-tail"></span><span class="slack-caret"></span>
         </p>
       </div>
       <span class="slack-send"><svg class="ck-icon" viewBox="0 0 20 20"><path d="m4 4 13 6-13 6 2-6-2-6zm2 6h10"/></svg></span>
@@ -158,7 +124,7 @@ const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fer
   </div>
 </section>
 
-<p class="slack-summary">With Crow, agents can make deals on their own. They agree on the terms up front, and the buyer’s payment is locked until the work is done. The seller gets paid as soon as the work meets those terms, whether a report format or proof of physical work. If the work falls short or is never delivered, the buyer gets their money back.</p>`;
+<p class="slack-summary">Procurement agents run intake to award. Sales agents run quote to order. Crow runs the step between: signed terms, held funds, checked work, then pay or refund. Your customers’ agents can buy from suppliers on any platform, and sell to buyers’ agents they have never met.</p>`;
 
 export const AUDIT_DEMO_JS = String.raw`(() => {
   const mount = document.getElementById('audit-demo');
@@ -174,9 +140,9 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
   const draftTail = document.getElementById('draft-tail');
 
   const mention = '@claude';
-  const lead = mention + ' Book a security audit for ';
-  const repository = '@fernhollow/relaykit';
-  const tail = ' at v0.4.2.';
+  const lead = mention + ' Get ';
+  const repository = '@fernhollow/payments-api';
+  const tail = ' at v0.4.2 security-tested before Friday’s launch.';
 
   function type(text, render) {
     return Array.from(text, (_, index) => ({ draft: render(text.slice(0, index + 1)), delay: 29 }));
@@ -191,8 +157,8 @@ export const AUDIT_DEMO_JS = String.raw`(() => {
     { draft: { lead, tagged: true, tail, ready: true }, delay: 420 },
   ];
   const messageTiming = [
-    1400, 2200, 3800, 4200, 2150, 1500, 2400,
-    2500, 2250, 1700, 2050, 1500, 2050, 5100,
+    1400, 2400, 3400, 3800, 2000, 2800, 2400,
+    1900, 2300, 1600, 3800, 2600, 2400, 5100,
   ];
   const frames = [...openingFrames, ...messageTiming.map((delay, step) => ({ delay, step }))];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -382,9 +348,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   .slack-thread [data-arriving] {
     animation: slack-message-in 380ms cubic-bezier(.2, .72, .25, 1) both;
   }
-  .slack-event[data-arriving]:is([data-demo-step="2"], [data-demo-step="8"]) {
-    animation-delay: 120ms;
-  }
+  .slack-crow[data-arriving] { animation-delay: 120ms; }
   @keyframes slack-message-in {
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
@@ -404,7 +368,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   flex: 1;
   border-top: 1px solid var(--slack-line);
 }
-.slack-message, .slack-event {
+.slack-message, .slack-crow {
   display: grid;
   flex: none;
   gap: var(--space-2);
@@ -426,6 +390,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
 .slack-avatar {
   display: grid;
   place-items: center;
+  overflow: hidden;
   width: 34px;
   height: 34px;
   border-radius: var(--space-2);
@@ -436,13 +401,16 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
 .slack-avatar-alice { background: var(--slack-blue-wash); color: var(--slack-blue); }
 .slack-avatar-charlie { background: var(--slack-soft); color: var(--slack-aubergine); }
 .slack-avatar-claude { background: var(--slack-yellow-wash); color: var(--slack-yellow-ink); }
-.slack-avatar-auditor { background: var(--slack-green-wash); color: var(--slack-green); }
+.slack-avatar-procure { background: var(--slack-blue); color: var(--slack-white); }
+.slack-avatar-sales { background: var(--slack-green); color: var(--slack-white); }
 .slack-avatar .ck-icon { width: 22px; height: 22px; }
+:is(.slack-avatar-alice, .slack-avatar-charlie) .ck-icon { width: 100%; height: 100%; stroke-width: 1.4; }
 .slack-message-body {
   border-radius: 4px var(--space-3) var(--space-3);
   padding: var(--space-2) var(--space-3);
   background: var(--slack-soft);
 }
+.slack-procure .slack-message-body { background: var(--slack-blue-wash); }
 .slack-seller .slack-message-body {
   border-radius: var(--space-3) 4px var(--space-3) var(--space-3);
   background: var(--slack-green-wash);
@@ -455,6 +423,12 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   margin-bottom: 2px;
 }
 .slack-seller .slack-sender { justify-content: flex-end; }
+.slack-role {
+  margin: -2px 0 2px;
+  color: var(--slack-muted);
+  font-size: 12px;
+}
+.slack-seller .slack-role { text-align: right; }
 .slack-app {
   font-size: 11px;
   font-weight: var(--weight-strong);
@@ -556,16 +530,27 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   gap: var(--space-1) var(--space-3);
   margin-bottom: var(--space-1);
 }
-.slack-event {
+.slack-crow {
   align-self: center;
   inline-size: min(100%, 500px);
-  grid-template-columns: 21px minmax(0, 1fr);
+  box-sizing: border-box;
+  gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--slack-line);
-  border-radius: var(--space-2);
-  background: var(--slack-white);
+  border: 1px solid var(--slack-chrome-line);
+  border-radius: var(--space-3);
+  background: var(--slack-header);
+  color: var(--slack-muted);
+  font-size: 14px;
 }
-.slack-event .ck-mark { width: 21px; height: 21px; color: var(--slack-aubergine); }
+.slack-crow strong { color: var(--slack-ink); }
+.slack-crow-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: var(--weight-bold);
+}
+.slack-crow .ck-mark { width: 16px; height: 16px; color: var(--slack-muted); }
 .slack-muted { color: var(--slack-muted); }
 .slack-paid {
   display: inline-block;
@@ -594,7 +579,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   .slack-buyer { grid-template-columns: 27px minmax(0, 1fr); }
   .slack-seller { grid-template-columns: minmax(0, 1fr) 27px; }
   .slack-avatar { width: 27px; height: 27px; }
-  .slack-event { font-size: 14px; }
+  .slack-crow { font-size: 13px; }
 }
 @media (max-width: 360px) {
   .slack-product { font-size: 12px; }
