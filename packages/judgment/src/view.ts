@@ -73,7 +73,12 @@ class Out {
 class Scan {
   i = 0;
   stack = new Uint8Array(256);
-  constructor(readonly b: Uint8Array, readonly out: Out) {}
+  readonly b: Uint8Array;
+  readonly out: Out;
+  constructor(b: Uint8Array, out: Out) {
+    this.b = b;
+    this.out = out;
+  }
 
   fail(what: string): never {
     throw new ViewNotApplied(`the delivery is not JSON: ${what} at byte ${this.i}`);
