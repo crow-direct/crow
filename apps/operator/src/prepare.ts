@@ -44,6 +44,7 @@ import {
   ZERO_HOLD_PROBLEM,
   PHASE_ONE_NO_APPEAL,
 } from '@holdback/core';
+import { validateCheck, type JudgmentCheck } from '@holdback/judgment';
 import type { ApiProblem } from './problems.js';
 import { freeBond, hasBond, type Bond } from './registrations.js';
 import { checksOnlyTerms, completeTerms, defaultTerms, type AdjudicatorSlate, type RelativeTiming, type TermsDraft } from './terms.js';
@@ -345,6 +346,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     ...(await bondNotices(ctx, terms)),
     ...declineNotices(turns, terms),
     ...(await checkKindNotices(ctx, terms, turns)),
+    ...refusedCheckNotices(terms),
   ];
   const total = BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount);
   const named = (role: AdjudicatorRole) => (filled[role] ? `${role} ${filled[role]} (this operator's default)` : `${role} ${slate[role]}`);
@@ -496,6 +498,26 @@ export async function checkKindNotices(
   return out;
 }
 
+export const REFUSED_CHECK_NOTICE = 'is one Crow\'s checker refuses';
+
+export function refusedCheckNotices(c: object): string[] {
+  const checks = (c as { acceptance?: { deterministicChecks?: unknown } }).acceptance?.deterministicChecks;
+  if (!Array.isArray(checks)) return [];
+  const out: string[] = [];
+  for (const k of checks) {
+    let why: string | undefined;
+    try {
+      why = validateCheck(k as JudgmentCheck);
+    } catch {
+      why = 'the checker could not read it';
+    }
+    if (why === undefined) continue;
+    const id = typeof (k as { id?: unknown })?.id === 'string' ? quoted((k as { id: string }).id) : 'with no id';
+    out.push(`the check ${id} ${REFUSED_CHECK_NOTICE} (${quoted(why)}), so no delivery can pass it. You may still choose it`);
+  }
+  return out;
+}
+
 export async function turnNotices(ctx: Pick<PrepareContext, 'declines'> & Partial<Pick<PrepareContext, 'registration'>>, c: AnyCommitment, o: { primaryAccepted?: boolean } = {}): Promise<string[]> {
   const turns = await turnProblems(ctx, c);
   if (o.primaryAccepted) delete turns.primary;
@@ -568,7 +590,7 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
     ...(feeSigned && input['operatorFeeNonce'] === undefined ? { operatorFeeNonce: feeNonce } : {}),
   };
   const state = await ctx.state(c.id);
-  const notices = await bondNotices(ctx, c, { primaryAccepted: state !== null && state.escrowState !== 'Offered' });
+  const notices = [...(await bondNotices(ctx, c, { primaryAccepted: state !== null && state.escrowState !== 'Offered' })), ...refusedCheckNotices(c)];
   return {
     kind: 'agree-and-fund',
     commitmentId: c.id,
