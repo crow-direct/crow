@@ -12,7 +12,6 @@ import type {
   Agree,
   AnyCommitment,
   AnyCommitmentTerms,
-  Appeal,
   Decision,
   DisclosureLevel,
   Delivery,
@@ -35,19 +34,11 @@ export interface Hold {
   heldAt: Timestamp;
 }
 
-export type AppealState =
-  | { kind: 'none'; appealBy: Timestamp; appealDecideBy: Timestamp }
-  | { kind: 'open'; appeal: Appeal; appealDecideBy: Timestamp; openedAt: Timestamp }
-  | { kind: 'upheld'; appeal: Appeal; decision: Decision }
-  | { kind: 'overturned'; appeal: Appeal; decision: Decision }
-  | { kind: 'expired'; appeal: Appeal | null };
-
 export interface FirstInstance {
   kind: 'first_instance';
   role: 'primary' | 'fallback';
   decision: Decision;
   delivery: Delivery;
-  appeal: AppealState;
 }
 
 export type ReleaseVia = FirstInstance | { kind: 'early_accept'; earlyAccept: EarlyAccept } | { kind: 'escalation'; decision: Decision };
@@ -111,7 +102,7 @@ export const PHASE_ONE_NO_APPEAL =
   'Nothing reopens it. The signed decision and its judgment record are your evidence (D26); before you sign your next deal, choose the three adjudicators and the default outcome you can rely on';
 
 export const APPEAL_WINDOW_PROBLEM =
-  'timing.appealWindowSec must be 0: phase one has no party appeal, so the first decision is final and the phase-one contracts refuse any other appeal window (ADR-0033 §2b)';
+  'timing.appealWindowSec must be 0: there is no party appeal, so the first decision is final, and the phase-one contracts refuse any other appeal window (ADR-0033 §2b, crow-spec ADR-0072)';
 
 export type EscrowEvent =
   | { type: 'adjudicator_accept'; at: Timestamp; message: AdjudicatorAcceptance; unencumberedBond: TokenAmount }
@@ -121,19 +112,17 @@ export type EscrowEvent =
   | { type: 'early_accept'; at: Timestamp; message: EarlyAccept }
   | { type: 'decide'; at: Timestamp; message: Decision; beacon?: BeaconFact | null }
   | { type: 'mutual_settle'; at: Timestamp; message: MutualSettlement; rule: Pick<Rulebook['mutualSettlement'], 'allowed' | 'payoutsTo'>; delivery?: Delivery }
-  | { type: 'file_appeal'; at: Timestamp; appeal: Appeal; requiredBond: TokenAmount; requiredFee: TokenAmount; feePaid: TokenAmount }
   | { type: 'expire'; at: Timestamp }
   | { type: 'reclaim'; at: Timestamp }
   | { type: 'trigger_fallback'; at: Timestamp }
   | { type: 'trigger_default'; at: Timestamp }
-  | { type: 'apply_default_outcome'; at: Timestamp }
-  | { type: 'expire_appeal'; at: Timestamp };
+  | { type: 'apply_default_outcome'; at: Timestamp };
 
 type R<T = EscrowState> = Result<T, Problem>;
 
 export type SettlementProfile = 'full' | 'phase_one';
 
-const NO_PARTY_APPEAL = 'phase one has no party appeal: the first decision is final (ADR-0031)';
+export const NO_PARTY_APPEAL = 'there is no party appeal: the first decision is final (ADR-0031, crow-spec ADR-0072)';
 
 export function carriesAppealGround(m: Pick<Decision, 'appealGround'>): boolean {
   return ((m.appealGround as string | undefined) ?? '') !== '';
@@ -188,8 +177,8 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   if (LEVEL_RANK[level] < LEVEL_RANK[rulebook.disclosureMin]) return fail('invalid_terms', `disclosure.level ${level} is below the rulebook minimum ${rulebook.disclosureMin}`);
   if ((level === 'public') === isSealed(terms)) return fail('invalid_terms', level === 'public' ? 'a public commitment carries its bodies in the clear, not privateTerms' : `a ${level} commitment carries its bodies only as privateTerms`);
 
-  if (input.profile === 'phase_one' && terms.timing.appealWindowSec !== 0) return fail('invalid_terms', APPEAL_WINDOW_PROBLEM);
-  const timing = validateTiming(terms.timing, input.profile === 'phase_one' ? { minWindowsSec: { ...rulebook.minWindowsSec, appealWindow: 0 } } : rulebook);
+  if (terms.timing.appealWindowSec !== 0) return fail('invalid_terms', APPEAL_WINDOW_PROBLEM);
+  const timing = validateTiming(terms.timing, rulebook);
   if (!timing.ok) return timing;
   if (input.profile === 'phase_one') {
     if (terms.timing.maxSubmissions !== 1) return fail('invalid_terms', `timing.maxSubmissions ${terms.timing.maxSubmissions}: the phase-one contracts take one delivery (1 only)`);
@@ -316,9 +305,7 @@ export function beaconRoundFor(s: EscrowState, role: 'fallback' | 'appeal', marg
   if (role === 'fallback') {
     return s.kind === 'Delivered' || s.kind === 'FallbackJudging' ? roundAfter(clock, Math.max(0, secondsOf(s.terms.timing.judgeBy) - 1), marginSec) : null;
   }
-  if (s.kind === 'Escalated') return roundAfter(clock, secondsOf(s.escalation.at), marginSec);
-  if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open') return roundAfter(clock, secondsOf(s.via.appeal.openedAt), marginSec);
-  return null;
+  return s.kind === 'Escalated' ? roundAfter(clock, secondsOf(s.escalation.at), marginSec) : null;
 }
 
 export function panelSeed(id: Hex32, role: 'fallback' | 'appeal', attempt: number, beaconValue: Hex32): Hex32 {
@@ -402,21 +389,11 @@ function firstInstance(
   if (m.outcome === 'escalate') {
     return ok({ ...s, kind: 'Escalated', escalation: { by: role, at, appealDecideBy: addSeconds(at, timing.appealDecideSec) } });
   }
-  const appealBy = addSeconds(at, timing.appealWindowSec);
-  const via: FirstInstance = {
-    kind: 'first_instance',
-    role,
-    decision: m,
-    delivery: s.delivery,
-    appeal:
-      profile === 'phase_one'
-        ? { kind: 'expired', appeal: null }
-        : { kind: 'none', appealBy, appealDecideBy: addSeconds(appealBy, timing.appealDecideSec) },
-  };
+  const via: FirstInstance = { kind: 'first_instance', role, decision: m, delivery: s.delivery };
   return ok(m.outcome === 'accept' ? { ...base, kind: 'Released', via } : { ...base, kind: 'Refunded', via });
 }
 
-function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: Decision, at: Timestamp, beacon: BeaconFact | null | undefined, profile: SettlementProfile, marginSec: number): R {
+function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: Decision, at: Timestamp, beacon: BeaconFact | null | undefined, marginSec: number): R {
   if (m.role !== 'appeal') return fail('not_your_turn', "it is the appeal adjudicator's turn");
   const bound = decisionBindings(s, m, at, s.terms.adjudication.appealAdjudicator, s.escalation.appealDecideBy);
   if (!bound.ok) return bound;
@@ -424,7 +401,7 @@ function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: D
   if (!attempt.ok) return attempt;
   const named = namesTheDelivery(m, s.delivery);
   if (!named.ok) return named;
-  const signed = profile === 'phase_one' ? phaseOneDecisionProblem(m, true) : undefined;
+  const signed = phaseOneDecisionProblem(m, true);
   if (signed) return fail('invalid_terms', signed);
   const seeded = beaconSeed(s, m, beacon, marginSec);
   if (!seeded.ok) return seeded;
@@ -434,81 +411,8 @@ function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: D
   return ok(m.outcome === 'accept' ? { ...base, kind: 'Released', via } : { ...base, kind: 'Refunded', via });
 }
 
-export interface AppealContext {
-  id: Hex32;
-  terms: AnyCommitmentTerms;
-  firstOutcome: 'accept' | 'reject';
-  deliveryHash: Hex32;
-  attempt: number;
-}
-
-export type AppealEvent = Extract<EscrowEvent, { type: 'file_appeal' | 'decide' | 'expire_appeal' }>;
-
-export function stepAppeal(a: AppealState, e: AppealEvent, ctx: AppealContext): R<AppealState> {
-  const { terms } = ctx;
-  switch (e.type) {
-    case 'file_appeal': {
-      if (a.kind !== 'none') return fail('invalid_state', `appeal state is ${a.kind}`);
-      const p = e.appeal;
-      if (p.commitmentId !== ctx.id) return fail('invalid_terms', 'appeal is for another commitment');
-      if (!before(e.at, a.appealBy)) return fail('deadline_passed', `appealBy passed at ${a.appealBy}`);
-      if (!sameAddress(p.appellantAddress, p.appellant === 'buyer' ? terms.buyer : terms.seller)) {
-        return fail('invalid_signature', `appellant address is not the ${p.appellant}`);
-      }
-      const against = ctx.firstOutcome === 'accept' ? 'buyer' : 'seller';
-      if (p.appellant !== against) return fail('invalid_terms', `the decision went against the ${against}, so only the ${against} may appeal`);
-      for (const [what, paid, required] of [
-        ['appeal bond', p.bond, e.requiredBond],
-        ['appeal fee', e.feePaid, e.requiredFee],
-      ] as const) {
-        const enough = money(gte(paid, required), what);
-        if (!enough.ok) return enough;
-        if (!enough.value) return fail('insufficient_funds', `${what} ${paid.amount} is below the required ${required.amount}`);
-      }
-      return ok({ kind: 'open', appeal: p, appealDecideBy: a.appealDecideBy, openedAt: e.at });
-    }
-    case 'decide': {
-      const m = e.message;
-      if (a.kind !== 'open') return fail('invalid_state', `appeal state is ${a.kind}`);
-      if (m.role !== 'appeal') return fail('not_your_turn', "it is the appeal adjudicator's turn");
-      const bound = decisionBindings(ctx, m, e.at, terms.adjudication.appealAdjudicator, a.appealDecideBy);
-      if (!bound.ok) return bound;
-      const attempt = sameAttempt(m, ctx.attempt);
-      if (!attempt.ok) return attempt;
-      const named = namesTheDelivery(m, ctx.deliveryHash);
-      if (!named.ok) return named;
-      if (m.outcome === 'escalate') return fail('invalid_terms', 'an appeal decision is accept or reject');
-      return ok({ kind: m.outcome === ctx.firstOutcome ? 'upheld' : 'overturned', appeal: a.appeal, decision: m });
-    }
-    case 'expire_appeal': {
-      if (a.kind === 'none' && reached(e.at, a.appealBy)) return ok({ kind: 'expired', appeal: null });
-      if (a.kind === 'open' && reached(e.at, a.appealDecideBy)) return ok({ kind: 'expired', appeal: a.appeal });
-      return fail('invalid_state', a.kind === 'none' || a.kind === 'open' ? 'the appeal deadline has not passed' : `appeal state is ${a.kind}`);
-    }
-  }
-}
-
-function settled(s: Extract<EscrowState, { kind: 'Released' | 'Refunded' }>, e: EscrowEvent, profile: SettlementProfile, marginSec: number): R {
-  if (e.type !== 'file_appeal' && e.type !== 'expire_appeal' && e.type !== 'decide') return fail('invalid_state', `commitment is ${s.kind}`);
-  if (profile === 'phase_one') return fail('invalid_state', NO_PARTY_APPEAL);
-  if (s.via.kind !== 'first_instance') {
-    return fail('invalid_state', s.via.kind === 'escalation' ? 'a decision reached through escalation is not appealable' : `nothing to appeal after ${s.via.kind}`);
-  }
-  const ctx = {
-    id: s.id,
-    terms: s.terms,
-    firstOutcome: s.kind === 'Released' ? ('accept' as const) : ('reject' as const),
-    deliveryHash: s.via.decision.deliveryHash,
-    attempt: s.via.delivery.attempt,
-  };
-  const next = stepAppeal(s.via.appeal, e as AppealEvent, ctx);
-  if (next.ok && e.type === 'decide') {
-    const seeded = beaconSeed(s, e.message, e.beacon, marginSec);
-    if (!seeded.ok) return seeded;
-  }
-  if (!next.ok) return next;
-  const via: FirstInstance = { ...s.via, appeal: next.value };
-  return ok(s.kind === 'Released' ? { ...s, via } : { ...s, via });
+function settled(s: Extract<EscrowState, { kind: 'Released' | 'Refunded' }>, e: EscrowEvent): R {
+  return fail('invalid_state', e.type === 'decide' ? NO_PARTY_APPEAL : `commitment is ${s.kind}`);
 }
 
 type Settleable = Extract<EscrowState, { kind: 'Held' | 'Delivered' | 'FallbackJudging' | 'Escalated' }>;
@@ -611,7 +515,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       }
       break;
     case 'Escalated':
-      if (e.type === 'decide') return escalationDecision(s, e.message, e.at, e.beacon, profile, beaconMarginSec);
+      if (e.type === 'decide') return escalationDecision(s, e.message, e.at, e.beacon, beaconMarginSec);
       if (e.type === 'trigger_default') {
         if (!reached(e.at, s.escalation.appealDecideBy)) return tooEarly(s.escalation.appealDecideBy);
         return ok({ kind: 'Defaulted', id: s.id, terms: s.terms, beaconSource: s.beaconSource, acceptance: s.acceptance, hold: s.hold, from: s.kind, defaultedAt: e.at });
@@ -624,7 +528,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       break;
     case 'Released':
     case 'Refunded':
-      return settled(s, e, profile, beaconMarginSec);
+      return settled(s, e);
     case 'Expired':
     case 'Settled':
       break;
