@@ -167,7 +167,8 @@ describe('report converter: a mapping is data, checked when it loads', () => {
   it('refuses a number that is not a whole number, and a file that is not a mapping', () => {
     expect(mappingError({ version: 1, report: { a: 1.5 } })).toBe('mapping report.a: 1.5 is not a whole number');
     expect(mappingError({ ...ok, version: 2 })).toBe('mapping: version must be 1');
-    expect(mappingError({ ...ok, extra: true })).toBe('mapping: extra is not a field of a mapping (version, description, report)');
+    expect(mappingError({ ...ok, extra: true })).toBe('mapping: extra is not a field of a mapping (version, description, compact, report)');
+    expect(mappingError({ ...ok, compact: 'yes' })).toBe('mapping: compact is true or false');
     expect(mappingError({ version: 1 })).toBe('mapping: report is missing');
     expect(mappingError('report')).toBe('mapping: a mapping is a JSON object');
   });
@@ -178,6 +179,14 @@ describe('report converter: a mapping is data, checked when it loads', () => {
     expect(() => loadReportMapping(join(dir, 'bad.json'))).toThrow(`${join(dir, 'bad.json')} is not JSON`);
     writeFileSync(join(dir, 'eval.json'), JSON.stringify({ version: 1, report: { $eval: 'x' } }));
     expect(() => loadReportMapping(join(dir, 'eval.json'))).toThrow(`${join(dir, 'eval.json')}: mapping report: $eval is not a directive`);
+  });
+
+  it('writes the report without indentation only when the mapping sets compact', () => {
+    const report = { c: 'abc', rows: [1, 2] };
+    const m = (extra: J) => parseReportMapping({ version: 1, ...extra, report: { commit: { $path: 'c' }, rows: { $path: 'rows' } } });
+    expect(textOf(convertReport(m({}), bytesOf(report)))).toBe('{\n  "commit": "abc",\n  "rows": [\n    1,\n    2\n  ]\n}\n');
+    expect(textOf(convertReport(m({ compact: false }), bytesOf(report)))).toBe(textOf(convertReport(m({}), bytesOf(report))));
+    expect(textOf(convertReport(m({ compact: true }), bytesOf(report)))).toBe('{"commit":"abc","rows":[1,2]}');
   });
 
   it('reaches the report root from inside a list with "$."', () => {
