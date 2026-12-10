@@ -10,9 +10,20 @@ node tools/procure/procure.ts approve <folder> <request> fund|skip --by <identit
 node tools/procure/procure.ts show <folder> <job> status|details|why|work|chart
 node tools/procure/procure.ts refund <folder> <job> - < seller-signed-refund.json
 node tools/procure/procure.ts resume <folder>
+node tools/procure/procure.ts rehearse <folder> --job-id <id> [--requester <id>] [--reuse-today] "<buy lines>" | -
+node tools/procure/procure.ts tasks <folder>
 ```
 
 Exit status: 0 released, or a refund by agreement approved; 3 waiting for an approver; 4 not bought (refused, declined or refunded); 5 refused by the vault; 1 error.
+
+**A rehearsal** runs a structured request up to the approval card and funds nothing. It parses the request, checks the grant, takes the seller's free quote, and checks the offer against the rules, the grant's counts and the vault balance. It ends with one `rehearsal` line: `pass`, every finding, and the `card` an approver would see (the task, the seller, the scope, the total in base units, the delivery time, and whether it buys on its own or asks). `owners: true` marks a finding that is the owners' to fix: a grant that does not cover the rules, or a vault that holds less than the purchase needs (a note, not a failure: the run asks for funds as usual). A pass ends the job `rehearsed` (exit 0) and adds a line to `rehearsals.jsonl`; a failure exits 4. `--reuse-today` answers from a pass earlier that UTC day for the same task, scope and budget, with no new quote.
+- It costs one quote: the seller signs an offer that lapses unfunded. Nothing is written on the chain.
+- It refuses plain words (they need the models) and tasks that buy through the seller's inbox (an inbox quote is a real proposal, which `resume` would carry on after a restart).
+- A pass says nothing about the run's price: the run quotes again and makes every check again.
+
+**`tasks`** prints one JSON line per approved task: `task`, `seller` (its name), `fields` (the task's scope rules) and `mostBaseUnits` (the lower of the task's `most` and `mostPerJob`). It prints no address, link or approver.
+
+**A seller that cannot price a quote** may say why in `cause` (`site/ref/seller-adapter.txt`). The runner reports it as `sellerCause` (`{code, apiStatus?, retryAfterSec?}`) on `quote.failed` and `job.end`, with `sellerCauseText`, its own sentence for it, such as "its API answered HTTP 500". It takes only the listed codes and bounded numbers, and writes its own words for them. On the vault client's route it reads the seller's answer from the client's error line and matches only the sentences Crow's seller adapter writes. With `waitSec`, it stops asking at once on a cause that does not clear by asking again.
 
 **A request that names another seller.** The rules choose the seller. When a request names a seller other than the task's approved one, by `from`, `via`, `through`, `trading as` or a `seller:` line, the runner buys nothing and ends the job `refused` with `sellerConsent`: the task, the approved seller, the name the request gave and the most it would pay. A request that names the approved seller by its id, name or alias goes ahead. The classifier always reads the whole request, and says with `onlySeller` whether the seller is the only thing that keeps it from routine. A chat app asks its requester, and on a yes runs the same words again with `--seller-consent <task>`. That run records a `seller.consent` line, tells the buyer model what was agreed, and buys from the rules' seller under every other rule: a request unusual for any other reason still goes to an approver. It asks again when the request matches another task.
 

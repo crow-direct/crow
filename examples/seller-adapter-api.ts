@@ -1,4 +1,4 @@
-import { MAX_PLAINTEXT_BYTES } from '@holdback/judgment';
+import { MAX_CIPHERTEXT_BYTES } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -93,6 +93,18 @@ export class QuoteBusy extends Error {
     super(`the seller API answered ${status} to the quote${retryAfterSec === undefined ? '' : `, Retry-After ${retryAfterSec} s`}`);
     this.status = status;
     this.retryAfterSec = retryAfterSec;
+  }
+}
+
+export type QuoteFault = 'api_status' | 'api_unreachable' | 'api_answer';
+
+export class QuoteFailed extends Error {
+  readonly fault: QuoteFault;
+  readonly apiStatus: number | undefined;
+  constructor(message: string, fault: QuoteFault, apiStatus?: number) {
+    super(message);
+    this.fault = fault;
+    this.apiStatus = apiStatus;
   }
 }
 
@@ -240,7 +252,7 @@ async function body(res: Response, what: string, cap: number | undefined): Promi
     size += (c as Uint8Array).length;
     if (size > cap) {
       await res.body?.cancel().catch(() => {});
-      throw new Error(`the seller API's answer to ${what} is larger than ${cap} bytes`);
+      throw new QuoteFailed(`the seller API's answer to ${what} is larger than ${cap} bytes`, 'api_answer');
     }
     chunks.push(c as Uint8Array);
   }
@@ -466,7 +478,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     if (into.length === 0) throw new Error('sellerApi.result.merge.into must name a field inside the result, not the whole result');
     const carries = m.path.split(/[?#]/)[0]!.split('/').includes('{{workspace}}');
     if (workspace && !carries && !workspace.resultAt) throw new Error('sellerApi.result.merge needs sellerApi.workspace.resultPointer, or {{workspace}} in its path: the call runs only after the job is known to be in the pinned workspace');
-    if (m.maxBytes !== undefined && !(Number.isSafeInteger(m.maxBytes) && m.maxBytes > 0 && m.maxBytes <= MAX_PLAINTEXT_BYTES)) throw new Error(`sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most ${MAX_PLAINTEXT_BYTES}`);
+    if (m.maxBytes !== undefined && !(Number.isSafeInteger(m.maxBytes) && m.maxBytes > 0 && m.maxBytes <= MAX_CIPHERTEXT_BYTES)) throw new Error(`sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most ${MAX_CIPHERTEXT_BYTES}`);
     merge = { call: prepare('sellerApi.result.merge', { path: m.path }, 'merge', { method: 'GET', body: undefined }, [], []), into, carries, maxBytes: m.maxBytes ?? DELIVERY_CAP_BYTES };
   }
   let jobScope: Array<[string, string[]]> | undefined;
@@ -517,12 +529,37 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     }
     Object.assign(headers, extra);
     if (auth) headers[auth.header] = auth.value;
-    const res = await (fetcher ?? fetch)(url, { method: p.method, headers, ...(payload === undefined ? {} : { body: payload }), redirect: strict ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) });
+    let res: Response;
+    try {
+      res = await (fetcher ?? fetch)(url, { method: p.method, headers, ...(payload === undefined ? {} : { body: payload }), redirect: strict ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) });
+    } catch (e) {
+      throw new QuoteFailed(`the seller API did not answer ${p.label}: ${plain((e as Error).message).slice(0, 120)}`, 'api_unreachable');
+    }
     if (strict && isRedirect(res)) {
       await res.body?.cancel().catch(() => {});
-      throw new Error(`the seller API answered ${res.status} to ${p.label}, a redirect, which the adapter never follows: it could carry the credential elsewhere`);
+      throw new QuoteFailed(`the seller API answered ${res.status} to ${p.label}, a redirect, which the adapter never follows: it could carry the credential elsewhere`, 'api_status', res.status);
     }
     return { status: res.status, bytes: await body(res, p.label, cap), retryAfter: res.headers.get('retry-after') };
+  };
+  const answerOf = (bytes: Uint8Array): J => {
+    try {
+      const a = json(bytes, 'the quote');
+      const read = (k: string) => pick(a, quoteRead[k]!);
+      const quoteId = read('quoteId');
+      let amount: J = unitsAt === undefined ? read('amount') : undefined;
+      let unitsRead: string | undefined;
+      if (unitsAt !== undefined) {
+        const units = read('units');
+        const whole = (typeof units === 'number' && Number.isSafeInteger(units) && units >= 0) || (typeof units === 'string' && /^(0|[1-9][0-9]{0,30})$/.test(units));
+        if (!whole) throw new Error(`the quote's ${plain(unitsAt)} is not a whole number of units, as a JSON number or digits with no leading zero: ${short(JSON.stringify(units ?? null))}`);
+        amount = (BigInt(units) * BigInt(unitPrice)).toString();
+        unitsRead = String(units);
+        if (amount.length > 78) throw new Error(`the quote's price, ${units} units at ${unitPrice} base units, is larger than base units can hold`);
+      }
+      return { ...(unitsRead === undefined ? {} : { units: unitsRead }), price: { token: readsToken ? read('token') : undefined, amount }, quoteId: Number.isSafeInteger(quoteId) ? String(quoteId) : quoteId, deliverWithinSec: read('deliverWithinSec'), ...(validFor ? { validForSec: read('validForSec') } : {}) };
+    } catch (e) {
+      throw e instanceof QuoteFailed ? e : new QuoteFailed((e as Error).message, 'api_answer');
+    }
   };
   const ok2xx = (what: string, status: number) => {
     if (status < 200 || status > 299) throw new Error(`the seller API answered ${status} to ${what}`);
@@ -553,21 +590,12 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
         const reason = isRecord(said) ? quotedWords(said.reason) : undefined;
         if (reason !== undefined) throw new QuoteRefused(code, reason);
       }
-      okFor('the quote', code);
-      const a = json(bytes, 'the quote');
-      const read = (k: string) => pick(a, quoteRead[k]!);
-      const quoteId = read('quoteId');
-      let amount: J = unitsAt === undefined ? read('amount') : undefined;
-      let unitsRead: string | undefined;
-      if (unitsAt !== undefined) {
-        const units = read('units');
-        const whole = (typeof units === 'number' && Number.isSafeInteger(units) && units >= 0) || (typeof units === 'string' && /^(0|[1-9][0-9]{0,30})$/.test(units));
-        if (!whole) throw new Error(`the quote's ${plain(unitsAt)} is not a whole number of units, as a JSON number or digits with no leading zero: ${short(JSON.stringify(units ?? null))}`);
-        amount = (BigInt(units) * BigInt(unitPrice)).toString();
-        unitsRead = String(units);
-        if (amount.length > 78) throw new Error(`the quote's price, ${units} units at ${unitPrice} base units, is larger than base units can hold`);
+      try {
+        okFor('the quote', code);
+      } catch (e) {
+        throw new QuoteFailed((e as Error).message, 'api_status', code);
       }
-      return { ...(unitsRead === undefined ? {} : { units: unitsRead }), price: { token: readsToken ? read('token') : undefined, amount }, quoteId: Number.isSafeInteger(quoteId) ? String(quoteId) : quoteId, deliverWithinSec: read('deliverWithinSec'), ...(validFor ? { validForSec: read('validForSec') } : {}) };
+      return answerOf(bytes);
     },
 
     async start(v) {

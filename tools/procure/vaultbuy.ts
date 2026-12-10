@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { FollowResult, FundResult, InboxSent, QuoteExtra, QuoteResult, RefundCheck, RefundDone, VaultClient } from './runner.ts';
 import { fill, type Offer, type Task } from './rules.ts';
 import { quotedWords } from '../../examples/plain.ts';
+import { causeFromClient, causeOf } from './cause.ts';
 import { addressOfKey } from '../../examples/procure-chain.ts';
 import { commitmentIdOf, jcsHash } from '../../examples/verify.ts';
 
@@ -179,8 +180,10 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     const got = await run(['quote'], { CROW_SELLER: seller, CREST_CLIENT_DIR: o.checkout, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, progress, INBOX, JSON.stringify(input));
     const j = lastJson(got.stdout);
     const sellerSaid = got.code === 4 && j?.refused === true ? quotedWords(j.sellerReason) : undefined;
-    if (sellerSaid !== undefined) return { ok: false, reason: 'the seller refused to quote: nothing was paid', sellerSaid };
-    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `the seller gave no quote within ${input.waitSec} s (last answer ${j.lastStatus}): nothing was paid` };
+    const sellerCause = got.code === 4 ? causeOf(j?.sellerCause, input.waitSec) : undefined;
+    if (sellerSaid !== undefined) return { ok: false, reason: 'the seller refused to quote: nothing was paid', sellerSaid, ...(sellerCause ? { sellerCause } : {}) };
+    if (got.code === 4 && j?.stopped && sellerCause) return { ok: false, reason: `the seller could not price this scope (answer ${j.lastStatus}): nothing was paid`, sellerCause };
+    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `the seller gave no quote within ${input.waitSec} s (last answer ${j.lastStatus}): nothing was paid`, ...(sellerCause ? { sellerCause } : {}) };
     if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the quote could not be read: ${tail(got.stderr)}` };
     const check = j.vault?.check ?? {};
     return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
@@ -247,6 +250,8 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const check = j.vault?.check ?? {};
       return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
     }
+    const answered = causeFromClient(r.stderr);
+    if (answered) return { ok: false, reason: `the seller's quote route answered ${answered.status}: nothing was paid`, ...(answered.cause ? { sellerCause: answered.cause } : {}) };
     return { ok: false, reason: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
   };
   return {
