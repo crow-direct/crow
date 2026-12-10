@@ -1,11 +1,11 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { concat, isAddressEqual, keccak256, recoverMessageAddress, recoverTypedDataAddress, stringToHex, type Hex } from 'viem';
 import { generatePrivateKey, toAccount } from 'viem/accounts';
-import { holdUntil, preflightDelivery } from '@holdback/judgment';
+import { holdUntil, preflightDelivery, validateView } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
-import { FilesNotAdded, isRedirect, QuoteBusy, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { deliveryCapProblem, FilesNotAdded, isRedirect, QuoteBusy, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
@@ -45,6 +45,7 @@ export interface SellerAdapterConfig {
   template: string;
   reportMapping?: string;
   reportSalt?: boolean;
+  deliveryCapBytes?: number;
   alerts?: { callback?: string; secretEnv?: string; timeoutMs?: number };
   redelivery?: { refetchEverySec?: number; readyAuth?: { kind: 'bearer'; env: string } };
   shareDelivery?: 'held-reject' | 'delivered' | 'never';
@@ -94,7 +95,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
   redelivery: { refetchEverySec: 600 },
 };
 
-export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox'];
+export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'deliveryCapBytes', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox'];
 const REMOVED: Array<[string, (c: J) => boolean, string]> = [
   ['stream', (c) => c?.stream !== undefined, 'the adapter learns of a funded hold by polling every pollMs; remove the field'],
   ['host', (c) => c?.host !== undefined, 'the adapter listens on 127.0.0.1 only, behind your proxy; remove the field'],
@@ -149,6 +150,7 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
   if (f.journal !== undefined && (typeof f.journal !== 'string' || f.journal === '')) throw new Error(`${file}: journal must be a file path`);
   if (f.events !== undefined && (typeof f.events !== 'string' || f.events === '')) throw new Error(`${file}: events must be a file path`);
   if (f.reportSalt !== undefined && typeof f.reportSalt !== 'boolean') throw new Error(`${file}: reportSalt must be true or false`);
+  if (f.deliveryCapBytes !== undefined && deliveryCapProblem(f.deliveryCapBytes)) throw new Error(`${file}: ${deliveryCapProblem(f.deliveryCapBytes)}`);
   if (f.signingKey !== undefined && f.signingKey !== 'standing' && f.signingKey !== 'per-deal') throw new Error(`${file}: signingKey must be "standing" or "per-deal"`);
   if (f.shareDelivery !== undefined && !['held-reject', 'delivered', 'never'].includes(f.shareDelivery)) throw new Error(`${file}: shareDelivery must be "held-reject", "delivered" or "never"`);
   if (own && Array.isArray(f.termsRules) && f.termsRules.some((r: J) => r?.rubric === true)) {
@@ -167,7 +169,7 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
     sellerApi: { ...(api.baseUrl === undefined ? {} : { baseUrl: api.baseUrl }), ...(api.auth === undefined ? {} : { auth: api.auth }), ...(api.workspace === undefined ? {} : { workspace: api.workspace }), quote: api.quote, start: api.start, result: api.result },
     template: own ? beside(f.template, 'template') : files.shippedTemplate,
     ...(f.reportMapping === undefined ? {} : { reportMapping: beside(f.reportMapping, 'reportMapping') }),
-    ...pass('reportSalt'), ...pass('signingKey'), ...pass('shareDelivery'),
+    ...pass('reportSalt'), ...pass('deliveryCapBytes'), ...pass('signingKey'), ...pass('shareDelivery'),
     scope: f.scope ?? DEFAULTS.scope,
     ...(own ? { ...pass('options'), ...pass('termsRules') } : { options: f.options ?? DEFAULTS.options, termsRules: f.termsRules ?? DEFAULTS.termsRules }),
     timing: { ...DEFAULTS.timing, ...(f.timing ?? {}) },
@@ -372,6 +374,10 @@ function loadTemplate(c: SellerAdapterConfig, token: { id: string; symbol: strin
   if (fee !== undefined) template.fee = { token: token.id, amount: fee.amount };
   if (template.rubric !== undefined && !(isRecord(template.rubric) && Array.isArray(template.rubric.criteria))) throw new Error(`${c.template}: rubric must be a rubric, an object with criteria`);
   if (template.optionalRubric !== undefined && !(isRecord(template.optionalRubric) && Array.isArray(template.optionalRubric.criteria) && template.optionalRubric.criteria.length > 0)) throw new Error(`${c.template}: optionalRubric must be a rubric, an object with one or more criteria`);
+  if (template.judgedView !== undefined) {
+    const invalid = validateView(template.judgedView) ?? (template.deliverable.format === 'application/json' ? undefined : `judgedView selects from JSON, and the template's deliverable is ${plain(String(template.deliverable.format)).slice(0, 60)}`);
+    if (invalid) throw new Error(`${c.template}: ${invalid}`);
+  }
   return template;
 }
 
@@ -434,7 +440,7 @@ function holds(w: J, scope: J, options: J): boolean {
 
 const hasCriteria = (rubric: J): boolean => isRecord(rubric) && Array.isArray(rubric.criteria) && rubric.criteria.length > 0;
 
-function termsFor(c: SellerAdapterConfig, template: J, scope: J, options: J, deliverWithinSec: number | undefined): { deliverable: J; checks: J[]; rubric?: J; timing: SellerAdapterConfig['timing'] } {
+function termsFor(c: SellerAdapterConfig, template: J, scope: J, options: J, deliverWithinSec: number | undefined): { deliverable: J; checks: J[]; rubric?: J; judgedView?: J; timing: SellerAdapterConfig['timing'] } {
   const filled = fill(template, scope);
   let checks: J[] = filled.checks;
   const deliverable = { ...filled.deliverable };
@@ -456,7 +462,7 @@ function termsFor(c: SellerAdapterConfig, template: J, scope: J, options: J, del
   if (hasCriteria(rubric)) Object.assign(timing, c.rubricTiming ?? {});
   if (deliverWithinSec !== undefined) timing.deliverWithinSec = deliverWithinSec;
   Object.assign(timing, ruled);
-  return { deliverable, checks, ...(rubric === undefined ? {} : { rubric }), timing };
+  return { deliverable, checks, ...(rubric === undefined ? {} : { rubric }), ...(template.judgedView === undefined ? {} : { judgedView: template.judgedView }), timing };
 }
 
 function refusalFor(c: SellerAdapterConfig, template: J, scope: J, options: J): void {
@@ -652,7 +658,7 @@ export async function checkResult(api: Pick<SellerApi, 'withFiles'>, result: Uin
 export function acceptanceFor(c: SellerAdapterConfig, template: J, scope: J, options: J): { deliverable: J; acceptance: J } {
   const built = termsFor(c, template, scope, options, undefined);
   const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
-  return { deliverable: built.deliverable, acceptance: { deterministicChecks: built.checks ?? [], rubric: panel ? built.rubric : { criteria: [], passThreshold: 0 } } };
+  return { deliverable: built.deliverable, acceptance: { deterministicChecks: built.checks ?? [], rubric: panel ? built.rubric : { criteria: [], passThreshold: 0 }, ...(built.judgedView === undefined ? {} : { judgedView: built.judgedView }) } };
 }
 
 export interface Discovered {
@@ -807,7 +813,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     seenVar.set(name.toUpperCase(), at);
   }
   const startConfig = createHash('sha256').update(jcs({ baseUrl: isRecord(c.sellerApi) ? (c.sellerApi.baseUrl ?? null) : null, start: isRecord(c.sellerApi) ? (c.sellerApi.start ?? null) : null, workspace: isRecord(c.sellerApi) ? (c.sellerApi.workspace ?? null) : null }), 'utf8').digest('hex');
-  const sellerApi = sellerApiClient(c.sellerApi, env, { scope: Object.keys(c.scope ?? {}), options: Object.keys(isRecord(c.options) ? c.options! : {}) });
+  const sellerApi = sellerApiClient(c.sellerApi, env, { scope: Object.keys(c.scope ?? {}), options: Object.keys(isRecord(c.options) ? c.options! : {}) }, undefined, c.deliveryCapBytes === undefined ? {} : { deliveryCapBytes: c.deliveryCapBytes });
   const admit = gate(c, env);
   const refusal = refusalSettings(c, env);
   const valuesOf = (name: unknown, list: boolean): string[] => (typeof name === 'string' ? (list ? (env[name] ?? '').split(',').map((v) => v.trim()) : [env[name] ?? '']).filter(Boolean) : []);
@@ -857,6 +863,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   const defaults = JSON.stringify({
     version: 1, deliverable: template.deliverable, checks: template.checks, ...(template.rubric === undefined ? {} : { rubric: template.rubric }),
     ...(template.optionalRubric === undefined ? {} : { optionalRubric: template.optionalRubric }),
+    ...(template.judgedView === undefined ? {} : { judgedView: template.judgedView }),
     timing: hasCriteria(template.rubric) ? { ...c.timing, ...(c.rubricTiming ?? {}) } : c.timing, ...(c.rubricTiming && Object.keys(c.rubricTiming).length ? { rubricTiming: c.rubricTiming } : {}),
     ...(template.fee === undefined ? {} : { fee: template.fee }), scope: c.scope, options: c.options ?? {},
   });
@@ -919,10 +926,19 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (!a) signers.set(deal.id, (a = String(deal.terms.seller).toLowerCase() === seller.address ? seller : signerFor(sellerKey, operators, pin, deal.terms)));
     return a;
   };
+  const viewed = (terms: J, given: J): J => (given.judgedView === undefined ? terms : { ...terms, acceptance: { ...terms.acceptance, judgedView: given.judgedView } });
+  async function viewOffer(signer: Agent, given: J): Promise<{ id: Hex; terms: J; state: J }> {
+    const registration = await signer.registration(given.adjudicators.primary);
+    const createdAt = new Date(Math.floor((await signer.settlementNow()) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+    const terms = viewed(publicOfferTerms(given, registration, await signer.rulebookHash(given.clubId), createdAt, String(given.nonce ?? freshNonce()).toLowerCase() as Hex), given);
+    const id = commitmentIdOf(terms);
+    const signature = await signer.account.signTypedData(typedOf('CommitmentTerms', terms, signer.domain));
+    return { id, terms, state: await signer.call('POST', '/v1/commitments', { ...terms, id, signatures: { seller: signature } }) };
+  }
   async function remoteOffer(given: J): Promise<{ id: Hex; terms: J; state: J }> {
     const registration = await seller.registration(given.adjudicators.primary);
     const createdAt = new Date(Math.floor((await seller.settlementNow()) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-    const terms = publicOfferTerms(given, registration, await seller.rulebookHash(given.clubId), createdAt, freshNonce().toLowerCase() as Hex);
+    const terms = viewed(publicOfferTerms(given, registration, await seller.rulebookHash(given.clubId), createdAt, freshNonce().toLowerCase() as Hex), given);
     const id = commitmentIdOf(terms);
     const signature = await remote!.sign({ kind: 'offer', terms });
     const by = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, pin.domain), signature }).catch(() => null);
@@ -1143,9 +1159,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         deliverable: built.deliverable,
         checks: built.checks,
         ...(panel ? { rubric: built.rubric } : {}),
+        ...(built.judgedView === undefined ? {} : { judgedView: built.judgedView }),
         timing: built.timing,
       };
-      offer = remote ? await remoteOffer(given) : await signer.offer(given);
+      offer = remote ? await remoteOffer(given) : given.judgedView !== undefined ? await viewOffer(signer, given) : await signer.offer(given);
     } catch (e) {
       log(`Offer failed: ${plain((e as Error).message)}.`);
       throw new Refused(502, 'offer_failed', 'the seller could not make this offer');

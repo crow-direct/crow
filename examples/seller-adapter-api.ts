@@ -1,8 +1,15 @@
+import { MAX_PLAINTEXT_BYTES } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const DELIVERY_CAP_BYTES = 1_048_576;
+export const SEALED_OVERHEAD_BYTES = 28;
+export const DELIVERY_CAP_MAX_BYTES = MAX_PLAINTEXT_BYTES - SEALED_OVERHEAD_BYTES;
+
+export function deliveryCapProblem(v: unknown): string | undefined {
+  return Number.isSafeInteger(v) && (v as number) > 0 && (v as number) <= DELIVERY_CAP_MAX_BYTES ? undefined : `deliveryCapBytes must be a whole number of bytes from 1 to ${DELIVERY_CAP_MAX_BYTES}, the most a delivery holds once sealed in ${MAX_PLAINTEXT_BYTES} bytes of ciphertext`;
+}
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 
@@ -264,7 +271,10 @@ interface Prepared {
 const METHODS: readonly Method[] = ['GET', 'POST', 'PUT', 'PATCH'];
 const CALL_KEYS = ['method', 'path', 'headers', 'body'];
 
-export function sellerApiClient(api: J, env: Readonly<Record<string, string | undefined>>, fields: Fields, fetcher?: typeof fetch): SellerApi {
+export function sellerApiClient(api: J, env: Readonly<Record<string, string | undefined>>, fields: Fields, fetcher?: typeof fetch, o: { deliveryCapBytes?: number } = {}): SellerApi {
+  const capProblem = o.deliveryCapBytes === undefined ? undefined : deliveryCapProblem(o.deliveryCapBytes);
+  if (capProblem) throw new Error(capProblem);
+  const deliveryCap = o.deliveryCapBytes ?? DELIVERY_CAP_BYTES;
   if (!isRecord(api)) throw new Error('sellerApi must be an object: your API\'s quote, start and result calls');
   for (const k of Object.keys(api)) if (!['baseUrl', 'auth', 'quote', 'start', 'result', 'workspace'].includes(k)) throw new Error(`sellerApi has a field the adapter does not take: ${short(k)}`);
   let workspace: { id: string; segment: string; resultAt: string[] | undefined } | undefined;
@@ -447,7 +457,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     const into = pointerParts('sellerApi.result.files.into', f.into);
     if (into.length === 0) throw new Error('sellerApi.result.files.into must name a field inside the result, not the whole result');
     if (!(Number.isSafeInteger(f.maxCount) && f.maxCount > 0)) throw new Error('sellerApi.result.files.maxCount must be a positive whole number');
-    if (!(Number.isSafeInteger(f.maxTotalBytes) && f.maxTotalBytes > 0 && f.maxTotalBytes <= DELIVERY_CAP_BYTES)) throw new Error(`sellerApi.result.files.maxTotalBytes must be a positive whole number of bytes, at most the delivery cap of ${DELIVERY_CAP_BYTES}`);
+    if (!(Number.isSafeInteger(f.maxTotalBytes) && f.maxTotalBytes > 0 && f.maxTotalBytes <= deliveryCap)) throw new Error(`sellerApi.result.files.maxTotalBytes must be a positive whole number of bytes, at most the delivery cap of ${deliveryCap}`);
     if (f.encoding !== undefined && f.encoding !== 'utf8' && f.encoding !== 'base64') throw new Error('sellerApi.result.files.encoding must be utf8 or base64');
     if (typeof f.path !== 'string' || !/\{\{file\}\}/.test(f.path)) throw new Error('sellerApi.result.files.path must be a path under sellerApi.baseUrl with {{file}} where the file\'s path goes');
     const call = prepare('sellerApi.result.files', { path: f.path }, 'file', { method: 'GET', body: undefined }, [], []);
@@ -487,7 +497,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
   const checksJobNot = jobScope === undefined ? 'set sellerApi.result.jobScope' : uncovered.length ? `sellerApi.result.jobScope must also name ${uncovered.map(short).join(', ')}, which the start sends` : startOptions ? 'the start sends options, which jobScope cannot compare' : 'set sellerApi.workspace.resultPointer with a pinned workspace';
 
   const strict = base !== undefined;
-  const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
+  const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? deliveryCap : undefined): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
     const v: Values = { ...given, workspace: workspace?.id };
     const url = urlFor(p.what, p.url, v, base);
     const named = ['sellerApi.quote', 'sellerApi.start', 'sellerApi.result.reportCall', 'sellerApi.result.files', ...(merge?.carries ? ['sellerApi.result.merge'] : [])];
@@ -632,7 +642,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
         if (Object.hasOwn(parent, last)) throw new FilesNotAdded(`the result already has a field at ${plain(rm.merge.into)}`);
         Object.defineProperty(parent, last, { value: added, enumerable: true, writable: true, configurable: true });
         done = new TextEncoder().encode(JSON.stringify(doc));
-        if (done.length > DELIVERY_CAP_BYTES) throw new FilesNotAdded(`the result with its artifacts is ${done.length} bytes, more than the delivery cap of ${DELIVERY_CAP_BYTES}`);
+        if (done.length > deliveryCap) throw new FilesNotAdded(`the result with its artifacts is ${done.length} bytes, more than the delivery cap of ${deliveryCap}`);
       }
       if (reportCall) {
         const second = await send(reportCall, v);
@@ -689,7 +699,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
       }
       Object.defineProperty(parent, last, { value: added, enumerable: true, writable: true, configurable: true });
       const out = new TextEncoder().encode(JSON.stringify(doc));
-      if (out.length > DELIVERY_CAP_BYTES) throw new FilesNotAdded(`the result with its files is ${out.length} bytes, more than the delivery cap of ${DELIVERY_CAP_BYTES}`);
+      if (out.length > deliveryCap) throw new FilesNotAdded(`the result with its files is ${out.length} bytes, more than the delivery cap of ${deliveryCap}`);
       return out;
     },
   };

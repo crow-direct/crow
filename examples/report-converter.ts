@@ -20,6 +20,7 @@ type Node =
 
 export interface ReportMapping {
   readonly description?: string;
+  readonly compact?: boolean;
   readonly root: Node;
 }
 
@@ -134,11 +135,12 @@ function parseNode(at: string, v: J, depth: number): Node {
 
 export function parseReportMapping(value: unknown): ReportMapping {
   if (!isObject(value)) throw new MappingError('mapping: a mapping is a JSON object');
-  for (const k of Object.keys(value)) if (!['version', 'description', 'report'].includes(k)) throw new MappingError(`mapping: ${k} is not a field of a mapping (version, description, report)`);
+  for (const k of Object.keys(value)) if (!['version', 'description', 'compact', 'report'].includes(k)) throw new MappingError(`mapping: ${k} is not a field of a mapping (version, description, compact, report)`);
   if (value.version !== 1) throw new MappingError('mapping: version must be 1');
   if (!Object.hasOwn(value, 'report')) throw new MappingError('mapping: report is missing');
   if (value.description !== undefined && typeof value.description !== 'string') throw new MappingError('mapping: description is text');
-  return { ...(value.description === undefined ? {} : { description: value.description as string }), root: parseNode('report', value.report, 0) };
+  if (value.compact !== undefined && typeof value.compact !== 'boolean') throw new MappingError('mapping: compact is true or false');
+  return { ...(value.description === undefined ? {} : { description: value.description as string }), ...(value.compact === true ? { compact: true } : {}), root: parseNode('report', value.report, 0) };
 }
 
 export function loadReportMapping(file: string): ReportMapping {
@@ -270,7 +272,7 @@ export function convertReport(mapping: ReportMapping, bytes: Uint8Array): Uint8A
   }
   const out = evaluate(mapping.root, { root: report, item: report, where: '' }, '');
   if (out === OMIT) throw new ReportNotConverted('', 'the mapping gives no report', 'the mapping gives no report');
-  return new TextEncoder().encode(`${JSON.stringify(out, null, 2)}\n`);
+  return new TextEncoder().encode(mapping.compact ? JSON.stringify(out) : `${JSON.stringify(out, null, 2)}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
