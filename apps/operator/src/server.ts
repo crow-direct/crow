@@ -54,7 +54,7 @@ import { ENVELOPE_SPEC } from './envelope-spec.js';
 import { FeedbackDesk, FeedbackError, MAX_REPORT_BYTES, parseReport, type FeedbackOptions } from './feedback.js';
 import { startupGuards } from './guards.js';
 import { tokenRefusal, type AcceptedToken } from './token.js';
-import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare, PrepareError, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
+import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
 import { firstStored, hasBond, MAX_REGISTRATION_BYTES, register, RegistrationError, type Bond, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
@@ -720,12 +720,12 @@ export class Operator {
 
   private async advisoryNotices(op: Operation): Promise<string[]> {
     const ctx = this.prepareContext();
-    if (op.kind === 'offer' || op.kind === 'hold') return [...(await bondNotices(ctx, op.commitment)), ...(await turnNotices(ctx, op.commitment))];
+    if (op.kind === 'offer' || op.kind === 'hold') return [...(await bondNotices(ctx, op.commitment)), ...(await turnNotices(ctx, op.commitment)), ...refusedCheckNotices(op.commitment)];
     if (op.kind !== 'agree') return [];
     const terms = await ctx.commitment(op.message.commitmentId);
     const state = terms ? await this.o.settlement.state(terms.id) : null;
     const primaryAccepted = state !== null && state.escrowState !== 'Offered';
-    return terms ? [...(await bondNotices(ctx, terms, { primaryAccepted })), ...(await turnNotices(ctx, terms, { primaryAccepted }))] : [];
+    return terms ? [...(await bondNotices(ctx, terms, { primaryAccepted })), ...(await turnNotices(ctx, terms, { primaryAccepted })), ...refusedCheckNotices(terms)] : [];
   }
 
   private async chargeFee(op: Operation): Promise<void> {
