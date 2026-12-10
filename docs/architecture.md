@@ -218,7 +218,7 @@ stateDiagram-v2
 
 `Settled` is terminal and not appealable. A co-signed `MutualSettlement` pays any split of the price between the buyer's payment address and the seller's payout address, and chooses whether the buyer receives the content key. The fee returns to the buyer's payment address (ADR-0019, D15, ADR-0033). In `Held` it may name a delivery that was never posted and release its key, which settles late work (ADR-0031 §6b). Settle-once holds: if a settlement and a decision race, the first one applied wins.
 
-In `guaranteed_on_decision` a decision moves the money in the same step, so there is no separate settle step. `settle_after_window` (Phase 4) adds a `Decided` escrow state that settles when the appeal state closes.
+In `guaranteed_on_decision` a decision moves the money in the same step, so there is no separate settle step. `settle_after_window` (Phase 4, not in this version) would add a `Decided` escrow state that settles later.
 
 Rules the types must enforce. Illegal states are unrepresentable (ADR-0009): a discriminated union per state, carrying only the fields valid in that state.
 
@@ -239,7 +239,7 @@ Rules the types must enforce. Illegal states are unrepresentable (ADR-0009): a d
 
 Settlement modes (D6, ADR-0003, ADR-0007):
 - **`guaranteed_on_decision`:** release or refund executes at the decision (capture or void in the same step). The decision is final. This is the only mode in Phase 1.
-- **`settle_after_window`:** funds stay held until the appeal window closes, or the appeal is decided, then capture or void. Built in Phase 4, after its key-release design (see Two-sided hold).
+- **`settle_after_window`:** planned for Phase 4. It waits on party appeals, whose design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec, and on its own key-release design (see Two-sided hold).
 
 Resubmission after a reject is not supported in Phase 1 (`maxSubmissions = 1`): in guaranteed mode the refund has already left escrow.
 
@@ -255,7 +255,7 @@ Resubmission after a reject is not supported in Phase 1 (`maxSubmissions = 1`): 
 6. On reject, `K` is never released to the buyer.
 7. The settlement layer cannot check that the released `K` decrypts the committed plaintext. No appeal can carry `K`: the buyer holds the signed decision and the judgment record as its evidence (D26).
 
-In `settle_after_window`, capture happens after the appeal window, and a key published at the decision would be readable at once. That mode needs its own key-release design before Phase 4.
+In `settle_after_window`, capture would happen after the decision, and a key published at the decision would be readable at once. That mode needs its own key-release design before Phase 4.
 
 The buyer can verify the received plaintext against the committed plaintext hash.
 

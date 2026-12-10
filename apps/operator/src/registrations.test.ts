@@ -359,13 +359,13 @@ describe('phase one on a chain settlement: no unbonded-fallback refusal, no appe
     }
   });
 
-  // A party appeal is not in phase one (ADR-0031 §8): a chain settlement refuses it, and SimChain keeps it.
+  // A party appeal is not in phase one (ADR-0031 §8) nor on SimChain (crow-spec ADR-0072): every settlement refuses it.
   it('answers POST /v1/prepare/appeal with invalid_state naming phase one, and names no state to wait for', async () => {
     const sim = new SimChain(await unbonded());
     const deal = new Deal(sim, cast, { club });
     const onChain = await startOperator({ settlement: asChain(sim), registry: simRegistry(sim, adjudicators), signerKey: simActor('op', 'operator').key, operatorId: 'op-t349-a', env: {} });
     try {
-      // A party appeal is not in phase one (ADR-0031 §8): the chain settlement refuses it, and SimChain keeps it.
+      // A party appeal is not in phase one (ADR-0031 §8) nor on SimChain (crow-spec ADR-0072): every settlement refuses it.
       const body = { commitmentId: deal.id, appellant: cast.buyer.address };
       const refused = await post(onChain.url, '/v1/prepare/appeal', body);
       expect([refused.status, String(refused.body.type).split('/').at(-1)]).toEqual([409, 'invalid_state']);
