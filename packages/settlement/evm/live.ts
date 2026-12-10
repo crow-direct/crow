@@ -38,6 +38,7 @@ export interface DeploymentFile {
   beacon: string;
   expiryMarginSec?: number;
   beaconMarginSec?: number;
+  appliesCure?: boolean;
 }
 
 export function domainMismatch(onChain: { name: string; version: string }, want: Pick<HoldbackDomain, 'name' | 'version'>): string | null {
@@ -156,6 +157,7 @@ export class LiveChain implements EvmChain {
   readonly tokenDomain: { name: string; version: string };
   readonly expiryMargin: bigint;
   readonly beaconMarginSec: number;
+  readonly appliesCure: boolean;
   private laneGas: { floor: bigint; topUp: bigint } | undefined;
   readonly lanes: readonly PrivateKeyAccount[];
   private readonly keys: readonly Hex[];
@@ -193,6 +195,8 @@ export class LiveChain implements EvmChain {
       throw new RangeError(`the deployment file's beaconMarginSec must be whole non-negative seconds, got ${JSON.stringify(beaconMargin)}`);
     }
     this.beaconMarginSec = beaconMargin;
+    if (o.deployment.appliesCure !== undefined && typeof o.deployment.appliesCure !== 'boolean') throw new RangeError(`the deployment file's appliesCure must be true or false, got ${JSON.stringify(o.deployment.appliesCure)}`);
+    this.appliesCure = o.deployment.appliesCure ?? false;
     this.keys = [o.relayerKey, ...Array.from({ length: DEAL_LANES }, (_, i) => laneKey(o.relayerKey, i + 1))];
     this.lanes = this.keys.map((k) => privateKeyToAccount(k));
     this.maxFee = parseGwei(String(o.maxFeeGwei ?? 20));

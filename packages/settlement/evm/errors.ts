@@ -10,6 +10,7 @@ export const BY_NAME: Readonly<Record<string, ProblemType>> = {
   Unrepresentable: 'invalid_terms',
   InvalidMessage: 'invalid_terms',
   BadKeyProof: 'invalid_terms',
+  DeliveryReturned: 'invalid_terms',
   BadSeed: 'seed_mismatch',
   InsufficientBalance: 'insufficient_funds',
   InsufficientAllowance: 'insufficient_funds',

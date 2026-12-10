@@ -8,7 +8,7 @@ import { commitmentId, deliveryHash, holdbackDomain, messageDigest, termsOf } fr
 import type { TokenAmount } from './money/index.js';
 import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
-import { APPEAL_WINDOW_PROBLEM, HOLD_TOO_LARGE_PROBLEM, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
+import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, HOLD_TOO_LARGE_PROBLEM, ZERO_SEED, appliesCureByDefault, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
 import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope } from './types.js';
 
 function load(file: string): unknown {
@@ -1242,5 +1242,92 @@ describe('two money addresses (ADR-0033)', () => {
     expect(commitmentFor(rulebook, { buyerPaymentAddress: PAYMENT, sellerPayoutAddress: buyer }).id).not.toBe(aid);
     expect(commitmentFor(rulebook, { buyerPaymentAddress: seller, sellerPayoutAddress: PAYOUT }).id).not.toBe(aid);
     expect(commitment.id).not.toBe(aid);
+  });
+});
+
+describe('the right to cure (ADR-0062, crow#982)', () => {
+  const cureAt = '2026-11-01T09:10:00Z';
+  const redeliverAt = '2026-11-01T09:20:00Z';
+  const cure = (over: Partial<Decision> = {}, at = cureAt): EscrowEvent => ev.decide('primary', 'cure', at, { seed: ZERO_SEED, expiresAt: T.deliverBy, ...over });
+  const returned = () => run([...toDelivered, cure()]);
+  const redelivered = () => run([ev.deliver(redeliverAt, { submittedAt: redeliverAt })], returned());
+  const REDH = deliveryHash(delivery({ submittedAt: redeliverAt }));
+
+  it('returns a delivered deal to Held with the same attempt, the delivery still posted and one return counted', () => {
+    const s = returned();
+    expect(s.kind).toBe('Held');
+    if (s.kind !== 'Held') return;
+    expect(s.returned && deliveryHash(s.returned)).toBe(DH);
+    expect(s.cure).toEqual({ count: 1, returned: [DH] });
+    expect(postedDeliveryHash(s)).toBe(DH);
+  });
+
+  it('lands a redelivery with the same attempt, and never the returned delivery again', () => {
+    const s = redelivered();
+    expect(s.kind).toBe('Delivered');
+    expect(postedDeliveryHash(s)).toBe(REDH);
+    const again = step(returned(), ev.deliver(redeliverAt));
+    expect(!again.ok && again.error.detail).toBe(DELIVERY_RETURNED);
+  });
+
+  it('judges the redelivery with the committed seed, so the panel is the same', () => {
+    const r = step(redelivered(), ev.decide('primary', 'accept', T.decide, { deliveryHash: REDH, keyForBuyer: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' } }));
+    expect(r.ok && r.value.kind).toBe('Released');
+  });
+
+  it.each([
+    ['at deliverBy', cure({ expiresAt: far }, T.deliverBy), 'deadline_passed'],
+    ['expiring after deliverBy', cure({ expiresAt: T.decide }), 'invalid_terms'],
+    ['carrying a seed', cure({ seed }), 'invalid_terms'],
+    ['carrying a key', cure({ keyForBuyer: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' } }), 'invalid_terms'],
+    ['naming another delivery', cure({ deliveryHash: OTHER_DH }), 'invalid_terms'],
+  ] as const)('refuses a cure %s', (_, e, type) => {
+    const r = step(run(toDelivered), e);
+    expect(!r.ok && r.error.type).toBe(type);
+  });
+
+  it('refuses a cure from the fallback and from the appeal adjudicator', () => {
+    const fb = stepF(run(toFallback), ev.decide('fallback', 'cure', T.fallbackDecide, { expiresAt: T.deliverBy }));
+    expect(!fb.ok && fb.error.type).not.toBe(undefined);
+    const ap = stepF(run(toEscalated), ev.decide('appeal', 'cure', T.decide, { expiresAt: T.deliverBy }));
+    expect(ap.ok).toBe(false);
+  });
+
+  it('applies cure on the full profile by default, refuses it on phase_one unless the deployment applies it', () => {
+    const d = run(toDelivered);
+    const refused = step(d, cure(), 'phase_one');
+    expect(!refused.ok && refused.error.detail).toBe(CURE_NOT_APPLIED);
+    const taken = step(d, cure(), 'phase_one', 0, true);
+    expect(taken.ok && taken.value.kind).toBe('Held');
+    expect(appliesCureByDefault('full')).toBe(true);
+    expect(appliesCureByDefault('phase_one')).toBe(false);
+  });
+
+  it('lets the buyer accept the returned delivery in Held, before and after deliverBy', () => {
+    for (const at of [redeliverAt, T.decide]) {
+      const r = step(returned(), ev.earlyAccept(at));
+      expect(r.ok && r.value.kind).toBe('Released');
+    }
+  });
+
+  it('ends a returned deal that is not delivered again by the reclaim from deliverBy, and lets both parties settle it', () => {
+    expect(step(returned(), ev.at('reclaim', redeliverAt)).ok).toBe(false);
+    const r = step(returned(), ev.at('reclaim', T.deliverBy));
+    expect(r.ok && r.value.kind).toBe('Refunded');
+    const m = step(returned(), ev.mutual(redeliverAt, { deliveryHash: DH }));
+    expect(m.ok && m.value.kind).toBe('Settled');
+  });
+
+  it('moves no deadline: the primary still decides before judgeBy, and the fallback takes over at it', () => {
+    const late = step(redelivered(), ev.decide('primary', 'reject', T.judgeBy, { deliveryHash: REDH }));
+    expect(!late.ok && late.error.type).toBe('deadline_passed');
+    const takeover = step(redelivered(), ev.at('trigger_fallback', T.judgeBy));
+    expect(takeover.ok && takeover.value.kind).toBe('FallbackJudging');
+  });
+
+  it('counts each return and keeps every returned hash', () => {
+    let s = redelivered();
+    s = run([cure({ deliveryHash: REDH }, '2026-11-01T09:30:00Z')], s);
+    expect(s.kind === 'Held' && s.cure).toEqual({ count: 2, returned: [DH, REDH] });
   });
 });

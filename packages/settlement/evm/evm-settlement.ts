@@ -242,7 +242,7 @@ const str = (s: string): Hex32 => keccak256(stringToBytes(s));
 const APPEAL_GROUNDS: readonly AppealGround[] = ['wrong-outcome', 'missing-or-wrong-key', 'policy-or-panel-violation', 'mislabeled-model'];
 const BEACON_SOURCES: readonly RandomnessSource[] = ['sim', 'drand-quicknet', 'prevrandao'];
 const ROLES = ['primary', 'fallback', 'appeal'] as const;
-const OUTCOMES = ['accept', 'reject', 'escalate'] as const;
+const OUTCOMES = ['accept', 'reject', 'escalate', 'cure'] as const;
 const OPEN_GRACE_MS = 3_600_000;
 const RECENT_MS = 86_400_000;
 const POSTED_KEYS_MAX = 16;
@@ -835,7 +835,7 @@ export class EvmSettlement implements Settlement {
   }
 
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {
-    const r = step(state, e, 'phase_one', this.world.beaconMarginSec);
+    const r = step(state, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false);
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
@@ -1359,7 +1359,7 @@ export class EvmSettlement implements Settlement {
   private mirrored(state: EscrowState, events: readonly EscrowEvent[], fn: string): EscrowState {
     let next = state;
     for (const e of events) {
-      const r = step(next, e, 'phase_one', this.world.beaconMarginSec);
+      const r = step(next, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false);
       if (!r.ok) throw new Error(`EVM/core divergence: the contract accepts ${fn} but core refuses ${e.type} in ${next.kind}: ${r.error.type}: ${r.error.detail}`);
       next = r.value;
     }

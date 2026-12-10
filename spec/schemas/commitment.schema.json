@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.22/commitment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.23/commitment.schema.json",
   "title": "Commitment (terms + EIP-712 signatures)",
   "type": "object",
   "required": [
@@ -188,6 +188,12 @@
         "salt": {
           "$ref": "common.schema.json#/$defs/Hex32",
           "description": "Random 32 bytes so nobody can confirm a guessable body (a template rubric) against acceptanceHash (ADR-0024 §2)"
+        },
+        "cureCap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "How many times the deal's deliveries may be returned for cure before deliverBy (ADR-0062 decision 6; hold.md 7.1 rule 8). 0 waives cure. Absent: no cap. Settlement cannot read the acceptance body, so the primary adjudicator applies the cap: at the cap a defect rejects. The largest value is the settlement layer's count width (uint32)"
         }
       }
     },

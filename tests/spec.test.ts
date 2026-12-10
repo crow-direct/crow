@@ -11,7 +11,7 @@ let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
 const validateExamples = () => (exampleResults ??= validateExamplesFresh(loadSpec()));
 
-const V = 'https://holdback.dev/schemas/v0.22';
+const V = 'https://holdback.dev/schemas/v0.23';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const example = (name: string): any => structuredClone(loadSpec().examples.find((e: { name: string }) => e.name === name).data);
 
@@ -73,9 +73,9 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  it('moves every schema $id to v0.22 and keeps the commitment schemaVersion at 0.8', () => {
+  it('moves every schema $id to v0.23 and keeps the commitment schemaVersion at 0.8', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.22\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.23\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.8');
@@ -503,7 +503,7 @@ describe('spec/', () => {
       expect(validate(d)).toBe(false);
     });
 
-    it('takes cure as a judgment record decision (a cure notice) and refuses it as a signed Decision outcome (ADR-0066)', () => {
+    it('takes cure as a judgment record decision and, since v0.23, as a signed Decision outcome (ADR-0066, ADR-0062)', () => {
       const j = example('judgment');
       j.aggregate.decision = 'cure';
       expect(schema('judgment')(j)).toBe(true);
@@ -512,6 +512,8 @@ describe('spec/', () => {
       const d = example('messages.decision');
       d.outcome = 'cure';
       delete d.keyForBuyer;
+      expect(schema('messages')(d)).toBe(true);
+      d.outcome = 'return';
       expect(schema('messages')(d)).toBe(false);
     });
 

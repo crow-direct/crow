@@ -27,6 +27,7 @@ import {
   type AnyCommitment,
   type AnyCommitmentTerms,
   type PrunedCommitmentTerms,
+  appliesCureByDefault,
   type BeaconFact,
   type Club,
   type Commitment,
@@ -69,6 +70,7 @@ export interface Genesis {
    * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses. On `phase_one` no bond is reserved.
    */
   profile?: SettlementProfile;
+  appliesCure?: boolean;
   contracts?: SimContract[];
 }
 
@@ -636,8 +638,12 @@ export class SimChain implements Settlement {
     return this.genesis.profile ?? 'full';
   }
 
+  get appliesCure(): boolean {
+    return this.genesis.appliesCure ?? appliesCureByDefault(this.profile);
+  }
+
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {
-    const r = step(state, e, this.profile);
+    const r = step(state, e, this.profile, 0, this.appliesCure);
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
@@ -875,6 +881,10 @@ export class SimChain implements Settlement {
       tx.emit(next.kind === 'Released' ? 'settlement.released' : 'settlement.refunded', id, m.adjudicator, { postings });
       this.releaseAll(tx, id);
       if (next.kind === 'Released') this.releaseKey(tx, id, sealedFor(buyer, m.keyForBuyer!), m.adjudicator, 'decision');
+      return id;
+    }
+    if (next.kind === 'Held') {
+      tx.emit('judgment.decided', id, m.adjudicator, { ...decidedBy, deliveryHash: m.deliveryHash, cures: next.cure?.count ?? 0 });
       return id;
     }
     if (next.kind === 'Escalated') {

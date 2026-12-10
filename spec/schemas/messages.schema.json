@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.22/messages.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.23/messages.schema.json",
   "title": "Signed protocol messages (EIP-712)",
   "description": "Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.8, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).",
   "oneOf": [
@@ -397,8 +397,10 @@
           "enum": [
             "accept",
             "reject",
-            "escalate"
-          ]
+            "escalate",
+            "cure"
+          ],
+          "description": "cure (ADR-0062, crow#982): the primary returns a delivery with a defect for cure before deliverBy, on a deployment that applies cure; it carries a zero seed and no key, beacon or escalation keys, and expires by deliverBy. Only the primary may cure"
         },
         "seed": {
           "$ref": "common.schema.json#/$defs/Hex32",

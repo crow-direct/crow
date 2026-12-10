@@ -93,6 +93,7 @@ interface Ctx {
   paid: boolean;
   slashed: bigint;
   lastRecordHash?: string;
+  returned?: boolean;
 }
 
 function recordHashOf(record: Judgment): string {
@@ -250,6 +251,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         if (!ok) within(e, 'no unused delivery signed by the seller');
         before(e, c!.terms.timing.deliverBy, 'deliverBy');
         step(c!, e, ['Held'], 'Delivered');
+        c!.returned = false;
         break;
       }
       case 'judgment.decided': {
@@ -271,7 +273,12 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         if (e.payload['role'] !== m.role) within(e, `the event says role ${String(e.payload['role'])}; the signed decision says ${m.role}`);
         if (e.payload['recordHash'] !== m.judgmentRecordHash) within(e, 'the event names another judgment record than the signed decision');
         c!.lastRecordHash = m.judgmentRecordHash;
-        if (m.outcome === 'escalate') {
+        if (m.outcome === 'cure') {
+          if (sitting !== 'primary') within(e, `the ${sitting} adjudicator cannot return a delivery for cure`);
+          before(e, c!.terms.timing.deliverBy, 'deliverBy, the last instant a cure applies');
+          c!.state = 'Held';
+          c!.returned = true;
+        } else if (m.outcome === 'escalate') {
           if (sitting === 'appeal') within(e, 'the appeal adjudicator cannot escalate');
           c!.state = 'Escalated';
           c!.escalationDecideBy = plus(e.at, c!.terms.timing.appealDecideSec);
@@ -286,7 +293,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           if (!released) within(e, 'an early accept can only release');
           const ok = await take('early_accept', id, (s) => s.message, (m) => lc(m.buyer) === c!.buyer && signedBy(m, c!.buyer));
           if (!ok) within(e, 'no unused early accept signed by the buyer');
-          step(c!, e, ['Delivered'], 'Released');
+          step(c!, e, c!.returned ? ['Held'] : ['Delivered'], 'Released');
           c!.via = 'early_accept';
           expected = [
             { from: acct.escrow(id), to: acct.party(c!.seller), amount: c!.price },

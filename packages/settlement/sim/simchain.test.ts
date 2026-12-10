@@ -643,3 +643,46 @@ describe('event log, read model and replay', () => {
     expect(replayed.log().at(-1)?.hash).toBe(log.at(-1)?.hash);
   });
 });
+
+describe('the right to cure (ADR-0062, crow#982)', () => {
+  it('returns the delivery to Held, moves no money, then judges the redelivery and pays the fee once', async () => {
+    const w = await world();
+    await delivered(w);
+    const first: Submission = { kind: 'deliver', delivery: w.deal.delivery! };
+    const r = await w.ok(w.deal.decide('primary', 'cure'));
+    expect(types(r)).toEqual(['judgment.decided']);
+    expect(r.state.escrowState).toBe('Held');
+    expect(await w.bal(w.cast.primary)).toBe(0n);
+    expect(await w.refused(first)).toBe('invalid_terms');
+    w.chain.advance(5);
+    await w.ok(w.deal.deliver());
+    w.chain.advance(5);
+    const a = await w.ok(w.deal.decide('primary', 'accept'));
+    expect(a.state.escrowState).toBe('Released');
+    expect(await w.bal(w.cast.primary)).toBe(FEE);
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + PRICE);
+  });
+
+  it('lets the buyer take the returned delivery in Held, and refunds price and fee when the deal is reclaimed instead', async () => {
+    const w = await world();
+    await delivered(w);
+    await w.ok(w.deal.decide('primary', 'cure'));
+    const e = await w.ok(w.deal.earlyAccept());
+    expect(e.state.escrowState).toBe('Released');
+
+    const v = await world();
+    await delivered(v);
+    await v.ok(v.deal.decide('primary', 'cure'));
+    expect(await v.refused(v.deal.trigger('reclaim'))).toBe('invalid_state');
+    v.chain.advanceTo(v.deal.terms.timing.deliverBy);
+    const re = await v.ok(v.deal.trigger('reclaim'));
+    expect(re.state.escrowState).toBe('Refunded');
+    expect(await v.bal(v.cast.buyer)).toBe(10_000_000_000n);
+  });
+
+  it('refuses a cure on the phase-one profile unless the deployment applies it', async () => {
+    const w = await world({ phaseOne: true });
+    await delivered(w);
+    expect(await w.refused(w.deal.decide('primary', 'cure'))).toBe('invalid_terms');
+  });
+});
