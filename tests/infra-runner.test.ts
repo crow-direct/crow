@@ -394,6 +394,19 @@ describe('the files that go to the server', () => {
     expect(lines.at(-1)).toBe('main "$@"');
   });
 
+  it('checks out in the runner-install job the same commit install.sh installs, so install.sh and base.sh come from one commit', () => {
+    const wf = readFileSync(join(ROOT, '.github/workflows/runner-install.yml'), 'utf8');
+    const sha = wf.match(/^ {10}SHA: (.+)$/m)?.[1];
+    expect(sha).toBe('${{ github.event.pull_request.head.sha || github.sha }}');
+    expect(wf.match(/^ {10}ref: (.+)$/m)?.[1]).toBe(sha);
+  });
+  it('stops ci-test.sh before it installs anything when the checkout is not at the commit it installs', () => {
+    const r = spawnSync('bash', [join(R, 'ci-test.sh'), SHA], { encoding: 'utf8' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`install.sh installs holdback at ${SHA} and sources its base.sh from there: check out ${SHA}`);
+    expect(r.stderr).not.toContain('Permission denied');
+  });
+
   it('holds no secret, and no reference to one outside the refs files', () => {
     const files = ['secrets.manifest', 'heartbeat.json', ...readdirSync(join(R, 'systemd')).map((f) => `systemd/${f}`)];
     for (const f of files) expect(read(f)).not.toMatch(/op:\/\/|xox[abp]-|xapp-|sk-ant|hooks\.slack\.com\/services\/[A-Z0-9]/);
