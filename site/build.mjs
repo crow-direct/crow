@@ -1001,7 +1001,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png'];
+export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png', 'people-alice.jpg', 'people-bob.jpg', 'people-charlie.jpg'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
