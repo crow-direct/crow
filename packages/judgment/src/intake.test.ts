@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ADJUDICATOR, delivery, fakeUnwrap, GOOD_CSV, seal, utf8 } from './_helpers.js';
 import { intake, JUDGED_MAX_PLAINTEXT_BYTES, MAX_CIPHERTEXT_BYTES, MAX_PLAINTEXT_BYTES } from './intake.js';
+import { MAX_CIPHERTEXT_BYTES as STORE_MAX } from '@holdback/core/crypto';
 import { normalizeText } from './normalize.js';
 import { UntrustedData } from './untrusted.js';
 
@@ -76,8 +77,15 @@ describe('intake', () => {
 
   it('D108: judges at most 1 MiB, below the 10 MiB store cap', () => {
     expect(JUDGED_MAX_PLAINTEXT_BYTES).toBe(1024 * 1024);
-    expect(MAX_PLAINTEXT_BYTES).toBe(10 * 1024 * 1024);
-    expect(MAX_CIPHERTEXT_BYTES).toBe(10 * 1024 * 1024 + 28);
+  });
+
+  it('takes its ciphertext limit from the store, 10,485,760 bytes, so the plaintext limit is that less the 28 bytes of IV and tag (crow#1115)', async () => {
+    expect(MAX_CIPHERTEXT_BYTES).toBe(STORE_MAX);
+    expect(MAX_CIPHERTEXT_BYTES).toBe(10 * 1024 * 1024);
+    expect(MAX_PLAINTEXT_BYTES).toBe(10 * 1024 * 1024 - 28);
+    const over = new Uint8Array(MAX_CIPHERTEXT_BYTES + 1);
+    const r = await intake({ delivery: delivery(utf8('x'), over), ciphertext: over, recipient: ADJUDICATOR, unwrapKey: fakeUnwrap });
+    expect(r).toEqual({ ok: false, error: { code: 'payload_too_large', detail: `ciphertext is ${MAX_CIPHERTEXT_BYTES + 1} bytes` } });
   });
 
   it('refuses plaintext one byte over the judged-intake limit, naming the limit', async () => {

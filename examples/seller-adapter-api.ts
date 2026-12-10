@@ -1,4 +1,4 @@
-import { MAX_PLAINTEXT_BYTES } from '@holdback/judgment';
+import { MAX_CIPHERTEXT_BYTES } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -478,7 +478,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     if (into.length === 0) throw new Error('sellerApi.result.merge.into must name a field inside the result, not the whole result');
     const carries = m.path.split(/[?#]/)[0]!.split('/').includes('{{workspace}}');
     if (workspace && !carries && !workspace.resultAt) throw new Error('sellerApi.result.merge needs sellerApi.workspace.resultPointer, or {{workspace}} in its path: the call runs only after the job is known to be in the pinned workspace');
-    if (m.maxBytes !== undefined && !(Number.isSafeInteger(m.maxBytes) && m.maxBytes > 0 && m.maxBytes <= MAX_PLAINTEXT_BYTES)) throw new Error(`sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most ${MAX_PLAINTEXT_BYTES}`);
+    if (m.maxBytes !== undefined && !(Number.isSafeInteger(m.maxBytes) && m.maxBytes > 0 && m.maxBytes <= MAX_CIPHERTEXT_BYTES)) throw new Error(`sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most ${MAX_CIPHERTEXT_BYTES}`);
     merge = { call: prepare('sellerApi.result.merge', { path: m.path }, 'merge', { method: 'GET', body: undefined }, [], []), into, carries, maxBytes: m.maxBytes ?? DELIVERY_CAP_BYTES };
   }
   let jobScope: Array<[string, string[]]> | undefined;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { buildPrompt, decodePlaintext, DEFAULT_MAX_DATA_CHARS, preflightDelivery, randomNonces, referenceLookups, SAMPLE_HEAD, SAMPLE_TAIL, type JudgmentAcceptance, type JudgmentCheck, type Preflight, type PreflightInput } from '@holdback/judgment';
+import { preflightDelivery, referenceLookups, SAMPLE_HEAD, SAMPLE_TAIL, type JudgmentAcceptance, type JudgmentCheck, type PanelRead, type Preflight, type PreflightInput } from '@holdback/judgment';
 import { plain, safeJson } from '@holdback/testkit';
 
 type Mime = PreflightInput['mime'];
@@ -66,28 +66,7 @@ const isReferenceCheck = (c: JudgmentCheck): c is ReferenceCheck => c.type === '
 const committed = (c: ReferenceCheck): string => (typeof c.reference?.sha256 === 'string' ? c.reference.sha256 : '');
 const count = (n: number) => n.toLocaleString('en-US');
 
-export interface PanelRead {
-  chars: number;
-  maxChars: number;
-  sampling: 'seeded' | 'stride';
-}
-
-const ANY_SEED = `0x${'00'.repeat(32)}` as const;
-
-function panelRead(plaintext: Uint8Array, mime: Mime, acceptance: JudgmentAcceptance): PanelRead | undefined {
-  const decoded = decodePlaintext(plaintext, mime);
-  if (!decoded.ok) return undefined;
-  const chars = decoded.value.data.reveal().length;
-  if (chars <= DEFAULT_MAX_DATA_CHARS) return undefined;
-  let prompt: ReturnType<typeof buildPrompt>;
-  try {
-    prompt = buildPrompt({ spec: { description: '' }, criteria: acceptance.rubric.criteria, data: decoded.value.data, nonces: randomNonces(), sample: { seed: ANY_SEED, mime } });
-  } catch {
-    return undefined;
-  }
-  if (!prompt.ok || prompt.value.sampling === 'none') return undefined;
-  return { chars, maxChars: DEFAULT_MAX_DATA_CHARS, sampling: prompt.value.sampling };
-}
+export type { PanelRead };
 
 function panelReadNote(r: PanelRead): string {
   const sizes = `Note: the judges read at most ${count(r.maxChars)} characters, and this file is ${count(r.chars)} characters after intake.`;
@@ -137,7 +116,7 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
   const missing = refChecks.filter((c) => loadable.has(committed(c)) && !references.has(committed(c))).map((c) => c.id);
   const unknown = !preflight.refused && missing.length > 0;
   const judged = acceptance.rubric.criteria.length > 0 || preflight.result === 'panel';
-  const read = !preflight.refused && judged ? panelRead(plaintext, mime as Mime, acceptance) : undefined;
+  const read = !preflight.refused && judged ? preflight.panelRead : undefined;
   const notes = preflight.refused
     ? []
     : [
