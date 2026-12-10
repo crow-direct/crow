@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { signMessage, ZERO_SEED, type Decision, type UnsignedMessage } from '@holdback/core';
 import { encodeFunctionData, keccak256, stringToBytes } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decisionView, deliveryView, earlyAcceptView, keyProof, NO_DELIVERY, termsView } from './encode.js';
+import { decisionView, deliveryView, earlyAcceptView, keyProof, mutualView, NO_DELIVERY, termsView } from './encode.js';
 import { must, newSettlement } from './gas.js';
 import { EvmDeal } from './testing.js';
 import { anvilAvailable, EvmWorld } from './world.js';
@@ -60,6 +60,28 @@ describe.skipIf(!ready)('red team of cure on the EVM adapter (ADR-0062, crow#982
     const re = await c2.trigger(d2.id, 'reclaim', { via: 'op-1', sender: k2.operator.key });
     expect(re.ok).toBe(true);
     expect({ chain: (await c2.stage(d2.id)).stage, book: c2.escrowState(d2.id)?.kind }).toEqual({ chain: 'Refunded', book: 'Refunded' });
+  }, 60_000);
+
+  it('attack.cure-revives-settlement: after a return, a settlement signed before the delivery is refused by the node and the contract; one on the returned delivery settles with its key', async () => {
+    const { chain, cast, club } = await newSettlement(world);
+    const d = new EvmDeal(chain, cast, club, 'cure-settle');
+    await must(chain, cast, d.offer());
+    await must(chain, cast, d.accept());
+    await must(chain, cast, d.agreeAndFund());
+    const cancel = await d.mutual(0n, false);
+    await must(chain, cast, d.deliver());
+    await must(chain, cast, d.decide('primary', 'cure'));
+    const stale = await chain.submit(cancel, { via: 'op-1', sender: cast.operator.key });
+    expect(stale.ok ? 'ok' : stale.problem.type).toBe('invalid_terms');
+    if (cancel.kind !== 'mutual_settle') throw new Error('expected a settlement');
+    const none = keyProof(d.delivery!, d.terms.buyer)!;
+    const data = encodeFunctionData({ abi: world.abis.rules, functionName: 'mutualSettle', args: [termsView(d.terms), mutualView(cancel.message), NO_DELIVERY, none] });
+    expect((await world.send({ key: cast.buyer.key, to: world.deployment.rules, data }, at(chain.now()))).status).toBe('reverted');
+    chain.advance(2);
+    await must(chain, cast, d.mutual(1_000_000_000n, true));
+    expect((await chain.stage(d.id)).stage).toBe('Settled');
+    expect(await chain.keysFor(d.id, cast.buyer.address)).toHaveLength(1);
+    expect(await chain.replayCheck()).toMatchObject({ ok: true });
   }, 60_000);
 
   it('attack.cure-replay: a stale cure for the returned delivery, and the returned delivery itself, are refused on chain after the redelivery', async () => {

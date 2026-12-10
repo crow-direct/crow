@@ -1328,6 +1328,19 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     expect(m.ok && m.value.kind).toBe('Settled');
   });
 
+  it.each([
+    ['names no delivery', null],
+    ['names another delivery', OTHER_DH],
+  ] as const)('a return never revives a settlement that %s', (_, named) => {
+    const r = stepC(returned(), ev.mutual(redeliverAt, { deliveryHash: named }));
+    expect(!r.ok && r.error.type).toBe('invalid_terms');
+  });
+
+  it('a settlement on the returned delivery may release its key', () => {
+    const r = stepC(returned(), ev.mutual(redeliverAt, { deliveryHash: DH, releaseKey: true }));
+    expect(r.ok && r.value.kind === 'Settled' && r.value.keyReleased).toBe(true);
+  });
+
   it('moves no deadline: the primary still decides before judgeBy, and the fallback takes over at it', () => {
     const late = stepC(redelivered(), ev.decide('primary', 'reject', T.judgeBy, { deliveryHash: REDH }));
     expect(!late.ok && late.error.type).toBe('deadline_passed');
