@@ -43,6 +43,17 @@ describe('gated test files and CI', () => {
     expect(workflow.match(/[\w./-]+\.test\.ts/g) ?? []).toEqual([]);
   });
 
+  it.each([
+    ['docs/operations.md', false],
+    ['README.md', false],
+    ['apps/slack-app/src/app.ts', false],
+    ['apps/demo-cloud/src/worker.ts', true],
+    ['packages/core/src/index.ts', true],
+    ['pnpm-lock.yaml', true],
+  ])('the Worker end-to-end deal runs for %s: %s', (path, runs) => {
+    expect(new RegExp(workflow.match(/WORKERS='([^']+)'/)![1]).test(path)).toBe(runs);
+  });
+
   it('every gated test file is named in CI or exempt here with a reason', () => {
     const outside = gatedOutsideCi(tests, named).sort();
     expect(outside.filter((p) => !(p in EXEMPT))).toEqual([]);

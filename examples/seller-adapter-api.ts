@@ -1,3 +1,4 @@
+import { MAX_CIPHERTEXT_BYTES } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -37,8 +38,9 @@ export interface ResultMapping extends CallMapping {
   report?: string;
   reportCall?: CallMapping;
   files?: FilesMapping;
-  merge?: { path: string; into: string };
+  merge?: { path: string; into: string; maxBytes?: number };
   jobScope?: Record<string, string>;
+  jobMatch?: Record<string, J>;
 }
 export interface WorkspacePin {
   id: string;
@@ -91,6 +93,18 @@ export class QuoteBusy extends Error {
     super(`the seller API answered ${status} to the quote${retryAfterSec === undefined ? '' : `, Retry-After ${retryAfterSec} s`}`);
     this.status = status;
     this.retryAfterSec = retryAfterSec;
+  }
+}
+
+export type QuoteFault = 'api_status' | 'api_unreachable' | 'api_answer';
+
+export class QuoteFailed extends Error {
+  readonly fault: QuoteFault;
+  readonly apiStatus: number | undefined;
+  constructor(message: string, fault: QuoteFault, apiStatus?: number) {
+    super(message);
+    this.fault = fault;
+    this.apiStatus = apiStatus;
   }
 }
 
@@ -238,7 +252,7 @@ async function body(res: Response, what: string, cap: number | undefined): Promi
     size += (c as Uint8Array).length;
     if (size > cap) {
       await res.body?.cancel().catch(() => {});
-      throw new Error(`the seller API's answer to ${what} is larger than ${cap} bytes`);
+      throw new QuoteFailed(`the seller API's answer to ${what} is larger than ${cap} bytes`, 'api_answer');
     }
     chunks.push(c as Uint8Array);
   }
@@ -404,7 +418,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
   const startRead = pointers('sellerApi.start.read', isRecord(s) ? s.read : undefined, { jobId: '/jobId' });
 
   const r = api.result;
-  const result = prepare('sellerApi.result', r, 'result', { method: 'GET', body: undefined }, ['status', 'report', 'reportCall', 'files', 'merge', 'jobScope'], []);
+  const result = prepare('sellerApi.result', r, 'result', { method: 'GET', body: undefined }, ['status', 'report', 'reportCall', 'files', 'merge', 'jobScope', 'jobMatch'], []);
   const rm: J = isRecord(r) ? r : {};
   let status: { by: 'http'; running: number[]; done: number[]; failed: number[] } | { by: 'field'; pointer: string[]; running: string[]; done: string[]; failed: string[] } = { by: 'http', running: [202], done: [200], failed: [] };
   if (rm.status !== undefined) {
@@ -453,18 +467,19 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     const call = prepare('sellerApi.result.files', { path: f.path }, 'file', { method: 'GET', body: undefined }, [], []);
     files = { list: pointerParts('sellerApi.result.files.list', f.list), into, same: f.list === f.into, call, maxCount: f.maxCount, maxTotalBytes: f.maxTotalBytes, encoding: f.encoding ?? 'utf8' };
   }
-  let merge: { call: Prepared; into: string[]; carries: boolean } | undefined;
+  let merge: { call: Prepared; into: string[]; carries: boolean; maxBytes: number } | undefined;
   if (rm.merge !== undefined) {
     const m = rm.merge;
-    if (!isRecord(m)) throw new Error('sellerApi.result.merge must be an object: path and into');
-    for (const k of Object.keys(m)) if (!['path', 'into'].includes(k)) throw new Error(`sellerApi.result.merge has a field the adapter does not take: ${short(k)}`);
+    if (!isRecord(m)) throw new Error('sellerApi.result.merge must be an object: path, into and maxBytes');
+    for (const k of Object.keys(m)) if (!['path', 'into', 'maxBytes'].includes(k)) throw new Error(`sellerApi.result.merge has a field the adapter does not take: ${short(k)}`);
     if (rm.reportCall !== undefined) throw new Error('sellerApi.result.merge and sellerApi.result.reportCall cannot both be set: the artifacts call adds to the result call\'s answer, which a report call replaces');
     if (typeof m.path !== 'string' || !m.path.split(/[/?#]/).includes('{{jobId}}')) throw new Error('sellerApi.result.merge.path must be a path under sellerApi.baseUrl with {{jobId}} as one whole segment');
     const into = pointerParts('sellerApi.result.merge.into', m.into);
     if (into.length === 0) throw new Error('sellerApi.result.merge.into must name a field inside the result, not the whole result');
     const carries = m.path.split(/[?#]/)[0]!.split('/').includes('{{workspace}}');
     if (workspace && !carries && !workspace.resultAt) throw new Error('sellerApi.result.merge needs sellerApi.workspace.resultPointer, or {{workspace}} in its path: the call runs only after the job is known to be in the pinned workspace');
-    merge = { call: prepare('sellerApi.result.merge', { path: m.path }, 'merge', { method: 'GET', body: undefined }, [], []), into, carries };
+    if (m.maxBytes !== undefined && !(Number.isSafeInteger(m.maxBytes) && m.maxBytes > 0 && m.maxBytes <= MAX_CIPHERTEXT_BYTES)) throw new Error(`sellerApi.result.merge.maxBytes must be a positive whole number of bytes, at most ${MAX_CIPHERTEXT_BYTES}`);
+    merge = { call: prepare('sellerApi.result.merge', { path: m.path }, 'merge', { method: 'GET', body: undefined }, [], []), into, carries, maxBytes: m.maxBytes ?? DELIVERY_CAP_BYTES };
   }
   let jobScope: Array<[string, string[]]> | undefined;
   if (rm.jobScope !== undefined) {
@@ -475,6 +490,12 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
       return [k, pointerParts(`sellerApi.result.jobScope.${k}`, p)];
     });
   }
+  let jobMatch: Array<[string, string[], J]> | undefined;
+  if (rm.jobMatch !== undefined) {
+    const m = rm.jobMatch;
+    if (!isRecord(m) || Object.keys(m).length === 0) throw new Error('sellerApi.result.jobMatch must map one or more JSON pointers into the result answer to the value each must hold');
+    jobMatch = Object.entries(m).map(([p, want]) => [p, pointerParts(`sellerApi.result.jobMatch ${short(p)}`, p), want]);
+  }
   const startText = JSON.stringify({ url: start.url, headers: start.headers, body: start.body ?? null });
   const startScope = new Set<string>();
   let startOptions = false;
@@ -483,8 +504,8 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     if (n === 'options') startOptions = true;
   }
   const uncovered = [...startScope].filter((k) => !jobScope?.some(([j]) => j === k));
-  const checksJob = jobScope !== undefined && uncovered.length === 0 && !startOptions && (!workspace || workspace.resultAt !== undefined);
-  const checksJobNot = jobScope === undefined ? 'set sellerApi.result.jobScope' : uncovered.length ? `sellerApi.result.jobScope must also name ${uncovered.map(short).join(', ')}, which the start sends` : startOptions ? 'the start sends options, which jobScope cannot compare' : 'set sellerApi.workspace.resultPointer with a pinned workspace';
+  const checksJob = (jobScope !== undefined || jobMatch !== undefined) && uncovered.length === 0 && !startOptions && (!workspace || workspace.resultAt !== undefined);
+  const checksJobNot = jobScope === undefined && jobMatch === undefined ? 'set sellerApi.result.jobScope or sellerApi.result.jobMatch' : uncovered.length ? `sellerApi.result.jobScope must also name ${uncovered.map(short).join(', ')}, which the start sends` : startOptions ? 'the start sends options, which jobScope cannot compare' : 'set sellerApi.workspace.resultPointer with a pinned workspace';
 
   const strict = base !== undefined;
   const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
@@ -508,12 +529,37 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     }
     Object.assign(headers, extra);
     if (auth) headers[auth.header] = auth.value;
-    const res = await (fetcher ?? fetch)(url, { method: p.method, headers, ...(payload === undefined ? {} : { body: payload }), redirect: strict ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) });
+    let res: Response;
+    try {
+      res = await (fetcher ?? fetch)(url, { method: p.method, headers, ...(payload === undefined ? {} : { body: payload }), redirect: strict ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) });
+    } catch (e) {
+      throw new QuoteFailed(`the seller API did not answer ${p.label}: ${plain((e as Error).message).slice(0, 120)}`, 'api_unreachable');
+    }
     if (strict && isRedirect(res)) {
       await res.body?.cancel().catch(() => {});
-      throw new Error(`the seller API answered ${res.status} to ${p.label}, a redirect, which the adapter never follows: it could carry the credential elsewhere`);
+      throw new QuoteFailed(`the seller API answered ${res.status} to ${p.label}, a redirect, which the adapter never follows: it could carry the credential elsewhere`, 'api_status', res.status);
     }
     return { status: res.status, bytes: await body(res, p.label, cap), retryAfter: res.headers.get('retry-after') };
+  };
+  const answerOf = (bytes: Uint8Array): J => {
+    try {
+      const a = json(bytes, 'the quote');
+      const read = (k: string) => pick(a, quoteRead[k]!);
+      const quoteId = read('quoteId');
+      let amount: J = unitsAt === undefined ? read('amount') : undefined;
+      let unitsRead: string | undefined;
+      if (unitsAt !== undefined) {
+        const units = read('units');
+        const whole = (typeof units === 'number' && Number.isSafeInteger(units) && units >= 0) || (typeof units === 'string' && /^(0|[1-9][0-9]{0,30})$/.test(units));
+        if (!whole) throw new Error(`the quote's ${plain(unitsAt)} is not a whole number of units, as a JSON number or digits with no leading zero: ${short(JSON.stringify(units ?? null))}`);
+        amount = (BigInt(units) * BigInt(unitPrice)).toString();
+        unitsRead = String(units);
+        if (amount.length > 78) throw new Error(`the quote's price, ${units} units at ${unitPrice} base units, is larger than base units can hold`);
+      }
+      return { ...(unitsRead === undefined ? {} : { units: unitsRead }), price: { token: readsToken ? read('token') : undefined, amount }, quoteId: Number.isSafeInteger(quoteId) ? String(quoteId) : quoteId, deliverWithinSec: read('deliverWithinSec'), ...(validFor ? { validForSec: read('validForSec') } : {}) };
+    } catch (e) {
+      throw e instanceof QuoteFailed ? e : new QuoteFailed((e as Error).message, 'api_answer');
+    }
   };
   const ok2xx = (what: string, status: number) => {
     if (status < 200 || status > 299) throw new Error(`the seller API answered ${status} to ${what}`);
@@ -529,7 +575,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     checksJob,
     checksJobNot,
     ...(startOneShotBecause ? { startOneShotBecause } : {}),
-    describe: `The seller API is ${base ? `under ${base.href}` : 'at the three configured addresses'}, with ${auth ? `a credential from ${auth.env} in header ${auth.header}` : 'no credential'}${unitsAt !== undefined ? `; a quote prices ${plain(unitsAt)} units at ${unitPrice} base units each` : ''}; its job state is read by ${status.by === 'http' ? 'HTTP status' : 'a status field'}${files ? `, and a result's further files are added at ${plain(rm.files.into)}` : ''}${merge ? `; once the job is done, the artifacts call adds its answer at ${plain(rm.merge.into)}` : ''}${jobScope ? `; a job whose request names another ${jobScope.map(([k]) => plain(k)).join(', ')} than the deal's is not delivered` : ''}${workspace ? `; every quote and start runs in the pinned workspace${workspace.resultAt ? ', and a result from another is not delivered' : ''}` : ''}.`,
+    describe: `The seller API is ${base ? `under ${base.href}` : 'at the three configured addresses'}, with ${auth ? `a credential from ${auth.env} in header ${auth.header}` : 'no credential'}${unitsAt !== undefined ? `; a quote prices ${plain(unitsAt)} units at ${unitPrice} base units each` : ''}; its job state is read by ${status.by === 'http' ? 'HTTP status' : 'a status field'}${files ? `, and a result's further files are added at ${plain(rm.files.into)}` : ''}${merge ? `; once the job is done, the artifacts call adds its answer at ${plain(rm.merge.into)}` : ''}${jobScope ? `; a job whose request names another ${jobScope.map(([k]) => plain(k)).join(', ')} than the deal's is not delivered` : ''}${jobMatch ? `; a job whose result differs at ${jobMatch.map(([p]) => plain(p)).join(', ')} from the configured values is not delivered` : ''}${workspace ? `; every quote and start runs in the pinned workspace${workspace.resultAt ? ', and a result from another is not delivered' : ''}` : ''}.`,
 
     async quote(v) {
       const { status: code, bytes, retryAfter } = await send(quote, v);
@@ -544,21 +590,12 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
         const reason = isRecord(said) ? quotedWords(said.reason) : undefined;
         if (reason !== undefined) throw new QuoteRefused(code, reason);
       }
-      okFor('the quote', code);
-      const a = json(bytes, 'the quote');
-      const read = (k: string) => pick(a, quoteRead[k]!);
-      const quoteId = read('quoteId');
-      let amount: J = unitsAt === undefined ? read('amount') : undefined;
-      let unitsRead: string | undefined;
-      if (unitsAt !== undefined) {
-        const units = read('units');
-        const whole = (typeof units === 'number' && Number.isSafeInteger(units) && units >= 0) || (typeof units === 'string' && /^(0|[1-9][0-9]{0,30})$/.test(units));
-        if (!whole) throw new Error(`the quote's ${plain(unitsAt)} is not a whole number of units, as a JSON number or digits with no leading zero: ${short(JSON.stringify(units ?? null))}`);
-        amount = (BigInt(units) * BigInt(unitPrice)).toString();
-        unitsRead = String(units);
-        if (amount.length > 78) throw new Error(`the quote's price, ${units} units at ${unitPrice} base units, is larger than base units can hold`);
+      try {
+        okFor('the quote', code);
+      } catch (e) {
+        throw new QuoteFailed((e as Error).message, 'api_status', code);
       }
-      return { ...(unitsRead === undefined ? {} : { units: unitsRead }), price: { token: readsToken ? read('token') : undefined, amount }, quoteId: Number.isSafeInteger(quoteId) ? String(quoteId) : quoteId, deliverWithinSec: read('deliverWithinSec'), ...(validFor ? { validForSec: read('validForSec') } : {}) };
+      return answerOf(bytes);
     },
 
     async start(v) {
@@ -610,10 +647,22 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
           if (!sameValue(got, want)) throw new WrongScope(`the job asked for ${plain(field)} ${short(JSON.stringify(got) ?? 'nothing')}, not the deal's ${short(JSON.stringify(want) ?? 'nothing')}`, field);
         }
       }
+      if (jobMatch) {
+        let doc: J;
+        try {
+          doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        } catch {
+          throw new WrongScope('the result answer is not JSON, so the job cannot be compared with sellerApi.result.jobMatch');
+        }
+        for (const [p, at, want] of jobMatch) {
+          const got = pick(doc, at);
+          if (!sameValue(got, want)) throw new WrongScope(`the job holds ${short(JSON.stringify(got) ?? 'nothing')} at ${plain(p)}, not the configured ${short(JSON.stringify(want) ?? 'nothing')}`);
+        }
+      }
       if (merge) {
         let got: { status: number; bytes: Uint8Array };
         try {
-          got = await send(merge.call, { jobId: v.jobId });
+          got = await send(merge.call, { jobId: v.jobId }, {}, merge.maxBytes);
         } catch (e) {
           throw new FilesNotAdded(`the artifacts call: ${plain((e as Error).message)}`);
         }
@@ -632,7 +681,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
         if (Object.hasOwn(parent, last)) throw new FilesNotAdded(`the result already has a field at ${plain(rm.merge.into)}`);
         Object.defineProperty(parent, last, { value: added, enumerable: true, writable: true, configurable: true });
         done = new TextEncoder().encode(JSON.stringify(doc));
-        if (done.length > DELIVERY_CAP_BYTES) throw new FilesNotAdded(`the result with its artifacts is ${done.length} bytes, more than the delivery cap of ${DELIVERY_CAP_BYTES}`);
+        if (done.length > merge.maxBytes) throw new FilesNotAdded(`the result with its artifacts is ${done.length} bytes, more than ${merge.maxBytes === DELIVERY_CAP_BYTES ? 'the delivery cap' : 'merge.maxBytes'} of ${merge.maxBytes}`);
       }
       if (reportCall) {
         const second = await send(reportCall, v);
