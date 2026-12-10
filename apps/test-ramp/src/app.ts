@@ -2,7 +2,7 @@ import { formatEther, type Address, type Hex } from 'viem';
 import { agentsTxt } from './agents.ts';
 import { connectChain } from './chain.ts';
 import { LookupLimiter, RateLimit, RequestBook, showCode, visitorOf, type PendingRequest } from './codes.ts';
-import { envGuards } from './guards.ts';
+import { envGuards, RAMP_CHAIN_IDS } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault, type Pending } from './owner.ts';
@@ -55,6 +55,34 @@ function html(page: string): Response {
 
 function send(code: number, json: unknown): Response {
   return new Response(JSON.stringify(json), { status: code, headers: { 'content-type': 'application/json', ...NO_STORE } });
+}
+
+export const HEALTH_SECRETS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'RAMP_GAS_KEY'] as const;
+
+async function rpcAnswer(url: string | undefined, fetchImpl: typeof fetch): Promise<'answers' | 'wrong chain' | 'no answer' | 'not set'> {
+  if (!url) return 'not set';
+  try {
+    const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }), signal: AbortSignal.timeout(5000) });
+    return RAMP_CHAIN_IDS.has(Number(((await r.json()) as { result?: unknown }).result)) ? 'answers' : 'wrong chain';
+  } catch {
+    return 'no answer';
+  }
+}
+
+export async function health(env: Env, fetchImpl: typeof fetch = fetch): Promise<Response> {
+  const rpc = await rpcAnswer(env['RAMP_RPC_URL'], fetchImpl);
+  const missing = HEALTH_SECRETS.filter((name) => !env[name]);
+  const reasons = [
+    ...(rpc === 'answers' ? [] : [`the RPC ${rpc === 'not set' ? 'is not set' : rpc === 'wrong chain' ? 'serves a chain other than Sepolia' : 'does not answer'}`]),
+    ...(missing.length ? [`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set`] : []),
+  ];
+  return send(200, {
+    status: reasons.length ? 'degraded' : 'operational',
+    commit: env['BUILD_COMMIT'] ?? null,
+    rpc,
+    secrets: Object.fromEntries(HEALTH_SECRETS.map((name) => [name, env[name] ? 'present' : 'missing'])),
+    ...(reasons.length ? { reason: reasons.join('; ') } : {}),
+  });
 }
 
 function str(v: unknown, name: string): string {

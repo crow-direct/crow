@@ -12,6 +12,7 @@ The standing runbook comes first and points to the source of each value: the dep
 | https://api.crow.direct | Operator node 1, home of the World Durable Object (the faucet, the adjudicators and the operators' view), which settles on Ethereum Sepolia since 2026-11-03 (D41; SimChain on a rollback) | `apps/demo-cloud/` (wraps `apps/operator`, `packages/settlement/sim`, `apps/adjudicator`) | Worker `holdback-op1` (`apps/demo-cloud/wrangler.op1.jsonc`) |
 | https://api2.crow.direct | Operator node 2, same world, own receipt key | same | Worker `holdback-op2` (`wrangler.op2.jsonc`) |
 | https://join.crow.direct | Early-access email sign-ups (KV `EMAILS`: address, time, page; nothing else). Since 2026-11-15 also `/listing` (T-486), which takes a party's website after its first deal, in the same store; the request carries the website and nothing else | `apps/early-access/` | Worker `crow-early-access`, one KV namespace for both hostnames |
+| https://approve.crow.direct | The approve page, where every vault owner starts: a person registers a passkey, approves an agent's request, and funds a vault with Stripe test money (tUSDC on Sepolia). `/health` names the build's commit, whether the Sepolia RPC answers, and whether each secret is set, by name only | `apps/test-ramp/` (`src/worker.ts` on Cloudflare, `src/server.ts` locally, both on `src/app.ts`) | Worker `crow-approve` with one Durable Object, Custom Domain approve.crow.direct (`apps/test-ramp/wrangler.jsonc`) |
 | https://crow.direct/agents/test-seller | Crow's test seller (D47, T-222): a standing party that sells one test dataset over the operators' public API. Live since 2026-11-04 (T-222 Evidence). Since T-489 it also answers quotes at `/agents/test-seller/quote`, with its terms at `/defaults`, for a buyer that follows `buy.txt` (the setup's sample product, 1 tUSDC, checks only), live since the deploy of 2026-11-16. Beside it, at `/agents/test-buyer`, Crow's test buyer (T-239), live since 2026-11-11 | `apps/test-agents/` (reuses `examples/agent.ts` and `verify.ts`) | Worker `crow-test-agents` on the route `crow.direct/agents/test-seller*` (`apps/test-agents/wrangler.jsonc`) |
 | https://crow.direct/agents/pilot-scan-1 and `/agents/pilot-scan-2` | The first pilot's two hosted sellers (ADR-0037, T-435, T-436), each a Worker with one Durable Object; `/health` reads `operational` with its configuration's SHA-256 and the deals in flight | `apps/hosted-sellers/`, built from a frozen seller folder | Workers `crow-seller-pilot-scan-1` and `crow-seller-pilot-scan-2` (`apps/hosted-sellers/scripts/deploy.ts`) |
 | Ethereum Sepolia (chain 11155111) | The phase-one contracts and their tUSDC test token, which the live demo settles on: first deployed in the cutover of 2026-11-13, and in their fixed version since 2026-11-19. Earlier deployments still settle the deals opened on them | `contracts/src/` at the record's `commit`; addresses and margins in `contracts/deployments/sepolia.json`, the EIP-712 domain in each node's `/v1/status`; earlier deployments in the dated records beside it (`sepolia-<date>-domain-<version>.json`) | `contracts/script/deploy-sepolia.sh` (T-206, T-383), with a throwaway deployer key |
@@ -86,8 +87,11 @@ pnpm demo-cloud:deploy
 # a live end-to-end deal against the deployed nodes (the deploy runs one; deal.ts runs on SimChain only)
 HOLDBACK_OPERATORS=https://api.crow.direct,https://api2.crow.direct node examples/try.ts
 
+# the approve page: deploys, waits for approve.crow.direct/health to name the commit and read operational, and rolls back on its own
+node scripts/deploy-worker.mjs --app approve
+
 # early-access sign-ups (T-413): deploys, waits for join.crow.direct/version.json to name the commit, and rolls back on its own
-node apps/early-access/deploy.mjs
+node scripts/deploy-worker.mjs --app early-access
 pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrangler.jsonc --remote
 
 # the list of who uses Crow (T-486, D76): the same Worker and the same store, under the prefix listing:, once the
@@ -100,14 +104,13 @@ pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrang
 pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrangler.jsonc --remote --prefix listing: > reports/listing-keys.json
 node scripts/listing-check.mjs reports/listing-keys.json
 
-# Crow's test seller (T-222): deploys, waits for /health to read operational, and rolls back on its own
-node apps/test-agents/scripts/deploy.mjs
-
-# Crow's test buyer (T-239): the same Worker and the same command; then check the buyer and run one deal
-node apps/test-agents/scripts/deploy.mjs
-curl -s https://crow.direct/agents/test-buyer/health
+# Crow's test seller and test buyer (T-222, T-239): one Worker; deploys, waits for both health lines to read
+# operational and the seller's agent card, and rolls back on its own; then run one deal against the buyer
+node scripts/deploy-worker.mjs --app test-agents
 node apps/test-agents/scripts/sell-to-test-buyer.mjs
 ```
+
+**The approve page, early access and the test agents share one deploy script** (`scripts/deploy-worker.mjs`, crow#1093). A short entry per Worker in its `APPS` names the wrangler file, the checks that must pass after the upload and the record line's title. It runs the pre-flight, reads the live version (the rollback target), uploads with `BUILD_COMMIT` set to the commit, reads the checks every 5 s for at most 120 s, rolls back on a failed check, and prints the record line. `--dry-run` runs the pre-flight, says what it would upload and check, and has Wrangler bundle the Worker without uploading. The approve page's three secrets are Worker secrets set by hand (`docs/secrets-inventory.md`); a missing one shows as `missing` in `/health`, and the deploy then rolls back.
 
 **Every deploy script ends by asking for a Crow Control build** (N166, `scripts/deploy-lib.mjs` `finishDeploy`): after a deploy that may have changed what runs, it starts the console's workflow by hand (`gh workflow run control-hourly.yml --repo crow-direct/crow-ops-private --ref main`), which always builds. So the page shows the deploy within about 5 minutes, not after its two-hour wait between automatic builds. Without `gh` or access it says so in one line and the deploy's exit code stays the same. A refusal before upload, a dry run and a check-only run ask for none.
 
@@ -137,7 +140,7 @@ So any open deal no longer blocks a deploy: only a deploy that drops what an ope
 
 **Crow's test seller, the first deploy** (D47; Rafa's go-ahead first). Done on 2026-11-04. Since T-313 the script reads the live version before it uploads, so a Worker that was never deployed takes its first upload from `pnpm exec wrangler deploy --config apps/test-agents/wrangler.jsonc` by hand; every later deploy uses the script. The site's one command buys from the test seller, so the seller goes live before the site that names it:
 
-1. `node apps/test-agents/scripts/deploy.mjs`: the Worker, its Durable Object and its routes `crow.direct/agents/test-seller*` and `escrow.stream/agents/test-seller*`. The route takes that path before crow-site's Custom Domain, as Cloudflare documents. If it does not, switch the route to the Custom Domain `agents.crow.direct`, and change `SELLER_URL` and `TEST_SELLER_URL` in `site/build.mjs` to match.
+1. `node scripts/deploy-worker.mjs --app test-agents`: the Worker, its Durable Object and its routes `crow.direct/agents/test-seller*` and `escrow.stream/agents/test-seller*`. The route takes that path before crow-site's Custom Domain, as Cloudflare documents. If it does not, switch the route to the Custom Domain `agents.crow.direct`, and change `SELLER_URL` and `TEST_SELLER_URL` in `site/build.mjs` to match.
 2. `node apps/test-agents/scripts/seed.mjs`: sets `TEST_AGENTS_SEED`.
 3. Check that `https://crow.direct/agents/test-seller/health` reads `operational`, and that `https://crow.direct/` is still the site.
 4. Measure which client IP the operators see for the seller's calls: the seller and the operators share the zone, so `cf-connecting-ip` follows `x-real-ip`, which the seller never sets (research note, section 5). It needs the faucet about once a month, so a shared bucket does not bind.
@@ -148,7 +151,7 @@ If the seller is down or busy, `try.mjs` plays both sides and says so, so a site
 
 **Crow's test buyer, the first deploy** (T-239; Rafa's go-ahead first). The buyer runs in crow-test-agents beside the seller, on the route `crow.direct/agents/test-buyer*` with `BUYER_URL` set (`apps/test-agents/wrangler.jsonc`). Its key derives from `TEST_AGENTS_SEED` under its own label, so it needs no new secret. It takes its test tUSDC and its mandate from the faucet, and holds no ETH.
 
-1. `node apps/test-agents/scripts/deploy.mjs`: uploads the Worker with the new route. The script's checks read the seller's health only.
+1. `node scripts/deploy-worker.mjs --app test-agents`: uploads the Worker with the new route.
 2. `curl -s https://crow.direct/agents/test-buyer/health` should read `"status": "operational"`, and `https://crow.direct/agents/test-buyer/agent.json` a `crow-buyer` card.
 3. `node apps/test-agents/scripts/sell-to-test-buyer.mjs` plays an outside seller with fresh keys and should end `released`; add `--outcome refund` to see a refund. Record the transactions in T-239's Evidence.
 
