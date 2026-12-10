@@ -63,7 +63,7 @@ async function heldPrivateDeal(mark: string) {
 }
 
 describe('attack: a disclosure in flight while the rails retire the deal (crow#1076)', () => {
-  it('attack.disclosure-races-retirement: expected outcome, once the deletion record exists no operator holds or replays the opened bodies', async () => {
+  it('attack.disclosure-races-retirement: a disclosure held open at its signer check while the deal retires leaves no operator holding or replaying the opened bodies', async () => {
     const mark = '-race';
     const canaries = [CANARY_D + mark, CANARY_A + mark];
     const d = await heldPrivateDeal(mark);
@@ -74,8 +74,6 @@ describe('attack: a disclosure in flight while the rails retire the deal (crow#1
     const api = world.info.operators[0]!;
     const op = world.operators[0]!.operator as J;
 
-    // Seam: the operator awaits settlement.signerCheck() inside verifyCoSigned, after its deletion check and before it
-    // writes the disclosures map. Hold that await open while the deal reaches its final state and retires.
     const settlement = op.o.settlement;
     const original = settlement.signerCheck;
     let hit!: () => void;

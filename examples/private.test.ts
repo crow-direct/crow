@@ -221,7 +221,7 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     const b64 = (k: Uint8Array) => Buffer.from(k).toString('base64url');
     const body = JSON.stringify({ commitmentId: d.id, publish, keys: { acceptanceKey: b64(d.keys.acceptance), deliverableKey: b64(d.keys.deliverable) } });
     const disclose = (api: string, key: string) => fetch(`${api}/v1/commitments/${d.id}/disclosure`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body });
-    for (const api of world.info.operators) expect(leaks(await (await disclose(api, 'crow1076-disclose')).json(), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
+    for (const api of world.info.operators) expect(leaks(await (await disclose(api, 'disclose-once')).json(), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
     expect(leaks(world.operators.map((o) => o.operator), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
 
     const account = async () => (await (await fetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
@@ -246,7 +246,7 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     expect(record.items.map((i: J) => i.kind).sort()).toEqual(expect.arrayContaining(['cached_response', 'terms_body']));
     expect(leaks(world.operators.map((o) => o.operator), [...canaries, relayed])).toEqual([]);
     for (const op of world.info.operators) {
-      for (const key of ['crow1076-disclose', 'crow1076-after']) {
+      for (const key of ['disclose-once', 'disclose-after']) {
         const res = await disclose(op, key);
         const problem = (await res.json()) as J;
         expect([res.status, problem.type, problem.state], `${op} ${key}`).toEqual([409, 'invalid_state', 'Released']);
