@@ -43,7 +43,7 @@ export const unslack = (s: string) => s
   .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, '@$1')
   .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string; asker?: string; who?: string; text?: string };
+type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string; asker?: string; who?: string; text?: string; rehearsed?: boolean; carded?: boolean };
 type Consent = { asker: string; who: string; requester: string; jobId: string; task: string; seller: string; most: string; text: string; expires: number };
 export const CONSENT_MS = 3_600_000;
 const TASK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/;
@@ -75,6 +75,9 @@ export const askedWhy = (l: J): string => {
 };
 const JOB = /^slack-[A-Z0-9]+-\d+\.\d+$/;
 const REQUEST = /^r-[0-9a-f]{24}$/;
+const CAUSE_TEXT = /^its (?:API|adapter) [a-zA-Z0-9 ;.,'-]{1,120}$/;
+const FINDING = /^(request|grant|seller|task|rules|scope|quote): /;
+const STRUCTURED = /^\s*buy\s*(?:\n|$)/i;
 const kv = (rows: Array<[string, unknown]>) => '```\n' + rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${esc(v)}`).join('\n') + '\n```';
 export const amountText = (base: unknown, token: { symbol: string; decimals: number } = { symbol: 'tUSDC', decimals: 6 }) => {
   if (typeof base !== 'string' || !/^\d+$/.test(base)) return undefined;
@@ -178,6 +181,7 @@ export class CrowSlackApp {
     const raw = String(e.text ?? '').replace(new RegExp(`<@${this.c.botUserId}(?:\\|[^>]*)?>`, 'g'), '').trim();
     const text = unslack(raw);
     const asked = text.replace(TRAILING_REF, '');
+    if (/^tasks[.!?]?$/i.test(asked)) return this.onTasks(e, who, teamId);
     if (OWNER_COMMAND.test(asked)) return this.onOwnerCommand(e, who, teamId, asked);
     const command = /^(status|approve|decline)[.!?]?$/i.exec(text)?.[1]?.toLowerCase();
     if (e.thread_ts && command) return this.onThreadCommand(command, e, who, teamId);
@@ -212,7 +216,38 @@ export class CrowSlackApp {
     this.jobs.delete(jobId);
     this.jobs.set(jobId, job);
     if (this.jobs.size > 500) this.jobs.delete(this.jobs.keys().next().value!);
+    if (STRUCTURED.test(text)) {
+      job.rehearsed = true;
+      const r = await this.runner(['rehearse', this.c.folder, '--job-id', `${jobId}.r`, '--requester', `slack:${teamId}:${who}`, '--reuse-today', '-'], { stdin: text });
+      const rehearsal = r.lines.find((l) => l?.kind === 'rehearsal');
+      if (rehearsal?.pass !== true) return this.rehearsalFailed(job, rehearsal, r);
+    }
     await this.runner(['run', this.c.folder, '--job-id', jobId, '--requester', `slack:${teamId}:${who}`, ...extra, '-'], { stdin: text, onLine: (l) => this.enqueue(job, l) });
+  }
+
+  private async rehearsalFailed(job: JobRef, l: J, r: { stderr: string }): Promise<void> {
+    const findings: string[] = Array.isArray(l?.findings) ? l.findings.filter((f: unknown) => typeof f === 'string' && FINDING.test(f)).slice(0, 6).map((f: string) => Array.from(f).slice(0, 200).join('')) : [];
+    const cause = typeof l?.sellerCauseText === 'string' && CAUSE_TEXT.test(l.sellerCauseText) ? l.sellerCauseText : undefined;
+    const said = typeof l?.sellerSaid === 'string' && l.sellerSaid.trim() ? ` The seller said, quoted as written: \`${esc(Array.from(l.sellerSaid).slice(0, 200).join('')).replace(/`/g, "'")}\`` : '';
+    const owners = l?.owners === true && this.c.owner ? this.c.owner.owners.map((o) => `<@${o}>`).join(' ') : '';
+    const why = cause ? `the seller could not price it: ${cause}` : findings.length ? findings.map((f) => esc(f)).join('; ') : `the rehearsal did not finish: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer').slice(0, 200)}`;
+    await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), owners, `Not bought: the rehearsal before the approval found a problem, so no approver was asked and nothing was paid. ${why}.${said}`), [['job', job.jobId], ['state', 'refused'], ['rehearsal', 'failed']]) });
+  }
+
+  private async onTasks(e: J, who: string, teamId: string): Promise<void> {
+    const thread = String(e.thread_ts ?? e.ts);
+    const owner = this.c.owner?.owners.includes(who) === true && !automated(e) && teamId === this.c.teamId;
+    if (!this.listed(e, who) && !owner) {
+      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Only listed requesters and owners can see the approved tasks.' });
+      return;
+    }
+    const r = await this.runner(['tasks', this.c.folder]);
+    const rows = r.lines.filter((t) => t && TASK.test(String(t.task))).slice(0, 20).map((t) => {
+      const fields = t.fields && typeof t.fields === 'object' ? Object.entries(t.fields as Record<string, J>).slice(0, 8).map(([k, f]) => `${k} (${Array.isArray(f?.values) ? `one of: ${f.values.slice(0, 10).join(', ')}` : f?.type === 'integer' ? `a whole number${Number.isSafeInteger(f.min) && Number.isSafeInteger(f.max) ? ` from ${f.min} to ${f.max}` : ''}` : String(f?.type ?? 'text')})`).join('; ') : '';
+      return `task: ${esc(t.task)}\nseller: ${esc(t.seller)}\nfields: ${esc(fields || 'none')}\nmost: ${esc(this.amount(t.mostBaseUnits) ?? 'unread')}`;
+    });
+    const asker = automated(e) ? '' : `<@${who}>`;
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: rows.length ? `${line(asker, 'Approved tasks. Ask with "@Crow buy", then one line each: task, every field, and optionally budget and purpose.')}\n${rows.map((x) => '```\n' + x + '\n```').join('\n')}` : line(asker, 'No approved tasks could be read.') });
   }
 
   private async onYes(e: J, who: string, teamId: string, text: string): Promise<void> {
@@ -289,6 +324,11 @@ export class CrowSlackApp {
 
   private amount(base: unknown): string | undefined {
     return amountText(base, this.c.token);
+  }
+
+  private exact(base: unknown): string | undefined {
+    const a = this.amount(base);
+    return a?.replace(/^\d+/, (w) => grouped(BigInt(w)));
   }
 
   private ownerOk(e: J, who: string, teamId: string): boolean {
@@ -742,7 +782,8 @@ export class CrowSlackApp {
         const approvers = (Array.isArray(l.approvers) ? l.approvers : []).map((a: string) => a.split(':').pop()).filter((a: string) => /^[UW][A-Z0-9]+$/.test(a));
         const what = buying(l);
         const seller = typeof l.vendorName === 'string' && l.vendorName ? l.vendorName : l.vendor;
-        const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'A requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}.`;
+        job.carded = true;
+        const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Tap Approve purchase to hold ${this.exact(l.total) ?? 'an unread amount'} for ${esc(TASK.test(String(l.task)) ? l.task : 'a purchase')} from ${esc(seller)}.${mention(job.requester) ? ` Asked by ${mention(job.requester)}.` : ''}`;
         const body = this.text(head, [['buying', what], ['seller', seller], ['amount', this.amount(l.total)], ['deliver by', l.deliverBy], ['why asked', askedWhy(l)], ['open until', l.expiresAt], ['job', job.jobId]]);
         const ts = await this.api.post({ channel: job.channel, thread_ts: job.thread, text: body.text, blocks: [
           { type: 'section', text: { type: 'mrkdwn', text: body.text, verbatim: true } },
@@ -753,7 +794,7 @@ export class CrowSlackApp {
           ] },
         ] });
         if (REQUEST.test(String(l.requestId))) this.offers.set(String(l.requestId), { channel: job.channel, ts });
-        await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}. ${esc(askedWhy(l))}.`, { channel: job.channel, ts: job.thread });
+        await this.alerts?.post(`${head} ${esc(askedWhy(l))}.`, { channel: job.channel, ts: job.thread });
         return;
       }
       if ((l.kind === 'proposal.sent' || l.kind === 'quote.ask') && typeof l.budgetBaseUnits === 'string' && /^\d+$/.test(l.budgetBaseUnits)) job.budget = l.budgetBaseUnits;
@@ -812,11 +853,12 @@ export class CrowSlackApp {
       const why = state === 'not_bought' && l.fundsLapsed === true ? (l.restarted === true ? FUNDS_RESTARTED : FUNDS_LAPSED) : state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
       const outcome = String(l.outcome ?? why);
       const sellerSaid = typeof l.sellerSaid === 'string' && l.sellerSaid.trim() ? Array.from(l.sellerSaid).slice(0, 200).join('') : undefined;
-      const said = sellerSaid ? ` The seller said, quoted as written: ` + '`' + esc(sellerSaid).replace(/`/g, "'") + '`' : '';
+      const cause = typeof l.sellerCauseText === 'string' && CAUSE_TEXT.test(l.sellerCauseText) ? ` ${esc(job.seller ?? 'The seller')} could not price it: ${l.sellerCauseText}.` : '';
+      const said = `${cause}${sellerSaid ? ` The seller said, quoted as written: ` + '`' + esc(sellerSaid).replace(/`/g, "'") + '`' : ''}`;
       const late = state === 'refused' || state === 'not_bought' ? lateLine(l.late) : undefined;
       const noOffer = state === 'not_bought' && /^no offer: no offer from the seller within (\d+) s/.exec(outcome);
       if (noOffer) await this.alerts?.post(`No offer: ${esc(job.seller ?? 'the seller')} sent no offer for ${esc(job.task ?? 'a purchase')} before the wait ended (${Math.round(Number(noOffer[1]) / 60)} min). Nothing was paid.`, { channel: job.channel, ts: job.thread });
-      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${late ? `The ${late.slice(4)}.` : esc(outcome).slice(0, 200)}${said}`, { channel: job.channel, ts: job.thread });
+      else if (state !== 'declined' && !(job.rehearsed && !job.carded && (state === 'refused' || state === 'not_bought'))) await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${late ? `The ${late.slice(4)}.` : esc(outcome).slice(0, 200)}${said}`, { channel: job.channel, ts: job.thread });
       await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${late ?? why}.${said}`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
     } catch (e) {
       this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);

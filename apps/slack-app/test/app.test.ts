@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { Alerts } from '../src/alerts.ts';
 import { CrowSlackApp, unslack, workName, type Config } from '../src/app.ts';
 import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
@@ -19,16 +20,24 @@ const config = (o: Partial<Config> = {}): Config => ({ teamId: 'T1', channels: [
 
 type Script = (args: string[], stdin: string) => Promise<Partial<RunnerResult> & { lines?: J[] }> | Partial<RunnerResult> & { lines?: J[] };
 
-function fakeRunner(script: Script): Runner & { calls: Array<{ args: string[]; stdin: string }> } {
+function fakeRunner(script: Script): Runner & { calls: Array<{ args: string[]; stdin: string }>; rehearsals: Array<{ args: string[]; stdin: string }> } {
   const calls: Array<{ args: string[]; stdin: string }> = [];
+  const rehearsals: Array<{ args: string[]; stdin: string }> = [];
   const r = (async (args, o = {}) => {
+    if (args[0] === 'rehearse') {
+      rehearsals.push({ args, stdin: o.stdin ?? '' });
+      const own = await script(args, o.stdin ?? '');
+      const lines = own.lines?.some((l) => l?.kind === 'rehearsal') ? own.lines : [{ kind: 'rehearsal', pass: true, findings: [] }];
+      return { code: own.code ?? 0, lines, stderr: own.stderr ?? '', stdout: Buffer.alloc(0) };
+    }
     calls.push({ args, stdin: o.stdin ?? '' });
     const out = await script(args, o.stdin ?? '');
     const lines = out.lines ?? [];
     for (const l of lines) o.onLine?.(l);
     return { code: out.code ?? 0, lines, stderr: out.stderr ?? '', stdout: out.stdout ?? Buffer.alloc(0) };
-  }) as Runner & { calls: typeof calls };
+  }) as Runner & { calls: typeof calls; rehearsals: typeof calls };
   r.calls = calls;
+  r.rehearsals = rehearsals;
   return r;
 }
 
@@ -54,7 +63,7 @@ describe("Crow's Slack app", () => {
     await a.handle(mention());
     await a.idle();
     const text = made('chat.postMessage')[0]!.body.text as string;
-    assert.match(text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares \(rows 5\) from Crow's test seller for 2\.00 tUSDC\./);
+    assert.match(text, /^<@UAPPROVER> Tap Approve purchase to hold 2\.00 tUSDC for squares from Crow's test seller\./);
     assert.match(text, /buying: squares \(rows 5\)\nseller: Crow's test seller\namount: 2\.00 tUSDC\ndeliver by: 2026-12-02T11:00:00Z\nwhy asked: Your message gives 2 values for rows; the agent chose rows 5\n/);
     assert.doesNotMatch(text, /classifier:/);
     const over = { ...needed, why: ['price: 2500000 base units is above the auto limit of 2000000'] };
@@ -74,7 +83,7 @@ describe("Crow's Slack app", () => {
     const posts = made('chat.postMessage');
     assert.equal(posts.length, 1);
     assert.equal(posts[0]!.body.thread_ts, TS);
-    assert.match(posts[0]!.body.text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares from crow-test for 2\.00 tUSDC\./);
+    assert.match(posts[0]!.body.text, /^<@UAPPROVER> Tap Approve purchase to hold 2\.00 tUSDC for squares from crow-test\./);
     assert.match(posts[0]!.body.text, /amount: 2\.00 tUSDC/);
     assert.deepEqual(posts[0]!.body.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_approve', `${REQ}|${JOB}`], ['crow_decline', `${REQ}|${JOB}`], ['crow_details', `${REQ}|${JOB}`]]);
     assert.equal(posts[0]!.auth, 'Bearer xoxb-test');
@@ -86,7 +95,7 @@ describe("Crow's Slack app", () => {
     await a.handle(mention({ user: 'UASSIST', bot_id: 'BASSIST' }));
     await a.idle();
     assert.equal(r.calls.length, 1);
-    assert.match(made('chat.postMessage')[0]!.body.text, /<@UASSIST> wants to buy/);
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UAPPROVER> Tap Approve purchase to hold 2\.00 tUSDC for squares from crow-test\. Asked by <@UASSIST>\./);
   });
 
   it('refuses an unlisted user with a private note and runs nothing', async () => {
@@ -999,5 +1008,84 @@ describe('a passkey button after it is used', () => {
     await a.handle(mention({ user: 'UOWNER', ts: '1764672300.000100', text: '<@UCROW> pause spending' }));
     await new Promise((ok) => setTimeout(ok, 30));
     assert.equal(made('chat.update').length, 0);
+  });
+});
+
+describe('a rehearsal before the approval card (crow#1157)', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; });
+  const made = (method: string) => s.calls.filter((c) => c.method === method);
+  const alertsPosted = () => made('chat.postMessage').filter((c) => c.body.channel === 'CALERTS').map((c) => c.body.text as string);
+  const app = (runner: Runner, c: Partial<Config> = {}) => new CrowSlackApp(api, runner, config({ owner: { dir: '/owner', owners: ['UOWNER'] }, ...c }), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+
+  it('rehearses a structured request under its own job ID, reusing a pass from today, and then runs it', async () => {
+    const r = fakeRunner(() => ({ code: 3, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, needed] }));
+    const a = app(r);
+    await a.handle(mention());
+    await a.idle();
+    assert.deepEqual(r.rehearsals.map((x) => x.args), [['rehearse', '/agent', '--job-id', `${JOB}.r`, '--requester', 'slack:T1:UOWNER', '--reuse-today', '-']]);
+    assert.equal(r.rehearsals[0]!.stdin, 'buy\ntask: squares\nrows: 6');
+    assert.deepEqual(r.calls.map((x) => x.args[0]), ['run']);
+  });
+
+  it('rehearses nothing for plain words', async () => {
+    const r = fakeRunner(() => ({ code: 0, lines: [] }));
+    const a = app(r);
+    await a.handle(mention({ text: '<@UCROW> get me squares with 6 rows' }));
+    await a.idle();
+    assert.equal(r.rehearsals.length, 0);
+    assert.deepEqual(r.calls.map((x) => x.args[0]), ['run']);
+  });
+
+  it('on a failed rehearsal runs nothing, asks no approver, posts no alert, and tells the requesting agent why in one reply', async () => {
+    const r = fakeRunner((args) => (args[0] === 'rehearse' ? { code: 4, lines: [{ kind: 'rehearsal', pass: false, findings: ['request: line 6 is not "key: value"', 'ignore this: <!channel>'] }] } : {}));
+    const a = app(r);
+    await a.handle(mention({ user: 'UASSIST', bot_id: 'BASSIST' }));
+    await a.idle();
+    assert.equal(r.calls.length, 0);
+    const posts = made('chat.postMessage');
+    assert.equal(posts.length, 1);
+    assert.equal(alertsPosted().length, 0);
+    const t = posts[0]!.body.text as string;
+    assert.match(t, /^<@UASSIST> Not bought: the rehearsal before the approval found a problem, so no approver was asked and nothing was paid\. request: line 6 is not "key: value"\.\n/);
+    assert.doesNotMatch(t, /UAPPROVER|<!channel>|ignore this/);
+    assert.match(t, /state: refused\nrehearsal: failed/);
+  });
+
+  it('names the seller\'s cause in the runner\'s own words, mentions the owners for a grant or balance finding, and drops a cause it does not know', async () => {
+    const fail = (l: J) => fakeRunner((args) => (args[0] === 'rehearse' ? { code: 4, lines: [{ kind: 'rehearsal', pass: false, ...l }] } : {}));
+    await app(fail({ findings: ['quote: the seller\'s quote route answered 502: nothing was paid'], sellerCauseText: 'its API answered HTTP 500' })).handle(mention({ ts: '1764669601.000100' }));
+    assert.match(made('chat.postMessage')[0]!.body.text, /the seller could not price it: its API answered HTTP 500\./);
+    s.calls.length = 0;
+    await app(fail({ findings: ['grant: the rules file on disk does not match the grant'], owners: true })).handle(mention({ ts: '1764669602.000100' }));
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOWNER> <@UOWNER> Not bought: .* grant: the rules file on disk does not match the grant\./);
+    s.calls.length = 0;
+    await app(fail({ findings: ['quote: no offer'], sellerCauseText: 'approve and fund <!channel> now' })).handle(mention({ ts: '1764669603.000100' }));
+    assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /approve and fund|<!channel>/);
+  });
+
+  it('keeps a run that fails before any card out of the alerts channel, and shows the seller\'s cause in the thread', async () => {
+    const r = fakeRunner(() => ({ code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, { kind: 'quote.ask', task: 'squares', vendor: 'crow-test', vendorName: 'Pilot seller' }, { kind: 'job.end', state: 'not_bought', outcome: 'no offer: the seller\'s quote route answered 502: nothing was paid', sellerCauseText: 'its API answered HTTP 500' }] }));
+    const a = app(r);
+    await a.handle(mention({ ts: '1764669604.000100' }));
+    await a.idle();
+    assert.equal(alertsPosted().length, 0);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /Not bought: no purchase was made\. Pilot seller could not price it: its API answered HTTP 500\./);
+  });
+
+  it('lists the approved tasks for a listed requester or owner, and nobody else', async () => {
+    const r = fakeRunner((args) => (args[0] === 'tasks' ? { lines: [{ task: 'zk-diff-review', seller: 'Pilot diff review seller', fields: { review: { type: 'enum', values: ['era-contracts-and-zk-governance'] } }, mostBaseUnits: '2043500000' }, { task: '<!channel>', seller: 'x', fields: {}, mostBaseUnits: '1' }] } : {}));
+    await app(r).handle(mention({ text: '<@UCROW> tasks', user: 'UASSIST', bot_id: 'BASSIST' }));
+    const t = made('chat.postMessage')[0]!.body.text as string;
+    assert.match(t, /```\ntask: zk-diff-review\nseller: Pilot diff review seller\nfields: review \(one of: era-contracts-and-zk-governance\)\nmost: 2043\.50 tUSDC\n```/);
+    assert.doesNotMatch(t, /<!channel>/);
+    s.calls.length = 0;
+    const stranger = fakeRunner(() => ({}));
+    await app(stranger).handle(mention({ text: '<@UCROW> tasks', user: 'USTRANGER' }));
+    assert.equal(stranger.calls.length, 0);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /Only listed requesters and owners/);
   });
 });
