@@ -2,7 +2,7 @@ import { holdbackDomain, parseOperatorStatus, parsePage, parseReceipt, verifyMes
 import { Holdback, requestOf } from '@holdback/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Operator, simRegistry, type LogEntry } from './index.js';
-import { asOperation, hex32, holdOf, world, type World } from './_world.js';
+import { adjudicatorsOf, asOperation, hex32, holdOf, world, type World } from './_world.js';
 
 let w: World;
 let base: string;
@@ -101,7 +101,7 @@ describe('mutations', () => {
 
 describe('startup guards apply to every operator', () => {
   it('constructing an Operator directly runs the guards', async () => {
-    const registry = simRegistry(w.chain);
+    const registry = simRegistry(w.chain, adjudicatorsOf(w.cast));
     const options = { settlement: w.chain, registry, signerKey: `0x${'22'.repeat(32)}` as const, operatorId: 'direct' };
     expect(() => new Operator({ ...options, env: { STRIPE_SECRET_KEY: 'sk_live_x' } })).toThrow(/sk_test_/);
     expect(() => new Operator({ ...options, env: {}, registry: { ...registry, chainId: 31_313_313 } })).toThrow(/allowlist/);

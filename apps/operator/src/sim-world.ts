@@ -10,7 +10,7 @@ import { testAccount, type TestAccount } from './accounts.js';
 import { MemoryFeedbackStore, ReportLimiter } from './feedback.js';
 import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
-import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
+import { DEFAULT_FAUCET_GRANT, noBond, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
 import { FileUses, MapStorage, Retirement } from './retire.js';
 import { TUSD } from './units.js';
@@ -129,7 +129,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     mandates,
     members: [],
     balances: Object.fromEntries(accounts.map((a) => [a.address, balance.toString()])),
-    bonds: Object.fromEntries(adjKeys.map((a) => [a.keys.address, { junior: bond.toString(), senior: '0' }])),
     ...(options.profile ? { profile: options.profile } : {}),
   };
   const chain = new SimChain(genesis);
@@ -139,12 +138,12 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const store = new MemoryCiphertextStore();
   const latest = new Map<Hex32, Judgment>();
   const all = new Map<Hex32, Map<string, Judgment>>();
-  const base = simRegistry(chain);
+  const base = simRegistry(chain, adjKeys.map((a) => a.keys.address));
   const registrations = base.registrations!;
   const domain = holdbackDomain(SIM_CHAIN_ID);
   const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
     const r = await registrations.get(address);
-    return r ? ({ ...r.record, pool: { ...(await base.pool!(address)), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
+    return r ? ({ ...r.record, pool: { ...noBond(TOKEN), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
   };
 
   const faucetPrincipal = worldAccount('sim-faucet-principal');

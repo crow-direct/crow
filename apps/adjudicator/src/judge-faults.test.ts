@@ -86,8 +86,7 @@ const T570_VERSIONS = {
 async function world(o: WorldOptions = {}) {
   const cast = simCast('t570-faults');
   const club = simClub(cast.appeal.address);
-  const bond = 10_000_000_000n;
-  const chain = new SimChain(await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: bond, fallback: bond, appeal: bond } }));
+  const chain = new SimChain(await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } }));
   const blobs = new Map<string, Uint8Array>();
   const records = new Map<string, Judgment>();
   const registrations = new Map<string, AdjudicatorRegistration>();
@@ -224,10 +223,6 @@ async function delivered(csv: string, o: WorldOptions = {}) {
 
 type World = Awaited<ReturnType<typeof world>>;
 const balanceOf = async (w: World, a: Address) => BigInt((await w.chain.balances([a]))[a]!.amount);
-const poolTotal = (w: World, a: Address) => {
-  const p = w.chain.pool(a);
-  return p.junior + p.senior;
-};
 const primaryPanel = (w: World) => {
   const p = selectPanel({ registry, seed: w.primary.adj.seedFor(w.id), commitmentId: w.id, size: w.primary.adj.policy.panelSize, minFamilies: w.primary.adj.policy.minFamilies });
   if (!p.ok) throw new Error(p.error);
@@ -359,34 +354,31 @@ describe('T-570: a judge that answers after the timeout is no vote', () => {
   });
 });
 
-describe('T-570: on SimChain a judge fault at the appeal does not drain the appeal bond (L3-1, D27a)', () => {
+describe('T-570: on SimChain a judge fault at the appeal never pays the seller on a flagged escalation (L3-1, D27a; crow-spec ADR-0072, D132)', () => {
   async function escalatedFlagged() {
     const w = await delivered(INJECTED_CSV);
     expect((await w.primary.adj.runOnce()).decided).toEqual([{ commitmentId: w.id, role: 'primary', outcome: 'escalate' }]);
-    expect(w.chain.pool(w.cast.appeal.address as Address).reserved).toBe(BigInt(w.terms.price.amount));
     w.chain.advance(5);
     return w;
   }
 
-  it('control: an appeal adjudicator that signs nothing lets the default outcome pay the seller from its bond', async () => {
+  it('control: an appeal adjudicator that signs nothing leaves the default outcome, which refunds the buyer and pays the seller nothing', async () => {
     const w = await escalatedFlagged();
     const sellerBefore = await balanceOf(w, w.cast.seller.address);
-    const bondBefore = poolTotal(w, w.cast.appeal.address);
+    const buyerBefore = await balanceOf(w, w.cast.buyer.address);
     w.chain.advance(301);
     must(await w.chain.trigger(w.id, 'default'));
     must(await w.chain.trigger(w.id, 'apply_default'));
-    const paid = (await balanceOf(w, w.cast.seller.address)) - sellerBefore;
-    expect(paid).toBeGreaterThan(0n);
-    expect(bondBefore - poolTotal(w, w.cast.appeal.address)).toBe(paid);
+    expect(await balanceOf(w, w.cast.seller.address)).toBe(sellerBefore);
+    expect((await balanceOf(w, w.cast.buyer.address)) - buyerBefore).toBe(BigInt(w.terms.price.amount) + BigInt(w.terms.adjudication.fee.amount));
   });
 
   const FAMILIES = ['claude', 'gpt', 'qwen'];
   const CASES = FAULTS.flatMap(([name, fault], i) => [[name, FAMILIES[i % 3]!, fault], [name, FAMILIES[(i + 1) % 3]!, fault]] as Array<[string, string, FakeScript[string]]>);
-  it.each(CASES)('every judge %s in family %s and the rest pass: the appeal signs reject, the default is refused, the bond pays nothing', async (_name, family, fault) => {
+  it.each(CASES)('every judge %s in family %s and the rest pass: the appeal signs reject, the default is refused, the seller is paid nothing', async (_name, family, fault) => {
     const w = await escalatedFlagged();
     const sellerBefore = await balanceOf(w, w.cast.seller.address);
     const buyerBefore = await balanceOf(w, w.cast.buyer.address);
-    const bondBefore = poolTotal(w, w.cast.appeal.address);
     w.judges.script = downFamily(family, fault);
     expect((await w.appeal.adj.runOnce()).decided).toEqual([{ commitmentId: w.id, role: 'appeal', outcome: 'reject' }]);
     expect(w.chain.escrowState(w.id)?.kind).toBe('Refunded');
@@ -395,42 +387,36 @@ describe('T-570: on SimChain a judge fault at the appeal does not drain the appe
     expect((await w.chain.trigger(w.id, 'apply_default')).ok).toBe(false);
     expect(await balanceOf(w, w.cast.seller.address)).toBe(sellerBefore);
     expect((await balanceOf(w, w.cast.buyer.address)) - buyerBefore).toBe(BigInt(w.terms.price.amount));
-    expect(poolTotal(w, w.cast.appeal.address)).toBe(bondBefore);
-    expect(w.chain.pool(w.cast.appeal.address as Address).reserved).toBe(0n);
   });
 
-  it.each(FAULTS.filter(([n]) => !FILTERED.has(n)))('known gap (D27g): unflagged, two families %s at the appeal: no decision, and the default pays the seller from the appeal bond', async (_name, fault) => {
+  it.each(FAULTS.filter(([n]) => !FILTERED.has(n)))('known gap (D27g): unflagged, two families %s at the appeal: no decision, and the default refunds the buyer', async (_name, fault) => {
     const w = await delivered(DEMO_CSV);
     w.judges.script = { ...downFamily('gpt', 'timeout'), ...downFamily('qwen', 'timeout') };
     expect((await w.primary.adj.runOnce()).decided).toEqual([{ commitmentId: w.id, role: 'primary', outcome: 'escalate' }]);
     w.chain.advance(5);
     w.judges.script = { ...downFamily('gpt', fault), ...downFamily('qwen', fault) };
     const sellerBefore = await balanceOf(w, w.cast.seller.address);
-    const bondBefore = poolTotal(w, w.cast.appeal.address);
     const r = await w.appeal.adj.runOnce();
     expect(r.decided).toEqual([]);
     expect(w.chain.escrowState(w.id)?.kind).toBe('Escalated');
     w.chain.advance(301);
     must(await w.chain.trigger(w.id, 'default'));
     must(await w.chain.trigger(w.id, 'apply_default'));
-    const paid = (await balanceOf(w, w.cast.seller.address)) - sellerBefore;
-    expect(paid).toBe(200_000_000n);
-    expect(bondBefore - poolTotal(w, w.cast.appeal.address)).toBe(paid);
+    expect(w.chain.escrowState(w.id)?.kind).toBe('Refunded');
+    expect(await balanceOf(w, w.cast.seller.address)).toBe(sellerBefore);
   });
 
-  it.each(FAULTS.filter(([n]) => FILTERED.has(n)))('unflagged, two families %s at the appeal: the appeal signs reject, the default is refused, the bond pays nothing', async (_name, fault) => {
+  it.each(FAULTS.filter(([n]) => FILTERED.has(n)))('unflagged, two families %s at the appeal: the appeal signs reject, the default is refused, the seller is paid nothing', async (_name, fault) => {
     const w = await delivered(DEMO_CSV);
     w.judges.script = { ...downFamily('gpt', 'timeout'), ...downFamily('qwen', 'timeout') };
     expect((await w.primary.adj.runOnce()).decided).toEqual([{ commitmentId: w.id, role: 'primary', outcome: 'escalate' }]);
     w.chain.advance(5);
     w.judges.script = { ...downFamily('gpt', fault), ...downFamily('qwen', fault) };
     const sellerBefore = await balanceOf(w, w.cast.seller.address);
-    const poolBefore = poolTotal(w, w.cast.appeal.address);
     expect((await w.appeal.adj.runOnce()).decided).toEqual([{ commitmentId: w.id, role: 'appeal', outcome: 'reject' }]);
     w.chain.advance(301);
     expect((await w.chain.trigger(w.id, 'default')).ok).toBe(false);
     expect(await balanceOf(w, w.cast.seller.address)).toBe(sellerBefore);
-    expect(poolTotal(w, w.cast.appeal.address)).toBe(poolBefore);
   });
 });
 

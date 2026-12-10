@@ -156,7 +156,7 @@ beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {}, pollMs: 50 });
   extra = await startOperator({
     settlement: world.chain,
-    registry: simRegistry(world.chain),
+    registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)),
     signerKey: testAccount('t015-operator').privateKey,
     operatorId: 't015-refuses',
     env: {},
@@ -165,7 +165,7 @@ beforeAll(async () => {
   });
   feeNode = await startOperator({
     settlement: world.chain,
-    registry: simRegistry(world.chain),
+    registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)),
     signerKey: testAccount('t029-operator').privateKey,
     operatorId: 't029-fee',
     env: {},
