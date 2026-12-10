@@ -31,6 +31,8 @@ contract CureHandler is CureBase {
     uint256 public escalatedCureTried;
     uint256 public escalatedCureLanded;
     uint256 public deadlineMoved;
+    uint256 public staleSettled;
+    uint256 public currentSettleRefused;
     string public lastViolation;
 
     constructor() {
@@ -211,6 +213,43 @@ contract CureHandler is CureBase {
         try rules.earlyAccept(t, e, d, "", k) {
             _close(id, before);
         } catch {
+            revert Refused();
+        }
+    }
+
+    function settle(uint256 dealSeed, uint256 which) external {
+        (, H.Terms memory t, bytes32 id) = _pick(dealSeed);
+        IHoldbackRules.Stage before = _stage(id);
+        bytes32 posted = rules.deliveryHashOf(id);
+        H.Mutual memory m;
+        if (which % 4 == 0) {
+            m.deliveryHash = bytes32(0);
+        } else if (which % 4 == 1 && _returned[id].length > 0) {
+            m.deliveryHash = _returned[id][(which >> 8) % _returned[id].length];
+        } else {
+            m.deliveryHash = posted;
+        }
+        m.hasDelivery = m.deliveryHash != bytes32(0);
+        m.payouts = new H.Payout[](1);
+        m.payouts[0] = H.Payout(which & 4 == 0 ? t.sellerPayoutAddress : t.buyerPaymentAddress, t.price);
+        m.expiresAt = type(uint64).max;
+        bytes32 h = hx.mutual(id, t.token, m);
+        m.buyerSignature = _sign(BUYER_PK, h);
+        m.sellerSignature = _sign(SELLER_PK, h);
+        H.KeyProof memory none;
+        bool current = m.deliveryHash == posted;
+        (_reason, _decider) = (3, 0);
+        try rules.mutualSettle(t, m, _noDelivery(), none) {
+            if (!current) {
+                staleSettled++;
+                _flag("a settlement naming another delivery than the posted one landed");
+            }
+            _close(id, before);
+        } catch {
+            if (current && before == IHoldbackRules.Stage.Held && block.timestamp < _pi(t).authorizationExpiry) {
+                currentSettleRefused++;
+                _flag("a settlement naming the posted delivery was refused in Held");
+            }
             revert Refused();
         }
     }
