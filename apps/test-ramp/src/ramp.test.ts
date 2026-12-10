@@ -15,6 +15,7 @@ import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, sh
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { cleanLabel, defaultLabel } from './labels.ts';
 import { REQUEST_PAGE } from './request-page.ts';
+import { health } from './app.ts';
 
 describe('passkey names', () => {
   it('names a new passkey with the local date and time, so two made a minute apart differ', () => {
@@ -94,6 +95,24 @@ describe('test-money guards', () => {
 
   it.each([11155111, 31337])('accepts chain ID %i', (id) => {
     expect(() => chainGuard(id)).not.toThrow();
+  });
+});
+
+describe('/health', () => {
+  const rpc = (result: string | Error) => (async () => (result instanceof Error ? Promise.reject(result) : new Response(JSON.stringify({ result })))) as unknown as typeof fetch;
+  const ALL = { STRIPE_SECRET_KEY: 'present', STRIPE_WEBHOOK_SECRET: 'present', RAMP_GAS_KEY: 'present' };
+  it.each([
+    ['all present', { ...okEnv, BUILD_COMMIT: 'c'.repeat(40) }, rpc('0xaa36a7'), { status: 'operational', commit: 'c'.repeat(40), rpc: 'answers', secrets: ALL }],
+    ['a secret missing', { ...okEnv, STRIPE_WEBHOOK_SECRET: undefined }, rpc('0x7a69'), { status: 'degraded', commit: null, rpc: 'answers', secrets: { ...ALL, STRIPE_WEBHOOK_SECRET: 'missing' }, reason: 'STRIPE_WEBHOOK_SECRET is not set' }],
+    ['the RPC silent', okEnv, rpc(new Error('timeout')), { status: 'degraded', commit: null, rpc: 'no answer', secrets: ALL, reason: 'the RPC does not answer' }],
+    ['the RPC on mainnet', okEnv, rpc('0x1'), { status: 'degraded', commit: null, rpc: 'wrong chain', secrets: ALL, reason: 'the RPC serves a chain other than Sepolia' }],
+    ['nothing set', {}, rpc('0xaa36a7'), { status: 'degraded', commit: null, rpc: 'not set', secrets: { STRIPE_SECRET_KEY: 'missing', STRIPE_WEBHOOK_SECRET: 'missing', RAMP_GAS_KEY: 'missing' }, reason: 'the RPC is not set; STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RAMP_GAS_KEY are not set' }],
+  ])('names the commit and reports the RPC and each secret by name only: %s', async (_, env, fetchImpl, want) => {
+    const r = await health(env, fetchImpl);
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(JSON.parse(body)).toEqual(want);
+    for (const v of ['sk_test_x', 'whsec_x', '127.0.0.1']) expect(body).not.toContain(v);
   });
 });
 

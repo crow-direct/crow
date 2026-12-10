@@ -17,14 +17,15 @@ const REQ = 'r-0123456789abcdef01234567';
 const config = (o: Partial<Config> = {}): Config => ({ teamId: 'T1', channels: ['C1'], requesters: ['UOWNER'], approvers: ['UAPPROVER'], folder: '/agent', deliver: 'hash', maxFileBytes: 1_000_000, botUserId: 'UCROW', botId: 'BCROW', ...o });
 
 function fakeRunner(lines: J[]): Runner {
-  return (async (_args, o = {}) => {
+  return (async (args, o = {}) => {
+    if (args[0] === 'rehearse') return { code: 0, lines: [{ kind: 'rehearsal', pass: true, findings: [] }], stderr: '', stdout: Buffer.alloc(0) } as RunnerResult;
     for (const l of lines) o.onLine?.(l);
     return { code: 0, lines, stderr: '', stdout: Buffer.alloc(0) } as RunnerResult;
   }) as Runner;
 }
 
 let n = 0;
-const mention = () => ({ type: 'events_api', envelope_id: `a${++n}`, payload: { team_id: 'T1', event_id: `EvA${n}`, event: { type: 'app_mention', channel: 'C1', ts: `176466${String(n).padStart(4, '0')}.000100`, text: '<@UCROW> buy\ntask: arm-run', user: 'UOWNER' } } });
+const mention = () => ({ type: 'events_api', envelope_id: `a${++n}`, payload: { team_id: 'T1', event_id: `EvA${n}`, event: { type: 'app_mention', channel: 'C1', ts: `176466${String(n).padStart(4, '0')}.000100`, text: '<@UCROW> Get me one recorded arm run', user: 'UOWNER' } } });
 
 const JOURNEY = [
   { kind: 'job.start', requester: 'slack:T1:UOWNER' },
@@ -53,7 +54,7 @@ describe('the alerts channel', () => {
     assert.equal(posted.length, 4);
     assert.match(posted[0]!, /^Proposal approved by the rehearsal lab: offer for arm-run at 20\.00 tUSDC in total against a budget of 20\.00 tUSDC\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
     posted.shift();
-    assert.match(posted[0]!, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy arm-run from lab for 20\.00 tUSDC\. Price above the automatic limit\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
+    assert.match(posted[0]!, /^<@UAPPROVER> Tap Approve purchase to hold 20\.00 tUSDC for arm-run from lab\. Asked by <@UOWNER>\. Price above the automatic limit\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
     assert.match(posted[1]!, /^Payment held: 20\.00 tUSDC for arm-run from the rehearsal lab, pending delivery verification\. </);
     assert.match(posted[2]!, /^Delivered and paid: arm-run from the rehearsal lab, 20\.00 tUSDC, released\. </);
     assert.ok(s.calls.filter((c) => c.method === 'chat.postMessage' && c.body.channel === 'CALERTS').every((c) => c.body.thread_ts === undefined));
