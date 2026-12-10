@@ -20,7 +20,7 @@ Run for this page on 2026-11-12, on the lane `contracts-audit-ready` at `ba941e0
 
 **Cut on purpose** (each with what leaves, what stays and what a party loses in ADR-0031):
 
-1. **Party appeals and bonds** (decided by Rafa, D57; not in phase one, and since crow-spec ADR-0072, D132, not on SimChain either). `HoldbackBonds.sol` left, with the appeal entry points and the appeal state. A wrong first decision has no remedy on chain; the loss is bounded by one deal's price and fee.
+1. **Party appeals and bonds** (decided by Rafa, D57; not in phase one, and since crow-spec ADR-0072, D133, not on SimChain either). `HoldbackBonds.sol` left, with the appeal entry points and the appeal state. A wrong first decision has no remedy on chain; the loss is bounded by one deal's price and fee.
 2. **Any token per deal.** A deployment serves one token, fixed at deploy as the immutable `TOKEN`; terms that name another token do not fund.
 3. **Permit2 funding** (not in phase one). The hold funds by one ERC-3009 authorization through CPP's ERC-3009 collector.
 4. **Payouts to third addresses** in a mutual settlement (decided by Rafa, D58). It pays the buyer's payment address and the seller's payout address only, and the event for a third-party payout left with the feature. It can return without another change to the signed terms (ADR-0033 §9).
@@ -125,7 +125,7 @@ The public-audit cross-check lists the published audits of CPP and Solady, and o
 
 - The hosting of the demo Workers: Cloudflare Workers, the Durable Object, the wrangler files and the deploy script (`apps/demo-cloud`).
 - The site (`site/`, `apps/site`) and the early-access sign-up Worker.
-- SimChain (`packages/settlement/sim`): an in-process simulation that holds no funds. It runs no party appeal and no bond (crow-spec ADR-0072, D132). Differential tests compare it with the contracts (`pnpm snap --settlement=local`).
+- SimChain (`packages/settlement/sim`): an in-process simulation that holds no funds. It runs no party appeal and no bond (crow-spec ADR-0072, D133). Differential tests compare it with the contracts (`pnpm snap --settlement=local`).
 - The test tokens and local helpers in `contracts/script/`: `TestUSDC.sol`, `LocalUSDC.sol`, `LocalMulticall3.sol`, and `SimBeacon.sol`, the local-chain beacon, whose constructor refuses any chain but 31337.
 - The founders' console (Crow Control). It lives in a private repository, outside this one [documented: `docs/operations.md`].
 - The third-party code above, and the controls a token issuer holds over its own token ([`SECURITY.md`](../../SECURITY.md); residual 1).

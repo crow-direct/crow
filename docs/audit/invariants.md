@@ -1,6 +1,6 @@
 # Invariants
 
-The phase-one contracts are checked against the stateful-fuzzing invariants of `RulesInvariants.t.sol`, the commitment state machine, and the properties of a TLA+ model in two profiles. This page lists each property in plain words, the test or model property that checks it, and the contract functions it constrains. A property that a mutant breaks must make its check fail; that is how each invariant was shown to bite (T-203) [documented: the NatSpec of `RulesInvariants.t.sol`]. Where this page names the formal model's full profile it says so; SimChain runs no party appeal and no bond (crow-spec ADR-0072, D132).
+The phase-one contracts are checked against the stateful-fuzzing invariants of `RulesInvariants.t.sol`, the commitment state machine, and the properties of a TLA+ model in two profiles. This page lists each property in plain words, the test or model property that checks it, and the contract functions it constrains. A property that a mutant breaks must make its check fail; that is how each invariant was shown to bite (T-203) [documented: the NatSpec of `RulesInvariants.t.sol`]. Where this page names the formal model's full profile it says so; SimChain runs no party appeal and no bond (crow-spec ADR-0072, D133).
 
 Labels: **measured** (read from the named file at the frozen commit, or produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading). The frozen commit is the annotated tag `contracts-phase-one-1`, whose `contracts/src` equals the deployment record's `commit` ([`scope.md`](scope.md)). Contract code is cited by function name in `HoldbackRules.sol` at that commit; test code by file and function name.
 
@@ -77,7 +77,7 @@ The contract refuses at funding terms whose deadlines are not strictly ordered `
 
 ## The formal model
 
-`formal/Holdback.tla` models the state machine of `packages/core/src/state.ts` in two profiles: full, which SimChain runs, and phase one, which the contracts run; neither has party appeals or bonds (crow-spec ADR-0072, D132) [documented: `formal/README.md`, "The two profiles"]. `formal/check.sh` runs TLC on the safety configs `phase-one/safety-*.cfg` and `full/safety-*.cfg`, the liveness configs `phase-one/live-<actor>.cfg` and `full/live-<actor>.cfg`, the reach witnesses of `formal/reach.list`, and the planted faults `broken/phase-one/<name>.cfg` and `broken/full/<name>.cfg`, each of which must fail.
+`formal/Holdback.tla` models the state machine of `packages/core/src/state.ts` in two profiles: full, which SimChain runs, and phase one, which the contracts run; neither has party appeals or bonds (crow-spec ADR-0072, D133) [documented: `formal/README.md`, "The two profiles"]. `formal/check.sh` runs TLC on the safety configs `phase-one/safety-*.cfg` and `full/safety-*.cfg`, the liveness configs `phase-one/live-<actor>.cfg` and `full/live-<actor>.cfg`, the reach witnesses of `formal/reach.list`, and the planted faults `broken/phase-one/<name>.cfg` and `broken/full/<name>.cfg`, each of which must fail.
 
 | Property | Kind | Profile | In plain words | Contract counterpart |
 | --- | --- | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 ## Summary
 
-This page lists every state a deal can be in on chain under the phase-one contracts: the rules contract and the Commerce Payments escrow, at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). Phase one has no party appeals and no bonds (D57). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D132); this page does not describe it. The model of the contracts the live demo settled on until 2026-11-13 (EIP-712 domain 0.7, with party appeals and the bond vault) is `main`'s version of this page at commit `e29d387`; this page calls it the 0.7 model. This page changes no code.
+This page lists every state a deal can be in on chain under the phase-one contracts: the rules contract and the Commerce Payments escrow, at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). Phase one has no party appeals and no bonds (D57). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133); this page does not describe it. The model of the contracts the live demo settled on until 2026-11-13 (EIP-712 domain 0.7, with party appeals and the bond vault) is `main`'s version of this page at commit `e29d387`; this page calls it the 0.7 model. This page changes no code.
 
 - **Each legal word is one row of section 9.3** (P01 to P17), and each row names the function that writes it [measured: read in `HoldbackRules.sol`].
 - **Every other combination is illegal** (section 4), each with the code that makes it unreachable [inferred from reading every write to the word]. `invariant_legalDealStates` checks every deal against section 9.3's rows after every step of the fuzzing campaign [documented: its NatSpec in `contracts/test/invariant/RulesInvariants.t.sol`]. One state is reachable that the word does not show: a funded deal whose escrow the buyer's payment address has already emptied (section 5.2).
@@ -410,7 +410,7 @@ Each cut, its decision, and what it changed in the contract. Appendix A lists wh
 
 ## 10. Where this page differs from the formal model, core and the docs
 
-`formal/Holdback.tla` models core in two profiles: full, which SimChain runs, and phase one, which the contracts run; neither has party appeals or bonds (T-337, T-376; crow-spec ADR-0072, D132). Its README maps each phase-one action and variable to the contract ("Model to code: phase one"). The differences between the phase-one profile and the contract that remain [documented: `formal/README.md`, "Not modelled" and "The two profiles"]:
+`formal/Holdback.tla` models core in two profiles: full, which SimChain runs, and phase one, which the contracts run; neither has party appeals or bonds (T-337, T-376; crow-spec ADR-0072, D133). Its README maps each phase-one action and variable to the contract ("Model to code: phase one"). The differences between the phase-one profile and the contract that remain [documented: `formal/README.md`, "Not modelled" and "The two profiles"]:
 
 | # | The phase-one profile | The contract |
 | --- | --- | --- |

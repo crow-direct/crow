@@ -2,7 +2,7 @@
 
 ## Summary
 
-This page names who can act on the contracts, what each actor can and cannot do, what is at stake, and the assumptions the contracts rest on. It describes the phase-one contracts in `contracts/src` at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D132); this page does not describe it. It changes no code and adds no finding beyond [`state-model.md`](state-model.md) section 11.
+This page names who can act on the contracts, what each actor can and cannot do, what is at stake, and the assumptions the contracts rest on. It describes the phase-one contracts in `contracts/src` at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133); this page does not describe it. It changes no code and adds no finding beyond [`state-model.md`](state-model.md) section 11.
 
 - **Every entry point of the rules contract is open to anyone.** Authority comes from a signature or an expired deadline, never from the caller [measured: `HoldbackRules.sol` does not read `msg.sender`].
 - **No actor can move a hold outside the signed terms** [inferred from the transition table in `state-model.md` section 3].

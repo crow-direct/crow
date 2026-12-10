@@ -279,7 +279,7 @@ The protocol supplies **default rules** for these cases (D27, aggregation versio
 
 ### Party appeals
 
-Party appeals are not in phase one, and SimChain takes none either (ADR-0031 §8; crow-spec ADR-0072, D132): the first decision by the primary or the fallback is final. `prepare/appeal`, `POST /v1/commitments/{id}/appeals` and the `appeal-expiry` trigger answer 409 `invalid_state` in every world. The design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
+Party appeals are not in phase one, and SimChain takes none either (ADR-0031 §8; crow-spec ADR-0072, D133): the first decision by the primary or the fallback is final. `prepare/appeal`, `POST /v1/commitments/{id}/appeals` and the `appeal-expiry` trigger answer 409 `invalid_state` in every world. The design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 
 ### Reading a deal
 
@@ -401,7 +401,7 @@ What is not private yet: the work's ciphertext pointer and hashes, amounts, per-
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| POST | `/v1/adjudicators` | Your adjudicator record (`adjudicator.schema.json`) without the balances (`pool` holds `terms` only), with the `registration` envelope signed by the adjudicator as `AdjudicatorRegistration` (ADR-0030). `?validateOnly=true` checks and stores nothing | The registration as this node serves it. A later `issuedAt` replaces the served one; an older or equal one is 409 `invalid_state`. An adjudicator deposits no bond: no settlement layer holds one (ADR-0031 §8; crow-spec ADR-0072, D132) |
+| POST | `/v1/adjudicators` | Your adjudicator record (`adjudicator.schema.json`) without the balances (`pool` holds `terms` only), with the `registration` envelope signed by the adjudicator as `AdjudicatorRegistration` (ADR-0030). `?validateOnly=true` checks and stores nothing | The registration as this node serves it. A later `issuedAt` replaces the served one; an older or equal one is 409 `invalid_state`. An adjudicator deposits no bond: no settlement layer holds one (ADR-0031 §8; crow-spec ADR-0072, D133) |
 | GET | `/v1/adjudicators` | — | Page of every adjudicator this node serves, oldest first: each signed registration (policy and policy hash, registry hash and URI, minimum fee, pool terms, `registration`), the bond pool (always zero) and `observed`. Registrations are never removed |
 | GET | `/v1/adjudicators/{address}` | — | The published registration with `bond` (always zero) and `observed` (below). Check it before naming it (below) |
 | POST | `/v1/adjudicators/{address}/quote` (planned: 501 today; ADR-0014) | Draft terms | Fee quote with its inputs (false-accept and false-reject rates, capital charge, model cost) |

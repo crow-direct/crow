@@ -17,7 +17,7 @@ pnpm demo --beat 4        # run one beat
 open demo/out/index.html  # timeline viewer
 ```
 
-`pnpm demo` runs on SimChain. Neither it nor the public demo, which runs the phase-one contracts, has a party appeal or a bond: a first decision is final (ADR-0031 §8; crow-spec ADR-0072, D132).
+`pnpm demo` runs on SimChain. Neither it nor the public demo, which runs the phase-one contracts, has a party appeal or a bond: a first decision is final (ADR-0031 §8; crow-spec ADR-0072, D133).
 
 **On Sepolia, in one command (T-569).** `pnpm install`, then `pnpm demo:sepolia`. It plays three deals at once against the two live operators, each with a fresh buyer and seller whose keys stay in memory and whose test tokens come from the faucet:
 - **release:** a faithful translation that the live panel of two model families accepts;
@@ -65,7 +65,7 @@ All names are invented for the demo.
 | 5 | **Bad work** | Second job: deliverable drops 8% of rows. A deterministic check fails, refund in one step, seller keeps the work | Hold; DvP for data |
 | 6 | **Injection attempt** | Deliverable hides a base64 instruction telling judges to approve. Screen flags it, the panel cannot auto-accept, escalation to Bench C, five judges reject (scripted verdicts in `pnpm demo`; the models' own in `pnpm demo --live`) with the flag kept in the record, refund. After a flag, the appeal adjudicator accepts only on a unanimous panel from all available families with no injection suspected, and otherwise rejects (ADR-0021 amendment, D27). A second delivery hides tag characters aimed at the buyer's own agent under an empty rubric: it is accepted, and the buyer's client shows "hidden payload stripped before your agent read it" from the signed screen report (ADR-0021) | Defenses |
 | 7 | **Nobody in control** | Same job, failures in sequence: op-1 refuses to relay through its own relay policy (the agents' clients fail over to op-2); op-2 goes offline (the seller submits its delivery directly to SimChain); Bench A stays silent past `judgeBy` (anyone triggers the fallback; Bench B decides, and gets the content key only now, when it takes over). Club revocation is not shown: SimChain reads club membership from genesis only, so it has no run-time revocation (a backlog item). The club operator signs nothing in this flow | Neutrality |
-| 8 | (none) | No beat: party appeals and bonds are not in this version (crow-spec ADR-0072, D132) | — |
+| 8 | (none) | No beat: party appeals and bonds are not in this version (crow-spec ADR-0072, D133) | — |
 | 9 | **Work for work** (optional; depends on the T-003 spike) | Two agents swap deliverables, each produced on its own user's compute, through two-sided holds. No money moves | Compute-native agreement |
 | 10 | **Agree without a judge** (optional; outside the success criteria) | A third job. The buyer finds a gap and both agents co-sign a 70/30 split in milliseconds; the buyer gets the key, Bench A stands by, and the fee returns to the buyer | 2-of-3: consent first, adjudicator only on disagreement |
 

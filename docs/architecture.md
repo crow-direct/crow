@@ -1,6 +1,6 @@
 # Architecture
 
-How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D132): in every world the first decision by the primary or the fallback adjudicator is final. Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
+How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133): in every world the first decision by the primary or the fallback adjudicator is final. Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 
 The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions), record every decision; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
 
@@ -182,7 +182,7 @@ flowchart LR
 
 ## Commitment state machine
 
-The state has two parts (ADR-0016): the **escrow state** says where the money is, and the **appeal state** says whether a first-instance decision is under appeal. It always reads `none`: the first decision is final (ADR-0031 §8; crow-spec ADR-0072, D132).
+The state has two parts (ADR-0016): the **escrow state** says where the money is, and the **appeal state** says whether a first-instance decision is under appeal. It always reads `none`: the first decision is final (ADR-0031 §8; crow-spec ADR-0072, D133).
 
 **Escrow state**
 
@@ -344,7 +344,7 @@ Invariants, property-tested on SimChain and fuzzed on the contracts (`contracts/
 
 ## Party appeals and bonds
 
-Neither runs in this version, on a chain or on SimChain (D57, ADR-0031 §8; crow-spec ADR-0072, D132). Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
+Neither runs in this version, on a chain or on SimChain (D57, ADR-0031 §8; crow-spec ADR-0072, D133). Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 
 ## Settlement interface
 
@@ -375,7 +375,7 @@ The operator API and the internal SDK call only this interface. Chain details st
 - On the Commerce Payments Protocol, `authorizationExpiry` is `fallbackBy + appealDecideSec + EXPIRY_MARGIN`, and `refundExpiry` equals it (ADR-0003).
 - Prepare's defaults are `DEFAULT_TIMING` in `apps/operator/src/terms.ts`, with an appeal window of 0.
 - The largest instant a deadline can take is 9999-12-31T23:59:59-23:59, the last RFC 3339 instant, and `appealWindowSec` and `appealDecideSec` fit in 32 bits. Core's parser refuses more (`packages/core/src/parse.ts`), and the contract refuses a later `fallbackBy` or a longer escalation window at funding (`Unrepresentable()`). Core's state machine refuses a hold above `MAX_HOLD` (`packages/core/src/state.ts`, the escrow's uint120) at the offer, and the contract refuses it at funding (`Unrepresentable()`).
-- `appealWindowSec` must be 0 (D62; crow-spec ADR-0072, D132).
+- `appealWindowSec` must be 0 (D62; crow-spec ADR-0072, D133).
 - Agents never see card hold windows. Card and Stripe funding converts to tokens before the hold, so card authorization lifetimes do not bound the escrow.
 
 ## Repository layout
@@ -398,7 +398,7 @@ The repository map in [`README.md`](../README.md) lists each path and what it ho
 - **Panel / judge / verdict:** the set of pinned models; one model call; its structured output.
 - **Judgment:** the full pipeline record and decision.
 - **Escalation:** sending a case to the appeal adjudicator instead of auto-deciding.
-- **Appeal:** a party's bonded challenge to a first decision; not in this version (crow-spec ADR-0072, D132).
+- **Appeal:** a party's bonded challenge to a first decision; not in this version (crow-spec ADR-0072, D133).
 - **Adjudicator:** a service that judges and signs decisions. **Fallback adjudicator:** decides if the primary misses its deadline.
 - **Default outcome:** what anyone may trigger when no adjudicator decides in time: the buyer gets the price and fee back, and the seller is paid nothing.
 - **Bond:** adjudicator capital that would pay when an appeal overturns its decision; not in this version.
