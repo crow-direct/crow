@@ -1,4 +1,5 @@
 import {
+  ZERO_SEED,
   canonicalKeccak,
   commitmentId,
   dealSecretBytes,
@@ -140,9 +141,9 @@ export interface RunReport {
   unavailable: Array<{ step: 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
-export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash';
+export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash' | 'check';
 
-export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found'; detail: string };
+export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found' | 'required_check_failed'; detail: string };
 
 type Cure = { defect: Defect; until: Timestamp; detail: string };
 
@@ -198,7 +199,13 @@ const CURE_FIX: Record<Defect, string> = {
   ciphertext_hash: "Where the store serves other bytes under the signed location, the seller may cure it by making the store serve the bytes whose SHA-256 the delivery signed; a location that names other bytes cannot be replaced until settlement applies cure (ADR-0062)",
   content_key: UNREPLACEABLE,
   plaintext_hash: UNREPLACEABLE,
+  check: 'The seller may cure it by delivering work that passes the required check before deliverBy',
 };
+
+function failedRequiredChecks(d: Pick<JudgmentDraft, 'deterministic' | 'panel' | 'aggregate'>): string[] {
+  if (d.panel.ran || d.aggregate.decision !== 'reject') return [];
+  return d.deterministic.filter((c) => c.required && !c.passed).map((c) => c.checkId);
+}
 
 function appealPass(fault: DeliveryFault): Problem {
   return problem('adjudicator_unavailable', `the appeal adjudicator cannot open the work with the key released to it (${fault.code}). The first decider already opened or refused this delivery, and an escalating adjudicator may have wrapped this key, so it is not taken as the seller's defect (adjudication.md 8.4). Not judged, nothing signed, retrying on each pass; if nothing changes, the appeal or escalation ends by the terms`);
@@ -244,6 +251,9 @@ export class Adjudicator {
     this.#port = {
       get phaseOne() {
         return p.phaseOne ?? false;
+      },
+      get appliesCure() {
+        return p.appliesCure ?? false;
       },
       now: () => p.now(),
       randomness: (c) => p.randomness(c),
@@ -960,7 +970,7 @@ export class Adjudicator {
       if (held.value) return err(problem('adjudicator_unavailable', `this adjudicator's panel already judged this delivery, and it no longer opens (${intaken.error.code}); nothing signed, retrying without re-judging`));
       if (appeal) return err(appealPass(intaken.error));
       const defect = defectOf(intaken.error.code);
-      if (defect && this.#mayCure(task)) return ok({ defect, fault: intaken.error });
+      if (defect && (this.#port.appliesCure ? this.#settlementCures(task) : this.#mayCure(task))) return ok({ defect, fault: intaken.error });
       draft = {
         intake: { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
         deterministic: [],
@@ -1008,6 +1018,10 @@ export class Adjudicator {
         ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
       if (!run.ok) return run;
+      const failed = failedRequiredChecks(run.value);
+      if (!held.value && failed.length && this.#port.appliesCure && this.#settlementCures(task)) {
+        return ok({ defect: 'check' as const, fault: { code: 'required_check_failed' as const, detail: `required deterministic check failed: ${failed.join(', ')}` }, deterministic: run.value.deterministic });
+      }
       if (!held.value) this.#drafts.set(key, { draft: run.value, deliveryHash: dHash, seed });
       draft = run.value;
     }
@@ -1066,7 +1080,17 @@ export class Adjudicator {
     );
   }
 
+  #belowCap(task: DecisionTask): boolean {
+    const cap = task.commitment.acceptance.cureCap;
+    return cap === undefined || (task.cures ?? 0) < cap;
+  }
+
+  #settlementCures(task: DecisionTask): boolean {
+    return task.role === 'primary' && Date.parse(this.#port.now()) < Date.parse(task.commitment.timing.deliverBy) && this.#belowCap(task);
+  }
+
   #mayCure(task: DecisionTask): boolean {
+    if (!this.#belowCap(task)) return false;
     const deliverBy = Date.parse(task.commitment.timing.deliverBy);
     const margin = (this.#cfg.cureMarginSec ?? DEFAULT_CURE_MARGIN_SEC) * 1000;
     return Date.parse(this.#port.now()) < deliverBy && Date.parse(task.deadline) - deliverBy >= margin;
@@ -1075,6 +1099,7 @@ export class Adjudicator {
   async #cure(task: DecisionTask, pre: Preflight, found: { defect: Defect; fault: DeliveryFault }): Promise<Result<Outcome, Problem>> {
     const { defect, fault } = found;
     const until = task.commitment.timing.deliverBy;
+    if (this.#port.appliesCure) return this.#returnForCure(task, pre, found);
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}`;
     const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict. ${CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
     let record = this.#cured.get(key);
@@ -1095,6 +1120,46 @@ export class Adjudicator {
       this.#cured.set(key, record);
     }
     return ok({ decision: null, record, cure: { defect, until, detail } });
+  }
+
+  async #returnForCure(task: DecisionTask, pre: Preflight, found: { defect: Defect; fault: DeliveryFault; deterministic?: Judgment['deterministic'] }): Promise<Result<Outcome, Problem>> {
+    const { defect, fault } = found;
+    const until = task.commitment.timing.deliverBy;
+    const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}|decision`;
+    let record = this.#cured.get(key);
+    if (!record) {
+      try {
+        record = await this.#record(task, {
+          intake: { plaintextHashVerified: defect === 'check', mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
+          deterministic: found.deterministic ?? [],
+          screen: { flagged: false, signals: [] },
+          panel: { policyId: pre.policy.id, policyHash: task.commitment.adjudication.policyHash, seedSource: 'commit-reveal', seedCommitment: keccak256(pre.seed), ran: false, members: [] },
+          aggregate: { decision: 'cure', weightedScore: null, reasons: [defect === 'check' ? fault.detail : ZERO_SCORE_REASON(fault.code), `defect ${defect}: returned for cure before deliverBy ${until}, not a verdict (ADR-0062)`] },
+        });
+        await this.#port.publishRecord(record);
+      } catch (e) {
+        return err(problem('adjudicator_unavailable', `the delivery has a defect (${defect}), and this adjudicator could not publish the record of its return (${errorClass(e)}); nothing signed, retrying on the next pass`));
+      }
+      this.#cured.set(key, record);
+    }
+    const { commitment, role, attempt } = task;
+    const id = commitment.id;
+    const unsigned: Omit<Decision, 'signature'> = {
+      type: 'Decision',
+      commitmentId: id,
+      attempt,
+      deliveryHash: record.deliveryHash,
+      adjudicator: this.address,
+      role,
+      outcome: 'cure',
+      seed: ZERO_SEED,
+      policyHash: commitment.adjudication.policyHash,
+      registryHash: commitment.adjudication.registryHash,
+      judgmentRecordHash: record.recordHash,
+      nonce: keccak256(concat([toBytes(id), stringToBytes(`holdback.cure-nonce.v1:${record.deliveryHash}`)])),
+      expiresAt: until,
+    };
+    return ok({ decision: { ...unsigned, signature: await signMessage(this.#cfg.signingKey, this.#cfg.domain, unsigned) }, record });
   }
 
   async #sign(task: DecisionTask, pre: Preflight, judged: Judged): Promise<Decision> {

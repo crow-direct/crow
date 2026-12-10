@@ -28,6 +28,7 @@ export interface DecisionTask {
   roundFixedAt?: Timestamp;
   firstDecider?: Address;
   deadline: Timestamp;
+  cures?: number;
 }
 
 export interface OfferTask {
@@ -37,6 +38,7 @@ export interface OfferTask {
 
 export interface AdjudicatorSettlement {
   readonly phaseOne?: boolean;
+  readonly appliesCure?: boolean;
   now(): Timestamp;
   randomness(commitment: Commitment): RandomnessSource | null;
   offers(adjudicator: Hex32): Promise<OfferTask[]>;
