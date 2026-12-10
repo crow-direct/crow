@@ -29,6 +29,7 @@ shape() { case "$1" in
   run) [ $# = 7 ] && [ "$3" = --job-id ] && [[ "$4" =~ $JOB ]] && [ "$5" = --requester ] && [[ "$6" =~ $WHO ]] && [ "$7" = - ] ;;
   approve) [ $# = 6 ] && [[ "$3" =~ $REQ ]] && [[ "$4" =~ ^(fund|skip)$ ]] && [ "$5" = --by ] && [[ "$6" =~ $WHO ]] ;;
   show) [ $# = 4 ] && [[ "$3" =~ $JOB ]] && [[ "$4" =~ ^(status|details|why|work|chart)$ ]] ;;
+  refund) [ $# = 4 ] && [[ "$3" =~ $JOB ]] && [ "$4" = - ] ;;
   check|resume|notices) [ $# = 2 ] ;;
   *) return 1 ;;
 esac; }
@@ -37,8 +38,9 @@ if ! shape "$@"; then
     run) die "run takes: --job-id <job> --requester slack:<team>:<user> -" ;;
     approve) die "approve takes: <request> fund|skip --by slack:<team>:<user>" ;;
     show) die "show takes: <job> status|details|why|work|chart" ;;
+    refund) die "refund takes: <job> - (the seller's signed refund on stdin)" ;;
     check|resume|notices) die "$1 takes only the agent folder" ;;
-    *) die "takes run, approve, show, check, resume or notices" ;;
+    *) die "takes run, approve, show, refund, check, resume or notices" ;;
   esac
 fi
 [ -r "$ENV_FILE" ] || die "the runner's keys are not loaded: sudo systemctl restart crow-secrets"

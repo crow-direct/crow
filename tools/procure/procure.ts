@@ -8,7 +8,7 @@ import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProb
 import { family } from './gate.ts';
 import { checkRules, limitsFor, rulesHash, type Rules } from './rules.ts';
 import { parseRequest } from './request.ts';
-import { approveJob, rehearsalKey, rehearsedToday, reporterTo, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
+import { approveJob, jobOfRequest, REFUNDED, rehearsalKey, rehearsedToday, reporterTo, resumeJobs, runJob, showJob, stageRefund, takeNotices, takeRelay, type ApproveEnd, type RefundStaged, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
 import { pinProblem, vaultBuyClient } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -237,11 +237,17 @@ export async function runFolder(folder: string, job: string, o: { jobId: string;
 export async function approveFolder(folder: string, requestId: string, answer: 'fund' | 'skip', by: string, env = process.env): Promise<ApproveEnd> {
   const base = envFor(folder, env);
   await onTestChain(base.agent, env);
-  const jobs = join(folder, 'jobs');
-  const { readdirSync } = await import('node:fs');
-  const jobId = existsSync(jobs) ? readdirSync(jobs).find((d) => existsSync(join(jobs, d, 'job.json')) && JSON.parse(readFileSync(join(jobs, d, 'job.json'), 'utf8')).pending?.requestId === requestId) : undefined;
+  const jobId = jobOfRequest(folder, requestId)?.jobId;
   const e = jobId ? envFor(folder, env, undefined, jobId) : base;
   return approveJob({ ...e, requestId, answer, by });
+}
+
+export const REFUND_ANSWER_MAX = 65_536;
+
+export async function refundFolder(folder: string, jobId: string, answer: J, env = process.env): Promise<RefundStaged> {
+  const e = envFor(folder, env, undefined, jobId);
+  await onTestChain(e.agent, env);
+  return stageRefund({ ...e, relay: true, jobId, answer });
 }
 
 const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, needs_funds: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, rehearsed: 0, unknown: 1 };
@@ -271,8 +277,8 @@ async function readStdin(): Promise<string> {
 export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
-  if (!folder || !['check', 'covered', 'run', 'rehearse', 'tasks', 'resume', 'approve', 'show', 'notices'].includes(cmd ?? '')) {
-    console.error('node tools/procure/procure.ts setup|check|covered|run|rehearse|tasks|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  rehearse <folder> --job-id <id> [--requester <id>] [--reuse-today] "<buy lines>" | -\n  tasks <folder>\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
+  if (!folder || !['check', 'covered', 'run', 'rehearse', 'tasks', 'resume', 'approve', 'show', 'notices', 'refund'].includes(cmd ?? '')) {
+    console.error('node tools/procure/procure.ts setup|check|covered|run|rehearse|tasks|approve|show|refund|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  rehearse <folder> --job-id <id> [--requester <id>] [--reuse-today] "<buy lines>" | -\n  tasks <folder>\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart\n  refund <folder> <job> - (the seller\'s signed full refund, as its POST /deals/<id>/refund answered, on stdin)');
     return 2;
   }
   const dir = resolve(folder);
@@ -328,7 +334,25 @@ export async function main(argv: string[]): Promise<number> {
       console.error(end.refused);
       return 4;
     }
-    return EXIT[end.state];
+    return end.state === 'refunded' && end.outcome === REFUNDED ? 0 : EXIT[end.state];
+  }
+  if (cmd === 'refund') {
+    const [jobId, dash] = rest;
+    if (!jobId || dash !== '-' || rest.length !== 2) throw new Error("refund <folder> <job> - takes the seller's signed refund on stdin");
+    const raw = await readStdin();
+    if (Buffer.byteLength(raw) > REFUND_ANSWER_MAX) throw new Error(`the seller's refund is over ${REFUND_ANSWER_MAX / 1024} KiB`);
+    let answer: J;
+    try {
+      answer = JSON.parse(raw);
+    } catch {
+      throw new Error("the seller's refund on stdin is not JSON");
+    }
+    const end = await refundFolder(dir, jobId, answer);
+    if ('refused' in end) {
+      console.error(end.refused);
+      return 4;
+    }
+    return 3;
   }
   if (cmd === 'show') {
     const [jobId, what] = rest;

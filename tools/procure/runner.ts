@@ -23,6 +23,9 @@ export type Reporter = (line: Line) => void;
 export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultSaid?: string } | { ok: false; reason: string; sellerSaid?: string; sellerCause?: SellerCause };
 export type FundResult = { ok: true; tx: string } | { ok: false; refused: string; said: string };
 export type FollowResult = { outcome: string; work?: string; transactions?: J };
+export interface RefundTerms { price: string; total: string; to: string; seller: string; nonce: string; expiresAt: string }
+export type RefundCheck = { ok: true; plan: RefundTerms } | { ok: false; problems: string[] };
+export type RefundDone = { ok: true; state: string; tx?: string } | { ok: false; refused: string; sent?: boolean };
 
 export interface InboxSent { purchase: string; requestId: string; price: string }
 
@@ -40,6 +43,8 @@ export interface VaultClient {
   follow(commitmentId: string): Promise<FollowResult>;
   open?(commitmentId: string, file: string): Promise<{ ok: true; bytes: number; sha256: string } | { ok: false; why: string }>;
   limits?(): Promise<J>;
+  refundCheck?(commitmentId: string, answer: J): Promise<RefundCheck>;
+  refund?(commitmentId: string, answer: J): Promise<RefundDone>;
 }
 
 export type ChainCheck = (salt: `0x${string}`) => Promise<Binding>;
@@ -276,10 +281,199 @@ async function followDeal(j: Job, task: Task): Promise<JobEnd> {
       j.state.workFile = workFile;
     }
   }
+  const agreed = f.outcome === 'Settled' ? refundSent(j.dir, id) : undefined;
+  if (agreed) return j.end('refunded', REFUNDED, { task: task.id, refund: refundFields(agreed) });
   const state: State = f.outcome === 'Released' ? 'released' : f.outcome === 'Refunded' ? 'refunded' : f.outcome === 'Settled' ? 'settled' : 'unknown';
   const charted = state === 'released' && task.chart && j.state.workFile ? chartStep(j, task) : undefined;
   const verified = state === 'released' && task.verify && j.state.workFile ? await verifyStep(j, task) : undefined;
   return j.end(state, f.outcome, { task: task.id, ...(charted ? { chart: charted } : {}), ...(verified ? { verify: verified } : {}) });
+}
+
+export const REFUNDED = 'refunded by agreement with the seller';
+const REFUND_FILE = 'refund.json';
+const REFUND_SIGNING = '.refund-signing';
+export const REFUND_MARGIN_SEC = 600;
+
+interface RefundFile {
+  requestId: string;
+  commitmentId: string;
+  answer: J;
+  plan: RefundTerms;
+  approvers: string[];
+  expiresAt: string;
+  stagedAt: string;
+  decision?: { answer: 'fund' | 'skip' | 'lapsed'; by: string; at: string };
+  submitting?: { at: string };
+  submitted?: { at: string; state: string; tx?: string };
+  sent?: string[];
+  failed?: { at: string; why: string };
+  result?: ApproveEnd;
+}
+
+function readRefund(dir: string): RefundFile | undefined {
+  try {
+    const r = JSON.parse(readFileSync(join(dir, REFUND_FILE), 'utf8'));
+    return r && typeof r.requestId === 'string' ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeRefund(dir: string, r: RefundFile): void {
+  const tmp = join(dir, `${REFUND_FILE}.${randomBytes(6).toString('hex')}`);
+  writeFileSync(tmp, `${json(r)}\n`, { mode: 0o600 });
+  renameSync(tmp, join(dir, REFUND_FILE));
+}
+
+function refundSent(dir: string, commitmentId: string): RefundFile | undefined {
+  const r = readRefund(dir);
+  return r && (r.submitted || r.submitting || r.sent?.length) && r.commitmentId.toLowerCase() === commitmentId.toLowerCase() ? r : undefined;
+}
+
+const refundFields = (r: RefundFile) => ({ byAgreement: true, requestId: r.requestId, backBaseUnits: r.plan.total, priceBaseUnits: r.plan.price, to: r.plan.to, ...(r.submitted?.tx ? { tx: r.submitted.tx } : {}) });
+
+export function jobOfRequest(folder: string, requestId: string): { jobId: string; refund: boolean } | undefined {
+  const jobs = join(folder, 'jobs');
+  if (!existsSync(jobs)) return undefined;
+  for (const d of readdirSync(jobs).sort()) {
+    const f = join(jobs, d, 'job.json');
+    if (!existsSync(f)) continue;
+    let pending: unknown;
+    try { pending = JSON.parse(readFileSync(f, 'utf8')).pending?.requestId; } catch { pending = undefined; }
+    if (pending === requestId) return { jobId: d, refund: false };
+    if (readRefund(join(jobs, d))?.requestId === requestId) return { jobId: d, refund: true };
+  }
+  return undefined;
+}
+
+export interface RefundOptions extends Env {
+  jobId: string;
+  answer: J;
+}
+
+export type RefundStaged = { state: 'needs_approval'; requestId: string; replayed?: boolean } | { refused: string };
+
+export async function stageRefund(o: RefundOptions): Promise<RefundStaged> {
+  if (!JOB_ID.test(o.jobId) || !findJob(o.folder, o.jobId)) return { refused: `no job ${text(o.jobId, 90)}: nothing was signed` };
+  const j = new Job(o, o.jobId);
+  const f = j.state.funded;
+  if (!f?.commitmentId) return { refused: `job ${o.jobId} funded no deal: nothing to refund, nothing was signed` };
+  if (FINAL.includes(j.state.state)) return { refused: `job ${o.jobId} already ended ${j.state.state}: nothing was signed` };
+  const busy = (): string | undefined => {
+    const r = readRefund(j.dir);
+    if (r?.submitted || existsSync(join(j.dir, REFUND_SIGNING))) return `a refund of ${f.commitmentId} is being signed or was already submitted${r ? ` (request ${r.requestId})` : ''}: nothing was signed again`;
+    return undefined;
+  };
+  const before = busy();
+  if (before) return { refused: before };
+  const task = o.rules.tasks.find((t) => t.id === f.task);
+  const approvers = task?.approvers ?? [];
+  if (!task || approvers.length === 0) return { refused: `the rules list no approver for the task ${text(f.task, 60)}: nothing was signed` };
+  if (!o.vault.refundCheck || !o.vault.refund) return { refused: 'this vault client cannot sign a refund: nothing was signed' };
+  const c = await o.vault.refundCheck(f.commitmentId, o.answer);
+  if (!c.ok) {
+    j.say('refund.refused', { commitmentId: f.commitmentId, why: c.problems.map((p) => text(p, 300)) });
+    return { refused: `the seller's refund does not pass: ${c.problems.map((p) => text(p, 300)).join('; ')}. Nothing was signed` };
+  }
+  if (c.plan.total !== String(f.total)) {
+    j.say('refund.refused', { commitmentId: f.commitmentId, why: [`amount: the refund returns ${c.plan.total} base units, but the job held ${f.total}`] });
+    return { refused: `the refund returns ${text(c.plan.total, 80)} base units, but the job held ${f.total}: nothing was signed` };
+  }
+  const requestId = `r-${sha256(`${j.jobId}|${f.commitmentId}|refund|${c.plan.nonce}`).slice(0, 24)}`;
+  const after = busy();
+  if (after) return { refused: after };
+  const prior = readRefund(j.dir);
+  if (prior?.requestId === requestId && prior.decision) return { refused: `this signed refund (request ${requestId}) was already answered ${prior.decision.answer}: nothing was staged; ask the seller for a fresh one` };
+  if (prior?.requestId === requestId) {
+    j.say('replay', { requestId, note: 'this refund was staged before; one card stands' });
+    return { state: 'needs_approval', requestId, replayed: true };
+  }
+  const expiresAt = new Date(Date.parse(c.plan.expiresAt) - REFUND_MARGIN_SEC * 1000).toISOString();
+  writeRefund(j.dir, { requestId, commitmentId: f.commitmentId, answer: o.answer, plan: c.plan, approvers, expiresAt, stagedAt: new Date(j.now).toISOString(), ...(prior?.sent?.length ? { sent: prior.sent } : {}) });
+  j.say('refund.needed', { requestId, commitmentId: f.commitmentId, totalBaseUnits: c.plan.total, priceBaseUnits: c.plan.price, to: c.plan.to, approvers, expiresAt, task: task.id, vendor: task.vendor, ...vendorNameOf(j, task) });
+  return { state: 'needs_approval', requestId };
+}
+
+async function approveRefund(o: ApproveOptions, j: Job): Promise<ApproveEnd> {
+  const r = readRefund(j.dir)!;
+  if (r.decision) {
+    if (r.decision.answer === o.answer && r.decision.by === o.by && r.result) {
+      j.say('replay', { requestId: o.requestId, note: 'this answer was given before; nothing was signed again' });
+      return 'refused' in r.result ? r.result : { ...r.result, replayed: true };
+    }
+    if (r.decision.answer === o.answer && r.decision.by === o.by) return { refused: `request ${o.requestId} was answered and its refund is still running: nothing was signed again` };
+    return { refused: `request ${o.requestId} was already answered ${r.decision.answer} by ${text(r.decision.by, 80)}: nothing changed` };
+  }
+  const task = o.rules.tasks.find((t) => t.id === j.state.funded?.task);
+  if (!r.approvers.includes(o.by) || !(task?.approvers ?? []).includes(o.by)) {
+    j.say('approval.refused', { requestId: o.requestId, by: text(o.by, 120), why: 'not a listed approver for this task' });
+    return { refused: `${text(o.by, 120)} is not a listed approver for ${text(j.state.funded?.task, 60)}: nothing was signed` };
+  }
+  try {
+    writeFileSync(join(j.dir, `.refund-answered-${o.requestId}`), '', { flag: 'wx', mode: 0o600 });
+  } catch {
+    return { refused: `request ${o.requestId} is being answered by another click: nothing was signed again` };
+  }
+  const now = (o.now ?? Date.now)();
+  const at = new Date(now).toISOString();
+  if (now >= Date.parse(r.expiresAt)) {
+    r.decision = { answer: 'lapsed', by: o.by, at };
+    r.result = { refused: `the seller's signed refund lapsed at ${r.expiresAt}, before the approval: nothing was signed; ask the seller for a fresh one` };
+    writeRefund(j.dir, r);
+    j.say('approval', { requestId: o.requestId, answer: 'lapsed', by: o.by, refund: true });
+    return r.result;
+  }
+  if (FINAL.includes(j.state.state)) {
+    r.decision = { answer: o.answer, by: o.by, at };
+    r.result = { refused: `job ${j.jobId} already ended ${j.state.state}: nothing was signed` };
+    writeRefund(j.dir, r);
+    return r.result;
+  }
+  r.decision = { answer: o.answer, by: o.by, at };
+  writeRefund(j.dir, r);
+  j.state.approvals = (j.state.approvals ?? 0) + 1;
+  j.say('approval', { requestId: o.requestId, answer: o.answer, by: o.by, refund: true });
+  if (o.answer === 'skip') {
+    r.result = { refused: `the refund was declined by ${text(o.by, 120)}: nothing was signed; the deal stays held until its deadline` };
+    writeRefund(j.dir, r);
+    return r.result;
+  }
+  try {
+    writeFileSync(join(j.dir, REFUND_SIGNING), `${o.requestId}\n`, { flag: 'wx', mode: 0o600 });
+  } catch {
+    r.result = { refused: `another refund of ${r.commitmentId} is being signed or was already sent: nothing was signed again` };
+    writeRefund(j.dir, r);
+    return r.result;
+  }
+  r.submitting = { at };
+  writeRefund(j.dir, r);
+  const done = await o.vault.refund!(r.commitmentId, r.answer);
+  const fresh = new Job(j.e, j.jobId);
+  if (!done.ok) {
+    r.failed = { at: new Date((o.now ?? Date.now)()).toISOString(), why: text(done.refused, 400) };
+    delete r.submitting;
+    if (done.sent) r.sent = [...(r.sent ?? []), o.requestId];
+    r.result = { refused: done.sent ? `the refund may have been sent, but its settlement is not confirmed: ${text(done.refused, 400)}. Crow follows the deal and reports its end` : `the refund was not submitted: ${text(done.refused, 400)}` };
+    writeRefund(j.dir, r);
+    rmSync(join(j.dir, REFUND_SIGNING), { force: true });
+    fresh.say(done.sent ? 'refund.unconfirmed' : 'refund.refused', { commitmentId: r.commitmentId, why: [text(done.refused, 400)] });
+    return r.result;
+  }
+  delete r.submitting;
+  r.submitted = { at: new Date((o.now ?? Date.now)()).toISOString(), state: text(done.state, 40), ...(done.tx ? { tx: text(done.tx, 80) } : {}) };
+  writeRefund(j.dir, r);
+  fresh.say('refund.settled', { commitmentId: r.commitmentId, state: r.submitted.state, ...refundFields(r) });
+  if (takeFollow(j)) {
+    try {
+      const k = new Job(j.e, j.jobId);
+      if (!FINAL.includes(k.state.state)) r.result = k.end('refunded', REFUNDED, { task: k.state.funded?.task, refund: refundFields(r) });
+    } finally {
+      rmSync(join(j.dir, FOLLOW_LOCK), { force: true });
+    }
+  }
+  r.result ??= { jobId: j.jobId, state: 'refunded', outcome: REFUNDED, approvals: j.state.approvals ?? 0, commitmentId: r.commitmentId };
+  writeRefund(j.dir, r);
+  return r.result;
 }
 
 function chartStep(j: Job, task: Task): { file?: string; legend?: Array<{ name: string; color: string }>; problem?: string } {
@@ -800,12 +994,10 @@ export interface ApproveOptions extends Env {
 export type ApproveEnd = JobEnd | { refused: string };
 
 export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
-  const jobs = join(o.folder, 'jobs');
-  const id = existsSync(jobs) ? readdirSync(jobs).find((d) => {
-    const f = join(jobs, d, 'job.json');
-    return existsSync(f) && JSON.parse(readFileSync(f, 'utf8')).pending?.requestId === o.requestId;
-  }) : undefined;
-  if (!id) return { refused: `no open request ${text(o.requestId, 40)}: nothing was signed or paid` };
+  const found = jobOfRequest(o.folder, o.requestId);
+  if (!found) return { refused: `no open request ${text(o.requestId, 40)}: nothing was signed or paid` };
+  if (found.refund) return approveRefund(o, new Job(o, found.jobId));
+  const id = found.jobId;
   const j = new Job(o, id);
   const pending = j.state.pending as ApprovalRequest;
   if (j.state.state === 'needs_funds' && j.nowSec >= Math.floor(Date.parse(j.state.needsFunds?.until) / 1000)) {
@@ -865,7 +1057,9 @@ export function showJob(folder: string, jobId: string, what: 'status' | 'details
   if (!f) return { error: `no job ${text(jobId, 90)}` };
   const s = JSON.parse(readFileSync(f, 'utf8'));
   const amount = s.funded?.total ?? s.quote?.offer?.fees?.total?.amount ?? null;
-  if (what === 'status') return { job: jobId, state: s.state ?? 'running', amount, ...(s.pending && s.state === 'needs_approval' ? { requestId: s.pending.requestId, openUntil: s.pending.expiresAt } : {}), ...(s.state === 'needs_funds' && s.needsFunds ? { shortfall: s.needsFunds.shortfallBaseUnits, openUntil: s.needsFunds.until } : {}), ...(s.funded ? { commitmentId: s.funded.commitmentId } : {}), ...(s.quote?.offer?.deadlines?.deliverBy ? { deliverBy: s.quote.offer.deadlines.deliverBy } : {}) };
+  const refund = readRefund(join(folder, 'jobs', jobId));
+  const refundOpen = refund && !refund.decision && !FINAL.includes(s.state) ? { refundRequestId: refund.requestId, refundOpenUntil: refund.expiresAt } : {};
+  if (what === 'status') return { job: jobId, state: s.state ?? 'running', amount, ...refundOpen, ...(s.pending && s.state === 'needs_approval' ? { requestId: s.pending.requestId, openUntil: s.pending.expiresAt } : {}), ...(s.state === 'needs_funds' && s.needsFunds ? { shortfall: s.needsFunds.shortfallBaseUnits, openUntil: s.needsFunds.until } : {}), ...(s.funded ? { commitmentId: s.funded.commitmentId } : {}), ...(s.quote?.offer?.deadlines?.deliverBy ? { deliverBy: s.quote.offer.deadlines.deliverBy } : {}) };
   if (what === 'details') return { job: jobId, task: s.quote?.task ?? null, seller: s.pending?.vendor ?? s.funded?.task ?? null, commitmentId: s.quote?.offer?.commitmentId ?? null, price: s.quote?.offer?.price ?? null, fees: s.quote?.offer?.fees ?? null, deliverBy: s.quote?.offer?.deadlines?.deliverBy ?? null, checks: Array.isArray(s.quote?.offer?.checks) ? s.quote.offer.checks.length : null, purpose: s.purpose ?? null, tx: s.funded?.tx ?? null };
   if (what === 'why') return { job: jobId, state: s.state ?? 'running', outcome: s.outcome ?? null, why: s.pending?.why ?? [], decision: s.decision ?? null };
   if (what === 'chart') return { job: jobId, file: s.chart?.file ?? s.verify?.chart ?? null };
