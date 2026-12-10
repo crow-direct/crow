@@ -716,6 +716,42 @@ describe('a vault that holds less than the purchase needs', () => {
     assert.match(posts[0]!.text, /amount: 2043\.50 tUSDC/);
   });
 
+  it('posts a refund card from a relayed line, signs only on a listed approver\'s button, and says the refund came back by agreement (crow#1159 interim)', async () => {
+    const job = `slack-C1-${TS}`;
+    const id = `0x5651ca36${'d1'.repeat(26)}4ff9`;
+    const needed = { kind: 'refund.needed', job, requestId: REQ, commitmentId: id, totalBaseUnits: '2043500000', priceBaseUnits: '2000000000', to: '0x65cc00000000000000000000000000000000a241', approvers: ['slack:T1:UAPPROVER'], expiresAt: '2026-12-03T08:50:00.000Z', task: 'code-review', vendor: 'pilot', vendorName: 'Pilot seller' };
+    const settled = { kind: 'refund.settled', job, commitmentId: id, state: 'Settled', byAgreement: true, backBaseUnits: '2043500000', to: needed.to };
+    const end = { kind: 'job.end', job, state: 'refunded', outcome: 'refunded by agreement with the seller', paidBaseUnits: '2043500000', commitmentId: id, refund: { byAgreement: true, backBaseUnits: '2043500000', to: needed.to } };
+    let open = true;
+    const runner = fakeRunner((args) => {
+      if (args[0] === 'notices') return { lines: [{ kind: 'relay', job, requester: 'slack:T1:UASKER', line: needed }] };
+      if (args[0] === 'show') return { lines: [{ job, state: 'unknown', ...(open ? { refundRequestId: REQ } : {}) }] };
+      if (args[0] === 'approve') { open = false; return { lines: [{ kind: 'approval', job, requestId: REQ, answer: 'fund', by: 'slack:T1:UAPPROVER', refund: true }, settled, end] }; }
+      return {};
+    });
+    const a = new CrowSlackApp(api, runner, config(), { now: () => NOW });
+    await a.notices();
+    const card = made('chat.postMessage')[0]!.body;
+    assert.equal(card.thread_ts, TS);
+    assert.match(card.text, /^<@UAPPROVER> Tap Approve refund to return 2,043\.50 tUSDC to the vault from deal 0x5651ca36…4ff9 with Pilot seller\. The seller already signed it\.\n/);
+    assert.match(card.text, /price back: 2000\.00 tUSDC\nfee back: 43\.50 tUSDC\n/);
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_refund_approve', `${REQ}|${job}`], ['crow_refund_decline', `${REQ}|${job}`]]);
+    await a.handle(action({ id: 'crow_refund_approve', user: 'UOWNER', value: `${REQ}|${job}` }));
+    assert.equal(runner.calls.some((c) => c.args[0] === 'approve'), false);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /Only approvers can approve this refund/);
+    await a.handle(action({ id: 'crow_refund_approve', value: `${REQ}|${job}` }));
+    await a.idle();
+    assert.deepEqual(runner.calls.filter((c) => c.args[0] === 'approve').map((c) => c.args), [['approve', '/agent', REQ, 'fund', '--by', 'slack:T1:UAPPROVER']]);
+    assert.equal(made('chat.update')[0]!.body.text, 'Refund approved by <@UAPPROVER> at 09:00 UTC.');
+    const posts = made('chat.postMessage').map((c) => c.body.text as string);
+    assert.match(posts[1]!, /^Refund settled: 2043\.50 tUSDC back to the vault, by agreement with the seller\./);
+    assert.match(posts[2]!, /^<@UASKER> Refunded by agreement with the seller: 2043\.50 tUSDC back to the vault\./);
+    assert.doesNotMatch(posts.join('\n'), /failed the agreed checks|Delivered and paid/);
+    await a.handle(action({ id: 'crow_refund_approve', value: `${REQ}|${job}` }));
+    assert.equal(runner.calls.filter((c) => c.args[0] === 'approve').length, 1);
+    assert.match(made('chat.postEphemeral').at(-1)!.body.text, /not waiting for an approval any more\. Nothing was signed\./);
+  });
+
   it('says when the money arrived and carries on, and says plainly when the offer expired first', async () => {
     const { posts } = await run([short, { kind: 'funds.arrived', totalBaseUnits: '2043500000', balanceBaseUnits: '2044000000' }, { kind: 'held', holdBaseUnits: '2043500000', deliverBy: '2026-12-02T11:00:00Z' }]);
     assert.match(posts[1]!.text, /^Funds arrived: your vault holds \$2,044\.00\. Carrying on with this purchase\.$/);

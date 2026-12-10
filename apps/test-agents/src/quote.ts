@@ -6,7 +6,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const QUOTE_ID = 'squares';
 export const QUOTE_PRICE_UNITS = SAMPLE_PRICE_UNITS;
-export const QUOTE_DESCRIPTION = "Crow's sample product by quote: squares.csv, the squares of 1 to rows, for 1 tUSDC. Scope {\"rows\": 3 to 50}; three checks decide, no judge.";
 
 const ROWS = SAMPLE.scope.rows;
 const PLACEHOLDER = /\{\{rows\}\}/g;

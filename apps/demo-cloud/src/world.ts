@@ -903,6 +903,7 @@ export class PublicWorld {
         },
       },
       adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+      caches: operators,
       finalEvent: (id: Hex32) => {
         const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
         return e ? { seq: e.seq, hash: e.hash } : null;
