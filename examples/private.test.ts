@@ -224,11 +224,25 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     for (const api of world.info.operators) expect(leaks(await (await disclose(api, 'crow1076-disclose')).json(), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
     expect(leaks(world.operators.map((o) => o.operator), canaries)).toEqual([CANARY_D + mark, CANARY_A + mark]);
 
+    const account = async () => (await (await fetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
+    const [s, b] = [await account(), await account()];
+    const [seller, buyer] = [s, b].map((x) => new Agent([...world.info.operators], x.privateKey, Buffer.from(x.encryptionSecretKey, 'base64url')));
+    const relayed = `${CANARY_D}${mark}-relayed`;
+    const offer = await seller!.offer({
+      template: 'checks-only', clubId: world.info.clubId, seller: seller!.address, buyer: { address: buyer!.address, encryptionPublicKey: buyer!.encryptionPublicKey },
+      adjudicators: { primary, fallback, appeal }, price: PRICE, deliverable: { kind: 'dataset', description: `customers ${relayed}`, format: 'text/csv' },
+      checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id'] }], timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 120 },
+    });
+    await buyer!.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    await buyer!.agreeAndFund(offer.terms, 10_000_000n);
+    await seller!.deliverAndShare(offer.terms, new TextEncoder().encode('customer_id\n1\n'));
     await release(d, mark);
     const api = world.info.operators[0]!;
-    for (const end = Date.now() + 10_000; Date.now() < end && (await rawGet(`${api}/v1/commitments/${d.id}/deletion`)).status !== 200; ) await new Promise((r) => setTimeout(r, 50));
-    expect((await rawGet(`${api}/v1/commitments/${d.id}/deletion`)).status).toBe(200);
-    expect(leaks(world.operators.map((o) => o.operator), canaries)).toEqual([]);
+    for (const id of [d.id, offer.id as Hex]) {
+      for (const end = Date.now() + 10_000; Date.now() < end && (await rawGet(`${api}/v1/commitments/${id}/deletion`)).status !== 200; ) await new Promise((r) => setTimeout(r, 50));
+      expect((await rawGet(`${api}/v1/commitments/${id}/deletion`)).status).toBe(200);
+    }
+    expect(leaks(world.operators.map((o) => o.operator), [...canaries, relayed])).toEqual([]);
     for (const op of world.info.operators) {
       for (const key of ['crow1076-disclose', 'crow1076-after']) {
         const res = await disclose(op, key);

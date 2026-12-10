@@ -56,7 +56,7 @@ import { startupGuards } from './guards.js';
 import { tokenRefusal, type AcceptedToken } from './token.js';
 import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare, PrepareError, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
 import { firstStored, hasBond, MAX_REGISTRATION_BYTES, register, RegistrationError, type Bond, type StoredRegistration } from './registrations.js';
-import { IdempotencyStore, fingerprint, type StoredResponse } from './idempotency.js';
+import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
@@ -164,6 +164,9 @@ class HttpProblem extends Error {
 const fail = (type: ApiProblemType, detail: string, members: ProblemMembers = {}, headers?: Record<string, string>): never => {
   throw new HttpProblem({ type, detail, ...members }, headers);
 };
+
+const goneProblem = (g: Gone): never =>
+  fail('invalid_state', `${g.commitmentId} reached ${g.state} and Crow's servers deleted its readable content, so this operator keeps no disclosure for it and no stored response that carried one; the signed deletion record is at GET /v1/commitments/${g.commitmentId}/deletion (ADR-0058)`, { state: g.state });
 
 const encodeCursor = (seq: number): string => Buffer.from(`s${seq}`).toString('base64url');
 function decodeCursor(cursor: string): number {
@@ -661,7 +664,7 @@ export class Operator {
     if (s.join('/') === 'v1/adjudicators') return this.registerAdjudicator(ctx, raw, dryRun);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'disclosure') {
       if (dryRun) fail('invalid_terms', 'disclosure has no dry run', { field: 'validateOnly' });
-      return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw));
+      return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw), isHex32(s[2]) ? s[2] : undefined);
     }
     const parsedOp = operationOf(s, raw);
     if (!parsedOp.ok) refusal(parsedOp.error);
@@ -896,8 +899,9 @@ export class Operator {
   private replayed(ctx: Ctx, raw: unknown): boolean {
     const stored = this.idempotency.replay(ctx.req.headers['idempotency-key'] as string, fingerprint('POST', ctx.url.pathname, raw));
     if (!stored) return false;
+    if (stored.kind === 'gone') return goneProblem(stored.gone);
     if (this.o.dropResponses) ctx.res.socket?.destroy();
-    else this.send(ctx, stored);
+    else this.send(ctx, stored.response);
     return true;
   }
 
@@ -910,7 +914,7 @@ export class Operator {
     }
   }
 
-  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>): Promise<void> {
+  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>, about?: Hex32): Promise<void> {
     const key = ctx.req.headers['idempotency-key'];
     if (typeof key !== 'string' || key.length < 1 || key.length > 255) fail('invalid_terms', 'mutating requests need an Idempotency-Key header (1 to 255 characters)', { field: 'Idempotency-Key' });
     const k = key as string;
@@ -921,9 +925,10 @@ export class Operator {
         if (e instanceof HttpProblem) return this.problemResponse(ctx, e.problem, e.headers);
         throw e;
       }
-    });
+    }, about);
     if (outcome.kind === 'conflict') fail('idempotency_conflict', `Idempotency-Key ${k} was used with another request`);
-    const response = (outcome as Exclude<typeof outcome, { kind: 'conflict' }>).response;
+    if (outcome.kind === 'gone') goneProblem(outcome.gone);
+    const response = (outcome as Extract<typeof outcome, { response: StoredResponse }>).response;
     if (this.o.dropResponses) return void ctx.res.socket?.destroy();
     this.send(ctx, response);
   }
@@ -978,6 +983,8 @@ export class Operator {
     const c = (await this.prepareContext().commitment(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
     if (!isSealed(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
     const sealed = c as unknown as Extract<AnyCommitment, { privateTerms: unknown }>;
+    const deleted = this.o.registry.deletion?.(sealed.id, this.signer);
+    if (deleted) goneProblem({ commitmentId: sealed.id, state: deleted.finalState });
     const current = this.disclosures.get(sealed.id) ?? { level: sealed.disclosure.level, disclosed: {} };
     let level = current.level;
     const p = body.publish;
@@ -1009,6 +1016,13 @@ export class Operator {
     }
     this.disclosures.set(sealed.id, { level, disclosed });
     return this.ok(this.projection(sealed));
+  }
+
+  forget(id: Hex32, state: string): number {
+    const pub = this.disclosures.get(id);
+    const opened = pub && Object.keys(pub.disclosed).length > 0 ? 1 : 0;
+    if (opened) this.disclosures.set(id, { level: pub!.level, disclosed: {} });
+    return opened + this.idempotency.forget(id, state);
   }
 
   private projection(c: AnyCommitment): SettlementProjection {

@@ -43,6 +43,7 @@ export interface RetireDeps {
   cosigners?: ReadonlyArray<{ address: Address; key: Hex }>;
   records: { of(id: Hex32): Judgment[]; replace(r: Judgment): Promise<void> };
   adjudicators: ReadonlyArray<{ address: string; forget(id: Hex32): number }>;
+  caches?: ReadonlyArray<{ forget(id: Hex32, state: FinalState): number }>;
   finalEvent(id: Hex32): { seq: number; hash: Hex32 } | null;
   settlement?: { pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }>; rewriteEvents(seqs: readonly number[]): Promise<void> };
   references?: {
@@ -325,6 +326,7 @@ export class Retirement {
     await this.d.storage.delete([`dlp:${id}`]);
     this.pending.delete(id);
     this.done.set(id, record);
+    for (const c of this.d.caches ?? []) c.forget(id, final.state);
     this.keep(copies);
     this.d.counted([...new Set(items.map((i) => i.kind))]);
     await this.sweepFiles();
