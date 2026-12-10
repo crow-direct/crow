@@ -136,6 +136,7 @@ install -m 0644 -o root -g root "$R"/systemd/crow-* /etc/systemd/system/
 
 [ -f "$ETC/slack-config.json" ] || { say "installed, not started: the Slack app config is missing (deploy.sh uploads it)"; systemctl daemon-reload; return 0; }
 [ -f "$SRV/agent/agent.json" ] || { say "installed, not started: the agent folder is missing (deploy.sh --agent)"; systemctl daemon-reload; return 0; }
+slack_up() { host_ready crow-slack.service "$CONNECTED" 90 && host_stays crow-slack.service "$STAY"; }
 host_start crow-slack.service crow-procure-resume.service
 [ -s "$ETC/op-token" ] || return 0
 if slack_up; then say "Crow's Slack app is connected to Slack and stayed up for $STAY s"; return 0; fi
@@ -151,5 +152,4 @@ die "Crow's Slack app did not connect to Slack in 90 s or did not stay up for $S
 
 CONNECTED='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z socket: connected$'
 STAY=15
-slack_up() { host_ready crow-slack.service "$CONNECTED" 90 && host_stays crow-slack.service "$STAY"; }
 main "$@"
