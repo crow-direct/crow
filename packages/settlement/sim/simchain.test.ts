@@ -22,7 +22,7 @@ interface World {
   refused: (s: Submission | Promise<Submission>) => Promise<ProblemType>;
 }
 
-async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean } = {}): Promise<World> {
+async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean; appliesCure?: boolean } = {}): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address, over.rulebook ?? SIM_RULEBOOK);
   const genesis = await simGenesis({
@@ -32,7 +32,8 @@ async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebo
     balances: over.balances ?? { buyer: 10_000_000_000n, seller: 1_000_000_000n },
     bonds: over.bonds ?? { primary: BOND, fallback: BOND, appeal: BOND },
   });
-  const g: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
+  const profiled: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
+  const g: Genesis = over.appliesCure ? { ...profiled, appliesCure: true } : profiled;
   const chain = new SimChain(g);
   const deal = new Deal(chain, cast, { club });
   const phaseOneDeal = over.phaseOne ? new Deal(chain, cast, { club, over: { timing: { ...deal.terms.timing, appealWindowSec: 0 } } }) : deal;
@@ -646,7 +647,7 @@ describe('event log, read model and replay', () => {
 
 describe('the right to cure (ADR-0062, crow#982)', () => {
   it('returns the delivery to Held, moves no money, then judges the redelivery and pays the fee once', async () => {
-    const w = await world();
+    const w = await world({ appliesCure: true });
     await delivered(w);
     const first: Submission = { kind: 'deliver', delivery: w.deal.delivery! };
     const r = await w.ok(w.deal.decide('primary', 'cure'));
@@ -664,13 +665,13 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
   });
 
   it('lets the buyer take the returned delivery in Held, and refunds price and fee when the deal is reclaimed instead', async () => {
-    const w = await world();
+    const w = await world({ appliesCure: true });
     await delivered(w);
     await w.ok(w.deal.decide('primary', 'cure'));
     const e = await w.ok(w.deal.earlyAccept());
     expect(e.state.escrowState).toBe('Released');
 
-    const v = await world();
+    const v = await world({ appliesCure: true });
     await delivered(v);
     await v.ok(v.deal.decide('primary', 'cure'));
     expect(await v.refused(v.deal.trigger('reclaim'))).toBe('invalid_state');
@@ -680,9 +681,14 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     expect(await v.bal(v.cast.buyer)).toBe(10_000_000_000n);
   });
 
-  it('refuses a cure on the phase-one profile unless the deployment applies it', async () => {
-    const w = await world({ phaseOne: true });
-    await delivered(w);
-    expect(await w.refused(w.deal.decide('primary', 'cure'))).toBe('invalid_terms');
+  it('refuses a cure unless the deployment states it applies cure, on either profile', async () => {
+    for (const phaseOne of [false, true]) {
+      const w = await world({ phaseOne });
+      await delivered(w);
+      expect(await w.refused(w.deal.decide('primary', 'cure'))).toBe('invalid_terms');
+    }
+    const p = await world({ phaseOne: true, appliesCure: true });
+    await delivered(p);
+    expect((await p.ok(p.deal.decide('primary', 'cure'))).state.escrowState).toBe('Held');
   });
 });

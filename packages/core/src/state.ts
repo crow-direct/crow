@@ -135,8 +135,8 @@ export const CURE_NOT_APPLIED =
 
 export const DELIVERY_RETURNED = 'this delivery was returned for cure before, so it cannot land again: deliver a new one, for example with a fresh submittedAt (ADR-0062)';
 
-export function appliesCureByDefault(profile: SettlementProfile): boolean {
-  return profile === 'full';
+export function appliesCureByDefault(_profile: SettlementProfile): boolean {
+  return false;
 }
 
 export const NO_PARTY_APPEAL = 'there is no party appeal: the first decision is final (ADR-0031, crow-spec ADR-0072)';

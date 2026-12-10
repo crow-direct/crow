@@ -1246,11 +1246,21 @@ describe('two money addresses (ADR-0033)', () => {
 });
 
 describe('the right to cure (ADR-0062, crow#982)', () => {
+  const stepC = (st: EscrowState, e: EscrowEvent) => step(st, fill(st, e), 'full', 0, true);
+  const runC = (events: EscrowEvent[], from: EscrowState = offered()): EscrowState => {
+    let st = from;
+    for (const e of events) {
+      const r = stepC(st, e);
+      if (!r.ok) throw new Error(`setup step ${e.type} failed in ${st.kind}: ${r.error.type} ${r.error.detail}`);
+      st = r.value;
+    }
+    return st;
+  };
   const cureAt = '2026-11-01T09:10:00Z';
   const redeliverAt = '2026-11-01T09:20:00Z';
   const cure = (over: Partial<Decision> = {}, at = cureAt): EscrowEvent => ev.decide('primary', 'cure', at, { seed: ZERO_SEED, expiresAt: T.deliverBy, ...over });
-  const returned = () => run([...toDelivered, cure()]);
-  const redelivered = () => run([ev.deliver(redeliverAt, { submittedAt: redeliverAt })], returned());
+  const returned = () => runC([...toDelivered, cure()]);
+  const redelivered = () => runC([ev.deliver(redeliverAt, { submittedAt: redeliverAt })], returned());
   const REDH = deliveryHash(delivery({ submittedAt: redeliverAt }));
 
   it('returns a delivered deal to Held with the same attempt, the delivery still posted and one return counted', () => {
@@ -1266,12 +1276,12 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     const s = redelivered();
     expect(s.kind).toBe('Delivered');
     expect(postedDeliveryHash(s)).toBe(REDH);
-    const again = step(returned(), ev.deliver(redeliverAt));
+    const again = stepC(returned(), ev.deliver(redeliverAt));
     expect(!again.ok && again.error.detail).toBe(DELIVERY_RETURNED);
   });
 
   it('judges the redelivery with the committed seed, so the panel is the same', () => {
-    const r = step(redelivered(), ev.decide('primary', 'accept', T.decide, { deliveryHash: REDH, keyForBuyer: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' } }));
+    const r = stepC(redelivered(), ev.decide('primary', 'accept', T.decide, { deliveryHash: REDH, keyForBuyer: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' } }));
     expect(r.ok && r.value.kind).toBe('Released');
   });
 
@@ -1282,52 +1292,53 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     ['carrying a key', cure({ keyForBuyer: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' } }), 'invalid_terms'],
     ['naming another delivery', cure({ deliveryHash: OTHER_DH }), 'invalid_terms'],
   ] as const)('refuses a cure %s', (_, e, type) => {
-    const r = step(run(toDelivered), e);
+    const r = stepC(runC(toDelivered), e);
     expect(!r.ok && r.error.type).toBe(type);
   });
 
   it('refuses a cure from the fallback and from the appeal adjudicator', () => {
-    const fb = stepF(run(toFallback), ev.decide('fallback', 'cure', T.fallbackDecide, { expiresAt: T.deliverBy }));
+    const fb = stepC(runC(toFallback), ev.decide('fallback', 'cure', T.fallbackDecide, { expiresAt: T.deliverBy }));
     expect(!fb.ok && fb.error.type).not.toBe(undefined);
-    const ap = stepF(run(toEscalated), ev.decide('appeal', 'cure', T.decide, { expiresAt: T.deliverBy }));
+    const ap = stepC(runC(toEscalated), ev.decide('appeal', 'cure', T.decide, { expiresAt: T.deliverBy }));
     expect(ap.ok).toBe(false);
   });
 
-  it('applies cure on the full profile by default, refuses it on phase_one unless the deployment applies it', () => {
-    const d = run(toDelivered);
-    const refused = step(d, cure(), 'phase_one');
-    expect(!refused.ok && refused.error.detail).toBe(CURE_NOT_APPLIED);
-    const taken = step(d, cure(), 'phase_one', 0, true);
-    expect(taken.ok && taken.value.kind).toBe('Held');
-    expect(appliesCureByDefault('full')).toBe(true);
-    expect(appliesCureByDefault('phase_one')).toBe(false);
+  it('applies cure only where the deployment states it does, on either profile (hold.md 14)', () => {
+    const d = runC(toDelivered);
+    for (const profile of ['full', 'phase_one'] as const) {
+      const refused = step(d, cure(), profile);
+      expect(!refused.ok && refused.error.detail).toBe(CURE_NOT_APPLIED);
+      const taken = step(d, cure(), profile, 0, true);
+      expect(taken.ok && taken.value.kind).toBe('Held');
+      expect(appliesCureByDefault(profile)).toBe(false);
+    }
   });
 
   it('lets the buyer accept the returned delivery in Held, before and after deliverBy', () => {
     for (const at of [redeliverAt, T.decide]) {
-      const r = step(returned(), ev.earlyAccept(at));
+      const r = stepC(returned(), ev.earlyAccept(at));
       expect(r.ok && r.value.kind).toBe('Released');
     }
   });
 
   it('ends a returned deal that is not delivered again by the reclaim from deliverBy, and lets both parties settle it', () => {
-    expect(step(returned(), ev.at('reclaim', redeliverAt)).ok).toBe(false);
-    const r = step(returned(), ev.at('reclaim', T.deliverBy));
+    expect(stepC(returned(), ev.at('reclaim', redeliverAt)).ok).toBe(false);
+    const r = stepC(returned(), ev.at('reclaim', T.deliverBy));
     expect(r.ok && r.value.kind).toBe('Refunded');
-    const m = step(returned(), ev.mutual(redeliverAt, { deliveryHash: DH }));
+    const m = stepC(returned(), ev.mutual(redeliverAt, { deliveryHash: DH }));
     expect(m.ok && m.value.kind).toBe('Settled');
   });
 
   it('moves no deadline: the primary still decides before judgeBy, and the fallback takes over at it', () => {
-    const late = step(redelivered(), ev.decide('primary', 'reject', T.judgeBy, { deliveryHash: REDH }));
+    const late = stepC(redelivered(), ev.decide('primary', 'reject', T.judgeBy, { deliveryHash: REDH }));
     expect(!late.ok && late.error.type).toBe('deadline_passed');
-    const takeover = step(redelivered(), ev.at('trigger_fallback', T.judgeBy));
+    const takeover = stepC(redelivered(), ev.at('trigger_fallback', T.judgeBy));
     expect(takeover.ok && takeover.value.kind).toBe('FallbackJudging');
   });
 
   it('counts each return and keeps every returned hash', () => {
     let s = redelivered();
-    s = run([cure({ deliveryHash: REDH }, '2026-11-01T09:30:00Z')], s);
+    s = runC([cure({ deliveryHash: REDH }, '2026-11-01T09:30:00Z')], s);
     expect(s.kind === 'Held' && s.cure).toEqual({ count: 2, returned: [DH, REDH] });
   });
 });
