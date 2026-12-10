@@ -21,6 +21,15 @@ const TEMPLATE = {
   checks: [{ id: 'report', type: 'json_schema', required: true, schema: { type: 'object', required: ['summary', 'target', 'notes'], properties: { target: { const: '{{target}}' }, notes: { type: 'array', minItems: 1 } } } }],
 };
 
+const FIXED_START = { target: 'vault-core', depth: 2 };
+const MATCH = { '/run/input/target': 'vault-core', '/run/input/depth': 2 };
+const matching = (b: string) => {
+  const a = api(b, { jobScope: null });
+  a.start.body.input = FIXED_START;
+  a.result.jobMatch = MATCH;
+  return a;
+};
+
 function api(base: string, over: { merge?: J; jobScope?: J; resultPointer?: string | null } = {}): J {
   const a = jobStubSellerApi(base);
   delete a.result.files;
@@ -183,6 +192,19 @@ describe('the artifacts call (T-501): the mapping', () => {
     await expect(adapter({}, LARGER_MERGE)).rejects.toThrow('sellerApi.result.merge.maxBytes above the delivery cap of 1048576 needs a reportMapping');
   });
 
+  it('checks an existing job by jobMatch when the start sends no scope, and refuses a jobMatch it cannot read', () => {
+    expect(client(matching(base))).toMatchObject({ checksJob: true });
+    expect(client(matching(base)).describe).toContain('a job whose result differs at /run/input/target, /run/input/depth from the configured values is not delivered');
+    const scoped = matching(base);
+    scoped.start.body.input = '{{scope}}';
+    expect(client(scoped)).toMatchObject({ checksJob: false, checksJobNot: 'sellerApi.result.jobScope must also name target, depth, which the start sends' });
+    for (const bad of [{}, [], 'x', { 'run/input': 'x' }]) {
+      const a = matching(base);
+      a.result.jobMatch = bad;
+      expect(() => client(a), JSON.stringify(bad)).toThrow(/sellerApi\.result\.jobMatch/);
+    }
+  });
+
   it('refuses a jobScope field the scope rules do not define', () => {
     expect(() => client(api(base, { jobScope: { colour: '/run/input/colour' } }))).toThrow('sellerApi.result.jobScope names colour');
     expect(() => client(api(base, { jobScope: {} }))).toThrow('sellerApi.result.jobScope must name one or more');
@@ -258,6 +280,19 @@ describe('an existing job for a new deal (T-501)', () => {
     expect(starts()).toBe(1);
     const late = await name(running, id, { jobId: 'done-7', existing: true });
     expect([late.status, ((await late.json()) as J).type]).toEqual([409, 'not_waiting']);
+  }, 60_000);
+
+  it('names and delivers a job that matches jobMatch, and refuses one that differs, when the start sends no scope', async () => {
+    const { running, lines } = await adapter({ seedRuns: seeded }, matching);
+    const other = await quote(running, 'buyer-2');
+    const differs = await name(running, other.id, { jobId: 'other-1', existing: true });
+    expect([differs.status, ((await differs.json()) as J).type]).toEqual([409, 'wrong_scope']);
+    const { buyer, id } = await quote(running, 'buyer-1');
+    expect((await name(running, id, { jobId: 'done-7', existing: true })).status).toBe(202);
+    await fund(buyer, id);
+    expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
+    expect(starts()).toBe(0);
+    expect(lines.join('\n')).toContain('an existing job, named by the seller\'s operator; no start was sent');
   }, 60_000);
 
   it('refuses every existing job when the configuration cannot check the job\'s scope or workspace', async () => {
