@@ -47,7 +47,7 @@ type JobRef = { channel: string; thread: string; requester: string; jobId: strin
 type Consent = { asker: string; who: string; requester: string; jobId: string; task: string; seller: string; most: string; text: string; expires: number };
 export const CONSENT_MS = 3_600_000;
 const TASK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/;
-const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end']);
+const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end', 'refund.needed']);
 const scopeText = (scope: unknown) => (scope && typeof scope === 'object' ? Object.entries(scope as Record<string, unknown>).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 6).map(([k, v]) => `${k} ${String(v).slice(0, 40)}`).join(', ') : '');
 const buying = (l: J) => { const s = scopeText(l.scope); return `${String(l.task ?? 'a purchase')}${s ? ` (${s})` : ''}`; };
 const PLAIN: Array<[RegExp, (m: RegExpExecArray) => string]> = [
@@ -285,6 +285,11 @@ export class CrowSlackApp {
   private async openRequest(jobId: string): Promise<string | null> {
     const s = (await this.runner(['show', this.c.folder, jobId, 'status'])).lines[0] ?? {};
     return s.state === 'needs_approval' && typeof s.requestId === 'string' && REQUEST.test(s.requestId) ? s.requestId : null;
+  }
+
+  private async openRefund(jobId: string): Promise<string | null> {
+    const s = (await this.runner(['show', this.c.folder, jobId, 'status'])).lines[0] ?? {};
+    return typeof s.refundRequestId === 'string' && REQUEST.test(s.refundRequestId) ? s.refundRequestId : null;
   }
 
   private amount(base: unknown): string | undefined {
@@ -584,7 +589,8 @@ export class CrowSlackApp {
     const a = p.actions?.[0];
     if (a?.action_id === 'crow_owner_open') return this.onLinkOpened(p, a);
     if (a && (a.action_id === 'crow_owner_approve' || a.action_id === 'crow_owner_cancel')) return this.onOwnerAction(p, a);
-    if (!a || (a.action_id !== 'crow_approve' && a.action_id !== 'crow_decline' && a.action_id !== 'crow_details')) return;
+    const refund = a?.action_id === 'crow_refund_approve' || a?.action_id === 'crow_refund_decline';
+    if (!a || (!refund && a.action_id !== 'crow_approve' && a.action_id !== 'crow_decline' && a.action_id !== 'crow_details')) return;
     const user = String(p.user?.id ?? '');
     const teamId = String(p.user?.team_id ?? p.team?.id ?? '');
     const channel = String(p.channel?.id ?? p.container?.channel_id ?? '');
@@ -599,7 +605,15 @@ export class CrowSlackApp {
       return;
     }
     if (!this.approverOk(user, teamId)) {
-      await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'Only approvers can approve this purchase.' });
+      await this.api.ephemeral({ channel, user, thread_ts: thread, text: refund ? 'Only approvers can approve this refund.' : 'Only approvers can approve this purchase.' });
+      return;
+    }
+    if (refund) {
+      if ((await this.openRefund(jobId)) !== requestId) {
+        await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'This refund is not waiting for an approval any more. Nothing was signed.' });
+        return;
+      }
+      await this.decide(requestId, a.action_id === 'crow_refund_approve' ? 'fund' : 'skip', user, teamId, this.jobFor({ channel, thread, requester: '', jobId, offerTs: String(p.message?.ts ?? '') }));
       return;
     }
     if ((await this.openRequest(jobId)) !== requestId) {
@@ -702,6 +716,24 @@ export class CrowSlackApp {
     this.follow({ kind: 'fund', url, until: this.untilOf(ap.expiresAt, until), body, channel: job.channel, ts });
   }
 
+  private async refundCard(job: JobRef, l: J): Promise<void> {
+    if (!REQUEST.test(String(l.requestId)) || !/^0x[0-9a-f]{64}$/.test(String(l.commitmentId))) return;
+    const approvers = (Array.isArray(l.approvers) ? l.approvers : []).map((a: string) => String(a).split(':').pop()).filter((a: string) => /^[UW][A-Z0-9]+$/.test(a));
+    const id = String(l.commitmentId);
+    const back = this.amount(l.totalBaseUnits) ?? 'an unread amount';
+    const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Refund deal ${id.slice(0, 10)}…${id.slice(-4)}: ${back} back to the vault? The seller signed a full refund; Crow signs its half only on your approval.`;
+    const body = this.text(head, [['deal', id], ['seller', l.vendorName ?? l.vendor], ['price back', this.amount(l.priceBaseUnits)], ['fee back', BASE.test(String(l.totalBaseUnits)) && BASE.test(String(l.priceBaseUnits)) ? this.amount((BigInt(l.totalBaseUnits) - BigInt(l.priceBaseUnits)).toString()) : undefined], ['to', l.to], ['open until', l.expiresAt], ['job', job.jobId]]);
+    const ts = await this.api.post({ channel: job.channel, thread_ts: job.thread, text: body.text, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body.text, verbatim: true } },
+      { type: 'actions', elements: [
+        { type: 'button', action_id: 'crow_refund_approve', style: 'primary', text: { type: 'plain_text', text: 'Approve refund' }, value: `${l.requestId}|${job.jobId}` },
+        { type: 'button', action_id: 'crow_refund_decline', text: { type: 'plain_text', text: 'Decline' }, value: `${l.requestId}|${job.jobId}` },
+      ] },
+    ] });
+    this.offers.set(String(l.requestId), { channel: job.channel, ts });
+    await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Refund to approve: deal ${id.slice(0, 10)}…, ${back} back to the vault.`, { channel: job.channel, ts: job.thread });
+  }
+
   private async chartPost(job: JobRef, c: J): Promise<void> {
     if (!c || typeof c !== 'object' || !c.file) return;
     const legend = Array.isArray(c.legend) ? c.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
@@ -728,7 +760,9 @@ export class CrowSlackApp {
       if (l.kind === 'approval' && REQUEST.test(String(l.requestId))) {
         const offer = this.offers.get(String(l.requestId));
         const by = String(l.by ?? '').split(':').pop() ?? '';
-        const said = l.answer === 'fund' ? `Approved by <@${by}>` : l.answer === 'skip' ? `Declined by <@${by}>` : 'The offer lapsed before the approval';
+        const said = l.refund === true
+          ? (l.answer === 'fund' ? `Refund approved by <@${by}>` : l.answer === 'skip' ? `Refund declined by <@${by}>. Nothing was signed` : "The seller's signed refund lapsed before the approval. Nothing was signed")
+          : l.answer === 'fund' ? `Approved by <@${by}>` : l.answer === 'skip' ? `Declined by <@${by}>` : 'The offer lapsed before the approval';
         if (offer && /^[UW][A-Z0-9]+$/.test(by)) await this.api.update({ channel: offer.channel, ts: offer.ts, text: `${said} at ${hhmm(this.now())} UTC.` });
         return;
       }
@@ -754,6 +788,16 @@ export class CrowSlackApp {
         ] });
         if (REQUEST.test(String(l.requestId))) this.offers.set(String(l.requestId), { channel: job.channel, ts });
         await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}. ${esc(askedWhy(l))}.`, { channel: job.channel, ts: job.thread });
+        return;
+      }
+      if (l.kind === 'refund.needed') return await this.refundCard(job, l);
+      if (l.kind === 'refund.settled') {
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Refund settled: ${this.amount(l.backBaseUnits) ?? 'the hold'} back to the vault, by agreement with the seller.`, [['job', job.jobId], ['deal', l.commitmentId], ['to', l.to], ['transaction', l.tx]]) });
+        return;
+      }
+      if (l.kind === 'refund.refused') {
+        const why = (Array.isArray(l.why) ? l.why : [l.why]).slice(0, 5).map((w: unknown) => String(w ?? '')).join('; ');
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text('Refund not signed. The deal stays held until its deadline.', [['job', job.jobId], ['deal', l.commitmentId], ['why', why]]) });
         return;
       }
       if ((l.kind === 'proposal.sent' || l.kind === 'quote.ask') && typeof l.budgetBaseUnits === 'string' && /^\d+$/.test(l.budgetBaseUnits)) job.budget = l.budgetBaseUnits;
@@ -807,6 +851,11 @@ export class CrowSlackApp {
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(head, rows) });
         await this.chartPost(job, l.chart);
         await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
+        return;
+      }
+      if (state === 'refunded' && l.refund?.byAgreement === true) {
+        await this.alerts?.post(`Refunded by agreement: ${esc(l.task ?? job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}, ${this.amount(l.refund.backBaseUnits) ?? 'the hold'} back to the vault.`, { channel: job.channel, ts: job.thread });
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Refunded by agreement with the seller: ${this.amount(l.refund.backBaseUnits) ?? 'the hold'} back to the vault.`), [['job', job.jobId], ['state', state], ['amount back', this.amount(l.refund.backBaseUnits)], ['deal', l.commitmentId]]) });
         return;
       }
       const why = state === 'not_bought' && l.fundsLapsed === true ? (l.restarted === true ? FUNDS_RESTARTED : FUNDS_LAPSED) : state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';

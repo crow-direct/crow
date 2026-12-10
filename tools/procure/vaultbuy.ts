@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FollowResult, FundResult, InboxSent, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
+import type { FollowResult, FundResult, InboxSent, QuoteExtra, QuoteResult, RefundCheck, RefundDone, VaultClient } from './runner.ts';
 import { fill, type Offer, type Task } from './rules.ts';
 import { quotedWords } from '../../examples/plain.ts';
 import { addressOfKey } from '../../examples/procure-chain.ts';
@@ -273,6 +273,20 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const j = lastJson(r.stdout);
       if (r.code === 0 && j?.opened === true) return { ok: true as const, bytes: Number(j.bytes), sha256: String(j.plaintextSha256) };
       return { ok: false as const, why: String(j?.why ?? `exit ${r.code}: ${tail(r.stderr)}`) };
+    },
+    async refundCheck(commitmentId: string, answer: J): Promise<RefundCheck> {
+      const r = await run(['refund', 'check', commitmentId], { CREST_CLIENT_DIR: o.checkout }, (l) => l, INBOX, JSON.stringify(answer));
+      const j = lastJson(r.stdout);
+      if (r.code === 0 && j?.ok === true && j.plan && typeof j.plan === 'object') return { ok: true, plan: { price: String(j.plan.price), total: String(j.plan.total), to: String(j.plan.to), seller: String(j.plan.seller), nonce: String(j.plan.nonce), expiresAt: String(j.plan.expiresAt) } };
+      if (Array.isArray(j?.problems) && j.problems.length) return { ok: false, problems: j.problems.slice(0, 20).map((x: unknown) => String(x)) };
+      return { ok: false, problems: [`the refund could not be checked: ${gist(r.stderr)}`] };
+    },
+    async refund(commitmentId: string, answer: J): Promise<RefundDone> {
+      const r = await run(['refund', 'submit', commitmentId], { CREST_CLIENT_DIR: o.checkout }, (l) => l, INBOX, JSON.stringify(answer));
+      const j = lastJson(r.stdout);
+      if (r.code === 0 && j?.refunded === true) return { ok: true, state: String(j.state), ...(typeof j.tx === 'string' ? { tx: j.tx } : {}) };
+      if (Array.isArray(j?.problems) && j.problems.length) return { ok: false, refused: j.problems.slice(0, 20).map((x: unknown) => String(x)).join('; '), ...(j.sent === true ? { sent: true } : {}) };
+      return { ok: false, refused: `vault-offer exited ${r.code}: ${gist(r.stderr)}`, sent: true };
     },
     async follow(commitmentId: string): Promise<FollowResult> {
       const r = await run(['resume', commitmentId]);
