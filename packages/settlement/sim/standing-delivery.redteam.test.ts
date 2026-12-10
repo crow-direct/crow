@@ -8,12 +8,11 @@ const START = '2026-11-01T09:00:00Z';
 const PRICE = 2_000_000_000n;
 const BUYER0 = 10_000_000_000n;
 const SELLER0 = 1_000_000_000n;
-const BOND = 25_000_000_000n;
 
 async function world(profile: 'full' | 'phase_one' = 'full') {
   const cast: Cast = simCast('t550-rt');
   const club = simClub(simActor('club-operator', 't550-rt').address, SIM_RULEBOOK);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BUYER0, seller: SELLER0 }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BUYER0, seller: SELLER0 } });
   const chain = new SimChain({ ...genesis, ...(profile === 'phase_one' ? { profile } : {}) });
   const deal = new Deal(chain, cast, { club });
   const bal = async (a: { address: `0x${string}` }) => BigInt((await chain.balances([a.address]))[a.address]!.amount);

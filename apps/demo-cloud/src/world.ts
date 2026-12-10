@@ -14,7 +14,7 @@ import {
   signRegistration,
   testAccount,
   TUSD,
-  type Bond,
+  noBond,
   type DemoFacts,
   type FaucetOutcome,
   type FinalState,
@@ -457,7 +457,7 @@ export async function cannotJudgeNotice(
     } else if (s.kind === 'Escalated') {
       out.push(`${label('appeal')} cannot judge this deal's escalation: ${why}. What follows: from appealDecideBy ${s.escalation.appealDecideBy} anyone can apply the default outcome: ${pays}. ${settle}`);
     } else {
-      out.push(`${label('appeal')} cannot judge this deal: ${why}. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${pays}; a party appeal would expire, and the first decision would stand. ${settle}`);
+      out.push(`${label('appeal')} cannot judge this deal: ${why}. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${pays}. Any other first decision is final: there is no party appeal. ${settle}`);
     }
   }
   return out.join(' ');
@@ -579,7 +579,6 @@ export class PublicWorld {
     const club = simClub(key('demo-club-operator').address, rulebook, DEMO_CLUB_ID);
     const principal = key('demo-club-principal');
     const adjKeys = ADJUDICATORS.map((a) => ({ ...a, keys: key(a.label) }));
-    const bond = (25_000n * TUSD).toString();
     const genesis: Genesis = {
       start: meta.start,
       simSeed: canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start: meta.start }),
@@ -589,7 +588,6 @@ export class PublicWorld {
       mandates: [],
       members: [],
       balances: {},
-      bonds: o.live ? {} : Object.fromEntries(adjKeys.map((a) => [a.keys.address, { junior: bond, senior: '0' }])),
       ...(o.live ? {} : { profile: meta.profile ?? 'full' }),
     };
     let chain: SimChain | EvmSettlement;
@@ -647,14 +645,9 @@ export class PublicWorld {
     const faucetWindowSec = o.faucetWindowSec ?? 3600;
     const faucetPerClient = o.faucetPerClient ?? FAUCET_PER_CLIENT;
     const tokenAmount = (v: bigint): TokenAmount => ({ token, amount: v.toString() }) as TokenAmount;
-    // Bonds are not in phase one: on a chain the pool reads zero for every address (ADR-0031 §8); SimChain keeps them.
-    const bondOf = (p: { junior: bigint; senior: bigint; reserved: bigint }): Bond => ({ junior: tokenAmount(p.junior), senior: tokenAmount(p.senior), reserved: tokenAmount(p.reserved) });
-    // Bonds are not in phase one: on a chain the pool reads zero for every address (ADR-0031 §8); SimChain keeps them.
-    const pool = async (address: Address): Promise<Bond> => bondOf(chain.pool(address));
     const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
       const r = await registrations.get(address);
-      // Bonds are not in phase one: on a chain the pool reads zero for every address (ADR-0031 §8); SimChain keeps them.
-      return r ? ({ ...r.record, pool: { ...bondOf(chain.pool(address)), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
+      return r ? ({ ...r.record, pool: { ...noBond(token), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
     };
     const registry: Registry = {
       chainId,
@@ -664,14 +657,9 @@ export class PublicWorld {
         return chain.agentMandates();
       },
       members: [],
-      adjudicators: () =>
-        adjKeys.map((a) => {
-          const p = chain.pool(a.keys.address);
-          return { address: a.keys.address, bond: { junior: tokenAmount(p.junior), senior: tokenAmount(p.senior), reserved: tokenAmount(p.reserved) } };
-        }),
+      adjudicators: () => adjKeys.map((a) => ({ address: a.keys.address, bond: noBond(token) })),
       now: () => chain.now(),
       registrations,
-      pool,
       defaultAdjudicators: Object.fromEntries(adjKeys.map((a) => [a.role, lc(a.keys.address)])) as Record<AdjudicatorRole, Address>,
       declines: declinesOf(() => Object.values(adjudicators)),
       judgment: (id) => records.get(id) ?? null,
@@ -752,10 +740,7 @@ export class PublicWorld {
       const x = Object.entries(adjudicators).find(([, t]) => t.address === lc(address)) as [AdjudicatorRole, TestAdjudicator] | undefined;
       return x ? { name: nameOf(ADJUDICATORS.find((d) => d.role === x[0])!, panel), cannotJudge: (terms: EscrowState['terms'], role: AdjudicatorRole) => x[1].service.cannotJudge(terms, role).catch(() => null) } : undefined;
     };
-    const compensationBps = club.rulebook.defaultOutcome.judged.sellerCompensationRateBps;
-    const defaultPays = o.live
-      ? 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work'
-      : `the buyer gets the price and the fee back, and the seller is paid ${compensationBps / 100}% of the price from the bonds of the adjudicators that missed their turns`;
+    const defaultPays = 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work';
     const notices = async (about: NoticeSubject): Promise<string[]> => {
       if (about.kind === 'prepare' && about.prepareKind === 'offer') {
         const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown; disclosure?: unknown };
@@ -1561,7 +1546,7 @@ export function notesFor(
     'Request log: these nodes keep one line per request for seven days (Request-Id, time, node, method, route template, status, problem type, timing), never a body, a header value, an IP address, or the addresses and IDs in the path. Quote the Request-Id of a failed request when you report it.',
     ...(chain
       ? [
-          "Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on Sepolia, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: the deal takes its default outcome, or a party appeal expires and the first decision stands.",
+          "Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on Sepolia, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: a deal the fallback cannot decide, or an escalation that is not decided, takes its default outcome.",
           "The operators' view is kept across deploys. It starts over only when the settlement contracts are redeployed; what happened on Sepolia stays there. Keep your own copy of the terms you signed.",
         ]
       : ['State is journaled and replayed after a restart, but this is a demo: it may be reset at any time.']),

@@ -50,7 +50,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 - `/srv/crow/agents/current` links to the agent the runner uses, and `/srv/crow/agent` links to `current`. An approved new seller moves `current`; nothing else does. `plan` marks the folder it makes (`.planned`), `adopt` moves `current` only to a marked folder whose budget is live, and removes the mark, so the runner never moves back to an older agent.
 - An install moves an older server's `/srv/crow/agent` folder to `/srv/crow/agents/initial` once, with the Slack app stopped.
 
-**What changes for Rafa:** with a vault owned by a passkey, every vault change starts in `#procurement`: Gofer, or an owner, asks @Crow ("show limits", "set limits …", "add seller …"), @Crow posts the plan and an "Approve with passkey" button, and an owner approves on the page with Face ID. No bot can approve. With a vault owned by a key, vault changes stay off on the server: make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below), and @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
+**What changes for Rafa:** with a vault owned by a passkey, every vault change starts in `#procurement`: the ops agent, or an owner, asks @Crow ("show limits", "set limits …", "add seller …"), @Crow posts the plan and an "Approve with passkey" button, and an owner approves on the page with Face ID. No bot can approve. With a vault owned by a key, vault changes stay off on the server: make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below), and @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
 
 ## One-time setup: the checklist
 
@@ -249,7 +249,7 @@ It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit
 Set it up once, in this order:
 
 1. **Create the passkey vault** at approve.crow.direct for the runner's agent. A session prepares the setup link from the agent's address, the SHA-256 of its `rules.json` and its sellers (`apps/test-ramp/README.md`, "The Slack runner on a passkey vault"). Open it and approve with Face ID. Then set `vault` in `~/crow-procure/agent/agent.json` to the new vault's address.
-2. **Turn vault changes on for the server:** in `~/crow-slack/config.json`, the `owner` section lists the owners' Slack user IDs in `owners` and says `"server": "passkey"`. Gofer's bot ID (`B…`) is in `requesters`.
+2. **Turn vault changes on for the server:** in `~/crow-slack/config.json`, the `owner` section lists the owners' Slack user IDs in `owners` and says `"server": "passkey"`. The ops agent's bot ID (`B…`) is in `requesters`.
 3. **Add the 1Password item** `runner-pilot-scan-1-quote` (step 1 of the checklist), when the pilot seller's quote task is in the rules.
 4. **Deploy**, with the staged rules files when a seller is to be added:
 
@@ -286,7 +286,7 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 
 **First, register as the owner.** Crow takes a new vault only from a registered owner. Until one is registered, `@Crow set up vault …` answers "Register as the owner first", and nothing else happens. Registering takes three steps, once per owner:
 
-1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (Gofer may ask too). @Crow sends each listed owner a one-time link privately, valid 1 hour, with a "Register with passkey" button, and says so in the thread. Only links Crow's agent made work.
+1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (the ops agent may ask too). @Crow sends each listed owner a one-time link privately, valid 1 hour, with a "Register with passkey" button, and says so in the thread. Only links Crow's agent made work.
 2. **Register on the page:** press the button, then "Create a passkey", or "Use a passkey I already have" if you registered before. Approve with Face ID or Touch ID (twice for a new passkey). The page shows your owner code, five words such as "brave otter paints golden lanterns", and your passkey's name, six words. The code works once, within 30 minutes. Nothing is spent and no money moves. If you deploy yourself, the normal case, you compare the name with your own page. If someone else deploys, give them the code one way and say the name another way, for example aloud.
 3. **Deploy with the code,** typed with hyphens, and type `yes` when the deploy shows the passkey name the page showed:
 
@@ -301,14 +301,14 @@ Each setup link then asks for the passkey you registered, not a new one.
 Once you are registered:
 
 1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/crow-procure/staged/`. The vault pays only the sellers that file names.
-2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, Gofer's bot ID in `requesters`).
+2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, the ops agent's bot ID in `requesters`).
 3. **Deploy with the staged rules:**
 
 ```bash
 cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
 ```
 
-4. **Ask in `#procurement`,** or let Gofer ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
+4. **Ask in `#procurement`,** or let the ops agent ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
 5. **Approve on the page:** press the button, check the limits and sellers, approve with Face ID or Touch ID, then add the test dollars by card or bank transfer (Stripe test mode).
 6. **Wait for the thread:** within about 30 s, @Crow says "Your new vault is live", with its limits. Before it switches, it checks that the vault belongs to your registered passkey and was made by Crow's vault maker, and that the budget is for its new buying key, sits at the top of the vault, has exactly the limits and days you asked for in Slack, cannot be handed on, is open, and allows every seller in the staged rules file. The approval page cannot be changed by anyone else: @Crow signs the link it posts, and the page shows a five-word sentence that @Crow's message also shows.
 7. **Deploy once more, without `--agent`,** so `@Crow show limits` and the limit, seller and pause commands use the new vault. Until then they refuse.
@@ -319,7 +319,7 @@ cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER
 
 8. **Back up the new keys,** as after a new seller ("Rafa's step after each new seller" above).
 
-Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires, except that yours replaces one Gofer started. To drop a waiting setup, type `@Crow cancel vault setup`. If the thread says "The setup link expired before a vault was approved", nothing moved; ask again for a new link. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault` for the waiting setup.
+Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires, except that yours replaces one the ops agent started. To drop a waiting setup, type `@Crow cancel vault setup`. If the thread says "The setup link expired before a vault was approved", nothing moved; ask again for a new link. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault` for the waiting setup.
 
 ### A vault owned by a key
 

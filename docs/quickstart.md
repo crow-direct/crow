@@ -4,7 +4,7 @@ You will run a local Holdback world and settle one deal through the HTTP API: a 
 
 **Nothing here is real.** The world runs on SimChain, an in-process settlement layer, under the phase-one rules that the contracts on Sepolia enforce: no party appeal and no bond, so a first decision is final (ADR-0031). The token is tUSD, a test token with **6 decimals** (25 tUSD is `"25000000"`). Every key is a test key derived from a public label. The adjudicators use **fake judges**: no model runs, and every judgment record says so (`placeholder-` model IDs, verdicts starting `[fake judge, no model ran]`). No real money moves, and nothing can.
 
-Two economics to know before you start: the buyer holds the price **plus the adjudication fee**, and **the fee is kept on a refund** (a refunded buyer gets the price back, not the fee). A first decision is final: there is no party appeal (ADR-0031). The sim still prints the club's appeal bond and fee, which apply only to a SimChain world under the full protocol. docs/api.md, "Who gets what", has every outcome.
+Two economics to know before you start: the buyer holds the price **plus the adjudication fee**, and **the fee is kept on a refund** (a refunded buyer gets the price back, not the fee). A first decision is final: there is no party appeal (ADR-0031). The sim still prints the club's appeal bond and fee from its rulebook; nothing charges them. docs/api.md, "Who gets what", has every outcome.
 
 ## 1. Install, build, start the sim
 

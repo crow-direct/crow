@@ -64,7 +64,7 @@ describe('neutrality.notice-before-delivery: the state read names an adjudicator
       const said = (await notices(url, id)).join(' ');
       expect(said).toMatch(/^The primary adjudicator .* \(0x[0-9a-f]{40}\) cannot judge this deal: this build withdrew screen screen-1 \(D-test: it would put deliverable text in an instruction position\)/);
       expect(said).toMatch(/What follows: the fallback adjudicator .* cannot judge it either \(this build withdrew screen screen-1/);
-      expect(said).toMatch(/it can take over from judgeBy 20\d\d-[0-9T:-]+Z and decide until fallbackBy 20\d\d-[0-9T:-]+Z\. If no adjudicator decides by fallbackBy, anyone can then apply the default outcome: the buyer gets the price and the fee back, and the seller is paid \d+(\.\d+)?% of the price from the bonds of the adjudicators that missed their turns\. The parties can settle by mutual agreement before then\./);
+      expect(said).toMatch(/it can take over from judgeBy 20\d\d-[0-9T:-]+Z and decide until fallbackBy 20\d\d-[0-9T:-]+Z\. If no adjudicator decides by fallbackBy, anyone can then apply the default outcome: the buyer gets the price and the fee back, no key is released, and the seller keeps its work\. The parties can settle by mutual agreement before then\./);
       expect(said).toMatch(/The appeal adjudicator .* cannot judge this deal: this build withdrew screen screen-1/);
     }
     await next.close();
@@ -109,6 +109,13 @@ describe('the notice text (ADR-0036 section 5)', () => {
     const n = await cannotJudgeNotice(state('Delivered'), ours({ [A]: 'can', [B]: 'cannot', [C]: 'can' }), PAYS);
     expect(n).toBe(
       `The fallback adjudicator bench-bb (${B}) cannot judge this deal: this build does not carry screen screen-0. What follows: The primary can judge it; if it does not decide by judgeBy, no fallback will decide, and from fallbackBy 2026-11-21T10:00:00Z anyone can apply the default outcome: ${PAYS}. The parties can settle by mutual agreement before then.`,
+    );
+  });
+
+  it('the appeal adjudicator cannot, before any escalation: a first decision is final, with no party appeal (crow-spec ADR-0072)', async () => {
+    const n = await cannotJudgeNotice(state('Delivered'), ours({ [A]: 'can', [B]: 'can', [C]: 'cannot' }), PAYS);
+    expect(n).toBe(
+      `The appeal adjudicator bench-cc (${C}) cannot judge this deal: this build does not carry screen screen-0. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${PAYS}. Any other first decision is final: there is no party appeal. The parties can settle by mutual agreement before then.`,
     );
   });
 
