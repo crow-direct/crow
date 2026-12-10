@@ -78,15 +78,13 @@ describe('prepare offer on the phase-one contracts (SC-5)', () => {
     expect(await outcome(true, hashOnly)).toMatchObject({ detail: ZERO_HOLD_PROBLEM });
   });
 
-  it('fills an appeal window of 0 and refuses any other with APPEAL_WINDOW_PROBLEM', async () => {
-    const prepared = await prepare('offer', ctx(true), body());
+  it.each([true, false])('fills an appeal window of 0 and refuses any other with APPEAL_WINDOW_PROBLEM (phase one: %s; crow-spec ADR-0072)', async (phaseOne) => {
+    const prepared = await prepare('offer', ctx(phaseOne), body());
     expect((prepared.submit.body as { timing: { appealWindowSec: number } }).timing.appealWindowSec).toBe(0);
     for (const appealWindowSec of [1, 300]) {
-      expect(await outcome(true, body({ timing: { appealWindowSec } }))).toMatchObject({ type: 'invalid_terms', field: 'timing.appealWindowSec', detail: APPEAL_WINDOW_PROBLEM });
+      expect(await outcome(phaseOne, body({ timing: { appealWindowSec } }))).toMatchObject({ type: 'invalid_terms', field: 'timing.appealWindowSec', detail: APPEAL_WINDOW_PROBLEM });
     }
-    expect(await outcome(true, body({ timing: { appealWindowSec: 0 } }))).toBeNull();
-    const full = await prepare('offer', ctx(false), body({ timing: { appealWindowSec: 300 } }));
-    expect((full.submit.body as { timing: { appealWindowSec: number } }).timing.appealWindowSec).toBe(300);
+    expect(await outcome(phaseOne, body({ timing: { appealWindowSec: 0 } }))).toBeNull();
   });
 
   it('carries both money addresses, each equal to its signing address by default (ADR-0033 §7)', async () => {

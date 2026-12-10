@@ -10,11 +10,13 @@ import {
   openPart,
   operatorFeeDue,
   parseAnyCommitment,
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+  // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the appeals route parses one to refuse it.
   parseAppeal,
   parseDelivery,
   parseDisclosure,
   parseMessage,
+  PHASE_ONE_NO_APPEAL,
+  problem,
   projectionOf,
   signMessage,
   trimTrailingSlashes,
@@ -44,7 +46,7 @@ import {
 } from '@holdback/core';
 import { commitmentIdOf, operationOf, previewSubmission, submissionKeys, submissionsOf, type Operation } from '@holdback/sdk';
 import type { PolicyContext, RelayPolicy } from './policy.js';
-import { MAX_PARTY_SIGNATURE_BYTES, NothingSent, type DryRunSubmission, type Settlement, type SubmitResult } from '@holdback/settlement';
+import { MAX_PARTY_SIGNATURE_BYTES, NothingSent, oversizedPartySignature, type DryRunSubmission, type Settlement, type SubmitResult } from '@holdback/settlement';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Sha256, Signature, Timestamp, TokenAmount } from '@holdback/core';
 import { CryptoError, sha256 } from '@holdback/core/crypto';
@@ -210,8 +212,6 @@ function placeholderSigned(op: Operation): Operation {
       return { ...op, message: withSig(op.message, 'signature') } as Operation;
     case 'deliver':
       return { ...op, delivery: withSig(op.delivery, 'signature') };
-    case 'appeal':
-      return { ...op, appeal: withSig(op.appeal, 'signature') };
     case 'settle':
       return { ...op, message: withSig(op.message, 'buyerSignature', 'sellerSignature') };
     default:
@@ -265,10 +265,6 @@ function checkShape(op: Operation): void {
     case 'decide':
       message(op.message, 'Decision');
       return;
-    case 'appeal':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      parsed(parseAppeal(op.appeal));
-      return;
     case 'settle':
       message(op.message, 'MutualSettlement');
       if (op.delivery) parsed(parseDelivery(op.delivery), 'delivery');
@@ -299,7 +295,6 @@ export const NEEDS: Partial<Record<Operation['kind'], string[]>> = {
   deliver: ['Held'],
   early_accept: ['Delivered'],
   decide: ['Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded'],
-  appeal: ['Released', 'Refunded'],
   settle: SETTLE_STATES,
 };
 export const TRIGGER_NEEDS: Record<string, string[]> = {
@@ -308,7 +303,7 @@ export const TRIGGER_NEEDS: Record<string, string[]> = {
   fallback: ['Delivered'],
   default: ['FallbackJudging', 'Escalated'],
   apply_default: ['Defaulted'],
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+  // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses this trigger.
   appeal_expiry: ['Released', 'Refunded'],
   settle: ['Disputed'],
 };
@@ -344,9 +339,6 @@ function signerOf(op: Operation): string | undefined {
       return op.message.buyer;
     case 'fund':
       return op.message.from;
-    case 'appeal':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      return op.appeal.appellantAddress;
     default:
       return undefined;
   }
@@ -387,8 +379,7 @@ function deepFreeze<T>(v: T): T {
   return v;
 }
 const isAddress = (s: string | undefined): s is Address => s !== undefined && /^0x[0-9a-fA-F]{40}$/.test(s);
-// SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-const USES = new Set<string>(['adjudicator.accepted', 'judgment.decided', 'appeal.decided']);
+const USES = new Set<string>(['adjudicator.accepted', 'judgment.decided']);
 const LIST_TOP = 999_999_999_999_999;
 const isHex32 = (s: string | undefined): s is Hex32 => s !== undefined && /^0x[0-9a-f]{64}$/.test(s);
 
@@ -663,6 +654,7 @@ export class Operator {
       if (dryRun) fail('invalid_terms', 'disclosure has no dry run', { field: 'validateOnly' });
       return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw));
     }
+    if (s.length === 4 && s[1] === 'commitments' && s[3] === 'appeals') return this.refusePartyAppeal(ctx, s[2] as Hex32, raw, dryRun, budget);
     const parsedOp = operationOf(s, raw);
     if (!parsedOp.ok) refusal(parsedOp.error);
     const op = (parsedOp as Extract<typeof parsedOp, { ok: true }>).value;
@@ -695,6 +687,24 @@ export class Operator {
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
     });
+  }
+
+  private async refusePartyAppeal(ctx: Ctx, id: Hex32, raw: unknown, dryRun: boolean, budget: number): Promise<void> {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) fail('invalid_terms', 'the body must be a JSON object');
+    const body = raw as Record<string, unknown>;
+    if (body['commitmentId'] !== id) fail('invalid_terms', `the body names commitment ${String(body['commitmentId'])}, the path ${id}`);
+    ctx.unsent = true;
+    // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses each one.
+    const appeal = parsed(parseAppeal(dryRun ? withSig(body, 'signature') : body));
+    this.admit(`w:${lc(appeal.appellantAddress)}`, budget);
+    const long = oversizedPartySignature({ kind: 'appeal', appeal });
+    const refuse = async (): Promise<ApiProblem> => {
+      if (long) return problem('payload_too_large', long);
+      const s = await this.o.settlement.state(id).catch(() => null);
+      return s ? { ...problem('invalid_state', PHASE_ONE_NO_APPEAL), state: s.escrowState } : problem('not_found', `no commitment ${id}`);
+    };
+    if (dryRun) throw new HttpProblem(await refuse());
+    return this.idempotent(ctx, raw, async () => this.problemResponse(ctx, await refuse()));
   }
 
   private async takeRule(c: AnyCommitment, offer: boolean, dryRun: boolean): Promise<void> {
@@ -867,8 +877,8 @@ export class Operator {
     if (p.type !== 'invalid_state') return p.type === 'invalid_terms' ? { ...p, ...(fieldOf(p.detail) ? { field: fieldOf(p.detail)! } : {}) } : p;
     const s = await this.o.settlement.state(commitmentIdOf(op)).catch(() => null);
     if (!s) return p;
-    // A party appeal and its expiry are not in phase one: this is where the phase-one operator refuses them.
-    if (this.phaseOne && (op.kind === 'appeal' || (op.kind === 'trigger' && op.timeout === 'appeal_expiry'))) return { ...p, state: s.escrowState };
+    // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses this trigger.
+    if (op.kind === 'trigger' && op.timeout === 'appeal_expiry') return { ...p, state: s.escrowState };
     const needs = needsOf(op);
     return { ...p, state: s.escrowState, ...(needs && !needs.includes(s.escrowState) ? { needs } : {}) };
   }

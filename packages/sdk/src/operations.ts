@@ -2,7 +2,6 @@ import {
   problem,
   type AdjudicatorAcceptance,
   type Agree,
-  type Appeal,
   type AnyCommitment,
   type Commitment,
   type Decision,
@@ -26,12 +25,9 @@ export type Operation =
   | { kind: 'deliver'; delivery: Delivery }
   | { kind: 'early_accept'; message: EarlyAccept }
   | { kind: 'decide'; message: Decision }
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  | { kind: 'appeal'; appeal: Appeal }
   | { kind: 'settle'; message: MutualSettlement; delivery?: Delivery }
   | { kind: 'trigger'; commitmentId: Hex32; timeout: TimeoutKind };
 
-// SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
 export const triggerPath = (t: TimeoutKind): string => t.replace(/_/g, '-');
 
 export function commitmentIdOf(op: Operation): Hex32 {
@@ -41,8 +37,6 @@ export function commitmentIdOf(op: Operation): Hex32 {
       return op.commitment.id;
     case 'deliver':
       return op.delivery.commitmentId;
-    case 'appeal':
-      return op.appeal.commitmentId;
     case 'trigger':
       return op.commitmentId;
     default:
@@ -69,8 +63,6 @@ export function requestOf(op: Operation): { path: string; body: unknown } {
       return { path: c('accept'), body: op.message };
     case 'decide':
       return { path: c('decisions'), body: op.message };
-    case 'appeal':
-      return { path: c('appeals'), body: op.appeal };
     case 'settle':
       return { path: c('settlements'), body: { ...op.message, ...(op.delivery ? { delivery: op.delivery } : {}) } };
     case 'trigger':
@@ -129,10 +121,6 @@ export function operationOf(segments: readonly string[], body: unknown): Result<
     case 'decisions':
       op = { kind: 'decide', message: b as unknown as Decision };
       break;
-    case 'appeals':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      op = { kind: 'appeal', appeal: b as unknown as Appeal };
-      break;
     case 'settlements': {
       const { delivery, ...message } = b as Record<string, unknown>;
       if (delivery !== undefined && !isObject(delivery)) return fail('invalid_terms', 'delivery, when given, is the seller-signed delivery the settlement names (delivery.schema.json)');
@@ -168,9 +156,6 @@ export function submissionsOf(op: Operation): Submission[] {
       return [{ kind: 'early_accept', message: op.message }];
     case 'decide':
       return [{ kind: 'decide', message: op.message }];
-    case 'appeal':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      return [{ kind: 'appeal', appeal: op.appeal }];
     case 'settle':
       return [{ kind: 'mutual_settle', message: op.message, ...(op.delivery ? { delivery: op.delivery } : {}) }];
     case 'trigger':
@@ -204,8 +189,6 @@ export function unsigned(op: Operation): Operation {
       return { ...op, message: drop(op.message, 'signature') } as Operation;
     case 'deliver':
       return { ...op, delivery: drop(op.delivery, 'signature') };
-    case 'appeal':
-      return { ...op, appeal: drop(op.appeal, 'signature') };
     case 'settle':
       return { ...op, message: drop(op.message, 'buyerSignature', 'sellerSignature') };
     default:

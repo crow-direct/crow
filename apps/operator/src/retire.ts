@@ -144,10 +144,6 @@ export function redactLegacy(r: Judgment, at: Timestamp): Judgment | null {
   return { ...stripped, ...(recordUri !== undefined ? { recordUri } : {}), recordHash, signature, redacted: { at, kinds: ['judge_text'] } };
 }
 
-export function awaitsAppealExpiry(s: EscrowState, profile: string | undefined): boolean {
-  return profile === 'full' && (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && (s.via.appeal.kind === 'none' || s.via.appeal.kind === 'open');
-}
-
 export function outsideReach(records: readonly Judgment[]): DeletionRecord['outsideReach'] {
   const seen = new Map<string, DeletionRecord['outsideReach'][number]>();
   for (const r of records) {

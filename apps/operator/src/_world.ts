@@ -50,9 +50,6 @@ export function asOperation(s: Submission): Operation {
       return { kind: 'early_accept', message: s.message };
     case 'decide':
       return { kind: 'decide', message: s.message };
-    case 'appeal':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      return { kind: 'appeal', appeal: s.appeal };
     case 'mutual_settle':
       return { kind: 'settle', message: s.message };
     case 'trigger':
