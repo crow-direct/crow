@@ -776,7 +776,7 @@ a { color: inherit; }
 html { overflow-x: clip; }
 .stream { position: absolute; z-index: 0; top: 0; bottom: 0; width: min(460px, calc(50vw - 500px)); contain: strict; /* the side margins of the whole page, top of the hero to the footer; the lines never size the page */
   display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; pointer-events: none; user-select: none;
-  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .16; text-align: left; white-space: pre; }
+  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .22; text-align: left; white-space: pre; }
 #stream-b { left: calc(50% - 50vw); padding: 0 12px 0 max(20px, env(safe-area-inset-left, 0px));
   -webkit-mask-image: linear-gradient(to right, black 55%, transparent); mask-image: linear-gradient(to right, black 55%, transparent); }
 #stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 12px;
