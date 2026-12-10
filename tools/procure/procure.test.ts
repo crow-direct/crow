@@ -11,7 +11,7 @@ import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } 
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
-import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
+import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
 import { gist, keyFileProblem, quoteLog, readCard, sealedChecksOf, validateOrder, vaultBuyClient } from './vaultbuy.ts';
@@ -765,6 +765,18 @@ describe('a vault that holds less than the offer\'s total', () => {
     expect(first.world.funded).toEqual([]);
   });
 
+  it('a funds wait that a resumed run ends reaches the thread once, through the relay and not as a notice too (crow#1072)', async () => {
+    const waits = mkdtempSync(join(tmpdir(), 'procure-relay-funds-'));
+    const tr = tight();
+    const base = { folder: waits, rules: tr.rules, rulesBytes: tr.bytes, vault: fakeVault(() => offer({ total: BIG }), { folder: waits }).vault, chain: chainFor(rulesHash(tr.bytes)), report: () => {}, balance: async () => 1n };
+    void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-relay-funds', models: noModels });
+    await new Promise((ok) => setTimeout(ok, 20));
+    const later = { ...base, now: () => NOW + 1000, processAlive: () => false };
+    expect(await resumeJobs({ ...later, relay: true })).toMatchObject([{ state: 'not_bought', outcome: FUNDS_RESTARTED }]);
+    expect(takeNotices(later)).toEqual([]);
+    expect(takeRelay(later).map((x) => x.line)).toMatchObject([{ kind: 'job.end', state: 'not_bought', restarted: true }]);
+  });
+
   it('attack.funds-live-cleanup: a cleanup run beside a live wait leaves it alone, and a wait that was ended elsewhere stops without paying', async () => {
     const rules = tight();
     const folder = mkdtempSync(join(tmpdir(), 'procure-live-'));
@@ -1041,6 +1053,37 @@ describe('resume', () => {
     expect(out[0]).toMatchObject({ state: 'released' });
     expect(w.followed).toHaveLength(1);
     expect(w.funded).toEqual([]);
+  });
+
+  it('relays a resumed job\'s lines, its end included, to the purchase thread once, and nothing from a job run in the foreground (crow#1072)', async () => {
+    const r = rulesWith();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-relay-'));
+    const crashed = fakeVault(() => offer(), { folder, crash: true });
+    await expect(job({ folder, text: BUY(), models: noModels, world: () => crashed, jobId: 'j-relay' })).rejects.toThrow(/died while funding/);
+    expect(takeRelay({ folder })).toEqual([]);
+    const w = fakeVault(undefined, { folder });
+    await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, relay: true });
+    const relayed = takeRelay({ folder });
+    expect(relayed.map((x) => x.line.kind)).toEqual(['resume', 'following', 'job.end']);
+    expect(relayed.at(-1)).toMatchObject({ job: 'j-relay', line: { kind: 'job.end', state: 'released', commitmentId: `0x${'ab'.repeat(32)}` } });
+    expect(takeRelay({ folder })).toEqual([]);
+
+    const ir = inboxRules();
+    const plain = mkdtempSync(join(tmpdir(), 'procure-relay-plain-'));
+    mkdirSync(join(plain, 'jobs', 'j-left'), { recursive: true });
+    writeFileSync(join(plain, 'jobs', 'j-left', 'job.json'), JSON.stringify({ jobId: 'j-left', lines: 0, requester: 'slack:T1:UASKER', inbox: { purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000', task: 'arm-run', values: { orderSha256: 'ff', nonce: '01' }, until: NOW / 1000 + 30, ref: 'q1', plain: true, label: 'routine', labelTask: 'arm-run', ask: true, limits: { budget: '4000000' } } }));
+    const vault: VaultClient = {
+      async quote() { throw new Error('no new quote'); },
+      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: 'ff' }] } as Offer, vaultAllows: true }; },
+      async fund() { throw new Error('funded'); },
+      async follow() { throw new Error('followed'); },
+    };
+    expect(await resumeJobs({ folder: plain, rules: ir.rules, rulesBytes: ir.bytes, vault, chain: chainFor(rulesHash(ir.bytes)), report: () => {}, now: () => NOW, processAlive: () => false, relay: true })).toMatchObject([{ state: 'needs_approval' }]);
+    const asked = takeRelay({ folder: plain });
+    expect(asked.map((x) => x.line.kind)).toEqual(expect.arrayContaining(['approval.needed', 'job.end']));
+    expect(asked.every((x) => x.requester === 'slack:T1:UASKER')).toBe(true);
+    expect(asked.at(-1)!.line).toMatchObject({ kind: 'job.end', state: 'needs_approval' });
+
   });
 
   it('adopts the offer for a proposal a restart left unanswered, once, and leaves a live wait alone (crow#1024)', async () => {

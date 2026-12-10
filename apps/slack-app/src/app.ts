@@ -653,6 +653,16 @@ export class CrowSlackApp {
   async notices(): Promise<void> {
     const r = await this.runner(['notices', this.c.folder]);
     for (const n of r.lines) {
+      if (n?.kind === 'relay') {
+        const t = JOB_THREAD.exec(String(n.job));
+        if (!t || !this.c.channels.includes(t[1]!) || !n.line || typeof n.line !== 'object' || n.line.job !== n.job) continue;
+        const requester = String(n.requester ?? '').split(':').pop() ?? '';
+        const job = this.jobFor({ channel: t[1]!, thread: t[2]!, requester: /^[UW][A-Z0-9]{2,20}$/.test(requester) ? requester : '', jobId: String(n.job) });
+        if (!this.jobs.has(job.jobId)) this.jobs.set(job.jobId, job);
+        if (this.jobs.size > 500) this.jobs.delete(this.jobs.keys().next().value!);
+        await this.render(job, n.line);
+        continue;
+      }
       const m = n?.kind === 'notice' ? JOB_THREAD.exec(String(n.job)) : null;
       if (!m || !this.c.channels.includes(m[1]!) || n.state !== 'not_bought') continue;
       const requester = String(n.requester ?? '').split(':').pop() ?? '';

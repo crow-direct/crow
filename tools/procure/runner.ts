@@ -86,6 +86,7 @@ export interface Env {
   fundsPollMs?: number;
   processAlive?: (lock: WaitLock) => boolean;
   verify?: (task: Task, o: { workFile: string; orderText?: string; dir: string }) => Promise<Verified>;
+  relay?: boolean;
 }
 
 export interface JobOptions extends Env {
@@ -121,6 +122,8 @@ interface QuoteRef {
   vaultAllows: boolean;
 }
 
+const RELAY = 'relay.jsonl';
+const RELAY_TAKEN = 'relay.taken';
 export const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,80}$/;
 const FINAL: State[] = ['released', 'refunded', 'settled', 'declined', 'refused', 'not_bought', 'vault_refused'];
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
@@ -193,7 +196,9 @@ class Job {
   say(kind: string, fields: Record<string, unknown> = {}) {
     const secrets = this.e.secrets ?? new Secrets();
     const clean = JSON.parse(secrets.scrub(json(fields)));
-    this.e.report({ kind, job: this.jobId, at: new Date(this.now).toISOString(), seq: ++this.seq, v: LINE_VERSION, ...clean });
+    const line = { kind, job: this.jobId, at: new Date(this.now).toISOString(), seq: ++this.seq, v: LINE_VERSION, ...clean };
+    this.e.report(line);
+    if (this.e.relay) appendFileSync(join(this.dir, RELAY), `${json(line)}\n`, { mode: 0o600 });
     this.save();
   }
   end(state: State, outcome: string, fields: Record<string, unknown> = {}): JobEnd {
@@ -817,7 +822,7 @@ function endWaiting(j: Job): JobEnd | undefined {
   const until = Math.floor(Date.parse(j.state.needsFunds?.until) / 1000);
   const lapsed = !(j.nowSec < until);
   delete j.state.state;
-  j.state.notice = true;
+  if (!j.e.relay) j.state.notice = true;
   return j.end('not_bought', lapsed ? FUNDS_LAPSED : FUNDS_RESTARTED, { fundsLapsed: true, ...(lapsed ? {} : { restarted: true }) });
 }
 
@@ -848,6 +853,33 @@ export function takeNotices(o: Env): Array<{ job: string; requester: string | nu
     out.push({ job: id, requester: s.requester ?? null, state: s.result.state, outcome: s.result.outcome, restarted: s.result.outcome === FUNDS_RESTARTED });
     s.notice = false;
     writeFileSync(f, `${json(s)}\n`, { mode: 0o600 });
+  }
+  return out;
+}
+
+export function takeRelay(o: Pick<Env, 'folder'>): Array<{ job: string; requester: string | null; line: J }> {
+  const out: Array<{ job: string; requester: string | null; line: J }> = [];
+  const jobs = join(o.folder, 'jobs');
+  if (!existsSync(jobs)) return out;
+  for (const id of readdirSync(jobs).sort()) {
+    const f = findJob(o.folder, id);
+    const relay = join(jobs, id, RELAY);
+    if (!f || !existsSync(relay)) continue;
+    const taken = join(jobs, id, RELAY_TAKEN);
+    const from = existsSync(taken) ? Number(readFileSync(taken, 'utf8').trim()) || 0 : 0;
+    const bytes = readFileSync(relay);
+    const to = bytes.lastIndexOf(0x0a) + 1;
+    if (to <= from) continue;
+    const requester = JSON.parse(readFileSync(f, 'utf8')).requester ?? null;
+    for (const s of bytes.subarray(from, to).toString('utf8').split('\n')) {
+      if (!s) continue;
+      try {
+        out.push({ job: id, requester, line: JSON.parse(s) });
+      } catch {
+        continue;
+      }
+    }
+    writeFileSync(taken, `${to}\n`, { mode: 0o600 });
   }
   return out;
 }
