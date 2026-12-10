@@ -63,7 +63,7 @@ function checkInvariants(chain: SimChain, cast: Cast): void {
     expect(pool.reserved, `reserved counter equals the sum of reservations for ${a.name}`).toBe(byAdjudicator.get(a.address.toLowerCase()) ?? 0n);
     expect(pool.reserved <= pool.junior + pool.senior, `reserved bond is backed for ${a.name}`).toBe(true);
   }
-  expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D132)').toEqual([]);
+  expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D133)').toEqual([]);
 }
 
 function checkCommitments(chain: SimChain, deals: Deal[]): void {

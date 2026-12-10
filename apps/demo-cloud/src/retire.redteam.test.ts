@@ -219,7 +219,7 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
     expect(((await buyer.call('GET', `/v1/commitments/${offer.id}`)) as J).escrowState).toBe('Escalated');
   }, 90_000);
 
-  it('a funded deal before delivery has no deletion record and keeps its deal keys; the record comes only once the decision makes it final (crow-spec ADR-0072, D132)', async () => {
+  it('a funded deal before delivery has no deletion record and keeps its deal keys; the record comes only once the decision makes it final (crow-spec ADR-0072, D133)', async () => {
     const storage = new MemoryStorage();
     const { urls } = await open(storage, { simProfile: 'full' });
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
