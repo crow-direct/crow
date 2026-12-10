@@ -51,8 +51,7 @@ const final = async (buyer: Agent, id: Hex) => {
   const done = async () => {
     for (const api of world.info.operators) {
       const s = await buyer.call('GET', `/v1/commitments/${id}`, undefined, api);
-      const decided = s.escrowState === 'Released' || s.escrowState === 'Refunded';
-      if (!s.finalAt || (decided && s.appealState !== 'expired')) return false;
+      if (!s.finalAt) return false;
     }
     return true;
   };

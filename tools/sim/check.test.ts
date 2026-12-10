@@ -54,21 +54,12 @@ async function run(): Promise<Fixture> {
   await ok(settled.mutual({ payouts: settled.split(1_400_000_000n), releaseKey: true }));
   ids['settled'] = settled.id;
 
-  const overturned = deal('overturned');
-  await delivered(overturned);
-  await ok(overturned.decide('primary', 'reject'));
-  await ok(overturned.appealBy('seller'));
+  const escalated = deal('escalated');
+  await delivered(escalated);
+  await ok(escalated.decide('primary', 'escalate'));
   chain.advance(1);
-  await ok(overturned.decide('appeal', 'accept'));
-  ids['overturned'] = overturned.id;
-
-  const upheld = deal('upheld');
-  await delivered(upheld);
-  await ok(upheld.decide('primary', 'accept'));
-  await ok(upheld.appealBy('buyer'));
-  chain.advance(1);
-  await ok(upheld.decide('appeal', 'accept'));
-  ids['upheld'] = upheld.id;
+  await ok(escalated.decide('appeal', 'accept'));
+  ids['escalated'] = escalated.id;
 
   const reclaimed = deal('reclaimed');
   await ok(reclaimed.offer());
@@ -136,7 +127,7 @@ describe('sim:check on an honest run', () => {
     expect(failed(r), JSON.stringify(r.invariants, null, 2)).toEqual([]);
     expect(r.ok).toBe(true);
     const status = Object.fromEntries(r.commitments.map((c) => [c.id, c.status]));
-    for (const k of ['released', 'refunded', 'early', 'settled', 'overturned', 'upheld', 'reclaimed', 'defaulted']) expect(status[f.ids[k]!], k).toBe('final');
+    for (const k of ['released', 'refunded', 'early', 'settled', 'escalated', 'reclaimed', 'defaulted']) expect(status[f.ids[k]!], k).toBe('final');
     const open = r.commitments.find((c) => c.id === f.ids['open'])!;
     expect(open.status).toBe('open');
     expect(open.explanation).toMatch(/expire-offer/); // a transaction on SimChain only; phase one keeps the operators' clock record
@@ -219,8 +210,8 @@ describe('sim:check catches a violation', () => {
 
   it('an operator that hides an event from a party (records match)', async () => {
     const reads = clone(f.reads);
-    const c = reads[1]!.commitments[f.ids['overturned']!]!;
-    c.events = c.events.filter((e) => e.type !== 'bond.slashed'); // SimChain only: an adjudicator bond pays the overturn
+    const c = reads[1]!.commitments[f.ids['defaulted']!]!;
+    c.events = c.events.filter((e) => e.type !== 'bond.slashed'); // SimChain only: an adjudicator bond pays the default
     const r = await check(f, { reads });
     expect(failed(r)).toEqual(['records-match']);
     expect(r.invariants.find((i) => i.id === 'records-match')!.violations.join('\n')).toMatch(/op-2/);
@@ -276,34 +267,6 @@ describe('sim:check catches a violation', () => {
     expect(r.invariants.find((i) => i.id === 'within-terms')!.violations.join('\n')).toMatch(/default\.triggered.*before fallbackBy/);
   });
 
-  // SimChain only: a party appeal and its bond.
-  it('an upheld appeal relabelled overturned, with the appellant\'s bond returned (review H2)', async () => {
-    const audit = clone(f.audit);
-    const id = f.ids['upheld']!;
-    const i = audit.log.findIndex((e) => e.commitmentId === id && e.type === 'appeal.decided'); // SimChain only
-    const ev = audit.log[i]!;
-    const buyer = f.cast.buyer.address.toLowerCase();
-    let bond = 0n;
-    const postings = (ev.payload['postings'] as Array<{ from: string; to: string; amount: { token: string; amount: string } }>).map((p) => {
-      if (!p.to.startsWith('bond:')) return p;
-      bond = BigInt(p.amount.amount);
-      move(audit, p.to, buyer, bond);
-      return { ...p, to: buyer };
-    });
-    expect(bond).toBeGreaterThan(0n);
-    audit.log[i] = { ...ev, payload: { ...ev.payload, appealState: 'overturned', postings } };
-    rehash(audit.log, i);
-    const reads = readsFor(audit).map((o) => {
-      const c = o.commitments[id]!;
-      return { ...o, balances: { ...o.balances, [buyer]: (BigInt(o.balances[buyer]!) + bond).toString() }, commitments: { ...o.commitments, [id]: { ...c, view: { ...c.view!, appealState: 'overturned' as const } } } };
-    });
-    const r = await check(f, { audit, reads });
-    const why = r.invariants.find((i) => i.id === 'within-terms')!.violations.join('\n');
-    expect(why).toMatch(/the event says overturned; the signed appeal decision makes it upheld/);
-    expect(why).toMatch(/not in the terms/);
-    expect(failed(r)).toContain('records-match');
-  });
-
   it('a decision event whose role and record differ from the signed decision (review M3)', async () => {
     const audit = clone(f.audit);
     const id = f.ids['released']!;
@@ -336,7 +299,7 @@ describe('sim:check catches a violation', () => {
 
   it('one signed decision backing two decision events (review L6)', async () => {
     const audit = clone(f.audit);
-    const id = f.ids['overturned']!;
+    const id = f.ids['escalated']!;
     audit.journal = audit.journal.filter((j) => !(j.op === 'submit' && j.submission.kind === 'decide' && j.submission.message.commitmentId === id && j.submission.message.role === 'appeal'));
     const r = await check(f, { audit });
     expect(r.invariants.find((i) => i.id === 'within-terms')!.violations.join('\n')).toMatch(/no unused appeal decision signed/);

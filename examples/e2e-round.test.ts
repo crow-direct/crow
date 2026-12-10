@@ -17,7 +17,8 @@ describe('e2e-round.ts', () => {
   it('lists every scenario with what it waits for', async () => {
     const r = await driver(['list'], {});
     expect(r.code, r.out).toBe(0);
-    for (const id of ['1', '2', '3a', '3b', '3c', '3d', '4', '5a', '5b', '6', '7', '8', '9', '10a', '10b', '11', '12']) expect(r.out).toMatch(new RegExp(`^  ${id} +\\S`, 'm'));
+    for (const id of ['1', '2', '3a', '3b', '3d', '4', '5a', '5b', '8', '9', '10a', '10b', '11', '12']) expect(r.out).toMatch(new RegExp(`^  ${id} +\\S`, 'm'));
+    for (const id of ['3c', '6', '7']) expect(r.out).not.toMatch(new RegExp(`^  ${id} +\\S`, 'm'));
     expect(r.out).toMatch(/^ {2}4 +Fallback when the primary is silent \(API\); waits for T-217, T-221$/m);
   });
 

@@ -414,16 +414,12 @@ class Narrator {
             ...(keyTo ? { keyReleasedTo: keyTo } : {}),
             via: this.via(e),
           });
-          const decider = this.key(String(e.actor));
           if (decidedRole !== 'appeal') {
             this.push(4, {
               kind: 'finality',
               atMs: ms,
               actor: 'chain',
               payee: e.type === 'settlement.released' ? 'seller' : 'buyer',
-              appealWindowSec: c.timing.appealWindowSec,
-              bondAtRisk: c.price,
-              bondHolder: decider,
             });
           }
           this.push(4, this.balances(ms, 'after settlement', snap));

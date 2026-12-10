@@ -72,7 +72,8 @@ describe('public mode', () => {
     const fullWorld = await serve({ simProfile: 'full' });
     expect((fullWorld.world.chain as unknown as { profile: string }).profile).toBe('full');
     const d2 = await discovery(fullWorld.urls);
-    expect((await post(`${fullWorld.urls[0]}/v1/prepare/offer`, offerRequest(d2, freshAgent(fullWorld.urls), freshAgent(fullWorld.urls), { timing: { appealWindowSec: 300 } }))).status).toBe(200);
+    const full = await post(`${fullWorld.urls[0]}/v1/prepare/offer`, offerRequest(d2, freshAgent(fullWorld.urls), freshAgent(fullWorld.urls), { timing: { appealWindowSec: 300 } }));
+    expect([full.status, await full.json()]).toEqual([400, expect.objectContaining({ type: 'invalid_terms', field: 'timing.appealWindowSec', detail: APPEAL_WINDOW_PROBLEM })]);
   });
 
   it('a world created before the profile existed keeps the full protocol on reopen (T-378)', async () => {
@@ -576,7 +577,7 @@ describe('the daily budget for the timeouts the operators send (T-231)', () => {
     expect(await budget.take('reclaim')).toEqual({ opensAt: midnight, offersOnly: false });
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 3, offers: 1 });
     const restarted = new TimeoutBudgetRows(storage, () => t, { perDay: 3, offersPerDay: 1 });
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+    // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072); the budget still counts any timeout kind it is asked for.
     expect(await restarted.take('appeal_expiry')).toEqual({ opensAt: midnight, offersOnly: false });
     t = midnight + 1;
     expect(await restarted.take('expire_offer')).toBe(true);
