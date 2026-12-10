@@ -194,7 +194,7 @@ Workers rules learned the hard way (T-029, T-233): generate no code, at startup 
 
 **To pause it,** set `CROW_AUTO_DEPLOY` to anything but `on`, or delete it. The workflow still runs after each CI pass, prints its plan and deploys nothing. A deploy already running finishes.
 
-**What stays manual:** contract deploys and a new world (`docs/redeploy-contracts.md`), the hosted sellers, early-access sign-ups, and the two servers ("Machines"). Each keeps Rafa's go-ahead.
+**What stays manual:** contract deploys and a new world (`docs/redeploy-contracts.md`), the hosted sellers, the approve page and early-access sign-ups (both on `scripts/deploy-worker.mjs`, not yet in the plan), and the two servers ("Machines"). Each keeps Rafa's go-ahead.
 
 **To roll back by hand,** read the rollback targets from the run's record lines, then run `pnpm exec wrangler rollback <target> --name <worker>` for each Worker it changed, both operators together, as in "Deploy" above. Pause the workflow first, or the next CI pass on main deploys again.
 
