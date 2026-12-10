@@ -3,7 +3,7 @@ name: neutrality.adjudicator-and-fallback-offline
 description: >-
   Bench A and Bench B both go offline after the delivery. After judgeBy anyone triggers the fallback;
   after fallbackBy anyone triggers the default and applies the default outcome from the signed rulebook
-  (ADR-0007): Atlas gets its $2,050 back and the defaulting adjudicators' bonds pay Tidewater $2,000.
+  (ADR-0007): Atlas gets its $2,050 back, and no adjudicator bond pays Tidewater (crow-spec ADR-0072, D132).
   Bench A fails too; `fails:` takes one name, so it names Bench B, the last one to miss its deadline.
 fails: bench-b
 club: fixtures/clubs/data-services-v1.yaml
@@ -39,8 +39,8 @@ expect:
   terminal: Refunded
   balances:
     atlas-buyer: "10000000000"        # price and fee returned
-    tidewater-seller: "2000000000"    # compensation from the two defaulting bonds
-    bench-a: "24000000000"
-    bench-b: "24000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    bench-b: "25000000000"
     bench-c: "25000000000"
     escrow: "0"
