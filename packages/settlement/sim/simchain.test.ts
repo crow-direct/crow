@@ -2,14 +2,13 @@ import { isPruned, MAINNET_CHAIN_IDS, offer, parseCommitmentState, parseEvent, t
 import { encodePacked, keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { Submission, SubmitResult } from '../src/interface.js';
-import { Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, tusd, wideScope, type Cast } from './actors.js';
+import { Deal, sign, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, tusd, wideScope, type Cast } from './actors.js';
 import { SimChain, type Genesis } from './simchain.js';
 
 const START = '2026-11-01T09:00:00Z';
 const PRICE = 2_000_000_000n;
 const FEE = 50_000_000n;
 const HOLD = PRICE + FEE;
-const BOND = 25_000_000_000n;
 
 interface World {
   chain: SimChain;
@@ -22,7 +21,7 @@ interface World {
   refused: (s: Submission | Promise<Submission>) => Promise<ProblemType>;
 }
 
-async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean } = {}): Promise<World> {
+async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean } = {}): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address, over.rulebook ?? SIM_RULEBOOK);
   const genesis = await simGenesis({
@@ -30,7 +29,6 @@ async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebo
     club,
     start: START,
     balances: over.balances ?? { buyer: 10_000_000_000n, seller: 1_000_000_000n },
-    bonds: over.bonds ?? { primary: BOND, fallback: BOND, appeal: BOND },
   });
   const g: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
   const chain = new SimChain(g);
@@ -98,7 +96,7 @@ describe('happy path (demo beats 1-4)', () => {
     await w.ok(deal.offer());
     const accepted = await w.ok(deal.accept());
     expect(types(accepted)).toEqual(['adjudicator.accepted']);
-    expect(chain.pool(cast.primary.address)).toEqual({ junior: BOND, senior: 0n, reserved: PRICE });
+    expect(accepted.events[0]!.payload['bondReserved']).toEqual({ token: 'tUSD', amount: '0' });
     const funded = await w.ok(deal.agreeAndFund());
     expect(types(funded)).toEqual(['commitment.agreed', 'hold.funded']);
     expect(await w.bal(cast.buyer)).toBe(10_000_000_000n - HOLD);
@@ -115,7 +113,6 @@ describe('happy path (demo beats 1-4)', () => {
     expect(await w.bal(cast.primary)).toBe(FEE);
     expect(chain.ledger()[`escrow:${deal.id}`] ?? 0n).toBe(0n);
     expect(await chain.keysFor(deal.id, cast.buyer.address)).toHaveLength(1);
-    expect(chain.pool(cast.primary.address).reserved).toBe(0n);
   });
 
   it('refuses an accept that carries no key for the buyer', async () => {
@@ -189,7 +186,6 @@ describe('early acceptance', () => {
     expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + PRICE);
     expect(await w.bal(w.cast.primary)).toBe(0n);
     expect(await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).toEqual([w.deal.envelope(w.cast.buyer.address)]);
-    expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
     expect(r.state.finalAt).toBe(r.state.settledAt);
   });
 
@@ -219,17 +215,15 @@ describe('fallback (primary silent)', () => {
     const t = await w.ok(w.deal.trigger('fallback'));
     expect(types(t)).toEqual(['fallback.triggered', 'key.released']);
     expect(await w.chain.keysFor(w.deal.id, w.cast.fallback.address)).toEqual([w.deal.envelope(w.cast.fallback.address)]);
-    expect(w.chain.pool(w.cast.fallback.address).reserved).toBe(PRICE);
 
     expect(await w.refused(w.deal.decide('fallback', 'accept', { seed: keccak256('0x01') }))).toBe('seed_mismatch');
     const r = await w.ok(w.deal.decide('fallback', 'accept'));
     expect(r.state.escrowState).toBe('Released');
     expect(await w.bal(w.cast.fallback)).toBe(FEE);
     expect(await w.bal(w.cast.primary)).toBe(0n);
-    expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
   });
 
-  it('defaults when the fallback is silent too: refunds the buyer and pays compensation from both bonds, rounded down', async () => {
+  it('defaults when the fallback is silent too: refunds the buyer and pays the seller nothing (crow-spec ADR-0072, D132)', async () => {
     const w = await world();
     await delivered(w);
     w.chain.advanceTo(w.deal.terms.timing.judgeBy);
@@ -237,24 +231,21 @@ describe('fallback (primary silent)', () => {
     w.chain.advanceTo(w.deal.terms.timing.fallbackBy);
     expect(types(await w.ok(w.deal.trigger('default')))).toEqual(['default.triggered']);
     const r = await w.ok(w.deal.trigger('apply_default'));
-    expect(types(r)).toEqual(['settlement.refunded', 'bond.slashed', 'bond.slashed']);
+    expect(types(r)).toEqual(['settlement.refunded']);
     expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n);
-    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + 200_000_000n);
-    expect(w.chain.pool(w.cast.primary.address)).toEqual({ junior: BOND - 100_000_000n, senior: 0n, reserved: 0n });
-    expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: BOND - 100_000_000n, senior: 0n, reserved: 0n });
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n);
+    expect([await w.bal(w.cast.primary), await w.bal(w.cast.fallback)]).toEqual([0n, 0n]);
     expect(r.state.finalAt).toBe(r.state.settledAt);
   });
 });
 
 describe('escalation', () => {
-  it('needs the appeal envelope, reserves the appeal bond, and takes the round after the escalation', async () => {
+  it('needs the appeal envelope and takes the round after the escalation', async () => {
     const w = await world();
     await delivered(w);
     expect(await w.refused(w.deal.decide('primary', 'escalate', { withoutAppealEnvelope: true }))).toBe('invalid_terms');
     const e = await w.ok(w.deal.decide('primary', 'escalate'));
     expect(types(e)).toEqual(['judgment.decided', 'key.released']);
-    expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
-    expect(w.chain.pool(w.cast.appeal.address).reserved).toBe(PRICE);
     expect(await w.chain.keysFor(w.deal.id, w.cast.appeal.address)).toHaveLength(1);
     expect(await w.refused(w.deal.decide('appeal', 'reject'))).toBe('seed_mismatch');
     w.chain.advance(1);
@@ -262,7 +253,6 @@ describe('escalation', () => {
     expect(r.state).toMatchObject({ escrowState: 'Refunded', appealState: 'none', finalAt: r.state.settledAt });
     expect(await w.bal(w.cast.appeal)).toBe(FEE);
     expect(await w.bal(w.cast.primary)).toBe(0n);
-    expect(w.chain.pool(w.cast.appeal.address).reserved).toBe(0n);
   });
 
   it('refuses an escalated reject that carries a key for the buyer (T-206 H-2)', async () => {
@@ -275,16 +265,17 @@ describe('escalation', () => {
     expect((await w.ok(w.deal.decide('appeal', 'reject'))).state.escrowState).toBe('Refunded');
   });
 
-  it('defaults after the escalation times out and the appeal adjudicator bond pays the compensation', async () => {
+  it('defaults after the escalation times out: the buyer gets the price and fee back, the seller nothing (crow-spec ADR-0072, D132)', async () => {
     const w = await world();
     await delivered(w);
     await w.ok(w.deal.decide('primary', 'escalate'));
     w.chain.advance(300);
     await w.ok(w.deal.trigger('default'));
     const r = await w.ok(w.deal.trigger('apply_default'));
-    expect(types(r)).toEqual(['settlement.refunded', 'bond.slashed']);
-    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + 200_000_000n);
-    expect(w.chain.pool(w.cast.appeal.address)).toEqual({ junior: BOND - 200_000_000n, senior: 0n, reserved: 0n });
+    expect(types(r)).toEqual(['settlement.refunded']);
+    expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n);
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n);
+    expect(await w.bal(w.cast.appeal)).toBe(0n);
   });
 });
 
@@ -298,7 +289,6 @@ describe('timeouts with nothing judged', () => {
     w.chain.advanceTo(w.deal.terms.timing.deliverBy);
     expect(types(await w.ok(w.deal.trigger('reclaim')))).toEqual(['settlement.reclaimed']);
     expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n);
-    expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
   });
 
   it('an adjudicator that never accepts leaves nothing held, and the offer expires', async () => {
@@ -409,7 +399,7 @@ describe("the book drops the terms' bodies at the final state (ADR-0058 section 
 });
 
 describe('mutual settlement (ADR-0019)', () => {
-  it('posts each payout, returns the fee to the buyer, releases the key and every reservation', async () => {
+  it('posts each payout, returns the fee to the buyer and releases the key',async () => {
     const w = await world();
     await delivered(w);
     const payouts = w.deal.split(1_400_000_000n);
@@ -418,7 +408,6 @@ describe('mutual settlement (ADR-0019)', () => {
     expect(r.state).toMatchObject({ escrowState: 'Settled', settled: { payouts, keyReleased: true } });
     expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + 1_400_000_000n);
     expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n - 1_400_000_000n);
-    expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
     expect(await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).toHaveLength(1);
   });
 
@@ -508,32 +497,37 @@ describe('late-work settlement in Held (SC-5b)', () => {
   });
 });
 
-describe('coverage gate (ADR-0014 §2a, ADR-0007)', () => {
-  it('pays a default only from the defaulted commitment reservation, never from units another commitment reserved', async () => {
-    const rulebook = { ...SIM_RULEBOOK, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: 10000 } } };
-    const w = await world({ bonds: { primary: BOND, fallback: 2_500_000_000n, appeal: BOND }, rulebook });
-    const b = new Deal(w.chain, w.cast, { club: w.club, tag: 'b' });
-    for (const d of [w.deal, b]) for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) await w.ok(s);
-    w.chain.advanceTo(w.deal.terms.timing.judgeBy);
-    await w.ok(w.deal.trigger('fallback'));
-    await w.ok(b.trigger('fallback'));
-    expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: 2_500_000_000n, senior: 0n, reserved: 2_500_000_000n });
-    w.chain.advanceTo(b.terms.timing.fallbackBy);
-    await w.ok(b.trigger('default'));
-    const sellerBefore = await w.bal(w.cast.seller);
-    await w.ok(b.trigger('apply_default'));
-    expect(await w.bal(w.cast.seller)).toBe(sellerBefore + 1_000_000_000n + 500_000_000n);
-    expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: 2_000_000_000n, senior: 0n, reserved: 2_000_000_000n });
-  });
-
-  it('counts reserved bond once: a second guaranteed commitment waits until the first settles', async () => {
-    const w = await world({ bonds: { primary: 3_000_000_000n, fallback: BOND, appeal: BOND } });
+describe('no adjudicator bond (crow-spec ADR-0072, D132)', () => {
+  it('an adjudicator with no bond accepts a second deal while the first is open, and its acceptance reserves 0', async () => {
+    const w = await world();
     await delivered(w);
     const second = new Deal(w.chain, w.cast, { club: simClub(simActor('club-operator').address), tag: 'second' });
     await w.ok(second.offer());
-    expect(await w.refused(second.accept())).toBe('coverage_exceeded');
-    await w.ok(w.deal.decide('primary', 'accept'));
-    await w.ok(second.accept());
+    const accepted = await w.ok(second.accept());
+    expect(accepted.events[0]!.payload['bondReserved']).toEqual({ token: 'tUSD', amount: '0' });
+  });
+
+  it('refuses an acceptance that reserves a bond, with acceptance_mismatch', async () => {
+    const w = await world();
+    await w.ok(w.deal.offer());
+    const s = await w.deal.accept();
+    if (s.kind !== 'adjudicator_accept') throw new Error('expected an acceptance');
+    const { signature: _drop, ...unsigned } = s.message;
+    void _drop;
+    const message = await sign(w.cast.primary, { ...unsigned, bondReserved: w.deal.terms.price });
+    expect(await w.refused({ kind: 'adjudicator_accept', message })).toBe('acceptance_mismatch');
+  });
+
+  it('a default pays the seller nothing even when the rulebook names a compensation rate of 100%', async () => {
+    const rulebook = { ...SIM_RULEBOOK, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: 10000 } } };
+    const w = await world({ rulebook });
+    await delivered(w);
+    w.chain.advanceTo(w.deal.terms.timing.judgeBy);
+    await w.ok(w.deal.trigger('fallback'));
+    w.chain.advanceTo(w.deal.terms.timing.fallbackBy);
+    await w.ok(w.deal.trigger('default'));
+    await w.ok(w.deal.trigger('apply_default'));
+    expect([await w.bal(w.cast.buyer), await w.bal(w.cast.seller)]).toEqual([10_000_000_000n, 1_000_000_000n]);
   });
 });
 

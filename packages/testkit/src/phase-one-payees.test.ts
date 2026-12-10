@@ -12,8 +12,7 @@ async function heldDeal(profile: SettlementProfile): Promise<{ chain: SimChain; 
   const cast = simCast();
   // The club asks for payouts to any address, which is not in phase one: the phase_one profile must refuse it.
   const club = simClub(simActor('club-operator').address, { ...SIM_RULEBOOK, mutualSettlement: { ...SIM_RULEBOOK.mutualSettlement, payoutsTo: 'any' } });
-  const BOND = 25_000_000_000n;
-  const genesis = { ...(await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } })), profile };
+  const genesis = { ...(await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n } })), profile };
   const chain = new SimChain(genesis);
   expect(chain.profile).toBe(profile);
   const deal = new Deal(chain, cast, { club });
