@@ -1,0 +1,42 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 62
+name: attack.cure-loop-ends-at-deliver-by
+description: >-
+  A seller that keeps delivering broken work cannot stall the deal. Each return needs a new delivery the seller signs and posts, no return moves a deadline or earns a fee, and from deliverBy the Held deal ends by the reclaim, which refunds the price and the fee.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cure: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure 1
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure 2
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure 3
+  - advance_clock:      { seconds: 172800 }          # past deliverBy (offer + 48 h)
+  - reclaim:            { by: buyer, via: op-2 }
+expect:
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    escrow: "0"

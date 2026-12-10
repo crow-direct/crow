@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ZERO_SEED,
   beaconRoundFor,
   canonicalKeccak,
   commitmentId as commitmentIdOf,
@@ -308,6 +309,7 @@ export class StubSettlement {
       members: [],
       balances,
       bonds,
+      ...(scenario.cure ? { appliesCure: true } : {}),
     };
     if (this.backend.kind === 'local') return EvmSettlement.create(this.backend.world, this.genesis, this.actors.map((a) => a.address));
     return new SimChain(this.genesis);
@@ -896,7 +898,7 @@ export class StubSettlement {
     if (role !== 'primary' && !beaconValue) return this.refuse(name, call, 'direct', problem('seed_mismatch', `beacon round ${round} is not published yet; no panel is drawn without it`));
     const seed = role === 'primary' ? this.seed : panelSeed(c.id, role, d.message.attempt, beaconValue!);
     const key = `${c.id}|${role}|${d.message.attempt}`;
-    const slotKey = `${this.current}|${role}|${d.message.attempt}`;
+    const slotKey = `${this.current}|${role}|${d.message.attempt}|${d.message.plaintextSha256}`;
     let view = this.judged.get(key);
     const reused = !view && this.backend.kind === 'local' ? this.backend.judgments?.get(slotKey) : undefined;
     if (reused) {
@@ -941,6 +943,7 @@ export class StubSettlement {
       this.judgedBySlot.set(slotKey, view);
       this.judgments.push(view);
     }
+    if (this.curable(c.state, role, view)) return this.cure(name, c, view, key);
     const outcome = view.outcome;
     if (outcome === null) {
       return this.row(name, `${call}: none`, 'direct', 'no decision: the appeal panel was inconclusive, so the default outcome applies');
@@ -990,6 +993,47 @@ export class StubSettlement {
     const next = this.state!;
     this.row(name, decided, 'direct', 'ok');
     if (next.kind === 'Released' || next.kind === 'Refunded') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
+  }
+
+  private curable(s: EscrowState, role: 'primary' | 'fallback' | 'appeal', view: JudgmentView): boolean {
+    if (!this.scenario.cure || role !== 'primary' || s.kind !== 'Delivered' || view.outcome !== 'reject' || view.panel.ran) return false;
+    if (!view.checks.some((k) => k.required && !k.passed)) return false;
+    if (Date.parse(this.ctx.clock.now()) >= Date.parse(s.terms.timing.deliverBy)) return false;
+    const cap = (s.terms as CommitmentTerms).acceptance?.cureCap;
+    return cap === undefined || (s.cure?.count ?? 0) < cap;
+  }
+
+  private async cure(name: string, c: { terms: CommitmentTerms; id: Hex32 }, view: JudgmentView, key: string): Promise<void> {
+    const d = this.delivery!;
+    const failed = view.checks.filter((k) => k.required && !k.passed).map((k) => k.id);
+    const record: JudgmentView = {
+      ...view,
+      panel: { ...view.panel, seed: ZERO_SEED, seedMatches: null },
+      aggregate: { ...view.aggregate, decision: 'cure', reasons: [`required deterministic check failed: ${failed.join(', ')}`, 'returned for cure before deliverBy, not a verdict (ADR-0062)'] },
+      outcome: 'cure',
+    };
+    this.judged.delete(key);
+    const unsignedView = this.judgments.lastIndexOf(view);
+    if (unsignedView >= 0) this.judgments.splice(unsignedView, 1);
+    this.judgments.push(record);
+    const unsigned = {
+      type: 'Decision',
+      commitmentId: c.id,
+      attempt: d.message.attempt,
+      deliveryHash: deliveryHash(d.message),
+      adjudicator: this.actor(name).address,
+      role: 'primary',
+      outcome: 'cure',
+      seed: ZERO_SEED,
+      policyHash: c.terms.adjudication.policyHash,
+      registryHash: c.terms.adjudication.registryHash,
+      judgmentRecordHash: canonicalKeccak(record),
+      nonce: this.nonceFor(name, 'msg'),
+      expiresAt: c.terms.timing.deliverBy,
+    } as const;
+    const decision = (await this.sign(name, unsigned as UnsignedMessage & { type: 'Decision' })) as Decision;
+    if (!(await this.submit(name, 'decide: cure', 'direct', { kind: 'decide', message: decision }))) return;
+    this.row(name, 'decide: cure', 'direct', `ok: returned for cure (${failed.join(', ')}); the deal is in Held, and the seller may deliver again until ${c.terms.timing.deliverBy}`);
   }
 
   private decisionDeadline(s: EscrowState, role: 'primary' | 'fallback' | 'appeal'): Timestamp {
