@@ -112,7 +112,7 @@ export interface RunJudgmentInput {
   firstOutcome?: 'accept' | 'reject';
 }
 
-const SELLER_FAULTS: readonly IntakeErrorCode[] = ['mime_not_allowed', 'mime_mismatch', 'payload_too_large', 'decrypt_failed', 'plaintext_hash_mismatch', 'not_utf8'];
+const SELLER_FAULTS: readonly IntakeErrorCode[] = ['mime_not_allowed', 'mime_mismatch', 'payload_too_large', 'decrypt_failed', 'plaintext_hash_mismatch', 'not_utf8', 'view_not_applied'];
 
 export async function runJudgment(input: RunJudgmentInput, judges: JudgeProvider): Promise<Result<JudgmentView, Problem>> {
   const { terms, role, policy, registry } = input;
@@ -141,6 +141,7 @@ export async function runJudgment(input: RunJudgmentInput, judges: JudgeProvider
     ciphertext,
     recipient: input.adjudicatorAddress,
     format: terms.deliverable.format,
+    ...(terms.acceptance.judgedView ? { view: terms.acceptance.judgedView } : {}),
     unwrapKey: async () => new Uint8Array(32),
     open: async (ct) => ct,
   });

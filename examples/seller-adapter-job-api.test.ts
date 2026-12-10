@@ -9,7 +9,7 @@ import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { loadConfig, startSellerAdapter, type RunningAdapter } from './seller-adapter.ts';
-import { DELIVERY_CAP_BYTES, FilesNotAdded, sellerApiClient } from './seller-adapter-api.ts';
+import { DELIVERY_CAP_BYTES, DELIVERY_CAP_MAX_BYTES, FilesNotAdded, sellerApiClient } from './seller-adapter-api.ts';
 import { DEFAULT_FILES, jobStubSellerApi, startJobStub, type JobStub, type JobStubOptions } from './seller-adapter-job-stub.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -422,6 +422,9 @@ describe('seller adapter, a job API of another shape (T-366): the configuration'
 
   it('refuses file limits above the delivery cap, and status values in two lists', () => {
     expect(() => client(withResult(base, (r) => (r.files.maxTotalBytes = DELIVERY_CAP_BYTES + 1)))).toThrow(`at most the delivery cap of ${DELIVERY_CAP_BYTES}`);
+    const raised = (api: J, deliveryCapBytes: number) => sellerApiClient(api, { JOBS_API_KEY: KEY }, FIELDS, undefined, { deliveryCapBytes });
+    expect(() => raised(withResult(base, (r) => (r.files.maxTotalBytes = 4 * DELIVERY_CAP_BYTES)), 4 * DELIVERY_CAP_BYTES)).not.toThrow();
+    for (const bad of [0, 1.5, DELIVERY_CAP_MAX_BYTES + 1]) expect(() => raised(withResult(base, () => {}), bad), String(bad)).toThrow(`deliveryCapBytes must be a whole number of bytes from 1 to ${DELIVERY_CAP_MAX_BYTES}`);
     expect(() => client(withResult(base, (r) => (r.files.maxCount = 0)))).toThrow('maxCount must be a positive whole number');
     expect(() => client(withResult(base, (r) => (r.status.failed = ['complete'])))).toThrow('a status value is in more than one list');
     expect(() => client(withResult(base, (r) => (r.status = { by: 'code' })))).toThrow('status.by must be "http" or "field"');
@@ -519,6 +522,21 @@ describe('seller adapter, a job API of another shape (T-366): answers', () => {
       expect(await api.result({ jobId: '7' })).toEqual({ state: 'running' });
       expect(await api.result({ jobId: '7' })).toEqual({ state: 'failed', status: 'HTTP 410' });
       expect(await api.result({ jobId: '7' })).toMatchObject({ state: 'done' });
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('reads a result up to the configured delivery cap, 1 MiB unless the seller raises it (crow#1089)', async () => {
+    const big = JSON.stringify({ report: 'r'.repeat(2_200_000) });
+    const server = createServer((_req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(big));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const api = { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, quote: { path: 'q' }, start: { path: 's' }, result: { path: 'jobs/{{jobId}}' } };
+    try {
+      await expect(client(api).result({ jobId: '7' })).rejects.toThrow(`the seller API's answer to the result is larger than ${DELIVERY_CAP_BYTES} bytes`);
+      const done = await sellerApiClient(api, { JOBS_API_KEY: KEY }, FIELDS, undefined, { deliveryCapBytes: DELIVERY_CAP_MAX_BYTES }).result({ jobId: '7' });
+      expect(done.state === 'done' && done.bytes.length).toBe(big.length);
+      await expect(sellerApiClient(api, { JOBS_API_KEY: KEY }, FIELDS, undefined, { deliveryCapBytes: 2_000_000 }).result({ jobId: '7' })).rejects.toThrow('larger than 2000000 bytes');
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }

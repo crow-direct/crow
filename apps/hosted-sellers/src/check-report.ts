@@ -73,7 +73,7 @@ export async function checkReport(input: CheckReportInput): Promise<CheckVerdict
   }) as typeof fetch;
   const env: Record<string, string> = {};
   for (const v of seller.credentialVars) env[v] = 'local-check-placeholder';
-  const client = sellerApiClient(api, env, { scope: Object.keys(c.scope ?? {}), options: Object.keys(isRecord(c.options) ? c.options! : {}) }, local);
+  const client = sellerApiClient(api, env, { scope: Object.keys(c.scope ?? {}), options: Object.keys(isRecord(c.options) ? c.options! : {}) }, local, c.deliveryCapBytes === undefined ? {} : { deliveryCapBytes: c.deliveryCapBytes });
   const values = { commitmentId: ZERO_ID, jobId: JOB_ID, buyer: `0x${'0'.repeat(40)}`, scope: input.scope, options: input.options };
 
   const agreed: J[] = Array.isArray(terms.acceptance.deterministicChecks) ? terms.acceptance.deterministicChecks : [];

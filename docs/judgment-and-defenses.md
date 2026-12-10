@@ -13,13 +13,15 @@ A cleaned dataset has no delivery-versus-payment check of that kind, because whe
 
 | # | Stage | Input | Output | Runs where |
 | --- | --- | --- | --- | --- |
-| 0 | Intake | Delivery record, ciphertext, escrowed key | Plaintext in memory; hash verified; MIME and size checked; text normalized | Adjudicator |
+| 0 | Intake | Delivery record, ciphertext, escrowed key | Plaintext in memory; hash verified; MIME and size checked; the judged view applied when the terms name one (ADR-0070); text normalized | Adjudicator |
 | 1 | Deterministic checks | Plaintext, commitment `acceptance.deterministicChecks` | Per-check pass/fail plus detail | Adjudicator, built-in evaluators only |
 | 2 | Screen | Normalized plaintext | Injection and anomaly signals; `flagged` boolean | Adjudicator: heuristics plus a classifier model call |
 | 3 | Reader (optional; required above a size threshold) | Plaintext | Typed feature record (numbers, enums, capped strings) | One model call with no tools and a fixed output schema |
 | 4 | Panel | Spotlighted samples, typed features, criteria | One verdict per judge (schema-enforced) | Pinned judges from the registry |
 | 5 | Aggregate | Checks, screen, verdicts, policy | `accept`, `reject` or `escalate`, plus reasons | Adjudicator, deterministic code |
 | 6 | Sign and publish | Judgment record | Decision message plus record hash; record published | Adjudicator key |
+
+**The judged view (ADR-0070).** `acceptance.judgedView` names, as JSON pointers to include and exclude, the part of a JSON delivery that judgment reads. Intake checks the whole delivery's hash, applies the view, and passes only the view on: the checks, the screen and the panel read it, at most 1 MiB, and the record states its SHA-256 and size beside the whole delivery's size. The delivery itself may then be up to 10 MiB. The view is compact JSON copied byte for byte from the delivery, so it moves no text out of the data position, and no terms text joins it. A panel reads at most 100,000 characters whole (`DEFAULT_MAX_DATA_CHARS`); a longer view is sampled, and the deal escalates. Terms without a view keep the 1 MiB limit on the whole delivery.
 
 **Short circuits:**
 - A required deterministic check fails: reject without the panel.

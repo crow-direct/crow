@@ -66,6 +66,18 @@ describe('report converter: two report shapes to the template', () => {
     expect(pre.deterministic.filter((o) => !o.passed).map((o) => o.checkId)).toEqual(['coverage']);
   });
 
+  it('compact: true writes the same report with no spacing, so it is smaller', () => {
+    const raw = JSON.parse(readFileSync(data('seller-shape-a.mapping.json'), 'utf8'));
+    const report = readFileSync(data('seller-shape-a.report.json'));
+    const pretty = textOf(convertReport(parseReportMapping(raw), report));
+    const compact = textOf(convertReport(parseReportMapping({ ...raw, compact: true }), report));
+    expect(compact).toBe(JSON.stringify(SAMPLE));
+    expect(JSON.parse(compact)).toEqual(JSON.parse(pretty));
+    expect(compact.length).toBeLessThan(pretty.length);
+    expect(check(new TextEncoder().encode(compact)).result).toBe('accept');
+    expect(mappingError({ ...raw, compact: 'yes' })).toBe('mapping: compact is true or false');
+  });
+
   it('a report with no findings converts with the default list', () => {
     const report = json('seller-shape-b.report.json');
     delete report.vulnerabilities;
@@ -167,7 +179,7 @@ describe('report converter: a mapping is data, checked when it loads', () => {
   it('refuses a number that is not a whole number, and a file that is not a mapping', () => {
     expect(mappingError({ version: 1, report: { a: 1.5 } })).toBe('mapping report.a: 1.5 is not a whole number');
     expect(mappingError({ ...ok, version: 2 })).toBe('mapping: version must be 1');
-    expect(mappingError({ ...ok, extra: true })).toBe('mapping: extra is not a field of a mapping (version, description, report)');
+    expect(mappingError({ ...ok, extra: true })).toBe('mapping: extra is not a field of a mapping (version, description, compact, report)');
     expect(mappingError({ version: 1 })).toBe('mapping: report is missing');
     expect(mappingError('report')).toBe('mapping: a mapping is a JSON object');
   });

@@ -7,7 +7,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface StubOptions {
   port?: number;
-  report?: 'ok' | 'missing-file' | 'own-shape' | 'fail-me';
+  report?: 'ok' | 'missing-file' | 'own-shape' | 'fail-me' | 'large';
   pollsUntilComplete?: number;
   token?: string;
   quoteOverride?: J;
@@ -42,8 +42,9 @@ function ownShapeFor(scope: { commit: string; files: string[] }): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(own, null, 2)}\n`);
 }
 
-function reportFor(scope: { commit: string; files: string[] }, kind: 'ok' | 'missing-file' | 'own-shape' | 'fail-me'): Uint8Array {
+function reportFor(scope: { commit: string; files: string[] }, kind: NonNullable<StubOptions['report']>): Uint8Array {
   if (kind === 'own-shape') return ownShapeFor(scope);
+  if (kind === 'large') return largeFor(scope);
   const sample = JSON.parse(readFileSync(SAMPLE, 'utf8'));
   const from: string[] = sample.filesReviewed;
   const to = (file: string) => scope.files[Math.min(Math.max(from.indexOf(file), 0), scope.files.length - 1)];
@@ -55,6 +56,18 @@ function reportFor(scope: { commit: string; files: string[] }, kind: 'ok' | 'mis
     findings: sample.findings.map((f: J) => ({ ...f, locations: f.locations.map((l: J) => ({ ...l, file: to(l.file) })) })),
   };
   return new TextEncoder().encode(`${JSON.stringify(report, null, 2)}\n`);
+}
+
+export const LARGE_FINDINGS = 360;
+function largeFor(scope: { commit: string; files: string[] }): Uint8Array {
+  const findings = Array.from({ length: LARGE_FINDINGS }, (_, i) => ({
+    id: `F-${i + 1}`,
+    severity: 'Low',
+    title: `Finding ${i + 1}`,
+    rootCause: `The write-up of finding ${i + 1}. ${'It explains the root cause. '.repeat(48)}`,
+    pocFiles: [{ path: `test/F${i + 1}.t.sol`, content: `FAIL-ME\n${'contract Poc { function run() public {} }\n'.repeat(130)}` }],
+  }));
+  return new TextEncoder().encode(`${JSON.stringify({ commit: scope.commit, filesReviewed: scope.files, findings }, null, 2)}\n`);
 }
 
 async function json(req: IncomingMessage): Promise<J> {
