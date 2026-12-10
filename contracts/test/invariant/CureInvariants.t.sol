@@ -31,7 +31,16 @@ contract CureInvariants is Test {
         targetSelector(StdInvariant.FuzzSelector({addr: address(h), selectors: s}));
     }
 
-    function invariant_curesCountedAndBoundedByDeliveries() public view {
+    function invariant_cure() public view {
+        _curesCountedAndBoundedByDeliveries();
+        _curesOnlyBeforeDeliverByAndMoveNoMoney();
+        _noStallAndNoDeadlineMoves();
+        _returnedNeverLandsAndSettleOnce();
+        _legalDealStates();
+        _openDealsHoldTheirWholeHold();
+    }
+
+    function _curesCountedAndBoundedByDeliveries() internal view {
         for (uint256 i; i < h.dealCount(); i++) {
             bytes32 id = h.ids(i);
             assertEq(rules.curesOf(id), h.cures(id), "curesOf != the cures that landed");
@@ -40,26 +49,26 @@ contract CureInvariants is Test {
         }
     }
 
-    function invariant_curesOnlyBeforeDeliverByAndMoveNoMoney() public view {
+    function _curesOnlyBeforeDeliverByAndMoveNoMoney() internal view {
         assertEq(h.lateCure(), 0, h.lastViolation());
         assertEq(h.cureMovedMoney(), 0, h.lastViolation());
         assertEq(h.timelyCureRefused(), 0, h.lastViolation());
         assertEq(h.escalatedCureLanded(), 0, h.lastViolation());
     }
 
-    function invariant_noStallAndNoDeadlineMoves() public view {
+    function _noStallAndNoDeadlineMoves() internal view {
         assertEq(h.reclaimMismatch(), 0, h.lastViolation());
         assertEq(h.deadlineMoved(), 0, h.lastViolation());
     }
 
-    function invariant_returnedNeverLandsAndSettleOnce() public view {
+    function _returnedNeverLandsAndSettleOnce() internal view {
         assertEq(h.returnedLanded(), 0, h.lastViolation());
         for (uint256 i; i < h.dealCount(); i++) {
             assertLe(h.closings(h.ids(i)), 1, "a deal closed twice");
         }
     }
 
-    function invariant_legalDealStates() public view {
+    function _legalDealStates() internal view {
         for (uint256 i; i < h.dealCount(); i++) {
             bytes32 id = h.ids(i);
             StateOracle.State memory s;
@@ -73,7 +82,7 @@ contract CureInvariants is Test {
         }
     }
 
-    function invariant_openDealsHoldTheirWholeHold() public view {
+    function _openDealsHoldTheirWholeHold() internal view {
         for (uint256 i; i < h.dealCount(); i++) {
             H.Terms memory t = h.termsOf(i);
             IHoldbackRules.Stage s = rules.dealOf(h.ids(i)).stage;

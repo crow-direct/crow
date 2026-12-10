@@ -278,7 +278,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (
             m.expiresAt > t.timing.deliverBy || m.seed != bytes32(0) || m.appealGroundHash != H.EMPTY_HASH
                 || m.beaconSourceHash != H.EMPTY_HASH || m.beaconRound != 0 || m.beaconValue != bytes32(0)
-                || m.beaconSignature.length != 0
+                || m.beaconSignature.length != 0 || m.encryptedKeysHash != H.EMPTY_HASH || bytes(m.keyScheme).length != 0
         ) revert InvalidMessage();
     }
 

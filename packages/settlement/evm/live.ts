@@ -256,6 +256,14 @@ export class LiveChain implements EvmChain {
     // eslint-disable-next-line no-restricted-syntax -- read before any write, and BEACON_MARGIN is a constant of the deployed contract.
     const beaconMargin = (await this.publicClient.readContract({ address: this.deployment.rules, abi: this.abis.rules, functionName: 'BEACON_MARGIN' })) as bigint;
     if (BigInt(beaconMargin) !== BigInt(this.beaconMarginSec)) throw new RangeError(`the rules contract's BEACON_MARGIN is ${beaconMargin}, the deployment file says ${this.beaconMarginSec}`);
+    const cures = await this.publicClient
+      // eslint-disable-next-line no-restricted-syntax -- read before any write: whether the deployed contract applies cure is fixed at deployment.
+      .readContract({ address: this.deployment.rules, abi: this.abis.rules, functionName: 'curesOf', args: [`0x${'00'.repeat(32)}`] })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (cures !== this.appliesCure) throw new RangeError(`the rules contract ${cures ? 'applies' : 'does not apply'} cure, and the deployment file says appliesCure ${String(this.appliesCure)}: every cure would split this node's book from the chain (crow#982)`);
   }
 
   floor(): bigint {
