@@ -28,6 +28,7 @@ import {
   type AcceptanceSpec,
   type Address,
   type AnyCommitment,
+  type Appeal,
   type AnyCommitmentTerms,
   type DealKey,
   type Deliverable,
@@ -295,7 +296,7 @@ export const NEEDS: Partial<Record<Operation['kind'], string[]>> = {
   fund: ['Agreed'],
   deliver: ['Held'],
   early_accept: ['Delivered'],
-  decide: ['Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded'],
+  decide: ['Delivered', 'FallbackJudging', 'Escalated'],
   settle: SETTLE_STATES,
 };
 export const TRIGGER_NEEDS: Record<string, string[]> = {
@@ -700,6 +701,12 @@ export class Operator {
     const signer = appeal.appellantAddress;
     const long = oversizedPartySignature({ kind: 'appeal', appeal });
     this.admit(`w:${lc(signer)}`, budget);
+    await this.sync();
+    const entry = this.index.get(id);
+    const policyContext: PolicyContext = { signer: lc(signer), ...(entry ? { parties: { buyer: entry.buyer, seller: entry.seller, adjudicators: entry.adjudicators } } : {}) };
+    // The relay policy sees the party appeal first, as before crow-spec ADR-0072; not in phase one, nor on SimChain.
+    const refusedByPolicy = this.o.policy?.(deepFreeze(structuredClone({ kind: 'appeal' as const, appeal: body as unknown as Appeal })), policyContext);
+    if (refusedByPolicy) fail(refusedByPolicy.type, refusedByPolicy.detail);
     const unsigned = typeof body['signature'] !== 'string' || body['signature'] === '' || body['signature'] === '0x';
     const refuse = async (): Promise<ApiProblem> => {
       if (long) return problem('payload_too_large', long);

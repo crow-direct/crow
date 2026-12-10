@@ -595,7 +595,7 @@ class Narrator {
 const DEADLINE_FROM: Readonly<Record<ProfileView['terms']['deadline']['after'], string>> = {
   deliverBy: 'after the delivery deadline',
   judgeBy: "after the primary's judgeBy (fallback takeover)",
-  appeal: 'after an appeal is filed',
+  appeal: 'after an escalation',
 };
 
 function profileOf(v: ProfileView, who: CastKey | undefined): AdjudicatorProfile {
@@ -608,7 +608,6 @@ function profileOf(v: ProfileView, who: CastKey | undefined): AdjudicatorProfile
     },
     { label: 'Appeal panel', value: `${t.appealPanelSize ?? '?'} judges from at least ${t.minFamiliesAppeal ?? '?'} families` },
     { label: 'Decides within', value: `${t.deadline.sec} s ${DEADLINE_FROM[t.deadline.after]} (terms file)` },
-    { label: 'Appeal window', value: `${t.appealWindowSec} s (terms file)` },
     { label: 'Bond', value: `${formatAmount(t.bond)} on SimChain; ${formatAmount(t.freeBond)} free` },
   ];
   if (t.registryHash) terms.push({ label: 'Registry', value: `${t.registryHash.slice(0, 10)}… (${liveJudgesInUse() ? 'config/judges-live.yaml' : 'config/judges.yaml'})` });

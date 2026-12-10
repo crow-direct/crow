@@ -464,7 +464,7 @@ describe.skipIf(!ready)(`EvmSettlement on anvil${ready ? '' : ' (SKIPPED: needs 
     const r = await chain.submit(d.trigger('appeal_expiry'), { via: 'op-1', sender: cast.operator.key });
     expect(r.ok ? 'ok' : r.problem.type).toBe('invalid_state');
     expect(r.ok ? '' : r.problem.detail).toBe(PHASE_ONE_NO_APPEAL);
-    expect(r.ok ? '' : r.problem.detail).toMatch(/phase-one contracts, which have no party appeals/);
+    expect(r.ok ? '' : r.problem.detail).toMatch(/takes no party appeal: the phase-one contracts have no party appeals/);
     const viaTrigger = await chain.trigger(d.id, 'appeal_expiry', { via: 'op-1' });
     expect(viaTrigger.ok ? 'ok' : `${viaTrigger.problem.type}: ${viaTrigger.problem.detail}`).toBe(`invalid_state: ${PHASE_ONE_NO_APPEAL}`);
     expect(chain.transactions()).toHaveLength(txs);

@@ -13,7 +13,7 @@ import {
   isSealed,
   offer,
   pruneTerms,
-  phaseOneDecisionProblem,
+  decisionFieldsProblem,
   postedDeliveryHash,
   problem,
   step,
@@ -964,7 +964,7 @@ export class EvmSettlement implements Settlement {
         const m = s.message;
         const book = this.bookOf(m.commitmentId);
         if (m.role !== 'appeal' && carriesAppealGround(m)) refuse('invalid_terms', APPEAL_GROUND_APPEAL_ONLY);
-        const why = phaseOneDecisionProblem(m, book.state.kind === 'Escalated');
+        const why = decisionFieldsProblem(m, book.state.kind === 'Escalated');
         if (why) refuse('invalid_terms', why);
         const carry = this.carrying(book);
         if (carry && m.outcome !== 'accept') return this.postThenDecide(book, m, carry, options, dryRun);

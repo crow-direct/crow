@@ -177,14 +177,13 @@ describe('acceptance (commit)', () => {
   });
 
   it.each([
-    ['appealWindowSec', { appealWindowSec: DEFAULT_APPEAL_LIMITS.maxAppealWindowSec + 1 }],
     ['appealDecideSec', { appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec + 1 }],
   ] as const)('declines an offer whose %s exceeds its limit, and accepts one at the limit (T-211, D29)', async (field, timing) => {
     const s = new TestSettlement();
     const a = bench(A, 'bench-a', s);
     const terms = { primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER };
     const over = makeCommitment({ ...terms, timing });
-    const at = makeCommitment({ ...terms, timing: { appealWindowSec: DEFAULT_APPEAL_LIMITS.maxAppealWindowSec, appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec } });
+    const at = makeCommitment({ ...terms, timing: { appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec } });
     s.offer(over);
     s.offer(at);
     const report = await a.adj.runOnce();
@@ -951,14 +950,14 @@ describe("the buyer's key travels only with an accept, never on a deal that stan
 
 describe('declines fallback turns outside its terms or its free bond, and appeal turns below its fee (T-211, T-206 M-3, D29)', () => {
   const CENTURY = 100 * 365 * 86_400;
-  const SHAM: Partial<AdjudicatorConfig> = { appealLimits: { maxAppealWindowSec: Number.MAX_SAFE_INTEGER, maxAppealDecideSec: Number.MAX_SAFE_INTEGER }, fee: { min: tusd('0') } };
+  const SHAM: Partial<AdjudicatorConfig> = { appealLimits: { maxAppealDecideSec: Number.MAX_SAFE_INTEGER }, fee: { min: tusd('0') } };
 
-  it('a sham deal with a century-long appeal window: the fallback neither triggers the takeover nor decides it', async () => {
-    const { s, b, id } = await setup({ timing: { appealWindowSec: CENTURY }, overA: SHAM });
+  it('a sham deal with a century-long escalation window: the fallback neither triggers the takeover nor decides it', async () => {
+    const { s, b, id } = await setup({ timing: { appealDecideSec: CENTURY }, overA: SHAM });
     s.at('2026-11-01T10:02:00Z');
     const report = await b.adj.runOnce();
     expect(report.triggered).toEqual([]);
-    expect(report.refused).toEqual([{ commitmentId: id, problem: { type: 'invalid_terms', detail: expect.stringMatching(/appealWindowSec/) } }]);
+    expect(report.refused).toEqual([{ commitmentId: id, problem: { type: 'invalid_terms', detail: expect.stringMatching(/appealDecideSec/) } }]);
     expect(s.state(id).kind).toBe('Delivered');
     await s.triggerFallback(id);
     const again = await b.adj.runOnce();
@@ -986,7 +985,7 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
     s.fund(c.id);
     s.at('2026-11-01T09:59:00Z');
     await s.deliver(c.id, demoCsv(), [A, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
-    const later = bench(A, 'bench-a', s, {}, undefined, reg, undefined, { fee: { min: tusd('60000000') }, appealLimits: { maxAppealWindowSec: 1, maxAppealDecideSec: 1 } });
+    const later = bench(A, 'bench-a', s, {}, undefined, reg, undefined, { fee: { min: tusd('60000000') }, appealLimits: { maxAppealDecideSec: 1 } });
     s.at('2026-11-01T10:02:00Z');
     const r = await later.adj.runOnce();
     expect(r.triggered).toEqual([c.id]);
@@ -1118,10 +1117,8 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
     }
 
     type Row = [string, (c: Commitment) => Commitment, RegExp];
-    const OVER_WINDOW = { appealWindowSec: DEFAULT_APPEAL_LIMITS.maxAppealWindowSec + 1 };
     const OVER_DECIDE = { appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec + 1 };
     const WINDOWS: Row[] = [
-      ['appealWindowSec above its limit', (c) => ({ ...c, timing: { ...c.timing, ...OVER_WINDOW } }), /appealWindowSec/],
       ['appealDecideSec above its limit', (c) => ({ ...c, timing: { ...c.timing, ...OVER_DECIDE } }), /appealDecideSec/],
     ];
     const FEES: Row[] = [
@@ -1159,7 +1156,6 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
       });
     } else {
       it.each([
-        ['appealWindowSec above its limit', OVER_WINDOW],
         ['appealDecideSec above its limit', OVER_DECIDE],
       ])('decides a task with %s: no window follows its final decision', async (_name, timing) => {
         const { who, task } = await turn({ timing });
@@ -1185,7 +1181,7 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
     });
 
     it('decides a task at exactly its limits, its quote and the price in free bond', async () => {
-      const limits = { appealWindowSec: DEFAULT_APPEAL_LIMITS.maxAppealWindowSec, appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec };
+      const limits = { appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec };
       const { s, who, task, id } = await turn({ timing: limits, fee: tusd('25000000') });
       expect(task.commitment.adjudication.fee).toEqual(who.adj.quote());
       s.bonds.set(who.adj.address, BigInt(task.commitment.price.amount));

@@ -42,10 +42,9 @@ import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryM
 import { panelSeed, roundFor } from './randomness.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
-export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealWindowSec: 7 * 86_400, maxAppealDecideSec: 7 * 86_400 };
+export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
 
 export interface AppealLimits {
-  maxAppealWindowSec: number;
   maxAppealDecideSec: number;
 }
 
@@ -633,14 +632,10 @@ export class Adjudicator {
   }
 
   #windowsProblem(c: DecisionTask['commitment']): Problem | null {
-    const limits = this.#cfg.appealLimits ?? DEFAULT_APPEAL_LIMITS;
-    for (const [field, max] of [['appealWindowSec', limits.maxAppealWindowSec], ['appealDecideSec', limits.maxAppealDecideSec]] as const) {
-      if (c.timing[field] > max) {
-        const why = this.#port.phaseOne ? 'a deal it escalates stays open that long, and on the phase-one contracts nothing else bounds it' : "a decider's bond stays reserved until the appeal closes";
-        return problem('invalid_terms', `${this.#cfg.name} decides only deals whose ${field} is at most ${max} s: ${why}, and this deal sets ${c.timing[field]} s (T-211, D29)`);
-      }
-    }
-    return null;
+    const max = (this.#cfg.appealLimits ?? DEFAULT_APPEAL_LIMITS).maxAppealDecideSec;
+    if (c.timing.appealDecideSec <= max) return null;
+    const why = this.#port.phaseOne ? 'a deal it escalates stays open that long, and on the phase-one contracts nothing else bounds it' : 'a deal it escalates stays open that long, with a bond reserved for it';
+    return problem('invalid_terms', `${this.#cfg.name} decides only deals whose appealDecideSec is at most ${max} s: ${why}, and this deal sets ${c.timing.appealDecideSec} s (T-211, D29)`);
   }
 
   #feeProblem(c: DecisionTask['commitment']): Problem | null {

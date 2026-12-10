@@ -70,7 +70,7 @@ const MUTANTS = [
   ['acceptance', 'acceptance reserves no bond on SimChain', A('service.ts'), ' as TokenAmount) : c.price,', " as TokenAmount) : ({ ...c.price, amount: '0' } as typeof c.price),"],
   ['acceptance', 'acceptance reserves the price on a chain (ADR-0031)', A('service.ts'), 'bondReserved: this.#cfg.settlement.phaseOne ? (', 'bondReserved: false ? ('],
   ['consent', 'a chain fallback checks a bond that does not exist (ADR-0031, T-349 review)', A('service.ts'), '    if (this.#port.phaseOne) return null;\n    const cover', '    const cover'],
-  ['consent', 'appeal windows not checked (T-211)', A('service.ts'), '      if (c.timing[field] > max) {', '      if (false) {'],
+  ['consent', 'the escalation window not checked (T-211)', A('service.ts'), '    if (c.timing.appealDecideSec <= max) return null;', '    return null;'],
   ['consent', 'fee not checked', A('service.ts'), 'if (BigInt(fee.amount) < BigInt(min.amount)) return problem(', 'if (false) return problem('],
   ['consent', 'fee token not checked (T-211)', A('service.ts'), 'if (fee.token !== min.token) return problem(', 'if (false) return problem('],
   ['consent', 'free bond not checked (T-211)', A('service.ts'), '    if (cover >= BigInt(c.price.amount)) return null;', '    if (true) return null;'],

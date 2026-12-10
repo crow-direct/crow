@@ -5,6 +5,7 @@ import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { holdbackDomain, verifyMessage, type DeletionRecord, type Hex32, type Judgment } from '@holdback/core';
 import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
+import { liveRegistry2, markerFake } from '@holdback/adjudicator';
 import { MemoryStorage, PublicWorld, type PublicWorldOptions } from './index.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -176,7 +177,49 @@ describe('attack.deletion-replay: a deletion record lifted onto another deal or 
 });
 
 describe('attack.early-deletion: no call a party or stranger can make deletes before the final state', () => {
-  it('a funded deal not yet final has no deletion record and no call deletes it; the record comes only once the decision makes it final (crow-spec ADR-0072, D132)', async () => {
+  const probe = async (urls: string[], storage: MemoryStorage, id: Hex32) => {
+    const named = async (prefix: string) => [...(await storage.list({ prefix })).keys()].filter((k) => k.toLowerCase().includes(id.toLowerCase())).sort();
+    const keys = await named('dk:');
+    for (let i = 0; i < 5; i++) {
+      for (const u of urls) expect((await fetch(`${u}/v1/commitments/${id}/deletion`)).status).toBe(404);
+      for (const u of urls) await fetch(`${u}/v1/commitments/${id}/deletion`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `k${i}` }, body: '{}' });
+      for (const u of urls) await fetch(`${u}/v1/commitments/${id}/deletion`, { method: 'DELETE' });
+    }
+    expect(keys.length).toBeGreaterThan(0);
+    expect(await named('dk:')).toEqual(keys);
+    return named;
+  };
+
+  it('an escalated deal the appeal adjudicator has not decided has no deletion record, keeps its kept copies and deal keys, and a GET on its deletion route deletes nothing', async () => {
+    const storage = new MemoryStorage();
+    const split = markerFake(Object.fromEntries(liveRegistry2().active.filter((e) => e.family !== 'claude').flatMap((e) => [[e.id, 'timeout' as const], [`${e.id}:2`, 'timeout' as const]])));
+    const { urls } = await open(storage, { simProfile: 'full', judgeProvider: split, liveCallsPerDay: 6 });
+    const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
+    const [buyer, seller] = [agent(urls), agent(urls)];
+    for (const x of [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
+    const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
+    const offer = await seller.offer({
+      template: 'default', clubId: index.clubId, seller: seller.address,
+      buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
+      adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },
+      deliverable: { kind: 'other', description: 'Unified diff fixing the off-by-one in page()', format: 'text/plain' },
+      checks: [{ id: 'hidden', type: 'hidden_characters_max', required: true, max: { tag: 0, bidi: 0, total: 0 } }],
+      rubric: { passThreshold: 300, criteria: [{ id: 'fixes', description: 'The diff makes page() return exactly `size` items per full page.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] },
+      timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 3_600 },
+    });
+    await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    await buyer.agreeAndFund(offer.terms, 40_000_000n);
+    await seller.deliver(offer.terms, new TextEncoder().encode('--- a/page.js\n+++ b/page.js\n@@ -1 +1 @@\n-items.slice(n * size, n * size + size - 1)\n+items.slice(n * size, n * size + size)\n'));
+    expect((await buyer.waitFor(offer.id, ['Escalated', 'Released', 'Refunded'], 40_000)).escrowState).toBe('Escalated');
+    const named = await probe(urls, storage, offer.id);
+    expect((await named('jd:')).length).toBeGreaterThan(0);
+    const published = (await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`)) as Judgment;
+    expect(published.aggregate.decision).toBe('escalate');
+    expect(published.redacted).toBeUndefined();
+    expect(((await buyer.call('GET', `/v1/commitments/${offer.id}`)) as J).escrowState).toBe('Escalated');
+  }, 90_000);
+
+  it('a funded deal before delivery has no deletion record and keeps its deal keys; the record comes only once the decision makes it final (crow-spec ADR-0072, D132)', async () => {
     const storage = new MemoryStorage();
     const { urls } = await open(storage, { simProfile: 'full' });
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
@@ -194,11 +237,7 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
     await buyer.agreeAndFund(offer.terms, 40_000_000n);
     await buyer.waitFor(offer.id, ['Held']);
-    for (let i = 0; i < 5; i++) {
-      for (const u of urls) expect((await fetch(`${u}/v1/commitments/${offer.id}/deletion`)).status).toBe(404);
-      for (const u of urls) await fetch(`${u}/v1/commitments/${offer.id}/deletion`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `k${i}` }, body: '{}' });
-      for (const u of urls) await fetch(`${u}/v1/commitments/${offer.id}/deletion`, { method: 'DELETE' });
-    }
+    await probe(urls, storage, offer.id);
     await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,a@example.com\n'));
     await buyer.waitFor(offer.id, ['Released']);
     const published = (await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`)) as Judgment;

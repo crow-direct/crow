@@ -130,7 +130,7 @@ describe('pnpm sim runs the phase-one rules (T-378)', () => {
   it('refuses a party appeal: the route answers that phase one has none, on the full protocol too (crow-spec ADR-0072)', async () => {
     for (const w of [phaseOne, full]) {
       const r = await post(w, '/v1/prepare/appeal', { commitmentId: `0x${'ab'.repeat(32)}`, appellant: w.info.accounts[0]!.address });
-      expect(r).toMatchObject({ status: 409, body: { type: 'invalid_state', detail: expect.stringMatching(/phase-one contracts, which have no party appeals/) } });
+      expect(r).toMatchObject({ status: 409, body: { type: 'invalid_state', detail: expect.stringMatching(/takes no party appeal: the phase-one contracts have no party appeals/) } });
     }
   });
 
@@ -145,7 +145,7 @@ describe('pnpm sim runs the phase-one rules (T-378)', () => {
       const body = { commitmentId: id, appellant: 'buyer', appellantAddress: buyer.address, grounds: 'wrong-outcome', bond: { token: 'tUSD', amount: '100000000' }, filedAt: '2026-11-01T10:00:00Z' };
       const appeal = { ...body, signature: await signMessage(buyer.privateKey, holdbackDomain(w.info.domain.chainId), { ...body, type: 'Appeal' } as UnsignedMessage) };
       const known = await post(w, `/v1/commitments/${id}/appeals`, appeal);
-      expect(known).toMatchObject({ status: 409, body: { type: 'invalid_state', state: expect.stringMatching(/^(Offered|AcceptedByAdjudicator)$/), detail: expect.stringMatching(/phase-one contracts, which have no party appeals/) } });
+      expect(known).toMatchObject({ status: 409, body: { type: 'invalid_state', state: expect.stringMatching(/^(Offered|AcceptedByAdjudicator)$/), detail: expect.stringMatching(/takes no party appeal: the phase-one contracts have no party appeals/) } });
       const unknownId = `0x${'ab'.repeat(32)}`;
       const elsewhere = { ...body, commitmentId: unknownId };
       const unknown = await post(w, `/v1/commitments/${unknownId}/appeals`, { ...elsewhere, signature: await signMessage(buyer.privateKey, holdbackDomain(w.info.domain.chainId), { ...elsewhere, type: 'Appeal' } as UnsignedMessage) });

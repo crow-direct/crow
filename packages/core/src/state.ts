@@ -98,8 +98,8 @@ export const ZERO_HOLD_PROBLEM =
   'price and adjudication fee are both 0, and the phase-one contracts cannot fund a deal that holds nothing: the escrow refuses to hold 0 (AuthCaptureEscrow ZeroAmount; ADR-0031 §6). A zero price is allowed with a fee above 0; give the deal a price or a fee of at least one base unit';
 
 export const PHASE_ONE_NO_APPEAL =
-  'this settlement runs the phase-one contracts, which have no party appeals and no bonds (ADR-0031, D57): the first decision by the primary or the fallback adjudicator is final on chain. ' +
-  'Nothing reopens it. The signed decision and its judgment record are your evidence (D26); before you sign your next deal, choose the three adjudicators and the default outcome you can rely on';
+  'this settlement takes no party appeal: the phase-one contracts have no party appeals and no bonds (ADR-0031, D57), and SimChain takes no party appeal either (crow-spec ADR-0072). ' +
+  'The first decision by the primary or the fallback adjudicator is final, and nothing reopens it. The signed decision and its judgment record are your evidence (D26); before you sign your next deal, choose the three adjudicators and the default outcome you can rely on';
 
 export const APPEAL_WINDOW_PROBLEM =
   'timing.appealWindowSec must be 0: there is no party appeal, so the first decision is final, and the phase-one contracts refuse any other appeal window (ADR-0033 §2b, crow-spec ADR-0072)';
@@ -128,9 +128,9 @@ export function carriesAppealGround(m: Pick<Decision, 'appealGround'>): boolean 
   return ((m.appealGround as string | undefined) ?? '') !== '';
 }
 
-export function phaseOneDecisionProblem(m: Decision, escalated: boolean): string | undefined {
+export function decisionFieldsProblem(m: Decision, escalated: boolean): string | undefined {
   if (m.role === 'primary' && m.beacon) return "a primary adjudicator's decision carries no beacon: its seed is the one its acceptance committed to (ADR-0018), and the phase-one rules contract refuses a primary decision with beacon fields";
-  if (escalated && carriesAppealGround(m)) return 'a decision on an escalation carries no appeal ground: phase one has no party appeal (ADR-0031), and the phase-one rules contract refuses one';
+  if (escalated && carriesAppealGround(m)) return 'a decision on an escalation carries no appeal ground: there is no party appeal (ADR-0031, crow-spec ADR-0072), and the phase-one rules contract refuses one';
   return undefined;
 }
 
@@ -379,7 +379,7 @@ function firstInstance(
   const named = namesTheDelivery(m, s.delivery);
   if (!named.ok) return named;
   if (carriesAppealGround(m)) return fail('invalid_terms', APPEAL_GROUND_APPEAL_ONLY);
-  const signed = profile === 'phase_one' ? phaseOneDecisionProblem(m, false) : undefined;
+  const signed = profile === 'phase_one' ? decisionFieldsProblem(m, false) : undefined;
   if (signed) return fail('invalid_terms', signed);
   if (role === 'primary' && keccak256(m.seed) !== s.acceptance.seedCommitment) return fail('seed_mismatch', 'seed does not hash to the acceptance seedCommitment');
   const seeded = beaconSeed(s, m, beacon, marginSec);
@@ -401,7 +401,7 @@ function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: D
   if (!attempt.ok) return attempt;
   const named = namesTheDelivery(m, s.delivery);
   if (!named.ok) return named;
-  const signed = phaseOneDecisionProblem(m, true);
+  const signed = decisionFieldsProblem(m, true);
   if (signed) return fail('invalid_terms', signed);
   const seeded = beaconSeed(s, m, beacon, marginSec);
   if (!seeded.ok) return seeded;
