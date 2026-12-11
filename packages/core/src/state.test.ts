@@ -9,7 +9,7 @@ import type { TokenAmount } from './money/index.js';
 import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
 import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, HOLD_TOO_LARGE_PROBLEM, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
-import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope } from './types.js';
+import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope, Timestamp } from './types.js';
 
 function load(file: string): unknown {
   return JSON.parse(readFileSync(new URL(`../../../spec/examples/${file}`, import.meta.url), 'utf8'));
@@ -1262,6 +1262,7 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
   const returned = () => runC([...toDelivered, cure()]);
   const redelivered = () => runC([ev.deliver(redeliverAt, { submittedAt: redeliverAt })], returned());
   const REDH = deliveryHash(delivery({ submittedAt: redeliverAt }));
+  const fixed = delivery({ submittedAt: T.deliverBy });
 
   it('returns a delivered deal to Held with the same attempt, the delivery still posted and one return counted', () => {
     const s = returned();
@@ -1333,6 +1334,22 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     ['names another delivery', OTHER_DH],
   ] as const)('a return never revives a settlement that %s', (_, named) => {
     const r = stepC(returned(), ev.mutual(redeliverAt, { deliveryHash: named }));
+    expect(!r.ok && r.error.type).toBe('invalid_terms');
+  });
+
+  it.each<[string, Timestamp, Partial<MutualSettlement>, Delivery | undefined, string]>([
+    ['settles from deliverBy with its key', T.deliverBy, {}, fixed, 'Settled'],
+    ['waits for deliverBy', redeliverAt, {}, fixed, 'invalid_terms'],
+    ['comes only with its key', T.deliverBy, { releaseKey: false }, fixed, 'invalid_terms'],
+    ['carries the delivery it names', T.deliverBy, {}, undefined, 'invalid_terms'],
+  ])('late work after a return %s (hold.md 7.6)', (_, at, over, carried, result) => {
+    const r = stepC(returned(), { ...ev.mutual(at, { deliveryHash: deliveryHash(fixed), releaseKey: true, ...over }), ...(carried ? { delivery: carried } : {}) } as EscrowEvent);
+    expect(r.ok ? r.value.kind : r.error.type).toBe(result);
+  });
+
+  it('an earlier returned delivery never settles as late work', () => {
+    const twice = runC([...toDelivered, cure(), ev.deliver(redeliverAt, { submittedAt: redeliverAt }), cure({ deliveryHash: REDH }, '2026-11-01T09:30:00Z')]);
+    const r = stepC(twice, { ...ev.mutual(T.deliverBy, { deliveryHash: DH, releaseKey: true }), delivery: delivery() } as EscrowEvent);
     expect(!r.ok && r.error.type).toBe('invalid_terms');
   });
 
