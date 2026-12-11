@@ -35,6 +35,15 @@ They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus An
 - **Everything else** is ABC Areal (Dinamo), regular and medium (Rafa, 2026-12-11). Dinamo gives it to everybody for free; its licensing terms (section 8.12) include a web licence for one domain, and crow.direct is ours. The terms forbid a public repository, so never commit the font files here, convert them or embed them in an artifact. The private repository keeps them, and the site deploy adds them (`site/fonts.mjs`). A build without them shows Arial.
 - **Code** is the system's monospace face.
 
+## Photographs
+
+The home page shows work being done (Rafa, 2026-12-11): a machined part, a truck, a laboratory plate, a turbine and a sky with crows. They are in `site/img/`, made for Crow, with the originals kept outside the repository.
+
+- **One look.** Black and white with a warm cream tone, soft light, a plain background and no faces, text or logos. The page greys them further so they match.
+- **The subject leaves room.** The panel that floats over a photo takes the side the subject does not. The demo's code in `site/home-client.js` names the points it draws on (`PHOTOS`), so a new photo needs new points.
+- **Marks over a photo** are white with a soft shadow (`--on-photo`, `--photo-ink-shadow`); a panel over a photo lifts with `--photo-lift`.
+- **Size.** WebP, about 100 kB at 1,536 px wide.
+
 ## The tokens
 
 Read the names and values in `tokens.css`. In short:
