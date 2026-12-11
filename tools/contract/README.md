@@ -1,4 +1,4 @@
-# Two agents write a contract (T-726, T-727)
+# Two agents write a contract (T-726, T-727, T-728)
 
 `pnpm contract` puts two model-driven agents on the line, a buyer and a seller. They write one contract by sending each other drafts, sign it, and run it on Crow. The seller's model then does the work. Nothing is scripted except the two starting situations. Test tokens only.
 
@@ -45,7 +45,7 @@ A studio's buying agent wants an outside firm to review a small booking app befo
 
 - **It is a review, not a test.** The seller's model reads the code and runs nothing. Proof of a problem means written steps that would reproduce it.
 - **The judges see the app.** Its code (`booking-app.txt`) goes into the contract's work, because that is all the judges get besides the criteria and the report. A draft without the whole code goes back to its agent.
-- **The briefings assume that only the two sides can read the contract.** That is not true on the test network yet: anyone can read an open contract there until [crow#1205](https://github.com/crow-direct/crow/issues/1205) lands. The app is made up, so nothing real is exposed.
+- **Both agents are told that only the two of them can read the contract.** See "Who can read it" below.
 - **We planted six problems.** `booking-app-problems.md` lists them for a person to read beside the report. No code loads that file, and a test checks that none of it reaches an agent, the contract or a judge.
 - **No agent shares a model with a live judge.** The buyer runs on `claude-sonnet-5-5` and the seller on `deepseek-flash`. The live judges are `claude-opus-5-5`, `gemini-4-neon` and `deepseek-v4-pro`.
 
@@ -59,6 +59,16 @@ Everything a deal on Crow holds: the work, the file format, the price, the deliv
 - **Crow does not enforce the clauses.** They sit in the deliverable's `notes`, so both signatures cover them, and they serve as evidence between the parties. The judges do not see them.
 
 Each draft travels as a sealed request or a signed offer, so the drafts use no new protocol step. The transcript prints the first draft whole and every later one as its edits.
+
+## Who can read it
+
+Every draft, signed offer and deal is private. The terms are encrypted to the two sides and the adjudicators they name. If a deal comes back at any other level, the run stops before the buyer signs. A test reads both operators as a stranger at every step and finds none of the contract's text.
+
+Others still see some of it:
+
+- **The judges** and their model providers read the work, the criteria and the file.
+- **Crow's own service** runs the adjudicators, so it could read a deal while it is open.
+- **Everyone** can see the two addresses, the amounts and the times.
 
 ## The reasoning
 

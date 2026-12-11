@@ -175,8 +175,9 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   const kit = await import('../../examples/goal-kit.ts');
   onlyThese(kit.OPERATORS);
   const { answerTo, Party, readProposal, settled, who } = await import('../../examples/negotiate-parties.ts');
-  const { contractOfProposal, contractOfTerms, redline, sameContract, termsOf, written } = await import('./contract.ts');
+  const { contractOfProposal, contractOfTerms, LEVEL, redline, sameContract, termsOf, written } = await import('./contract.ts');
   const { doWork, MESSAGES, Negotiator, TRIES, TURN_MS } = await import('./agents.ts');
+  const { inOwnNames } = await import('../../examples/verify.ts');
   const after = await import('./after.ts');
   const { plain, sleep } = kit;
   const reasonText = (s: string) => s.split('\n').map((l) => plain(l, 20_000)).join('\n');
@@ -272,7 +273,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     const offers = new Map<Hex, { terms: J; contract: Contract }>();
     const sign = async (to: { from: string; encryptionPublicKey: string; id: Hex }, c: Contract): Promise<Hex> => {
       const made = await seller.agent.offer({
-        nonce: to.id, disclosure: 'public', template: 'default', clubId: w.clubId, seller: seller.agent.address, buyer: { address: to.from, encryptionPublicKey: to.encryptionPublicKey }, adjudicators: w.adjudicators,
+        nonce: to.id, disclosure: LEVEL, template: 'default', clubId: w.clubId, seller: seller.agent.address, buyer: { address: to.from, encryptionPublicKey: to.encryptionPublicKey }, adjudicators: w.adjudicators,
         ...termsOf(c, token), timing: { ...WINDOWS, deliverWithinSec: c.minutes * 60 },
       });
       offers.set(made.id, { terms: made.terms, contract: c });
@@ -323,7 +324,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     }
   })();
 
-  const buying = (async (): Promise<{ id: Hex; contract: Contract } | undefined> => {
+  const buying = (async (): Promise<{ id: Hex; contract: Contract; terms: J } | undefined> => {
     const mind = new Negotiator('buyer', task, pair.buyer, symbol, { signal: stop.signal, ask: asks('buyer', buyer, () => seller.card), refused: refused('buyer') });
     const heard = new Set<string>();
     const listen = async (done: AbortSignal): Promise<never> => {
@@ -359,7 +360,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
       const t = termsOf(asked, token);
       const id = await buyer.request(seller.card, {
         type: 'crow-proposal', offer: 'contract', buyer: buyer.agent.address, buyerEncryptionPublicKey: buyer.agent.encryptionPublicKey, want: move.message, scope: { offer: 'contract' },
-        terms: { template: 'default', disclosure: 'public', ...t, timing: { deliverWithinSec: asked.minutes * 60 } }, ...(open ? { answers: open } : {}),
+        terms: { template: 'default', disclosure: LEVEL, ...t, timing: { deliverWithinSec: asked.minutes * 60 } }, ...(open ? { answers: open } : {}),
       });
       const done = new AbortController();
       const a = await Promise.race([answerTo(buyer, address, id, (x) => contractOfTerms(x, token), (c) => sameContract(c, asked), { signal: stop.signal, waitMs }), listen(done.signal)]).finally(() => done.abort());
@@ -374,12 +375,12 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
       for (const l of shown(c)) wrap(l).forEach((x, k) => console.log(`   ${k ? '  ' : ''}${x}`));
       console.log('');
       const windows = { offer: WINDOWS.offerExpiresInSec, fund: WINDOWS.fundWithinSec, deliverBy: c.minutes * 60, judge: WINDOWS.judgeWithinSec, fallback: WINDOWS.fallbackWithinSec, appealWindow: WINDOWS.appealWindowSec, appealDecide: WINDOWS.appealDecideSec };
-      const terms = await kit.checkOffer(w, buyer.agent, id, address, { ...termsOf(c, token), windows });
+      const terms = await kit.checkOffer(w, buyer.agent, id, address, { ...termsOf(c, token), windows, disclosure: LEVEL });
       stop.signal.throwIfAborted();
       record.fundingStarted = id;
       record.contract = c;
       await kit.fund(w, buyer.agent, terms, c.price + 5_000_000n);
-      return { id, contract: c };
+      return { id, contract: c, terms };
     }
   })();
 
@@ -393,7 +394,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
       return 3;
     }
     const done = await Promise.race([settled(buyer, deal.id), failed]);
-    const j = (await buyer.agent.call('GET', `/v1/commitments/${deal.id}/judgment`).catch(() => null)) as J;
+    const j = inOwnNames(await buyer.agent.readJudgment(deal.id).catch(() => null), deal.terms) as J;
     const released = done.escrowState === 'Released';
     const members: J[] = j?.panel?.members ?? [];
     const standIn = members.some((m) => String(m.model).startsWith('placeholder-'));
