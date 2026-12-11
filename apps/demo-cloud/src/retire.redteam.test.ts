@@ -34,6 +34,7 @@ async function failingDeal(urls: string[], sellerEncryptionPublicKey: string | u
   for (const a of o.sameKey ? [buyer] : [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only',
     clubId: index.clubId,
     seller: seller.address,
@@ -97,6 +98,7 @@ describe('attack.seller-low-order-notes-key-paid: under the full protocol the se
     for (const x of mode === 'self-deal' ? [buyer] : [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
     const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: index.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },
@@ -199,6 +201,7 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
     for (const x of [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
     const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'default', clubId: index.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },
@@ -227,6 +230,7 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
     for (const x of [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
     const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: index.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },

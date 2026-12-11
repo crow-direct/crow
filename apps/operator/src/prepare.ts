@@ -45,7 +45,6 @@ import {
 } from '@holdback/core';
 import { validateCheck, type JudgmentCheck } from '@holdback/judgment';
 import type { ApiProblem } from './problems.js';
-import { freeBond, hasBond, type Bond } from './registrations.js';
 import { checksOnlyTerms, completeTerms, defaultTerms, type AdjudicatorSlate, type RelativeTiming, type TermsDraft } from './terms.js';
 import { amountTokenRefusal, tokenRefusal, type AcceptedToken } from './token.js';
 import { formatTusd } from './units.js';
@@ -78,7 +77,6 @@ export interface PrepareContext {
   now(): Timestamp;
   club(id: string): Club | undefined;
   registration(address: Address): Promise<AdjudicatorRegistration | RegisteredAdjudicator | null>;
-  bond?(address: Address): Promise<Bond | 'unreadable' | undefined>;
   defaultAdjudicators?: Record<AdjudicatorRole, Address>;
   declines?(address: Address, role: AdjudicatorRole, commitment: AnyCommitment): Promise<string | null | undefined>;
   commitment(id: Hex32): Promise<AnyCommitment | undefined>;
@@ -341,14 +339,11 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
       bad(`this operator's default ${role} adjudicator ${slate[role]} would decline these terms: ${turns[role]}. Name a ${role} adjudicator yourself in adjudicators.${role}; you may still name this one`, `adjudicators.${role}`);
     }
   }
-  const shortfall = await fallbackBondRefusal(ctx, terms);
-  if (shortfall) bad(shortfall, 'adjudicators.fallback');
   const notices = [
     ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0),
     ...addressDefaultNotices(terms, { payment: buyer!['paymentAddress'] === undefined, payout: input['sellerPayoutAddress'] === undefined }),
     ...(input['deliverable'] !== PLACEHOLDER_BODY.deliverable && (input['deliverable'] as { sellerEncryptionPublicKey?: unknown }).sellerEncryptionPublicKey === undefined ? [SELLER_KEY_NOTICE] : []),
     ...moneyAddressNotices(ctx, terms),
-    ...(await bondNotices(ctx, terms)),
     ...declineNotices(turns, terms),
     ...(await checkKindNotices(ctx, terms, turns)),
     ...refusedCheckNotices(terms),
@@ -393,19 +388,6 @@ function slateIn(ctx: PrepareContext, adj: unknown): { slate: AdjudicatorSlate; 
   return { slate, filled };
 }
 
-export async function fallbackBondRefusal(ctx: Pick<PrepareContext, 'bond'>, t: Pick<AnyCommitmentTerms, 'price' | 'adjudication' | 'settlement'>): Promise<string | undefined> {
-  if (t.settlement.mode !== 'guaranteed_on_decision') return undefined;
-  const fallback = t.adjudication.fallbackAdjudicator;
-  const bond = await ctx.bond?.(fallback);
-  if (!bond || bond === 'unreadable') return undefined;
-  const free = freeBond(bond, t.price.token);
-  if (free >= BigInt(t.price.amount)) return undefined;
-  return (
-    `the fallback adjudicator ${fallback} has ${amountText({ token: t.price.token, amount: free.toString() } as TokenAmount)} of free bond, less than the price of ${amountText(t.price)}. ` +
-    'An overturned fallback decision pays the price from its bond (D43), so this operator relays no terms that name it. ' +
-    'Name a fallback with free bond for the price, or send the same signed message to another operator or directly to the settlement layer'
-  );
-}
 
 const ROLE_OF: ReadonlyArray<[AdjudicatorRole, 'adjudicator' | 'fallbackAdjudicator' | 'appealAdjudicator']> = [
   ['primary', 'adjudicator'],
@@ -529,25 +511,6 @@ export async function turnNotices(ctx: Pick<PrepareContext, 'declines'> & Partia
   return [...declineNotices(turns, c), ...(ctx.registration ? await checkKindNotices({ registration: ctx.registration }, c as never, turns) : [])];
 }
 
-export async function bondNotices(ctx: Pick<PrepareContext, 'bond'>, t: Pick<AnyCommitmentTerms, 'price' | 'adjudication'>, o: { primaryAccepted?: boolean } = {}): Promise<string[]> {
-  if (!ctx.bond) return [];
-  const a = t.adjudication;
-  const out: string[] = [];
-  for (const [role, address] of [['primary', a.adjudicator], ['fallback', a.fallbackAdjudicator], ['appeal', a.appealAdjudicator]] as const) {
-    const bond = await ctx.bond(address);
-    if (!bond) continue;
-    if (bond === 'unreadable') {
-      out.push(`this operator could not read the bond of the ${role} adjudicator ${address}; no bond check was made. Read it from the settlement layer yourself`);
-      continue;
-    }
-    const free = role === 'primary' && o.primaryAccepted ? BigInt(t.price.amount) : freeBond(bond, t.price.token);
-    const why = role === 'appeal' ? 'its decision is final, and no appeal adjudicator has a bond at stake on chain yet' : 'nothing it holds pays the wronged party if its decision is overturned';
-    if (!hasBond(bond)) out.push(`the ${role} adjudicator ${address} has no bond: ${why}. You may still choose it`);
-    else if (free < BigInt(t.price.amount)) out.push(`the ${role} adjudicator ${address} has ${amountText({ token: t.price.token, amount: free.toString() } as TokenAmount)} of free bond, less than the price of ${amountText(t.price)}. You may still choose it`);
-  }
-  return out;
-}
-
 async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
   const c = await commitmentIn(ctx, input);
   const total = (BigInt(c.price.amount) + BigInt(c.adjudication.fee.amount)).toString();
@@ -594,8 +557,7 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
     ...(funded && input['fundingNonce'] === undefined ? { fundingNonce } : {}),
     ...(feeSigned && input['operatorFeeNonce'] === undefined ? { operatorFeeNonce: feeNonce } : {}),
   };
-  const state = await ctx.state(c.id);
-  const notices = [...(await bondNotices(ctx, c, { primaryAccepted: state !== null && state.escrowState !== 'Offered' })), ...refusedCheckNotices(c)];
+  const notices = refusedCheckNotices(c);
   return {
     kind: 'agree-and-fund',
     commitmentId: c.id,

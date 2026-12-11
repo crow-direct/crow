@@ -156,6 +156,7 @@ describe.skipIf(!ready)(`the first pilots' zero operator fee on a live chain (an
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
     const balance = async (a: string) => BigInt(((await (await fetch(`${demo.urls[1]}/v1/balances/${a}`)).json()) as { amount: string }).amount);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: d.demo.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, paymentAddress: payment },
       adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },

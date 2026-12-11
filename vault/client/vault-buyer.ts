@@ -142,16 +142,29 @@ export class VaultBuyer {
     const id = lc(q.commitmentId) as Hex;
     if (!ID.test(id)) refuse("the seller's quote names no commitment ID");
     p.commitmentId = id;
-    p.quote = { commitmentId: id, price: q.price, fees: q.fees ?? null, expiresAt: q.expiresAt, sentAt: new Date(sentAt).toISOString() };
+    p.quote = { commitmentId: id, price: q.price, fees: q.fees ?? null, expiresAt: q.expiresAt, sentAt: new Date(sentAt).toISOString(), ...(q.sealed ? { sealed: q.sealed } : {}) };
     p.scope = scope;
     this.save(p);
     return p.quote;
   }
 
+  /** A private deal's sealed offer, as its seller's quote carried it: the operators serve it only for a signature a vault cannot give. */
+  sealedOffer(id: Hex): J | undefined {
+    return this.purchases().find((p) => p.commitmentId === id)?.quote?.sealed;
+  }
+
+  async contract(id: Hex): Promise<J> {
+    const { agent, vr } = await this.connect();
+    const served = (await agent.trusted(`/v1/commitments/${id}/terms`)) as J;
+    if (!vr.isProjection(served)) return served;
+    const sealed = this.sealedOffer(id) ?? refuse('this deal is private, and its quote carried no sealed offer: the operators serve a private contract only for a signature by its buyer, which a vault cannot give. Ask the seller for a quote that carries it (its answer\'s sealed field), or for a public offer');
+    return { ...(await vr.openPrivateTerms(sealed, id, this.o.vault, agent.encryptionSecretKey)), id: sealed.id, signatures: sealed.signatures };
+  }
+
   async served(id: Hex, o: { sentAt?: string; defaults?: J; scope?: J } = {}): Promise<{ terms: J; offer: J }> {
     const { agent, pin, vr } = await this.connect();
-    const { id: servedId, signatures, ...terms } = (await agent.trusted(`/v1/commitments/${id}/terms`)) as J;
-    if (terms.disclosure?.level !== 'public') refuse(`disclosure.level is ${JSON.stringify(terms.disclosure?.level ?? null)}, not "public"`);
+    const { id: servedId, signatures, ...terms } = await this.contract(id);
+    const bodies = vr.agreedBodies(terms);
     if (vr.commitmentIdOf(terms) !== id || lc(servedId) !== id) refuse('the commitment ID does not match the terms the operators serve');
     const signer = await this.o.v.recoverTypedDataAddress({ ...vr.typedOf('CommitmentTerms', terms, agent.domain), signature: signatures?.seller }).catch(() => '');
     if (lc(signer) !== lc(terms.seller)) refuse("the seller's signature does not recover to the seller in the terms");
@@ -196,12 +209,12 @@ export class VaultBuyer {
     if (o.defaults !== undefined) {
       const d = fillDefaults(o.defaults, o.scope ?? {});
       const defaults = { deliverable: d.deliverable ?? {}, checks: Array.isArray(d.checks) ? d.checks : [], timing: Object.fromEntries(WINDOWS.filter((w) => d.timing?.[w] !== undefined).map((w) => [w, d.timing[w]])), ...(d.rubric ? { rubric: d.rubric } : {}), ...(d.maxSubmissions !== undefined ? { maxSubmissions: d.maxSubmissions } : {}) };
-      differences = differencesOf(defaults, { deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, fees: { adjudication: adj }, windows, maxSubmissions: t.maxSubmissions, adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator } });
+      differences = differencesOf(defaults, { deliverable: bodies.deliverable, checks: bodies.acceptance.deterministicChecks, rubric: bodies.acceptance.rubric, fees: { adjudication: adj }, windows, maxSubmissions: t.maxSubmissions, adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator } });
     }
     const hold = BigInt(price.amount) + BigInt(adj.amount);
     const offer = {
       commitmentId: id, seller: lc(terms.seller), buyer: this.o.vault, paidFrom: this.o.vault, price, fees: { adjudication: adj, operator: { token: price.token, amount: '0' }, total: { token: price.token, amount: hold.toString() } },
-      deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, deadlines: terms.timing,
+      deliverable: bodies.deliverable, checks: bodies.acceptance.deterministicChecks, rubric: bodies.acceptance.rubric, deadlines: terms.timing, disclosure: terms.disclosure,
       adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator }, sellerPayoutAddress: lc(terms.sellerPayoutAddress),
       settlement: { mode: terms.settlement?.mode }, remedy: terms.remedy, token: pin.token, timeline, ...(differences ? { differences } : {}),
     };
@@ -238,7 +251,7 @@ export class VaultBuyer {
     const wrapped = this.o.v.encodeAbiParameters([{ type: 'address' }, { type: 'bytes' }, { type: 'bytes' }], [this.o.module, message, ecdsa]);
     const events = (await (await fetch(`${this.o.operators[0]}/v1/commitments/${id}/events?limit=200`)).json()) as J;
     const items: J[] = events.items ?? [];
-    const sellerSignature = items.find((e) => e.type === 'commitment.offered')?.payload?.sellerSignature;
+    const sellerSignature = this.sealedOffer(id)?.signatures?.seller ?? items.find((e) => e.type === 'commitment.offered')?.payload?.sellerSignature;
     const acceptance = items.find((e) => e.type === 'adjudicator.accepted')?.payload?.acceptance;
     if (!sellerSignature || !acceptance) throw new Error(`the operators' record has no ${!sellerSignature ? "seller's signature" : "adjudicator's acceptance"} yet`);
     return { args: [termsView, sellerSignature, enc.acceptanceView(acceptance), { ...agreeUnsigned, signature: wrapped }, { signature: `0x${'00'.repeat(65)}` }], agreeDigest: agreeSlot.digest };

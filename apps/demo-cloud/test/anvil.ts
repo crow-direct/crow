@@ -246,6 +246,7 @@ export async function outsideDeal(
   for (const a of [b.agent, s.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
   const token = lc(deployment.token.address);
   const offer = await s.agent.offer({
+    disclosure: 'public',
     template: o.rubric ? 'default' : 'checks-only',
     clubId: d.demo.clubId,
     seller: s.agent.address,

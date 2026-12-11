@@ -33,6 +33,7 @@ async function offerFrom(urls: string[], seller: Agent, buyer: Agent, checks: J[
   const d = (await (await fetch(`${urls[0]}/.well-known/holdback.json`)).json()) as J;
   const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
   return seller.offer({
+    disclosure: 'public',
     template: 'checks-only',
     clubId: d.demo.clubId,
     seller: seller.address,

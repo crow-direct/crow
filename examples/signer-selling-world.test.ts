@@ -35,7 +35,7 @@ beforeAll(async () => {
   const token = discovery.demo.token.id;
   stub = await startStubSellerApi({ port: 0, token, quoteOverride: { price: { token, amount: '5000000' } } });
   const probe = await startSellerAdapter(adapterConfig({ payoutAddress: undefined }), { HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: demo.urls.join(',') });
-  const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+  const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
   const q = await buyer.quote(`${probe.url}/quote`, SCOPE);
   const t = (await (await fetch(`${demo.urls[0]}/v1/commitments/${q.commitmentId}/terms`)).json()) as J;
   await probe.close();
@@ -67,7 +67,7 @@ describe('the seller adapter through the signer', () => {
     const lines: string[] = [];
     const adapter = await startSellerAdapter(adapterConfig({ payoutAddress: c.treasury, log: (l: string) => lines.push(l) }), { CROW_SIGNER_URL: s.url, HOLDBACK_OPERATORS: demo.urls.join(',') });
     adapters.push(adapter);
-    const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+    const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
     const q = await buyer.quote(`${adapter.url}/quote`, SCOPE);
     const offer = await buyer.readOffer(q.commitmentId);
     expect(offer).toMatchObject({ seller: c.sellingAddress, sellerPayoutAddress: c.treasury });
@@ -85,7 +85,7 @@ describe('the seller adapter through the signer', () => {
     const adapter = await startSellerAdapter(adapterConfig({ payoutAddress: `0x${'77'.repeat(20)}` }), { CROW_SIGNER_URL: s.url, HOLDBACK_OPERATORS: demo.urls.join(',') });
     adapters.push(adapter);
     const before = await deals(c.sellingAddress);
-    const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+    const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
     const res = await fetch(`${adapter.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, scope: SCOPE }) });
     expect(res.status).toBe(502);
     expect(await deals(c.sellingAddress)).toBe(before);
@@ -106,7 +106,7 @@ describe('the seller adapter through the signer', () => {
       const adapter = await startSellerAdapter(adapterConfig({ payoutAddress: c.treasury }), { CROW_SIGNER_URL: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`, HOLDBACK_OPERATORS: demo.urls.join(',') });
       adapters.push(adapter);
       const before = await deals(c.sellingAddress);
-      const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+      const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
       const res = await fetch(`${adapter.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, scope: SCOPE }) });
       expect(res.status).toBe(502);
       expect(await deals(c.sellingAddress)).toBe(before);
@@ -130,7 +130,7 @@ describe('the seller adapter through the signer', () => {
       const operators = [`http://127.0.0.1:${(proxy.address() as AddressInfo).port}`, demo.urls[1]!];
       const adapter = await startSellerAdapter(adapterConfig({ payoutAddress: c.treasury }), { CROW_SIGNER_URL: s.url, HOLDBACK_OPERATORS: operators.join(',') });
       adapters.push(adapter);
-      const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+      const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
       const q = await buyer.quote(`${adapter.url}/quote`, SCOPE);
       const offer = await buyer.readOffer(q.commitmentId);
       await buyer.checkOffer(q.commitmentId, offer);

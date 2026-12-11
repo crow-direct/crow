@@ -214,7 +214,7 @@ export class Deal {
   }
 
   async accept(over: { seed?: Hex32 } = {}): Promise<Submission> {
-    const { adjudication, price } = this.terms;
+    const { adjudication } = this.terms;
     const message = await sign(this.cast.primary, {
       type: 'AdjudicatorAcceptance',
       commitmentId: this.id,
@@ -223,7 +223,7 @@ export class Deal {
       policyHash: adjudication.policyHash,
       registryHash: adjudication.registryHash,
       fee: adjudication.fee,
-      bondReserved: this.chain.profile === 'phase_one' ? tusd(0n) : price,
+      bondReserved: tusd(0n),
       nonce: this.nonce(),
       expiresAt: this.terms.timing.offerExpiresAt,
     } as const);
@@ -378,8 +378,6 @@ export interface GenesisOptions {
   start: Timestamp;
   simSeed?: Hex32;
   balances?: Partial<Record<keyof Cast, bigint>>;
-  bonds?: Partial<Record<keyof Cast, bigint>>;
-  seniorForTests?: Partial<Record<keyof Cast, bigint>>;
   extraClubs?: Club[];
   members?: Array<{ clubId: string; member: Address }>;
 }
@@ -396,9 +394,6 @@ export async function simGenesis(o: GenesisOptions): Promise<import('./simchain.
   }
   const pick = (m: Partial<Record<keyof Cast, bigint>> | undefined): Record<Address, string> =>
     Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => [o.cast[k as keyof Cast].address, v.toString()]));
-  const junior = pick(o.bonds);
-  const senior = pick(o.seniorForTests);
-  const bondOwners = new Set([...Object.keys(junior), ...Object.keys(senior)]);
   return {
     start: o.start,
     simSeed: o.simSeed ?? keccak256(stringToBytes('holdback/sim-seed/0')),
@@ -408,6 +403,5 @@ export async function simGenesis(o: GenesisOptions): Promise<import('./simchain.
     mandates,
     members: o.members ?? [],
     balances: pick(o.balances),
-    bonds: Object.fromEntries([...bondOwners].map((a) => [a, { junior: junior[a as Address] ?? '0', senior: senior[a as Address] ?? '0' }])),
   };
 }

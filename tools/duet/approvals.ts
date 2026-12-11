@@ -35,7 +35,7 @@ export class Budget {
   stopped = false;
   readonly limit: number;
   constructor(limit: number) { this.limit = limit; }
-  guard(p: Provider): Provider {
+  guard(p: Provider, maxOutput = MAX_OUTPUT_TOKENS): Provider {
     const prices = inputPrice(p.model);
     if (p.vendor !== 'scripted' && !prices) throw new Error(`${p.model} has no price in config/model-prices.json, so its turns cannot be budgeted`);
     return {
@@ -45,7 +45,7 @@ export class Budget {
       turn: async (system, history, tools, signal) => {
         if (!prices) return p.turn(system, history, tools, signal);
         const input = Math.ceil((system.length + JSON.stringify(history).length + JSON.stringify(tools).length) / 2) + 1000;
-        const worst = Math.ceil((input * prices.input + MAX_OUTPUT_TOKENS * prices.output) / 1_000_000);
+        const worst = Math.ceil((input * prices.input + maxOutput * prices.output) / 1_000_000);
         if (this.spent + worst > this.limit) { this.stopped = true; throw new Error(`${BUDGET_STOP} USD ${usd(this.spent)} spent, this turn could cost up to USD ${usd(worst)}, the budget is USD ${usd(this.limit)}`); }
         this.spent += worst;
         const a = await p.turn(system, history, tools, signal);

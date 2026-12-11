@@ -475,7 +475,7 @@ describe.skipIf(!ready)(`EvmSettlement on anvil${ready ? '' : ' (SKIPPED: needs 
     expect(Object.keys(view.deadlines)).not.toContain('appealBy');
     expect(Object.keys(view.deadlines)).not.toContain('appealDecideBy');
     expect(chain.finality(id)).toEqual({ settledAt: view.settledAt, finalAt: view.settledAt });
-    expect(chain.pool(cast.primary.address)).toEqual({ junior: 0n, senior: 0n, reserved: 0n });
+    expect((chain as unknown as { pool?: unknown }).pool, 'the adapter reads no bond pool (crow-spec ADR-0072, D133)').toBeUndefined();
     expect((await chain.holdings([cast.buyer.address], [id])).appealHold).toBe(0n);
   }, 60_000);
 

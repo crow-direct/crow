@@ -1,7 +1,6 @@
 import { plusSeconds, signMessage, splitBps, type Commitment, type CommitmentStateView, type Hex32, type Sha256, type Signature } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { decryptDeliverable, type Decrypted, type Holdback, type Submitted } from '@holdback/sdk';
-import type { TermsTemplate } from '@holdback/testkit';
 import { proposeSlate, type AdjudicatorProposal } from './adjudicators.js';
 import type { Listing } from './bench.js';
 import type { AgentKeys } from './keys.js';
@@ -30,8 +29,8 @@ export class AtlasAgent {
     this.hb = world.sdk();
   }
 
-  proposeAdjudicators(listings: readonly Listing[], terms: TermsTemplate): AdjudicatorProposal {
-    return proposeSlate(listings, { rulebook: this.world.club.rulebook, price: BigInt(terms.price.amount), mode: terms.settlement.mode });
+  proposeAdjudicators(listings: readonly Listing[]): AdjudicatorProposal {
+    return proposeSlate(listings, { rulebook: this.world.club.rulebook });
   }
 
   async agreeAndFund(commitment: Commitment): Promise<Submitted> {

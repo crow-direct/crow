@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import Ajv2020 from 'ajv/dist/2020.js';
 import standalone from 'ajv/dist/standalone/index.js';
 import addFormats from 'ajv-formats';
@@ -65,4 +66,52 @@ export function messageTypes(schemas: { name: string; schema: { $id: string } }[
     if (typeof type !== 'string') throw new Error(`validators: the messages oneOf branch ${$ref} names no type constant`);
     return { type, def: `${messages.$id}${$ref}` };
   });
+}
+
+type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+const BODIES = ['deliverable', 'acceptance'];
+const KEPT = new Set(['$ref', 'type', 'required', 'additionalProperties', 'properties', 'items', 'oneOf', 'if', 'then', 'enum', 'const', 'pattern', 'format', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'minimum', 'maximum']);
+const DROPPED = new Set(['title', 'description', UNTRUSTED_KEYWORD]);
+
+export function termsBodiesSource(): string {
+  const files = new Map(schemaFiles().map(({ schema }) => [schema.$id, schema as unknown as Record<string, Json>]));
+  const commitment = [...files.values()].find((s) => String(s['$id']).endsWith('/commitment.schema.json'))!;
+  const defs: Record<string, Json> = {};
+  const home = new Map<string, string>();
+  const trim = (schema: Json, base: string): Json => {
+    if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) throw new Error(`terms bodies: ${JSON.stringify(schema)} is not a schema this copy can carry`);
+    const out: Record<string, Json> = {};
+    for (const [k, v] of Object.entries(schema)) {
+      if (DROPPED.has(k)) continue;
+      if (!KEPT.has(k)) throw new Error(`terms bodies: examples/verify.ts does not check the keyword ${k}; teach bodiesProblem it, then add it here`);
+      if (k === '$ref') out[k] = def(new URL(v as string, base).href);
+      else if (k === 'properties') out[k] = Object.fromEntries(Object.entries(v as Record<string, Json>).map(([name, x]) => [name, trim(x, base)]));
+      else if (k === 'items' || k === 'if' || k === 'then') out[k] = trim(v, base);
+      else if (k === 'oneOf') out[k] = (v as Json[]).map((x) => trim(x, base));
+      else if (k === 'additionalProperties' && v !== false) throw new Error('terms bodies: only additionalProperties false is carried');
+      else if (k === 'format' && v !== 'uri') throw new Error(`terms bodies: format ${String(v)} is not carried`);
+      else out[k] = v;
+    }
+    return out;
+  };
+  const def = (href: string): string => {
+    const [file, pointer] = href.split('#') as [string, string];
+    const name = pointer.replace('/$defs/', '');
+    const at = home.get(name);
+    if (at === undefined) {
+      home.set(name, href);
+      defs[name] = trim((files.get(file)!['$defs'] as Record<string, Json>)[name]!, file);
+    } else if (at !== href) throw new Error(`terms bodies: two definitions are named ${name}`);
+    return name;
+  };
+  const properties = Object.fromEntries(BODIES.map((b) => [b, trim((commitment['properties'] as Record<string, Json>)[b]!, String(commitment['$id']))]));
+  const formats = readFileSync(createRequire(import.meta.url).resolve('ajv-formats/dist/formats.js'), 'utf8');
+  const uri = /^const URI = (\/.+\/i);$/m.exec(formats)?.[1];
+  if (uri === undefined) throw new Error('terms bodies: ajv-formats no longer states its URI pattern on one line');
+  return [
+    `export const TERMS_BODIES = ${JSON.stringify({ type: 'object', required: BODIES, properties })};`,
+    `export const TERMS_DEFS = ${JSON.stringify(Object.fromEntries(Object.entries(defs).sort(([a], [b]) => (a < b ? -1 : 1))))};`,
+    `export const URI = ${uri};`,
+    '',
+  ].join('\n');
 }

@@ -88,7 +88,6 @@ export async function evmGenesis(o: { cast: EvmCast; token: string; chainId: num
     const body = { principal: principal.address, agent: who.address, clubId: club.id, scope: { roles: ['buyer', 'seller'], maxPerCommitment: big, maxDaily: big, expiresAt: plusSeconds(o.start, 365 * 86400) }, nonce: keccak256(stringToBytes(`mandate/${who.name}`)), issuedAt: o.start } as Omit<Mandate, 'signature'>;
     mandates.push({ ...body, signature: await signMessage(principal.key, domain, { ...body, type: 'Mandate' } as UnsignedMessage) } as Mandate);
   }
-  const bond = { junior: '0', senior: '0' };
   return {
     club,
     genesis: {
@@ -100,7 +99,6 @@ export async function evmGenesis(o: { cast: EvmCast; token: string; chainId: num
       mandates,
       members: [],
       balances: { [o.cast.buyer.address]: o.buyer.toString(), [o.cast.seller.address]: '0' },
-      bonds: { [o.cast.primary.address]: bond, [o.cast.fallback.address]: bond, [o.cast.appeal.address]: bond },
     },
   };
 }

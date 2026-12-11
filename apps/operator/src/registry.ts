@@ -55,7 +55,6 @@ export interface Registry {
   funding?: FundingService;
   registration?(address: Address): AdjudicatorRegistration | null;
   registrations?: RegistrationStore;
-  pool?(address: Address, o?: { listing?: boolean }): Promise<Bond>;
   defaultAdjudicators?: Record<AdjudicatorRole, Address>;
   declines?(address: Address, role: AdjudicatorRole, commitment: AnyCommitment): Promise<string | null | undefined>;
   now?(): Timestamp;
@@ -64,21 +63,20 @@ export interface Registry {
   deletion?(commitmentId: Hex32, operator: Address): DeletionRecord | null;
 }
 
-export function simRegistry(chain: SimChain): Registry {
+export function noBond(token: string): Bond {
+  const zero = { token, amount: '0' } as TokenAmount;
+  return { junior: zero, senior: zero, reserved: zero };
+}
+
+export function simRegistry(chain: SimChain, adjudicators: readonly Address[]): Registry {
   const g = chain.genesis;
-  const amount = (v: bigint): TokenAmount => ({ token: g.token, amount: v.toString() as TokenAmount['amount'] });
-  const bond = (a: Address): Bond => {
-    const p = chain.pool(a);
-    return { junior: amount(p.junior), senior: amount(p.senior), reserved: amount(p.reserved) };
-  };
   return {
     chainId: g.chainId,
     clubs: g.clubs,
     mandates: g.mandates,
     members: g.members,
-    adjudicators: () => Object.keys(g.bonds).map((a) => ({ address: a as Address, bond: bond(a as Address) })),
+    adjudicators: () => adjudicators.map((address) => ({ address, bond: noBond(g.token) })),
     registrations: new MemoryRegistrationStore(),
-    pool: async (a) => bond(a),
     now: () => chain.now(),
     faucet: async (address, { amount = DEFAULT_FAUCET_GRANT, paymentAddress = address }) => {
       chain.faucet(paymentAddress, amount);

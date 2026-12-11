@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { HOLD_MARGIN_SEC, LIVE_REGISTRY_2_URI, liveRegistry2, markerFake, placeholderRegistry } from '@holdback/adjudicator';
-import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, signTerms, termsOf, verifyRegistration, type AdjudicatorRegistration, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, isPruned, offeredTermsOf, signMessage, signTerms, verifyRegistration, type AdjudicatorRegistration, type AnyCommitmentTerms, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
 import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
 import { encodePublicKey, generateEncryptionKeyPair } from '@holdback/core/crypto';
@@ -277,34 +277,37 @@ describe('public mode', () => {
     expect(c.notices).toEqual(DEFAULTED);
   });
 
-  it('declines a private offer it cannot open, and says so before the offer and on the state read (F1)', async () => {
+  it('accepts and judges a private offer; one its primary cannot open stays Offered and says so on the state read (crow#1205)', async () => {
     const { urls } = await serve();
     const d = await discovery(urls);
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
-    const price = { token: 'tUSD', amount: '5000000' };
-    const h = { ...offerRequest(d, seller, buyer), deliverable: undefined, checks: undefined, template: undefined, hashOnly: true, disclosure: 'private', deliverableHash: `0x${'11'.repeat(32)}`, acceptanceHash: `0x${'22'.repeat(32)}`, createdAt: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') };
-    const prepared = (await (await post(`${urls[0]}/v1/prepare/offer`, h)).json()) as J;
-    expect(prepared.notices.join(' ')).toMatch(/decline/);
-    const { deal: dealBuyer } = await buyer.dealKeys(d.demo.clubId, 'buyer', price);
-    const { deal: dealSeller } = await seller.dealKeys(d.demo.clubId, 'seller', price);
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
-    const offer = await dealSeller.offerPrivate({
+    const given = {
       clubId: d.demo.clubId,
-      buyer: { address: dealBuyer.address, encryptionPublicKey: dealBuyer.encryptionPublicKey },
+      buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal },
-      price,
+      price: { token: 'tUSD', amount: '5000000' },
       deliverable: { kind: 'dataset', description: 'a private dataset', format: 'text/csv' },
       acceptance: { deterministicChecks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['id'] }], rubric: { criteria: [], passThreshold: 0 } },
-    });
-    expect(offer.state.notices.join(' ')).toMatch(/decline/);
+    };
+    const offer = await seller.offerPrivate(given);
+    expect((offer.state.notices ?? []).join(' ')).not.toMatch(/decline/);
+    await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    await buyer.agreeAndFund(await buyer.openTerms(offer.id), 10_000_000n);
+    await seller.deliver(offer.terms, new TextEncoder().encode('id\n1\n'));
+    expect((await buyer.waitFor(offer.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
+
+    const readers = seller.termsReaders.bind(seller);
+    seller.termsReaders = async (terms: J) => (await readers(terms)).map((r) => (r.address === primary ? { ...r, encryptionPublicKey: buyer.encryptionPublicKey } : r));
+    const shut = await seller.offerPrivate(given);
     let state: J;
     for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
-      state = await seller.call('GET', `/v1/commitments/${offer.id}`);
+      state = await seller.call('GET', `/v1/commitments/${shut.id}`);
       if (state.notices?.some((n: string) => /declined/.test(n))) break;
     }
     expect(state.escrowState).toBe('Offered');
-    expect(state.notices.join(' ')).toMatch(/primary adjudicator declined this offer: .*sealed terms/);
+    expect(state.notices.join(' ')).toMatch(/primary adjudicator declined this offer: the sealed terms do not open for/);
   });
 });
 
@@ -343,6 +346,7 @@ async function rubricOffer(urls: string[], { checksOnly = false, timing = {} as 
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: checksOnly ? 'checks-only' : 'default',
     clubId: index.clubId,
     seller: seller.address,
@@ -425,7 +429,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
       expect(listed.map((x: J) => x.address)).toEqual(slate);
       for (const [i, x] of listed.entries()) {
         expect(await verifyRegistration(holdbackDomain(31337), x)).toBe(true);
-        expect(x.observed).toMatchObject({ bond: 'bonded', expired: false, defaultFor: [['primary', 'fallback', 'appeal'][i]] });
+        expect(x.observed).toMatchObject({ bond: 'none', expired: false, defaultFor: [['primary', 'fallback', 'appeal'][i]] });
       }
     }
     expect((await rows(storage)).map((r) => [r.record.address, r.seq])).toEqual(slate.map((a: string, i: number) => [a, i]).sort());
@@ -483,7 +487,7 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     expect(second.world.telemetry.usage().rows).toEqual({ ar: 5 });
   });
 
-  it('reads any named adjudicator\'s bond live: one without a bond gets a notice as primary and is refused as fallback (ADR-0030 §5)', async () => {
+  it('names no bond for an adjudicator without one, as primary or as fallback (crow-spec ADR-0072, D133)', async () => {
     const { urls } = await serve({}, new MemoryStorage(), undefined, { passes: false });
     const d = await discovery(urls);
     const outsider = testAccount('t-221/world-unbonded');
@@ -491,10 +495,9 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
     const asPrimary = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary: outsider.address, fallback, appeal } }))).json()) as J;
-    expect(asPrimary.notices.join(' ')).toMatch(new RegExp(`primary adjudicator ${outsider.address.toLowerCase()} has no bond`, 'i'));
-    const asFallback = await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary, fallback: outsider.address, appeal } }));
-    expect(asFallback.status).toBe(400);
-    expect(((await asFallback.json()) as J).detail).toMatch(/fallback adjudicator .* free bond, less than the price/);
+    expect((asPrimary.notices ?? []).join(' ')).not.toMatch(/bond/);
+    const asFallback = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, { adjudicators: { primary, fallback: outsider.address, appeal } }))).json()) as J;
+    expect([asFallback.detail ?? '', ...(asFallback.notices ?? [])].join(' ')).not.toMatch(/bond/);
   });
 
   it('a world created before registrations gets its rows on its next open; a changed record is signed again with a later issuedAt', async () => {
@@ -809,6 +812,7 @@ describe('a checks-only deal between two fresh agents, over HTTP', () => {
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -989,6 +993,7 @@ describe('telemetry (T-031)', () => {
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -1086,6 +1091,7 @@ describe('operator fee from Worker variables (ADR-0023, T-029)', () => {
       for (const x of [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
       const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
       const offer = await seller.offer({
+        disclosure: 'public',
         template: 'checks-only', clubId: index.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
         adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '25000000' },
         deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' }, checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
@@ -1295,8 +1301,16 @@ describe('live judges fail closed on a chain world when a model variable is miss
 });
 
 describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0072, D133)', () => {
-  type Stored = { storage: MemoryStorage; digest: string; sellerKey: Hex; buyer: string; id: Hex32 };
+  type Stored = { storage: MemoryStorage; digest: string; sellerKey: Hex; buyer: string; id: Hex32; offerWithBodies: [string, J] };
   const dump = async (s: MemoryStorage) => s.list({ prefix: '' });
+  const offerEntryOf = async (s: MemoryStorage, id: Hex32): Promise<[string, J]> =>
+    [...(await s.list<J>({ prefix: 'j:' }))].find(([, e]) => e.op === 'submit' && e.submission.kind === 'offer' && e.submission.commitment.id === id)!;
+  async function prunedAtTheFinalState(s: MemoryStorage, id: Hex32): Promise<void> {
+    for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+      if ([...(await s.list<J>({ prefix: 'j:' }))].some(([, e]) => e.op === 'prune' && e.commitmentId === id)) return;
+    }
+    throw new Error(`the world never pruned ${id}'s bodies from its journal`);
+  }
   async function settledWorld(profile: 'full' | 'phase_one', keepProfile: boolean): Promise<Stored> {
     const storage = new MemoryStorage();
     const w = await serve({ simProfile: profile }, storage);
@@ -1307,6 +1321,7 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -1318,9 +1333,11 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
       timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    const offerWithBodies = structuredClone(await offerEntryOf(storage, offer.id as Hex32));
     await buyer.agreeAndFund(offer.terms, 30_000_000n);
     await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,ada@example.com\n'));
     expect((await buyer.waitFor(offer.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
+    await prunedAtTheFinalState(storage, offer.id as Hex32);
     await w.close();
     running.splice(running.indexOf(w), 1);
     if (!keepProfile) {
@@ -1328,17 +1345,35 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
       delete meta['profile'];
       await storage.put({ meta });
     }
-    return { storage, digest: w.world.digest(), sellerKey, buyer: buyer.address, id: offer.id as Hex32 };
+    return { storage, digest: w.world.digest(), sellerKey, buyer: buyer.address, id: offer.id as Hex32, offerWithBodies };
   }
   const journalOf = async (s: MemoryStorage) => [...(await s.list<J>({ prefix: 'j:' }))];
-  const withAppealWindow = async (w: Stored): Promise<Record<string, unknown>> => {
-    const [key, e] = (await journalOf(w.storage)).find(([, e]) => e.op === 'submit' && e.submission.kind === 'offer')!;
+  const resignedWithAppealWindow = async (w: Stored, [key, stored]: [string, J]): Promise<Record<string, unknown>> => {
+    const e = structuredClone(stored);
     const c = e.submission.commitment;
     c.timing.appealWindowSec = 300;
-    const terms = termsOf(c);
+    const terms = offeredTermsOf(c);
     c.id = commitmentId(terms);
-    c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms) };
+    c.signatures = { seller: await signTerms(w.sellerKey, holdbackDomain(SIM_CHAIN_ID), terms as AnyCommitmentTerms) };
     return { [key]: e };
+  };
+  const withReservedBond = async (w: Stored): Promise<Record<string, unknown>> => {
+    const [key, e] = (await journalOf(w.storage)).find(([, e]) => e.op === 'submit' && e.submission.kind === 'adjudicator_accept')!;
+    const { signature: _drop, ...unsigned } = e.submission.message;
+    void _drop;
+    const message = { ...unsigned, bondReserved: { token: 'tUSD', amount: '25000000' } };
+    const secret = (await w.storage.get<{ secret: string }>('meta'))!.secret;
+    e.submission.message = { ...message, signature: await signMessage(testAccount(`demo-adjudicator-a/${secret}`).privateKey, holdbackDomain(SIM_CHAIN_ID), message) };
+    return { [key]: e };
+  };
+  const withAppealWindowPruned = async (w: Stored) => {
+    const entry = await offerEntryOf(w.storage, w.id);
+    expect(isPruned(entry[1].submission.commitment)).toBe(true);
+    return resignedWithAppealWindow(w, entry);
+  };
+  const withAppealWindowAndBodies = async (w: Stored) => {
+    expect(isPruned(w.offerWithBodies[1].submission.commitment)).toBe(false);
+    return resignedWithAppealWindow(w, w.offerWithBodies);
   };
   // A party appeal as an older build journaled it: not in phase one, nor on SimChain (crow-spec ADR-0072).
   const withPartyAppeal = async (w: Stored): Promise<Record<string, unknown>> => {
@@ -1348,9 +1383,11 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     return { [`j:${String(n).padStart(12, '0')}`]: { op: 'submit', submission: { kind: 'appeal', appeal }, options: {} } };
   };
   const OLD_JOURNALS: Array<{ name: string; edit: (w: Stored) => Promise<Record<string, unknown>>; kind: string; problem: RegExp }> = [
-    { name: 'terms with a non-zero appeal window', edit: withAppealWindow, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
+    { name: 'terms with a non-zero appeal window, their bodies pruned at the final state', edit: withAppealWindowPruned, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
+    { name: 'terms with a non-zero appeal window, their bodies still stored', edit: withAppealWindowAndBodies, kind: 'offer', problem: /invalid_terms: timing\.appealWindowSec must be 0/ },
     // A party appeal is not in phase one, nor on SimChain: the replay refuses this old entry.
     { name: 'a party appeal after the first decision', edit: withPartyAppeal, kind: 'appeal', problem: /invalid_terms: SimChain takes no submission of kind appeal/ },
+    { name: 'an acceptance that reserved the price as a bond', edit: withReservedBond, kind: 'adjudicator_accept', problem: /acceptance_mismatch: no adjudicator bond exists/ },
   ];
 
   it.each(OLD_JOURNALS)('a full-profile journal with $name fails to open with one clear error and leaves storage as it was', async ({ edit, kind, problem }) => {
