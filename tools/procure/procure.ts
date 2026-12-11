@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { liveProvider, type Provider } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
 import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
+import { refusedTexts } from '../../examples/refused-checks.ts';
 import { family } from './gate.ts';
 import { checkRules, limitsFor, rulesHash, type Rules } from './rules.ts';
 import { parseRequest } from './request.ts';
@@ -206,7 +207,7 @@ function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?:
   const report: Reporter = jobId ? reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); also?.(l); }) : (l) => { console.log(JSON.stringify(l)); also?.(l); };
   const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env), credential: (n) => env[n], log: (l) => console.error(secrets.scrub(l)) });
   const reads = viemReads(env['CREST_RPC'] || agent.rpc, agent.vault);
-  return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)), balance: vaultBalance(env['CREST_RPC'] || agent.rpc, agent.vault) };
+  return { agent, folder, rules, rulesBytes, secrets, report, vault, refusedTexts, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)), balance: vaultBalance(env['CREST_RPC'] || agent.rpc, agent.vault) };
 }
 
 export function tasksOf(rules: Rules): J[] {

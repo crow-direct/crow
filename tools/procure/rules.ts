@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { refusedChecks, refusedText } from '../../examples/refused-checks.ts';
 import { jcs } from '../../examples/verify.ts';
 import { commandProblems } from './verifywork.ts';
 
@@ -279,7 +278,7 @@ export function limitsFor(rules: Rules, task: Task, narrowing: Array<bigint | un
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 export const timeOf = (v: unknown): number => (typeof v === 'string' && RFC3339.test(v) ? Date.parse(v) / 1000 : NaN);
 
-export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Limits, nowSec: number, vaultAllows: boolean | undefined): string[] {
+export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Limits, nowSec: number, vaultAllows: boolean | undefined, refusedTexts: (checks: J[]) => string[]): string[] {
   const out: string[] = [];
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
   if (lc(offer.seller) !== vendor.seller) out.push(`seller: the offer is signed by ${lc(offer.seller)}, not the approved vendor ${vendor.id}`);
@@ -288,7 +287,7 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
   if (!rules.acceptAdjudicators.some((x) => x.primary === lc(a?.primary) && x.fallback === lc(a?.fallback) && x.appeal === lc(a?.appeal))) out.push('adjudicators: the three adjudicators are not a set the rules accept');
   const checks: J[] = Array.isArray(offer.checks) ? offer.checks : [];
   for (const r of rules.requireChecks) if (!checks.some((c) => c?.required === true && (r.id === undefined || c.id === r.id) && (r.type === undefined || c.type === r.type))) out.push(`checks: the offer drops the required check ${r.id ?? r.type}`);
-  for (const r of refusedChecks(checks)) out.push(`checks: ${refusedText(r)}`);
+  for (const r of refusedTexts(checks)) out.push(`checks: ${r}`);
   let total: bigint | undefined;
   try { total = BigInt(offer.fees?.total?.amount); } catch { out.push('price: the total is not an amount'); }
   if (total !== undefined && total > limits.budget) out.push(`price: the hold is ${total} base units, above the limit of ${limits.budget} for this job`);
