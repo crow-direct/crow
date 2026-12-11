@@ -1,4 +1,5 @@
 import { plain, refuse, same, units, type J } from './goal-kit.ts';
+import { agreedBodies } from './verify.ts';
 
 export type Side = 'buyer' | 'seller';
 export const TERMS = ['price', 'deliverWithinSec', 'passMark', 'maxChars'] as const;
@@ -170,7 +171,7 @@ export function draftOf(c: J, deliverWithinSec: unknown, token: string): Draft |
 }
 
 export function draftOfTerms(t: J, token: string): Draft | string {
-  const a = t?.acceptance;
+  const { deliverable, acceptance: a } = agreedBodies(t);
   const secs = (Date.parse(t?.timing?.deliverBy) - Date.parse(t?.createdAt)) / 1000;
-  return draftOf({ template: 'default', price: t?.price, deliverable: t?.deliverable, checks: a?.deterministicChecks, rubric: a?.rubric }, secs, token);
+  return draftOf({ template: 'default', price: t?.price, deliverable, checks: a?.deterministicChecks, rubric: a?.rubric }, secs, token);
 }

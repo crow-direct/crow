@@ -330,7 +330,7 @@ describe('operator fee: the agent checks the fee slot against the published sche
     const schedule = await b.trusted('/.well-known/holdback.json', (x) => x.fees.operator);
     expect(schedule).toMatchObject({ bps: 1, min: '10000', max: null, appliesAt: 'agree-and-fund', refundable: false });
     const slateOf = feeWorld.info.adjudicators.map((a) => a.address);
-    const offer = await s.offer({ ...request(), seller: s.address, buyer: { address: b.address, encryptionPublicKey: b.encryptionPublicKey }, clubId: feeWorld.info.clubId, adjudicators: { primary: slateOf[0], fallback: slateOf[1], appeal: slateOf[2] } });
+    const offer = await s.offer({ disclosure: 'public', ...request(), seller: s.address, buyer: { address: b.address, encryptionPublicKey: b.encryptionPublicKey }, clubId: feeWorld.info.clubId, adjudicators: { primary: slateOf[0], fallback: slateOf[1], appeal: slateOf[2] } });
     await b.waitFor(offer.id, ['AcceptedByAdjudicator']);
     const nonces = { agreeNonce: freshNonce(), fundingNonce: freshNonce(), operatorFeeNonce: freshNonce() };
     const prepared = await b.call('POST', '/v1/prepare/agree-and-fund', { commitmentId: offer.id, ...nonces });

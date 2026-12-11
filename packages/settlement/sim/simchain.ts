@@ -1,7 +1,6 @@
 import {
   hashedTermsOf,
   isPruned,
-  isSealed,
   pruneTerms,
   beaconRoundFor,
   canonicalKeccak,
@@ -28,7 +27,6 @@ import {
   type PrunedCommitmentTerms,
   type BeaconFact,
   type Club,
-  type Commitment,
   type CommitmentStateView,
   type Delivery,
   type EncryptedKey,
@@ -397,20 +395,20 @@ export class SimChain implements Settlement {
 
   holdsBody(id: Hex32): boolean {
     const t = this.w.recs.get(id)?.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
-    return t !== undefined && !isPruned(t) && !isSealed(t);
+    return t !== undefined && !isPruned(t);
   }
 
   pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }> {
     return this.enqueue(async () => {
       const rec = this.w.recs.get(id);
       const terms = rec?.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
-      if (!rec || !terms || this.finalAt(rec) === null || isPruned(terms) || isSealed(terms)) return { removed: [], events: [] };
+      if (!rec || !terms || this.finalAt(rec) === null || isPruned(terms)) return { removed: [], events: [] };
       const { pruned, removed } = pruneTerms(terms);
       this.w.recs.set(id, { ...rec, state: { ...rec.state, terms: pruned } as unknown as EscrowState });
       const at = this.entries.findIndex((e) => e.op === 'submit' && e.submission.kind === 'offer' && e.submission.commitment.id === id);
       const offered = this.entries[at];
       if (offered?.op === 'submit' && offered.submission.kind === 'offer' && !isPruned(offered.submission.commitment)) {
-        const commitment = pruneTerms(offered.submission.commitment as Commitment).pruned as unknown as AnyCommitment;
+        const commitment = pruneTerms(offered.submission.commitment).pruned as unknown as AnyCommitment;
         this.entries[at] = { ...offered, submission: { ...offered.submission, commitment }, body: offered.body ?? canonicalKeccak(toJson(offered.submission)) };
         this.rewritten.add(at);
       }

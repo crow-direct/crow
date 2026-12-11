@@ -277,34 +277,37 @@ describe('public mode', () => {
     expect(c.notices).toEqual(DEFAULTED);
   });
 
-  it('declines a private offer it cannot open, and says so before the offer and on the state read (F1)', async () => {
+  it('accepts and judges a private offer; one its primary cannot open stays Offered and says so on the state read (crow#1205)', async () => {
     const { urls } = await serve();
     const d = await discovery(urls);
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
-    const price = { token: 'tUSD', amount: '5000000' };
-    const h = { ...offerRequest(d, seller, buyer), deliverable: undefined, checks: undefined, template: undefined, hashOnly: true, disclosure: 'private', deliverableHash: `0x${'11'.repeat(32)}`, acceptanceHash: `0x${'22'.repeat(32)}`, createdAt: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') };
-    const prepared = (await (await post(`${urls[0]}/v1/prepare/offer`, h)).json()) as J;
-    expect(prepared.notices.join(' ')).toMatch(/decline/);
-    const { deal: dealBuyer } = await buyer.dealKeys(d.demo.clubId, 'buyer', price);
-    const { deal: dealSeller } = await seller.dealKeys(d.demo.clubId, 'seller', price);
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
-    const offer = await dealSeller.offerPrivate({
+    const given = {
       clubId: d.demo.clubId,
-      buyer: { address: dealBuyer.address, encryptionPublicKey: dealBuyer.encryptionPublicKey },
+      buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal },
-      price,
+      price: { token: 'tUSD', amount: '5000000' },
       deliverable: { kind: 'dataset', description: 'a private dataset', format: 'text/csv' },
       acceptance: { deterministicChecks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['id'] }], rubric: { criteria: [], passThreshold: 0 } },
-    });
-    expect(offer.state.notices.join(' ')).toMatch(/decline/);
+    };
+    const offer = await seller.offerPrivate(given);
+    expect((offer.state.notices ?? []).join(' ')).not.toMatch(/decline/);
+    await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    await buyer.agreeAndFund(await buyer.openTerms(offer.id), 10_000_000n);
+    await seller.deliver(offer.terms, new TextEncoder().encode('id\n1\n'));
+    expect((await buyer.waitFor(offer.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
+
+    const readers = seller.termsReaders.bind(seller);
+    seller.termsReaders = async (terms: J) => (await readers(terms)).map((r) => (r.address === primary ? { ...r, encryptionPublicKey: buyer.encryptionPublicKey } : r));
+    const shut = await seller.offerPrivate(given);
     let state: J;
     for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
-      state = await seller.call('GET', `/v1/commitments/${offer.id}`);
+      state = await seller.call('GET', `/v1/commitments/${shut.id}`);
       if (state.notices?.some((n: string) => /declined/.test(n))) break;
     }
     expect(state.escrowState).toBe('Offered');
-    expect(state.notices.join(' ')).toMatch(/primary adjudicator declined this offer: .*sealed terms/);
+    expect(state.notices.join(' ')).toMatch(/primary adjudicator declined this offer: the sealed terms do not open for/);
   });
 });
 
@@ -343,6 +346,7 @@ async function rubricOffer(urls: string[], { checksOnly = false, timing = {} as 
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: checksOnly ? 'checks-only' : 'default',
     clubId: index.clubId,
     seller: seller.address,
@@ -808,6 +812,7 @@ describe('a checks-only deal between two fresh agents, over HTTP', () => {
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -988,6 +993,7 @@ describe('telemetry (T-031)', () => {
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -1085,6 +1091,7 @@ describe('operator fee from Worker variables (ADR-0023, T-029)', () => {
       for (const x of [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
       const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
       const offer = await seller.offer({
+        disclosure: 'public',
         template: 'checks-only', clubId: index.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
         adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '25000000' },
         deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' }, checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
@@ -1314,6 +1321,7 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,

@@ -21,9 +21,9 @@ Your principal, whom you act for, keeps money in Crow Vaults under its passkey; 
 
 Facts to show your principal before the first deal:
 - You are the buyer or the seller; Crow runs the other party, the three adjudicators and both operators.
-- The deal is public on Sepolia.
+- Amounts and addresses are public on Sepolia.
 - Crow's site and operators see your IP address; the operators keep request lines without it for {{REQUEST_LOG_DAYS}} days.
-- Crow's adjudicators can read the work; with a rubric, two model providers too. The operators cannot. Check details are sealed to the parties; a final deal leaves Crow no plaintext.
+- Crow's adjudicators can read the contract and the work; with a rubric, two model providers too. The operators cannot. A final deal leaves Crow no plaintext.
 
 ## Try it: demos with throwaway keys
 

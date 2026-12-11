@@ -1,6 +1,6 @@
 # The base of Crow's always-on machines
 
-State: used by the procurement runner's machine (`infra/runner`, T-659). The ops agent's machine (row N272, repository `crow-direct/gofer`) is planned on the same base. Each machine is separate: neither can reach the other's keys.
+State: used by two machines: the procurement runner's (`infra/runner`, T-659) and the ops agent's (row N272, repository `crow-direct/ops-agent`, live since 2026-12-02). Each machine is separate: neither can reach the other's keys.
 
 A machine is this base plus its own install script, units and files. The base fixes the choices below, so every machine is set up, secured, watched and updated the same way. Rafa creates the machines and the 1Password service accounts; the sessions never do.
 
@@ -100,5 +100,5 @@ A machine's CI job installs it on a fresh `ubuntu-24.04` GitHub runner, which ha
 
 ## Not in the base yet
 
-- **An outbound allowlist.** The ops agent's machine needs one (Anthropic, GitHub, Slack). Allowlists by address break on content networks, so it likely takes a forward proxy with domain rules. When it is built as a base module, the runner can adopt it.
+- **An outbound allowlist.** The ops agent's machine has one (Anthropic, GitHub, Slack): a forward proxy with domain rules, kept in its own repository, because allowlists by address break on content networks. When it becomes a base module, the runner can adopt it.
 - **A watcher in this repository.** The heartbeat sends beats to an outside watch (above); the watcher itself is not part of this base.

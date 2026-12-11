@@ -827,7 +827,7 @@ describe('the config', () => {
   });
 });
 
-describe('a request that names another seller (gofer#26)', () => {
+describe('a request that names another seller (ops-agent#26)', () => {
   let s: StandIn;
   let api: SlackApi;
   before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
