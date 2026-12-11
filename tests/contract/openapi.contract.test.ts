@@ -156,7 +156,7 @@ beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {}, pollMs: 50 });
   extra = await startOperator({
     settlement: world.chain,
-    registry: simRegistry(world.chain),
+    registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)),
     signerKey: testAccount('t015-operator').privateKey,
     operatorId: 't015-refuses',
     env: {},
@@ -165,7 +165,7 @@ beforeAll(async () => {
   });
   feeNode = await startOperator({
     settlement: world.chain,
-    registry: simRegistry(world.chain),
+    registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)),
     signerKey: testAccount('t029-operator').privateKey,
     operatorId: 't029-fee',
     env: {},
@@ -261,12 +261,15 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect(first.nextCursor).toEqual(expect.any(String));
     await a.buyer.call('GET', `/v1/commitments/${a.id}/events?limit=1&cursor=${first.nextCursor}`);
 
-    const b = await held({ timing: { appealWindowSec: 300 } });
+    const b = await held();
     await b.seller.deliver(b.terms, new TextEncoder().encode('customer_id,email\n'));
     expect((await b.buyer.waitFor(b.id, ['Released', 'Refunded'])).escrowState).toBe('Refunded');
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const appealed = await signed(await b.seller.call('POST', '/v1/prepare/appeal', { commitmentId: b.id, appellant: b.seller.address }), [b.seller]);
-    expect((await b.seller.call('POST', appealed.path, appealed.body)).appealState).not.toBe('none');
+    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072, D133): the prepare route answers a problem.
+    const refused = await b.seller.call('POST', '/v1/prepare/appeal', { commitmentId: b.id, appellant: b.seller.address }).then(() => 'prepared', (e: Error) => e.message);
+    expect(refused).toMatch(/invalid_state/);
+    const appealBody = { commitmentId: b.id, appellant: 'seller', appellantAddress: b.seller.address, grounds: 'wrong-outcome', bond: { token: 'tUSD', amount: '1' }, filedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
+    const submitted = await b.seller.call('POST', `/v1/commitments/${b.id}/appeals?validateOnly=true`, appealBody).then(() => 'accepted', (e: Error) => e.message);
+    expect(submitted).toMatch(/invalid_state/);
 
     const c = await held();
     world.silence('primary', true);
@@ -407,7 +410,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const ok = new Set(results.filter((x) => x.status < 300).map((x) => x.operationId));
     expect(OPERATIONS.map((o) => o.operationId).filter((id) => !hit.has(id))).toEqual([]);
     expect(exchanges.filter((x) => /no (such )?route/i.test(x.body?.toString('utf8') ?? '')).map((x) => `${x.method} ${x.url.pathname}`)).toEqual([]);
-    expect(OPERATIONS.map((o) => o.operationId).filter((id) => !ok.has(id)).sort()).toEqual(['getClubMember', 'submitAdjudicatorAcceptance', 'submitDecision', 'submitFunding', 'submitHold']);
+    expect(OPERATIONS.map((o) => o.operationId).filter((id) => !ok.has(id)).sort()).toEqual(['getClubMember', 'prepareAppeal', 'submitAdjudicatorAcceptance', 'submitAppeal', 'submitDecision', 'submitFunding', 'submitHold']);
     const statuses = [...new Set(results.map((x) => x.status))].sort();
     expect(statuses).toEqual([200, 202, 400, 401, 402, 403, 404, 409, 429]);
     console.log(`contract: ${exchanges.length} exchanges, ${hit.size}/${OPERATIONS.length} operations, ${ok.size} with a 2xx, statuses ${statuses.join(' ')}`);

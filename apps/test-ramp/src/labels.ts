@@ -1,5 +1,3 @@
-export const LABEL_MAX_BYTES = 64;
-
 export function cleanLabel(input: unknown, fallback: string): string {
   const t = typeof input === 'string' ? input.normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}︀-️\u{E0100}-\u{E01EF}]/gu, '').replace(/\s+/g, ' ').trim() : '';
   const enc = new TextEncoder();

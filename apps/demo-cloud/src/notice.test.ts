@@ -64,7 +64,7 @@ describe('neutrality.notice-before-delivery: the state read names an adjudicator
       const said = (await notices(url, id)).join(' ');
       expect(said).toMatch(/^The primary adjudicator .* \(0x[0-9a-f]{40}\) cannot judge this deal: this build withdrew screen screen-1 \(D-test: it would put deliverable text in an instruction position\)/);
       expect(said).toMatch(/What follows: the fallback adjudicator .* cannot judge it either \(this build withdrew screen screen-1/);
-      expect(said).toMatch(/it can take over from judgeBy 20\d\d-[0-9T:-]+Z and decide until fallbackBy 20\d\d-[0-9T:-]+Z\. If no adjudicator decides by fallbackBy, anyone can then apply the default outcome: the buyer gets the price and the fee back, and the seller is paid \d+(\.\d+)?% of the price from the bonds of the adjudicators that missed their turns\. The parties can settle by mutual agreement before then\./);
+      expect(said).toMatch(/it can take over from judgeBy 20\d\d-[0-9T:-]+Z and decide until fallbackBy 20\d\d-[0-9T:-]+Z\. If no adjudicator decides by fallbackBy, anyone can then apply the default outcome: the buyer gets the price and the fee back, no key is released, and the seller keeps its work\. The parties can settle by mutual agreement before then\./);
       expect(said).toMatch(/The appeal adjudicator .* cannot judge this deal: this build withdrew screen screen-1/);
     }
     await next.close();
@@ -112,25 +112,28 @@ describe('the notice text (ADR-0036 section 5)', () => {
     );
   });
 
+  it('the appeal adjudicator cannot, before any escalation: a first decision is final, with no party appeal (crow-spec ADR-0072)', async () => {
+    const n = await cannotJudgeNotice(state('Delivered'), ours({ [A]: 'can', [B]: 'can', [C]: 'cannot' }), PAYS);
+    expect(n).toBe(
+      `The appeal adjudicator bench-cc (${C}) cannot judge this deal: this build does not carry screen screen-0. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${PAYS}. Any other first decision is final: there is no party appeal. The parties can settle by mutual agreement before then.`,
+    );
+  });
+
   it('an outside primary is unknown, never "can judge" (red team M5)', async () => {
     const n = await cannotJudgeNotice(state('Delivered'), ours({ [B]: 'cannot', [C]: 'can' }), PAYS);
     expect(n).toMatch(new RegExp(`What follows: Whether the primary adjudicator ${A} can judge it is unknown: this operator does not run it\\. If it does not decide by judgeBy, no fallback will decide`));
     expect(n).not.toMatch(/The primary can judge it/);
   });
 
-  it('a deal still inside its appeal window is open, and the notice says an appeal would go unheard (red team M2)', async () => {
-    const released = state('Released', { via: { kind: 'first_instance', appeal: { kind: 'none', appealBy: '2099-01-01T00:00:00Z', appealDecideBy: '2099-01-02T00:00:00Z' } } });
-    expect(rolesAhead(released, '2026-11-20T00:00:00Z')).toEqual(['appeal']);
-    expect(rolesAhead(released, '2099-01-01T00:00:01Z')).toEqual([]);
-    expect(await cannotJudgeNotice(released, ours({ [C]: 'cannot' }), PAYS, '2026-11-20T00:00:00Z')).toMatch(/cannot judge an appeal of this deal: .*a party may still appeal until appealBy 2099-01-01T00:00:00Z, but the appeal would go unheard and expire at 2099-01-02T00:00:00Z, and the first decision would stand\./);
-    expect(await cannotJudgeNotice(released, ours({ [C]: 'cannot' }), PAYS, '2099-01-01T00:00:01Z')).toBeNull();
+  it('a decided deal has no role ahead and no notice: the first decision is final at once (crow-spec ADR-0072)', async () => {
+    const released = state('Released', { via: { kind: 'first_instance' } });
+    expect(rolesAhead(released)).toEqual([]);
+    expect(await cannotJudgeNotice(released, ours({ [C]: 'cannot' }), PAYS)).toBeNull();
   });
 
-  it('an escalation the appeal adjudicator cannot judge defaults at appealDecideBy; an open appeal expires and the first decision stands', async () => {
+  it('an escalation the appeal adjudicator cannot judge defaults at appealDecideBy', async () => {
     const esc = await cannotJudgeNotice(state('Escalated', { escalation: { by: 'primary', at: '2026-11-20T09:00:00Z', appealDecideBy: '2026-11-22T10:00:00Z' } }), ours({ [C]: 'cannot' }), PAYS);
     expect(esc).toMatch(/cannot judge this deal's escalation: .*from appealDecideBy 2026-11-22T10:00:00Z anyone can apply the default outcome/);
-    const appeal = await cannotJudgeNotice(state('Released', { via: { kind: 'first_instance', appeal: { kind: 'open', appealDecideBy: '2026-11-23T10:00:00Z' } } }), ours({ [C]: 'cannot' }), PAYS);
-    expect(appeal).toMatch(/cannot judge this deal's appeal: .*the appeal expires at 2026-11-23T10:00:00Z, and the first decision stands\./);
   });
 
   it('open means from the acceptance until no adjudicator can decide again', () => {

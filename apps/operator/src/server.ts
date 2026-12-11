@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  canonicalJson,
   bodyKey,
   canonicalKeccak,
   holdbackDomain,
@@ -10,21 +11,25 @@ import {
   openPart,
   operatorFeeDue,
   parseAnyCommitment,
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+  // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the appeals route parses one to refuse it.
   parseAppeal,
   parseDelivery,
   parseDisclosure,
   parseMessage,
+  PHASE_ONE_NO_APPEAL,
+  problem,
   projectionOf,
   signMessage,
   trimTrailingSlashes,
   verifyCoSigned,
   verifyDealKey,
+  verifyMessage,
   verifyTerms,
   isTakeSignature,
   type AcceptanceSpec,
   type Address,
   type AnyCommitment,
+  type Appeal,
   type AnyCommitmentTerms,
   type DealKey,
   type Deliverable,
@@ -44,7 +49,7 @@ import {
 } from '@holdback/core';
 import { commitmentIdOf, operationOf, previewSubmission, submissionKeys, submissionsOf, type Operation } from '@holdback/sdk';
 import type { PolicyContext, RelayPolicy } from './policy.js';
-import { MAX_PARTY_SIGNATURE_BYTES, NothingSent, type DryRunSubmission, type Settlement, type SubmitResult } from '@holdback/settlement';
+import { MAX_PARTY_SIGNATURE_BYTES, NothingSent, oversizedPartySignature, type DryRunSubmission, type Settlement, type SubmitResult } from '@holdback/settlement';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Sha256, Signature, Timestamp, TokenAmount } from '@holdback/core';
 import { CryptoError, sha256 } from '@holdback/core/crypto';
@@ -54,15 +59,15 @@ import { ENVELOPE_SPEC } from './envelope-spec.js';
 import { FeedbackDesk, FeedbackError, MAX_REPORT_BYTES, parseReport, type FeedbackOptions } from './feedback.js';
 import { startupGuards } from './guards.js';
 import { tokenRefusal, type AcceptedToken } from './token.js';
-import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
-import { firstStored, hasBond, MAX_REGISTRATION_BYTES, register, RegistrationError, type Bond, type StoredRegistration } from './registrations.js';
-import { IdempotencyStore, fingerprint, type StoredResponse } from './idempotency.js';
+import { amountText, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
+import { firstStored, MAX_REGISTRATION_BYTES, register, RegistrationError, type StoredRegistration } from './registrations.js';
+import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
 import { fieldOf, problemBody, problemHeaders, statusOf, type ApiProblem, type ApiProblemType, type ProblemMembers } from './problems.js';
-import type { Registry } from './registry.js';
+import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
@@ -165,6 +170,9 @@ const fail = (type: ApiProblemType, detail: string, members: ProblemMembers = {}
   throw new HttpProblem({ type, detail, ...members }, headers);
 };
 
+const goneProblem = (g: Gone): never =>
+  fail('invalid_state', `${g.commitmentId} reached ${g.state} and Crow's servers deleted its readable content, so this operator keeps no disclosure for it and no stored response that carried one; the signed deletion record is at GET /v1/commitments/${g.commitmentId}/deletion (ADR-0058)`, { state: g.state });
+
 const encodeCursor = (seq: number): string => Buffer.from(`s${seq}`).toString('base64url');
 function decodeCursor(cursor: string): number {
   if (!/^[A-Za-z0-9_-]{1,512}$/.test(cursor)) fail('invalid_cursor', 'cursor is not one this operator issued');
@@ -210,8 +218,6 @@ function placeholderSigned(op: Operation): Operation {
       return { ...op, message: withSig(op.message, 'signature') } as Operation;
     case 'deliver':
       return { ...op, delivery: withSig(op.delivery, 'signature') };
-    case 'appeal':
-      return { ...op, appeal: withSig(op.appeal, 'signature') };
     case 'settle':
       return { ...op, message: withSig(op.message, 'buyerSignature', 'sellerSignature') };
     default:
@@ -265,10 +271,6 @@ function checkShape(op: Operation): void {
     case 'decide':
       message(op.message, 'Decision');
       return;
-    case 'appeal':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      parsed(parseAppeal(op.appeal));
-      return;
     case 'settle':
       message(op.message, 'MutualSettlement');
       if (op.delivery) parsed(parseDelivery(op.delivery), 'delivery');
@@ -298,8 +300,7 @@ export const NEEDS: Partial<Record<Operation['kind'], string[]>> = {
   fund: ['Agreed'],
   deliver: ['Held'],
   early_accept: ['Delivered'],
-  decide: ['Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded'],
-  appeal: ['Released', 'Refunded'],
+  decide: ['Delivered', 'FallbackJudging', 'Escalated'],
   settle: SETTLE_STATES,
 };
 export const TRIGGER_NEEDS: Record<string, string[]> = {
@@ -308,7 +309,7 @@ export const TRIGGER_NEEDS: Record<string, string[]> = {
   fallback: ['Delivered'],
   default: ['FallbackJudging', 'Escalated'],
   apply_default: ['Defaulted'],
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+  // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses this trigger.
   appeal_expiry: ['Released', 'Refunded'],
   settle: ['Disputed'],
 };
@@ -344,9 +345,6 @@ function signerOf(op: Operation): string | undefined {
       return op.message.buyer;
     case 'fund':
       return op.message.from;
-    case 'appeal':
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      return op.appeal.appellantAddress;
     default:
       return undefined;
   }
@@ -387,8 +385,7 @@ function deepFreeze<T>(v: T): T {
   return v;
 }
 const isAddress = (s: string | undefined): s is Address => s !== undefined && /^0x[0-9a-fA-F]{40}$/.test(s);
-// SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-const USES = new Set<string>(['adjudicator.accepted', 'judgment.decided', 'appeal.decided']);
+const USES = new Set<string>(['adjudicator.accepted', 'judgment.decided']);
 const LIST_TOP = 999_999_999_999_999;
 const isHex32 = (s: string | undefined): s is Hex32 => s !== undefined && /^0x[0-9a-f]{64}$/.test(s);
 
@@ -661,8 +658,9 @@ export class Operator {
     if (s.join('/') === 'v1/adjudicators') return this.registerAdjudicator(ctx, raw, dryRun);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'disclosure') {
       if (dryRun) fail('invalid_terms', 'disclosure has no dry run', { field: 'validateOnly' });
-      return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw));
+      return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw), isHex32(s[2]) ? s[2] : undefined);
     }
+    if (s.length === 4 && s[1] === 'commitments' && s[3] === 'appeals') return this.refusePartyAppeal(ctx, s[2] as Hex32, raw, dryRun, budget);
     const parsedOp = operationOf(s, raw);
     if (!parsedOp.ok) refusal(parsedOp.error);
     const op = (parsedOp as Extract<typeof parsedOp, { ok: true }>).value;
@@ -682,19 +680,47 @@ export class Operator {
     if (refused) fail(refused.type, refused.detail);
     if (dryRun) {
       await this.refuseUnstoredDelivery(op);
-      await this.refuseUnpayableFallback(op);
       return this.send(ctx, await this.dryRun(op));
     }
     return this.idempotent(ctx, raw, async (idempotencyKey) => {
       await this.refuseUnstoredDelivery(op);
-      await this.refuseUnpayableFallback(op);
       await this.chargeFee(op);
-      const notices = await this.bondNoticesFor(op);
+      const notices = await this.turnNoticesFor(op);
       const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op };
       const r = await this.withinQuota(subject, () => this.relay(ctx, op, notices));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
     });
+  }
+
+  private async refusePartyAppeal(ctx: Ctx, id: Hex32, raw: unknown, dryRun: boolean, budget: number): Promise<void> {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) fail('invalid_terms', 'the body must be a JSON object');
+    const body = raw as Record<string, unknown>;
+    if (body['commitmentId'] !== id) fail('invalid_terms', `the body names commitment ${String(body['commitmentId'])}, the path ${id}`);
+    ctx.unsent = true;
+    // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses each one.
+    const appeal = parsed(parseAppeal(dryRun ? withSig(body, 'signature') : body));
+    const signer = appeal.appellantAddress;
+    const long = oversizedPartySignature({ kind: 'appeal', appeal });
+    this.admit(`w:${lc(signer)}`, budget);
+    await this.sync();
+    const entry = this.index.get(id);
+    const policyContext: PolicyContext = { signer: lc(signer), ...(entry ? { parties: { buyer: entry.buyer, seller: entry.seller, adjudicators: entry.adjudicators } } : {}) };
+    const unsigned = typeof body['signature'] !== 'string' || body['signature'] === '' || body['signature'] === '0x';
+    const { signature: _placeholder, ...unsignedAppeal } = appeal; // eslint-disable-line @typescript-eslint/no-unused-vars
+    // The relay policy sees the parsed party appeal first, as before crow-spec ADR-0072; not in phase one, nor on SimChain.
+    const refusedByPolicy = this.o.policy?.(deepFreeze(structuredClone({ kind: 'appeal' as const, appeal: (dryRun && unsigned ? unsignedAppeal : appeal) as Appeal })), policyContext);
+    if (refusedByPolicy) fail(refusedByPolicy.type, refusedByPolicy.detail);
+    const refuse = async (): Promise<ApiProblem> => {
+      if (long) return problem('payload_too_large', long);
+      if (this.o.settlement.kind === 'sim' && !(dryRun && unsigned) && !(await verifyMessage(this.domain, { ...appeal, type: 'Appeal' }, signer, this.o.settlement.signerCheck?.()))) {
+        return problem('invalid_signature', `Appeal signature does not recover to ${signer}`);
+      }
+      const s = await this.o.settlement.state(id).catch(() => null);
+      return s ? { ...problem('invalid_state', PHASE_ONE_NO_APPEAL), state: s.escrowState } : problem('not_found', `no commitment ${id}`);
+    };
+    if (dryRun) throw new HttpProblem(await refuse());
+    return this.idempotent(ctx, raw, async () => this.problemResponse(ctx, await refuse()));
   }
 
   private async takeRule(c: AnyCommitment, offer: boolean, dryRun: boolean): Promise<void> {
@@ -714,18 +740,18 @@ export class Operator {
     if (posted && lc(posted.deliveryHash) !== lc(m.deliveryHash ?? '')) fail('invalid_terms', `a delivery is posted for ${m.commitmentId} (${posted.deliveryHash}) and the settlement names ${m.deliveryHash}; prepare the settlement again, naming the posted delivery, and leave delivery out`, { field: 'delivery' });
   }
 
-  private async bondNoticesFor(op: Operation): Promise<string[]> {
+  private async turnNoticesFor(op: Operation): Promise<string[]> {
     return this.advisoryNotices(op).catch(() => []);
   }
 
   private async advisoryNotices(op: Operation): Promise<string[]> {
     const ctx = this.prepareContext();
-    if (op.kind === 'offer' || op.kind === 'hold') return [...(await bondNotices(ctx, op.commitment)), ...(await turnNotices(ctx, op.commitment)), ...refusedCheckNotices(op.commitment)];
+    if (op.kind === 'offer' || op.kind === 'hold') return [...(await turnNotices(ctx, op.commitment)), ...refusedCheckNotices(op.commitment)];
     if (op.kind !== 'agree') return [];
     const terms = await ctx.commitment(op.message.commitmentId);
     const state = terms ? await this.o.settlement.state(terms.id) : null;
     const primaryAccepted = state !== null && state.escrowState !== 'Offered';
-    return terms ? [...(await bondNotices(ctx, terms, { primaryAccepted })), ...(await turnNotices(ctx, terms, { primaryAccepted })), ...refusedCheckNotices(terms)] : [];
+    return terms ? [...(await turnNotices(ctx, terms, { primaryAccepted })), ...refusedCheckNotices(terms)] : [];
   }
 
   private async chargeFee(op: Operation): Promise<void> {
@@ -776,14 +802,6 @@ export class Operator {
     }
   }
 
-  private async refuseUnpayableFallback(op: Operation): Promise<void> {
-    if (this.phaseOne) return;
-    const terms = op.kind === 'offer' || op.kind === 'hold' ? op.commitment : op.kind === 'agree' ? await this.prepareContext().commitment(op.message.commitmentId) : undefined;
-    if (!terms) return;
-    const why = await fallbackBondRefusal(this.prepareContext(), terms);
-    if (why) fail('invalid_terms', why, op.kind === 'agree' ? {} : { field: `${op.kind === 'hold' ? 'commitment.' : ''}adjudication.fallbackAdjudicator` });
-  }
-
   private async registerAdjudicator(ctx: Ctx, raw: unknown, dryRun: boolean): Promise<void> {
     const store = this.o.registry.registrations ?? fail('not_found', 'this operator stores no adjudicator registrations; post yours to another operator');
     const run = async () => {
@@ -802,27 +820,9 @@ export class Operator {
     });
   }
 
-  private async liveBond(a: Address, o: { listing?: boolean } = {}): Promise<Bond | 'unreadable' | undefined> {
-    if (!this.o.registry.pool || this.phaseOne) return undefined;
-    try {
-      return await this.o.registry.pool(a, o);
-    } catch {
-      return 'unreadable';
-    }
-  }
-
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  private async bondOf(a: Address): Promise<Bond | undefined> {
-    const live = await this.liveBond(a, { listing: true });
-    return (live === 'unreadable' ? undefined : live) ?? this.o.registry.adjudicators().find((x) => lc(x.address) === lc(a))?.bond;
-  }
-
   private async listingOf(stored: StoredRegistration): Promise<Record<string, unknown>> {
     const r = stored.record;
-    const zero = { token: r.fee.min.token, amount: '0' } as TokenAmount;
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const read = await this.bondOf(r.address);
-    const bond = read ?? { junior: zero, senior: zero, reserved: zero };
+    const bond = noBond(r.fee.min.token);
     const defaults: Partial<Record<string, Address>> = this.o.registry.defaultAdjudicators ?? {};
     const defaultFor = (['primary', 'fallback', 'appeal'] as const).filter((role) => defaults[role] && lc(defaults[role]) === lc(r.address));
     return {
@@ -833,7 +833,7 @@ export class Operator {
         registeredAt: stored.registeredAt,
         lastUsedAt: this.lastUsed.get(lc(r.address)) ?? null,
         expired: !(Date.parse(this.settlementNow()) < Date.parse(r.registration.expiresAt)),
-        bond: this.phaseOne ? 'none' : !read ? 'unknown' : hasBond(bond) ? 'bonded' : 'none',
+        bond: 'none',
         ...(defaultFor.length ? { defaultFor } : {}),
         panelNumbers: listedNumbers(r.policy),
       },
@@ -867,8 +867,8 @@ export class Operator {
     if (p.type !== 'invalid_state') return p.type === 'invalid_terms' ? { ...p, ...(fieldOf(p.detail) ? { field: fieldOf(p.detail)! } : {}) } : p;
     const s = await this.o.settlement.state(commitmentIdOf(op)).catch(() => null);
     if (!s) return p;
-    // A party appeal and its expiry are not in phase one: this is where the phase-one operator refuses them.
-    if (this.phaseOne && (op.kind === 'appeal' || (op.kind === 'trigger' && op.timeout === 'appeal_expiry'))) return { ...p, state: s.escrowState };
+    // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses this trigger.
+    if (op.kind === 'trigger' && op.timeout === 'appeal_expiry') return { ...p, state: s.escrowState };
     const needs = needsOf(op);
     return { ...p, state: s.escrowState, ...(needs && !needs.includes(s.escrowState) ? { needs } : {}) };
   }
@@ -896,8 +896,9 @@ export class Operator {
   private replayed(ctx: Ctx, raw: unknown): boolean {
     const stored = this.idempotency.replay(ctx.req.headers['idempotency-key'] as string, fingerprint('POST', ctx.url.pathname, raw));
     if (!stored) return false;
+    if (stored.kind === 'gone') return goneProblem(stored.gone);
     if (this.o.dropResponses) ctx.res.socket?.destroy();
-    else this.send(ctx, stored);
+    else this.send(ctx, stored.response);
     return true;
   }
 
@@ -910,7 +911,7 @@ export class Operator {
     }
   }
 
-  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>): Promise<void> {
+  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>, about?: Hex32): Promise<void> {
     const key = ctx.req.headers['idempotency-key'];
     if (typeof key !== 'string' || key.length < 1 || key.length > 255) fail('invalid_terms', 'mutating requests need an Idempotency-Key header (1 to 255 characters)', { field: 'Idempotency-Key' });
     const k = key as string;
@@ -921,9 +922,10 @@ export class Operator {
         if (e instanceof HttpProblem) return this.problemResponse(ctx, e.problem, e.headers);
         throw e;
       }
-    });
+    }, about);
     if (outcome.kind === 'conflict') fail('idempotency_conflict', `Idempotency-Key ${k} was used with another request`);
-    const response = (outcome as Exclude<typeof outcome, { kind: 'conflict' }>).response;
+    if (outcome.kind === 'gone') goneProblem(outcome.gone);
+    const response = (outcome as Extract<typeof outcome, { response: StoredResponse }>).response;
     if (this.o.dropResponses) return void ctx.res.socket?.destroy();
     this.send(ctx, response);
   }
@@ -978,6 +980,7 @@ export class Operator {
     const c = (await this.prepareContext().commitment(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
     if (!isSealed(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
     const sealed = c as unknown as Extract<AnyCommitment, { privateTerms: unknown }>;
+    this.refuseDeleted(sealed.id);
     const current = this.disclosures.get(sealed.id) ?? { level: sealed.disclosure.level, disclosed: {} };
     let level = current.level;
     const p = body.publish;
@@ -1007,8 +1010,26 @@ export class Operator {
       if (level !== 'public') fail('invalid_state', `at level ${level} only the acceptance is published; a co-signed Publish to public discloses the deliverable`);
       disclosed.deliverable = (await open('deliverable', body.keys.deliverableKey)) as Deliverable;
     }
+    this.refuseDeleted(sealed.id);
     this.disclosures.set(sealed.id, { level, disclosed });
     return this.ok(this.projection(sealed));
+  }
+
+  forget(id: Hex32, state: string): Array<{ kind: 'terms_body' | 'cached_response'; sha256: Sha256 }> {
+    const pub = this.disclosures.get(id);
+    const opened = pub && Object.keys(pub.disclosed).length > 0 ? pub : null;
+    if (opened) this.disclosures.set(id, { level: opened.level, disclosed: {} });
+    return [
+      ...(opened ? [{ kind: 'terms_body' as const, sha256: sha256(new TextEncoder().encode(canonicalJson(opened.disclosed))) }] : []),
+      ...this.idempotency.forget(id, state).map((h) => ({ kind: 'cached_response' as const, sha256: h })),
+    ];
+  }
+
+  private refuseDeleted(id: Hex32): void {
+    const gone = this.idempotency.gone(id);
+    if (gone) goneProblem(gone);
+    const deleted = this.o.registry.deletion?.(id, this.signer);
+    if (deleted) goneProblem({ commitmentId: id, state: deleted.finalState });
   }
 
   private projection(c: AnyCommitment): SettlementProjection {
@@ -1087,7 +1108,6 @@ export class Operator {
       now: () => reg.now?.() ?? (new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') as Timestamp),
       club: (id) => reg.clubs.find((c) => c.id === id),
       registration: (a) => this.registrationOf(a),
-      bond: (a) => this.liveBond(a),
       ...(reg.defaultAdjudicators ? { defaultAdjudicators: reg.defaultAdjudicators } : {}),
       ...(reg.declines ? { declines: reg.declines } : {}),
       commitment: async (id) => {

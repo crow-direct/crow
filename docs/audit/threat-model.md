@@ -2,7 +2,7 @@
 
 ## Summary
 
-This page names who can act on the contracts, what each actor can and cannot do, what is at stake, and the assumptions the contracts rest on. It describes the phase-one contracts in `contracts/src` at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). SimChain keeps the full protocol, appeals and bonds included; this page does not describe it. It changes no code and adds no finding beyond [`state-model.md`](state-model.md) section 11.
+This page names who can act on the contracts, what each actor can and cannot do, what is at stake, and the assumptions the contracts rest on. It describes the phase-one contracts in `contracts/src` at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133); this page does not describe it. It changes no code and adds no finding beyond [`state-model.md`](state-model.md) section 11.
 
 - **Every entry point of the rules contract is open to anyone.** Authority comes from a signature or an expired deadline, never from the caller [measured: `HoldbackRules.sol` does not read `msg.sender`].
 - **No actor can move a hold outside the signed terms** [inferred from the transition table in `state-model.md` section 3].
@@ -116,7 +116,7 @@ Each is accepted or tracked elsewhere; this list points to it.
 - An adjudicator that colludes with one party, or leaks the work it reads: `neutrality.md`, residuals 3 and 6.
 - A wrong first decision: it is final on chain (TA-13), and the loss is bounded by one deal's price and fee.
 - An accept whose key does not decrypt the work: no remedy on chain (threat T19).
-- Party appeals and bonds, with known issues L-3, L-5, A-1 and A-2, are not in phase one; SimChain keeps them ([`known-issues.md`](known-issues.md), section 9).
+- Party appeals and bonds, with known issues L-3, L-5, A-1 and A-2, are not in phase one, nor on SimChain ([`known-issues.md`](known-issues.md), section 9).
 - A buyer or a pair of parties that closes a deal just before a decision lands, so the adjudicator earns no fee: by design, the fee returns to the buyer's payment address on an early accept and on a settlement (`earlyAccept`, `_payOut`).
 - The public skeleton of every deal: `neutrality.md`, residual 9.
 - A token issuer's controls: out of scope.

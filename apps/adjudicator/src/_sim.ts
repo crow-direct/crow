@@ -144,7 +144,7 @@ export function makeCommitment(o: CommitmentOver): Commitment {
       deliverBy: '2026-11-01T10:00:00Z',
       judgeBy: '2026-11-01T10:02:00Z',
       fallbackBy: '2026-11-01T10:04:00Z',
-      appealWindowSec: 300,
+      appealWindowSec: 0,
       appealDecideSec: 300,
       maxSubmissions: 1 as const,
       ...o.timing,
@@ -166,7 +166,6 @@ interface Case {
   delivery?: Delivery;
   ciphertextUri?: string;
   held: Map<string, EncryptedKey>;
-  appealOpen?: { at: Timestamp; firstOutcome: 'accept' | 'reject'; ground?: DecisionTask['appealGround'] };
 }
 
 export class TestSettlement implements AdjudicatorSettlement {
@@ -181,9 +180,6 @@ export class TestSettlement implements AdjudicatorSettlement {
   missingBlob: 'outage' | 'not_found' = 'outage';
   failNextDecisions = 0;
   failNextPublishes = 0;
-  failNextExpiries = 0;
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  readonly bonds = new Map<string, bigint>();
   readonly sim: RandomnessSource = simBeacon(SIM_SEED, () => this.now());
   drand: RandomnessSource | null = null;
 
@@ -262,18 +258,10 @@ export class TestSettlement implements AdjudicatorSettlement {
     return c.delivery!;
   }
 
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  fileAppeal(id: Hex32, ground?: DecisionTask['appealGround']) {
-    const c = this.get(id);
-    if ((c.state.kind !== 'Released' && c.state.kind !== 'Refunded') || c.state.via.kind !== 'first_instance') throw new Error('nothing to appeal');
-    c.appealOpen = { at: this.now(), firstOutcome: c.state.kind === 'Released' ? 'accept' : 'reject', ...(ground ? { ground } : {}) };
-    c.state = { ...c.state, via: { ...c.state.via, appeal: { kind: 'open', appeal: {} as never, appealDecideBy: new Date(this.clock + 600_000).toISOString(), openedAt: this.now() } } };
-  }
-
   async offers(adj: Hex32): Promise<OfferTask[]> {
     return [...this.cases.values()]
       .filter((c) => c.state.kind === 'Offered' && c.commitment.adjudication.adjudicator.toLowerCase() === adj.toLowerCase())
-      .map((c) => ({ commitment: c.commitment, unencumberedBond: tusd('100000000000') }));
+      .map((c) => ({ commitment: c.commitment }));
   }
 
   async tasks(adj: Hex32): Promise<DecisionTask[]> {
@@ -293,20 +281,6 @@ export class TestSettlement implements AdjudicatorSettlement {
         const env = decision?.encryptedKeys?.find((k) => k.recipient.toLowerCase() === me);
         out.push({ ...base, role: 'appeal', delivery: this.signedDelivery(c), ...(env ? { releasedKey: env } : {}), roundFixedAt: s.escalation.at, ...(decision ? { firstDecider: decision.adjudicator } : {}), deadline: s.escalation.appealDecideBy });
       }
-      if (c.appealOpen && (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' && appealAdjudicator.toLowerCase() === me) {
-        const env = c.held.get(me);
-        out.push({
-          ...base,
-          role: 'appeal',
-          delivery: this.signedDelivery(c),
-          ...(env ? { releasedKey: env } : {}),
-          roundFixedAt: c.appealOpen.at,
-          firstOutcome: c.appealOpen.firstOutcome,
-          firstDecider: s.via.decision.adjudicator,
-          ...(c.appealOpen.ground ? { appealGround: c.appealOpen.ground } : {}),
-          deadline: s.via.appeal.appealDecideBy,
-        });
-      }
     }
     return out;
   }
@@ -319,32 +293,6 @@ export class TestSettlement implements AdjudicatorSettlement {
 
   async triggerFallback(id: Hex32) {
     return this.apply(this.get(id), { type: 'trigger_fallback', at: this.now() });
-  }
-
-  async bondCover(adj: Hex32) {
-    return this.bonds.get(adj.toLowerCase()) ?? 100_000_000_000n;
-  }
-
-  async appealExpiriesDue(adj: Hex32): Promise<Hex32[]> {
-    return [...this.cases.values()]
-      .filter(({ state: s }) => {
-        if ((s.kind !== 'Released' && s.kind !== 'Refunded') || s.via.kind !== 'first_instance' || s.via.decision.adjudicator.toLowerCase() !== adj.toLowerCase()) return false;
-        const a = s.via.appeal;
-        return (a.kind === 'none' && this.clock >= Date.parse(a.appealBy)) || (a.kind === 'open' && this.clock >= Date.parse(a.appealDecideBy));
-      })
-      .map((c) => c.commitment.id);
-  }
-
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  async expireAppeal(id: Hex32) {
-    if (this.failNextExpiries > 0) {
-      this.failNextExpiries--;
-      throw new Error('settlement unreachable');
-    }
-    const c = this.get(id);
-    const r = this.apply(c, { type: 'expire_appeal', at: this.now() });
-    if (r.ok) delete c.appealOpen;
-    return r;
   }
 
   async ciphertext(uri: string) {
@@ -394,7 +342,7 @@ export class TestSettlement implements AdjudicatorSettlement {
     if (!(await verifyMessage(DOMAIN, m, m.adjudicator))) return err(problem('invalid_signature', 'bad signature'));
     const c = this.get(m.commitmentId);
     if (m.type === 'AdjudicatorAcceptance') {
-      const r = this.apply(c, { type: 'adjudicator_accept', at: this.now(), message: m, unencumberedBond: tusd('100000000000') });
+      const r = this.apply(c, { type: 'adjudicator_accept', at: this.now(), message: m });
       if (r.ok) this.submitted.push(m);
       return r;
     }
@@ -404,10 +352,7 @@ export class TestSettlement implements AdjudicatorSettlement {
     }
     const beacon = await this.beaconFact(c, m);
     const r = this.apply(c, { type: 'decide', at: this.now(), message: m, ...(beacon !== undefined ? { beacon } : {}) });
-    if (r.ok) {
-      this.submitted.push(m);
-      if (m.role === 'appeal') delete c.appealOpen;
-    }
+    if (r.ok) this.submitted.push(m);
     return r;
   }
 

@@ -5,8 +5,7 @@ import nacl from 'tweetnacl';
 import { hashTypedData, hexToBytes, keccak256, toBytes, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
-// appealBondOf: SimChain only, for the full protocol's party appeal below (ADR-0031 §8).
-import { appealBondOf, checkPaymentFile, commitmentIdOf, ERC3009_TYPES, freshNonce, fundingNonceOf, openOwnEnvelope, Refusal, SIMCHAIN_DOMAIN, typedDataFile, TYPES, verifyPrepared, type ChainPin, type Intent } from './verify.ts';
+import { checkPaymentFile, commitmentIdOf, ERC3009_TYPES, freshNonce, fundingNonceOf, openOwnEnvelope, Refusal, SIMCHAIN_DOMAIN, typedDataFile, TYPES, verifyPrepared, type ChainPin, type Intent } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const OPERATOR_PUBLIC_KEY = Buffer.from(nacl.box.keyPair.fromSecretKey(hexToBytes(keccak256(toBytes('holdback/test/lying-operator')))).publicKey).toString('base64url');
@@ -260,28 +259,13 @@ describe('neutrality.operator-lies-in-prepare', () => {
     }
   });
 
-  it('appeal: the bond is exactly the rulebook rate of the price, never what the operator asks', async () => {
-    // The full protocol's party appeal, SimChain only (ADR-0031 §8): the terms name an appeal window; the default is phase one's 0.
-    const { id, terms } = await held({ timing: { appealWindowSec: 300 } });
+  it('appeal: the operator prepares no party appeal, so there is nothing to sign (crow-spec ADR-0072, D133)', async () => {
+    const { id, terms } = await held();
     await seller.deliver(terms, new TextEncoder().encode('b\n2\n'));
     await buyer.waitFor(id, ['Refunded']);
-    // SimChain only: phase one's operators refuse this prepare.
-    const prepared = await seller.call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: seller.address });
-    const { rulebook } = await seller.club(terms.clubId);
-    const intent: Intent = { kind: 'appeal', terms, me: seller.address, appealBondRateBps: rulebook.appealBondRateBps };
-    expect(verify(prepared, intent, seller.address).toSign).toHaveLength(1);
-    // SimChain only: the appeal bond.
-    expect(prepared.submit.body.bond.amount).toBe(appealBondOf(terms.price, rulebook.appealBondRateBps));
-    refusesEach(prepared, intent, seller.address, [
-      ['a larger bond (the settlement layer would accept it)', (p) => { p.sign[0].typedData.message.bond.amount = '20000000'; p.submit.body.bond.amount = '20000000'; }],
-      ['bond token', (p) => { p.sign[0].typedData.message.bond.token = 'USDC'; p.submit.body.bond.token = 'USDC'; }],
-      // SimChain only: the appellant's role and address.
-      ['appellant role', both(0, 'appellant', 'buyer')],
-      ['appellant address', both(0, 'appellantAddress', buyer.address)],
-      ['grounds', both(0, 'grounds', 'mislabeled-model')],
-      ['filedAt far away', (p) => { p.submit.body.filedAt = '2020-01-01T00:00:00Z'; }],
-    ]);
-    expect((await seller.signAndSubmit(prepared, intent)).appealState).toBe('open');
+    // A party appeal is not in phase one, nor on SimChain: the prepare route answers 409 invalid_state.
+    const refused = await seller.call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: seller.address }).then(() => 'prepared', (e: Error) => e.message);
+    expect(refused).toMatch(/invalid_state/);
   });
 
   it('settlement: refuses payouts, key release or a nonce other than agreed', async () => {

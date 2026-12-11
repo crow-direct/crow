@@ -42,10 +42,9 @@ import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryM
 import { panelSeed, roundFor } from './randomness.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
-export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealWindowSec: 7 * 86_400, maxAppealDecideSec: 7 * 86_400 };
+export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
 
 export interface AppealLimits {
-  maxAppealWindowSec: number;
   maxAppealDecideSec: number;
 }
 
@@ -131,7 +130,6 @@ export interface KeptRegistry {
 export interface RunReport {
   accepted: Hex32[];
   declined: Array<{ commitmentId: Hex32; reason: string }>;
-  expired: Hex32[];
   triggered: Hex32[];
   keyed: Hex32[];
   decided: Array<{ commitmentId: Hex32; role: DecisionTask['role']; outcome: DecisionOutcome }>;
@@ -139,7 +137,7 @@ export interface RunReport {
   held: Array<{ commitmentId: Hex32; role: DecisionTask['role']; until: Timestamp }>;
   cured: Array<{ commitmentId: Hex32; role: DecisionTask['role']; defect: Defect; until: Timestamp; detail: string }>;
   refused: Array<{ commitmentId: Hex32; problem: Problem }>;
-  unavailable: Array<{ step: 'appeal expiries' | 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
+  unavailable: Array<{ step: 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
 export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash';
@@ -244,16 +242,11 @@ export class Adjudicator {
     const p = cfg.settlement;
     const ct = (uri: string) => `the store read of ${/(sha256:[0-9a-f]{64})$/.exec(uri)?.[1] ?? 'a ciphertext'}`;
     this.#port = {
-      get phaseOne() {
-        return p.phaseOne ?? false;
-      },
       now: () => p.now(),
       randomness: (c) => p.randomness(c),
       offers: (a) => this.#read('the offer list', () => p.offers(a)),
       tasks: (a) => this.#read('the task list', () => p.tasks(a)),
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
-      appealExpiriesDue: (a) => this.#read('the appeal expiry list', () => p.appealExpiriesDue(a)),
-      bondCover: (a, c) => this.#read('the bond read', () => p.bondCover(a, c)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
       ...(p.policy ? { policy: (h: Hex32) => this.#read('the policy read', () => p.policy!(h), `policy|${h}`) } : {}),
@@ -266,8 +259,6 @@ export class Adjudicator {
           }
         : {}),
       triggerFallback: (id) => p.triggerFallback(id),
-      // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-      expireAppeal: (id) => p.expireAppeal(id),
       publishRecord: (r) => p.publishRecord(r),
       submit: (m) => p.submit(m),
       ...(p.dealKeysDue ? { dealKeysDue: (a: Hex32) => this.#read('the deal key list', () => p.dealKeysDue!(a)) } : {}),
@@ -383,21 +374,13 @@ export class Adjudicator {
 
   async #pass(seen: Set<Hex32>): Promise<RunReport> {
     const port = this.#port;
-    const report: RunReport = { accepted: [], declined: [], expired: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], cured: [], refused: [], unavailable: [] };
-    for (const id of port.phaseOne ? [] : await this.#list('appeal expiries', report, () => port.appealExpiriesDue(this.address))) {
-      try {
-        // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-        if ((await port.expireAppeal(id)).ok) report.expired.push(id);
-      } catch (e) {
-        report.refused.push({ commitmentId: id, problem: problem('adjudicator_unavailable', `appeal expiry failed (${errorClass(e)}); retrying on the next pass`) });
-      }
-    }
+    const report: RunReport = { accepted: [], declined: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], cured: [], refused: [], unavailable: [] };
     const takeovers = await this.#list('takeovers', report, () => port.takeoversDue(this.address));
     for (const c of this.#ordered(takeovers, (x) => x.id)) {
       await this.#unit(c.id, async () => {
         try {
           const declined =
-            this.#termsMismatch(c) ?? (await this.#turnProblem(c, 'fallback', { consented: c.adjudication.adjudicator.toLowerCase() === this.address, cover: true })) ?? (await this.#runnable(c, 'fallback'));
+            this.#termsMismatch(c) ?? this.#turnProblem(c, 'fallback', { consented: c.adjudication.adjudicator.toLowerCase() === this.address }) ?? (await this.#runnable(c, 'fallback'));
           if (declined) report.refused.push({ commitmentId: c.id, problem: declined });
           else if ((await port.triggerFallback(c.id)).ok) report.triggered.push(c.id);
         } catch (e) {
@@ -570,7 +553,7 @@ export class Adjudicator {
       policyHash: adjudication.policyHash,
       registryHash: adjudication.registryHash,
       fee: adjudication.fee,
-      bondReserved: this.#cfg.settlement.phaseOne ? ({ token: c.price.token, amount: '0' } as TokenAmount) : c.price,
+      bondReserved: { token: c.price.token, amount: '0' } as TokenAmount,
       nonce: keccak256(concat([toBytes(c.id), stringToBytes('holdback.acceptance-nonce.v1')])),
       expiresAt: c.timing.offerExpiresAt,
     };
@@ -615,7 +598,7 @@ export class Adjudicator {
   async declines(c: DecisionTask['commitment'], role: DecisionTask['role']): Promise<Problem | null> {
     if (role === 'primary') return this.#offerProblem(c) ?? (await this.#referenceProblem(c)) ?? (await this.#cfg.offerGate?.(c)) ?? (await this.#cfg.acceptLimit?.check(c)) ?? null;
     const consented = c.adjudication.adjudicator.toLowerCase() === this.address;
-    return this.#termsMismatch(c) ?? (await this.#turnProblem(c, role, { consented, cover: false, ahead: true })) ?? (await this.#runnable(c, role));
+    return this.#termsMismatch(c) ?? this.#turnProblem(c, role, { consented, ahead: true }) ?? (await this.#runnable(c, role));
   }
 
   async cannotJudge(c: Pick<DecisionTask['commitment'], 'adjudication'> & Partial<Pick<DecisionTask['commitment'], 'acceptance'>>, role: DecisionTask['role']): Promise<Problem | null> {
@@ -636,23 +619,17 @@ export class Adjudicator {
   #untrusted(role: 'fallback' | 'appeal', who: Address, what: 'offer' | 'fallback turn' | 'terms'): Problem | null {
     const trusted = this.#trusted();
     if (trusted.includes(who.toLowerCase())) return null;
-    const why = this.#port.phaseOne
-      ? `on the phase-one contracts the appeal adjudicator decides every escalation, and its decision is final; ${this.#cfg.name} escalates only to an adjudicator it trusts (ADR-0031 §8, D29)`
-      : `an appeal decided by an untrusted adjudicator could pay the price from this adjudicator's bond (${what === 'offer' ? 'T-212' : 'T-221, ADR-0030 §6'})`;
+    const why = `on the phase-one contracts the appeal adjudicator decides every escalation, and its decision is final; ${this.#cfg.name} escalates only to an adjudicator it trusts (ADR-0031 §8, D29)`;
     if (what === 'offer') return problem('invalid_terms', `${this.#cfg.name} does not trust ${who} as the ${role} adjudicator: ${why}; offer with a ${role} adjudicator it trusts`);
     if (what === 'terms') return problem('invalid_terms', `${this.#cfg.name} takes a fallback turn only under an appeal adjudicator it trusts (${trusted.join(', ')}), and ${who} is not one: ${why}`);
     return problem('invalid_terms', `${this.#cfg.name} does not trust ${who} as the appeal adjudicator, so it declines this deal's fallback turn: ${why}. So no adjudicator will decide this deal's first instance; the default outcome applies at fallbackBy unless the parties settle by mutual agreement first`);
   }
 
   #windowsProblem(c: DecisionTask['commitment']): Problem | null {
-    const limits = this.#cfg.appealLimits ?? DEFAULT_APPEAL_LIMITS;
-    for (const [field, max] of [['appealWindowSec', limits.maxAppealWindowSec], ['appealDecideSec', limits.maxAppealDecideSec]] as const) {
-      if (c.timing[field] > max) {
-        const why = this.#port.phaseOne ? 'a deal it escalates stays open that long, and on the phase-one contracts nothing else bounds it' : "a decider's bond stays reserved until the appeal closes";
-        return problem('invalid_terms', `${this.#cfg.name} decides only deals whose ${field} is at most ${max} s: ${why}, and this deal sets ${c.timing[field]} s (T-211, D29)`);
-      }
-    }
-    return null;
+    const max = (this.#cfg.appealLimits ?? DEFAULT_APPEAL_LIMITS).maxAppealDecideSec;
+    if (c.timing.appealDecideSec <= max) return null;
+    const why = 'a deal it escalates stays open that long, and on the phase-one contracts nothing else bounds it';
+    return problem('invalid_terms', `${this.#cfg.name} decides only deals whose appealDecideSec is at most ${max} s: ${why}, and this deal sets ${c.timing.appealDecideSec} s (T-211, D29)`);
   }
 
   #feeProblem(c: DecisionTask['commitment']): Problem | null {
@@ -663,19 +640,11 @@ export class Adjudicator {
     return null;
   }
 
-  async #coverProblem(c: DecisionTask['commitment']): Promise<Problem | null> {
-    if (this.#port.phaseOne) return null;
-    const cover = await this.#port.bondCover(this.address, c);
-    if (cover >= BigInt(c.price.amount)) return null;
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    return problem('coverage_exceeded', `${this.#cfg.name} has ${cover} free bond for this deal and the price is ${c.price.amount} ${c.price.token}: a fallback's decision is backed by its bond, so it declines rather than sign one it cannot cover`);
-  }
-
   #termsMismatch(c: DecisionTask['commitment']): Problem | null {
     return commitmentId(termsOf(c)) === c.id ? null : problem('invalid_terms', `the terms handed to ${this.#cfg.name} do not hash to commitment ${c.id}; refusing`);
   }
 
-  async #turnProblem(c: DecisionTask['commitment'], role: 'fallback' | 'appeal', o: { consented: boolean; cover: boolean; ahead?: boolean }): Promise<Problem | null> {
+  #turnProblem(c: DecisionTask['commitment'], role: 'fallback' | 'appeal', o: { consented: boolean; ahead?: boolean }): Problem | null {
     if (role === 'fallback') {
       const untrusted = this.#untrusted('appeal', c.adjudication.appealAdjudicator, o.ahead ? 'terms' : 'fallback turn');
       if (untrusted) return untrusted;
@@ -684,7 +653,7 @@ export class Adjudicator {
       const terms = (role === 'fallback' ? this.#windowsProblem(c) : null) ?? this.#feeProblem(c);
       if (terms) return terms;
     }
-    return o.cover ? this.#coverProblem(c) : null;
+    return null;
   }
 
   async #boundPolicy(c: DecisionTask['commitment']): Promise<Result<{ policy: AdjudicatorPolicy; impl: PolicyImpl }, Problem>> {
@@ -786,10 +755,6 @@ export class Adjudicator {
     }
     const keptFirst = await this.#keep(key, judged);
     if (keptFirst) return err(keptFirst);
-    if (task.role === 'fallback' && judged.outcome !== 'escalate') {
-      const short = await this.#coverProblem(task.commitment);
-      if (short) return err(short);
-    }
     if (!judged.published) {
       try {
         await this.#port.publishRecord(judged.record);
@@ -887,19 +852,17 @@ export class Adjudicator {
       if (!kept.ok) return kept;
       if (!kept.value) return err(unrunKind);
     }
-    const rerelease = role === 'appeal' && task.appealGround === 'missing-or-wrong-key' && task.firstOutcome === 'accept';
     if (role !== 'primary') {
       const mine = (a: string | undefined) => a?.toLowerCase() === this.address;
-      const consented = mine(commitment.adjudication.adjudicator) || (role === 'appeal' && mine(task.firstDecider)) || rerelease;
-      const cached = this.#judged.get(judgedKey(task))?.outcome;
-      const declined = await this.#turnProblem(commitment, role, { consented, cover: role === 'fallback' && cached !== 'escalate' });
+      const consented = mine(commitment.adjudication.adjudicator) || (role === 'appeal' && mine(task.firstDecider));
+      const declined = this.#turnProblem(commitment, role, { consented });
       if (declined) return err(declined);
     }
     const policyR = await this.#boundPolicy(commitment);
     if (!policyR.ok) return policyR;
     const judges = this.#boundRegistry(commitment);
     if (!judges.ok) return judges;
-    const unrunnable = rerelease ? null : this.#seatProblem(policyR.value.policy, role, judges.value.registry);
+    const unrunnable = this.#seatProblem(policyR.value.policy, role, judges.value.registry);
     if (unrunnable) return err(unrunnable);
     if (task.delivery.commitmentId !== id) {
       return err(problem('invalid_terms', `the delivery handed to this adjudicator is for commitment ${task.delivery.commitmentId}, not ${id}; refusing before judging`));
@@ -986,14 +949,6 @@ export class Adjudicator {
         panel: { ran: false, members: [] },
         aggregate: { decision: 'reject', weightedScore: null, reasons: [ZERO_SCORE_REASON(intaken.error.code), ...(defect ? [`defect ${defect}: no cure fits before deliverBy, so it rejects (adjudication.md 8.4)`] : [])] },
       };
-    } else if (appeal && task.appealGround === 'missing-or-wrong-key' && task.firstOutcome === 'accept') {
-      draft = {
-        intake: intaken.value.record,
-        deterministic: [],
-        screen: { flagged: false, signals: [] },
-        panel: { ran: false, members: [] },
-        aggregate: { decision: 'accept', weightedScore: null, reasons: ['appeal ground missing-or-wrong-key: the content key is released to the buyer with this decision'] },
-      };
     } else {
       const size = appeal ? policy.appealPanelSize : policy.panelSize;
       const familiesAvailable = new Set(registry.active.map((e) => e.family)).size;
@@ -1031,14 +986,14 @@ export class Adjudicator {
         sampleSeed: plan.value.sampleSeed,
         template: appeal ? 'appeal' : 'first-instance',
         references,
-        ...(appeal ? { appealKind: task.firstOutcome ? ('party' as const) : ('escalated' as const) } : {}),
+        ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
       if (!run.ok) return run;
       if (!held.value) this.#drafts.set(key, { draft: run.value, deliveryHash: dHash, seed });
       draft = run.value;
     }
 
-    const outcome: DecisionOutcome | null = impl.aggregation.signedOutcome(draft.aggregate.decision, { appeal, ...(task.firstOutcome ? { firstOutcome: task.firstOutcome } : {}) });
+    const outcome: DecisionOutcome | null = impl.aggregation.signedOutcome(draft.aggregate.decision, { appeal });
     let record: Judgment;
     try {
       record = await this.#record(task, { ...draft, panel: { ...panelBase, ran: draft.panel.ran, members: draft.panel.members, ...(draft.panel.numbers ? { numbers: draft.panel.numbers } : {}) } });
@@ -1142,9 +1097,8 @@ export class Adjudicator {
       nonce: keccak256(concat([toBytes(id), stringToBytes(`holdback.decision-nonce.v1:${role}:${attempt}`)])),
       expiresAt: task.deadline,
       ...(pre.beacon ? { beacon: pre.beacon } : {}),
-      ...(role === 'appeal' && task.appealGround ? { appealGround: task.appealGround } : {}),
     };
-    if (outcome === 'accept' && judged.contentKey && task.firstOutcome !== 'reject') unsigned.keyForBuyer = wrapKey(judged.contentKey, pre.buyerKey);
+    if (outcome === 'accept' && judged.contentKey) unsigned.keyForBuyer = wrapKey(judged.contentKey, pre.buyerKey);
     if (outcome === 'escalate' && judged.contentKey && pre.appealKey) {
       unsigned.encryptedKeys = wrapKeyForRecipients(judged.contentKey, [{ recipient: commitment.adjudication.appealAdjudicator, publicKey: pre.appealKey }]);
     }

@@ -10,9 +10,9 @@ import { testAccount, type TestAccount } from './accounts.js';
 import { MemoryFeedbackStore, ReportLimiter } from './feedback.js';
 import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
-import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
+import { DEFAULT_FAUCET_GRANT, noBond, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
-import { awaitsAppealExpiry, FileUses, MapStorage, Retirement } from './retire.js';
+import { FileUses, MapStorage, Retirement } from './retire.js';
 import { TUSD } from './units.js';
 
 export interface SimPublicAccount {
@@ -51,7 +51,6 @@ export interface SimWorldOptions {
   publishSecrets?: boolean;
   spareAccounts?: number;
   balance?: bigint;
-  bond?: bigint;
   fee?: bigint;
   judges?: Partial<Record<AdjudicatorRole, FakeScript>>;
   pollMs?: number;
@@ -98,7 +97,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const host = options.host ?? '127.0.0.1';
   const labels = options.accounts ?? DEFAULT_ACCOUNTS;
   const balance = options.balance ?? 10_000n * TUSD;
-  const bond = options.bond ?? 25_000n * TUSD;
   const fee = { token: TOKEN, amount: (options.fee ?? TUSD).toString() } as AdjudicatorRegistration['fee']['min'];
   const onError = options.onError ?? ((e: Error) => console.error(`sim adjudicator: ${e.message}`));
   const publishSecrets = options.publishSecrets ?? true;
@@ -129,7 +127,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     mandates,
     members: [],
     balances: Object.fromEntries(accounts.map((a) => [a.address, balance.toString()])),
-    bonds: Object.fromEntries(adjKeys.map((a) => [a.keys.address, { junior: bond.toString(), senior: '0' }])),
     ...(options.profile ? { profile: options.profile } : {}),
   };
   const chain = new SimChain(genesis);
@@ -139,12 +136,12 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const store = new MemoryCiphertextStore();
   const latest = new Map<Hex32, Judgment>();
   const all = new Map<Hex32, Map<string, Judgment>>();
-  const base = simRegistry(chain);
+  const base = simRegistry(chain, adjKeys.map((a) => a.keys.address));
   const registrations = base.registrations!;
   const domain = holdbackDomain(SIM_CHAIN_ID);
   const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
     const r = await registrations.get(address);
-    return r ? ({ ...r.record, pool: { ...(await base.pool!(address)), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
+    return r ? ({ ...r.record, pool: { ...noBond(TOKEN), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
   };
 
   const faucetPrincipal = worldAccount('sim-faucet-principal');
@@ -258,6 +255,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       },
     },
     adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+    caches: operators.map((o) => o.operator),
     finalEvent: (id) => {
       const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
       return e ? { seq: e.seq, hash: e.hash } : null;
@@ -288,7 +286,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     for (const id of [...open]) {
       const view = await chain.state(id);
       const s = chain.escrowState(id);
-      if (!view?.finalAt || !s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired') || awaitsAppealExpiry(s, chain.profile)) continue;
+      if (!view?.finalAt || !s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) continue;
       await retirement.retire(id, { state: s.kind, finalAt: view.finalAt });
       open.delete(id);
     }
@@ -340,7 +338,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     accounts: named.map(accountView),
     economics: {
       adjudicationFeeMin: fee.amount,
-      adjudicatorBond: bond.toString(),
       appealBondRateBps: String(rb.appealBondRateBps),
       appealFee: rb.appealFee.amount,
       defaultOutcomeSellerCompensationRateBps: String(rb.defaultOutcome.judged.sellerCompensationRateBps),

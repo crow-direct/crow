@@ -43,14 +43,11 @@ export interface Cast {
 
 export type ActorName = 'atlas' | 'tidewater' | 'bench-a' | 'bench-b' | 'bench-c' | 'swiftline';
 
-export const SWIFTLINE_BOND = 40_000n * TUSD;
-
 export interface DemoWorldOptions {
   seed?: number;
   start?: Timestamp;
   operators?: readonly string[];
   buyerBalance?: bigint;
-  bond?: bigint;
   refusals?: Readonly<Record<string, readonly ActorName[]>>;
 }
 
@@ -109,7 +106,6 @@ export async function createDemoWorld(options: DemoWorldOptions = {}): Promise<D
     const p = agentKeys(seed, principal);
     mandates.push(await mandateFor({ name: principal, key: p.signingKey, address: p.address }, agent.address, club.id, scope, start));
   }
-  const bond = (options.bond ?? 25_000n * TUSD).toString();
   const genesis: Genesis = {
     start,
     simSeed: keccak256(stringToBytes(`holdback/demo-agents/v0/${seed}/sim-beacon`)),
@@ -119,10 +115,6 @@ export async function createDemoWorld(options: DemoWorldOptions = {}): Promise<D
     mandates,
     members: [],
     balances: { [cast.atlas.address]: (options.buyerBalance ?? 10_000n * TUSD).toString() },
-    bonds: {
-      ...Object.fromEntries([cast.benchA, cast.benchB, cast.benchC].map((b) => [b.address, { junior: bond, senior: '0' }])),
-      [cast.swiftline.address]: { junior: SWIFTLINE_BOND.toString(), senior: '0' },
-    },
   };
   const chain = new SimChain(genesis);
   const addressOf = (who: ActorName): Address =>
@@ -139,7 +131,7 @@ export async function createDemoWorld(options: DemoWorldOptions = {}): Promise<D
     operators.push(
       await startOperator({
         settlement: chain,
-        registry: simRegistry(chain),
+        registry: simRegistry(chain, [cast.benchA.address, cast.benchB.address, cast.benchC.address, cast.swiftline.address]),
         signerKey: signer.signingKey,
         operatorId: id,
         env: {},

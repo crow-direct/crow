@@ -57,7 +57,7 @@ export function trustFaq(f = trustFacts()) {
           'the buyer signs an early accept;',
           'both parties sign a settlement;',
           'the seller misses its delivery deadline, which refunds the buyer;',
-          'no adjudicator decides in time, and the default outcome applies, which on the live service refunds the buyer the price and the adjudication fee. The live service pays the seller nothing on a default; bond compensation is the full protocol on SimChain only (docs/architecture.md).',
+          'no adjudicator decides in time, and the default outcome applies, which refunds the buyer the price and the adjudication fee and pays the seller nothing.',
         ],
         after: `The backstop: if funds are still held ${f.expiryMarginHours} hours after the deal’s last decision deadline, the buyer’s payment address can take them back directly from the escrow.`,
         sources: [neutralityTest, file('docs/audit/scope.md', 'In scope', 'in-scope'), ['The rules contract on Etherscan', etherscan(f.rules)], file('contracts/src/HoldbackRules.sol', '_escrowExpiry')] },
@@ -298,7 +298,6 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
   ].join('\n');
 }
 
-export const LEGAL_UPDATED = '2026-11-19';
 const LEGAL_UPDATED_WORDS = '19 November 2026';
 
 const legalParagraphs = (site) => [

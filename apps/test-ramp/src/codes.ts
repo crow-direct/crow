@@ -23,7 +23,6 @@ export function passkeyName(wallet: string, code: string): string {
 }
 
 export const MAX_LIFETIME_S = 24 * 3600;
-export const DEFAULT_LIFETIME_S = 30 * 60;
 
 export type RequestState = 'pending' | 'approved' | 'cancelled' | 'expired';
 
