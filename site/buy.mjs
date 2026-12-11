@@ -1259,8 +1259,8 @@ var init_verify = __esmMin((() => {
 	};
 	termsMessage = (t) => ({
 		...t,
-		deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable),
-		acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance),
+		deliverableHash: t.prunedTerms?.deliverableHash ?? t.privateTerms?.deliverable?.hash ?? jcsHash(t.deliverable),
+		acceptanceHash: t.prunedTerms?.acceptanceHash ?? t.privateTerms?.acceptance?.hash ?? jcsHash(t.acceptance),
 		price: amt(t.price),
 		adjudication: {
 			...t.adjudication,
