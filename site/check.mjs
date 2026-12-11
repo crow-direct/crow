@@ -405,7 +405,7 @@ if (existsSync(here('trust.html'))) {
 }
 if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   const lh = read('legal.html'), l = shownText(lh), lt = read('legal.txt');
-  for (const w of ['test network', 'No real money', 'no company yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
+  for (const w of ['test network', 'No real money', 'no terms of service yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
   for (const w of [/governing law/i, /jurisdiction/i, /\b(?:GmbH|Inc\.|Ltd\.?|LLC|S\.A\.)\b/, /complian/i, /@[a-z0-9-]+\.[a-z]/i]) expect(!w.test(l) && !w.test(lt), `site/legal.html or site/legal.txt says ${w}: the notice names no entity, jurisdiction or email address that does not exist, and claims no compliance`);
   const body = /<main[\s\S]*<\/main>/.exec(lh)?.[0] ?? '';
   expect(!/https?:\/\//.test(shownText(body)), 'site/legal.html shows a bare address: link words instead');
