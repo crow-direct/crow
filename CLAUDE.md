@@ -90,6 +90,10 @@ formal/check.sh                 # TLA+ model of the state machine (T-204); safet
 node site/build.mjs && node site/check.mjs   # the site and its agent docs (site/llms.txt)
 ```
 
+## Design guidelines
+
+Every page and interface follows `site/brand/README.md`: ten principles, the typefaces, the tokens and fourteen components, shown at crow.direct/design (Rafa, 2026-12-11). Read it before you draw or restyle anything. Take every colour, size, space, radius and duration from `site/brand/tokens.css`; a new value is a change to the guidelines, so say so in the pull request. A new control ships with all of its states.
+
 ## Cloudflare tooling
 
 Use `cf`, Cloudflare's own command-line tool, first for reading and one-off operations. Wrangler keeps everything a deploy depends on (Rafa, 2026-11-13). `cf` is a beta, so its commands can change.
@@ -127,7 +131,7 @@ Use `cf`, Cloudflare's own command-line tool, first for reading and one-off oper
 
 The spec repository's `decisions/` records the decisions (D4, deferred to Phase 2 at first, was settled by D41: the public demo settles on Sepolia) and the ADRs; `docs/reviews/` keeps the reviews the audit docs cite. Read the decisions first. The plan, the task files, work deferred until after the basic demo and the phases after Phase 2 are kept privately (`docs/private-materials.md`).
 
-The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs; ’crow ("escrow" with the "es" unsaid) is the website's logomark (Rafa, 2026-11-03). Tagline "Crow | Verifiable Infrastructure for Autonomous Commerce" (Rafa, 2026-12-07; D124, which replaced D56's tagline "Verifiable settlement for AI commerce"; D40's rule stands: privacy is each deal's choice), at crow.direct; its mark is Archibald Thorburn's 1919 hooded crow (public domain); Holdback stays the protocol's working name and EIP-712 domain.
+The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs; ’crow ("escrow" with the "es" unsaid) is the website's logomark (Rafa, 2026-11-03). Tagline "Crow | Verifiable Infrastructure for the Machine Economy" (Rafa, 2026-12-11; D136, which replaced D124's "Verifiable Infrastructure for Autonomous Commerce"; D40's rule stands: privacy is each deal's choice), at crow.direct; its mark is Archibald Thorburn's 1919 hooded crow (public domain); Holdback stays the protocol's working name and EIP-712 domain.
 
 ## Vocabulary
 

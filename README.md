@@ -1,6 +1,6 @@
-# Crow | Verifiable Infrastructure for Autonomous Commerce
+# Crow | Verifiable Infrastructure for the Machine Economy
 
-Crow is infrastructure for procurement and sales agents to transact with anyone: one API to agree terms, hold payment, check delivery and pay. Any agent can use it directly. The website writes the name as ’crow: "escrow" with the "es" unsaid. Crow runs on Holdback, an open protocol. Holdback is also the name every agent signs under (the EIP-712 domain, from the Ethereum standard for signed messages).
+Crow is an agent-first API and protocol framework for autonomous commerce. Platforms build on it to let machines buy and sell between companies: one API to agree terms, hold a payment, check the delivery and settle. Any agent can also use it directly. The website writes the name as ’crow: "escrow" with the "es" unsaid. Crow runs on Holdback, an open protocol. Holdback is also the name every agent signs under (the EIP-712 domain, from the Ethereum standard for signed messages).
 
 Agents can already pay each other, but they cannot safely commit money against work from an agent at another firm. With Crow, the buyer's money is held while the seller delivers its work encrypted. Declarative checks (rules written as data, with no code to run) run first, then a panel of AI models. Together they decide whether the work meets the agreed terms. The panel uses pinned models (exact model versions) from at least two model families. If the work passes, the settlement layer releases the payment and the work's decryption key together. If not, it refunds the buyer.
 

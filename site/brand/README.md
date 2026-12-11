@@ -1,4 +1,6 @@
-# Crow's brand kit
+# Crow's design guidelines and brand kit
+
+These guidelines hold for every page and interface Crow builds from now on (Rafa, 2026-12-11). Read the principles before you draw anything, then build from the kit. See them applied, with every token and every control in each of its states, at https://crow.direct/design (`site/design.mjs`).
 
 This folder is the only place a colour, a font stack or a component's shape is written. Every page Crow builds reads it: the home page, the 404 and problem pages, the demo page, and later Crow Control and the report pages. Change a value in `tokens.css` and it changes everywhere; `site/check.mjs` (group 15) fails the build when a page writes a colour or a font stack of its own.
 
@@ -7,28 +9,50 @@ The kit is light only. It has no dark theme and no component framework.
 | File | Holds |
 | --- | --- |
 | `tokens.css` | One `:root` block: colour, type, space, radius and width, named by role. The values are there and nowhere else. |
-| `components.css` | The twelve components below, each in a section marked `/* part: name */`. Every class starts with `ck-`. |
+| `components.css` | The fourteen components below, each in a section marked `/* part: name */`. Every class starts with `ck-`. |
 | `kit.mjs` | The CSS for a page (`kitCss`), each token's value (`TOKENS`), and one function per component that returns its HTML. |
 | `kit.d.mts` | The functions' types, for the TypeScript pages. |
 | `icons/` | The favicon set: the mark in ink on a white square (SVG, `.ico`, 16, 32, 180, 192 and 512 px PNGs, a web manifest). `iconLinks()` in `kit.mjs` writes the head's links. Regenerate with `node site/brand/icons.mjs` after the mark changes; `--check` fails when a file is stale. |
+
+## The principles
+
+1. **Set type on a scale.** Use one of the seven sizes and never one in between. Each has its own line height and letter spacing.
+2. **Keep lines short.** Stop a paragraph at 65 characters, and a column at 50.
+3. **Use two weights.** Regular and medium. A selected or hovered item changes colour, never weight, so nothing jumps.
+4. **Name colours by their job.** Every background comes with the text that sits on it, at a contrast of 4.5 to 1 or more.
+5. **Separate with space, then a hairline.** A shadow means something floats above the page: only the dialog has one.
+6. **Match the corners.** An inner corner is the outer one less the padding between them. Corners are squircles where the browser draws them.
+7. **Give every state its own look.** A control ships with rest, hover, pressed, focus, and, where they apply, selected, disabled, loading and invalid. Each must be recognisable in a still picture.
+8. **Move for a reason, and quickly.** Motion explains, confirms or guides. Controls answer in 160 ms, start fast and settle; nothing eases in. Hover effects show only where there is a mouse.
+9. **Follow the hand.** A gesture tracks the finger, keeps its speed and can be reversed half way.
+10. **Let nothing compete with the words.** Decoration stays at the edges, takes no click, and stops when it is off screen or when someone asks for less motion.
+
+They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus Andersson, Rauno Freiberg, Emil Kowalski, shadcn/ui, Base UI and Vercel's interface guidelines. The design page links each source.
+
+## Typefaces
+
+- **The name** is D-DIN Bold, written "Crow" (Rafa, 2026-12-11). It is drawn as outlines in `site/crow-word.svg`, so no page loads a font for it. D-DIN is under the SIL Open Font License. Set the name beside the mark; never retype it in another face.
+- **Everything else** is ABC Areal (Dinamo), regular and medium (Rafa, 2026-12-11). Dinamo gives it to everybody for free; its licensing terms (section 8.12) include a web licence for one domain, and crow.direct is ours. The terms forbid a public repository, so never commit the font files here, convert them or embed them in an artifact. The private repository keeps them, and the site deploy adds them (`site/fonts.mjs`). A build without them shows Arial.
+- **Code** is the system's monospace face.
 
 ## The tokens
 
 Read the names and values in `tokens.css`. In short:
 
-- **Colour.** `--page`, `--band`, `--ink`, `--ink-2`, `--ink-3`, `--line`, `--hair`. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows.
-- **Type.** `--font`, `--display` and `--mono` are the system stacks. Five sizes, `--size-note` to `--size-display`, and two weights, `--weight-strong` and `--weight-bold`.
-- **Space, radius, width.** A 4 px scale, `--space-1` to `--space-7`. Three radii: `--radius-field`, `--radius-card`, `--radius-pill`. The page is `--width` wide with a `--gutter` each side.
-- **The accent.** `--accent` is maple flare, a launch orange; `--accent-ink` is the text on it. The four seasonal tokens, `--accent-spring` to `--accent-winter`, stay for small seasonal touches (a thin rule, a chart series, a drawing).
+- **Colour.** Backgrounds: `--page`, `--card`, `--band`. Text: `--ink`, `--ink-2`, `--ink-3`. Lines: `--hair`, `--line`, and `--edge` for a field under the pointer. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows.
+- **Type.** `--font`, `--display` and `--mono` are the stacks. Seven sizes, `--size-note` to `--size-hero`, each with a `--lead-` line height and a `--track-` letter spacing. One weight above regular, `--weight-strong`.
+- **Space, radius, width.** A 4 px scale, `--space-1` to `--space-10`. Four radii, `--radius-small`, `--radius-field`, `--radius-box` and `--radius-card`, and `--radius-pill`. `--hairline` is the thinnest line the screen draws. The page is `--width` wide with a `--gutter` each side.
+- **Motion.** Three curves, `--ease-out` to appear, `--ease-move` to travel, `--ease-sheet` for the phone sheet, and four durations, `--time-hover` to `--time-sheet`.
+- **The accent.** `--accent` is ink, with `--accent-hover`, `--accent-press` and `--accent-ink`, the text on it. The four seasonal tokens, `--accent-spring` to `--accent-winter`, stay for small seasonal touches (a thin rule, a chart series, a drawing).
 - **Kept for one page.** `--demo-bubble` and the `--problems-*` tokens keep two pages' current look until Rafa picks one value (T-402, Handoff).
 
 ## The accent
 
-The accent marks the one thing a view asks the reader to do, and nothing else (Rafa, 2026-11-13: not on everything).
+The accent marks the one thing a view asks the reader to do, and nothing else (Rafa, 2026-11-13: not on everything). It is black since 2026-12-11 (Rafa; maple flare before).
 
-- **The filled button,** at most one per view: the home page's "Request early access", the demo page's call to action, the dialog's submit.
+- **The filled button,** at most one per view beside the header's own.
 - **The keyboard focus ring,** where it shows only when someone tabs.
-- **Never** on headings, eyebrows, icons, links, body text or a large area, and never as a state: paid and warn say states, with a word.
+- **Never** a state: paid and warn say states, with a word.
 
 ## The components
 
@@ -36,23 +60,23 @@ Each component has a fixed anatomy. A page places a part where it wants it; it n
 
 **1. Header bar** (`headerBar`)
 - For: the top of every page; Crow's mark and name lead home.
-- Anatomy: mark, name, links, one button.
+- Anatomy: mark, name, links, one compact filled button. The name is the drawn wordmark; a page whose name is not "Crow" sets it as text.
 - Variants: with or without the button.
-- States: links darken on hover; mark, links and button show a 2 px ink ring on keyboard focus. Links hide on a phone.
+- States: links darken and underline on hover, fade when pressed; mark, links and button show a 2 px ink ring on keyboard focus. Each is 44 px tall to tap. Links hide on a phone.
 - Do not: put a second button or a search box in it.
 
 **2. Footer** (`footer`)
 - For: the foot of every page, short and quiet; it sits at the window's foot when the page is short.
 - Anatomy: one row (mark and name, then a few links and at most one control), then a slim bar (legal line, tagline, and an optional pill; the site shows none).
 - Variants: none. A link may be marked current.
-- States: links darken on hover and show the focus ring; the current link is ink and strong. On a phone the links wrap and each is 44 px tall.
+- States: links darken and underline on hover, fade when pressed and show the focus ring; the current link is ink and strong. On a phone the links wrap and each is 44 px tall.
 - Do not: link to a page that does not exist, repeat the page's own call to action, or grow it into columns of links.
 
 **3. Button** (`button`)
 - For: the one action a view asks for.
 - Anatomy: label.
-- Variants: filled or outlined; tall (48 px) or compact (34 px).
-- States: focus ring; disabled at 60% opacity. No hover change.
+- Variants: filled or outlined; tall (48 px) or compact (36 px, 44 px to tap).
+- States: lighter on hover, darker and 3% smaller when pressed, focus ring, disabled on the band, loading (`aria-busy`).
 - Do not: put two filled buttons side by side.
 
 **4. Pill** (`pill`)
@@ -94,7 +118,7 @@ Each component has a fixed anatomy. A page places a part where it wants it; it n
 - For: a few destinations, side by side.
 - Anatomy: title, one line, chevron.
 - Variants: none.
-- States: the border darkens on hover; focus ring.
+- States: the border darkens on hover; 1% smaller when pressed; focus ring.
 - Do not: nest a button or a second link inside a card.
 
 **10. Notice** (`notice`)
@@ -112,15 +136,29 @@ Each component has a fixed anatomy. A page places a part where it wants it; it n
 - Do not: hide something the reader needs to act.
 
 **12. Dialog** (`dialog`)
-- For: one short form over the page: the early-access sign-up.
+- For: one short form over the page.
 - Anatomy: title, close, form.
-- Variants: centred on desktop; a sheet from the bottom on a phone (600 px wide or less).
+- Variants: centred on desktop; a sheet from the bottom on a phone (640 px wide or less).
 - States: opens with focus in the form; Escape, the close button or a click outside closes it; focus returns to the control that opened it.
 - Do not: put a second dialog on top of it.
 
+**13. Icon button** (`iconbutton`)
+- For: one familiar action with no room for a word: close, pause.
+- Anatomy: icon, with a name for screen readers (`aria-label`).
+- Variants: none.
+- States: band on hover, darker and 6% smaller when pressed, focus ring.
+- Do not: use it for an action people would have to guess.
+
+**14. Field** (`field`)
+- For: one line or one short paragraph someone types.
+- Anatomy: label above, field, error below it.
+- Variants: a line or a text area. A field someone may skip says "(optional)" in its label.
+- States: the edge darkens on hover; ink edge and a soft glow while typing; a red edge with the reason in words when invalid.
+- Do not: use a placeholder as the label, or set the text under 16 px, which makes a phone zoom.
+
 ## How a page reads the kit
 
-- **The site's build** (`site/build.mjs`) writes `kitCss({ parts })` at the top of `home.css`, then the home page's own layout, and builds the header, the section head, the list rows and the footer from `kit.mjs`. The problem pages inline the pill and footer parts.
+- **The home page** (`site/home.mjs`) writes `kitCss({ parts })` at the top of `home.css`, then its own layout (`site/home-layout.css`). The site's build (`site/build.mjs`) makes the header, the section head, the list rows and the footer from `kit.mjs`. The problem pages inline the pill and footer parts.
 - **The demo page's builder** (`tools/duet/replay.ts`) inlines `kitCss({ parts })` into the page's one `<style>`, so the page stays one self-contained file.
 - **Another repository** (Crow Control, the report pages) imports `kit.mjs` from a checkout of this repository at build time and inlines `kitCss()` into its own page. A page that must stay one file passes `mark: markDataUri()` so the header's mark needs no second file. A page with CSS variables of its own passes `scope` to put the tokens on one element instead of `:root`.
 - **Every page** should set `box-sizing: border-box` on all elements, as the home and demo pages do (the problem pages and the visual walkthrough do not yet, which is why their footer pill is 2 px taller), and draws its own layout around the parts. Pages that write a colour or a font stack fail `site/check.mjs`.
