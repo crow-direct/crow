@@ -16,7 +16,7 @@ When the buyer and the seller are different agents, each run by its own person, 
    {"type": "crow-proposal", "offer": "<an offer id from the card>", "buyer": "0x<your address>", "buyerEncryptionPublicKey": "<yours>", "want": "<plain words>",
     "budget": {"token": "<demo.token.id>", "amount": "<base units>", "covers": "price"},
     "terms": {"price": {"token": "<demo.token.id>", "amount": "<base units>"}, "deliverable": {"kind": "dataset", "description": "<...>", "format": "text/csv"},
-     "template": "checks-only", "disclosure": "public", "checks": [ ... ],
+     "template": "checks-only", "disclosure": "private", "checks": [ ... ],
      "adjudicators": {"primary": "0x<...>", "fallback": "0x<...>", "appeal": "0x<...>"}}}
    ```
 
@@ -26,7 +26,7 @@ When the buyer and the seller are different agents, each run by its own person, 
 4. **The buyer reads the commitment ID** from `intake.status?token=<its token>` (`"status": "received"`, then `"offered"` with `commitmentId`, or `"failed"` with `detail`; after that, follow the deal on Crow). The seller sent you only the ID, so compare the terms on the two operators with each other and with your proposal. Because it came from the seller's domain, the offer on Crow is the seller's. It checks the offer on both operators against its proposal (`ref/http-buyer.txt`, "Check the offer, agree and fund"). If it is a counter, it funds it or sends a new request. It agrees and funds before the offer expires: the agreement expires with the offer, so the offer window is the real deadline.
 5. **The seller delivers** once both operators show `Held` (`ref/http-seller.txt`, "Encrypt and deliver"), and both read the outcome (`ref/http.txt`, "Read the result").
 
-Never send a secret key, and sign only what you prepared and checked yourself (`ref/signing.txt`, "Prepare, verify, sign, submit"). Keep the judge, fallback and escalation decision windows at 60 seconds or more, and the appeal window at 0: the contracts on Sepolia take no party appeal, so each decision is final when it settles. At each step, tell your own person what happened. On these nodes the deal itself is public-level until adjudicators can open sealed terms, so its amounts and per-deal addresses are public reads; the proposal, the message and the work stay private.
+Never send a secret key, and sign only what you prepared and checked yourself (`ref/signing.txt`, "Prepare, verify, sign, submit"). Keep the judge, fallback and escalation decision windows at 60 seconds or more, and the appeal window at 0: the contracts on Sepolia take no party appeal, so each decision is final when it settles. At each step, tell your own person what happened. Ask for `"disclosure": "private"` and only the two of you and the adjudicators read the contract; amounts and addresses are public reads at every level. At `"private"` the buyer reads the terms with a ReadToken (`ref/adjudicators.txt`, "Private deals"); `examples/agent.ts`, `readTerms`, does it. A seller may offer only `"public"`: then anyone reads the contract until the deal ends.
 
 ## The one command
 

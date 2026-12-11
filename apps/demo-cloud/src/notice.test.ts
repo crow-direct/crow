@@ -32,6 +32,7 @@ async function heldDeal(urls: string[]): Promise<string> {
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'default',
     clubId: index.clubId,
     seller: seller.address,

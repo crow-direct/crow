@@ -321,7 +321,7 @@ export class BuyerSigner {
   readonly #operators: string[];
   readonly #quoteCredentialEnv: string | undefined;
   readonly #expect: Expect;
-  readonly #disclosure: string | undefined;
+  readonly #disclosure: string;
   readonly #saved: Saved;
   readonly #log: (line: string) => void;
   readonly #clockNow: () => number;
@@ -350,7 +350,7 @@ export class BuyerSigner {
     this.#operators = options.operators ?? defaultOperators();
     this.#quoteCredentialEnv = options.quoteCredentialEnv;
     this.#expect = expectOf(options.expect);
-    this.#disclosure = options.disclosure;
+    this.#disclosure = options.disclosure ?? 'private';
     this.#log = options.log ?? ((line) => console.error(line));
     this.#clockNow = options.clock ?? Date.now;
     this.address = privateKeyToAccount(s.privateKey).address.toLowerCase();

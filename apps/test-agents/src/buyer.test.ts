@@ -56,6 +56,7 @@ async function offerTo(s: Started, seller: Agent, over: J = {}): Promise<{ id: H
   const found = await seller.trusted('/.well-known/holdback.json', (x) => ({ clubId: x.demo.clubId, adjudicators: x.demo.adjudicators }));
   const role = (r: string) => found.adjudicators.find((a: J) => a.role === r).address;
   const { id, terms } = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: found.clubId, seller: seller.address,
     buyer: { address: card.buyer, encryptionPublicKey: card.buyerEncryptionPublicKey },
     adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },

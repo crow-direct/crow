@@ -35,7 +35,7 @@ export async function buyThroughSigner(o: { quoteUrl: string; store: string; sco
   if (o.expectTerms !== undefined) checkTermsFile(o.expectTerms);
   const operators = operatorsOf(o.operators);
   const seller = sellerOf(o.seller ?? (process.env['CROW_SELLER'] || undefined), o.expectTerms?.seller);
-  const buyer = await makeKeys(o.store, { paymentAddress: float, operators, seller, ...(o.log ? { log: o.log } : {}), expect: JSON.parse(process.env['CROW_EXPECT'] || '{}') });
+  const buyer = await makeKeys(o.store, { paymentAddress: float, operators, seller, disclosure: 'public', ...(o.log ? { log: o.log } : {}), expect: JSON.parse(process.env['CROW_EXPECT'] || '{}') });
   const own = o.expectTerms ? await buyer.inToken(o.expectTerms) : undefined;
   const quote = await buyer.quote(o.quoteUrl, o.scope);
   const offer = await buyer.readOffer(quote.commitmentId, own ? { defaults: own } : {});

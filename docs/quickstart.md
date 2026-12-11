@@ -69,7 +69,7 @@ submit() { curl -s "$API$(jq -r .submit.path $1)" -H 'content-type: application/
 nonce() { echo "0x$(openssl rand -hex 32)"; }
 ```
 
-**Seller offers.** A `checks-only` template: the declarative checks alone decide, so no judge panel sits. `disclosure` is the seller's choice and has no default: `public` makes the terms (not the work) public reads. The request is the seller's intent, nonce included; keep it.
+**Seller offers.** A `checks-only` template: the declarative checks alone decide, so no judge panel sits. `disclosure` is the seller's choice. This walkthrough uses `public`, which makes the terms (not the work) public reads, so that every step shows in plain curl; Crow's client helpers choose `private` (`docs/api.md`, "Private deals"). The request is the seller's intent, nonce included; keep it.
 
 ```sh
 cat > offer.request.json <<EOF
