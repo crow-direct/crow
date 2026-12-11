@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadRegistryFile } from '../../apps/adjudicator/src/registry-file.ts';
-import { judgeLists } from '../../examples/signed-verdict.ts';
+import { judgeLists, outsideFacts } from '../../examples/signed-verdict.ts';
 import { REPORT, standIn } from '../contract/stand-ins.ts';
 import { main as check } from './check.ts';
-import { main as run } from './run.ts';
+import { ACCEPTANCE, main as run } from './run.ts';
 
 const example = new URL('../../spec/examples/signed-verdict.example.json', import.meta.url).pathname;
 let out: string[];
@@ -55,6 +55,10 @@ describe('pnpm verdict', () => {
     expect(await run(['--live'])).toBe(3);
     expect(sent.mock.calls.map(([u]) => String(u))).toEqual(['https://api.crow.direct/.well-known/holdback.json']);
     expect(said()).toContain('offers no signed verdicts, so nothing was sent');
+  });
+
+  it('asks for nothing the judges cannot check', () => {
+    expect(outsideFacts({ description: 'a review', acceptance: ACCEPTANCE })).toEqual([]);
   });
 });
 
