@@ -13,7 +13,7 @@ const d = /<path[^>]*\sd="([^"]+)"/.exec(mark)?.[1];
 if (!d || (mark.match(/<path/g) ?? []).length !== 1 || !/fill-rule="evenodd"/.test(mark)) throw new Error('site/crow-mark.svg changed shape: expected one even-odd path');
 
 function polygons(path) {
-  const tokens = path.match(/[MQZ]|-?\d*\.?\d+(?:e-?\d+)?/gi), out = [];
+  const tokens = path.match(/[MQCZ]|-?\d*\.?\d+(?:e-?\d+)?/gi), out = [];
   let i = 0, cur = null, x = 0, y = 0;
   const num = () => Number(tokens[i++]);
   while (i < tokens.length) {
@@ -23,8 +23,12 @@ function polygons(path) {
       const cx = num(), cy = num(), ex = num(), ey = num();
       for (let k = 1; k <= 8; k++) { const t = k / 8, u = 1 - t; cur.push([u * u * x + 2 * u * t * cx + t * t * ex, u * u * y + 2 * u * t * cy + t * t * ey]); }
       x = ex; y = ey;
+    } else if (c === 'C') {
+      const ax = num(), ay = num(), bx = num(), by = num(), ex = num(), ey = num();
+      for (let k = 1; k <= 12; k++) { const t = k / 12, u = 1 - t; cur.push([u ** 3 * x + 3 * u * u * t * ax + 3 * u * t * t * bx + t ** 3 * ex, u ** 3 * y + 3 * u * u * t * ay + 3 * u * t * t * by + t ** 3 * ey]); }
+      x = ex; y = ey;
     } else if (c === 'Z') cur = null;
-    else throw new Error(`site/crow-mark.svg uses "${c}": this script reads only M, Q and Z`);
+    else throw new Error(`site/crow-mark.svg uses "${c}": this script reads only M, Q, C and Z`);
   }
   return out;
 }
