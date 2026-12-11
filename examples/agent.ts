@@ -71,6 +71,8 @@ export async function readTokenHeader(account: { address: string; signTypedData(
   return `Holdback-ReadToken ${b64(new TextEncoder().encode(JSON.stringify({ ...unsigned, signature: await account.signTypedData(typedOf('ReadToken', unsigned, domain)) })))}`;
 }
 
+export type Sealed = { id: Hex; terms: J; sealed: J; posted: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array } };
+
 export class Agent {
   readonly account;
   readonly operators: string[];
@@ -165,20 +167,23 @@ export class Agent {
     const signature = await this.account.signTypedData(typedOf('CommitmentTerms', terms, this.domain));
     return { id, terms, state: await this.call('POST', '/v1/commitments', { ...terms, id, signatures: { seller: signature } }) };
   }
-  async offerSealed(given: J): Promise<{ id: Hex; terms: J; state: J }> {
+  async offerSealed(given: J): Promise<{ id: Hex; terms: J; posted: J; state: J }> {
+    const made = await this.sealOffer(given);
+    return { ...made, state: await this.call('POST', '/v1/commitments', made.posted) };
+  }
+  async sealOffer(given: J): Promise<Sealed> {
     const registration = await this.registration(given.adjudicators.primary);
     const createdAt = new Date(Math.floor((await this.settlementNow()) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
     const plain = publicOfferTerms({ ...given, seller: given.seller ?? this.address }, registration, await this.rulebookHash(given.clubId), createdAt, String(given.nonce ?? freshNonce()).toLowerCase() as Hex);
     const salts = { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex };
-    return this.postSealed(sealableTerms(plain, { level: given.disclosure, sellerEncryptionPublicKey: this.encryptionPublicKey, salts }));
+    return this.sealAndSign(sealableTerms(plain, { level: given.disclosure, sellerEncryptionPublicKey: this.encryptionPublicKey, salts }));
   }
-  async postSealed(terms: J): Promise<{ id: Hex; terms: J; sealed: J; posted: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array }; state: J }> {
+  async sealAndSign(terms: J): Promise<Sealed> {
     if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal('the terms name an encryption key for the seller that this agent does not hold');
     if (this.encryptionSecretKey.every((b) => b === 0)) refusal('this agent holds no encryption key of its own (its secret is 32 zero bytes), so anyone could open terms sealed to it: give it one before it offers a private deal');
     const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
     const signature = await this.account.signTypedData(typedOf('CommitmentTerms', terms, this.domain));
-    const posted = { ...sealed, id, signatures: { seller: signature } };
-    return { id, terms, sealed, posted, keys, state: await this.call('POST', '/v1/commitments', posted) };
+    return { id, terms, sealed, posted: { ...sealed, id, signatures: { seller: signature } }, keys };
   }
   operatorFeeSchedule = (): Promise<J | null> => this.trusted('/.well-known/holdback.json', (x) => x.fees?.operator ?? null);
   async agreeAndFund(terms: J, maxTotal: bigint): Promise<J> {
@@ -340,7 +345,8 @@ export class Agent {
       ...given, rulebookHash: await this.rulebookHash(given.clubId), registration, createdAt, seller: this.address, sellerEncryptionPublicKey: this.encryptionPublicKey,
       nonce: freshNonce().toLowerCase() as Hex, salts: { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex },
     });
-    return this.postSealed(terms);
+    const made = await this.sealAndSign(terms);
+    return { ...made, state: await this.call('POST', '/v1/commitments', made.posted) };
   }
 
   async trustedPrivate<T = J>(path: string, id: Hex, pick: (x: J) => T = (x) => x): Promise<T> {

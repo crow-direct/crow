@@ -83,6 +83,7 @@ export type Options = {
   operators?: string[];
   quoteCredentialEnv?: string | undefined;
   expect?: Expect | undefined;
+  disclosure?: 'private' | 'judgment' | 'public' | undefined;
   clock?: (() => number) | undefined;
   log?: ((line: string) => void) | undefined;
 };
@@ -320,6 +321,7 @@ export class BuyerSigner {
   readonly #operators: string[];
   readonly #quoteCredentialEnv: string | undefined;
   readonly #expect: Expect;
+  readonly #disclosure: string | undefined;
   readonly #saved: Saved;
   readonly #log: (line: string) => void;
   readonly #clockNow: () => number;
@@ -348,6 +350,7 @@ export class BuyerSigner {
     this.#operators = options.operators ?? defaultOperators();
     this.#quoteCredentialEnv = options.quoteCredentialEnv;
     this.#expect = expectOf(options.expect);
+    this.#disclosure = options.disclosure;
     this.#log = options.log ?? ((line) => console.error(line));
     this.#clockNow = options.clock ?? Date.now;
     this.address = privateKeyToAccount(s.privateKey).address.toLowerCase();
@@ -437,7 +440,7 @@ export class BuyerSigner {
   }
 
   async quote(quoteUrl: string, scope: unknown, options?: unknown): Promise<Quote> {
-    const disclosure = this.#expect.disclosure;
+    const asked = this.#expect.disclosure ?? this.#disclosure;
     if (this.#saved.commitmentId) throw new Error(`this key already serves ${this.#saved.commitmentId}: one key, one deal. Call makeKeys for another deal`);
     const u = new URL(quoteUrl);
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) throw new Error(`the quote URL must be https (or http on this machine), not ${u.protocol}//${u.hostname}`);
@@ -451,13 +454,19 @@ export class BuyerSigner {
     if (options === undefined) delete this.#saved.options;
     else this.#saved.options = options;
     save(this.store, this.#saved);
-    const res = await fetch(quoteUrl, {
+    const ask = (disclosure: string | undefined) => fetch(quoteUrl, {
       method: 'POST',
       redirect: 'manual',
-      headers: { 'content-type': 'application/json', 'idempotency-key': this.#saved.quoteKey, ...(credential ? { authorization: `Bearer ${credential}` } : {}) },
+      headers: { 'content-type': 'application/json', 'idempotency-key': this.#saved.quoteKey!, ...(credential ? { authorization: `Bearer ${credential}` } : {}) },
       body: JSON.stringify({ buyer: this.address, buyerEncryptionPublicKey: this.encryptionPublicKey, ...(this.#saved.paymentAddress === undefined ? {} : { buyerPaymentAddress: this.#saved.paymentAddress }), scope, ...(options === undefined ? {} : { options }), ...(disclosure === undefined ? {} : { disclosure }) }),
       signal: AbortSignal.timeout(120_000),
     });
+    let res = await ask(asked);
+    if (res.status === 400 && asked !== undefined && this.#expect.disclosure === undefined) {
+      this.#saved.quoteKey = crypto.randomUUID();
+      save(this.store, this.#saved);
+      res = await ask(undefined);
+    }
     if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
     const q = (await res.json().catch(() => null)) as J;
     const why = typeof q?.detail === 'string' ? `: ${q.detail.replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}` : '';
@@ -606,6 +615,7 @@ export class BuyerSigner {
     }
     const { offer } = await this.#served(id);
     if (this.#saved.seller !== undefined && offer.seller !== this.#saved.seller) refuse(sellerDiffers(offer.seller, this.#saved.seller));
+    if (this.#disclosure === 'private' && offer.disclosure.level === 'public') this.#log('This seller offers at disclosure level public: anyone can read this contract through the operators until the deal ends. To buy only on private terms, set expect.disclosure to "private" (CROW_EXPECT).');
     const { pin, agent } = await this.#connect();
     for (const w of [...moneyAddressWarnings('payout', offer.sellerPayoutAddress, pin, offer.adjudicators), ...moneyAddressWarnings('payment', offer.buyerPaymentAddress, pin, offer.adjudicators)]) this.#log(w);
     const { clock, timeline } = await this.#clock(agent.sources(), offer);

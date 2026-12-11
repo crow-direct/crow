@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,5 +144,30 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
     closers.push(() => records.close());
     const r = await fetch(`${records.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scope: { deal: q.commitmentId } }) });
     expect([r.status, ((await r.json()) as J).detail]).toEqual([400, expect.stringContaining('that deal is private')]);
+  });
+
+  it('a buyer that prefers private still buys from a seller that rejects a field it does not know, and says the contract is public', async () => {
+    const { running } = await seller();
+    const bodies: J[] = [];
+    const strict = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      bodies.push(body);
+      if (Object.keys(body).some((k) => !['buyer', 'buyerEncryptionPublicKey', 'scope'].includes(k))) return void res.writeHead(400, { 'content-type': 'application/json' }).end('{"detail":"unknown field"}');
+      const r = await fetch(`${running.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': String(req.headers['idempotency-key']) }, body: JSON.stringify(body) });
+      res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
+    });
+    await new Promise<void>((r) => strict.listen(0, '127.0.0.1', r));
+    closers.push(() => new Promise<void>((r) => strict.close(() => r())));
+    const url = `http://127.0.0.1:${(strict.address() as AddressInfo).port}/quote`;
+    const said: string[] = [];
+    const b = await makeKeys(folder('private-buyer-'), { operators: [...demo.urls], disclosure: 'private', log: (l) => said.push(l) });
+    const q = await b.quote(url, SCOPE);
+    expect(bodies.map((x) => x.disclosure)).toEqual(['private', undefined]);
+    expect((await b.readOffer(q.commitmentId)).disclosure.level).toBe('public');
+    expect(said.join('\n')).toContain('anyone can read this contract');
+    const insists = await makeKeys(folder('private-buyer-'), { operators: [...demo.urls], expect: { disclosure: 'private' }, log: () => {} });
+    await expect(insists.quote(url, SCOPE)).rejects.toThrow(/answered 400/);
   });
 });
