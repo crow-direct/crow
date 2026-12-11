@@ -449,6 +449,25 @@ A buyer proposes a price to a seller it found by the seller's card; the seller a
 - **Who sees what.** Each operator posted to sees who asks whom, when, and the ciphertext's size; only the seller's key opens the proposal. Once the seller offers, the offer is public like any deal at its level.
 - **Limits** (discovery `limits.requests`): 24,576 bytes a body (413 with `maxBytes`) and 7 days' retention at most; the public demo keeps 100 new requests per client per node a day and 2,000 in all (429). A request counts against the client's write budget, and once stored against its signer's.
 
+### Signed verdicts (ADR-0074)
+
+Two sides sign terms with no price, the seller sends its work, and the adjudicator signs a verdict on it. **Nothing is held, and nobody is made to pay.** This is a service an adjudicator offers beside the protocol, so the neutrality and hold guarantees do not apply: if the named adjudicator goes offline, no verdict comes. Any adjudicator can offer the same service from `spec/schemas/signed-verdict.schema.json`; it needs no chain and nothing from Crow.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| POST | `/v1/verdicts` | `VerdictPost`: the sealed `terms`, both `signatures`, and from the second call the sealed `work` | 200 `{termsId, state, acceptance}`. Never a verdict |
+| GET | `/v1/verdicts/{termsId}` | — (`Authorization: Signed-Verdict-Read`, signed by the buyer or the seller) | `{termsId, state, acceptance, attempts, attemptsUsed, verdicts}` |
+
+- **Signing domain:** `{name: "Signed Verdict", version: "1"}`, with no chain ID and no contract address, so no settlement contract accepts one of these signatures. Ordinary keys only (ECDSA), because the verdict must be checkable without a chain.
+- **Order:** the terms first. The adjudicator answers with a signed acceptance that fixes its panel seeds and names a key for the work. The seller signs the work over that acceptance and seals it to that key. Poll the read until `state` is not `judging`.
+- **The same work gives the first verdict.** The key is the terms and the SHA-256 of the work. New work is a new attempt, and the verdict shows "attempt 2 of 3". A refusal uses no attempt. An accept ends the terms.
+- **Judges:** the public demo seats the same three judges on every panel.
+- **Outcomes:** `accept`, `reject` and `inconclusive` (the judges did not settle it). There is no fallback and no appeal.
+- **Two signatures are not two companies.** One company can hold both keys, and two sides that both want an accept can sign new terms until they get one. Know who holds the buyer's key before you rely on a verdict.
+- **What is kept:** the terms as hashes, the signatures, the scores, and the check details sealed to the two sides. The terms' text and the work are opened in memory and dropped, so send the terms again with each piece of work.
+- **Limits on the public demo:** `signedVerdicts` in discovery states the daily limit on live judge calls, which is apart from the one funded deals use, and the largest work it takes. A check that compares against a second file is not supported.
+- **Check a verdict offline:** `pnpm verdict:check <file>`.
+
 ### Feedback and issue reports
 
 An operator service, not protocol (D39, T-032): each operator runs its own, and nothing on the settlement layer changes.

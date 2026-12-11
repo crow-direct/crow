@@ -14,3 +14,4 @@ examples/setup-publish.test.ts
 examples/deal-record-chain.test.ts
 apps/demo-cloud/src/private.anvil.test.ts
 apps/demo-cloud/src/untaken-offers.anvil.test.ts
+apps/demo-cloud/src/signed-verdict.anvil.test.ts
