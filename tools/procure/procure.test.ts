@@ -1699,7 +1699,7 @@ describe('a vault client failure names its cause', () => {
   });
 });
 
-describe('a request that names a seller (gofer#26)', () => {
+describe('a request that names a seller (ops-agent#26)', () => {
   const named = () => rulesWith((r) => { r.vendors[0].name = "Crow's test seller"; r.vendors[0].aliases = ['test seller']; });
   const twoSellers = () => rulesWith((r) => { r.vendors[0].name = "Crow's test seller"; r.vendors.push({ id: 'protocols-co', name: 'Protocols Co', seller: OTHER, policy: 'auto' }); });
   const seen: string[] = [];
