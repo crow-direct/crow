@@ -75,7 +75,7 @@ describe('spec/', () => {
 
   it('moves every schema $id to v0.25 and moves the commitment schemaVersion to 0.9', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.24\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.25\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.9');
