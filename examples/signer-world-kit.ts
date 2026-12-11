@@ -70,7 +70,7 @@ export async function serveSeller(operators: string[], found: J, token: string, 
 }
 
 export async function rulesForWorld(w: World, c: Cast, store: () => string, chain: J = { network: 'simchain' }): Promise<J> {
-  const probe = await makeKeys(store(), { operators: w.urls, paymentAddress: c.float, log: () => {} });
+  const probe = await makeKeys(store(), { disclosure: 'public', operators: w.urls, paymentAddress: c.float, log: () => {} });
   const q = await probe.quote(w.seller.quoteUrl, 'rows');
   const t = (await (await fetch(`${w.urls[0]}/v1/commitments/${q.commitmentId}/terms`)).json()) as J;
   const a = t.adjudication;
@@ -91,7 +91,7 @@ export const balance = async (w: World, a: string) => BigInt(((await (await fetc
 export type UpToPayment = { buyer: BuyerSigner; id: Hex; terms: J; file: J; dir: string; files: PaymentFile[] };
 export async function upToPayment(w: World, float: string, store: () => string): Promise<UpToPayment> {
   const dir = store();
-  const buyer = await makeKeys(dir, { operators: w.urls, paymentAddress: float, log: () => {} });
+  const buyer = await makeKeys(dir, { disclosure: 'public', operators: w.urls, paymentAddress: float, log: () => {} });
   const q = await buyer.quote(w.seller.quoteUrl, 'rows');
   const offer = await buyer.readOffer(q.commitmentId);
   await buyer.checkOffer(q.commitmentId, offer);

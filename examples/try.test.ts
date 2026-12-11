@@ -78,17 +78,17 @@ describe('try.ts', () => {
     expect(r.out).toMatch(/\ndone +commitment 0x[0-9a-f]{64} Refunded\n$/);
   }, 60_000);
 
-  it('refuses to sign an offer an operator altered, and exits 3 naming the field', async () => {
+  it('refuses to sign a funding an operator altered, and exits 3 naming the field', async () => {
     const lying = await serve((path, body) => {
-      if (path !== '/v1/prepare/offer') return body;
+      if (path !== '/v1/prepare/agree-and-fund') return body;
       const prepared = JSON.parse(body);
-      prepared.submit.body.price.amount = '9000000000';
+      prepared.submit.body.fund.value = '9000000000';
       return JSON.stringify(prepared);
     });
     try {
       const r = await node([here('./try.ts')], lying.urls);
       expect(r.code, r.out).toBe(3);
-      expect(r.out).toMatch(/^refused at offer: refusing to sign: body\.price\.amount differs from what you asked for$/m);
+      expect(r.out).toMatch(/^refused at fund: refusing to sign: body\.fund\.value differs from what you asked for$/m);
       expect(r.out).not.toMatch(/^done /m);
     } finally {
       await lying.close();
@@ -100,7 +100,7 @@ describe('try.ts', () => {
     try {
       const r = await node([here('./try.ts')], lying.urls);
       expect(r.code, r.out).toBe(3);
-      expect(r.out).toMatch(/^refused at check: refusing to agree: the terms the operators serve are not the ones the seller sent$/m);
+      expect(r.out).toMatch(/^refused at check: refusing to sign: the opened terms are not the commitment you asked for$/m);
       expect(r.out).not.toMatch(/^fund /m);
     } finally {
       await lying.close();

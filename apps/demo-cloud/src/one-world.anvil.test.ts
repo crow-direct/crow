@@ -38,6 +38,7 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
       const before = await s.agent.club(d.demo.clubId);
       expect(before.rulebook.randomness).toEqual({ source: 'sim' });
       const request = (seller: string) => ({
+        disclosure: 'public' as const,
         template: 'checks-only',
         clubId: d.demo.clubId,
         seller,
@@ -52,7 +53,7 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
       const old = await s.agent.offer(request(s.agent.address));
       await untilBoth(b.agent, old.id, ['AcceptedByAdjudicator'], 30_000);
       expect((await b.agent.agreeAndFund(old.terms, 40_000_000n)).escrowState).toBe('Held');
-      const req = { nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`, disclosure: 'public', ...request(s2.agent.address) };
+      const req = { nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`, ...request(s2.agent.address) };
       const stale = await s2.agent.sign(await s2.agent.call('POST', '/v1/prepare/offer', req), { kind: 'offer', request: req, registration: await s2.agent.registration(primary), rulebookHash: before.rulebookHash as Hex });
 
       const chain = chainOf();

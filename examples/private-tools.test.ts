@@ -116,7 +116,7 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
     const q = (await r.json()) as J;
     expect(Object.keys(q).sort()).toEqual(['commitmentId', 'expiresAt', 'fees', 'price']);
     expect(((await (await fetch(`${demo.urls[0]}/v1/commitments/${q.commitmentId}/terms`)).json()) as J).disclosure).toEqual({ level: 'public' });
-    const { done, offer } = await buy(await buyer(), running);
+    const { done, offer } = await buy(await makeKeys(folder('private-buyer-'), { operators: [...demo.urls], disclosure: 'public', log: () => {} }), running);
     expect([done.outcome, offer.disclosure.level]).toEqual(['Released', 'public']);
   }, 60_000);
 
