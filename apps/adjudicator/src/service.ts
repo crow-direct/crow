@@ -5,8 +5,13 @@ import {
   deliveryHash,
   makeDealSecret,
   err,
+  encryptJson,
+  hidesBodies,
   isSealed,
+  lackingEnvelopes,
   ok,
+  openCommitment,
+  openJson,
   problem,
   sealJudgment,
   signDealKey,
@@ -15,6 +20,7 @@ import {
   verifyDealKey,
   verifyMessage,
   wholeSecond,
+  type AcceptanceSpec,
   type AdjudicatorAcceptance,
   type AdjudicatorPolicy,
   type AdjudicatorRegistration,
@@ -29,11 +35,13 @@ import {
   type Judgment,
   type Problem,
   type Result,
+  type SealedKey,
+  type Sha256,
   type Timestamp,
   type TokenAmount,
 } from '@holdback/core';
-import { ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
+import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, referenceLookups, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -81,7 +89,6 @@ export interface AdjudicatorConfig {
   provider: JudgeProvider;
   settlement: AdjudicatorSettlement;
   affiliations?: string[];
-  acceptSealedUnread?: boolean;
   offerGate?: (c: DecisionTask['commitment']) => Promise<Problem | null>;
   acceptLimit?: {
     check(c: DecisionTask['commitment']): Promise<Problem | null>;
@@ -109,12 +116,13 @@ export interface KeptJudgment {
   published: boolean;
 }
 
-export interface KeptDraft {
-  kind: 'draft';
+interface Draft {
   draft: JudgmentDraft;
   deliveryHash: Hex32;
   seed: Hex32;
 }
+
+export type KeptDraft = ({ kind: 'draft' } & Draft) | { kind: 'draft-sealed'; hash: Hex32; ciphertext: string; key: SealedKey };
 
 export interface JudgedStore {
   get(key: string): Promise<KeptJudgment | KeptDraft | null | undefined>;
@@ -218,7 +226,7 @@ export class Adjudicator {
   readonly #cfg: AdjudicatorConfig;
   readonly #account;
   readonly #judged = new Map<string, Judged>();
-  readonly #drafts = new Map<string, Omit<KeptDraft, 'kind'>>();
+  readonly #drafts = new Map<string, Draft>();
   readonly #cured = new Map<string, Judgment>();
   readonly #port: AdjudicatorSettlement;
   readonly #limitMs: number;
@@ -380,7 +388,7 @@ export class Adjudicator {
       await this.#unit(c.id, async () => {
         try {
           const declined =
-            this.#termsMismatch(c) ?? this.#turnProblem(c, 'fallback', { consented: c.adjudication.adjudicator.toLowerCase() === this.address }) ?? (await this.#runnable(c, 'fallback'));
+            this.#termsMismatch(c) ?? this.#turnProblem(c, 'fallback', { consented: c.adjudication.adjudicator.toLowerCase() === this.address }) ?? (await this.#runnableOpened(c, 'fallback'));
           if (declined) report.refused.push({ commitmentId: c.id, problem: declined });
           else if ((await port.triggerFallback(c.id)).ok) report.triggered.push(c.id);
         } catch (e) {
@@ -526,11 +534,12 @@ export class Adjudicator {
     else report.refused.push({ commitmentId: task.commitment.id, problem: sent.error });
   }
 
-  async #accept(c: DecisionTask['commitment']): Promise<Result<AdjudicatorAcceptance, Problem>> {
-    const { adjudication } = c;
+  async #accept(offered: DecisionTask['commitment']): Promise<Result<AdjudicatorAcceptance, Problem>> {
+    const { adjudication } = offered;
     if (adjudication.adjudicator.toLowerCase() !== this.address) return err(problem('not_your_turn', 'not the primary adjudicator'));
-    const declined = this.#offerProblem(c) ?? (await this.#referenceProblem(c)) ?? (await this.#cfg.offerGate?.(c)) ?? null;
-    if (declined) return err(declined);
+    const taken = await this.#openOffer(offered);
+    if (!taken.ok) return taken;
+    const c = taken.value;
     const limited = (await this.#cfg.acceptLimit?.take(c)) ?? null;
     if (limited) return err(limited);
     let submitted = false;
@@ -564,9 +573,6 @@ export class Adjudicator {
 
   #offerProblem(c: DecisionTask['commitment']): Problem | null {
     const { adjudication } = c;
-    if (isSealed(c) && !this.#cfg.acceptSealedUnread) {
-      return problem('adjudicator_unavailable', `${this.#cfg.name} cannot open sealed terms yet (ADR-0024, T-207): it declines private and judgment offers rather than accept a deal it could not judge; offer at disclosure public`);
-    }
     try {
       wrapKey(ContentKey.fromBytes(new Uint8Array(32).fill(1)), decodePublicKey(c.buyerEncryptionPublicKey));
     } catch {
@@ -584,19 +590,47 @@ export class Adjudicator {
     }
     const own = withdrawnProblem(this.policy, this.#kept) ?? registryMarkProblem(this.#cfg.registry.hash, this.#kept);
     if (own) return own;
-    return this.#termsMismatch(c) ?? this.#windowsProblem(c) ?? this.#feeProblem(c) ?? this.#checkKindProblem(c);
+    return this.#termsMismatch(c) ?? this.#windowsProblem(c) ?? this.#feeProblem(c) ?? this.#envelopeProblem(c);
+  }
+
+  #envelopeProblem(c: DecisionTask['commitment']): Problem | null {
+    const { adjudicator, fallbackAdjudicator, appealAdjudicator } = c.adjudication;
+    const lacking = lackingEnvelopes(c, [adjudicator, fallbackAdjudicator, appealAdjudicator]);
+    if (!lacking.length) return null;
+    return problem('invalid_terms', `the sealed terms carry no envelope for ${lacking.join(' and ')}: seal the deliverable and the acceptance once to each adjudicator the terms name, or the deal could not be judged if its turn came (ADR-0024 §5)`);
+  }
+
+  async #openOffer(c: DecisionTask['commitment']): Promise<Result<DecisionTask['commitment'], Problem>> {
+    const visible = this.#offerProblem(c);
+    if (visible) return err(visible);
+    const opened = await this.#opened(c);
+    if (!opened.ok) return opened;
+    const declined = this.#checkKindProblem(opened.value) ?? (await this.#referenceProblem(opened.value)) ?? (await this.#cfg.offerGate?.(opened.value));
+    return declined ? err(declined) : opened;
+  }
+
+  #opened(c: DecisionTask['commitment']): Promise<Result<DecisionTask['commitment'], Problem>> {
+    return openCommitment(c, this.address, this.#cfg.encryptionSecretKey);
+  }
+
+  async filesNamed(c: DecisionTask['commitment']): Promise<Sha256[] | null> {
+    const opened = await this.#opened(c);
+    return opened.ok ? referenceLookups(opened.value.acceptance.deterministicChecks).map((r) => r.sha256) : null;
   }
 
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
     const unrun = c.acceptance?.deterministicChecks?.find((k) => !CHECK_TYPES.has(k.type));
     if (!unrun) return null;
-    const base = `${this.#cfg.name} does not run the check kind ${unrun.type}, which check ${unrun.id} names`;
+    const base = hidesBodies(c) ? `${this.#cfg.name} does not run a check kind the sealed terms name` : `${this.#cfg.name} does not run the check kind ${unrun.type}, which check ${unrun.id} names`;
     if (role === 'offer') return problem('adjudicator_unavailable', `${base}, so it declines the offer; checkKinds on its adjudicator record lists the kinds it runs`);
     return problem('adjudicator_unavailable', `${base}, so as ${role} adjudicator it signs no decision; the deal passes to the next adjudicator or its default outcome, which returns the price and the fee`);
   }
 
   async declines(c: DecisionTask['commitment'], role: DecisionTask['role']): Promise<Problem | null> {
-    if (role === 'primary') return this.#offerProblem(c) ?? (await this.#referenceProblem(c)) ?? (await this.#cfg.offerGate?.(c)) ?? (await this.#cfg.acceptLimit?.check(c)) ?? null;
+    if (role === 'primary') {
+      const taken = await this.#openOffer(c);
+      return taken.ok ? ((await this.#cfg.acceptLimit?.check(taken.value)) ?? null) : taken.error;
+    }
     const consented = c.adjudication.adjudicator.toLowerCase() === this.address;
     return this.#termsMismatch(c) ?? this.#turnProblem(c, role, { consented, ahead: true }) ?? (await this.#runnable(c, role));
   }
@@ -707,6 +741,11 @@ export class Adjudicator {
     return this.#seatProblem(policy.value.policy, role, judges.value.registry) ?? (await this.#referenceProblem(c));
   }
 
+  async #runnableOpened(c: DecisionTask['commitment'], role: DecisionTask['role']): Promise<Problem | null> {
+    const opened = await this.#opened(c);
+    return opened.ok ? this.#runnable(opened.value, role) : opened.error;
+  }
+
   #referenceReader(): { read: (uri: string) => Promise<Uint8Array>; timedOut: () => StoreReadTimeout | undefined } {
     let late: StoreReadTimeout | undefined;
     return {
@@ -726,16 +765,19 @@ export class Adjudicator {
     if (!unavailable.length) return null;
     const late = timedOut();
     if (late) throw late;
-    return problem('adjudicator_unavailable', `${this.#cfg.name} serves a deal only when its store holds every reference the terms name, and the reference ${describeUnavailable(unavailable)}: upload it with POST /v1/ciphertext to the store this adjudicator reads; it reconsiders the deal on each pass (an offer until it expires, a takeover until fallbackBy)`);
+    return problem('adjudicator_unavailable', `${this.#cfg.name} serves a deal only when its store holds every reference the terms name, and the reference ${hidesBodies(c) ? 'a check in the sealed terms names is not one it can read' : describeUnavailable(unavailable)}: upload it with POST /v1/ciphertext to the store this adjudicator reads; it reconsiders the deal on each pass (an offer until it expires, a takeover until fallbackBy)`);
   }
 
-  async decideTask(task: DecisionTask): Promise<Result<Outcome, Problem>> {
-    const key = judgedKey(task);
+  async decideTask(given: DecisionTask): Promise<Result<Outcome, Problem>> {
+    const key = judgedKey(given);
     const early = this.#judged.get(key);
-    if (this.#cfg.judgedStore && early?.published && early.outcome === 'reject' && early.record.deliveryHash === deliveryHash(task.delivery)) {
-      const until = holdUntil(task, 'reject', early.record.decidedAt);
+    if (this.#cfg.judgedStore && early?.published && early.outcome === 'reject' && early.record.deliveryHash === deliveryHash(given.delivery)) {
+      const until = holdUntil(given, 'reject', early.record.decidedAt);
       if (until && Date.parse(this.#port.now()) < Date.parse(until)) return ok({ decision: null, record: early.record, heldUntil: until });
     }
+    const opened = await this.#opened(given.commitment);
+    if (!opened.ok) return opened;
+    const task = { ...given, commitment: opened.value };
     const pre = await this.#preflight(task);
     if (!pre.ok) return pre;
     let judged = this.#judged.get(key);
@@ -772,7 +814,7 @@ export class Adjudicator {
     return ok({ decision: await this.#sign(task, pre.value, judged), record: judged.record });
   }
 
-  async #heldDraft(key: string): Promise<Result<Omit<KeptDraft, 'kind'> | null, Problem>> {
+  async #heldDraft(key: string): Promise<Result<Draft | null, Problem>> {
     const inMemory = this.#drafts.get(key);
     if (inMemory) return ok(inMemory);
     const store = this.#cfg.judgedStore;
@@ -783,10 +825,27 @@ export class Adjudicator {
     } catch (e) {
       return err(problem('adjudicator_unavailable', `the store of judged results did not answer (${errorClass(e)}); not judged, retrying (no record)`));
     }
-    if (!kept || !('kind' in kept) || kept.kind !== 'draft') return ok(null);
-    const held = { draft: kept.draft, deliveryHash: kept.deliveryHash, seed: kept.seed };
+    if (!kept || !('kind' in kept)) return ok(null);
+    let draft: Draft;
+    try {
+      draft = kept.kind === 'draft' ? kept : ((await openJson(kept.ciphertext, draftAad(key), unwrapKey(kept.key, this.#cfg.encryptionSecretKey), kept.hash)) as Draft);
+    } catch (e) {
+      return err(problem('adjudicator_unavailable', `the panel's kept result does not open (${errorClass(e)}); not judged again, retrying (no record)`));
+    }
+    const held: Draft = { draft: draft.draft, deliveryHash: draft.deliveryHash, seed: draft.seed };
     this.#drafts.set(key, held);
     return ok(held);
+  }
+
+  async #sealDraft(key: string, held: Draft): Promise<KeptDraft> {
+    const body = JSON.parse(JSON.stringify(held)) as Draft;
+    const contentKey = ContentKey.fromBytes((this.#cfg.random ?? systemRandom)(CONTENT_KEY_BYTES));
+    return {
+      kind: 'draft-sealed',
+      hash: canonicalKeccak(body),
+      ciphertext: await encryptJson(body, draftAad(key), contentKey, this.#cfg.random),
+      key: wrapKey(contentKey, encryptionKeyPairFromSecretKey(this.#cfg.encryptionSecretKey).publicKey),
+    };
   }
 
   async #hasKept(key: string): Promise<Result<boolean, Problem>> {
@@ -950,16 +1009,18 @@ export class Adjudicator {
         aggregate: { decision: 'reject', weightedScore: null, reasons: [ZERO_SCORE_REASON(intaken.error.code), ...(defect ? [`defect ${defect}: no cure fits before deliverBy, so it rejects (adjudication.md 8.4)`] : [])] },
       };
     } else {
+      const acceptance = hidesBodies(commitment) ? namedByPosition(commitment.acceptance) : commitment.acceptance;
+      const quiet = (why: string) => (hidesBodies(commitment) ? 'the panel cannot run on the sealed terms' : why);
       const size = appeal ? policy.appealPanelSize : policy.panelSize;
       const familiesAvailable = new Set(registry.active.map((e) => e.family)).size;
       const minFamilies = appeal ? Math.max(policy.minFamilies, Math.min(policy.minFamiliesAppeal, familiesAvailable)) : policy.minFamilies;
-      const plan = panelPlan({ registry, seed, commitmentId: id, size, minFamilies, criteria: commitment.acceptance.rubric.criteria });
-      if (!plan.ok) return err(problem('invalid_terms', `panel: ${plan.error}`));
+      const plan = panelPlan({ registry, seed, commitmentId: id, size, minFamilies, criteria: acceptance.rubric.criteria });
+      if (!plan.ok) return err(problem('invalid_terms', quiet(`panel: ${plan.error}`)));
       const refs = this.#referenceReader();
-      const loaded = await loadReferences(commitment.acceptance.deterministicChecks, refs.read);
+      const loaded = await loadReferences(acceptance.deterministicChecks, refs.read);
       if (loaded.unavailable.length) {
         const late = refs.timedOut();
-        return err(problem('adjudicator_unavailable', `reference files unavailable from this adjudicator's store: ${describeUnavailable(loaded.unavailable)}${late ? ` (it did not answer within ${late.ms} ms)` : ''}; not judged, retrying (no record)`));
+        return err(problem('adjudicator_unavailable', `reference files unavailable from this adjudicator's store: ${hidesBodies(commitment) ? 'a check in the sealed terms names one it cannot read' : describeUnavailable(loaded.unavailable)}${late ? ` (it did not answer within ${late.ms} ms)` : ''}; not judged, retrying (no record)`));
       }
       const references = loaded.references;
       if (!held.value) {
@@ -968,7 +1029,7 @@ export class Adjudicator {
       }
       const run = held.value ? ok(held.value.draft) : await runPipeline({
         intake: intaken.value,
-        acceptance: commitment.acceptance,
+        acceptance,
         deliverable: { description: commitment.deliverable.description, format: commitment.deliverable.format },
         policy: {
           ...roleNumbers(policy, appeal),
@@ -988,7 +1049,7 @@ export class Adjudicator {
         references,
         ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
-      if (!run.ok) return run;
+      if (!run.ok) return err(problem(run.error.type, quiet(run.error.detail)));
       if (!held.value) this.#drafts.set(key, { draft: run.value, deliveryHash: dHash, seed });
       draft = run.value;
     }
@@ -1003,7 +1064,7 @@ export class Adjudicator {
       let lost = '';
       if (held && store) {
         try {
-          await store.put(`${key}|draft`, { kind: 'draft', ...held });
+          await store.put(`${key}|draft`, hidesBodies(commitment) ? await this.#sealDraft(key, held) : { kind: 'draft', ...held });
         } catch (w) {
           lost = `; the store of judged results did not keep the panel's result (${errorClass(w)}), so a restart before the record builds would run the panel again`;
         }
@@ -1126,6 +1187,16 @@ export class Adjudicator {
     return { ...sealed, recordHash, signature };
   }
 }
+
+export function namedByPosition(a: AcceptanceSpec): AcceptanceSpec {
+  return {
+    ...a,
+    deterministicChecks: a.deterministicChecks.map((k, i) => ({ ...k, id: `check-${i + 1}` })),
+    rubric: { ...a.rubric, criteria: a.rubric.criteria.map((k, i) => ({ ...k, id: `criterion-${i + 1}` })) },
+  };
+}
+
+const draftAad = (key: string): Uint8Array<ArrayBuffer> => Uint8Array.from(stringToBytes(`holdback/adjudicator-draft/v1:${key}`));
 
 function notesReaders(c: DecisionTask['commitment']): Recipient[] {
   const readers: Recipient[] = [{ recipient: c.buyer, publicKey: decodePublicKey(c.buyerEncryptionPublicKey) }];

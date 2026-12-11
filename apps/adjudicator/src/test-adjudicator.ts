@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AdjudicatorPolicy, AdjudicatorRegistration, AdjudicatorRole, Address, AnyCommitment, Commitment, Hex32, HoldbackDomain, TokenAmount } from '@holdback/core';
+import { isPruned, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type AnyCommitment, type Commitment, type EscrowState, type Hex32, type HoldbackDomain, type Sha256, type TokenAmount } from '@holdback/core';
 import { fakeProvider, type FakeScript, type JudgeProvider, type LoadedRegistry } from '@holdback/judgment';
 import { keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -80,7 +80,6 @@ export interface TestAdjudicatorOptions {
   kept?: KeptPolicies;
   keptRegistries?: ReadonlyArray<KeptRegistry>;
   provider?: JudgeProvider;
-  acceptSealedUnread?: boolean;
   offerGate?: AdjudicatorConfig['offerGate'];
   acceptLimit?: AdjudicatorConfig['acceptLimit'];
   judgeGate?: AdjudicatorConfig['judgeGate'];
@@ -110,6 +109,24 @@ export function declinesOf(adjudicators: () => readonly TestAdjudicator[]) {
   };
 }
 
+const UNSIGNED = `0x${'00'.repeat(65)}`;
+
+export function filesNamedOf(adjudicators: () => readonly TestAdjudicator[]) {
+  const known = new WeakMap<object, readonly Sha256[] | null>();
+  return async (id: Hex32, s: EscrowState): Promise<readonly Sha256[] | null> => {
+    if (isPruned(s.terms)) return [];
+    const had = known.get(s.terms);
+    if (had !== undefined) return had;
+    const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
+    const named = [adjudicator, fallbackAdjudicator, appealAdjudicator].map((address) => adjudicators().find((x) => x.address === address.toLowerCase()));
+    let files: readonly Sha256[] | null = null;
+    for (const a of named) files ??= (await a?.service.filesNamed({ ...s.terms, id, signatures: { seller: UNSIGNED } } as Commitment)) ?? null;
+    if (files === null && named.every((a) => a !== undefined)) files = [];
+    known.set(s.terms, files);
+    return files;
+  };
+}
+
 export function testAdjudicator(o: TestAdjudicatorOptions): TestAdjudicator {
   const address = privateKeyToAccount(o.signingKey).address.toLowerCase() as Address;
   const registry = o.registry ?? placeholderRegistry();
@@ -129,7 +146,6 @@ export function testAdjudicator(o: TestAdjudicatorOptions): TestAdjudicator {
     domain: o.domain,
     provider: o.provider ?? markedFake(markerFake(o.judges ?? {})),
     settlement,
-    ...(o.acceptSealedUnread ? { acceptSealedUnread: true } : {}),
     ...(o.offerGate ? { offerGate: o.offerGate } : {}),
     ...(o.acceptLimit ? { acceptLimit: o.acceptLimit } : {}),
     ...(o.judgeGate ? { judgeGate: o.judgeGate } : {}),

@@ -25,22 +25,21 @@ async function open(storage: MemoryStorage) {
 
 const agent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
 
-async function offer(urls: string[], reference: Sha256) {
+async function offer(urls: string[], reference: Sha256 | null, level: 'public' | 'private' = 'public') {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const [buyer, seller] = [agent(urls), agent(urls)];
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
-  const o = await seller.offer({
-    template: 'checks-only',
+  const given = {
     clubId: index.clubId,
-    seller: seller.address,
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary, fallback, appeal },
     price: { token: 'tUSD', amount: '30000000' },
     deliverable: { kind: 'dataset', description: 'the customer list', format: 'text/csv' },
-    checks: [{ id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${urls[0]}/v1/ciphertext/${reference}`, sha256: reference }, keyColumn: 'customer_id', minBps: 9500 }],
     timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
-  });
+  };
+  const checks = [reference ? { id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${urls[0]}/v1/ciphertext/${reference}`, sha256: reference }, keyColumn: 'customer_id', minBps: 9500 } : { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }];
+  const o = level === 'public' ? await seller.offer({ ...given, template: 'checks-only', seller: seller.address, checks }) : await seller.offerPrivate({ ...given, acceptance: { deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } } });
   await buyer.waitFor(o.id, ['AcceptedByAdjudicator']);
   return { id: o.id as Hex32, terms: o.terms, buyer, seller };
 }
@@ -104,5 +103,22 @@ describe('neutrality.reference-shared-by-open-deal (ADR-0058 amendment, T-669)',
     await uploader.call('POST', '/v1/ciphertext', REFERENCE);
     const later = await offer(urls, ref);
     expect((await settle(later)).escrowState).toBe('Released');
+  }, 60_000);
+
+  it('a private deal: the file its sealed terms name goes at its final state, and an open private deal that names no file holds none (crow#1205)', async () => {
+    const storage = new MemoryStorage();
+    const { urls } = await open(storage);
+    const ref = sha256(REFERENCE);
+    const uploader = agent(urls);
+    await uploader.call('POST', '/v1/ciphertext', REFERENCE);
+    const naming = await offer(urls, ref, 'private');
+    const twin = await offer(urls, ref, 'private');
+    await offer(urls, null, 'private');
+    expect((await settle(naming)).escrowState).toBe('Released');
+    expect((await deletionOf(urls, naming.id)).items.map((i) => i.kind)).not.toContain('reference_file');
+    expect(await stored(urls, ref)).toBe(200);
+    expect((await settle(twin)).escrowState).toBe('Released');
+    expect((await deletionOf(urls, twin.id)).items).toContainEqual({ kind: 'reference_file', sha256: ref });
+    expect(await stored(urls, ref)).toBe(404);
   }, 60_000);
 });

@@ -1,4 +1,4 @@
-import { isPruned, MAINNET_CHAIN_IDS, offer, parseCommitmentState, parseEvent, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
+import { commitmentId, holdbackDomain, isPruned, MAINNET_CHAIN_IDS, offer, parseCommitmentState, parseEvent, sealTerms, signTerms, type AnyCommitment, type AnyCommitmentTerms, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
 import { encodePacked, keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { Submission, SubmitResult } from '../src/interface.js';
@@ -395,6 +395,25 @@ describe("the book drops the terms' bodies at the final state (ADR-0058 section 
     const replayed = await SimChain.replay(w.genesis, w.chain.journal());
     expect(replayed.digest()).toBe(w.chain.digest());
     expect(isPruned(replayed.terms(w.deal.id)!)).toBe(true);
+  });
+
+  it('a private deal: the event carries hashes from the start, the ciphertext and its envelopes go at the final state, and a replay reaches the same state (crow#1205)', async () => {
+    const w = await world({ phaseOne: true });
+    const terms = { ...w.deal.terms, disclosure: { level: 'private' as const } };
+    const { sealed, id } = await sealTerms(terms, [{ recipient: terms.buyer, publicKey: terms.buyerEncryptionPublicKey }]);
+    const commitment = { ...sealed, id, signatures: { seller: await signTerms(w.cast.seller.key, holdbackDomain(w.genesis.chainId), sealed) } } as AnyCommitment;
+    await w.ok({ kind: 'offer', commitment });
+    const { ciphertext } = sealed.privateTerms.deliverable;
+    expect(JSON.stringify(w.chain.log())).not.toContain(ciphertext);
+    expect(w.chain.terms(id)).toMatchObject({ privateTerms: sealed.privateTerms });
+    w.chain.advanceTo(terms.timing.offerExpiresAt);
+    expect((await w.chain.trigger(id, 'expire_offer')).ok).toBe(true);
+    expect(w.chain.holdsBody(id)).toBe(true);
+    expect(await w.chain.pruneSettled(id)).toEqual({ removed: [{ kind: 'terms_body', body: { privateTerms: sealed.privateTerms } }], events: [] });
+    expect(commitmentId(w.chain.terms(id)! as AnyCommitmentTerms)).toBe(id);
+    expect(JSON.stringify([w.chain.journal(), w.chain.log(), w.chain.escrowState(id)])).not.toContain(ciphertext);
+    const replayed = await SimChain.replay(w.genesis, w.chain.journal());
+    expect(replayed.digest()).toBe(w.chain.digest());
   });
 });
 
