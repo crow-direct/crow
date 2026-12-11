@@ -50,7 +50,9 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         - The escalation's deadline, `t1 + appealDecideSec`, where `t1` is the escalation's block time; from it,
 ///           `triggerDefault`. An escalation can come at any time before `judgeBy` or `fallbackBy`, so this deadline
 ///           is ordered only against the bound `fallbackBy + appealDecideSec`, before which every decision lands.
-///         - The escrow's expiry, `fallbackBy + appealDecideSec + EXPIRY_MARGIN`. From it, the escrow refuses every
+///         - A reject's grace period ends at `t1 + rejectGraceSec`, where `t1` is the reject's block time. The buyer's
+///           accept and a settlement need `now` before it; from it, `triggerRefund` (ADR-0048).
+///         - The escrow's expiry, `fallbackBy + appealDecideSec + rejectGraceSec + EXPIRY_MARGIN`. From it, the escrow refuses every
 ///           capture, so no call that pays the seller or an adjudicator can land; the escrow's voids still work, and
 ///           the buyer's payment address may also reclaim the hold on the escrow directly.
 ///
@@ -59,7 +61,9 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         seller's payout address (ADR-0033); the buyer and the seller sign, those two addresses hold the money.
 ///         - Funding: price + fee from the payment address into the escrow (ERC-3009 authorization).
 ///         - Accept (a decision): the price to the payout address, the fee to the deciding adjudicator.
-///         - Reject (a decision): the fee to the deciding adjudicator, the price back to the payment address.
+///         - Reject (a decision): the fee to the deciding adjudicator, the price back to the payment address: at once
+///           when `rejectGraceSec` is 0, else when the grace period ends (`triggerRefund`), unless the buyer accepted
+///           (the price to the payout address) or both parties settled (the price split; the fee stays paid).
 ///         - Early accept: the price to the payout address, the fee back to the payment address.
 ///         - Mutual settlement: the seller's share to the payout address, the rest and the whole fee back to the
 ///           payment address.
@@ -77,7 +81,10 @@ interface IHoldbackRules {
     ///      triggered the fallback; the fallback's turn. `Escalated`: the primary or the fallback escalated; the appeal
     ///      adjudicator's turn. `Released`: closed, the seller paid. `Refunded`: closed, the price back to the
     ///      buyer's payment address, and the fee too on a reclaim or a default.
-    ///      `Settled`: closed by a mutual settlement.
+    ///      `Settled`: closed by a mutual settlement. `Rejected`: an adjudicator rejected, its fee is paid, and the price
+    ///      stays held until the grace period ends (ADR-0048). It is open: the buyer may accept or both parties may
+    ///      settle before the end, and from the end anyone triggers the refund. It comes last so that the other stages
+    ///      keep their numbers; a deal whose `rejectGraceSec` is 0 never stands in it.
     enum Stage {
         None,
         Held,
@@ -86,24 +93,27 @@ interface IHoldbackRules {
         Escalated,
         Released,
         Refunded,
-        Settled
+        Settled,
+        Rejected
     }
 
     /// @notice Why a deal closed (`docs/audit/state-model.md` section 9.2). `Open` exactly while the stage is None,
-    ///         Held, Delivered, FallbackJudging or Escalated; written in the storage write that closes the deal, and
+    ///         Held, Delivered, FallbackJudging, Escalated or Rejected; written in the storage write that closes the deal, and
     ///         never changed after. `Decided` gives Released or Refunded, `AcceptedEarly` Released, `Settled` Settled,
-    ///         `Reclaimed` and `Defaulted` Refunded.
+    ///         `Reclaimed` and `Defaulted` Refunded, `AcceptedAfterReject` Released. A reject whose grace period ended closes
+    ///         as `Decided`, like a reject without one.
     enum Reason {
         Open,
         Decided,
         AcceptedEarly,
         Settled,
         Reclaimed,
-        Defaulted
+        Defaulted,
+        AcceptedAfterReject
     }
 
-    /// @notice Which adjudicator's decision closed the deal and received its fee: not `None` exactly when the reason
-    ///         is `Decided`. `Appeal` is the appeal adjudicator, which in phase one hears escalations only.
+    /// @notice Which adjudicator accepted or rejected and received the fee: not `None` exactly when the reason is
+    ///         `Decided` or `AcceptedAfterReject`, while the stage is `Rejected`, and on a settlement made in `Rejected`. `Appeal` is the appeal adjudicator, which in phase one hears escalations only.
     enum Decider {
         None,
         Primary,
@@ -116,7 +126,7 @@ interface IHoldbackRules {
     ///         an escalation, the appeal adjudicator decides it.
     /// @dev `stage`: where the deal stands. `attempt`: the delivery attempt that landed, 0 before one did, then 1.
     ///      `t1`: the block time of the last of these to happen: `triggerFallback`, an escalation, or a primary's or
-    ///      fallback's accept or reject; 0 before any of them. An appeal adjudicator's decision, an early accept, a
+    ///      fallback's accept or reject, or any reject with a grace period (the period runs from it); 0 before any of them. An appeal adjudicator's decision, an early accept, a
     ///      settlement, a reclaim and a default leave it as it was. `seedTag`: `H.seedTag` of the primary's seed
     ///      commitment and the commitment ID, written at funding (known issue L-4). `reason` and `decider`: why the
     ///      deal closed and whose decision closed it, written with the closing stage. A cure leaves `attempt` and
@@ -139,7 +149,7 @@ interface IHoldbackRules {
     /// @param client The buyer.
     /// @param provider The seller.
     /// @param evaluator The primary adjudicator.
-    /// @param expiredAt The escrow's expiry (`authorizationExpiry`): `fallbackBy + appealDecideSec + EXPIRY_MARGIN`.
+    /// @param expiredAt The escrow's expiry (`authorizationExpiry`): `fallbackBy + appealDecideSec + rejectGraceSec + EXPIRY_MARGIN`.
     event JobCreated(
         bytes32 indexed jobId, address indexed client, address indexed provider, address evaluator, uint256 expiredAt
     );
@@ -171,6 +181,17 @@ interface IHoldbackRules {
     /// @notice `reclaim` closed an undelivered deal.
     /// @param jobId The commitment ID.
     event JobExpired(bytes32 indexed jobId);
+
+    /// @notice A reject holds the price for the terms' grace period (ADR-0048). `JobRejected` comes first; no `Refunded`
+    ///         is emitted until the period ends.
+    /// @param id The commitment ID.
+    /// @param until The block time from which the buyer's accept and a settlement are refused and `triggerRefund` is due.
+    event RejectHeld(bytes32 indexed id, uint256 until);
+
+    /// @notice A reject's grace period ended with no accept and no settlement (ADR-0048). `Refunded` follows, unless the
+    ///         payment address had already reclaimed the price on the escrow after its expiry.
+    /// @param id The commitment ID.
+    event RejectGraceEnded(bytes32 indexed id);
 
     /// @notice An amount was paid to the seller's payout address (0 when the price is 0).
     /// @param jobId The commitment ID.
@@ -290,7 +311,7 @@ interface IHoldbackRules {
 
     /// @notice The terms hold a value that settlement cannot represent: a `fallbackBy` after
     ///         9999-12-31T23:59:59-23:59 (the last instant an RFC 3339 timestamp can state; the deadlines are in order,
-    ///         so it bounds them all), an `appealDecideSec` above 32 bits, price + fee above 120 bits, or an escrow
+    ///         so it bounds them all), an `appealDecideSec` or a `rejectGraceSec` above 32 bits, price + fee above 120 bits, or an escrow
     ///         expiry above 48 bits. A price + fee that does not fit 256 bits reverts with the compiler's overflow
     ///         panic instead.
     error Unrepresentable();
@@ -336,6 +357,9 @@ interface IHoldbackRules {
 
     /// @notice `KeyReleased.path` for a key released with a mutual settlement: 2.
     function KEY_MUTUAL() external view returns (uint8);
+
+    /// @notice `KeyReleased.path` for a key released with the buyer's accept after a reject (ADR-0048): 3.
+    function KEY_AFTER_REJECT() external view returns (uint8);
 
     /// @notice The fee share, in basis points, a mutual settlement pays the sitting adjudicator: 0. A settlement
     ///         returns the whole fee to the buyer's payment address.
@@ -404,7 +428,7 @@ interface IHoldbackRules {
     ///      - `MessageExpired` at or after the acceptance's or the agreement's `expiresAt`;
     ///      - `InvalidMessage` when the acceptance reserves a bond (`bondReserved` not 0), the terms name another
     ///        token than `TOKEN`, the five deadlines are not strictly increasing, `maxSubmissions` is not 1,
-    ///        `appealDecideSec` is 0, `appealWindowSec` or `rejectGraceSec` is not 0, or a dispute field (`disputeBy`, `disputeJudgeSec`,
+    ///        `appealDecideSec` is 0, `appealWindowSec` is not 0, or a dispute field (`disputeBy`, `disputeJudgeSec`,
     ///        `disputeFallbackSec`) is not 0;
     ///      - `BadSignature` when the seller's, the primary's or the buyer's signature fails;
     ///      - `Unrepresentable` when a value is unrepresentable (see the error);
@@ -443,7 +467,8 @@ interface IHoldbackRules {
     ///         `judgeBy`, the fallback in FallbackJudging before `fallbackBy`, the appeal adjudicator in Escalated
     ///         before the escalation's deadline. An accept pays the price to the seller's payout address and the fee
     ///         to the decider, and releases the buyer's key; a reject pays the fee to the decider and returns the
-    ///         price to the buyer's payment address; both are final. An escalation (primary or fallback only) moves no
+    ///         price to the buyer's payment address; both are final. With `rejectGraceSec` above 0 a reject pays the fee
+    ///         and holds the price instead: stage → Rejected, `t1` the block time (ADR-0048). An escalation (primary or fallback only) moves no
     ///         money and gives the case to the appeal adjudicator: stage → Escalated, `t1` the block time. A cure (the
     ///         primary in Delivered, before `deliverBy`) returns the delivery for a defect found before any judge:
     ///         stage → Held, `curesOf` plus 1, no money moved, no fee, no seed (ADR-0062). The fallback and the appeal
@@ -478,12 +503,17 @@ interface IHoldbackRules {
 
     /// @notice Applies the buyer's signed early accept: the price to the seller's payout address, the fee back to the
     ///         buyer's payment address (no adjudicator judged), and the buyer's envelope from the delivery the buyer
-    ///         named, in one transaction (ADR-0012, ADR-0029). Stage Held or Delivered → Released.
+    ///         named, in one transaction (ADR-0012, ADR-0029). Stage Held, Delivered or Rejected → Released.
+    ///         In Rejected, before the grace period ends, it pays the price alone: the decider keeps the fee it earned, and
+    ///         the deal closes as `AcceptedAfterReject` (ADR-0048). The message is the same in every stage, so an early
+    ///         accept signed before a reject still applies after it until its own `expiresAt`: a buyer that wants the
+    ///         adjudicator's answer first signs a short one.
     /// @dev In Held the call carries the delivery, seller-signed, before `deliverBy`; in Delivered it carries the
     ///      posted one, whose signature was checked when it landed. In Held after a return for cure, it may carry
     ///      the returned delivery, which is still the posted one, at any time until the deal closes (ADR-0062 §7);
     ///      any other delivery it carries lands as a cure first. Refuses with
-    ///      - `WrongStage` outside Held and Delivered;
+    ///      - `WrongStage` outside Held, Delivered and Rejected;
+    ///      - `DeadlinePassed` in Rejected from the grace period's end;
     ///      - `MessageExpired` at or after the message's `expiresAt`;
     ///      - `BadSignature` when the buyer's signature fails;
     ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`, `BadSignature`);
@@ -512,10 +542,12 @@ interface IHoldbackRules {
     /// @notice Applies a settlement both parties signed to a funded deal that has not closed (ADR-0019): the payouts
     ///         split the price between the seller's payout address and the buyer's payment address, and the whole fee
     ///         goes back to the payment address. With `releaseKey`, the buyer's envelope from the named delivery is
-    ///         released in the same transaction. Stage Held, Delivered, FallbackJudging or Escalated → Settled.
+    ///         released in the same transaction. Stage Held, Delivered, FallbackJudging, Escalated or
+    ///         Rejected → Settled. In Rejected, before the grace period ends, the fee stays with the decider.
     /// @dev A payout names the payout address or the payment address only. When the two are the same address, every
     ///      payout counts as the seller's share. Refuses with
     ///      - `WrongStage` in None or a closed stage;
+    ///      - `DeadlinePassed` in Rejected from the grace period's end;
     ///      - `MessageExpired` at or after the settlement's `expiresAt`;
     ///      - `InvalidMessage` when a settlement without a delivery releases the key, names a delivery hash or comes
     ///        after a delivery; when, after a delivery, it names another delivery than the posted one, in Held after a
@@ -559,4 +591,12 @@ interface IHoldbackRules {
     ///      escrow after its expiry.
     /// @param t The deal's settlement view.
     function triggerDefault(H.Terms calldata t) external;
+
+    /// @notice Timeout: a reject's grace period ended with no accept and no settlement; the price goes back to the
+    ///         buyer's payment address. The decider keeps its fee. Stage Rejected → Refunded (ADR-0048).
+    /// @dev Refuses with `WrongStage` outside Rejected and `TooEarly` before the period's end, `t1 + rejectGraceSec`.
+    ///      Emits `RejectGraceEnded`, then `Refunded` unless the payment address had already reclaimed the hold on the
+    ///      escrow after its expiry.
+    /// @param t The deal's settlement view.
+    function triggerRefund(H.Terms calldata t) external;
 }

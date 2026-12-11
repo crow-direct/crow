@@ -17,9 +17,8 @@ library HoldbackTypes {
     /// @notice The terms' deadlines and windows, in Unix seconds or seconds.
     /// @dev Enforced: `offerExpiresAt`, `fundBy`, `deliverBy`, `judgeBy` and `fallbackBy`, which `agreeAndFund`
     ///      requires strictly increasing; `appealDecideSec`, the appeal adjudicator's window after an escalation, at
-    ///      least 1; `appealWindowSec`, which must be 0 (phase one has no party appeal); `maxSubmissions`, which must
-    ///      be 1; and `disputeBy`, `disputeJudgeSec` and `disputeFallbackSec`, which must be 0 (optimistic mode only,
-    ///      which phase one does not run).
+    ///      least 1; `rejectGraceSec`, how long a reject holds the price (ADR-0048); `appealWindowSec`, which must be 0
+    ///      (no party appeal); `maxSubmissions`, which must be 1; and `disputeBy`, `disputeJudgeSec` and `disputeFallbackSec`, which must be 0.
     struct Timing {
         uint64 offerExpiresAt;
         uint64 fundBy;
