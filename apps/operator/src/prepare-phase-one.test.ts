@@ -42,6 +42,18 @@ describe('prepare settlement on the phase-one contracts (SC-3)', () => {
   });
 });
 
+describe('prepare an early accept of work returned for cure (ADR-0062, crow#982)', () => {
+  const deliveryHash = `0x${'06'.repeat(32)}`;
+  const deal = { ...commitment, adjudication: { fee: amt('100000') } } as unknown as AnyCommitment;
+  const held = (posted: boolean) => ({ ...ctx(true), commitment: async () => deal, state: async () => ({ commitmentId: id, escrowState: 'Held', ...(posted ? { deliveryHash } : {}) }), delivery: async () => ({ deliveryHash, attempt: 1 }) }) as unknown as PrepareContext;
+  const ask = (posted: boolean) => prepare('early-accept', held(posted), { commitmentId: id, nonce: `0x${'01'.repeat(32)}` });
+
+  it('takes it in Held once a delivery was returned, naming that delivery, and refuses it before any delivery', async () => {
+    expect((await ask(true)).submit.body).toMatchObject({ deliveryHash });
+    await expect(ask(false)).rejects.toThrow(/early-accept needs Delivered/);
+  });
+});
+
 describe('prepare with the money addresses apart or equal (ADR-0033)', () => {
   const pay = '0x00000000000000000000000000000000000000a7';
   const out = '0x00000000000000000000000000000000000000a8';
