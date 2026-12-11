@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Model-check the commitment state machine (docs/neutrality.md "How neutrality is tested"), in both profiles of
-# formal/Holdback.tla: full (the whole protocol, which SimChain runs) and phase one (what the contracts run).
+# formal/Holdback.tla: full (what SimChain runs) and phase one (what the contracts run).
 #
 # Exits 0 iff
 #   - every formal/full/*.cfg and formal/phase-one/*.cfg passes (TLC finds no violation),

@@ -105,7 +105,7 @@ export const APPEAL_WINDOW_PROBLEM =
   'timing.appealWindowSec must be 0: there is no party appeal, so the first decision is final, and the phase-one contracts refuse any other appeal window (ADR-0033 §2b, crow-spec ADR-0072)';
 
 export type EscrowEvent =
-  | { type: 'adjudicator_accept'; at: Timestamp; message: AdjudicatorAcceptance; unencumberedBond: TokenAmount }
+  | { type: 'adjudicator_accept'; at: Timestamp; message: AdjudicatorAcceptance }
   | { type: 'agree'; at: Timestamp; message: Agree; buyerScope: Scope; spentToday: TokenAmount; memberAdmitted: boolean }
   | { type: 'fund'; at: Timestamp; message: FundingAuthorization; buyerScope: Scope; balance: TokenAmount; gasBuffer: TokenAmount }
   | { type: 'deliver'; at: Timestamp; delivery: Delivery }
@@ -175,7 +175,7 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   if (mode !== 'guaranteed_on_decision') return fail('invalid_terms', `settlement.mode ${mode} is not supported in Phase 1 (guaranteed_on_decision only)`);
   const level = terms.disclosure.level;
   if (LEVEL_RANK[level] < LEVEL_RANK[rulebook.disclosureMin]) return fail('invalid_terms', `disclosure.level ${level} is below the rulebook minimum ${rulebook.disclosureMin}`);
-  if ((level === 'public') === isSealed(terms)) return fail('invalid_terms', level === 'public' ? 'a public commitment carries its bodies in the clear, not privateTerms' : `a ${level} commitment carries its bodies only as privateTerms`);
+  if (!isPruned(commitment) && (level === 'public') === isSealed(terms)) return fail('invalid_terms', level === 'public' ? 'a public commitment carries its bodies in the clear, not privateTerms' : `a ${level} commitment carries its bodies only as privateTerms`);
 
   if (terms.timing.appealWindowSec !== 0) return fail('invalid_terms', APPEAL_WINDOW_PROBLEM);
   const timing = validateTiming(terms.timing, rulebook);
@@ -199,7 +199,7 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   return ok({ kind: 'Offered', id: commitment.id, terms, beaconSource, sellerSignature: commitment.signatures.seller });
 }
 
-function adjudicatorAccept(s: Extract<EscrowState, { kind: 'Offered' }>, e: Extract<EscrowEvent, { type: 'adjudicator_accept' }>, profile: SettlementProfile): R {
+function adjudicatorAccept(s: Extract<EscrowState, { kind: 'Offered' }>, e: Extract<EscrowEvent, { type: 'adjudicator_accept' }>): R {
   const m = e.message;
   const { adjudication, price, timing } = s.terms;
   if (!sameAddress(m.adjudicator, adjudication.adjudicator)) return fail('not_your_turn', 'only the primary adjudicator accepts');
@@ -210,19 +210,8 @@ function adjudicatorAccept(s: Extract<EscrowState, { kind: 'Offered' }>, e: Extr
   if (m.policyHash !== adjudication.policyHash) return fail('policy_mismatch', 'acceptance policyHash differs from the terms');
   if (m.registryHash !== adjudication.registryHash) return fail('registry_mismatch', 'acceptance registryHash differs from the terms');
   if (m.fee.token !== adjudication.fee.token || m.fee.amount !== adjudication.fee.amount) return fail('acceptance_mismatch', 'acceptance fee differs from the terms');
-  if (profile === 'phase_one') {
-    if (m.bondReserved.token !== price.token || m.bondReserved.amount !== '0') {
-      return fail('acceptance_mismatch', `phase one has no bond: bondReserved must be 0 ${price.token}, not ${m.bondReserved.amount} ${m.bondReserved.token}`);
-    }
-    return ok({ kind: 'AcceptedByAdjudicator', id: s.id, terms: s.terms, beaconSource: s.beaconSource, sellerSignature: s.sellerSignature, acceptance: m });
-  }
-  for (const [what, amount] of [
-    ['bond reserved', m.bondReserved],
-    ['unencumbered bond', e.unencumberedBond],
-  ] as const) {
-    const covered = money(gte(amount, price), what);
-    if (!covered.ok) return covered;
-    if (!covered.value) return fail('coverage_exceeded', `${what} ${amount.amount} is below the price ${price.amount}`);
+  if (m.bondReserved.token !== price.token || m.bondReserved.amount !== '0') {
+    return fail('acceptance_mismatch', `no adjudicator bond exists: the phase-one contracts hold none (ADR-0031), and SimChain holds none either (crow-spec ADR-0072), so bondReserved must be 0 ${price.token}, not ${m.bondReserved.amount} ${m.bondReserved.token}`);
   }
   return ok({ kind: 'AcceptedByAdjudicator', id: s.id, terms: s.terms, beaconSource: s.beaconSource, sellerSignature: s.sellerSignature, acceptance: m });
 }
@@ -468,7 +457,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
   if (e.type === 'mutual_settle' && (s.kind === 'Held' || s.kind === 'Delivered' || s.kind === 'FallbackJudging' || s.kind === 'Escalated')) return mutualSettle(s, e, profile);
   switch (s.kind) {
     case 'Offered':
-      if (e.type === 'adjudicator_accept') return adjudicatorAccept(s, e, profile);
+      if (e.type === 'adjudicator_accept') return adjudicatorAccept(s, e);
       if (e.type === 'agree') return fail('acceptance_missing', 'the primary adjudicator has not accepted yet');
       break;
     case 'AcceptedByAdjudicator':

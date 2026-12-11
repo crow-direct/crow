@@ -1,11 +1,13 @@
 {
   "files": {
+    "apps/demo-cloud/src/private.redteam.test.ts": "apps/demo-cloud [R6 part 2, R6c-2; the cutover at R12]",
     "docs/audit/README.md": "docs/audit [R12]",
     "docs/audit/engagement.md": "docs/audit [R12]",
     "docs/audit/functions.md": "docs/audit [R12]",
     "docs/audit/known-issues.md": "docs/audit [R12]",
     "docs/audit/test-quality.md": "docs/audit [R12]",
     "examples/deployments.ts": "examples/ pinned client [R6c-3 for G; open for the rest]",
+    "examples/private-judged.test.ts": "examples/ (adapters, signer, record) [R6c-3, package 3]",
     "fixtures/clubs/data-services-v1.yaml": "fixtures/ [R6c-1, R6 part 1]",
     "fixtures/scenarios/neutrality.adjudicator-never-accepts.scenario.yaml": "fixtures/ [R6c-1, R6 part 1]",
     "fixtures/scenarios/neutrality.onramp-offline-before-funding.scenario.yaml": "fixtures/ [R6c-1, R6 part 1]",
@@ -18,7 +20,6 @@
     "packages/core/src/parse.ts": "packages/core [R6 part 1, R5, R6c-1, R8]",
     "packages/core/src/problem.ts": "packages/core [R6 part 1, R5, R6c-1, R8]",
     "packages/core/src/state.test.ts": "packages/core [R6 part 1, R5, R6c-1, R8]",
-    "packages/core/src/state.ts": "packages/core [R6 part 1, R5, R6c-1, R8]",
     "packages/core/src/types.ts": "packages/core [R6 part 1, R5, R6c-1, R8]",
     "packages/core/src/validators.generated.ts": "packages/core [R6 part 1, R5, R6c-1, R8]",
     "packages/settlement/evm/abis.json": "packages/settlement/evm [R6 part 2, R5, R6c-1, R8]",

@@ -197,7 +197,7 @@ for (const [name, g] of Object.entries(GOALS)) {
 const { LIMITS, TIMING, CHECKS, PRICE_UNITS } = await import(here('../apps/test-agents/src/catalog.ts'));
 expect(command.endsWith(`&& node ${NODE_PERMISSION} try.mjs --seller ${TEST_SELLER_URL}`), "the try command does not buy from Crow's test seller under Node's permission flag");
 const days = String(trustFacts().requestLogDays);
-const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adjudicators and both operators', 'The deal is public on Sepolia', `keep request lines without it for ${days} days`, "Crow's adjudicators can read the work", 'operators cannot', 'see your IP address', 'can read env vars and reach the network', 'send one first-deal report (`ref/limits.txt`, "Reporting a problem")', "under Node's permission flag"];
+const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adjudicators and both operators', 'Amounts and addresses are public on Sepolia', `keep request lines without it for ${days} days`, "Crow's adjudicators can read the contract and the work", 'operators cannot', 'see your IP address', 'can read env vars and reach the network', 'send one first-deal report (`ref/limits.txt`, "Reporting a problem")', "under Node's permission flag"];
 const filledTryIt = filledTry.slice(0, filledTry.indexOf('\n## ', 3));
 for (const f of tryFacts) expect(filledStart.includes(f) || filledTryIt.includes(f), `"Start here" and "Try it" do not say: ${f}`);
 expect(filledTryIt.indexOf('wait for one yes') < filledTryIt.indexOf('```'), '"Try it" must ask for the principal\'s yes before its first command');
@@ -334,7 +334,7 @@ for (const [file, fn] of [['trust.html', 'trustPage'], ['status.html', 'statusPa
 }
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
 for (const [path, h] of built) {
-  for (const p of ['trust', 'status', ...(path === 'index.html' ? [] : ['legal'])]) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
+  for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
 }
 for (const file of ['trust.html', 'status.html', 'legal.html']) expect(built.has(file), `${file} is not among the pages whose card and footer group 5 checks`);
 const shownText = (h) => {
@@ -405,7 +405,7 @@ if (existsSync(here('trust.html'))) {
 }
 if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   const lh = read('legal.html'), l = shownText(lh), lt = read('legal.txt');
-  for (const w of ['test network', 'No real money', 'no company yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
+  for (const w of ['test network', 'No real money', 'no terms of service yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
   for (const w of [/governing law/i, /jurisdiction/i, /\b(?:GmbH|Inc\.|Ltd\.?|LLC|S\.A\.)\b/, /complian/i, /@[a-z0-9-]+\.[a-z]/i]) expect(!w.test(l) && !w.test(lt), `site/legal.html or site/legal.txt says ${w}: the notice names no entity, jurisdiction or email address that does not exist, and claims no compliance`);
   const body = /<main[\s\S]*<\/main>/.exec(lh)?.[0] ?? '';
   expect(!/https?:\/\//.test(shownText(body)), 'site/legal.html shows a bare address: link words instead');
@@ -529,7 +529,7 @@ const SETUP_SAYS = [
   ['test tokens only', '**Test tokens only.**'],
   ['that the API is free in the pilots', 'free for the first pilots'],
   ['the fee an operator may charge later', '`fees.operator`'],
-  ['that every deal on the live service is public', '**Every deal on the live service is public.**'],
+  ['that every deal it makes is public', '**Every deal this setup makes is public.**'],
   ['the ways the setup leans on Crow-run hosts', '## What leans on Crow-run hosts'],
   ['what the hash does not protect', 'It does not protect against whoever controls crow.direct'],
   ['the command that fetches the certified set from a second origin', 'curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json'],

@@ -84,9 +84,9 @@ describe('heartbeat', () => {
   it('checks its config', () => {
     expect(readConfig({ role: 'runner', units, sockets: [sock] }).role).toBe('runner');
     expect(() => readConfig({ role: 'Runner!', units })).toThrow(/role/);
-    expect(() => readConfig({ role: 'gofer', units: [] })).toThrow(/units/);
-    expect(() => readConfig({ role: 'gofer', units: [{ unit: 'x', name: 'x', mustRun: true }] })).toThrow(/x.service/);
-    expect(() => readConfig({ role: 'gofer', units, sockets: [{ ...sock, up: '(' }] })).toThrow();
+    expect(() => readConfig({ role: 'ops-agent', units: [] })).toThrow(/units/);
+    expect(() => readConfig({ role: 'ops-agent', units: [{ unit: 'x', name: 'x', mustRun: true }] })).toThrow(/x.service/);
+    expect(() => readConfig({ role: 'ops-agent', units, sockets: [{ ...sock, up: '(' }] })).toThrow();
     for (const f of ['../infra/runner/heartbeat.json']) expect(readConfig(JSON.parse(readFileSync(join(import.meta.dirname, f), 'utf8'))).role).toBe('runner');
   });
 

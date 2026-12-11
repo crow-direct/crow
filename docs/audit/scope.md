@@ -20,7 +20,7 @@ Run for this page on 2026-11-12, on the lane `contracts-audit-ready` at `ba941e0
 
 **Cut on purpose** (each with what leaves, what stays and what a party loses in ADR-0031):
 
-1. **Party appeals and bonds** (decided by Rafa, D57; not in phase one, SimChain keeps both). `HoldbackBonds.sol` left, with the appeal entry points and the appeal state. A wrong first decision has no remedy on chain; the loss is bounded by one deal's price and fee.
+1. **Party appeals and bonds** (decided by Rafa, D57; not in phase one, and since crow-spec ADR-0072, D133, not on SimChain either). `HoldbackBonds.sol` left, with the appeal entry points and the appeal state. A wrong first decision has no remedy on chain; the loss is bounded by one deal's price and fee.
 2. **Any token per deal.** A deployment serves one token, fixed at deploy as the immutable `TOKEN`; terms that name another token do not fund.
 3. **Permit2 funding** (not in phase one). The hold funds by one ERC-3009 authorization through CPP's ERC-3009 collector.
 4. **Payouts to third addresses** in a mutual settlement (decided by Rafa, D58). It pays the buyer's payment address and the seller's payout address only, and the event for a third-party payout left with the feature. It can return without another change to the signed terms (ADR-0033 §9).
@@ -44,7 +44,7 @@ Run for this page on 2026-11-12, on the lane `contracts-audit-ready` at `ba941e0
 - **The deployer's one-time choices are the trust anchor:** the constructor's six arguments, stored as `ESCROW`, `ERC3009_COLLECTOR`, `EXPIRY_MARGIN`, `BEACON`, `TOKEN` and `BEACON_MARGIN`. The constructor refuses a zero address for the escrow, the collector, the beacon or the token (`ZeroAddress`), and a beacon margin of 0 on any chain but the local one (`NoBeaconMargin`) [measured: the constructor; `contracts/test/unit/ConstructorChecks.t.sol`, `BeaconMargin.t.sol`]. On the fixed build it also refuses a beacon that does not answer `roundAt` (`BadBeacon`; T-527), and the beacon's constructor takes one more choice, the pairing gas, refused below 102,900 (`PairingGasBelowFloor`; T-528). The freeze record (below) names the record's field for each value.
 - **The first decision by the primary or the fallback adjudicator is final,** and so is the appeal adjudicator's decision after an escalation. No adjudicator posts a bond. A party must trust all three adjudicators it names, because the other party can steer which one decides. The parties' protection is their choice of the three adjudicators, the fallback, the default outcome, and the signed record (ADR-0031, "Litmus tests").
 - **Two signed fields hold one value on a phase-one deployment.** The acceptance's `bondReserved` must be 0, and the terms' `appealWindowSec` must be 0 (`agreeAndFund`).
-- **No cut changes a signed type.** ADR-0033 changes one: the terms gain the two money addresses, the schema moves to v0.11, which also lets `appealWindowSec` be 0, and the EIP-712 domain moves to 0.8. The types still describe the full protocol, which SimChain runs; a phase-one deployment accepts a subset.
+- **No cut changes a signed type.** ADR-0033 changes one: the terms gain the two money addresses, the schema moves to v0.11, which also lets `appealWindowSec` be 0, and the EIP-712 domain moves to 0.8. The types still describe the full protocol; a phase-one deployment accepts a subset.
 
 Unchanged: no owner, pause, freeze, blacklist or upgrade proxy, and no real money.
 
@@ -125,7 +125,7 @@ The public-audit cross-check lists the published audits of CPP and Solady, and o
 
 - The hosting of the demo Workers: Cloudflare Workers, the Durable Object, the wrangler files and the deploy script (`apps/demo-cloud`).
 - The site (`site/`, `apps/site`) and the early-access sign-up Worker.
-- SimChain (`packages/settlement/sim`): an in-process simulation that holds no funds. It keeps the full protocol, party appeals and bonds included, which are not in phase one. Differential tests compare it with the contracts (`pnpm snap --settlement=local`).
+- SimChain (`packages/settlement/sim`): an in-process simulation that holds no funds. It runs no party appeal and no bond (crow-spec ADR-0072, D133). Differential tests compare it with the contracts (`pnpm snap --settlement=local`).
 - The test tokens and local helpers in `contracts/script/`: `TestUSDC.sol`, `LocalUSDC.sol`, `LocalMulticall3.sol`, and `SimBeacon.sol`, the local-chain beacon, whose constructor refuses any chain but 31337.
 - The founders' console (Crow Control). It lives in a private repository, outside this one [documented: `docs/operations.md`].
 - The third-party code above, and the controls a token issuer holds over its own token ([`SECURITY.md`](../../SECURITY.md); residual 1).
