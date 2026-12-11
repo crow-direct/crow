@@ -87,6 +87,14 @@ describe('prepare offer on the phase-one contracts (SC-5)', () => {
     expect(await outcome(phaseOne, body({ timing: { appealWindowSec: 0 } }))).toBeNull();
   });
 
+  it('carries the cure cap into the signed acceptance, and refuses one that is not a count (ADR-0062)', async () => {
+    const acceptanceOf = async (over: Record<string, unknown>) => ((await prepare('offer', ctx(true), body(over))).submit.body as { acceptance: object }).acceptance;
+    expect(await acceptanceOf({ cureCap: 0 })).toMatchObject({ cureCap: 0 });
+    expect(await acceptanceOf({ cureCap: 4_294_967_295 })).toMatchObject({ cureCap: 4_294_967_295 });
+    expect(await acceptanceOf({})).not.toHaveProperty('cureCap');
+    for (const cureCap of [-1, 1.5, '1', null, 4_294_967_296]) expect(await outcome(true, body({ cureCap }))).toMatchObject({ field: 'cureCap' });
+  });
+
   it('carries both money addresses, each equal to its signing address by default (ADR-0033 §7)', async () => {
     const t = (await prepare('offer', ctx(true), body())).submit.body as { buyer: string; seller: string; buyerPaymentAddress: string; sellerPayoutAddress: string };
     expect(t.buyerPaymentAddress).toBe(t.buyer);

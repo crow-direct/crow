@@ -252,7 +252,8 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 			rubric: r.template === "checks-only" ? {
 				criteria: [],
 				passThreshold: 0
-			} : r.rubric
+			} : r.rubric,
+			...r.cureCap === void 0 ? {} : { cureCap: r.cureCap }
 		},
 		price: r.price,
 		adjudication: {
@@ -3043,6 +3044,7 @@ var init_buyer_signer = __esmMin((() => {
 		["deliverable", (o) => o.deliverable],
 		["checks", (o) => o.checks],
 		["rubric", (o) => o.rubric],
+		["cureCap", (o) => o.cureCap ?? null],
 		["deadlines", (o) => o.deadlines],
 		["windows", (o) => o.windows],
 		["maxSubmissions", (o) => o.maxSubmissions],
@@ -3397,6 +3399,7 @@ var init_buyer_signer = __esmMin((() => {
 				deliverable: terms.deliverable,
 				checks: terms.acceptance.deterministicChecks,
 				rubric: terms.acceptance.rubric,
+				...terms.acceptance.cureCap === void 0 ? {} : { cureCap: terms.acceptance.cureCap },
 				deadlines: terms.timing,
 				windows,
 				maxSubmissions: t.maxSubmissions,
@@ -3559,6 +3562,11 @@ var init_buyer_signer = __esmMin((() => {
 					"rubric",
 					offer.rubric,
 					approved.rubric ?? EMPTY_RUBRIC
+				],
+				[
+					"cureCap",
+					offer.cureCap ?? null,
+					approved.cureCap ?? null
 				],
 				[
 					"deadlines",
