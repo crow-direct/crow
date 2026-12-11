@@ -368,9 +368,10 @@ interface IHoldbackRules {
 
     // Views
 
-    /// @notice The posted delivery's EIP-712 struct hash, or zero before a delivery landed. Every later decision,
-    ///         early accept and mutual settlement must name it (ADR-0029). After a cure it still names the returned
-    ///         delivery, which the buyer may accept in Held, until a redelivery replaces it.
+    /// @notice The posted delivery's EIP-712 struct hash, or zero before a delivery landed. Every later decision, early
+    ///         accept and mutual settlement must name it (ADR-0029), except a settlement for late work after a return.
+    ///         After a cure it still names the returned delivery, which the buyer may accept in Held, until a
+    ///         redelivery replaces it.
     /// @param commitmentId The commitment ID.
     function deliveryHashOf(bytes32 commitmentId) external view returns (bytes32);
 
@@ -519,8 +520,9 @@ interface IHoldbackRules {
     ///      - `MessageExpired` at or after the settlement's `expiresAt`;
     ///      - `InvalidMessage` when a settlement without a delivery releases the key, names a delivery hash or comes
     ///        after a delivery; when, after a delivery, it names another delivery than the posted one, in Held after a
-    ///        return for cure too, so a return never revives a settlement a delivery had ended; when a payout
-    ///        is zero or names another address; or when the payouts do not add up to the price;
+    ///        return for cure too, so a return never revives a settlement a delivery had ended, with one exception:
+    ///        in Held from `deliverBy`, a settlement with `releaseKey` may name late work, a delivery that was never
+    ///        returned; when a payout is zero or names another address; or when the payouts do not add up to the price;
     ///      - `BadSignature` when the buyer's or the seller's signature fails;
     ///      - `BadKeyProof`, with `releaseKey`, when `dv` is not the named delivery or the key proof fails;
     ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the seller's share is above 0, and
