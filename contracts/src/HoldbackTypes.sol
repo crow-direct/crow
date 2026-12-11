@@ -28,6 +28,7 @@ library HoldbackTypes {
         uint64 fallbackBy;
         uint64 appealWindowSec;
         uint64 appealDecideSec;
+        uint64 rejectGraceSec;
         uint8 maxSubmissions;
         uint64 disputeBy;
         uint64 disputeJudgeSec;
@@ -207,7 +208,7 @@ library HoldbackTypes {
     string internal constant ADJUDICATION_T =
         "Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)";
     string internal constant TIMING_T =
-        "Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
+        "Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
     string internal constant SETTLEMENT_T = "Settlement(string mode,string token)";
 
     bytes32 internal constant TOKEN_AMOUNT_TYPEHASH = keccak256(bytes(TOKEN_AMOUNT_T));

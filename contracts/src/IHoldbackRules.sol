@@ -390,7 +390,7 @@ interface IHoldbackRules {
     function dealOf(bytes32 id) external view returns (Deal memory);
 
     /// @notice The EIP-712 digest a party signs for `structHash` under this contract's domain: name "Holdback",
-    ///         version "0.8", the chain ID and this contract's address.
+    ///         version "0.9", the chain ID and this contract's address.
     /// @param structHash An EIP-712 struct hash.
     function typedDataHash(bytes32 structHash) external view returns (bytes32);
 
@@ -404,7 +404,7 @@ interface IHoldbackRules {
     ///      - `MessageExpired` at or after the acceptance's or the agreement's `expiresAt`;
     ///      - `InvalidMessage` when the acceptance reserves a bond (`bondReserved` not 0), the terms name another
     ///        token than `TOKEN`, the five deadlines are not strictly increasing, `maxSubmissions` is not 1,
-    ///        `appealDecideSec` is 0, `appealWindowSec` is not 0, or a dispute field (`disputeBy`, `disputeJudgeSec`,
+    ///        `appealDecideSec` is 0, `appealWindowSec` or `rejectGraceSec` is not 0, or a dispute field (`disputeBy`, `disputeJudgeSec`,
     ///        `disputeFallbackSec`) is not 0;
     ///      - `BadSignature` when the seller's, the primary's or the buyer's signature fails;
     ///      - `Unrepresentable` when a value is unrepresentable (see the error);

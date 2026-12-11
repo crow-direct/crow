@@ -178,7 +178,7 @@ contract SideBySideTest is Test {
     /// The Surface field sees the signing domain. The handler signs with the digest each side's contract computes,
     /// so the comparison of `eip712Domain()` and `typedDataHash` is what catches a changed domain (a planted
     /// version "9.9" failed at step 0 on every seed, measured 2026-11-11). Here: the old side's digest is the one
-    /// computed apart from the contract from ("Holdback", "0.8", chain ID, its address), and two deployments at
+    /// computed apart from the contract from ("Holdback", "0.9", chain ID, its address), and two deployments at
     /// different addresses differ in the field.
     function test_surfaceSeesTheSigningDomain() public {
         (HoldbackRules a,,) = new OldSide().system();
@@ -188,7 +188,7 @@ contract SideBySideTest is Test {
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
                 keccak256("Holdback"),
-                keccak256("0.8"),
+                keccak256("0.9"),
                 block.chainid,
                 address(a)
             )

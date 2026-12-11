@@ -118,7 +118,7 @@ contract StandingSellerTest is StandingSellerBase {
     function test_rulesDigest_isTheRulesContractsOwn() public {
         (, string memory name, string memory version, uint256 chainId, address verifying,,) = rules.eip712Domain();
         assertEq(name, "Holdback");
-        assertEq(version, "0.8");
+        assertEq(version, "0.9");
         assertEq(chainId, block.chainid);
         assertEq(verifying, address(rules));
         IS.StandingOffer memory o = _offer();

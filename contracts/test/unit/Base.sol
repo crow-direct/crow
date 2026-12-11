@@ -146,7 +146,7 @@ abstract contract Base is Test, DeployPermit2 {
     function _terms() internal returns (H.Terms memory t) {
         uint64 now_ = uint64(block.timestamp);
         t = H.Terms({
-            schemaVersionHash: keccak256("0.8"),
+            schemaVersionHash: keccak256("0.9"),
             clubIdHash: keccak256("data-services-v1"),
             rulebookHash: keccak256("rulebook"),
             buyer: buyer,
@@ -172,6 +172,7 @@ abstract contract Base is Test, DeployPermit2 {
                 fallbackBy: now_ + 3 days,
                 appealWindowSec: 0, // phase one has no party appeal (ADR-0033 §2b)
                 appealDecideSec: 1 days,
+                rejectGraceSec: 0,
                 maxSubmissions: 1,
                 disputeBy: 0,
                 disputeJudgeSec: 0,

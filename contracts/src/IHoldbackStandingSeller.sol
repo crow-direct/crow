@@ -40,7 +40,7 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         The contract never trusts a commitment ID, terms or a digest from the caller: it rebuilds the ID and the
 ///         delivery hash with the rules contract's own library, `HoldbackTypes.commitmentId` and
 ///         `HoldbackTypes.deliveryHash`, and the digest itself from the rules contract's domain (name "Holdback",
-///         version "0.8", this chain, `offer.rules`). It calls no code at `offer.rules`, so a template naming a wrong
+///         version "0.9", this chain, `offer.rules`). It calls no code at `offer.rules`, so a template naming a wrong
 ///         address approves only digests no real rules deployment asks about (red team H-1).
 ///
 ///         **The take's terms** (`termsOf`). Every field comes from the offer, except:
@@ -78,8 +78,8 @@ interface IHoldbackStandingSeller {
     ///         Field for field the terms' `Timing`: `offerExpiresAt`, `fundBy`, `deliverBy`, `judgeBy` and
     ///         `fallbackBy` are offsets; `disputeBy` is an offset when not 0, and 0 means none; the rest are copied.
     /// @dev EIP-712: `TimingOffsets(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,
-    ///      uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,
-    ///      uint64 disputeJudgeSec,uint64 disputeFallbackSec)`.
+    ///      uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,
+    ///      uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)`.
     struct TimingOffsets {
         uint64 offerExpiresAt;
         uint64 fundBy;
@@ -88,6 +88,7 @@ interface IHoldbackStandingSeller {
         uint64 fallbackBy;
         uint64 appealWindowSec;
         uint64 appealDecideSec;
+        uint64 rejectGraceSec;
         uint8 maxSubmissions;
         uint64 disputeBy;
         uint64 disputeJudgeSec;

@@ -645,6 +645,6 @@ contract HoldbackRules is EIP712 {
     }
 
     function _domainNameAndVersion() internal pure override returns (string memory, string memory) {
-        return ("Holdback", "0.8");
+        return ("Holdback", "0.9");
     }
 }

@@ -9,9 +9,9 @@ import {VectorsTest} from "./Vectors.t.sol";
 ///         that `roleHash` could hash the fallback role as the appeal role with every test passing (mutant T05): the
 ///         tests sign through the same library, so the contract and the test agree, while every off-chain signer
 ///         (packages/core, eip712.ts) would have its fallback decisions refused. These vectors are core's
-///         `messageDigest` for the same example decision with only the role changed, computed on 2026-11-12 from the
-///         lane at c629d06 with the same inputs as `packages/core/src/eip712.vectors.test.ts` (whose primary digest,
-///         0x64343a2c…59e1, the same computation reproduced). Inheriting `VectorsTest` reuses its terms and domain, so
+///         `messageDigest` for the same example decision with only the role changed, computed on 2026-12-10 under
+///         domain 0.9 with the same inputs as `packages/core/src/eip712.vectors.test.ts` (whose primary digest,
+///         0x311e27db…d779, the same computation reproduced). Inheriting `VectorsTest` reuses its terms and domain, so
 ///         its own vector tests run here a second time. Both digests name the example's adjudicator, as the primary's
 ///         vector does: they pin the role's hash, not a digest a real fallback or appeal adjudicator would sign.
 contract RoleVectorsTest is VectorsTest {
@@ -39,7 +39,7 @@ contract RoleVectorsTest is VectorsTest {
         H.Terms memory t = _terms();
         assertEq(
             _digest(hx.decision(ID, t.adjudicator, t, _decision(H.ROLE_FALLBACK))),
-            0x36a53f5e00f8667a82cdb7589237528a96cdfcdc1bebccf3bbbd1224ffdd191b
+            0x500d555d733b7adc890949e686d29c5b55a97262a5dd54a5815d771283df07a8
         );
     }
 
@@ -48,7 +48,7 @@ contract RoleVectorsTest is VectorsTest {
         H.Terms memory t = _terms();
         assertEq(
             _digest(hx.decision(ID, t.adjudicator, t, _decision(H.ROLE_APPEAL))),
-            0xdf36cfedd8b2ecad09dff2144b173ca11491141f45abc74f76e25a368cb03a27
+            0x319425dbea68219acb87ad1b9af9c83490f1fe2d1d7915e2b18fbc6a6a872565
         );
     }
 }
