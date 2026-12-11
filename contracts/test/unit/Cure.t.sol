@@ -339,6 +339,73 @@ contract CureTest is CureBase {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Settled));
     }
 
+    function _lateSettlement(H.Terms memory t, bytes32 id, bytes32 dh, bool releaseKey)
+        internal
+        view
+        returns (H.Mutual memory m)
+    {
+        m.hasDelivery = true;
+        m.deliveryHash = dh;
+        m.payouts = new H.Payout[](1);
+        m.payouts[0] = H.Payout(seller, PRICE);
+        m.releaseKey = releaseKey;
+        m.expiresAt = type(uint64).max;
+        bytes32 h = hx.mutual(id, t.token, m);
+        m.buyerSignature = _sign(BUYER_PK, h);
+        m.sellerSignature = _sign(SELLER_PK, h);
+    }
+
+    function test_mutualSettle_afterAReturn_takesLateWorkWithItsKey_onlyFromDeliverBy() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        _deliver(t, id);
+        _applyPrimaryCure(t, id);
+        (H.Delivery memory fixedWork, H.KeyProof memory k) = _redelivery(1);
+        H.Mutual memory m = _lateSettlement(t, id, hx.delivery(id, fixedWork), true);
+
+        vm.warp(t.timing.deliverBy - 1);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.mutualSettle(t, m, fixedWork, k);
+
+        vm.warp(t.timing.deliverBy);
+        bytes memory sig = _deliverySig(id, fixedWork, SELLER_PK);
+        vm.expectRevert(IHoldbackRules.DeadlinePassed.selector);
+        rules.deliver(t, fixedWork, sig);
+        uint256 s0 = usdc.balanceOf(seller);
+        rules.mutualSettle(t, m, fixedWork, k);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Settled));
+        assertEq(usdc.balanceOf(seller), s0 + PRICE);
+    }
+
+    function test_mutualSettle_afterAReturn_refusesLateWorkWithoutItsKey_orAnEarlierReturnedDelivery() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        (H.Delivery memory first, H.KeyProof memory k) = _deliver(t, id);
+        _applyPrimaryCure(t, id);
+        _redeliver(t, id, 1);
+        _applyPrimaryCure(t, id);
+        vm.warp(t.timing.deliverBy);
+
+        (H.Delivery memory fixedWork,) = _redelivery(2);
+        H.Mutual memory keyless = _lateSettlement(t, id, hx.delivery(id, fixedWork), false);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.mutualSettle(t, keyless, fixedWork, k);
+
+        H.Mutual memory onFirst = _lateSettlement(t, id, hx.delivery(id, first), true);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.mutualSettle(t, onFirst, first, k);
+    }
+
+    function test_mutualSettle_afterARedelivery_takesNoLateWork() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        _deliver(t, id);
+        _applyPrimaryCure(t, id);
+        _redeliver(t, id, 1);
+        (H.Delivery memory other, H.KeyProof memory k) = _redelivery(2);
+        H.Mutual memory m = _lateSettlement(t, id, hx.delivery(id, other), true);
+        vm.warp(t.timing.deliverBy);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.mutualSettle(t, m, other, k);
+    }
+
     function test_windows_aCureMovesNoDeadline() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);

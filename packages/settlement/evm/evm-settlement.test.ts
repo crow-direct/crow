@@ -465,6 +465,27 @@ describe.skipIf(!ready)(`EvmSettlement on anvil${ready ? '' : ' (SKIPPED: needs 
     expect(await chain.replayCheck()).toMatchObject({ ok: true });
   }, 60_000);
 
+  it('settles late work after a return for cure: refused before deliverBy, then paid with the key of the fixed delivery (hold.md 7.6, crow#982)', async () => {
+    const { chain, cast, club } = await newSettlement(world);
+    const d = new EvmDeal(chain, cast, club, 'late-after-cure');
+    for (const s of [d.offer(), d.accept(), d.agreeAndFund()]) await must(chain, cast, s);
+    await must(chain, cast, d.deliver());
+    await must(chain, cast, d.decide('primary', 'cure'));
+    const late = ((await d.deliver()) as Extract<Submission, { kind: 'deliver' }>).delivery;
+    const early = await chain.submit(await d.mutual(1_400_000_000n, true, late), { sender: cast.buyer.key });
+    expect(early.ok ? 'ok' : early.problem.type).toBe('invalid_terms');
+    chain.advanceTo(new Date(Date.parse(d.terms.timing.deliverBy) + 60_000).toISOString());
+    const r = await chain.submit(await d.mutual(1_400_000_000n, true, late), { sender: cast.buyer.key });
+    expect(r.ok ? r.state.escrowState : r.problem.detail).toBe('Settled');
+    expect((await chain.stage(d.id)).stage).toBe('Settled');
+    expect(await chain.tokenBalance(cast.seller.address)).toBe(1_400_000_000n);
+    const mine = late.encryptedKeys.find((k) => k.recipient.toLowerCase() === cast.buyer.address.toLowerCase())!;
+    expect((await chain.keysFor(d.id, cast.buyer.address)).map((k) => k.ciphertext)).toEqual([mine.ciphertext]);
+    expect(chain.transactions().map((t) => t.call)).toEqual(['agreeAndFund', 'deliver', 'decide', 'mutualSettle']);
+    expect(await chain.replayCheck()).toMatchObject({ ok: true });
+    expect(eventSchemaErrors(chain.log())).toEqual([]);
+  }, 60_000);
+
   it('a first decision is final at once: finalAt is settledAt, appealState none, no appeal window, no bond', async () => {
     const { chain, cast, club } = await newSettlement(world);
     const id = await PATHS['reject (fee-only capture + void)']!(chain, cast, club);

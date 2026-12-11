@@ -475,6 +475,11 @@ const settleable = (s: EscrowState): s is Settleable => SETTLEABLE.has(s.kind);
 const graceOpen = (s: EscrowState, at: Timestamp): R<true> =>
   s.kind !== 'Rejected' || before(at, s.graceEndsAt) ? ok(true) : fail('deadline_passed', `the reject's grace period ended at ${s.graceEndsAt}: the price goes back to the buyer (ADR-0048)`);
 
+export function takesLateWork(s: EscrowState, m: MutualSettlement, at: Timestamp): boolean {
+  if (s.kind !== 'Held' || !m.releaseKey) return false;
+  return s.returned === undefined || (m.deliveryHash !== null && !before(at, s.terms.timing.deliverBy) && !s.cure?.returned.includes(m.deliveryHash));
+}
+
 function lateDelivery(s: Extract<Settleable, { kind: 'Held' }>, m: MutualSettlement, d: Delivery | undefined): R<true> {
   if (m.deliveryHash === null) return m.releaseKey ? fail('invalid_terms', 'releaseKey needs a delivery') : ok(true);
   if (!m.releaseKey) return ok(true);
@@ -497,7 +502,7 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   const open = graceOpen(s, e.at);
   if (!open.ok) return open;
   const posted = s.kind === 'Held' ? s.returned : s.delivery;
-  if (s.kind === 'Held' && !posted) {
+  if (s.kind === 'Held' && (!posted || takesLateWork(s, m, e.at))) {
     const late = lateDelivery(s, m, e.delivery);
     if (!late.ok) return late;
   } else if (posted && m.deliveryHash !== deliveryHash(posted)) {
