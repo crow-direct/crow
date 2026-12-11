@@ -70,6 +70,10 @@
     {
       "name": "inbox",
       "description": "ADR-0057: a buyer's sealed proposal to a seller's address, kept until it expires. The seller answers with an ordinary offer (`POST /v1/commitments`) or not at all; nothing here changes settlement state."
+    },
+    {
+      "name": "signed verdicts",
+      "description": "ADR-0074: an adjudicator judges work against terms both sides signed, and signs the verdict. Nothing is held and nobody is made to pay. An operator service beside the protocol: no settlement contract accepts its signatures."
     }
   ],
   "paths": {
@@ -2706,6 +2710,140 @@
         }
       }
     },
+    "/v1/verdicts": {
+      "post": {
+        "operationId": "postVerdict",
+        "tags": [
+          "signed verdicts"
+        ],
+        "summary": "Send signed terms, or work under them, for a signed verdict",
+        "description": "Post signed terms first: the adjudicator answers with a signed `VerdictAcceptance`. Post them again with `work` sealed to the key it names. Read with `getVerdict`. The same work returns its first verdict; new work uses an attempt. Signed under `{name: \"Signed Verdict\", version: \"1\"}`. ADR-0074.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerdictPost"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Taken. `accepted`: the terms are taken, now or earlier. `decided`: this work has its verdict already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerdictReceipt"
+                }
+              }
+            },
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Holdback-Schema-Version": {
+                "$ref": "#/components/headers/SchemaVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      }
+    },
+    "/v1/verdicts/{termsId}": {
+      "get": {
+        "operationId": "getVerdict",
+        "tags": [
+          "signed verdicts"
+        ],
+        "summary": "Read the verdicts under your terms",
+        "description": "For the buyer and the seller the terms name, with a signed `VerdictRead`. Every other reader gets the same answer whether the ID exists or not. Check each verdict yourself: ADR-0074, or `signed-verdict.schema.json`.",
+        "parameters": [
+          {
+            "name": "termsId",
+            "in": "path",
+            "required": true,
+            "description": "The EIP-712 digest of VerdictTerms",
+            "schema": {
+              "$ref": "#/components/schemas/Hex32"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VerdictRead"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state and every verdict so far",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerdictView"
+                }
+              }
+            },
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Holdback-Schema-Version": {
+                "$ref": "#/components/headers/SchemaVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      }
+    },
     "/v1/events": {
       "get": {
         "operationId": "streamEvents",
@@ -2827,6 +2965,16 @@
         "schema": {
           "type": "string",
           "pattern": "^Holdback-ReadToken [A-Za-z0-9_-]{1,8192}$"
+        }
+      },
+      "VerdictRead": {
+        "name": "Authorization",
+        "in": "header",
+        "required": false,
+        "description": "`Signed-Verdict-Read <base64url of the JSON of a signed VerdictRead>`, unexpired, whose `viewer` is the buyer or the seller. Without one: 401 `unauthorized`.",
+        "schema": {
+          "type": "string",
+          "pattern": "^Signed-Verdict-Read [A-Za-z0-9_-]{1,4096}$"
         }
       },
       "Cursor": {
@@ -9582,6 +9730,65 @@
             "format": "uri",
             "maxLength": 2048,
             "description": "Base URL without /v1; a request goes to apiBaseUrl + path"
+          },
+          "signedVerdicts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "adjudicator",
+              "name",
+              "encryptionPublicKey",
+              "policyHash",
+              "registryHash",
+              "maxAttempts",
+              "maxWorkBytes"
+            ],
+            "description": "Present when this node offers signed verdicts (ADR-0074). Seal the terms to `encryptionPublicKey`, and put `adjudicator`, `policyHash` and `registryHash` in them. Compare the address with the one the adjudicator publishes elsewhere before you sign",
+            "properties": {
+              "adjudicator": {
+                "$ref": "#/components/schemas/Address"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "x-holdback-untrusted": true
+              },
+              "encryptionPublicKey": {
+                "$ref": "#/components/schemas/Base64Url"
+              },
+              "policyHash": {
+                "$ref": "#/components/schemas/Hex32"
+              },
+              "registryHash": {
+                "$ref": "#/components/schemas/Hex32"
+              },
+              "maxAttempts": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 255
+              },
+              "maxWorkBytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "judges": {
+                "enum": [
+                  "live",
+                  "scripted",
+                  "unavailable"
+                ],
+                "description": "`scripted`: no model runs, and every answer is a stand-in"
+              },
+              "liveCallsPerDay": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The service's own daily limit on judge calls, apart from the one funded deals use"
+              },
+              "liveCallsToday": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           },
           "defaultAdjudicators": {
             "type": "object",
