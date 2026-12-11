@@ -33,7 +33,7 @@ export const COUNTER = {
 export const FILE = `sku,text_fr\n${PRODUCTS.map((p) => `${p.sku},"${FRENCH[p.sku]}"`).join('\n')}\n`;
 
 export type Step = (heard: string, turn: number) => { name: string; input: J } | Promise<never>;
-export function standIn(side: 'buyer' | 'seller' | 'reader', step: Step, heard: (text: string) => void = () => {}, over: typeof AUTO = {}): Provider {
+export function standIn(side: 'buyer' | 'seller' | 'reader', step: Step, heard: (text: string) => void = () => {}, over: typeof AUTO = {}, offered: (tools: string[]) => void = () => {}): Provider {
   let turn = 0;
   let auto = 0;
   return {
@@ -43,6 +43,7 @@ export function standIn(side: 'buyer' | 'seller' | 'reader', step: Step, heard: 
     turn: async (system: string, history: readonly Turn[], tools: readonly ToolSpec[]) => {
       const all = `${system}\n${JSON.stringify(history)}`;
       heard(all);
+      offered(tools.map((t) => t.name));
       const own = { ...AUTO, ...over }[tools[0]?.name ?? ''];
       if (own) return { text: '', calls: [{ id: `auto${++auto}`, name: tools[0]!.name, input: own(all) }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, stop: 'tool_use', reasoning: `${MARK[side]} aside ${auto}` };
       const call = await step(all, ++turn);

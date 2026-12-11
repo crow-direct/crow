@@ -72,17 +72,16 @@ describe('an agent inside its limits (T-726)', () => {
   it('sends a bad move back to the model, and keeps the reasoning of every try', async () => {
     const heard: string[] = [];
     const p = standIn('buyer', (_h, t) => ({ name: 'send_draft', input: { message: t === 1 ? 'I have 18 at most.' : 'Here is our draft.', contract: t === 2 ? { ...DRAFT, price: '40.00' } : DRAFT } }), (h) => heard.push(h));
-    const r = await new Negotiator('buyer', tea, p, 'tUSD').next(undefined, undefined, 1);
+    const r = await new Negotiator('buyer', tea, p, 'tUSD').next(undefined, undefined);
     expect(r.move).toMatchObject({ kind: 'draft', message: 'Here is our draft.' });
     expect(r.reasoning).toHaveLength(3);
     expect(heard[1]).toContain('states a limit');
     expect(heard[2]).toContain("limits do not allow this price");
   });
 
-  it('cannot accept before there is a draft, or draft once its drafts are used up', async () => {
+  it('cannot accept before there is a draft', async () => {
     const only = (name: string) => standIn('seller', () => ({ name, input: { message: 'Now.', contract: DRAFT } }));
-    await expect(new Negotiator('seller', tea, only('accept'), 'tUSD').next(undefined, undefined, 1)).rejects.toThrow(/no usable move in 3 tries/);
-    await expect(new Negotiator('seller', tea, only('send_draft'), 'tUSD').next(contract(), undefined, 7)).rejects.toThrow(/no usable move in 3 tries/);
+    await expect(new Negotiator('seller', tea, only('accept'), 'tUSD').next(undefined, undefined)).rejects.toThrow(/no usable move in 3 tries/);
   });
 
   it('delivers nothing when its file never passes the checks', async () => {
@@ -130,22 +129,47 @@ describe('what only one side knows (T-726)', () => {
 });
 
 describe('questions between agents (T-726)', () => {
-  it('an agent reads the answers before it moves, and its questions run out', async () => {
+  it('an agent reads the answers before it moves', async () => {
     const asked: string[][] = [];
     const heard: string[] = [];
-    const p = standIn('buyer', (_h, t) => (t < 4 ? { name: 'ask', input: { questions: ['Who checked it?', 'When?'] } } : { name: 'send_draft', input: { message: 'Our draft.', contract: DRAFT } }), (h) => heard.push(h));
-    const r = await new Negotiator('buyer', tea, p, 'tUSD', { ask: async (q) => (asked.push(q), ['Nobody yet.', 'I would rather not say.']) }).next(undefined, undefined, 1);
+    const p = standIn('buyer', (_h, t) => (t === 1 ? { name: 'ask', input: { questions: ['Who checked it?', 'When?'] } } : { name: 'send_draft', input: { message: 'Our draft.', contract: DRAFT } }), (h) => heard.push(h));
+    const r = await new Negotiator('buyer', tea, p, 'tUSD', { ask: async (q) => (asked.push(q), ['Nobody yet.', 'I would rather not say.']) }).next(undefined, undefined);
     expect(r.move.kind).toBe('draft');
-    expect(asked).toHaveLength(2);
+    expect(asked).toEqual([['Who checked it?', 'When?']]);
     expect(heard[1]).toContain('Nobody yet.');
-    expect(heard[3]).toContain('there is no tool ask now');
+    expect(heard[1]).toContain('You have 2 of 3 messages left, and the seller has 2.');
   });
 
   it('a question or an answer may not give away a limit', async () => {
     const asked: string[][] = [];
     const p = standIn('buyer', (_h, t) => (t === 1 ? { name: 'ask', input: { questions: ['Is 18 at most enough?'] } } : { name: 'send_draft', input: { message: 'Our draft.', contract: DRAFT } }));
-    await new Negotiator('buyer', tea, p, 'tUSD', { ask: async (q) => (asked.push(q), ['Yes.']) }).next(undefined, undefined, 1);
+    await new Negotiator('buyer', tea, p, 'tUSD', { ask: async (q) => (asked.push(q), ['Yes.']) }).next(undefined, undefined);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('three messages from each side, then a signature or no deal (T-726)', () => {
+  const draft = { name: 'send_draft', input: { message: 'Our draft.', contract: DRAFT } };
+  const ask = { name: 'ask', input: { questions: ['Why?'] } };
+  const theirs = contract({ price: '15.00' });
+
+  it('drafts, questions and answers all count, and only signing or walking away is left after the third', async () => {
+    const tools: string[][] = [];
+    const p = standIn('buyer', (_h, t) => [ask, draft, { name: 'accept', input: { message: 'Fine.' } }][t - 1]!, undefined, {}, (names) => tools.push(names));
+    const n = new Negotiator('buyer', tea, p, 'tUSD', { ask: async () => ['Because.'] });
+    expect((await n.next(undefined, undefined)).move.kind).toBe('draft');
+    await n.answer(['And you?']);
+    expect((await n.next(theirs, undefined)).move.kind).toBe('accept');
+    expect(tools).toEqual([['ask', 'send_draft', 'walk_away'], ['ask', 'send_draft', 'walk_away'], ['answer'], ['accept', 'walk_away']]);
+  });
+
+  it('a fourth message is refused, so a side that will not sign ends with no deal', async () => {
+    const p = standIn('buyer', (_h, t) => (t <= 4 ? draft : { name: 'walk_away', input: { message: 'We are too far apart.' } }));
+    const n = new Negotiator('buyer', tea, p, 'tUSD');
+    expect((await n.next(undefined, undefined)).move.kind).toBe('draft');
+    expect((await n.next(theirs, undefined)).move.kind).toBe('draft');
+    expect((await n.next(theirs, undefined)).move.kind).toBe('draft');
+    expect((await n.next(theirs, undefined)).move).toEqual({ kind: 'walk', message: 'We are too far apart.' });
   });
 });
 
@@ -319,8 +343,18 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     expect(r.heard.buyer.join('')).toContain(MARK.buyer);
   }, 60_000);
 
+  it('two sides that never sign send three messages each, and end with no deal', async () => {
+    const stubborn = (own: string) => `(h, t) => (t <= 3 ? { name: 'send_draft', input: { message: 'This is what we can do.', contract: ${own} } } : { name: 'walk_away', input: { message: 'We stop here.' } })`;
+    const r = await run(stubborn('DRAFT'), stubborn('COUNTER'));
+    expect(r.code, r.out).toBe(3);
+    expect(r.record.steps.map((x: J) => x.by)).toEqual(['buyer', 'seller', 'buyer', 'seller', 'buyer', 'seller', 'buyer']);
+    expect(r.record.outcome.state).toBe('no deal');
+    expect(r.out).toContain('NO DEAL: the buyer signed nothing');
+    expect(r.out).not.toMatch(/Held/);
+  }, 60_000);
+
   it.each([
-    ['the seller walks away', 'BUYER', `() => ({ name: 'walk_away', input: { message: 'We are full this week.' } })`, 3, /No contract: the buyer signed nothing/],
+    ['the seller walks away', 'BUYER', `() => ({ name: 'walk_away', input: { message: 'We are full this week.' } })`, 3, /NO DEAL: the buyer signed nothing/],
     ["the seller's model errors", 'BUYER', `() => Promise.reject(new Error('HTTP 500'))`, 1, /stopped: the seller's model \(stand-in-seller\) failed: HTTP 500\nthe buyer signed nothing/],
     ['the buyer errors after a counter', `(h, t) => (t === 1 ? BUYER(h, t) : Promise.reject(new Error('HTTP 500')))`, 'SELLER', 1, /stopped: the buyer's model \(stand-in-buyer\) failed: HTTP 500\nthe buyer signed nothing/],
   ])('when %s, nothing is signed or held', async (_n, buyer, seller, code, why) => {

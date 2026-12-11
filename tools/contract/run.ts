@@ -101,7 +101,7 @@ export async function main(args: string[], standIns?: (s: Scenario) => Pair): Pr
   try {
     if (o.tasks.length > 1) console.log(`${o.tasks.length} tasks, at most $${(o.tasks.length * 3 * MODEL_CAP_MICRO_USD) / 1_000_000} of model use in all\n`);
     for (const [n, task] of o.tasks.entries()) codes.push(await one(task, n === 0 ? ready : (make(task) as Pair), o.out));
-    if (codes.length > 1) console.log(`\nBATCH\n${o.tasks.map((t, n) => `   ${t.id}: ${['released', 'stopped or refunded', '', 'no contract, or refused to sign'][codes[n]!]}`).join('\n')}`);
+    if (codes.length > 1) console.log(`\nBATCH\n${o.tasks.map((t, n) => `   ${t.id}: ${['released', 'stopped or refunded', '', 'no deal, or refused to sign'][codes[n]!]}`).join('\n')}`);
   } finally {
     await close();
   }
@@ -161,7 +161,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   onlyThese(kit.OPERATORS);
   const { answerTo, Party, readProposal, settled, who } = await import('../../examples/negotiate-parties.ts');
   const { contractOfProposal, contractOfTerms, redline, sameContract, termsOf, written } = await import('./contract.ts');
-  const { ASKS, doWork, Negotiator, TRIES, TURN_MS } = await import('./agents.ts');
+  const { doWork, MESSAGES, Negotiator, TRIES, TURN_MS } = await import('./agents.ts');
   const after = await import('./after.ts');
   const { plain, sleep } = kit;
   const reasonText = (s: string) => s.split('\n').map((l) => plain(l, 20_000)).join('\n');
@@ -172,7 +172,8 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   record.world = settlement?.kind === 'chain' ? `chain ${plain(settlement.chainId, 20)}` : 'SimChain';
   console.log(`buyer ${pair.buyer.model}, seller ${pair.seller.model}; ${record.world}; test tokens only`);
   console.log("THINKS is the reasoning text the model's provider returned with each answer. The other agent never sees it. It may not be everything the model weighed.");
-  console.log('SAYS is what the other agent receives.\n');
+  console.log('SAYS is what the other agent receives.');
+  console.log(`Each agent may send ${MESSAGES} messages: a draft, a set of questions or a set of answers. Then they sign, or there is no deal.\n`);
 
   const stop = new AbortController();
   const w = await kit.connect();
@@ -217,7 +218,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     t.lines.forEach((l, i) => wrap(`${i + 1}) ${plain(l, 500)}`).forEach((x, k) => console.log(`   ${i || k ? ' '.repeat(7) : word.padEnd(7)} ${k ? '   ' : ''}${x}`)));
     record.steps.push({ at: new Date().toISOString(), by, does, [word.toLowerCase()]: t.lines, reasoning: t.reasoning });
   };
-  const waitMs = (1 + 2 * ASKS) * TRIES * TURN_MS + 60_000;
+  const waitMs = 2 * MESSAGES * TRIES * TURN_MS + 60_000;
   const lines = (v: unknown): string[] => (Array.isArray(v) ? v.slice(0, 3).map((x) => plain(x, 500)) : []);
   const asks = (by: 'buyer' | 'seller', me: typeof buyer, to: () => { seller: string; encryptionPublicKey: string }) => async (questions: string[], reasoning: string[]): Promise<string[]> => {
     stop.signal.throwIfAborted();
@@ -246,7 +247,6 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     const mind = new Negotiator('seller', task, pair.seller, symbol, { signal: stop.signal, ask: asks('seller', seller, () => buyer.card) });
     const seen = new Set<string>();
     const offers = new Map<Hex, { terms: J; contract: Contract }>();
-    let round = 0;
     const sign = async (to: { from: string; encryptionPublicKey: string; id: Hex }, c: Contract): Promise<Hex> => {
       const made = await seller.agent.offer({
         nonce: to.id, template: 'default', clubId: w.clubId, seller: seller.agent.address, buyer: { address: to.from, encryptionPublicKey: to.encryptionPublicKey }, adjudicators: w.adjudicators,
@@ -272,7 +272,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
           await seller.decline(ask.from, ask.encryptionPublicKey, ask.id, theirs, ask.expiresAt);
           continue;
         }
-        const { move, reasoning } = await mind.next(theirs, ask.want, ++round);
+        const { move, reasoning } = await mind.next(theirs, ask.want);
         if (stop.signal.aborted) return;
         if (move.kind === 'accept') {
           await sign(ask, theirs);
@@ -321,9 +321,9 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     let mine: Contract | undefined;
     let said: string | undefined;
     let open: Hex | undefined;
-    for (let round = 1; ; round++) {
+    for (;;) {
       if (open && theirs && mine && sameContract(theirs, mine)) return pay(open, theirs, undefined);
-      const { move, reasoning } = await mind.next(theirs, said, round);
+      const { move, reasoning } = await mind.next(theirs, said);
       stop.signal.throwIfAborted();
       if (move.kind === 'walk') {
         step('buyer', 'walks away', { reasoning, message: move.message, heard: false });
@@ -364,8 +364,9 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   try {
     const deal = await Promise.race([buying, failed]);
     if (!deal) {
-      record.outcome = { state: 'no contract' };
-      console.log('\nNo contract: the buyer signed nothing, and no money moved.');
+      record.outcome = { state: 'no deal' };
+      const space = SPACES[task.id];
+      console.log(`\nNO DEAL: the buyer signed nothing, and no money moved.${space ? ` Each side gets what walking away is worth: the buyer ${space.walk.buyer.points} points and the seller ${space.walk.seller.points}.` : ''}`);
       return 3;
     }
     const done = await Promise.race([settled(buyer, deal.id), failed]);
