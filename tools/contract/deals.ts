@@ -80,13 +80,13 @@ export function shape(s: Space, o: { near?: number; apart?: number } = {}): Shap
   return { all: deals.length, worthSigning: ok.length, frontier: frontier(ok).length, kinds, best, middle: worthOf(s, middle) };
 }
 
-export function helpsBoth(s: Space, picks: Picks, leave: readonly string[] = []): { issue: string; to: string; worth: Worth } | undefined {
+export function helpsBoth(s: Space, picks: Picks): { issue: string; to: string; worth: Worth } | undefined {
   const now = worthOf(s, picks);
   return neighbours(s, picks)
     .map((n) => {
       const issue = Object.keys(n).find((k) => n[k] !== picks[k])!;
       return { issue, to: n[issue]!, worth: worthOf(s, n) };
     })
-    .filter((x) => !leave.includes(x.issue) && x.to !== SILENT && x.worth[0] > now[0] && x.worth[1] > now[1])
+    .filter((x) => x.to !== SILENT && x.worth[0] > now[0] && x.worth[1] > now[1])
     .sort((a, b) => sum(b.worth) - sum(a.worth))[0];
 }

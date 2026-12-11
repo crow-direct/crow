@@ -8,7 +8,7 @@ import { anthropic, BASE_URL_ENV, KEY_ENV, openaiCompatible, THINKING_OUTPUT_TOK
 import { simWorld } from '../../examples/e2e-world.ts';
 import { doWork, Negotiator, outside, revealed, sheetText, systemFor, workPrompt } from './agents.ts';
 import { CONTRACT_SCHEMA, contractFrom, contractOfProposal, contractOfTerms, MOST, redline, sameContract, termsOf, type Contract } from './contract.ts';
-import { compare, quoted, score, type Reading } from './after.ts';
+import { APART, compare, quoted, SAME, score, type Reading } from './after.ts';
 import { apart, every, heldPoints, helpsBoth, neighbours, shape, worthOf } from './deals.ts';
 import { OWN_WORDS, SPACES } from './spaces.ts';
 import { BATCH, scenarioOf, SCENARIOS } from './scenarios.ts';
@@ -211,19 +211,36 @@ describe('what a contract is worth, and what it says later (T-726)', () => {
     const read = async (choice: string, quote: string) => score(says(choice, quote), coffee, c);
     const right = await read('collar', 'never below 3.50 and never above 4.30');
     expect(right.picks['price']).toBe('collar');
-    expect(right.worth.buyer.points - right.worth.buyer.held).toBe(worthOf(space, right.picks)[0]);
+    expect(right.worth!.buyer.points - right.worth!.buyer.held).toBe(worthOf(space, right.picks)[0]);
     const wrong = await read('collar', 'never below 3.90 and never above 4.30');
     expect(wrong.picks['price']).toBe('silent');
     expect(wrong.placed[0]!.note).toContain('its quote is not in the contract');
-    expect((await read('other', 'The index on the day')).placed[0]!.choice).toBe('other');
-    expect(quoted(c, 'the')).toBe(false);
+    expect([right.open, right.rank]).toEqual([[], { buyer: expect.any(Number), seller: expect.any(Number) }]);
+  });
+
+  it('gives no total and no rank once the two agents settled a point in their own words', async () => {
+    const best = every(space).reduce((a, d) => (d.worth[0] + d.worth[1] > a.worth[0] + a.worth[1] ? d : a));
+    const c = contract({ price: '40.00', clauses: [{ title: 'Price', text: 'Each side names a price in a sealed note, and the two meet halfway.' }] });
+    const p = standIn('reader', () => ({ name: 'none', input: {} }), undefined, { place: () => ({ answers: space.issues.map((i) => ({ question: i.id, choice: i.id === 'price' ? 'other' : best.picks[i.id], quote: 'the two meet halfway' })) }) });
+    const s = await score(p, coffee, c);
+    expect(s.open).toEqual(['price']);
+    expect(s.picks).not.toHaveProperty('price');
+    expect([s.worth, s.rank, s.couldBothGain]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it.each([
+    ['the price', '"price": "40"', true], ['the delivery time', 'deliver_within_minutes: 720', true], ['the pass mark', 'pass_mark 320', true],
+    ['a short quote of whole words', '30 days', true], ['another short quote', '31 days', false], ['a short quote that cuts a word', '0 days', false],
+    ['a word on its own', 'the', false], ['nothing', '', false], ['a price nobody wrote', '"price": "41"', false],
+  ])('finds %s in the contract only when it is there', (_n, quote, there) => {
+    expect(quoted(contract({ price: '40.00', clauses: [{ title: 'Payment', text: 'The buyer pays the rest within 30 days.' }] }), quote)).toBe(there);
   });
 
   it('calls out two sides that read the same paper differently', () => {
     const x = (over: Partial<Reading>): Reading => ({ covered: 'yes', acts: 'seller', pays: 'seller', what: '', quote: '', found: true, reasoning: [], ...over });
-    expect(compare(x({}), x({ covered: 'partly' }))).toBe('both read it the same');
-    expect(compare(x({}), x({ pays: 'nobody' }))).toBe('they read it differently');
-    expect(compare(x({ covered: 'no' }), x({}))).toBe('they read it differently');
+    expect(compare(x({}), x({ covered: 'partly' }))).toBe(SAME);
+    expect(compare(x({}), x({ pays: 'nobody' }))).toBe(APART);
+    expect(compare(x({ covered: 'no' }), x({}))).toBe(APART);
     expect(compare(x({ covered: 'no' }), x({ covered: 'no', pays: 'nobody' }))).toBe('the contract is silent');
   });
 
@@ -605,6 +622,14 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     expect(r.heard).toEqual({ buyer: [], seller: [] });
   }, 60_000);
 
+  it('without --sepolia, refuses the live addresses left in the shell, and sends nothing', async () => {
+    const r = await run('BUYER', 'SELLER', 'https://api.crow.direct,https://api2.crow.direct', { first: `globalThis.fetch = async () => { console.log('FETCHED'); throw new Error('no network'); };` });
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toMatch(/HOLDBACK_OPERATORS names https:\/\/api\.crow\.direct, https:\/\/api2\.crow\.direct, which is not on this computer: nothing was sent/);
+    expect(r.out).not.toContain('FETCHED');
+    expect(r.heard).toEqual({ buyer: [], seller: [] });
+  }, 60_000);
+
   it('with no operators named, starts its own SimChain and runs the five harder tasks one after the other', async () => {
     const r = await run('', '', '', { args: ['--batch'], pair: 'anyTask' });
     expect(r.code, r.out).toBe(0);
@@ -614,6 +639,8 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     expect(r.out.match(/asks before going on/g)).toHaveLength(10);
     expect(r.out.match(/WHAT THE CONTRACT IS WORTH/g)).toHaveLength(5);
     expect(r.out.match(/something of their own/g)).toHaveLength(5);
+    expect(r.out.match(/No total and no rank: the two agents settled a point in their own words/g)).toHaveLength(5);
+    expect(r.out).not.toMatch(/in 100 of the contracts worth signing/);
     expect(r.out.match(/-> (both|they|the contract)/g)).toHaveLength(15);
     expect(r.out).not.toContain('chain 11155111');
   }, 90_000);

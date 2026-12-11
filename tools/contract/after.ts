@@ -24,9 +24,11 @@ async function fill<T>(p: Provider, system: string, text: string, tool: ToolSpec
 const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const quoted = (c: Contract, quote: string): boolean => {
   const q = squash(quote);
-  return q.length >= 8 && squash(textOf(c)).includes(q);
+  const text = squash(textOf(c));
+  if (q.length >= 8) return text.includes(q);
+  return (q.includes(' ') || /^\d{2,}$/.test(q)) && ` ${text} `.includes(` ${q} `);
 };
-export const textOf = (c: Contract): string => [c.work, ...c.clauses.flatMap((x) => [x.title, x.text]), ...c.criteria.map((x) => x.judge), JSON.stringify(c.checks)].join('\n');
+const textOf = (c: Contract): string => [c.work, ...c.clauses.flatMap((x) => [x.title, x.text]), ...c.criteria.map((x) => x.judge), JSON.stringify(asModel(c))].join('\n');
 const shown = (c: Contract) => `The signed contract:\n${JSON.stringify(asModel(c), null, 1)}`;
 
 export type Met = 'yes' | 'partly' | 'no';
@@ -40,9 +42,10 @@ export interface Placed {
 export interface Scored {
   placed: Placed[];
   picks: Record<string, string>;
-  worth: Record<Side, { points: number; held: number; walk: number }>;
+  open: string[];
+  worth?: Record<Side, { points: number; held: number; walk: number }>;
   couldBothGain?: { issue: string; to: string; buyer: number; seller: number };
-  rank: Record<Side, number>;
+  rank?: Record<Side, number>;
   reasoning: string[];
 }
 
@@ -71,15 +74,16 @@ export async function score(p: Provider, s: Scenario, c: Contract, signal?: Abor
     signal,
   );
   const placed = read.answers.map((a) => (a.choice === SILENT || quoted(c, a.quote) ? a : { ...a, choice: SILENT, note: `the reader said "${a.choice}", and its quote is not in the contract` }));
-  const picks = Object.fromEntries(placed.map((a) => [a.issue, a.choice === OTHER ? SILENT : a.choice]));
+  const open = placed.filter((a) => a.choice === OTHER).map((a) => a.issue);
+  const picks = Object.fromEntries(placed.filter((a) => a.choice !== OTHER).map((a) => [a.issue, a.choice]));
+  if (open.length) return { placed, picks, open, reasoning: read.reasoning };
   const [b, v] = worthOf(space, picks);
   const held = { buyer: heldPoints(space.held.buyer, c.price), seller: heldPoints(space.held.seller, c.price) };
-  const open = placed.filter((a) => a.choice === OTHER).map((a) => a.issue);
-  const gain = helpsBoth(space, picks, open);
+  const gain = helpsBoth(space, picks);
   const signable = every(space).filter((d) => d.worth[0] > space.walk.buyer.points && d.worth[1] > space.walk.seller.points);
   const below = (n: 0 | 1, x: number) => Math.round((100 * signable.filter((d) => d.worth[n] < x).length) / signable.length);
   return {
-    placed, picks, reasoning: read.reasoning,
+    placed, picks, open, reasoning: read.reasoning,
     worth: { buyer: { points: b + held.buyer, held: held.buyer, walk: space.walk.buyer.points }, seller: { points: v + held.seller, held: held.seller, walk: space.walk.seller.points } },
     rank: { buyer: below(0, b), seller: below(1, v) },
     ...(gain ? { couldBothGain: { issue: gain.issue, to: gain.to, buyer: gain.worth[0] - b, seller: gain.worth[1] - v } } : {}),
@@ -95,12 +99,14 @@ export interface Reading {
   found: boolean;
   reasoning: string[];
 }
+export const SAME = 'both name the same side to act and to pay';
+export const APART = 'they differ on who acts, who pays or whether it is covered';
 export interface Tested {
   id: string;
   happens: string;
   buyer: Reading;
   seller: Reading;
-  result: 'both read it the same' | 'they read it differently' | 'the contract is silent';
+  result: typeof SAME | typeof APART | 'the contract is silent';
 }
 
 const READ: ToolSpec = {
@@ -136,7 +142,7 @@ export async function readEvent(p: Provider, s: Scenario, side: Side, c: Contrac
 
 export function compare(a: Reading, b: Reading): Tested['result'] {
   if (a.covered === 'no' && b.covered === 'no') return 'the contract is silent';
-  return a.acts === b.acts && a.pays === b.pays && (a.covered === 'no') === (b.covered === 'no') ? 'both read it the same' : 'they read it differently';
+  return a.acts === b.acts && a.pays === b.pays && (a.covered === 'no') === (b.covered === 'no') ? SAME : APART;
 }
 
 export async function test(pair: { buyer: Provider; seller: Provider }, s: Scenario, c: Contract, e: Later, signal?: AbortSignal): Promise<Tested> {
