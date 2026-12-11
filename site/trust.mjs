@@ -128,8 +128,8 @@ export function trustFaq(f = trustFacts()) {
       { id: 'are-problem-reports-stored', q: 'Does an operator store problem reports?',
         a: `Yes, when you send one. Each live operator keeps a report sent to <code>POST /v1/feedback</code> for 90 days in its private store, with its log line for the report’s <code>requestId</code>. A report is not encrypted, and the live operators take no sealed reports yet, so leave out keys, the work and terms.`,
         sources: [feedback, ['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt']] },
-      { id: 'what-early-access-stores', q: 'What does the early-access sign-up store?',
-        a: `The email address, the time and the page the sign-up came from, with no IP address and no cookie. The sign-up has no deletion date yet.`,
+      { id: 'what-early-access-stores', q: 'What does the contact form store?',
+        a: `The email address, the time and the page it came from, and the name and message if you write them, with no IP address and no cookie. Each one is also posted to Crow’s Slack, so that someone can answer. These have no deletion date yet.`,
         sources: [file('apps/early-access/worker.js')] },
     ] },
     { group: 'Outside review', questions: [
@@ -194,7 +194,7 @@ const qaHtml = (x) => `<section class="qa" id="${x.id}">
 <p>${x.a}</p>${x.list ? `\n<ul>${x.list.map((i) => `<li>${i}</li>`).join('')}</ul>` : ''}${x.after ? `\n<p>${x.after}</p>` : ''}
 ${sourceLine(x.sources)}
 </section>`;
-const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Request early access', href: `${base}#join-form`, attrs: 'data-join' } });
+const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Contact', href: `${base}#join-form`, attrs: 'data-join' } });
 
 export const PAGES_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'table', 'notice', 'dialog', 'footer'] }) + `/* the trust and status pages (site/trust.mjs, T-421): light only, one column, the kit's tokens */
 * { box-sizing: border-box; }
@@ -219,7 +219,7 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 .toc a:hover { text-decoration: underline; }
 .doc h2 { margin: 64px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--hair); font-size: var(--size-note); font-weight: var(--weight-strong); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .qa { padding: 24px 0 0; scroll-margin-top: 72px; }
-.qa h3 { margin: 0; font-family: var(--display); font-size: var(--size-lede); line-height: 1.3; font-weight: var(--weight-bold); letter-spacing: -.01em; text-wrap: balance; }
+.qa h3 { margin: 0; font-family: var(--display); font-size: var(--size-lede); line-height: 1.3; font-weight: var(--weight-strong); letter-spacing: -.01em; text-wrap: balance; }
 /* the legal notice (T-564): a few short paragraphs at a reading measure */
 .legal { margin-top: 32px; }
 .legal p { max-width: 65ch; margin: 0 0 16px; text-wrap: pretty; }
@@ -301,7 +301,7 @@ const LEGAL_UPDATED_WORDS = '11 December 2026';
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
   ['There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
-  ['When you request early access, Crow keeps your email address, the time and the page you came from, to contact you about early access.'],
+  ['When you contact Crow, it keeps your email address, the time, the page you came from, and the name and message if you write them, to reply to you. Each one is also posted to Crow’s Slack.'],
   ['Everything else, from what the demo logs to how to reach Crow, is on the ', ['trust page', `${site}trust`], '.'],
 ];
 const LEGAL_TITLE = 'Test network only';

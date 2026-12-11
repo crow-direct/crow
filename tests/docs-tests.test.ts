@@ -15,6 +15,7 @@ const MENTIONS_ONLY: Record<string, string> = {
   'tests/infra-party.test.ts': 'lists infra/ and config/ with ls-files, no docs',
   'tests/metrics/ci-runs.test.ts': 'docs paths are pull request file lists in test data',
   'tests/metrics/one-click.test.ts': 'a .md name appears in an expected URL only',
+  'tests/site-fonts.test.ts': 'lists font files with ls-files, no docs',
   'tests/site-status.test.ts': 'SECURITY.md appears in an expected URL only',
   'tools/duet/approvals.test.ts': "names the docs in a test title only",
   'tools/duet/duet.test.ts': "'the docs' is an owner label in test data",
