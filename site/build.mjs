@@ -566,7 +566,6 @@ export const homePrompt = () =>
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
 const footer = () => footerHtml({
   base: BASE,
-  legal: false,
   agents: `<span class="try-line"><button class="copy" id="copy" data-prompt="${esc(homePrompt())}" type="button" title="Copy a prompt that has your AI assistant shop on Crow\u2019s test network">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
   after: `<p class="sr">For sale on Crow's test network: Crow's dataset of agent payment protocols, one JSON file, from Crow's test seller (${esc(SITE_URL)}agents/test-seller), for 1 tUSDC plus a 1 tUSDC adjudication fee, paid from a Crow Vault the buyer's person approves once by passkey. Steps for agents: ${esc(SITE_URL)}llms.txt.</p>`,
 });
