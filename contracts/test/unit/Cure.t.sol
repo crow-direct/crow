@@ -175,11 +175,45 @@ contract CureTest is CureBase {
     function test_cure_carryingABeaconField_isRefused() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        H.Decision memory m = _cure(t, H.ROLE_PRIMARY);
-        m.beaconRound = 1;
-        m = _signDecision(t, id, m, adjudicator, ADJ_PK);
-        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        for (uint256 i; i < 4; i++) {
+            H.Decision memory m = _cure(t, H.ROLE_PRIMARY);
+            if (i == 0) m.beaconRound = 1;
+            else if (i == 1) m.beaconSourceHash = keccak256("drand-quicknet");
+            else if (i == 2) m.beaconValue = bytes32(uint256(1));
+            else m.beaconSignature = hex"01";
+            m = _signDecision(t, id, m, adjudicator, ADJ_PK);
+            vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+            rules.decide(t, m, _noDelivery(), "");
+        }
+    }
+
+    function test_onlyAnAcceptCarriesTheBuyersKey_evenWithNoScheme() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        _deliver(t, id);
+        uint8[3] memory outcomes = [H.OUTCOME_REJECT, H.OUTCOME_ESCALATE, H.OUTCOME_CURE];
+        for (uint256 i; i < 3; i++) {
+            H.Decision memory m =
+                outcomes[i] == H.OUTCOME_CURE ? _cure(t, H.ROLE_PRIMARY) : _primary(t, id, outcomes[i]);
+            m.keyScheme = "";
+            m.keyCiphertext = KEY_CT;
+            m = _signDecision(t, id, m, adjudicator, ADJ_PK);
+            vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+            rules.decide(t, m, _noDelivery(), "");
+        }
+    }
+
+    function test_earlyAccept_carryingThePostedDelivery_mustAlsoNameIt() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        _applyPrimaryCure(t, id);
+        for (uint256 i; i < 2; i++) {
+            H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+            if (i == 0) e.deliveryHash = keccak256("another delivery");
+            else e.attempt = 2;
+            e.signature = _sign(BUYER_PK, hx.early(id, buyer, e));
+            vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+            rules.earlyAccept(t, e, d, "", k);
+        }
     }
 
     function test_cure_carryingAKey_isRefused() public {
