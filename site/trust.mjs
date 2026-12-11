@@ -265,9 +265,7 @@ export function trustPage({ site = 'https://crow.direct/', base = '/', facts = t
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
 ${notice(STATUS_NOW)}
-${sourceLine(statusSources())}
-<p class="alt">The same answers in plain text: <a href="${base}trust.txt">${esc(site)}trust.txt</a></p>
-<p class="alt">Crow is a demo on a test network, with no company yet: <a href="${base}legal">legal notice</a>.</p>
+<p class="alt">For more information, see our <a href="${SECURITY_POLICY}">security policy</a> and the <a href="${src('docs/audit/outside-scan.md')}">AI security review</a>.</p>
 ${toc(groups)}
 ${groups.map((g) => `<h2>${esc(g.group)}</h2>\n${g.questions.map(qaHtml).join('\n')}`).join('\n')}
 <p class="checked">Each answer was checked against its source on ${TRUST_CHECKED}. The addresses, the chain and the request log’s retention come from the deployment record and the code each time the site is built.</p>
@@ -292,17 +290,17 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
     `${STATUS_NOW.title}: ${plain(STATUS_NOW.text)}`,
     src_(statusSources()),
     '',
-    `Legal notice: Crow is a demo on a test network, with no company yet. ${site}legal.txt`,
+    `Legal notice: ${site}legal.txt`,
     '',
     ...groups.flatMap((g) => [`## ${g.group}`, '', ...g.questions.flatMap((x) => [`### ${plain(x.q)}`, '', plain(x.a), ...(x.list ? x.list.map((i) => `- ${plain(i)}`) : []), ...(x.after ? [plain(x.after)] : []), src_(x.sources), ''])]),
   ].join('\n');
 }
 
-const LEGAL_UPDATED_WORDS = '19 November 2026';
+const LEGAL_UPDATED_WORDS = '11 December 2026';
 
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
-  ['One maintainer runs Crow, which has no company yet. There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
+  ['There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
   ['When you request early access, Crow keeps your email address, the time and the page you came from, to contact you about early access.'],
   ['Everything else, from what the demo logs to how to reach Crow, is on the ', ['trust page', `${site}trust`], '.'],
 ];

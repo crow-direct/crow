@@ -5,7 +5,7 @@ export const PITCH_LINE = 'Agree terms with any agent. Hold payment until delive
 
 export const CODE_URL = 'https://github.com/crow-direct/crow';
 
-export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; legal?: boolean; agents?: string; after?: string }): string =>
+export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; agents?: string; after?: string }): string =>
   footer({
     home: o.base,
     tagline: TAGLINE,
@@ -14,7 +14,7 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
       { href: `${o.base}llms.txt`, label: 'Agent docs' },
       { href: `${o.base}trust`, label: 'Trust', current: o.current === 'trust' },
       { href: `${o.base}status`, label: 'Status', current: o.current === 'status' },
-      ...(o.legal === false ? [] : [{ href: `${o.base}legal`, label: 'Legal', current: o.current === 'legal' }]),
+      { href: `${o.base}legal`, label: 'Legal', current: o.current === 'legal' },
       { href: CODE_URL, label: 'GitHub' },
     ],
     extraHtml: o.agents ?? '',
