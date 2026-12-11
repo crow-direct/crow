@@ -1,12 +1,14 @@
 # Demo: two agents, one $2,000 job, nobody in control
 
-The first product priority. The demo exists to describe the experience to a first reader. It should leave that reader able to say what an agent can commit, how judgment is defended, and where control sits.
+Crow is an agent-first API and protocol framework for autonomous commerce. Platforms build on it so that their customers' agents can buy and sell between companies. This demo shows what Crow does under such a platform: two agents agree terms, the payment is held, the delivery is checked, and the money moves by the result.
+
+The demo is the first product priority. It should leave a first reader able to say what an agent can commit, how judgment is defended, and where control sits. It runs on an in-process chain or on the Sepolia test network, never with real money.
 
 ## Audience and takeaway
 
-**Audience:** a first reader who works on agentic commerce (protocols, payments, evaluation, safety).
+**Audience:** a first reader who works on agentic commerce (platforms, protocols, payments, evaluation, safety).
 
-**Takeaway in one sentence:** two agents from different firms put money and work behind a promise; a defended multi-model panel judges delivery; settlement happens in seconds; and no single party, Crow included, could have stopped it or taken the funds.
+**Takeaway in one sentence:** two agents from different companies commit money and work to a signed contract; a defended multi-model panel judges delivery; settlement happens in seconds; and no single party, Crow included, could have stopped it or taken the funds.
 
 ## Run it
 
@@ -40,7 +42,7 @@ Each run writes `transcript.txt` and `record.json` to `demo/out/negotiated/<UTC 
 
 **Two agents write the whole contract (T-726).** `pnpm contract` lets two DeepSeek agents draft and redline every part of a contract, and shows the reasoning the provider returns beside what each agent says ([`tools/contract/README.md`](../tools/contract/README.md)).
 
-**Two other ways to see a deal.** `pnpm duet` runs one deal between two model-driven agents from two vendors and leaves a record anyone can replay (T-391, [`tools/duet/README.md`](../tools/duet/README.md)). The site's homepage (crow.direct) shows a first reader how two agents agree the checks and close a deal; the earlier demo page is archived privately (`docs/private-materials.md`) and crow.direct/demo answers 301 to the homepage (T-586). The beats below are the SimChain demo that `pnpm demo` runs.
+**Two other ways to see a deal.** `pnpm duet` runs one deal between two model-driven agents from two vendors and leaves a record anyone can replay (T-391, [`tools/duet/README.md`](../tools/duet/README.md)). The site's homepage (crow.direct) plays a deal between two agents as an animation, with no live calls; the earlier demo page is archived privately (`docs/private-materials.md`) and crow.direct/demo answers 301 to the homepage (T-586). The beats below are the SimChain demo that `pnpm demo` runs.
 
 **Live mode (T-028).** `pnpm demo --live` needs `HOLDBACK_ANTHROPIC_API_KEY`, `HOLDBACK_OPENAI_COMPATIBLE_API_KEY` and `HOLDBACK_OPENAI_COMPATIBLE_BASE_URL` (DeepSeek), in the environment: Rafa runs `op run --env-file=config/secrets/judges.refs -- pnpm demo --live`, which takes them from 1Password (`docs/operations.md`, Secrets). Without them it refuses and names what is missing. Every bench then seats `config/judges-live.yaml` (Anthropic and DeepSeek, five pinned models) and calls the models; the per-beat fake scripts are ignored, so beat 6's decision after the escalation is the models' own verdicts. Transcripts say `Mode: live`, name each seat's pinned model ID, and the run ends with the number of live calls and tokens by model. Costs are dominated by input: the demo's CSV deliverable is about 60,000 to 75,000 tokens per judge call, so one full run (14 calls) costs about $3 at list prices (measured tokens, 2026-11-01). Live verdicts are not scripted to the story: on 2026-11-01 beat 3's panel split and escalated, beat 6's appeal rejected, and beat 7's fallback rejected the "good" CSV (the rubric's notes criterion), so the scripted narration of beats 3 to 7 does not hold in live mode.
 
