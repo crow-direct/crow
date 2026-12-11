@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "0.8",
+  "schemaVersion": "0.9",
   "clubId": "data-services-v1",
   "deliverable": {
     "kind": "document",
@@ -189,6 +189,7 @@
     "fallbackWithinSec": 3600,
     "appealWindowSec": 0,
     "appealDecideSec": 86400,
+    "rejectGraceSec": 0,
     "maxSubmissions": 1
   },
   "settlement": { "mode": "guaranteed_on_decision", "token": "tUSD" },

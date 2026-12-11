@@ -15,7 +15,7 @@ ADR-0051 (T-619). The rejected delivery of held-reject-buyer-accepts, held by Be
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x1e8a…cA08 |
 | Seller | tidewater-seller 0x5A83…B5Ea |
-| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0x1f90…6f23 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0x4737…54b6 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x2436…7289 · fallback bench-b 0x0A81…12f7 · appeal bench-c 0x3171…f046 |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ ADR-0051 (T-619). The rejected delivery of held-reject-buyer-accepts, held by Be
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x0f36…602a. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x7b20…944e. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

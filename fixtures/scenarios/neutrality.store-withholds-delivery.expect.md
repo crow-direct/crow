@@ -15,7 +15,7 @@ T-347. Tidewater signs a delivery whose ciphertext no store returns: it never up
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x7590…97fF |
 | Seller | tidewater-seller 0x84C2…4cEB |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xc5a7…67d1 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x68a0…f730 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x9fd1…DDE0 · fallback bench-b 0xa386…34D1 · appeal bench-c 0xfb2C…9b35 |
 | Operators | op-1 · op-2 |
 
@@ -60,7 +60,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–11. Chain head 0xb105…a30e. Replay of 8 SimChain submissions from genesis matches the settlement state.
+- Events 0–11. Chain head 0x1be5…78d1. Replay of 8 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 3 (rcpt-0006–rcpt-0008). The runner labels them without signing; the operator API signs real receipts.
 

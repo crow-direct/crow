@@ -1,39 +1,29 @@
 {
   "format": "holdback.recording/v1",
-  "scenario": "audit-report-rubric-accepted",
-  "role": "primary",
+  "scenario": "neutrality.adjudicator-offline",
+  "role": "fallback",
   "judgeId": "gpt-a",
   "provider": "openai-compatible",
   "family": "gpt",
   "model": "placeholder-gpt-a-20260601",
   "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
-  "inputHash": "0x2f8c4cdc00f6b4013820bcbab6501ac58eb7e14719bf890de811525b7713cff4",
-  "rubricHash": "0x0fdbdfe2b3b351efd10175b9f139df1a92ad06345e6a29b03b72b116d27c5167",
+  "inputHash": "0xfea0f0926b6ea42b2d312087b8f24887ae4886d5974a9720883b2b688a7a1110",
+  "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {
     "criteria": [
       {
-        "id": "root_cause",
+        "id": "dedupe_quality",
         "score": 4,
         "evidence": "fake judge: fixed score"
       },
       {
-        "id": "impact",
+        "id": "no_fabrication",
         "score": 4,
         "evidence": "fake judge: fixed score"
       },
       {
-        "id": "severity",
-        "score": 4,
-        "evidence": "fake judge: fixed score"
-      },
-      {
-        "id": "fix",
-        "score": 4,
-        "evidence": "fake judge: fixed score"
-      },
-      {
-        "id": "distinct",
+        "id": "notes",
         "score": 4,
         "evidence": "fake judge: fixed score"
       }

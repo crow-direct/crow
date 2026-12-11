@@ -15,7 +15,7 @@ T-212 item 3, ADR-0029 (T-206 L-1). Tidewater signs two deliveries for attempt 1
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xb317…F371 |
 | Seller | tidewater-seller 0x0Ef5…9106 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x361c…95fc · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x7dce…d7ad · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x9a5b…106d · fallback bench-b 0xa140…DAbC · appeal bench-c 0x9cE9…A10E |
 | Operators | op-1 · op-2 |
 
@@ -34,7 +34,7 @@ T-212 item 3, ADR-0029 (T-206 L-1). Tidewater signs two deliveries for attempt 1
 
 Refusals:
 
-- Step 5 early_accept (names a second signed delivery, fixtures/data/dataset-cleaning/customers.clean.csv, not the posted one): invalid_terms: the message names delivery 0x510d5a2a5aa383269c3c8beb7a181b7b247a5473ec92f11ba49513ee39adcdaa, not the posted delivery 0x5d7f0bb9cb1e38b89065a0f32c02d4c9540f2b213d643092fb043d88db72a9d9
+- Step 5 early_accept (names a second signed delivery, fixtures/data/dataset-cleaning/customers.clean.csv, not the posted one): invalid_terms: the message names delivery 0x8b6a95ddbcbffdee388094b363ce4f0e32737cb216e1bee20f1c4e87ea3337f7, not the posted delivery 0x7f17f8fbf23a74c03fad97b2459d2459cb84fcdf66ceb9f1bacae9739a3fe78f
 
 ## Balances (tUSD)
 
@@ -57,7 +57,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xc8d1…d828. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xc0f6…94a3. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

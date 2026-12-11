@@ -15,7 +15,7 @@ ADR-0051 (T-619). The same rejected delivery on today's short windows (judgeWith
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x605B…9Ec2 |
 | Seller | tidewater-seller 0xE5F1…329A |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x70ac…f2b8 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xb945…f4ad · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x7625…5d71 · fallback bench-b 0xf8A1…C522 · appeal bench-c 0xcE11…E251 |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ ADR-0051 (T-619). The same rejected delivery on today's short windows (judgeWith
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x59fa…6e10. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x842f…038b. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

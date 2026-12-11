@@ -15,7 +15,7 @@ ADR-0047. The arm visited the second waypoint first. Tidewater reverses the rows
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x62bC…53D4 |
 | Seller | tidewater-seller 0x436D…9990 |
-| Terms | fixtures/terms/recorded-path.yaml (loaded) · commitment 0x20f1…808c · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/recorded-path.yaml (loaded) · commitment 0xfc10…829b · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x1131…58db · fallback bench-b 0x4fC3…526F · appeal bench-c 0x88D9…f02e |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ ADR-0047. The arm visited the second waypoint first. Tidewater reverses the rows
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x564b…5e4e. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x841f…24ec. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

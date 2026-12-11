@@ -15,7 +15,7 @@ The club allows one submission (maxSubmissions = 1). Tidewater's first delivery 
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xB6c8…686A |
 | Seller | tidewater-seller 0x6995…B27a |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x3b7e…8f93 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x2898…3e44 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x0098…265F · fallback bench-b 0xb591…4919 · appeal bench-c 0x4521…48C9 |
 | Operators | op-1 · op-2 |
 
@@ -46,7 +46,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–3. Chain head 0xf399…c5f6. Replay of 4 SimChain submissions from genesis matches the settlement state.
+- Events 0–3. Chain head 0xff7f…251a. Replay of 4 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 4 (rcpt-0001–rcpt-0004). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

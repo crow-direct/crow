@@ -15,7 +15,7 @@ The audit-report template (T-317, loosened by T-320), checks-only. Tidewater's r
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x4944…F7C3 |
 | Seller | tidewater-seller 0x4222…B550 |
-| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0x4066…9786 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0xd4a2…d01a · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xbB87…634a · fallback bench-b 0x955a…43aE · appeal bench-c 0x8e88…b5Bb |
 | Operators | op-1 · op-2 |
 
@@ -53,7 +53,7 @@ The audit-report template (T-317, loosened by T-320), checks-only. Tidewater's r
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0x7829…b4c4. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0xde5d…8314. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

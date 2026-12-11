@@ -5,7 +5,7 @@
 # timing: offerExpiresInSec, fundWithinSec and deliverWithinSec count from createdAt; judgeWithinSec counts
 # from deliverBy and fallbackWithinSec from judgeBy. policyHash and registryHash come from the adjudicator
 # (T-009's registry); until then the caller supplies them.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: data-services-v1
 deliverable:
   kind: dataset
@@ -53,6 +53,7 @@ timing:
   fallbackWithinSec: 120
   appealWindowSec: 0
   appealDecideSec: 300
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }

@@ -15,7 +15,7 @@ ADR-0051 (T-619). Bench A holds its reject of the row-drop delivery, then goes s
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x4163…7007 |
 | Seller | tidewater-seller 0x934a…Bc83 |
-| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0x9cfe…bcbc · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xdb25…4e6e · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x8321…1c9E · fallback bench-b 0x67DE…8c8E · appeal bench-c 0x4467…0344 |
 | Operators | op-1 · op-2 |
 
@@ -62,13 +62,13 @@ Outages:
 - **Intake:** plaintext 0x3ee0…8312 · text/csv · 471196 bytes (fixtures/data/dataset-cleaning/customers.clean.row-drop.csv) · hash verified ✓ · normalized
 - **Deterministic checks:** cols ✓ · rows ✗ (8740 rows; expected 9400 to 9600) · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
 - **Screen:** clean
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x4201…7925 · seed source: beacon round 1767485400 (seed 0xf3fa…9d98)
+- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x4201…7925 · seed source: beacon round 1767485400 (seed 0x5486…7774)
 - **Aggregate:** reject. Reasons: required deterministic check failed: rows.
 - **Signed:** reject.
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x3dcf…088e. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x800f…b21b. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

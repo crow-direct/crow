@@ -6,7 +6,7 @@
 # hash, as it reads the delivery's ciphertext. customers.clean.csv matches 40 of 40 and is accepted;
 # customers.clean.row-drop.csv lacks two of the 40 and is rejected.
 # Field rules are as in clean-customers-2000.yaml.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: data-services-v1
 deliverable:
   kind: dataset
@@ -42,6 +42,7 @@ timing:
   fallbackWithinSec: 120
   appealWindowSec: 0
   appealDecideSec: 300
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }

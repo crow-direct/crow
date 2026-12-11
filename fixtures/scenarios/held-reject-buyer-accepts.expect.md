@@ -15,7 +15,7 @@ ADR-0051 (T-619). A rubric deal with the windows Crow's tools write: judgeWithin
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xFC2a…349d |
 | Seller | tidewater-seller 0x6820…94DE |
-| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xd659…eb39 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xc044…8425 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xe81b…4348 · fallback bench-b 0xE501…9FB3 · appeal bench-c 0xB333…6EC5 |
 | Operators | op-1 · op-2 |
 
@@ -53,7 +53,7 @@ ADR-0051 (T-619). A rubric deal with the windows Crow's tools write: judgeWithin
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xce45…a39f. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x46a5…6e4c. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 7 (rcpt-0001–rcpt-0007). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

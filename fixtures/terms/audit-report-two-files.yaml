@@ -6,7 +6,7 @@
 #
 # fixtures/data/audit-report/report.two-files.json passes these checks; report.two-files.missing-file.json
 # leaves out one file in scope, so the coverage check refuses it.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: data-services-v1
 deliverable:
   kind: document
@@ -136,6 +136,7 @@ timing:
   fallbackWithinSec: 120
   appealWindowSec: 0
   appealDecideSec: 300
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }

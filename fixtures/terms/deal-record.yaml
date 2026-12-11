@@ -9,7 +9,7 @@
 # {{deal}} is the scope field the adapter fills: the public deal's ID, 0x and 64 lowercase hex characters. The record
 # is the deal's own evidence (D26): the signed terms, each step, the checks and the judgment, and the settlement,
 # with how each was checked and where the operators disagree. It holds no key: public reads only.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: demo-club
 deliverable:
   kind: document
@@ -77,6 +77,7 @@ timing:
   fallbackWithinSec: 60
   appealWindowSec: 0
   appealDecideSec: 60
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }

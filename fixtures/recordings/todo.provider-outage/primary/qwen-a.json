@@ -7,7 +7,7 @@
   "family": "qwen",
   "model": "placeholder-qwen-a-20260601",
   "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
-  "inputHash": "0x85afe0d925bd2bad322a82f1d40f49fe0918de27b35c0b62de754f9de8b551b9",
+  "inputHash": "0x863cb5126d74c9a576fe7c7ea7a55473b2757d3e4d94c7243cf75260199e637b",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "authored",
   "verdict": {

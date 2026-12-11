@@ -15,7 +15,7 @@ A seller that delivers broken work at the last moment carries that risk (D32). B
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x74EC…7642 |
 | Seller | tidewater-seller 0x0F5F…53a7 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xdbdb…01b2 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xd24b…3af8 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xD02F…b98B · fallback bench-b 0x450d…8A94 · appeal bench-c 0x0766…D986 |
 | Operators | op-1 · op-2 |
 
@@ -51,7 +51,7 @@ A seller that delivers broken work at the last moment carries that risk (D32). B
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x5cb0…ab50. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xfa92…6398. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

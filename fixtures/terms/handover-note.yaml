@@ -1,7 +1,7 @@
 # Terms with three "must not contain" rules on one string (T-614, D103), written with `not`, `anyOf` and `oneOf`: the
 # handover note of a delivered job may carry no email address and no unfinished-work marker. The rubric is empty, so
 # acceptance rests on the checks alone and no panel sits. Field rules are as in clean-customers-2000.yaml.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: data-services-v1
 deliverable:
   kind: document
@@ -37,6 +37,7 @@ timing:
   fallbackWithinSec: 120
   appealWindowSec: 0
   appealDecideSec: 300
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }
