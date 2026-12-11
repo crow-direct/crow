@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { FACES, SHEETS, fontFaceCss } from './fonts.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,8 +50,20 @@ for (const want of ['https://approve.crow.direct/agents.txt', 'https://approve.c
 expect((md.match(/\{\{[^}]*\}\}/g) ?? []).every((p) => ['{{OP1}}', '{{OP2}}', '{{REQUEST_LOG_DAYS}}', '{{NODE_MIN}}', PREFLIGHT.placeholder, ...Object.values(GOALS).map((g) => g.placeholder)].includes(p)), 'llms.txt has an unknown {{placeholder}}');
 const mdLinks = (md.match(/https:\/\/[^\s<)]+[^\s<).,;:]/g) ?? []).filter((u) => URL.canParse(u)).map((u) => new URL(u));
 expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-direct/crow'), 'llms.txt links the public repo (optional reading)');
-expect(!/\{\{/.test(html) && /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span>Crow<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-out ck-btn-s" href="#join-form" id="join-crow" data-join>Join @Crow<\/a>\s*<\/div><\/header>\s*<main class="page">\s*<section class="hero">\s*<div id="stream-b" class="stream" aria-hidden="true"><\/div>\s*<div id="stream-s" class="stream" aria-hidden="true"><\/div>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>\s*<p class="ck-eyebrow">[^<]+<\/p>\s*<h1>\s*<span class="sr">[^<]+<\/span>\s*<span class="line" aria-hidden="true"><span class="verb">(<span class="v[^"]*">[^<]+<\/span>){3}<\/span><\/span>\s*<\/h1>\s*<p class="lede">(<span>[^<]+<\/span>\s*)+<\/p>\s*<form class="signup" id="join-form"[\s\S]*?<\/form>\s*<\/section>\s*<div id="audit-demo"><\/div>\s*<section class="props"[^>]*>(\s*<div class="prop"><svg class="icon"[\s\S]*?<\/svg><h2>[\s\S]*?<\/h2><p>[^<]+<\/p><\/div>){6}\s*<\/section>\s*<\/main>\s*<footer class="ck-foot">\s*<div class="ck-foot-row"><a class="ck-brand"[\s\S]*?<nav class="ck-foot-nav"[^>]*>[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<\/nav><\/div>\s*<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for Autonomous Commerce<\/span><\/div>[\s\S]*<\/footer>/.test(html), 'index.html must be the header with the mark, the agent docs link and Join @Crow, the hero with the code streams, the demo line, the three headlines and early access, the audit demo, six value props each with an icon, and the footer with the agent docs link, the copy-the-prompt button and the bar with the tagline');
-expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared early-access drawer and on-page audit demo');
+expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
+{
+  const at = (what, re) => expect(re.test(html), `index.html has no ${what} (site/home.mjs, site/build.mjs)`);
+  at('header with the mark, the name, the agent docs link and Contact', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Contact<\/a>/);
+  at('hero: the demo line, one headline, one sentence and the email box', /<section class="hero">\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>\s*<h1>(<span>[^<]+<\/span>\s*){2}<\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form" method="dialog"[^>]* data-join>[\s\S]*?<\/form>\s*<\/section>/);
+  at('place for the demo', /<section class="demo" id="demo" aria-label="[^"]+"><\/section>/);
+  at('six uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){6}<\/ul>/);
+  at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
+  at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
+  expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
+  expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
+  for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
+}
+expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared contact form and the demo on the page');
 expect(!/%%|CONFIRM/.test(html) && !/^%% /m.test(strip(md)), 'an editor note reached index.html');
 expect(!/127\.0\.0\.1|localhost/.test(md + html), 'a local address is in the site');
 for (const [p, text] of guides) if (!['llms.txt', 'sell.txt'].includes(p)) expect(!/127\.0\.0\.1|localhost/.test(text), `${p} has a local address`);
@@ -66,7 +79,9 @@ if (existsSync(here('../reports/site-out/llms.txt'))) {
   expect(/^OP1=https:\/\/[^\s/]+$/m.test(outTxt) && /^OP2=https:\/\/[^\s/]+$/m.test(outTxt), 'reports/site-out/llms.txt does not set OP1 and OP2 to https origins');
   expect(outTxt === filled(md, { op1: /^OP1=(.+)$/m.exec(outTxt)?.[1], op2: /^OP2=(.+)$/m.exec(outTxt)?.[1] }), 'reports/site-out is stale against site/llms.txt');
   expect(existsSync(here('../reports/site-out/try.mjs')) && read('../reports/site-out/try.mjs') === read('try.mjs'), 'reports/site-out/try.mjs is missing or differs from site/try.mjs: build with --out again');
-  expect(['home.css', 'home.js'].every((f) => existsSync(here(`../reports/site-out/${f}`)) && read(`../reports/site-out/${f}`) === read(f)), 'reports/site-out/home.css or home.js is missing or stale: build with --out again');
+  expect(['home.css', 'home.js'].every((f) => existsSync(here(`../reports/site-out/${f}`)) && read(`../reports/site-out/${f}`).replace(fontFaceCss(), '') === read(f)), 'reports/site-out/home.css or home.js is missing or stale: build with --out again');
+  const hasFonts = FACES.every(([f]) => existsSync(here(`../reports/site-out/fonts/${f}`)));
+  for (const f of SHEETS) expect(read(`../reports/site-out/${f}`).startsWith(fontFaceCss()) === hasFonts, `reports/site-out/${f} and reports/site-out/fonts do not agree on ABC Areal: build with --out again`);
 }
 let refused = false;
 try {
@@ -125,10 +140,10 @@ for (const r of ['/terms', '/recipients', '/events', '/judgment', '/key?recipien
 
 const { PROBLEMS, PROBLEM_BASE } = await import(here('../apps/operator/src/problems.ts'));
 const problems = await problemPages();
-const built = new Map([['index.html', html], ['404.html', read('404.html')], ...['trust.html', 'status.html', 'legal.html'].filter((f) => existsSync(here(f))).map((f) => [f, read(f)]), ...problems]);
+const built = new Map([['index.html', html], ['404.html', read('404.html')], ...['trust.html', 'status.html', 'legal.html', 'design.html'].filter((f) => existsSync(here(f))).map((f) => [f, read(f)]), ...problems]);
 for (const [path, h] of built) {
   expect(/<title>[^<]+<\/title>/.test(h) && ['name="description"', 'property="og:title"', 'property="og:description"', 'property="og:url"', 'property="og:image"', 'name="twitter:card" content="summary_large_image"'].every((t) => h.includes(t)), `${path} lacks its title, description or link-preview card (site/footer.ts)`);
-  expect(h.includes('<footer class="ck-foot">') && h.includes('© 2026 Crow · Verifiable Infrastructure for Autonomous Commerce'), `${path} lacks the site's footer (site/footer.ts)`);
+  expect(h.includes('<footer class="ck-foot">') && h.includes('© 2026 Crow · Verifiable Infrastructure for the Machine Economy'), `${path} lacks the site's footer (site/footer.ts)`);
   expect(!/prefers-color-scheme/.test(h), `${path} follows the system's dark mode: the site is light only`);
 }
 expect(!/prefers-color-scheme/.test(HOME_CSS), 'home.css follows the system dark mode: the site is light only');
@@ -312,7 +327,7 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
 for (const [p, text] of guides) for (const { line, char } of nonAscii(text)) expect(false, `site/${p} line ${line} holds ${char}: write the guides in ASCII ("Crow", "...", "x", "-")`);
 for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length) for (const { line, char } of nonAscii(text)) expect(false, `the published ${p} line ${line} holds ${char}: a filled value is not ASCII`);
 
-const KIT_READERS = ['build.mjs', 'footer.ts', 'drawer.ts', 'home-demo.mjs', 'home.js', 'trust.mjs', '../tools/duet/replay.ts', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const KIT_READERS = ['build.mjs', 'footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-layout.css', 'home.js', 'trust.mjs', 'design.mjs', '../tools/duet/replay.ts', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
 const KIT_ALLOWED = new Map([['brand/icons.mjs', 'the favicon\'s plain white square (#ffffff, Rafa 2026-11-14, T-428): the icon sits on a browser\'s tab bar, not on a page, so no page token applies; the crow is --ink']]);
 const COLOUR = /(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g;
 const FONT_STACK = /-apple-system|BlinkMacSystemFont|Helvetica|Arial|Garamond|\bMenlo\b|\bsans-serif\b|\bmonospace\b|"SF (?:Pro|Mono)/g;
@@ -332,6 +347,12 @@ for (const [file, fn] of [['trust.html', 'trustPage'], ['status.html', 'statusPa
   expect(typeof trust[fn] === 'function', `site/trust.mjs exports no ${fn}()`);
   expect(existsSync(here(file)) && typeof trust[fn] === 'function' && read(file) === trust[fn]({ site: SITE_URL, base: BASE }), `site/${file} is not what site/build.mjs renders: run node site/build.mjs`);
 }
+const design = await import('./design.mjs');
+expect(existsSync(here('design.html')) && read('design.html') === design.designPage({ site: SITE_URL, base: BASE }) && existsSync(here('design.css')) && read('design.css') === design.DESIGN_CSS, 'site/design.html or site/design.css is not what site/build.mjs renders: run node site/build.mjs');
+for (const [a, b] of design.PAIRS_CHECKED) expect(design.contrast(a, b) >= 4.5, `--${b} on --${a} has a contrast of ${design.contrast(a, b).toFixed(2)} to 1: text needs 4.5 or more (site/brand/tokens.css)`);
+for (const [title] of design.PRINCIPLES) expect(read('brand/README.md').includes(`**${title}.**`), `site/brand/README.md has no principle "${title}", which site/design.mjs shows`);
+const SCALE = new Set([...read('brand/tokens.css').matchAll(/--size-[a-z]+: (\d+)px/g)].map((m) => m[1]));
+for (const [file, css] of [['site/brand/components.css', read('brand/components.css')], ['site/design.css', design.DESIGN_CSS]]) for (const m of css.matchAll(/font(?:-size)?: (\d+(?:\.\d+)?)px/g)) expect(SCALE.has(m[1]), `${file} sets type at ${m[1]}px, which is not one of the sizes in site/brand/tokens.css`);
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
 for (const [path, h] of built) {
   for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
@@ -366,7 +387,7 @@ const faq = (file, h) => {
   expect(listed.length === qas.length && qas.every((q) => listed.includes(q.id)), `site/${file}'s list of questions does not link each answer once`);
   for (const [, hd] of h.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/g)) expect(!/,\s*and\b|, and what|, and who|, and how/i.test(shownText(hd)), `site/${file} has a paired heading ("X, and Y"): ${shownText(hd).trim()}`);
   const header = /<header class="ck-bar">([\s\S]*?)<\/header>/.exec(h)?.[1] ?? '';
-  expect(/<a class="ck-btn[^"]*" href="[^"]*#join-form" data-join>Request early access<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Request early access button that opens the early-access drawer`);
+  expect(/<a class="ck-btn[^"]*" href="[^"]*#join-form" data-join>Contact<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Contact button that opens the contact form`);
   expect(!/<main[\s\S]*class="ck-btn"[\s\S]*<\/main>/.test(h), `site/${file} has a filled button in the page body: the call to action sits in the header`);
 };
 expect(typeof trust.PAGES_CSS === 'string' && /\.doc \.ck-title \{[^}]*text-wrap: balance/.test(trust.PAGES_CSS) && /\.doc \.ck-lede \{[^}]*max-width: 65ch[^}]*text-wrap: balance/.test(trust.PAGES_CSS), 'site/pages.css does not balance the pages\' title and lede at a 65-character measure');
@@ -441,7 +462,7 @@ const secOk = (text, where) => {
 expect(typeof trust.securityTxt === 'function', 'site/trust.mjs exports no securityTxt()');
 if (typeof trust.securityTxt === 'function') secOk(trust.securityTxt(new Date()), 'security.txt as built today');
 if (existsSync(here('../reports/site-out/llms.txt'))) {
-  for (const f of ['trust.html', 'trust.txt', 'status.html', 'status.json', 'legal.html', 'legal.txt', 'pages.css', 'security.txt']) expect(existsSync(here(`../reports/site-out/${f}`)), `reports/site-out/${f} is missing: build with --out again`);
+  for (const f of ['trust.html', 'trust.txt', 'status.html', 'status.json', 'legal.html', 'legal.txt', 'pages.css', 'design.html', 'design.css', 'security.txt']) expect(existsSync(here(`../reports/site-out/${f}`)), `reports/site-out/${f} is missing: build with --out again`);
   if (existsSync(here('../reports/site-out/security.txt'))) secOk(read('../reports/site-out/security.txt'), 'reports/site-out/security.txt');
 }
 expect(typeof trust.SECURITY_CONTACT === 'string' && read('../SECURITY.md').includes(trust.SECURITY_CONTACT) && read('../SECURITY.md').includes(`${SITE_URL}.well-known/security.txt`), 'SECURITY.md does not name the contact that security.txt names, or does not point to security.txt');

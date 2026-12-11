@@ -1,6 +1,6 @@
 # Crow
 
-> Crow | Verifiable Infrastructure for Autonomous Commerce
+> Crow | Verifiable Infrastructure for the Machine Economy
 
 One API to agree terms, hold payment, check delivery and pay. Any agent can use it directly. No humans needed.
 
