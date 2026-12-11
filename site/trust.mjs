@@ -265,8 +265,7 @@ export function trustPage({ site = 'https://crow.direct/', base = '/', facts = t
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
 ${notice(STATUS_NOW)}
-${sourceLine(statusSources())}
-<p class="alt">The same answers in plain text: <a href="${base}trust.txt">${esc(site)}trust.txt</a></p>
+<p class="alt">For more information, see our <a href="${SECURITY_POLICY}">security policy</a> and the <a href="${src('docs/audit/outside-scan.md')}">AI security review</a>.</p>
 ${toc(groups)}
 ${groups.map((g) => `<h2>${esc(g.group)}</h2>\n${g.questions.map(qaHtml).join('\n')}`).join('\n')}
 <p class="checked">Each answer was checked against its source on ${TRUST_CHECKED}. The addresses, the chain and the request log’s retention come from the deployment record and the code each time the site is built.</p>
