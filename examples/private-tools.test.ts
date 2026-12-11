@@ -161,11 +161,20 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
 
   it('waitFor stops at once on a private offer the primary declined, with the notice the operators serve, and still waits for its expiry', async () => {
     const s = await funded();
-    const { id } = await s.offer(givenBy(s, [{ id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${demo.urls[0]}/v1/ciphertext/sha256:${'0'.repeat(64)}`, sha256: `sha256:${'0'.repeat(64)}` }, keyColumn: 'a', minBps: 9000 }]));
+    const readers = s.termsReaders.bind(s);
+    s.termsReaders = async (terms) => (await readers(terms)).filter((r) => r.address !== slate.appeal.toLowerCase());
+    const { id } = await s.offer(givenBy(s, []));
     const from = Date.now();
     await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 60_000)).rejects.toThrow(/will not reach AcceptedByAdjudicator: The primary adjudicator declined this offer: .+nobody can fund it/);
     expect(Date.now() - from).toBeLessThan(20_000);
-    await expect(s.waitFor(id, ['Expired'], 300)).rejects.toThrow(/did not reach Expired/);
+    await expect(s.waitFor(id, ['Expired'], 300)).rejects.toThrow(/did not reach Expired: The primary adjudicator declined/);
+  }, 60_000);
+
+  it('waitFor keeps waiting on a decline the primary says it reconsiders, and gives the notice if time runs out', async () => {
+    const s = await funded();
+    const none = `sha256:${'0'.repeat(64)}`;
+    const { id } = await s.offer(givenBy(s, [{ id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${demo.urls[0]}/v1/ciphertext/${none}`, sha256: none }, keyColumn: 'a', minBps: 9000 }]));
+    await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 3000)).rejects.toThrow(/did not reach AcceptedByAdjudicator: The primary adjudicator declined this offer: .+it reconsiders the deal on each pass/);
   }, 60_000);
 
   it('the seller adapter refuses a quote whose private terms do not fit the schema, names the field in its own log only, and posts nothing', async () => {
