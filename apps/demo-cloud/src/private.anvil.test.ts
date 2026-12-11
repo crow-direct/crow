@@ -56,8 +56,9 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
     await anvil?.stop();
   });
 
-  async function offered(tag: string, timing: J) {
-    const m = MARKED(tag);
+  async function offered(tag: string, timing: J, acceptance: J = {}) {
+    const marked = MARKED(tag);
+    const m = { ...marked, acceptance: { ...marked.acceptance, ...acceptance } };
     const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
     const [buyer, seller] = [b.agent, s.agent];
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -146,6 +147,20 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
     await x.seller.deliver(x.offer.terms, new TextEncoder().encode(x.work));
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
     expect(outcomes()).toEqual(['cure', 'accept']);
+    await deleted(x.id);
+    await x.unread('after settlement');
+  }, 240_000);
+
+  it('a private deal rejected with a grace period: nothing readable shows while the price is held, and the buyer takes the work (ADR-0048, crow#982)', async () => {
+    const x = await offered('bb05', { judgeWithinSec: 60, fallbackWithinSec: 60, rejectGraceSec: 600 }, { cureCap: 0 });
+    await untilBoth(x.buyer, x.id, ['AcceptedByAdjudicator'], 30_000);
+    expect((await x.buyer.agreeAndFund(await x.buyer.openTerms(x.id), 40_000_000n)).escrowState).toBe('Held');
+    const { delivery } = await x.seller.deliverAndShare(x.offer.terms, new TextEncoder().encode(`${x.markers.join(' ')}\n`));
+    await untilBoth(x.buyer, x.id, ['Rejected'], 60_000);
+    await x.unread('held reject');
+    expect((await fetch(`${demo.urls[0]}/v1/commitments/${x.id}/deletion`)).status).not.toBe(200);
+    expect((await x.buyer.earlyAccept(await x.buyer.openTerms(x.id), delivery)).escrowState).toBe('Released');
+    expect((await (world.chain as EvmSettlement).stage(x.id)).stage).toBe('Released');
     await deleted(x.id);
     await x.unread('after settlement');
   }, 240_000);
