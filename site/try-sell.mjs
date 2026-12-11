@@ -10315,6 +10315,13 @@ var Agent = class Agent {
 		};
 	}
 	async offerSealed(given) {
+		const made = await this.sealOffer(given);
+		return {
+			...made,
+			state: await this.call("POST", "/v1/commitments", made.posted)
+		};
+	}
+	async sealOffer(given) {
 		const registration = await this.registration(given.adjudicators.primary);
 		const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
 		const plain = publicOfferTerms({
@@ -10325,29 +10332,27 @@ var Agent = class Agent {
 			deliverable: freshNonce().toLowerCase(),
 			acceptance: freshNonce().toLowerCase()
 		};
-		return this.postSealed(sealableTerms(plain, {
+		return this.sealAndSign(sealableTerms(plain, {
 			level: given.disclosure,
 			sellerEncryptionPublicKey: this.encryptionPublicKey,
 			salts
 		}));
 	}
-	async postSealed(terms) {
+	async sealAndSign(terms) {
 		if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal("the terms name an encryption key for the seller that this agent does not hold");
 		if (this.encryptionSecretKey.every((b) => b === 0)) refusal("this agent holds no encryption key of its own (its secret is 32 zero bytes), so anyone could open terms sealed to it: give it one before it offers a private deal");
 		const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
 		const signature = await this.account.signTypedData(typedOf("CommitmentTerms", terms, this.domain));
-		const posted = {
-			...sealed,
-			id,
-			signatures: { seller: signature }
-		};
 		return {
 			id,
 			terms,
 			sealed,
-			posted,
-			keys,
-			state: await this.call("POST", "/v1/commitments", posted)
+			posted: {
+				...sealed,
+				id,
+				signatures: { seller: signature }
+			},
+			keys
 		};
 	}
 	operatorFeeSchedule = () => this.trusted("/.well-known/holdback.json", (x) => x.fees?.operator ?? null);
@@ -10642,7 +10647,11 @@ var Agent = class Agent {
 				acceptance: freshNonce().toLowerCase()
 			}
 		});
-		return this.postSealed(terms);
+		const made = await this.sealAndSign(terms);
+		return {
+			...made,
+			state: await this.call("POST", "/v1/commitments", made.posted)
+		};
 	}
 	async trustedPrivate(path, id, pick = (x) => x) {
 		const answers = await Promise.all(this.sources().map(async (api) => pick(await this.readPrivate(path, id, api))));

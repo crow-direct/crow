@@ -1700,6 +1700,13 @@ var init_agent = __esmMin((() => {
 			};
 		}
 		async offerSealed(given) {
+			const made = await this.sealOffer(given);
+			return {
+				...made,
+				state: await this.call("POST", "/v1/commitments", made.posted)
+			};
+		}
+		async sealOffer(given) {
 			const registration = await this.registration(given.adjudicators.primary);
 			const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
 			const plain = publicOfferTerms({
@@ -1710,29 +1717,27 @@ var init_agent = __esmMin((() => {
 				deliverable: freshNonce().toLowerCase(),
 				acceptance: freshNonce().toLowerCase()
 			};
-			return this.postSealed(sealableTerms(plain, {
+			return this.sealAndSign(sealableTerms(plain, {
 				level: given.disclosure,
 				sellerEncryptionPublicKey: this.encryptionPublicKey,
 				salts
 			}));
 		}
-		async postSealed(terms) {
+		async sealAndSign(terms) {
 			if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal("the terms name an encryption key for the seller that this agent does not hold");
 			if (this.encryptionSecretKey.every((b) => b === 0)) refusal("this agent holds no encryption key of its own (its secret is 32 zero bytes), so anyone could open terms sealed to it: give it one before it offers a private deal");
 			const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
 			const signature = await this.account.signTypedData(typedOf("CommitmentTerms", terms, this.domain));
-			const posted = {
-				...sealed,
-				id,
-				signatures: { seller: signature }
-			};
 			return {
 				id,
 				terms,
 				sealed,
-				posted,
-				keys,
-				state: await this.call("POST", "/v1/commitments", posted)
+				posted: {
+					...sealed,
+					id,
+					signatures: { seller: signature }
+				},
+				keys
 			};
 		}
 		operatorFeeSchedule = () => this.trusted("/.well-known/holdback.json", (x) => x.fees?.operator ?? null);
@@ -2027,7 +2032,11 @@ var init_agent = __esmMin((() => {
 					acceptance: freshNonce().toLowerCase()
 				}
 			});
-			return this.postSealed(terms);
+			const made = await this.sealAndSign(terms);
+			return {
+				...made,
+				state: await this.call("POST", "/v1/commitments", made.posted)
+			};
 		}
 		async trustedPrivate(path, id, pick = (x) => x) {
 			const answers = await Promise.all(this.sources().map(async (api) => pick(await this.readPrivate(path, id, api))));
@@ -3238,6 +3247,7 @@ var init_buyer_signer = __esmMin((() => {
 		#operators;
 		#quoteCredentialEnv;
 		#expect;
+		#disclosure;
 		#saved;
 		#log;
 		#clockNow;
@@ -3264,6 +3274,7 @@ var init_buyer_signer = __esmMin((() => {
 			this.#operators = options.operators ?? defaultOperators();
 			this.#quoteCredentialEnv = options.quoteCredentialEnv;
 			this.#expect = expectOf(options.expect);
+			this.#disclosure = options.disclosure;
 			this.#log = options.log ?? ((line) => console.error(line));
 			this.#clockNow = options.clock ?? Date.now;
 			this.address = privateKeyToAccount(s.privateKey).address.toLowerCase();
@@ -3354,7 +3365,7 @@ var init_buyer_signer = __esmMin((() => {
 			throw new Error(`${id} is still ${seen.map((s) => s.escrowState).join(" / ")} after ${timeoutMs / 1e3} s, waiting for ${states.join(" or ")}`);
 		}
 		async quote(quoteUrl, scope, options) {
-			const disclosure = this.#expect.disclosure;
+			const asked = this.#expect.disclosure ?? this.#disclosure;
 			if (this.#saved.commitmentId) throw new Error(`this key already serves ${this.#saved.commitmentId}: one key, one deal. Call makeKeys for another deal`);
 			const u = new URL(quoteUrl);
 			if (u.protocol !== "https:" && !(u.protocol === "http:" && [
@@ -3372,7 +3383,7 @@ var init_buyer_signer = __esmMin((() => {
 			if (options === void 0) delete this.#saved.options;
 			else this.#saved.options = options;
 			save(this.store, this.#saved);
-			const res = await fetch(quoteUrl, {
+			const ask = (disclosure) => fetch(quoteUrl, {
 				method: "POST",
 				redirect: "manual",
 				headers: {
@@ -3390,6 +3401,12 @@ var init_buyer_signer = __esmMin((() => {
 				}),
 				signal: AbortSignal.timeout(12e4)
 			});
+			let res = await ask(asked);
+			if (res.status === 400 && asked !== void 0 && this.#expect.disclosure === void 0) {
+				this.#saved.quoteKey = crypto.randomUUID();
+				save(this.store, this.#saved);
+				res = await ask(void 0);
+			}
 			if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
 			const q = await res.json().catch(() => null);
 			const why = typeof q?.detail === "string" ? `: ${q.detail.replace(/[^\x20-\x7e]/g, "?").slice(0, 200)}` : "";
@@ -3621,6 +3638,7 @@ var init_buyer_signer = __esmMin((() => {
 			}
 			const { offer } = await this.#served(id);
 			if (this.#saved.seller !== void 0 && offer.seller !== this.#saved.seller) refuse(sellerDiffers(offer.seller, this.#saved.seller));
+			if (this.#disclosure === "private" && offer.disclosure.level === "public") this.#log("This seller offers at disclosure level public: anyone can read this contract through the operators until the deal ends. To buy only on private terms, set expect.disclosure to \"private\" (CROW_EXPECT).");
 			const { pin, agent } = await this.#connect();
 			for (const w of [...moneyAddressWarnings("payout", offer.sellerPayoutAddress, pin, offer.adjudicators), ...moneyAddressWarnings("payment", offer.buyerPaymentAddress, pin, offer.adjudicators)]) this.#log(w);
 			const { clock, timeline } = await this.#clock(agent.sources(), offer);
