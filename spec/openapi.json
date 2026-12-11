@@ -70,6 +70,10 @@
     {
       "name": "inbox",
       "description": "ADR-0057: a buyer's sealed proposal to a seller's address, kept until it expires. The seller answers with an ordinary offer (`POST /v1/commitments`) or not at all; nothing here changes settlement state."
+    },
+    {
+      "name": "signed verdicts",
+      "description": "ADR-0074: an adjudicator judges work against terms both sides signed, and signs the verdict. Nothing is held and nobody is made to pay. An operator service beside the protocol: no settlement contract accepts its signatures."
     }
   ],
   "paths": {
@@ -2707,6 +2711,140 @@
         }
       }
     },
+    "/v1/verdicts": {
+      "post": {
+        "operationId": "postVerdict",
+        "tags": [
+          "signed verdicts"
+        ],
+        "summary": "Send signed terms, or work under them, for a signed verdict",
+        "description": "Post signed terms first: the adjudicator answers with a signed `VerdictAcceptance`. Post them again with `work` sealed to the key it names. Read with `getVerdict`. The same work returns its first verdict; new work uses an attempt. Signed under `{name: \"Signed Verdict\", version: \"1\"}`. ADR-0074.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerdictPost"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Taken. `accepted`: the terms are taken, now or earlier. `decided`: this work has its verdict already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerdictReceipt"
+                }
+              }
+            },
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Holdback-Schema-Version": {
+                "$ref": "#/components/headers/SchemaVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      }
+    },
+    "/v1/verdicts/{termsId}": {
+      "get": {
+        "operationId": "getVerdict",
+        "tags": [
+          "signed verdicts"
+        ],
+        "summary": "Read the verdicts under your terms",
+        "description": "For the buyer and the seller the terms name, with a signed `VerdictRead`. Every other reader gets the same answer whether the ID exists or not. Check each verdict yourself: ADR-0074, or `signed-verdict.schema.json`.",
+        "parameters": [
+          {
+            "name": "termsId",
+            "in": "path",
+            "required": true,
+            "description": "The EIP-712 digest of VerdictTerms",
+            "schema": {
+              "$ref": "#/components/schemas/Hex32"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VerdictRead"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state and every verdict so far",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerdictView"
+                }
+              }
+            },
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Holdback-Schema-Version": {
+                "$ref": "#/components/headers/SchemaVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      }
+    },
     "/v1/events": {
       "get": {
         "operationId": "streamEvents",
@@ -2828,6 +2966,16 @@
         "schema": {
           "type": "string",
           "pattern": "^Holdback-ReadToken [A-Za-z0-9_-]{1,8192}$"
+        }
+      },
+      "VerdictRead": {
+        "name": "Authorization",
+        "in": "header",
+        "required": false,
+        "description": "`Signed-Verdict-Read <base64url of the JSON of a signed VerdictRead>`, unexpired, whose `viewer` is the buyer or the seller. Without one: 401 `unauthorized`.",
+        "schema": {
+          "type": "string",
+          "pattern": "^Signed-Verdict-Read [A-Za-z0-9_-]{1,4096}$"
         }
       },
       "Cursor": {
@@ -8745,6 +8893,598 @@
           }
         }
       },
+      "VerdictSignatures": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "buyer",
+          "seller"
+        ],
+        "description": "Both sides' signatures over VerdictTerms. From ordinary keys (ECDSA), because a contract's signature needs a chain to check",
+        "properties": {
+          "buyer": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        }
+      },
+      "VerdictTermsOpen": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "buyer",
+          "seller",
+          "adjudicator",
+          "policyHash",
+          "registryHash",
+          "attempts",
+          "workBy",
+          "buyerEncryptionPublicKey",
+          "sellerEncryptionPublicKey",
+          "nonce",
+          "deliverable",
+          "acceptance"
+        ],
+        "description": "The terms with their text. Signed as VerdictTerms(address buyer,address seller,address adjudicator,bytes32 deliverableHash,bytes32 acceptanceHash,bytes32 policyHash,bytes32 registryHash,uint8 attempts,uint64 workBy,string buyerEncryptionPublicKey,string sellerEncryptionPublicKey,bytes32 nonce), where each hash is the keccak256 of the body's RFC 8785 JSON. There is no price",
+        "properties": {
+          "buyer": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "adjudicator": {
+            "$ref": "#/components/schemas/Address",
+            "description": "Who judges, and the only address whose acceptance and verdict count"
+          },
+          "policyHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "registryHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255,
+            "description": "How many different pieces of work the adjudicator judges under these terms"
+          },
+          "workBy": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "The adjudicator takes no new work after this time"
+          },
+          "buyerEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url"
+          },
+          "sellerEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url"
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "deliverable": {
+            "$ref": "#/components/schemas/Commitment/properties/deliverable"
+          },
+          "acceptance": {
+            "$ref": "#/components/schemas/Commitment/properties/acceptance"
+          }
+        }
+      },
+      "VerdictTermsSealed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "buyer",
+          "seller",
+          "adjudicator",
+          "policyHash",
+          "registryHash",
+          "attempts",
+          "workBy",
+          "buyerEncryptionPublicKey",
+          "sellerEncryptionPublicKey",
+          "nonce",
+          "privateTerms"
+        ],
+        "description": "The terms as they travel: the two bodies encrypted as in a private deal (ADR-0024), with the terms' ID in place of the commitment ID, and sealed to the buyer, the seller and the adjudicator",
+        "properties": {
+          "buyer": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "adjudicator": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "policyHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "registryHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+          },
+          "workBy": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "buyerEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url"
+          },
+          "sellerEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url"
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "privateTerms": {
+            "$ref": "#/components/schemas/PrivateTerms"
+          }
+        }
+      },
+      "VerdictTermsHashed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "buyer",
+          "seller",
+          "adjudicator",
+          "policyHash",
+          "registryHash",
+          "attempts",
+          "workBy",
+          "buyerEncryptionPublicKey",
+          "sellerEncryptionPublicKey",
+          "nonce",
+          "prunedTerms"
+        ],
+        "description": "The terms without their text: the form an adjudicator keeps, and the form a party shows to hide what the work was. The signatures still verify",
+        "properties": {
+          "buyer": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "adjudicator": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "policyHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "registryHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+          },
+          "workBy": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "buyerEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url"
+          },
+          "sellerEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url"
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "prunedTerms": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "deliverableHash",
+              "acceptanceHash"
+            ],
+            "properties": {
+              "deliverableHash": {
+                "$ref": "#/components/schemas/Hex32"
+              },
+              "acceptanceHash": {
+                "$ref": "#/components/schemas/Hex32"
+              }
+            }
+          }
+        }
+      },
+      "VerdictAcceptance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termsId",
+          "adjudicator",
+          "seedCommitment",
+          "workEncryptionPublicKey",
+          "panelSize",
+          "minFamilies",
+          "acceptedAt",
+          "signature"
+        ],
+        "description": "The adjudicator takes the terms before any work exists. Signed as VerdictAcceptance(bytes32 termsId,address adjudicator,bytes32 seedCommitment,string workEncryptionPublicKey,uint16 panelSize,uint16 minFamilies,uint64 acceptedAt)",
+        "properties": {
+          "termsId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "adjudicator": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "seedCommitment": {
+            "$ref": "#/components/schemas/Hex32",
+            "description": "The end of a keccak256 hash chain. Attempt k reveals the value whose k-th hash this is, so every attempt's seed is fixed here and none tells the next"
+          },
+          "workEncryptionPublicKey": {
+            "$ref": "#/components/schemas/Base64Url",
+            "description": "A 32-byte X25519 key made for these terms only, erased when they end. Work sealed to any other key is refused"
+          },
+          "panelSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "How many judges sit on each panel. A record whose panel ran holds exactly this many"
+          },
+          "minFamilies": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "How many model families the panel seats at least"
+          },
+          "acceptedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        }
+      },
+      "VerdictWork": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termsId",
+          "acceptanceId",
+          "seller",
+          "workSha256",
+          "mime",
+          "signature"
+        ],
+        "description": "The seller's one piece of work. Signed as VerdictWork(bytes32 termsId,bytes32 acceptanceId,address seller,string workSha256,string mime). It names the acceptance, so the seeds were fixed before the seller signed it",
+        "properties": {
+          "termsId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "acceptanceId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "workSha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "SHA-256 of the plaintext. The same value under the same terms returns the stored verdict"
+          },
+          "mime": {
+            "enum": [
+              "text/csv",
+              "application/json",
+              "text/plain",
+              "text/markdown"
+            ]
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        }
+      },
+      "VerdictRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "intake",
+          "deterministic",
+          "screen",
+          "panel",
+          "aggregate"
+        ],
+        "description": "What was checked and by whom, in the form of a deal's judgment record. Checks and criteria are named by position. Its keccak256 (RFC 8785 JSON) is the verdict's recordHash. The panel is drawn from keccak256(panel.seed, workId)",
+        "properties": {
+          "intake": {
+            "$ref": "#/components/schemas/Judgment/properties/intake"
+          },
+          "deterministic": {
+            "$ref": "#/components/schemas/Judgment/properties/deterministic"
+          },
+          "screen": {
+            "$ref": "#/components/schemas/Judgment/properties/screen"
+          },
+          "panel": {
+            "$ref": "#/components/schemas/Judgment/properties/panel"
+          },
+          "aggregate": {
+            "$ref": "#/components/schemas/Judgment/properties/aggregate"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/SealedNotes"
+          }
+        }
+      },
+      "Verdict": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termsId",
+          "acceptanceId",
+          "workId",
+          "adjudicator",
+          "attempt",
+          "attempts",
+          "outcome",
+          "seed",
+          "recordHash",
+          "decidedAt",
+          "signature"
+        ],
+        "description": "Signed as Verdict(bytes32 termsId,bytes32 acceptanceId,bytes32 workId,address adjudicator,uint8 attempt,uint8 attempts,string outcome,bytes32 seed,bytes32 recordHash,uint64 decidedAt). It says what was checked against which terms, never that the work is safe or correct",
+        "properties": {
+          "termsId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "acceptanceId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "workId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "adjudicator": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255,
+            "description": "The number the terms allow"
+          },
+          "outcome": {
+            "enum": [
+              "accept",
+              "reject",
+              "inconclusive"
+            ],
+            "description": "inconclusive: the judges did not settle it (the record's decision is escalate). There is no appeal"
+          },
+          "seed": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "recordHash": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "decidedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        }
+      },
+      "VerdictPost": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "terms",
+          "signatures"
+        ],
+        "description": "Without work: the adjudicator checks the terms and answers with its acceptance. With work: it judges the work. The terms travel again with each piece of work, because the adjudicator keeps only their hashes",
+        "properties": {
+          "terms": {
+            "$ref": "#/components/schemas/VerdictTermsSealed"
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/VerdictSignatures"
+          },
+          "work": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "message",
+              "ciphertext",
+              "key"
+            ],
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/VerdictWork"
+              },
+              "ciphertext": {
+                "$ref": "#/components/schemas/Base64Url",
+                "description": "AES-256-GCM over the work's bytes: a 12-byte IV, then the ciphertext and its 16-byte tag, base64url"
+              },
+              "key": {
+                "$ref": "#/components/schemas/EncryptedKey",
+                "description": "The content key sealed to the acceptance's workEncryptionPublicKey; recipient is the adjudicator"
+              }
+            }
+          }
+        }
+      },
+      "VerdictReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termsId",
+          "state",
+          "acceptance"
+        ],
+        "description": "The answer to a post. It never carries a verdict: the two sides read that with GET /v1/verdicts/{termsId}",
+        "properties": {
+          "termsId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "state": {
+            "enum": [
+              "accepted",
+              "judging",
+              "decided"
+            ],
+            "description": "accepted: the terms are taken, now or earlier. It does not say what happened under them since. judging and decided answer a piece of work"
+          },
+          "acceptance": {
+            "$ref": "#/components/schemas/VerdictAcceptance"
+          }
+        }
+      },
+      "VerdictView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termsId",
+          "state",
+          "acceptance",
+          "attempts",
+          "attemptsUsed",
+          "verdicts"
+        ],
+        "description": "What the buyer or the seller reads: the state, and every attempt's verdict in order. ended: no more work is taken, after an accept, the last attempt or workBy",
+        "properties": {
+          "termsId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_work",
+              "judging",
+              "ended"
+            ]
+          },
+          "acceptance": {
+            "$ref": "#/components/schemas/VerdictAcceptance"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+          },
+          "attemptsUsed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "verdicts": {
+            "type": "array",
+            "maxItems": 255,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "work",
+                "verdict",
+                "record"
+              ],
+              "properties": {
+                "work": {
+                  "$ref": "#/components/schemas/VerdictWork"
+                },
+                "verdict": {
+                  "$ref": "#/components/schemas/Verdict"
+                },
+                "record": {
+                  "$ref": "#/components/schemas/VerdictRecord"
+                }
+              }
+            }
+          },
+          "problem": {
+            "type": "string",
+            "maxLength": 400,
+            "x-holdback-untrusted": true,
+            "description": "Why the last piece of work was not judged. It used no attempt; send it again"
+          }
+        }
+      },
+      "VerdictRead": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "viewer",
+          "termsId",
+          "expiresAt",
+          "signature"
+        ],
+        "description": "A read request from the buyer or the seller, sent as Authorization: Signed-Verdict-Read <base64url of this JSON>. Signed as VerdictRead(address viewer,bytes32 termsId,uint64 expiresAt)",
+        "properties": {
+          "viewer": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "termsId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        }
+      },
+      "SignedVerdict": {
+        "title": "Signed verdict file (ADR-0074)",
+        "description": "What a party shows to prove a signed verdict: the terms both sides signed, the adjudicator's acceptance, the seller's signed work message, the verdict and its record. Nothing is held and nobody is made to pay. Every signature is EIP-712 under the domain {name: \"Signed Verdict\", version: \"1\"}, which has no chain and no contract address, so no settlement contract accepts one. An ID is the EIP-712 digest of its message. It checks offline: no operator, no chain.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format",
+          "terms",
+          "signatures",
+          "acceptance",
+          "work",
+          "verdict",
+          "record"
+        ],
+        "properties": {
+          "format": {
+            "const": "signed-verdict-1"
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VerdictTermsOpen"
+              },
+              {
+                "$ref": "#/components/schemas/VerdictTermsHashed"
+              }
+            ]
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/VerdictSignatures"
+          },
+          "acceptance": {
+            "$ref": "#/components/schemas/VerdictAcceptance"
+          },
+          "work": {
+            "$ref": "#/components/schemas/VerdictWork"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "record": {
+            "$ref": "#/components/schemas/VerdictRecord"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/JudgmentNotes",
+            "description": "The check details, opened by the party that shows the file. They hash to record.notes.hash"
+          }
+        }
+      },
       "Problem": {
         "title": "Problem (RFC 9457)",
         "type": "object",
@@ -9008,6 +9748,65 @@
             "format": "uri",
             "maxLength": 2048,
             "description": "Base URL without /v1; a request goes to apiBaseUrl + path"
+          },
+          "signedVerdicts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "adjudicator",
+              "name",
+              "encryptionPublicKey",
+              "policyHash",
+              "registryHash",
+              "maxAttempts",
+              "maxWorkBytes"
+            ],
+            "description": "Present when this node offers signed verdicts (ADR-0074). Seal the terms to `encryptionPublicKey`, and put `adjudicator`, `policyHash` and `registryHash` in them. Compare the address with the one the adjudicator publishes elsewhere before you sign",
+            "properties": {
+              "adjudicator": {
+                "$ref": "#/components/schemas/Address"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "x-holdback-untrusted": true
+              },
+              "encryptionPublicKey": {
+                "$ref": "#/components/schemas/Base64Url"
+              },
+              "policyHash": {
+                "$ref": "#/components/schemas/Hex32"
+              },
+              "registryHash": {
+                "$ref": "#/components/schemas/Hex32"
+              },
+              "maxAttempts": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 255
+              },
+              "maxWorkBytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "judges": {
+                "enum": [
+                  "live",
+                  "scripted",
+                  "unavailable"
+                ],
+                "description": "`scripted`: no model runs, and every answer is a stand-in"
+              },
+              "liveCallsPerDay": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The service's own daily limit on judge calls, apart from the one funded deals use"
+              },
+              "liveCallsToday": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           },
           "defaultAdjudicators": {
             "type": "object",
