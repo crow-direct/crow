@@ -15,7 +15,7 @@ const tusd = (amount: string) => ({ token: 'tUSD', amount }) as TokenAmount;
 
 const ctx = {
   phaseOne: true,
-  domain: { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000000000f1' },
+  domain: { name: 'Holdback', version: '0.9', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000000000f1' },
   now: () => '2026-12-10T00:00:00Z',
   club: (id: string) => (id === club.id ? { ...club, rulebookHash: rulebookHash(club.rulebook) } : undefined),
   registration: async () => ({ policy: { id: 'bench-a/p1' }, policyHash: example['adjudication'].policyHash, registry: { hash: example['adjudication'].registryHash }, fee: { min: tusd('50000000') } }),

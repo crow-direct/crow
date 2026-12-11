@@ -175,7 +175,7 @@ export function parseReport(raw: unknown): Report {
     report.commitmentId = r['commitmentId'] as Hex32;
   }
   if (r['schemaVersion'] !== undefined) {
-    if (typeof r['schemaVersion'] !== 'string' || !/^\d{1,3}\.\d{1,3}$/.test(r['schemaVersion'])) refuse('invalid_terms', 'schemaVersion is the version you pinned, such as "0.8"', { field: 'schemaVersion' });
+    if (typeof r['schemaVersion'] !== 'string' || !/^\d{1,3}\.\d{1,3}$/.test(r['schemaVersion'])) refuse('invalid_terms', 'schemaVersion is the version you pinned, such as "0.9"', { field: 'schemaVersion' });
     report.schemaVersion = r['schemaVersion'] as string;
   }
   if (r['client'] !== undefined) {

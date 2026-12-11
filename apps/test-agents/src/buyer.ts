@@ -127,14 +127,14 @@ export function checkTerms(id: string, t: J, c: Context): Broken | null {
   const at = (k: string) => Date.parse(tm[k]);
   const created = Date.parse(t.createdAt);
   const times = [created, at('offerExpiresAt'), at('fundBy'), at('deliverBy'), at('judgeBy'), at('fallbackBy')];
-  if (times.some((x) => !Number.isFinite(x)) || !Number.isSafeInteger(tm.appealWindowSec) || !Number.isSafeInteger(tm.appealDecideSec)) return no('terms', 'the offer\'s timing does not parse');
+  if (times.some((x) => !Number.isFinite(x)) || !Number.isSafeInteger(tm.appealWindowSec) || !Number.isSafeInteger(tm.appealDecideSec) || !Number.isSafeInteger(tm.rejectGraceSec)) return no('terms', 'the offer\'s timing does not parse');
   const ahead = (created - c.now) / 1000;
   if (ahead > WINDOWS.maxCreatedAheadSec) return no('accepts.windows.maxCreatedAheadSec', `the offer is dated ${t.createdAt}, ${Math.round(ahead)} s after settlement time; this buyer takes offers dated at most ${WINDOWS.maxCreatedAheadSec} s ahead`);
   const left = Math.min(at('offerExpiresAt'), at('fundBy')) - c.now;
   if (left < WINDOWS.minFundingLeftSec * 1000) return no('accepts.windows.minFundingLeftSec', `the offer leaves ${Math.max(0, Math.floor(left / 1000))} s to agree and fund; this buyer needs ${WINDOWS.minFundingLeftSec} s`);
   const deliverSec = Math.round((at('deliverBy') - c.now) / 1000);
   if (deliverSec > WINDOWS.maxDeliverWithinSec) return no('accepts.windows.maxDeliverWithinSec', `the work is due ${deliverSec} s from now; this buyer waits at most ${WINDOWS.maxDeliverWithinSec} s`);
-  const judging: Record<string, number> = { judge: (at('judgeBy') - at('deliverBy')) / 1000, fallback: (at('fallbackBy') - at('judgeBy')) / 1000, appealWindow: tm.appealWindowSec, appealDecide: tm.appealDecideSec };
+  const judging: Record<string, number> = { judge: (at('judgeBy') - at('deliverBy')) / 1000, fallback: (at('fallbackBy') - at('judgeBy')) / 1000, appealWindow: tm.appealWindowSec, appealDecide: tm.appealDecideSec, rejectGrace: tm.rejectGraceSec };
   const long = Object.entries(judging).find(([, s]) => s > WINDOWS.maxJudgingSec);
   if (long) return no('accepts.windows.maxJudgingSec', `the ${long[0]} window is ${long[1]} s; this buyer accepts at most ${WINDOWS.maxJudgingSec} s for each`);
   return null;
@@ -462,7 +462,7 @@ export class TestBuyer {
       const latest = (await this.s.get<BuyerDeal>(`d:${d.id}`)) ?? d;
       const now = this.now();
       const t = latest.terms.timing;
-      const lastWindow = Date.parse(t.fallbackBy) + (Number(t.appealWindowSec) + Number(t.appealDecideSec)) * 1000 + DAY;
+      const lastWindow = Date.parse(t.fallbackBy) + (Number(t.appealWindowSec) + Number(t.appealDecideSec) + Number(t.rejectGraceSec ?? 0)) * 1000 + DAY;
       const final = latest.status === 'accepted' ? e instanceof Refused || e instanceof Refusal || (settlement ?? 0) > Date.parse(t.fundBy) : (settlement ?? 0) > lastWindow;
       if (final) {
         this.log(`test-buyer: ${d.id} failed at ${latest.status}: ${message(e)}`);

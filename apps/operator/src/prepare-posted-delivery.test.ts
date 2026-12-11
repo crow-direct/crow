@@ -13,7 +13,7 @@ const POSTED = `0x${'d1'.repeat(32)}` as Hex32;
 
 const ctx = (posted: boolean): PrepareContext =>
   ({
-    domain: { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000000000f1' },
+    domain: { name: 'Holdback', version: '0.9', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000000000f1' },
     now: () => '2026-11-12T00:00:00Z',
     club: () => undefined,
     registration: async () => null,

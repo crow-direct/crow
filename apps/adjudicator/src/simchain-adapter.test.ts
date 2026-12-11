@@ -94,7 +94,7 @@ async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_00
 
   const now = chain.now();
   const terms: CommitmentTerms = {
-    schemaVersion: '0.8',
+    schemaVersion: '0.9',
     clubId: club.id,
     rulebookHash: club.rulebookHash,
     buyer: cast.buyer.address,
@@ -113,7 +113,7 @@ async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_00
       registryHash: registry.hash,
       policyHash: policyHashOf(primary.adj.policy),
     },
-    timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
+    timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
     remedy: { onReject: 'full_refund' },
     disclosure: { level: 'public' },

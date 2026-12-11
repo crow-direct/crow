@@ -25,7 +25,7 @@ const report = (id: string, fingerprint: Hex32, duplicateOf?: string): StoredRep
   fingerprint,
   ...(duplicateOf ? { duplicateOf } : {}),
   report: { kind: 'docs', summary: 's', detail: 'd' },
-  attached: { log: null, operatorId: 'demo-op-1', schemaVersion: '0.8', eventSeq: 0 },
+  attached: { log: null, operatorId: 'demo-op-1', schemaVersion: '0.9', eventSeq: 0 },
   replies: [],
 });
 
