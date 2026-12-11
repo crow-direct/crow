@@ -790,15 +790,18 @@ export async function rehearse(o: RehearsalOptions): Promise<RehearsalResult> {
       step('The seller delivers', `the report passed the adapter's check run, and it delivered the encrypted report${hasRubric ? '; the panel judges it next' : ''}.`);
       if (name === 'refunded' && o.world) {
         let held: string | undefined;
+        let graced = false;
         for (const end = Date.now() + timeoutMs; !held; await sleep(100)) {
           if (Date.now() > end) throw new Error(`still waiting for the held reject's notice after ${timeoutMs / 1000} s`);
-          const notices = ((await reader.call('GET', `/v1/commitments/${id}`)).notices ?? []) as string[];
-          held = notices.map(String).map((n) => /signs the reject at (\S+?),/.exec(n)?.[1]).find(Boolean);
+          const view = await reader.call('GET', `/v1/commitments/${id}`);
+          graced = view.escrowState === 'Rejected';
+          held = graced ? String(view.deadlines.rejectGraceEndsAt) : ((view.notices ?? []) as string[]).map(String).map((n) => /signs the reject at (\S+?),/.exec(n)?.[1]).find(Boolean);
         }
         const sec = Math.ceil((Date.parse(held) - (await reader.settlementNow())) / 1000) + 2;
-        step('The panel rejects the report, and the reject is held', `the record is public now, and the adjudicator signs the reject at ${plain(held)}: until then the buyer may accept or both may settle (ref/after-funding.txt, "A held reject"). Neither does here.`);
+        step('The panel rejects the report, and the reject is held', `${graced ? `the adjudicator signed the reject and keeps its fee; the terms hold the price until ${plain(held)}` : `the record is public now, and the adjudicator signs the reject at ${plain(held)}`}: until then the buyer may accept or both may settle (ref/after-funding.txt, "A held reject"). Neither does here.`);
         o.world.advanceClock(sec);
-        step('The hold ends', `this world's clock moved ${sec} s (${span(sec)}) forward, past ${plain(held)}; the adjudicator signs the reject.`);
+        step('The hold ends', `this world's clock moved ${sec} s (${span(sec)}) forward, past ${plain(held)}; ${graced ? 'anyone may now send the refund, and the buyer does' : 'the adjudicator signs the reject'}.`);
+        if (graced) await reader.call('POST', `/v1/commitments/${id}/triggers/refund`);
       }
     }
 

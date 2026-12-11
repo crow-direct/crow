@@ -63,10 +63,15 @@ async function heldDeal(buyerLabel: string, over: Partial<SellerAdapterConfig> =
 
 const env = (label: string) => ({ HOLDBACK_KEY: acct(label).privateKey, HOLDBACK_ENCRYPTION_KEY: acct(label).encryptionSecretKey, HOLDBACK_OPERATORS: world.info.operators.join(',') });
 
+const HOLD = { judgeWithinSec: 87_000, appealDecideSec: 87_000 };
+
 describe('the adapter hands the held deal\'s buyer its signed delivery (T-625)', () => {
-  it('keeps the delivery its own key signed, and the buyer accepts with it during the hold', async () => {
-    const { running, buyer, id, view } = await heldDeal('buyer-1');
-    expect(view).toMatchObject({ escrowState: 'Delivered', held: true });
+  it.each([
+    ['during the adjudicator\'s hold', 'buyer-1', 'Delivered', { rubricTiming: HOLD }],
+    ['during the grace period the adapter writes by default on a rubric deal (ADR-0048)', 'seller-2', 'Rejected', {}],
+  ] as const)('keeps the delivery its own key signed, and the buyer accepts with it %s', async (_when, label, state, over) => {
+    const { running, buyer, id, view } = await heldDeal(label, over);
+    expect(view).toMatchObject({ escrowState: state, held: true });
     const kept = running.deals().find((d) => d.id === id)!;
     expect(kept.signedDelivery?.body.commitmentId).toBe(id);
     const stranger = new Agent(world.info.operators, generatePrivateKey(), new Uint8Array(32));
@@ -82,7 +87,7 @@ describe('the adapter hands the held deal\'s buyer its signed delivery (T-625)',
     for (const k of kept.signedDelivery!.body.encryptedKeys) expect(text).not.toContain(k.ciphertext);
     const posted = (await buyer.call('GET', `/v1/commitments/${id}/events?limit=200`)).items.find((e: J) => e.type === 'delivery.submitted').payload;
     expect(shared.deliveryHash).toBe(posted.deliveryHash);
-    const noKey = { ...env('buyer-1') } as Record<string, string | undefined>;
+    const noKey = { ...env(label) } as Record<string, string | undefined>;
     delete noKey['HOLDBACK_ENCRYPTION_KEY'];
     expect(await main([id, '--accept', running.url], noKey)).toBe(0);
     expect((await buyer.waitFor(id, ['Released'])).escrowState).toBe('Released');
@@ -93,7 +98,7 @@ describe('the adapter hands the held deal\'s buyer its signed delivery (T-625)',
   }, 90_000);
 
   it('a seller that chose never shares nothing, and the buyer\'s accept refuses with no payment', async () => {
-    const { running, buyer, id, view } = await heldDeal('buyer-2', { shareDelivery: 'never' });
+    const { running, buyer, id, view } = await heldDeal('buyer-2', { shareDelivery: 'never', rubricTiming: HOLD });
     expect(view.held).toBe(true);
     await expect(deliveryFrom(buyer, running.url, id)).rejects.toThrow(/does not share this delivery/);
     expect(await main([id, '--accept', running.url], env('buyer-2'))).toBe(3);

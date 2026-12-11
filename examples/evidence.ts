@@ -307,6 +307,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   if (outcome === 'accept') must('an accept follows the terms', det.every((x) => !x.required || x.passed) && (criteria === 0 || r.panel?.ran === true) && terms.acceptance?.sealedChecks === undefined, 'the record accepts with a required check failed, or with rubric criteria and no panel run, or with sealed checks this command cannot check');
 
   const closing = events.filter((e) => e.type === 'settlement.released' || e.type === 'settlement.refunded');
+  must('the decision settled at once', !events.some((e) => e.type === 'settlement.reject_held'), 'the reject held the price for the grace period the terms set (ADR-0048), so a later transaction closed the deal; this command checks a decision that settled in its own transaction');
   must('the log records the settlement', closing.length === 1 && closing[0].type === (outcome === 'accept' ? 'settlement.released' : 'settlement.refunded') && closing[0].payload.tx === decideTx, `the log does not close the deal with the decision's ${outcome}`);
   for (const e of events) if (e.payload?.tx !== undefined) must('every transaction is checked', [funded.payload.tx, delivered.payload.tx, decideTx].includes(e.payload.tx), `${plain(String(e.type))} names transaction ${e.payload.tx}, which none of the checked calls is`);
 

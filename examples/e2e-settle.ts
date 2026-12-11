@@ -7,7 +7,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export type Direction = 'to-buyer' | 'to-seller';
 
-export const SETTLEABLE: readonly string[] = ['Held', 'Delivered', 'FallbackJudging', 'Escalated'];
+export const SETTLEABLE: readonly string[] = ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected'];
 
 const ZERO32 = `0x${'00'.repeat(32)}` as Hex;
 const lc = (a: string) => a.toLowerCase();

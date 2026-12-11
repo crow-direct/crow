@@ -80,7 +80,7 @@ async function proxy(target: string): Promise<{ url: string; misbehave: Misbehav
 }
 
 let deals = 0;
-async function funded(w: SimWorld, work: string | null, operators: string[] = [...w.info.operators]): Promise<{ signer: BuyerSigner; store: string; id: Hex; terms: J; seller: Agent }> {
+async function funded(w: SimWorld, work: string | null, operators: string[] = [...w.info.operators], rejectGraceSec = 0): Promise<{ signer: BuyerSigner; store: string; id: Hex; terms: J; seller: Agent }> {
   const account = async () => (await (await realFetch(`${w.url}/accounts`, { method: 'POST' })).json()) as J;
   const s = await account();
   const seller = new Agent([...w.info.operators], s.privateKey, Buffer.from(s.encryptionSecretKey, 'base64url'));
@@ -96,7 +96,7 @@ async function funded(w: SimWorld, work: string | null, operators: string[] = [.
     buyer: { address: signer.address, encryptionPublicKey: signer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
     price: PRICE, deliverable: { kind: 'dataset', description: `customers, deal ${++deals}`, format: 'text/csv' }, checks: CHECKS,
-    timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC },
+    timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC, rejectGraceSec },
   });
   await signer.checkOffer(offer.id, await signer.readOffer(offer.id));
   await signer.agreeAndFund(offer.id);
@@ -137,6 +137,20 @@ describe('buyer-signer.ts follows a funded deal to its outcome (T-325)', () => {
     expect(await d.signer.watch(d.id, { onReport: (r) => void again.push(r) })).toEqual(outcome);
     expect(again).toEqual([]);
     expect(reclaims.length).toBe(sent + 1);
+  }, 60_000);
+
+  it('reports a held reject once, with the time until which the buyer may accept, then the refund (ADR-0048)', async () => {
+    const d = await funded(world, 'name\nnot the agreed columns\n', [...world.info.operators], 600);
+    const reports: Report[] = [];
+    const watching = d.signer.watch(d.id, { onReport: (r) => void reports.push(r), pollMs: POLL_MS });
+    await d.seller.waitFor(d.id, ['Rejected']);
+    for (const end = Date.now() + 10_000; reports.length === 0 && Date.now() < end; ) await new Promise((r) => setTimeout(r, POLL_MS));
+    const view = await d.seller.call('GET', `/v1/commitments/${d.id}`);
+    expect(reports).toEqual([{ kind: 'rejected', commitmentId: d.id, acceptUntil: view.deadlines.rejectGraceEndsAt }]);
+    world.advance(600);
+    await d.seller.call('POST', `/v1/commitments/${d.id}/triggers/refund`);
+    expect(await watching).toMatchObject({ outcome: 'Refunded', reclaimed: false });
+    expect(kinds(reports)).toEqual(['rejected', 'refunded']);
   }, 60_000);
 
   it('with one of the two operators offline, a restarted signer still reclaims through the other, and settles the outcome only at the quorum the buyer sets', async () => {
