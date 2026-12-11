@@ -1,5 +1,6 @@
 {
   "files": {
+    "apps/demo-cloud/src/private.redteam.test.ts": "apps/demo-cloud [R6 part 2, R6c-2; the cutover at R12]",
     "docs/audit/README.md": "docs/audit [R12]",
     "docs/audit/engagement.md": "docs/audit [R12]",
     "docs/audit/functions.md": "docs/audit [R12]",
