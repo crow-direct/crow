@@ -60,6 +60,18 @@ export async function simWorld(faucetPerClient?: number): Promise<() => Promise<
   return served.close;
 }
 
+const loopback = (address: string): boolean => {
+  try {
+    return /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/.test(new URL(address).hostname);
+  } catch {
+    return false;
+  }
+};
+export function farOperators(): string | undefined {
+  const far = (process.env['HOLDBACK_OPERATORS'] ?? '').split(',').map((s) => s.trim()).filter((s) => s && !loopback(s));
+  return far.length ? `HOLDBACK_OPERATORS names ${far.map((s) => s.slice(0, 80)).join(', ')}, which is not on this computer: nothing was sent. Unset it to run on SimChain, or pass --sepolia for the live test network` : undefined;
+}
+
 async function models(): Promise<{ buyer: J; seller: J } | string> {
   const duet = (await import(new URL('../tools/duet/providers.ts', import.meta.url).href)) as J;
   const { Budget } = (await import(new URL('../tools/duet/approvals.ts', import.meta.url).href)) as J;
@@ -79,6 +91,11 @@ export async function main(args: string[], standIns?: { buyer: J; seller: J }): 
     const help = o === USAGE;
     (help ? console.log : console.error)(o);
     return help ? 0 : 2;
+  }
+  const far = o.sepolia ? undefined : farOperators();
+  if (far) {
+    console.error(far);
+    return 2;
   }
   let pair: { buyer: J; seller: J } | undefined;
   if (o.live) {
