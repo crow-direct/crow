@@ -446,6 +446,11 @@ function settled(s: Extract<EscrowState, { kind: 'Released' | 'Refunded' }>, e: 
 
 type Settleable = Extract<EscrowState, { kind: 'Held' | 'Delivered' | 'FallbackJudging' | 'Escalated' }>;
 
+export function takesLateWork(s: EscrowState, m: MutualSettlement, at: Timestamp): boolean {
+  if (s.kind !== 'Held' || !m.releaseKey) return false;
+  return s.returned === undefined || (m.deliveryHash !== null && !before(at, s.terms.timing.deliverBy) && !s.cure?.returned.includes(m.deliveryHash));
+}
+
 function lateDelivery(s: Extract<Settleable, { kind: 'Held' }>, m: MutualSettlement, d: Delivery | undefined): R<true> {
   if (m.deliveryHash === null) return m.releaseKey ? fail('invalid_terms', 'releaseKey needs a delivery') : ok(true);
   if (!m.releaseKey) return ok(true);
@@ -466,7 +471,7 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   const live = messageLive(m, e.at);
   if (!live.ok) return live;
   const posted = s.kind === 'Held' ? s.returned : s.delivery;
-  if (s.kind === 'Held' && !posted) {
+  if (s.kind === 'Held' && (!posted || takesLateWork(s, m, e.at))) {
     const late = lateDelivery(s, m, e.delivery);
     if (!late.ok) return late;
   } else if (posted && m.deliveryHash !== deliveryHash(posted)) {

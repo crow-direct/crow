@@ -707,6 +707,19 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     expect(await v.bal(v.cast.buyer)).toBe(10_000_000_000n);
   });
 
+  it('settles late work with its key after a return, only from deliverBy (hold.md 7.6)', async () => {
+    const w = await world({ appliesCure: true });
+    await delivered(w);
+    await w.ok(w.deal.decide('primary', 'cure'));
+    const late = ((await w.deal.deliver()) as Extract<Submission, { kind: 'deliver' }>).delivery;
+    expect(await w.refused(w.deal.mutual({ releaseKey: true, carry: late }))).toBe('invalid_terms');
+    w.chain.advanceTo(w.deal.terms.timing.deliverBy);
+    const r = await w.ok(w.deal.mutual({ releaseKey: true, carry: late }));
+    expect(r.state).toMatchObject({ escrowState: 'Settled', settled: { keyReleased: true } });
+    const buyerEnvelope = late.encryptedKeys.find((k) => k.recipient.toLowerCase() === w.cast.buyer.address.toLowerCase())!;
+    expect((await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).map((k) => k.ciphertext)).toEqual([buyerEnvelope.ciphertext]);
+  });
+
   it('refuses a cure unless the deployment states it applies cure, on either profile', async () => {
     for (const phaseOne of [false, true]) {
       const w = await world({ phaseOne });
