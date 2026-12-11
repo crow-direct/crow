@@ -120,11 +120,13 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
     expect([done.outcome, offer.disclosure.level]).toEqual(['Released', 'public']);
   }, 60_000);
 
-  it('a seller that offers public only answers a buyer that insists on private with a public offer, and the buyer refuses it unsigned', async () => {
+  it('a seller that offers public terms only refuses a quote that asks for private ones, and offers nothing; a buyer that does not insist then buys public', async () => {
     const { running } = await seller({ disclosure: 'public' });
     const b = await buyer('private');
-    const q = await b.quote(`${running.url}/quote`, SCOPE);
-    await expect(b.readOffer(q.commitmentId)).rejects.toThrow(/disclosure\.level is "public", not the expected "private"/);
+    await expect(b.quote(`${running.url}/quote`, SCOPE)).rejects.toThrow(/answered 400: this seller offers public terms only, so nothing was offered/);
+    expect(running.deals()).toEqual([]);
+    const prefers = await makeKeys(folder('private-buyer-'), { operators: [...demo.urls], disclosure: 'private', log: () => {} });
+    expect((await prefers.readOffer((await prefers.quote(`${running.url}/quote`, SCOPE)).commitmentId)).disclosure.level).toBe('public');
     const bad = await fetch(`${running.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ buyer: b.address, buyerEncryptionPublicKey: b.encryptionPublicKey, scope: SCOPE, disclosure: 'secret' }) });
     expect(bad.status).toBe(400);
   });

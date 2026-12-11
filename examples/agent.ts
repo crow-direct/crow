@@ -168,8 +168,7 @@ export class Agent {
     return { id, terms, state: await this.call('POST', '/v1/commitments', { ...terms, id, signatures: { seller: signature } }) };
   }
   async offerSealed(given: J): Promise<{ id: Hex; terms: J; posted: J; state: J }> {
-    const made = await this.sealOffer(given);
-    return { ...made, state: await this.call('POST', '/v1/commitments', made.posted) };
+    return this.postSealed(await this.sealOffer(given));
   }
   async sealOffer(given: J): Promise<Sealed> {
     const registration = await this.registration(given.adjudicators.primary);
@@ -177,6 +176,13 @@ export class Agent {
     const plain = publicOfferTerms({ ...given, seller: given.seller ?? this.address }, registration, await this.rulebookHash(given.clubId), createdAt, String(given.nonce ?? freshNonce()).toLowerCase() as Hex);
     const salts = { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex };
     return this.sealAndSign(sealableTerms(plain, { level: given.disclosure, sellerEncryptionPublicKey: this.encryptionPublicKey, salts }));
+  }
+  async postSealed(made: Sealed): Promise<Sealed & { state: J }> {
+    const state = await this.call('POST', '/v1/commitments', made.posted);
+    const path = `/v1/commitments/${made.id}/terms`;
+    const held = await Promise.all(this.sources().map((api) => this.readPrivate(path, made.id, api).catch((e: unknown) => (/: not_found: /.test((e as Error).message) ? null : Promise.reject(e as Error)))));
+    if (held.some((x) => x?.privateTerms && jcs(x.privateTerms) !== jcs(made.posted.privateTerms))) throw new Refusal(`the operators hold another sealed copy of ${made.id} than this agent sent, so an adjudicator may not be able to open it: do not let it be funded, and offer again through another operator`);
+    return { ...made, state };
   }
   async sealAndSign(terms: J): Promise<Sealed> {
     if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal('the terms name an encryption key for the seller that this agent does not hold');
@@ -345,8 +351,7 @@ export class Agent {
       ...given, rulebookHash: await this.rulebookHash(given.clubId), registration, createdAt, seller: this.address, sellerEncryptionPublicKey: this.encryptionPublicKey,
       nonce: freshNonce().toLowerCase() as Hex, salts: { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex },
     });
-    const made = await this.sealAndSign(terms);
-    return { ...made, state: await this.call('POST', '/v1/commitments', made.posted) };
+    return this.postSealed(await this.sealAndSign(terms));
   }
 
   async trustedPrivate<T = J>(path: string, id: Hex, pick: (x: J) => T = (x) => x): Promise<T> {

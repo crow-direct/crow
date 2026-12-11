@@ -10315,11 +10315,7 @@ var Agent = class Agent {
 		};
 	}
 	async offerSealed(given) {
-		const made = await this.sealOffer(given);
-		return {
-			...made,
-			state: await this.call("POST", "/v1/commitments", made.posted)
-		};
+		return this.postSealed(await this.sealOffer(given));
 	}
 	async sealOffer(given) {
 		const registration = await this.registration(given.adjudicators.primary);
@@ -10337,6 +10333,15 @@ var Agent = class Agent {
 			sellerEncryptionPublicKey: this.encryptionPublicKey,
 			salts
 		}));
+	}
+	async postSealed(made) {
+		const state = await this.call("POST", "/v1/commitments", made.posted);
+		const path = `/v1/commitments/${made.id}/terms`;
+		if ((await Promise.all(this.sources().map((api) => this.readPrivate(path, made.id, api).catch((e) => /: not_found: /.test(e.message) ? null : Promise.reject(e))))).some((x) => x?.privateTerms && jcs(x.privateTerms) !== jcs(made.posted.privateTerms))) throw new Refusal(`the operators hold another sealed copy of ${made.id} than this agent sent, so an adjudicator may not be able to open it: do not let it be funded, and offer again through another operator`);
+		return {
+			...made,
+			state
+		};
 	}
 	async sealAndSign(terms) {
 		if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal("the terms name an encryption key for the seller that this agent does not hold");
@@ -10647,11 +10652,7 @@ var Agent = class Agent {
 				acceptance: freshNonce().toLowerCase()
 			}
 		});
-		const made = await this.sealAndSign(terms);
-		return {
-			...made,
-			state: await this.call("POST", "/v1/commitments", made.posted)
-		};
+		return this.postSealed(await this.sealAndSign(terms));
 	}
 	async trustedPrivate(path, id, pick = (x) => x) {
 		const answers = await Promise.all(this.sources().map(async (api) => pick(await this.readPrivate(path, id, api))));

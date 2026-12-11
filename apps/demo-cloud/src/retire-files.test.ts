@@ -105,7 +105,7 @@ describe('neutrality.reference-shared-by-open-deal (ADR-0058 amendment, T-669)',
     expect((await settle(later)).escrowState).toBe('Released');
   }, 60_000);
 
-  it('a private deal: the file its sealed terms name goes at its final state, and an open private deal that names no file holds none (crow#1205)', async () => {
+  it('a private deal: the file its sealed terms name goes at its final state and no public record names it, and an open private deal that names no file holds none (crow#1205)', async () => {
     const storage = new MemoryStorage();
     const { urls } = await open(storage);
     const ref = sha256(REFERENCE);
@@ -118,7 +118,8 @@ describe('neutrality.reference-shared-by-open-deal (ADR-0058 amendment, T-669)',
     expect((await deletionOf(urls, naming.id)).items.map((i) => i.kind)).not.toContain('reference_file');
     expect(await stored(urls, ref)).toBe(200);
     expect((await settle(twin)).escrowState).toBe('Released');
-    expect((await deletionOf(urls, twin.id)).items).toContainEqual({ kind: 'reference_file', sha256: ref });
+    expect((await deletionOf(urls, twin.id)).items.map((i) => i.kind)).not.toContain('reference_file');
+    for (const end = Date.now() + 5_000; Date.now() < end && (await stored(urls, ref)) !== 404; ) await new Promise((r) => setTimeout(r, 100));
     expect(await stored(urls, ref)).toBe(404);
   }, 60_000);
 });
