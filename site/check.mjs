@@ -197,7 +197,7 @@ for (const [name, g] of Object.entries(GOALS)) {
 const { LIMITS, TIMING, CHECKS, PRICE_UNITS } = await import(here('../apps/test-agents/src/catalog.ts'));
 expect(command.endsWith(`&& node ${NODE_PERMISSION} try.mjs --seller ${TEST_SELLER_URL}`), "the try command does not buy from Crow's test seller under Node's permission flag");
 const days = String(trustFacts().requestLogDays);
-const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adjudicators and both operators', 'The deal is public on Sepolia', `keep request lines without it for ${days} days`, "Crow's adjudicators can read the work", 'operators cannot', 'see your IP address', 'can read env vars and reach the network', 'send one first-deal report (`ref/limits.txt`, "Reporting a problem")', "under Node's permission flag"];
+const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adjudicators and both operators', 'Amounts and addresses are public on Sepolia', `keep request lines without it for ${days} days`, "Crow's adjudicators can read the work", 'operators cannot', 'see your IP address', 'can read env vars and reach the network', 'send one first-deal report (`ref/limits.txt`, "Reporting a problem")', "under Node's permission flag"];
 const filledTryIt = filledTry.slice(0, filledTry.indexOf('\n## ', 3));
 for (const f of tryFacts) expect(filledStart.includes(f) || filledTryIt.includes(f), `"Start here" and "Try it" do not say: ${f}`);
 expect(filledTryIt.indexOf('wait for one yes') < filledTryIt.indexOf('```'), '"Try it" must ask for the principal\'s yes before its first command');
@@ -529,7 +529,7 @@ const SETUP_SAYS = [
   ['test tokens only', '**Test tokens only.**'],
   ['that the API is free in the pilots', 'free for the first pilots'],
   ['the fee an operator may charge later', '`fees.operator`'],
-  ['that every deal on the live service is public', '**Every deal on the live service is public.**'],
+  ['that every deal it makes is public', '**Every deal this setup makes is public.**'],
   ['the ways the setup leans on Crow-run hosts', '## What leans on Crow-run hosts'],
   ['what the hash does not protect', 'It does not protect against whoever controls crow.direct'],
   ['the command that fetches the certified set from a second origin', 'curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json'],

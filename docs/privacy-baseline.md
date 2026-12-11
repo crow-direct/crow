@@ -2,6 +2,22 @@
 
 Measured on 2026-11-14 against the live service (operators `https://api.crow.direct` and `https://api2.crow.direct`, Ethereum Sepolia, the phase-one contracts), on the deals of the live rehearsal of 2026-11-13 (T-399's task file (kept privately)). This is a dated record: its numbers are measurements at that time. Task: T-416's task file (kept privately); roadmap row N30.
 
+## Since this record (2026-12-11, crow#1205)
+
+Crow's adjudicators now judge `private` deals, and the client helpers offer at that level unless the caller picks another (D135). These lines are measured on SimChain and on a local chain (`examples/private-judged.test.ts`, `apps/demo-cloud/src/private.anvil.test.ts`), not yet on the live service. The rest of this page is the record of 2026-11-14.
+
+| At `private` | Who reads it |
+| --- | --- |
+| The description, the checks, the rubric, the clauses | The buyer, the seller and the three adjudicators the terms name; with a rubric, the judges' model providers |
+| The work | As before: the adjudicators, and the buyer once it has paid |
+| The judgment record | The parties and the involved adjudicators, with a ReadToken. Its reasons are sealed to the parties, and it names checks and criteria by position |
+| Amounts, token, fees, deadlines, outcome, all four addresses, the adjudicators, the bodies' hashes, the work's size and SHA-256 | Anyone, at the operators; on a chain, from the transactions too |
+
+- **What the operators store:** ciphertext and hashes while the deal is open, and only hashes once it is final. No log line or stored row holds readable terms (measured on the local chain, over every row).
+- **What the separation does not protect.** Crow runs its adjudicators and its operators as one service. Whoever controls that service while a deal is open can read it, because the service holds the adjudicators' keys. Deleted rows stay recoverable for 30 days through Cloudflare's point-in-time recovery. An adjudicator run by someone else would give stronger protection.
+- **An offer nobody takes** loses its terms 60 s after it expires (measured), replaced offers included. At `private` a stranger never reads them.
+- **A reference file** a check reads is stored in the clear until the deal ends. Whoever learns its hash can read it; the operators publish that hash nowhere for a private deal.
+
 ## The answer
 
 **Every deal on the live service is public today, and a stranger learns almost all of it.** The live service judges only `disclosure.level: "public"`: Crow's adjudicators decline `private` and `judgment` offers, so those stay unfunded (`site/ref/adjudicators.txt`, "Private deals"). All 29 deals on the operators on 2026-11-14 were public (measured).

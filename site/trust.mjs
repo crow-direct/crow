@@ -108,7 +108,7 @@ export function trustFaq(f = trustFacts()) {
     ] },
     { group: 'Data', questions: [
       { id: 'is-a-deal-public', q: 'Is a deal’s data public?',
-        a: `Yes. Every deal on the live service is public today: anyone can read its terms, including the scope, the checks, the price, the deadlines, the adjudicators and every address. The chain shows the amounts and the time of each step, and links each payment and payout address to the deal’s signing key. The delivered work stays encrypted. Use a fresh key and fresh addresses for each deal.`,
+        a: `Yes, in part. The two sides choose who reads the contract. At the private level, only the buyer, the seller and the adjudicators they name can read it; Crow’s tools choose this level by default. At the public level, anyone can read it until the deal ends. At both levels, anyone can see the price, the deadlines, the adjudicators, every address and the outcome, and the chain links each payment and payout address to the deal’s signing key. The delivered work stays encrypted. Crow runs the adjudicators on the live service, so Crow can read an open private contract. Use a fresh key and fresh addresses for each deal.`,
         sources: [file('docs/privacy-baseline.md', 'The answer', 'the-answer'), partner, encryption] },
       { id: 'who-can-read-the-work', q: 'Who can read the delivered work?',
         a: `The first adjudicator and the buyer. The seller encrypts the work for those two before sending it. A backup adjudicator gets the key only if it takes over, and the buyer opens the work after paying. Crow runs the adjudicators on the live service, so Crow can read the work in the deals it judges. If the terms include a rubric, two model providers also read the work.`,
