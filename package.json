@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "tsc -b && node site/build.mjs --generated",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p packages/core/oracles",
     "lint": "eslint .",
     "test": "vitest run",
     "near": "node scripts/near-tests.mjs",
@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@noble/curves": "1.9.1",
+    "@tanstack/oracles": "0.0.1",
     "@types/node": "^26.6.6",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
