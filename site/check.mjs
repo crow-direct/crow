@@ -334,7 +334,7 @@ for (const [file, fn] of [['trust.html', 'trustPage'], ['status.html', 'statusPa
 }
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
 for (const [path, h] of built) {
-  for (const p of ['trust', 'status', ...(path === 'index.html' ? [] : ['legal'])]) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
+  for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
 }
 for (const file of ['trust.html', 'status.html', 'legal.html']) expect(built.has(file), `${file} is not among the pages whose card and footer group 5 checks`);
 const shownText = (h) => {
@@ -405,7 +405,7 @@ if (existsSync(here('trust.html'))) {
 }
 if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   const lh = read('legal.html'), l = shownText(lh), lt = read('legal.txt');
-  for (const w of ['test network', 'No real money', 'no company yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
+  for (const w of ['test network', 'No real money', 'no terms of service yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
   for (const w of [/governing law/i, /jurisdiction/i, /\b(?:GmbH|Inc\.|Ltd\.?|LLC|S\.A\.)\b/, /complian/i, /@[a-z0-9-]+\.[a-z]/i]) expect(!w.test(l) && !w.test(lt), `site/legal.html or site/legal.txt says ${w}: the notice names no entity, jurisdiction or email address that does not exist, and claims no compliance`);
   const body = /<main[\s\S]*<\/main>/.exec(lh)?.[0] ?? '';
   expect(!/https?:\/\//.test(shownText(body)), 'site/legal.html shows a bare address: link words instead');
