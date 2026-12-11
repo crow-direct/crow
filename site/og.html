@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   The source of site/og.png, the site's share image (T-400): 2400 by 1260 px (1200 by 630 at twice the density), in the home page's look, from the repository's
-  own mark (og-mark.png: crow-mark.svg with its traced edges smoothed) and home.css's colours, with the system font (no font fetched). Not published. To redraw it:
+  own mark (og-mark.png: crow-mark.svg with its traced edges smoothed), the wordmark (crow-word.svg) and the kit's tokens (no font fetched). Not published. To redraw it:
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
     --window-size=1200,630 --screenshot=site/og.png "file://$PWD/site/og.html"
   Keep OG_IMAGE.alt in site/footer.ts true to what this shows.
@@ -10,27 +10,24 @@
 <head>
 <meta charset="utf-8">
 <title>Crow share image</title>
+<link rel="stylesheet" href="brand/tokens.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1200px; height: 630px; overflow: hidden; background: #ffffff; color: #1d1d1f;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
-.card { position: relative; width: 1200px; height: 630px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--page); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+.card { position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 1200px; height: 630px; padding: 72px 80px; }
 .brand { display: flex; align-items: center; gap: 22px; }
-.mark { width: 104px; height: 104px; display: block; }
-.name { font-size: 96px; font-weight: 700; letter-spacing: -.035em; line-height: 1; }
-.tag { margin-top: 34px; font-size: 40px; font-weight: 600; letter-spacing: -.015em; color: #1d1d1f; }
-.line { margin-top: 14px; font-size: 26px; color: #6e6e73; letter-spacing: -.005em; }
-.site { position: absolute; bottom: 44px; left: 0; right: 0; font-size: 22px; color: #86868b; letter-spacing: .02em; }
-.rule { position: absolute; bottom: 92px; left: 50%; width: 64px; height: 1px; margin-left: -32px; background: #d2d2d7; }
+.mark { display: block; width: 84px; height: 84px; }
+.word { display: block; height: 50px; }
+.tag { font-size: 88px; line-height: 1.048; letter-spacing: var(--track-hero); font-weight: var(--weight-strong); }
+.tag span { display: block; }
+.site { display: flex; justify-content: space-between; padding-top: 28px; border-top: 1px solid var(--line); font-size: 26px; letter-spacing: var(--track-lede); color: var(--ink-2); }
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="brand"><img class="mark" src="og-mark.png" alt=""><span class="name">Crow</span></div>
-  <p class="tag">Verifiable Infrastructure for Autonomous Commerce</p>
-  <p class="line">Agree terms with any agent. Hold payment until delivery. Pay for verified work.</p>
-  <span class="rule"></span>
-  <p class="site">crow.direct</p>
+  <div class="brand"><img class="mark" src="og-mark.png" alt=""><img class="word" src="crow-word.svg" alt="Crow"></div>
+  <p class="tag"><span>Verifiable Infrastructure</span> <span>for the Machine Economy</span></p>
+  <p class="site"><span>crow.direct</span><span>Test network only</span></p>
 </div>
 </body>
 </html>

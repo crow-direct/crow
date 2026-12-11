@@ -1,7 +1,7 @@
 import { footer } from './brand/kit.mjs';
 
-export const TAGLINE = 'Verifiable Infrastructure for Autonomous Commerce';
-export const PITCH_LINE = 'Agree terms with any agent. Hold payment until delivery. Pay for verified work.';
+export const TAGLINE = 'Verifiable Infrastructure for the Machine Economy';
+export const PITCH_LINE = 'An agent-first API and protocol framework for autonomous commerce.';
 
 export const CODE_URL = 'https://github.com/crow-direct/crow';
 
@@ -23,7 +23,7 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const OG_IMAGE = { path: 'og.png', width: 2400, height: 1260, alt: "Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable Infrastructure for Autonomous Commerce. Agree terms with any agent. Hold payment until delivery. Pay for verified work." };
+export const OG_IMAGE = { path: 'og.png', width: 2400, height: 1260, alt: `Crow's mark, a crow in flight, beside the name Crow, over the line: ${TAGLINE}. Test network only.` };
 
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;
@@ -40,10 +40,6 @@ export const cardTags = (o: { site: string; path: string; title: string; descrip
     `<meta property="og:image:height" content="${OG_IMAGE.height}">`,
     `<meta property="og:image:alt" content="${attr(OG_IMAGE.alt)}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
-    `<meta name="twitter:title" content="${attr(o.title)}">`,
-    `<meta name="twitter:description" content="${attr(o.description)}">`,
-    `<meta name="twitter:image" content="${attr(image)}">`,
-    `<meta name="twitter:image:alt" content="${attr(OG_IMAGE.alt)}">`,
   ].join('\n');
 };
 
