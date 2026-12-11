@@ -1,10 +1,14 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Hex } from 'viem';
 import { canonicalKeccak, openJudgmentNotes, type Hex32, type Judgment } from '@holdback/core';
 import { LiveChain, type DeploymentFile, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { checkBundle, fetchBundle } from '../../../examples/evidence.ts';
 import { everyRead, leaks, MARKED, scanAsStranger } from '../../../examples/private-kit.ts';
-import { deploymentOf, ENV, estimateShim, host, type J, lc, party, PRICE, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
+import { deploymentOf, estimateShim, host, type J, lc, party, PRICE, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
 
 class ScanStorage extends MemoryStorage {
@@ -37,7 +41,7 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
       };
     }
     const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
-    world = await PublicWorld.open({ storage, env: ENV, live: { chain, beacon: 'sim' }, requireLiveJudges: false, minWindowSec: 5, faucetPerClient: 100, onError: (e) => said.push(e.message) });
+    world = await PublicWorld.open({ storage, env: {}, live: { chain, beacon: 'sim' }, requireLiveJudges: false, minWindowSec: 5, faucetPerClient: 100, onError: (e) => said.push(e.message) });
     const { start } = (await storage.get<{ start: string }>('meta'))!;
     await anvil.fresh(canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start }));
     demo = await host(world);
@@ -46,6 +50,7 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
     d = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
   }, 200_000);
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await demo?.close();
     await shim?.close();
     await anvil?.stop();
@@ -53,7 +58,8 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
 
   async function offered(tag: string, timing: J) {
     const m = MARKED(tag);
-    const [buyer, seller] = [party(demo.urls, deployment).agent, party(demo.urls, deployment).agent];
+    const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
+    const [buyer, seller] = [b.agent, s.agent];
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address as string);
     const offer = await seller.offerPrivate({
@@ -67,7 +73,7 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
       expect(await storage.scan(m.markers), `${when}: stored rows`).toEqual([]);
       expect(leaks(said, m.markers), `${when}: logs`).toEqual([]);
     };
-    return { ...m, buyer, seller, offer, id: offer.id as Hex32, unread, fallback };
+    return { ...m, buyer, seller, buyerKey: b.key as Hex, offer, id: offer.id as Hex32, unread, fallback };
   }
   const deleted = async (id: Hex) => {
     for (let i = 0; i < 300; i++, await sleep(200)) if ((await fetch(`${demo.urls[0]}/v1/commitments/${id}/deletion`)).status === 200) return;
@@ -93,6 +99,14 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
     await deleted(x.id);
     await x.unread('after settlement');
     expect(await storage.get(`b:${x.id}`)).toMatchObject({ state: { terms: { prunedTerms: expect.any(Object) } } });
+    vi.stubEnv('HOLDBACK_DEPLOYMENT', JSON.stringify(deployment));
+    const keys = { signingKey: x.buyerKey, encryptionSecretKey: Buffer.from(x.buyer.encryptionSecretKey).toString('base64url') };
+    const ask = { operator: demo.urls[0], rpc: shim.url };
+    await expect(fetchBundle(x.id, ask)).rejects.toThrow(/this is a private deal/);
+    await expect(fetchBundle(x.id, { ...ask, ...keys, signingKey: party(demo.urls, deployment).key })).rejects.toThrow(/401/);
+    const checked = await checkBundle(await fetchBundle(x.id, { ...ask, ...keys, terms: x.offer.terms }));
+    expect(checked.lines.join('\n')).toContain('This is a private deal, and this file holds its contract in the clear.');
+    expect(checked.ok, checked.lines.join('\n')).toBe(true);
     expect(JSON.stringify(await storage.get(`b:${x.id}`), (_k, v) => (typeof v === 'bigint' ? String(v) : v))).not.toContain('privateTerms');
   }, 240_000);
 
@@ -114,4 +128,29 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
     await deleted(x.id);
     await x.unread('after settlement');
   }, 240_000);
+
+  it("a vault buyer, whose contract cannot sign a read, opens the sealed offer its seller's quote carried and checks it against the operators", async () => {
+    vi.stubEnv('HOLDBACK_DEPLOYMENT', JSON.stringify(deployment));
+    vi.stubEnv('HOLDBACK_ROOT', root);
+    const [{ VaultBuyer }, { viem }] = await Promise.all([import('../../../vault/client/vault-buyer.ts'), import('../../../vault/client/holdback.ts')]);
+    const [agent, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
+    const vault = lc(`0x${'b7'.repeat(20)}`);
+    const dealSecret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    const buyer = new VaultBuyer({ v: await viem(), operators: [...demo.urls], vault, module: vault, chainId: deployment.chainId, agentKey: agent.key as Hex, dealSecret, store: mkdtempSync(join(tmpdir(), 'private-vault-')), expect: { operatorFee: 'any' }, moduleAbi: [], log: () => {} });
+    for (const address of [vault, s.agent.address]) await s.agent.call('POST', '/v1/faucet', { address });
+    const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address as string);
+    const m = MARKED('bb03');
+    const offer = await s.agent.offerPrivate({
+      clubId: d.demo.clubId, buyer: { address: vault, encryptionPublicKey: await buyer.publicKey() }, adjudicators: { primary, fallback, appeal },
+      price: { token: lc(deployment.token.address), amount: PRICE }, deliverable: m.deliverable, acceptance: m.acceptance, timing: { appealWindowSec: 0, appealDecideSec: 60, judgeWithinSec: 60, fallbackWithinSec: 60 },
+    });
+    const p = buyer.newPurchase();
+    await expect(buyer.contract(offer.id as Hex)).rejects.toThrow(/its quote carried no sealed offer/);
+    buyer.save({ ...p, commitmentId: offer.id as Hex, quote: { sealed: { ...offer.sealed, id: offer.id, signatures: { seller: `0x${'11'.repeat(65)}` } } } });
+    const { id, signatures: _s, ...terms } = await buyer.contract(offer.id as Hex); // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect([id, terms]).toEqual([offer.id, offer.terms]);
+    const swapped = { ...offer.sealed, price: { ...offer.sealed.price, amount: '1' } };
+    buyer.save({ ...p, commitmentId: offer.id as Hex, quote: { sealed: { ...swapped, id: offer.id, signatures: { seller: '0x' } } } });
+    await expect(buyer.contract(offer.id as Hex)).rejects.toThrow(/not the commitment you asked for/);
+  }, 120_000);
 });

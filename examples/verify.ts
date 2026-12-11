@@ -540,6 +540,38 @@ export type PrivateOfferInput = {
   salts: { deliverable: Hex; acceptance: Hex };
 };
 
+export const LEVELS = ['private', 'judgment', 'public'] as const;
+export const isProjection = (served: J): boolean => served?.schemaVersion === undefined && typeof served?.commitmentId === 'string' && typeof served?.hashes?.deliverableHash === 'string';
+
+export function sealableTerms(plain: J, x: { level: string; sellerEncryptionPublicKey: string; salts: { deliverable: Hex; acceptance: Hex } }): J {
+  if (x.level !== 'private' && x.level !== 'judgment') refuse(`a sealed offer is at level private or judgment, not ${JSON.stringify(x.level)}`);
+  if (!SALT.test(String(x.salts?.deliverable)) || !SALT.test(String(x.salts?.acceptance)) || x.salts.deliverable === x.salts.acceptance) refuse('both salts must be 32 random bytes of lowercase hex, and they must differ');
+  return { ...plain, disclosure: { level: x.level }, deliverable: { ...plain.deliverable, salt: x.salts.deliverable, sellerEncryptionPublicKey: x.sellerEncryptionPublicKey }, acceptance: { ...plain.acceptance, salt: x.salts.acceptance } };
+}
+
+export function agreedBodies(terms: J): { deliverable: J; acceptance: J } {
+  if (terms?.disclosure?.level === 'public') return { deliverable: terms.deliverable, acceptance: terms.acceptance };
+  const { salt: _s, sellerEncryptionPublicKey: _k, ...deliverable } = terms?.deliverable ?? {}; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { salt: _a, ...acceptance } = terms?.acceptance ?? {}; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { deliverable, acceptance };
+}
+
+export function inOwnNames(record: J, terms: J): J {
+  if (!record || terms?.disclosure?.level === 'public' || !terms?.acceptance) return record;
+  const names = new Map<string, string>([
+    ...(terms.acceptance.deterministicChecks ?? []).map((c: J, i: number) => [`check-${i + 1}`, String(c.id)] as const),
+    ...(terms.acceptance.rubric?.criteria ?? []).map((c: J, i: number) => [`criterion-${i + 1}`, String(c.id)] as const),
+  ]);
+  const own = (s: J): J => (typeof s === 'string' ? (names.get(s) ?? s) : s);
+  const inText = (s: J): J => (typeof s === 'string' ? s.replace(/\b(?:check|criterion)-\d+\b/g, (x) => names.get(x) ?? x) : s);
+  return {
+    ...record,
+    deterministic: (record.deterministic ?? []).map((c: J) => ({ ...c, checkId: own(c.checkId) })),
+    ...(record.panel ? { panel: { ...record.panel, members: (record.panel.members ?? []).map((m: J) => (m.verdict?.criteria ? { ...m, verdict: { ...m.verdict, criteria: m.verdict.criteria.map((c: J) => ({ ...c, id: own(c.id) })) } } : m)) } } : {}),
+    ...(record.aggregate ? { aggregate: { ...record.aggregate, reasons: (record.aggregate.reasons ?? []).map(inText) } } : {}),
+  };
+}
+
 export function privateOfferTerms(x: PrivateOfferInput): J {
   if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse("the adjudicator's policyHash does not match its policy");
   if (!whole(x.createdAt)) refuse('createdAt must be settlement-layer time in whole seconds');

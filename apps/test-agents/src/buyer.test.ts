@@ -114,6 +114,21 @@ describe("Crow's test buyer", () => {
     await s.stop();
   });
 
+  it('takes a private offer: it opens the terms with its own key, applies the same rules, and the deal ends Released (crow#1205)', async () => {
+    const s = startBuyer();
+    const seller = await freshSeller();
+    const { id, terms } = await offerTo(s, seller, { disclosure: 'private' });
+    expect(((await (await fetch(`${demo.urls[0]}/v1/commitments/${id}/terms`)).json()) as J).hashes).toBeDefined();
+    expect((await postOffer(s, { commitmentId: id })).status).toBe(202);
+    await seller.waitFor(id, ['Held'], 30_000);
+    await seller.deliver(terms, new TextEncoder().encode(GOOD_CSV));
+    expect((await statusUntil(s, id, (x) => x.status === 'released' || x.status === 'refunded')).status).toBe('released');
+    const over = await offerTo(s, seller, { disclosure: 'private', price: { token: pin.token.id, amount: '1000000001' } });
+    const refused = await postOffer(s, { commitmentId: over.id });
+    expect([refused.status, (await refused.json()).rule]).toEqual([422, 'accepts.maxPrice']);
+    await s.stop();
+  });
+
   it('agrees and funds an offer that fits its rules, and a delivery that passes the checks ends Released', async () => {
     const s = startBuyer();
     const seller = await freshSeller();
