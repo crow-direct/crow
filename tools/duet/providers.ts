@@ -122,7 +122,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   }
 }
 
-export function anthropic(model: string, key: string, f: typeof fetch = fetch, workspace?: string): Provider {
+export function anthropic(model: string, key: string, f: typeof fetch = fetch, workspace?: string, long: boolean | Thinking = false): Provider {
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', ...(workspace ? { 'anthropic-workspace-id': workspace } : {}) };
   return {
     vendor: 'anthropic',
@@ -140,7 +140,8 @@ export function anthropic(model: string, key: string, f: typeof fetch = fetch, w
       const last = messages.at(-1)?.content?.at?.(-1);
       if (last) last.cache_control = { type: 'ephemeral' };
       const wire = tools.map((t, i) => ({ name: t.name, description: t.description, input_schema: t.input, ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral' } } : {}) }));
-      const b = await post(ANTHROPIC_URL, headers, { model: providerModelId(model), max_tokens: MAX_OUTPUT_TOKENS, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], tools: wire, messages }, f, signal);
+      const request = { model: providerModelId(model), max_tokens: long === false ? MAX_OUTPUT_TOKENS : THINKING_OUTPUT_TOKENS, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], tools: wire, messages };
+      const b = long === false ? await post(ANTHROPIC_URL, headers, request, f, signal) : await claudeStream(headers, request, f, signal, long === true ? {} : long);
       const content: J[] = Array.isArray(b?.content) ? b.content : [];
       return {
         text: content.filter((c) => c.type === 'text').map((c) => String(c.text ?? '')).join('\n'),
@@ -155,13 +156,13 @@ export function anthropic(model: string, key: string, f: typeof fetch = fetch, w
 
 export const THINKING_OUTPUT_TOKENS = 65_536;
 export const IDLE_MS = 120_000;
+export const CLAUDE_IDLE_MS = 300_000;
 export interface Thinking {
   idleMs?: number;
   progress?: (chars: number) => void;
 }
 
-async function streamed(url: string, headers: Record<string, string>, body: unknown, f: typeof fetch, signal: AbortSignal | undefined, o: Thinking): Promise<J> {
-  const idleMs = o.idleMs ?? IDLE_MS;
+async function streamed(url: string, headers: Record<string, string>, body: object, f: typeof fetch, signal: AbortSignal | undefined, idleMs: number, take: (part: J) => void): Promise<void> {
   const quiet = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const alive = () => {
@@ -175,7 +176,7 @@ async function streamed(url: string, headers: Record<string, string>, body: unkn
       alive();
       let res: Response;
       try {
-        res = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ ...(body as object), stream: true, stream_options: { include_usage: true } }), signal: stop });
+        res = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ ...body, stream: true }), signal: stop });
       } catch (e) {
         throw ended(e);
       }
@@ -188,31 +189,17 @@ async function streamed(url: string, headers: Record<string, string>, body: unkn
         const j: J = await res.json().catch(() => undefined);
         throw new VendorError(res.status, typeof j?.error?.message === 'string' ? redacted(j.error.message) : '');
       }
-      const message = { content: '', reasoning_content: '', tool_calls: [] as J[] };
-      let finish: string | undefined;
-      let usage: J;
-      let rest = '';
-      const take = (line: string) => {
-        if (!line.startsWith('data:')) return;
-        const data = line.slice(5).trim();
+      const line = (l: string) => {
+        if (!l.startsWith('data:')) return;
+        const data = l.slice(5).trim();
         if (data === '' || data === '[DONE]') return;
         const part: J = JSON.parse(data);
         if (part.error) throw new VendorError(0, redacted(String(part.error.message ?? 'the stream failed')));
-        usage = part.usage ?? usage;
-        const c = part.choices?.[0];
-        finish = c?.finish_reason ?? finish;
-        if (c?.delta?.content) message.content += c.delta.content;
-        if (c?.delta?.reasoning_content) message.reasoning_content += c.delta.reasoning_content;
-        for (const t of c?.delta?.tool_calls ?? []) {
-          const at = (message.tool_calls[t.index ?? 0] ??= { id: '', function: { name: '', arguments: '' } });
-          if (t.id) at.id = t.id;
-          at.function.name += t.function?.name ?? '';
-          at.function.arguments += t.function?.arguments ?? '';
-        }
-        o.progress?.(message.reasoning_content.length);
+        take(part);
       };
       const decoder = new TextDecoder();
       const reader = res.body.getReader();
+      let rest = '';
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -220,18 +207,76 @@ async function streamed(url: string, headers: Record<string, string>, body: unkn
           rest += done ? decoder.decode() : decoder.decode(value, { stream: true });
           const lines = rest.split('\n');
           rest = done ? '' : lines.pop()!;
-          for (const line of lines) take(line.trim());
-          if (done) break;
+          for (const l of lines) line(l.trim());
+          if (done) return;
         }
       } catch (e) {
         throw ended(e);
       }
-      if (finish === undefined) throw new VendorError(0, 'the answer was cut off');
-      return { choices: [{ message, finish_reason: finish }], usage };
     }
   } finally {
     clearTimeout(timer);
   }
+}
+
+const parsed = (json: string): J => {
+  try {
+    const v: J = JSON.parse(json || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return { unparsed: json.slice(0, 2000) };
+  }
+};
+
+async function claudeStream(headers: Record<string, string>, body: object, f: typeof fetch, signal: AbortSignal | undefined, o: Thinking): Promise<J> {
+  const content: J[] = [];
+  const inputs: string[] = [];
+  const usage: J = {};
+  let stop: J;
+  let whole = false;
+  const used = (u: J) => { for (const [k, v] of Object.entries(u ?? {})) if (typeof v === 'number') usage[k] = v; };
+  await streamed(ANTHROPIC_URL, headers, body, f, signal, o.idleMs ?? CLAUDE_IDLE_MS, (p) => {
+    const d = p.delta;
+    if (p.type === 'message_start') used(p.message?.usage);
+    else if (p.type === 'content_block_start') content[p.index] = { ...p.content_block };
+    else if (p.type === 'content_block_delta') {
+      const at = content[p.index];
+      if (d?.type === 'text_delta') at.text += d.text;
+      else if (d?.type === 'thinking_delta') at.thinking += d.thinking;
+      else if (d?.type === 'signature_delta') at.signature = (at.signature ?? '') + d.signature;
+      else if (d?.type === 'input_json_delta') inputs[p.index] = (inputs[p.index] ?? '') + d.partial_json;
+    } else if (p.type === 'content_block_stop') {
+      if (content[p.index]?.type === 'tool_use') content[p.index].input = parsed(inputs[p.index] ?? '');
+    } else if (p.type === 'message_delta') {
+      stop = d;
+      used(p.usage);
+    } else if (p.type === 'message_stop') whole = true;
+  });
+  if (!whole) throw new VendorError(0, 'the answer was cut off');
+  if (stop?.stop_reason === 'refusal') throw new VendorError(200, `the model declined to answer${stop.stop_details?.category ? ` (${redacted(String(stop.stop_details.category))})` : ''}`);
+  return { content, usage, stop_reason: stop?.stop_reason };
+}
+
+async function openaiStream(url: string, headers: Record<string, string>, body: object, f: typeof fetch, signal: AbortSignal | undefined, o: Thinking): Promise<J> {
+  const message = { content: '', reasoning_content: '', tool_calls: [] as J[] };
+  let finish: string | undefined;
+  let usage: J;
+  await streamed(url, headers, { ...body, stream_options: { include_usage: true } }, f, signal, o.idleMs ?? IDLE_MS, (part) => {
+    usage = part.usage ?? usage;
+    const c = part.choices?.[0];
+    finish = c?.finish_reason ?? finish;
+    if (c?.delta?.content) message.content += c.delta.content;
+    if (c?.delta?.reasoning_content) message.reasoning_content += c.delta.reasoning_content;
+    for (const t of c?.delta?.tool_calls ?? []) {
+      const at = (message.tool_calls[t.index ?? 0] ??= { id: '', function: { name: '', arguments: '' } });
+      if (t.id) at.id = t.id;
+      at.function.name += t.function?.name ?? '';
+      at.function.arguments += t.function?.arguments ?? '';
+    }
+    o.progress?.(message.reasoning_content.length);
+  });
+  if (finish === undefined) throw new VendorError(0, 'the answer was cut off');
+  return { choices: [{ message, finish_reason: finish }], usage };
 }
 
 export function openaiCompatible(model: string, key: string, baseUrl: string, f: typeof fetch = fetch, think: boolean | Thinking = false): Provider {
@@ -253,7 +298,7 @@ export function openaiCompatible(model: string, key: string, baseUrl: string, f:
       const request = { model: providerModelId(model), messages, tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input } })), max_tokens: thinking ? THINKING_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS, ...extra };
       const to = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
       const auth = { authorization: `Bearer ${key}` };
-      const b = think === false ? await post(to, auth, request, f, signal) : await streamed(to, auth, request, f, signal, think === true ? {} : think);
+      const b = think === false ? await post(to, auth, request, f, signal) : await openaiStream(to, auth, request, f, signal, think === true ? {} : think);
       const choice = b?.choices?.[0];
       const calls: Call[] = (Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : []).map((c: J, i: number) => {
         let input: J = {};
@@ -311,7 +356,7 @@ export const WORKSPACE_ENV = 'HOLDBACK_AGENT_ANTHROPIC_WORKSPACE_ID';
 export function liveProvider(vendor: 'anthropic' | 'deepseek', model: string, env: Env, o: { thinking?: boolean | Thinking } = {}): Provider | string {
   const key = env[KEY_ENV[vendor]];
   if (!key) return `${vendor} needs ${KEY_ENV[vendor]} in the environment: nothing was sent`;
-  if (vendor === 'anthropic') return anthropic(model, key, fetch, env[WORKSPACE_ENV] || undefined);
+  if (vendor === 'anthropic') return anthropic(model, key, fetch, env[WORKSPACE_ENV] || undefined, o.thinking ?? false);
   const base = env[BASE_URL_ENV];
   if (!base || !base.startsWith('https://')) return `deepseek needs an https ${BASE_URL_ENV} in the environment: nothing was sent`;
   return openaiCompatible(model, key, base, fetch, o.thinking ?? false);
