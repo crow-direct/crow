@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { addFonts } from './fonts.mjs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -829,6 +830,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const [path, html] of problems) writeFileSync(join(out, path), html);
     writeFileSync(join(out, 'sitemap.xml'), sitemapXml(sitemapPaths([...problems.keys()])));
     writeFileSync(join(out, 'robots.txt'), robotsTxt());
+    console.log(addFonts(out));
     writeInlineHashes(out);
     console.log(`wrote ${guides.size} guides (${[...guides.keys()].join(', ')}), ${join(out, 'index.html')}, ${join(out, 'try.mjs')} (sha256 ${trySha256()}) and ${problems.size} problem pages: publish them under ${SITE_URL}`);
   }

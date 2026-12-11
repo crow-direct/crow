@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { FACES, SHEETS, fontFaceCss } from './fonts.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,7 +79,9 @@ if (existsSync(here('../reports/site-out/llms.txt'))) {
   expect(/^OP1=https:\/\/[^\s/]+$/m.test(outTxt) && /^OP2=https:\/\/[^\s/]+$/m.test(outTxt), 'reports/site-out/llms.txt does not set OP1 and OP2 to https origins');
   expect(outTxt === filled(md, { op1: /^OP1=(.+)$/m.exec(outTxt)?.[1], op2: /^OP2=(.+)$/m.exec(outTxt)?.[1] }), 'reports/site-out is stale against site/llms.txt');
   expect(existsSync(here('../reports/site-out/try.mjs')) && read('../reports/site-out/try.mjs') === read('try.mjs'), 'reports/site-out/try.mjs is missing or differs from site/try.mjs: build with --out again');
-  expect(['home.css', 'home.js'].every((f) => existsSync(here(`../reports/site-out/${f}`)) && read(`../reports/site-out/${f}`) === read(f)), 'reports/site-out/home.css or home.js is missing or stale: build with --out again');
+  expect(['home.css', 'home.js'].every((f) => existsSync(here(`../reports/site-out/${f}`)) && read(`../reports/site-out/${f}`).replace(fontFaceCss(), '') === read(f)), 'reports/site-out/home.css or home.js is missing or stale: build with --out again');
+  const hasFonts = FACES.every(([f]) => existsSync(here(`../reports/site-out/fonts/${f}`)));
+  for (const f of SHEETS) expect(read(`../reports/site-out/${f}`).startsWith(fontFaceCss()) === hasFonts, `reports/site-out/${f} and reports/site-out/fonts do not agree on ABC Areal: build with --out again`);
 }
 let refused = false;
 try {
