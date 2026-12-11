@@ -11,7 +11,7 @@ export interface Brief {
   rounds: number;
 }
 
-export type Move = { kind: 'accept' } | { kind: 'propose'; draft: Draft; reason: string } | { kind: 'walk'; reason: string };
+export type Move = { kind: 'accept'; reason?: string } | { kind: 'propose'; draft: Draft; reason: string } | { kind: 'walk'; reason: string };
 export interface Position {
   mine: Draft | undefined;
   theirs: Draft | undefined;
