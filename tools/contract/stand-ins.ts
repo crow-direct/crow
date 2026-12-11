@@ -1,10 +1,16 @@
 import { FRENCH, PRODUCTS } from '../../examples/tea-shop.ts';
-import type { Provider, Turn } from '../duet/providers.ts';
+import type { Provider, ToolSpec, Turn } from '../duet/providers.ts';
 import type { Scenario } from './scenarios.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export const MARK = { buyer: 'BUYER-REASONING-7f3a', seller: 'SELLER-REASONING-9c1d' } as const;
+export const MARK = { buyer: 'BUYER-REASONING-7f3a', seller: 'SELLER-REASONING-9c1d', reader: 'READER-REASONING-2b8e' } as const;
+
+const AUTO: Record<string, (heard: string) => J> = {
+  answer: () => ({ answers: ['Our people checked it last month.'] }),
+  read_contract: (heard) => ({ covered: 'yes', acts: 'seller', pays: heard.includes('for the buyer') ? 'seller' : 'nobody', what: 'The seller tells the buyer.', quote: 'Invoiced apart from this contract.' }),
+  score: (heard) => ({ wishes: [...heard.matchAll(/\\"id\\": \\"([a-z]+)\\",\\n\s+\\"wish/g)].map((m, n) => ({ id: m[1], met: n === 0 ? 'yes' : n === 1 ? 'partly' : 'no', quote: n === 1 ? 'words nobody wrote down here' : 'Invoiced apart from this contract.' })) }),
+};
 
 export const DRAFT = {
   work: `French texts for an online tea shop, as a CSV with the columns sku and text_fr and one row per product. ${PRODUCTS.map((p) => `${p.sku}: ${p.en}`).join(' ')}`,
@@ -27,15 +33,18 @@ export const COUNTER = {
 export const FILE = `sku,text_fr\n${PRODUCTS.map((p) => `${p.sku},"${FRENCH[p.sku]}"`).join('\n')}\n`;
 
 export type Step = (heard: string, turn: number) => { name: string; input: J } | Promise<never>;
-export function standIn(side: 'buyer' | 'seller', step: Step, heard: (text: string) => void = () => {}): Provider {
+export function standIn(side: 'buyer' | 'seller' | 'reader', step: Step, heard: (text: string) => void = () => {}, over: typeof AUTO = {}): Provider {
   let turn = 0;
+  let auto = 0;
   return {
     vendor: 'scripted',
     model: `stand-in-${side}`,
     ping: async () => {},
-    turn: async (system: string, history: readonly Turn[]) => {
+    turn: async (system: string, history: readonly Turn[], tools: readonly ToolSpec[]) => {
       const all = `${system}\n${JSON.stringify(history)}`;
       heard(all);
+      const own = { ...AUTO, ...over }[tools[0]?.name ?? ''];
+      if (own) return { text: '', calls: [{ id: `auto${++auto}`, name: tools[0]!.name, input: own(all) }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, stop: 'tool_use', reasoning: `${MARK[side]} aside ${auto}` };
       const call = await step(all, ++turn);
       return { text: '', calls: [{ id: `c${turn}`, ...call }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, stop: 'tool_use', reasoning: `${MARK[side]} turn ${turn}` };
     },
@@ -46,13 +55,16 @@ const say = (message: string, contract?: J) => ({ message, ...(contract ? { cont
 export const BUYER: Step = (_h, turn) => (turn === 1 ? { name: 'send_draft', input: say('Here is what we need by tomorrow.', DRAFT) } : { name: 'accept', input: say('These terms are fair and arrive in time.') });
 export const SELLER: Step = (_h, turn) => (turn === 1 ? { name: 'send_draft', input: say('Good brief. A second reader needs more time and money.', COUNTER) } : { name: 'deliver', input: { file: FILE } });
 
-export function anyTask(s: Scenario): { buyer: Provider; seller: Provider } {
+export const READER = (): Provider => standIn('reader', () => Promise.reject(new Error('the reader has no moves of its own')));
+
+export function anyTask(s: Scenario): { buyer: Provider; seller: Provider; reader: Provider } {
   const contract = {
     work: `A plan for: ${s.title}.`, format: 'text/markdown', price: `${s.limits.seller.price / 1_000_000n}.00`, deliver_within_minutes: s.limits.buyer.minutes, checks: [],
     criteria: [{ judge: 'The plan is complete.', weight: 100 }], pass_mark: 300, clauses: [{ title: 'Later goods', text: 'Invoiced apart from this contract.' }],
   };
   return {
-    buyer: standIn('buyer', () => ({ name: 'send_draft', input: say('Our draft.', contract) })),
-    seller: standIn('seller', (_h, turn) => (turn === 1 ? { name: 'accept', input: say('That works for us.') } : { name: 'deliver', input: { file: `# Plan\n\n${s.title}\n` } })),
+    reader: READER(),
+    buyer: standIn('buyer', (_h, turn) => (turn === 1 ? { name: 'ask', input: { questions: ['When did you last check it?'] } } : { name: 'send_draft', input: say('Our draft.', contract) })),
+    seller: standIn('seller', (_h, turn) => (turn === 1 ? { name: 'ask', input: { questions: ['Who will use it?'] } } : turn === 2 ? { name: 'accept', input: say('That works for us.') } : { name: 'deliver', input: { file: `# Plan\n\n${s.title}\n` } })),
   };
 }

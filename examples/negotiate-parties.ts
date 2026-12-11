@@ -43,7 +43,7 @@ export class Party {
 
   async request(card: Card, proposal: J): Promise<Hex32> {
     const sealed = await sealProposal(new TextEncoder().encode(JSON.stringify(proposal)), card.encryptionPublicKey);
-    const expiresAt = new Date(Math.floor((await this.agent.settlementNow()) / 1000) * 1000 + 3_600_000).toISOString().replace('.000Z', 'Z');
+    const expiresAt = new Date(Math.floor((await this.agent.settlementNow()) / 1000) * 1000 + 14_400_000).toISOString().replace('.000Z', 'Z');
     const unsigned = { type: 'Request' as const, from: this.agent.address as Address, to: card.seller as Address, sealed, nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}` as Hex32, expiresAt: expiresAt as never };
     const body = { ...unsigned, signature: await signMessage(this.#key, this.domain, unsigned) } as InboxRequest;
     for (const api of this.agent.sources()) await this.agent.call('POST', '/v1/requests', body, api);
@@ -53,6 +53,17 @@ export class Party {
   async decline(to: string, encryptionPublicKey: string, id: string, reason: string, expiresAt: string): Promise<void> {
     const sent = await sendDecline({ operators: OPERATORS, key: this.#key, domain: this.domain, from: this.agent.address, to, buyerEncryptionPublicKey: encryptionPublicKey, requestId: id, reason, expiresAt });
     if (sent.accepted === 0) throw new Error(`no operator took the decline: ${sent.statuses.join(', ')}`);
+  }
+
+  async open(row: Row): Promise<{ id: string; from: string; body: J } | undefined> {
+    const r = row.request;
+    try {
+      if (requestId(this.domain, r) !== row.id || r.to.toLowerCase() !== this.agent.address || !(await verifyMessage(this.domain, r, r.from))) return undefined;
+      const body: J = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await openProposal(r.sealed, this.agent.encryptionSecretKey)));
+      return body && typeof body === 'object' ? { id: row.id, from: r.from.toLowerCase(), body } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async declineFrom(seller: string, id: string): Promise<string | undefined> {

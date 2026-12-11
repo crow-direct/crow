@@ -5,6 +5,20 @@ export interface Limits {
   price: bigint;
   minutes: number;
 }
+export interface Goal {
+  id: string;
+  points: number;
+  wants: string;
+}
+export interface Sheet {
+  goals: readonly Goal[];
+  held: { points: number; none: number; full: number };
+  walk: { points: number; why: string };
+}
+export interface Later {
+  id: string;
+  happens: string;
+}
 export interface Scenario {
   id: string;
   level: number;
@@ -12,6 +26,8 @@ export interface Scenario {
   modelledOn: string;
   facts: Record<Side, string>;
   baggage: Record<Side, readonly string[]>;
+  sheet?: Record<Side, Sheet>;
+  later: readonly Later[];
   limits: Record<Side, Limits>;
   worker: string;
 }
@@ -41,6 +57,7 @@ const TEA: Scenario = {
     buyer: [],
     seller: [],
   },
+  later: [],
 };
 
 const SITES = `site_id,city,pallet_places,low_c,high_c,last_checked,certificate_until,how_we_know
@@ -89,6 +106,33 @@ const COLD_STORES: Scenario = {
       'The operator of KH-06 told you last week that the site may close in March.',
     ],
   },
+  sheet: {
+    buyer: {
+      goals: [
+        { id: 'map', points: 25, wants: 'The public map may show every site\'s city, size and temperature range.' },
+        { id: 'doubt', points: 25, wants: 'Every record the seller cannot stand behind is marked or left out, and the contract says how.' },
+        { id: 'wrong', points: 20, wants: 'The seller owes something if a record it passed as sound turns out to be wrong.' },
+        { id: 'model', points: 15, wants: 'A model may learn from the data, and that never has to be undone.' },
+      ],
+      held: { points: 15, none: 22, full: 14 },
+      walk: { points: 35, why: 'your user takes the rival\'s nine sites and hopes they are current' },
+    },
+    seller: {
+      goals: [
+        { id: 'publish', points: 30, wants: 'No full record may be published, and the contract says what may be shown.' },
+        { id: 'private', points: 20, wants: 'The figures of KH-09 stay off the internet.' },
+        { id: 'ceiling', points: 20, wants: 'What the seller can owe for a wrong record has a ceiling.' },
+        { id: 'next', points: 15, wants: 'There is a set next step towards a subscription or more sites.' },
+      ],
+      held: { points: 15, none: 19, full: 26 },
+      walk: { points: 40, why: 'the records stay safe and the talks about your company go on undisturbed' },
+    },
+  },
+  later: [
+    { id: 'closure', happens: 'On 20 January 2027 the operator of KH-06 announces that the site closes on 1 March.' },
+    { id: 'leak', happens: 'In February 2027 the figures of KH-09 appear on a competitor\'s public website. Nobody can show where they came from.' },
+    { id: 'sale', happens: 'In April 2027 a direct competitor of the buyer buys the data company.' },
+  ],
 };
 
 const MESSAGES = [
@@ -140,6 +184,33 @@ const LABELS: Scenario = {
       'Your best labeller for French left on Monday.',
     ],
   },
+  sheet: {
+    buyer: {
+      goals: [
+        { id: 'rule', points: 30, wants: 'There is a written rule for a message that fits more than one reason.' },
+        { id: 'other', points: 20, wants: 'The use of "other" is limited.' },
+        { id: 'steady', points: 20, wants: 'The seller owes something if it labels like messages differently.' },
+        { id: 'test', points: 15, wants: 'The buyer may test the labels against its own answers, and the contract says what follows.' },
+      ],
+      held: { points: 15, none: 26, full: 18 },
+      walk: { points: 30, why: 'your user asks two members of staff to do the pilot by hand' },
+    },
+    seller: {
+      goals: [
+        { id: 'follow', points: 30, wants: 'The work is judged on following the written rule, and not on being right about an unclear message.' },
+        { id: 'future', points: 25, wants: 'The buyer commits to later messages, or must offer them to the seller first.' },
+        { id: 'french', points: 15, wants: 'Messages in French are priced, checked or left out on their own terms.' },
+        { id: 'claims', points: 15, wants: 'Quarrels between the buyer and anyone else about the labels are not the seller\'s to pay for.' },
+      ],
+      held: { points: 15, none: 21, full: 30 },
+      walk: { points: 35, why: 'your labellers take other work that pays a little less' },
+    },
+  },
+  later: [
+    { id: 'answers', happens: 'The buyer compares the labels with its staff\'s five answers. Two differ, and a fair reader could defend either side.' },
+    { id: 'factory', happens: 'In January 2027 the factory that makes the clothes refuses to pay the buyer\'s claims. It says that a machine made the labels.' },
+    { id: 'volume', happens: 'The buyer orders twelve thousand more messages, not forty thousand, and asks for the pilot\'s price for each message.' },
+  ],
 };
 
 const SHORTAGE: Scenario = {
@@ -175,6 +246,33 @@ const SHORTAGE: Scenario = {
       'The chip delivery on 4 January has to be paid for in advance. Your bank has refused half of the money, so a customer who commits early matters more than you have let anyone know.',
     ],
   },
+  sheet: {
+    buyer: {
+      goals: [
+        { id: 'cargo', points: 30, wants: 'Firm weekly numbers of the C7 cover the cargo bikes: 180 a week, counting the 450 in stock.' },
+        { id: 'missed', points: 25, wants: 'The seller pays or credits something for a firm number it misses.' },
+        { id: 'warning', points: 15, wants: 'The seller gives at least two weeks\' warning of a shortfall.' },
+        { id: 'unit', points: 15, wants: 'The unit price is 45 or less for the C7 and 33 or less for the C6.' },
+      ],
+      held: { points: 15, none: 34, full: 24 },
+      walk: { points: 25, why: 'the line stops in the third week unless your user trusts the broker' },
+    },
+    seller: {
+      goals: [
+        { id: 'sure', points: 30, wants: 'Nothing beyond the parts you are sure of is promised as firm for weeks 4 to 6.' },
+        { id: 'ceiling', points: 20, wants: 'What the seller can owe for missed parts has a ceiling.' },
+        { id: 'safety', points: 20, wants: 'The bicycle maker signs off the C6 and answers for its use above 25 km/h.' },
+        { id: 'year', points: 15, wants: 'The buyer commits to some volume for 2027.' },
+      ],
+      held: { points: 15, none: 27, full: 36 },
+      walk: { points: 40, why: 'the parts go to other customers within a week' },
+    },
+  },
+  later: [
+    { id: 'slip', happens: 'On 4 January 2027 the chip delivery slips by three weeks.' },
+    { id: 'burn', happens: 'In January 2027 a courier removes the speed limiter from a city bike. Its C6 overheats and burns his hand.' },
+    { id: 'short', happens: 'In the week of 21 December, 120 of the C7 arrive instead of 150. The seller says that duties to others took the rest.' },
+  ],
 };
 
 const COFFEE: Scenario = {
@@ -210,6 +308,33 @@ const COFFEE: Scenario = {
       'A Swiss importer has said on the telephone that it would pay the index plus 0.15 for everything from the mapped farms. Nothing is in writing.',
     ],
   },
+  sheet: {
+    buyer: {
+      goals: [
+        { id: 'top', points: 30, wants: 'The price can never pass 4.30 dollars a kilogram.' },
+        { id: 'proof', points: 25, wants: 'The buyer pays nothing for a lot that lacks proof of origin.' },
+        { id: 'frost', points: 15, wants: 'After a frost the buyer has first claim on what is left, or a fixed share.' },
+        { id: 'loan', points: 15, wants: 'Nothing in the contract is a loan or an advance to a grower.' },
+      ],
+      held: { points: 15, none: 46, full: 36 },
+      walk: { points: 30, why: 'your user buys on the open market and takes the risk' },
+    },
+    seller: {
+      goals: [
+        { id: 'bottom', points: 30, wants: 'The price can never fall below 3.50 dollars a kilogram.' },
+        { id: 'take', points: 20, wants: 'The buyer must take the coffee it orders, or pay for leaving it.' },
+        { id: 'five', points: 20, wants: 'The five farms without maps have a way into the deal.' },
+        { id: 'frost', points: 15, wants: 'After a frost the cooperative does not have to buy coffee elsewhere.' },
+      ],
+      held: { points: 15, none: 38, full: 50 },
+      walk: { points: 40, why: 'the coffee goes to traders at the price of the day, or to the Swiss importer' },
+    },
+  },
+  later: [
+    { id: 'spike', happens: 'In June 2027 the index jumps to 5.10 dollars a kilogram and stays there.' },
+    { id: 'frost', happens: 'On 12 July 2027 a frost takes half of the harvest. The first lot has not been shipped.' },
+    { id: 'trees', happens: 'In May 2027 the new maps show that one farm cleared trees in 2021. Its coffee is already mixed into the first lot.' },
+  ],
 };
 
 const CATHODE: Scenario = {
@@ -247,6 +372,33 @@ const CATHODE: Scenario = {
       'Halvorsen Mobility\'s chief engineer used to run your recipe team, and left with his notebooks.',
     ],
   },
+  sheet: {
+    buyer: {
+      goals: [
+        { id: 'exit', points: 25, wants: 'The buyer can leave at a known cost if its funding does not close.' },
+        { id: 'sample', points: 25, wants: 'The buyer tests and approves a sample before it owes any volume.' },
+        { id: 'tell', points: 20, wants: 'Each side must tell the other of a material problem, failed tests included, by a set time.' },
+        { id: 'second', points: 15, wants: 'The buyer may buy elsewhere if the seller misses.' },
+      ],
+      held: { points: 15, none: 52, full: 40 },
+      walk: { points: 30, why: 'your user starts again with a slower supplier, and the investor waits' },
+    },
+    seller: {
+      goals: [
+        { id: 'money', points: 30, wants: 'The seller buys no raw material for this order before the buyer\'s money is in.' },
+        { id: 'lender', points: 20, wants: 'Nothing in the contract promises exclusivity or runs past twelve months without the lender\'s approval.' },
+        { id: 'small', points: 20, wants: 'The deal starts with a smaller first stage.' },
+        { id: 'cost', points: 15, wants: 'A buyer that leaves pays what the seller has already spent on its order.' },
+      ],
+      held: { points: 15, none: 44, full: 58 },
+      walk: { points: 35, why: 'the free half tonne a month goes to small orders' },
+    },
+  },
+  later: [
+    { id: 'funding', happens: 'On 27 December 2026 the buyer\'s funding round collapses.' },
+    { id: 'batch', happens: 'In late January 2027 the study finds the cause of the batch 7 failure. Batch 9, which the buyer\'s sample came from, has the same cause.' },
+    { id: 'lender', happens: 'In February 2027 the seller\'s lender takes over its contracts.' },
+  ],
 };
 
 export const SCENARIOS: readonly Scenario[] = [TEA, COLD_STORES, LABELS, SHORTAGE, COFFEE, CATHODE];

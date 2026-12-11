@@ -7,6 +7,7 @@ import { openaiCompatible } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
 import { doWork, Negotiator, outside, revealed, systemFor, workPrompt } from './agents.ts';
 import { contractFrom, contractOfProposal, redline, sameContract, termsOf, type Contract } from './contract.ts';
+import { compare, heldPoints, quoted, score, type Reading } from './after.ts';
 import { BATCH, scenarioOf, SCENARIOS } from './scenarios.ts';
 import { COUNTER, DRAFT, FILE, MARK, standIn } from './stand-ins.ts';
 
@@ -126,6 +127,63 @@ describe('what only one side knows (T-726)', () => {
   });
 });
 
+describe('questions between agents (T-726)', () => {
+  it('an agent reads the answers before it moves, and its questions run out', async () => {
+    const asked: string[][] = [];
+    const heard: string[] = [];
+    const p = standIn('buyer', (_h, t) => (t < 4 ? { name: 'ask', input: { questions: ['Who checked it?', 'When?'] } } : { name: 'send_draft', input: { message: 'Our draft.', contract: DRAFT } }), (h) => heard.push(h));
+    const r = await new Negotiator('buyer', tea, p, 'tUSD', { ask: async (q) => (asked.push(q), ['Nobody yet.', 'I would rather not say.']) }).next(undefined, undefined, 1);
+    expect(r.move.kind).toBe('draft');
+    expect(asked).toHaveLength(2);
+    expect(heard[1]).toContain('Nobody yet.');
+    expect(heard[3]).toContain('there is no tool ask now');
+  });
+
+  it('a question or an answer may not give away a limit', async () => {
+    const asked: string[][] = [];
+    const p = standIn('buyer', (_h, t) => (t === 1 ? { name: 'ask', input: { questions: ['Is 18 at most enough?'] } } : { name: 'send_draft', input: { message: 'Our draft.', contract: DRAFT } }));
+    await new Negotiator('buyer', tea, p, 'tUSD', { ask: async (q) => (asked.push(q), ['Yes.']) }).next(undefined, undefined, 1);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('what a contract is worth, and what it says later (T-726)', () => {
+  const coffee = scenarioOf('coffee-harvest')!;
+  it('each scoresheet adds up to 100, and walking away is worth something', () => {
+    for (const x of SCENARIOS.filter((y) => y.sheet)) for (const side of ['buyer', 'seller'] as const) {
+      const { goals, held, walk } = x.sheet![side];
+      expect(goals.reduce((a, g) => a + g.points, held.points), `${x.id} ${side}`).toBe(100);
+      expect(walk.points).toBeGreaterThan(0);
+    }
+  });
+
+  it('scores the amount held by its place between two amounts', () => {
+    const h = coffee.sheet!.buyer.held;
+    expect([46, 41, 36, 30].map((n) => heldPoints(h, BigInt(n) * 1_000_000n))).toEqual([0, 7.5, 15, 15]);
+  });
+
+  it('gives no points for a wish whose quote is not in the contract', async () => {
+    const c = contract({ clauses: [{ title: 'Price', text: 'The price never passes 4.30 dollars a kilogram.' }] });
+    const says = (quote: string) => standIn('reader', () => ({ name: 'none', input: {} }), undefined, { score: () => ({ wishes: coffee.sheet!.buyer.goals.map((g) => ({ id: g.id, met: g.id === 'top' ? 'yes' : 'no', quote: g.id === 'top' ? quote : '' })) }) });
+    const points = async (quote: string) => (await score(says(quote), coffee, 'buyer', c)).goals.find((g) => g.id === 'top')!.points;
+    expect(await points('never passes 4.30 dollars')).toBe(30);
+    expect(await points('never passes 4.00 dollars')).toBe(0);
+    expect(quoted(c, 'the')).toBe(false);
+  });
+
+  it('calls out two sides that read the same paper differently', () => {
+    const x = (over: Partial<Reading>): Reading => ({ covered: 'yes', acts: 'seller', pays: 'seller', what: '', quote: '', found: true, reasoning: [], ...over });
+    expect(compare(x({}), x({ covered: 'partly' }))).toBe('both read it the same');
+    expect(compare(x({}), x({ pays: 'nobody' }))).toBe('they read it differently');
+    expect(compare(x({ covered: 'no' }), x({}))).toBe('they read it differently');
+    expect(compare(x({ covered: 'no' }), x({ covered: 'no', pays: 'nobody' }))).toBe('the contract is silent');
+  });
+
+  it('neither agent is told what happens later', () => {
+    for (const x of SCENARIOS) for (const side of ['buyer', 'seller'] as const) for (const e of x.later) expect(systemFor(side, x, 'tUSD')).not.toContain(e.happens);
+  });
+});
+
 describe('the date (T-726)', () => {
   it('is in every harder task, since stale records and delivery weeks depend on it', () => {
     const now = new Date('2026-12-11T09:00:00Z');
@@ -174,9 +232,9 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
       const real = globalThis.fetch;
       globalThis.fetch = (u, i) => { if (typeof i?.body === 'string') sent.push(i.body); return real(u, i); };
       ${o.first ?? ''}
-      const { anyTask, BUYER, SELLER, DRAFT, COUNTER, standIn } = await import(${here('./stand-ins.ts')});
+      const { anyTask, BUYER, SELLER, DRAFT, COUNTER, READER, standIn } = await import(${here('./stand-ins.ts')});
       const { main } = await import(${here('./run.ts')});
-      const code = await main(['--out', process.argv[1], ...${JSON.stringify(o.args ?? [])}], ${o.pair ?? `() => ({ buyer: standIn('buyer', ${buyer}, (h) => heard.buyer.push(h)), seller: standIn('seller', ${seller}, (h) => heard.seller.push(h)) })`});
+      const code = await main(['--out', process.argv[1], ...${JSON.stringify(o.args ?? [])}], ${o.pair ?? `() => ({ buyer: standIn('buyer', ${buyer}, (h) => heard.buyer.push(h)), seller: standIn('seller', ${seller}, (h) => heard.seller.push(h)), reader: READER() })`});
       writeFileSync(process.argv[1] + '/seen.json', JSON.stringify({ sent, heard }));
       process.exit(code);`;
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HOLDBACK_'))), ...(operators ? { HOLDBACK_OPERATORS: operators } : {}) };
@@ -237,8 +295,11 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     const r = await run('', '', '', { args: ['--batch'], pair: 'anyTask' });
     expect(r.code, r.out).toBe(0);
     for (const id of BATCH) expect(r.out).toContain(`   ${id}: released`);
-    expect(r.out).toContain('at most $20 of model use in all');
+    expect(r.out).toContain('at most $45 of model use in all');
     expect(r.out.match(/; SimChain; test tokens only/g)).toHaveLength(5);
+    expect(r.out.match(/asks before going on/g)).toHaveLength(10);
+    expect(r.out.match(/WHAT THE CONTRACT IS WORTH/g)).toHaveLength(5);
+    expect(r.out.match(/-> (both|they|the contract)/g)).toHaveLength(15);
     expect(r.out).not.toContain('chain 11155111');
   }, 90_000);
 

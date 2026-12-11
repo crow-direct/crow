@@ -24,13 +24,14 @@ const USAGE = [
 ].join('\n');
 const LIVE_OPERATORS = 'https://api.crow.direct,https://api2.crow.direct';
 const OUT = fileURLToPath(new URL('../../reports/scratch/contract', import.meta.url));
-export const MODEL_CAP_MICRO_USD = 2_000_000;
+export const MODEL_CAP_MICRO_USD = 3_000_000;
 const WINDOWS = { offerExpiresInSec: 1800, fundWithinSec: 2700, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 };
 const SHOWN = 900;
 
 export interface Pair {
   buyer: Provider;
   seller: Provider;
+  reader: Provider;
 }
 interface Options {
   tasks: Scenario[];
@@ -58,7 +59,8 @@ function models(o: Options): Pair | string {
   try {
     const buyer = one(o.buyerModel);
     const seller = one(o.sellerModel);
-    return typeof buyer === 'string' ? buyer : typeof seller === 'string' ? seller : { buyer, seller };
+    const reader = one(undefined);
+    return typeof buyer === 'string' ? buyer : typeof seller === 'string' ? seller : typeof reader === 'string' ? reader : { buyer, seller, reader };
   } catch (e) {
     return (e as Error).message;
   }
@@ -96,7 +98,7 @@ export async function main(args: string[], standIns?: (s: Scenario) => Pair): Pr
   const close = process.env['HOLDBACK_OPERATORS'] ? async () => {} : await simWorld();
   const codes: number[] = [];
   try {
-    if (o.tasks.length > 1) console.log(`${o.tasks.length} tasks, at most $${(o.tasks.length * 2 * MODEL_CAP_MICRO_USD) / 1_000_000} of model use in all\n`);
+    if (o.tasks.length > 1) console.log(`${o.tasks.length} tasks, at most $${(o.tasks.length * 3 * MODEL_CAP_MICRO_USD) / 1_000_000} of model use in all\n`);
     for (const [n, task] of o.tasks.entries()) codes.push(await one(task, n === 0 ? ready : (make(task) as Pair), o.out));
     if (codes.length > 1) console.log(`\nBATCH\n${o.tasks.map((t, n) => `   ${t.id}: ${['released', 'stopped or refunded', '', 'no contract, or refused to sign'][codes[n]!]}`).join('\n')}`);
   } finally {
@@ -131,9 +133,10 @@ async function one(task: Scenario, pair: Pair, out: string): Promise<number> {
   const started = new Date();
   const buyer = metered(pair.buyer);
   const seller = metered(pair.seller);
-  const record: J = { task: { id: task.id, level: task.level, title: task.title, modelledOn: task.modelledOn, baggage: task.baggage }, startedAt: started.toISOString(), models: { buyer: pair.buyer.model, seller: pair.seller.model }, modelUse: { buyer: buyer.used, seller: seller.used }, steps: [] };
+  const reader = metered(pair.reader);
+  const record: J = { task: { id: task.id, level: task.level, title: task.title, modelledOn: task.modelledOn, baggage: task.baggage }, startedAt: started.toISOString(), models: { buyer: pair.buyer.model, seller: pair.seller.model }, modelUse: { buyer: buyer.used, seller: seller.used, reader: reader.used }, steps: [] };
   try {
-    return await play(task, { buyer: buyer.provider, seller: seller.provider }, record);
+    return await play(task, { buyer: buyer.provider, seller: seller.provider, reader: reader.provider }, record);
   } catch (e) {
     const { plain, Refusal } = await import('../../examples/goal-kit.ts');
     const refused = e instanceof Refusal;
@@ -157,7 +160,8 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   onlyThese(kit.OPERATORS);
   const { answerTo, Party, readProposal, settled, who } = await import('../../examples/negotiate-parties.ts');
   const { contractOfProposal, contractOfTerms, redline, sameContract, termsOf, written } = await import('./contract.ts');
-  const { doWork, Negotiator, TRIES, TURN_MS } = await import('./agents.ts');
+  const { ASKS, doWork, Negotiator, TRIES, TURN_MS } = await import('./agents.ts');
+  const after = await import('./after.ts');
   const { plain, sleep } = kit;
   const reasonText = (s: string) => s.split('\n').map((l) => plain(l, 20_000)).join('\n');
 
@@ -206,8 +210,39 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     record.steps.push({ at: new Date().toISOString(), by, does, says: t.message, reasoning: t.reasoning, ...(t.contract ? { contract: t.contract } : {}) });
   };
 
+  const talk = (by: 'buyer' | 'seller', does: string, word: 'ASKS' | 'ANSWERS', t: { reasoning: string[]; lines: string[] }): void => {
+    console.log(`\n${++n}. ${by.toUpperCase()} ${who(by === 'buyer' ? buyer : seller)} ${does}`);
+    think(t.reasoning);
+    t.lines.forEach((l, i) => wrap(`${i + 1}) ${plain(l, 500)}`).forEach((x, k) => console.log(`   ${i || k ? ' '.repeat(7) : word.padEnd(7)} ${k ? '   ' : ''}${x}`)));
+    record.steps.push({ at: new Date().toISOString(), by, does, [word.toLowerCase()]: t.lines, reasoning: t.reasoning });
+  };
+  const waitMs = (1 + 2 * ASKS) * TRIES * TURN_MS + 60_000;
+  const lines = (v: unknown): string[] => (Array.isArray(v) ? v.slice(0, 3).map((x) => plain(x, 500)) : []);
+  const asks = (by: 'buyer' | 'seller', me: typeof buyer, to: () => { seller: string; encryptionPublicKey: string }) => async (questions: string[], reasoning: string[]): Promise<string[]> => {
+    stop.signal.throwIfAborted();
+    talk(by, 'asks before going on', 'ASKS', { reasoning, lines: questions });
+    const card = to();
+    const id = await me.request(card, { type: 'crow-question', questions, replyTo: me.card });
+    for (const end = Date.now() + TRIES * TURN_MS + 60_000; Date.now() < end; await sleep(w.pin.chain ? 1000 : 100)) {
+      stop.signal.throwIfAborted();
+      for (const row of (await me.inbox.list()).rows) {
+        const m = await me.open(row);
+        if (m && m.from === card.seller.toLowerCase() && m.body.type === 'crow-answer' && m.body.answersTo === id) return lines(m.body.answers);
+      }
+    }
+    throw new Error(`the ${by === 'buyer' ? 'seller' : 'buyer'} never answered a question`);
+  };
+  const answers = async (by: 'buyer' | 'seller', me: typeof buyer, mind: InstanceType<typeof Negotiator>, m: { id: string; from: string; body: J }): Promise<void> => {
+    const questions = lines(m.body.questions);
+    if (!questions.length || typeof m.body.replyTo?.encryptionPublicKey !== 'string') return;
+    const a = await mind.answer(questions);
+    stop.signal.throwIfAborted();
+    talk(by, 'answers', 'ANSWERS', { reasoning: a.reasoning, lines: a.answers });
+    await me.request({ seller: m.from, encryptionPublicKey: m.body.replyTo.encryptionPublicKey }, { type: 'crow-answer', answersTo: m.id, answers: a.answers });
+  };
+
   const selling = (async () => {
-    const mind = new Negotiator('seller', task, pair.seller, symbol, { signal: stop.signal });
+    const mind = new Negotiator('seller', task, pair.seller, symbol, { signal: stop.signal, ask: asks('seller', seller, () => buyer.card) });
     const seen = new Set<string>();
     const offers = new Map<Hex, { terms: J; contract: Contract }>();
     let round = 0;
@@ -223,6 +258,12 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
       for (const row of (await seller.inbox.list()).rows.reverse()) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
+        const m = await seller.open(row);
+        if (m?.body.type === 'crow-question') {
+          if (m.from === buyer.agent.address) await answers('seller', seller, mind, m);
+          continue;
+        }
+        if (m?.body.type === 'crow-answer') continue;
         const ask = await readProposal(seller, row);
         if ('why' in ask) continue;
         const theirs = contractOfProposal(ask.proposal, token);
@@ -259,7 +300,21 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   })();
 
   const buying = (async (): Promise<{ id: Hex; contract: Contract } | undefined> => {
-    const mind = new Negotiator('buyer', task, pair.buyer, symbol, { signal: stop.signal });
+    const mind = new Negotiator('buyer', task, pair.buyer, symbol, { signal: stop.signal, ask: asks('buyer', buyer, () => seller.card) });
+    const heard = new Set<string>();
+    const listen = async (done: AbortSignal): Promise<never> => {
+      while (!done.aborted) {
+        stop.signal.throwIfAborted();
+        for (const row of (await buyer.inbox.list()).rows) {
+          if (heard.has(row.id)) continue;
+          heard.add(row.id);
+          const m = await buyer.open(row);
+          if (m?.body.type === 'crow-question' && m.from === seller.agent.address) await answers('buyer', buyer, mind, m);
+        }
+        await sleep(w.pin.chain ? 1000 : 100);
+      }
+      return new Promise<never>(() => {});
+    };
     const address = seller.agent.address;
     let theirs: Contract | undefined;
     let mine: Contract | undefined;
@@ -282,7 +337,8 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
         type: 'crow-proposal', offer: 'contract', buyer: buyer.agent.address, buyerEncryptionPublicKey: buyer.agent.encryptionPublicKey, want: move.message, scope: { offer: 'contract' },
         terms: { template: 'default', disclosure: 'public', ...t, timing: { deliverWithinSec: asked.minutes * 60 } }, ...(open ? { answers: open } : {}),
       });
-      const a = await answerTo(buyer, address, id, (x) => contractOfTerms(x, token), (c) => sameContract(c, asked), { signal: stop.signal, waitMs: TRIES * TURN_MS + 60_000 });
+      const done = new AbortController();
+      const a = await Promise.race([answerTo(buyer, address, id, (x) => contractOfTerms(x, token), (c) => sameContract(c, asked), { signal: stop.signal, waitMs }), listen(done.signal)]).finally(() => done.abort());
       if (!a.offer) return undefined;
       open = a.offer.id;
       theirs = a.draft;
@@ -327,10 +383,47 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     }
     await kit.chainLines(w, buyer.agent, deal.id);
     console.log(`   commitment ${deal.id}`);
+    await aftermath(deal.contract);
     return released ? 0 : 1;
   } finally {
     stop.abort(new Error('the run ended'));
     await Promise.allSettled([selling, buying]);
+  }
+
+  async function aftermath(c: Contract): Promise<void> {
+    if (task.sheet) {
+      console.log("\nWHAT THE CONTRACT IS WORTH TO EACH SIDE (a third reader scores it against each private scoresheet)");
+      try {
+        const scored = await Promise.all((['buyer', 'seller'] as const).map((side) => after.score(pair.reader, task, side, c)));
+        record.scores = scored;
+        for (const s of scored) {
+          console.log(`   ${s.side.toUpperCase()}: ${after.worth(s)}`);
+          for (const g of s.goals) wrap(`${g.met === 'yes' ? 'met' : g.met === 'partly' ? 'partly met' : 'not met'}, ${g.points} of ${g.of}: ${task.sheet![s.side].goals.find((x) => x.id === g.id)!.wants}${g.note ? ` (${g.note})` : ''}`).forEach((l, i) => console.log(`     ${i ? '  ' : ''}${l}`));
+          console.log(`     amount held: ${s.held.points} of ${s.held.of}`);
+        }
+      } catch (e) {
+        record.scoresFailed = plain((e as Error).message, 300);
+        console.log(`   not scored: ${record.scoresFailed}`);
+      }
+    }
+    if (!task.later.length) return;
+    console.log('\nWHAT HAPPENS LATER (each agent reads the signed contract alone, and neither sees what the other says)');
+    record.later = [];
+    for (const e of task.later) {
+      wrap(e.happens).forEach((l, i) => console.log(`   ${i ? '  ' : '* '}${l}`));
+      try {
+        const t = await after.test(pair, task, c, e);
+        record.later.push(t);
+        for (const side of ['buyer', 'seller'] as const) {
+          const r = t[side];
+          wrap(`${side}: ${r.what} [acts: ${r.acts}; pays: ${r.pays}${r.covered === 'yes' ? '' : r.covered === 'partly' ? '; only partly covered' : '; not covered'}${r.quote && !r.found ? '; its quote is not in the contract' : ''}]`).forEach((l, i) => console.log(`     ${i ? '  ' : ''}${l}`));
+        }
+        console.log(`     -> ${t.result}`);
+      } catch (x) {
+        record.later.push({ id: e.id, failed: plain((x as Error).message, 300) });
+        console.log(`     not read: ${plain((x as Error).message, 300)}`);
+      }
+    }
   }
 }
 
