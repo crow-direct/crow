@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openaiCompatible } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
-import { doWork, Negotiator, outside, revealed, systemFor } from './agents.ts';
+import { doWork, Negotiator, outside, revealed, systemFor, workPrompt } from './agents.ts';
 import { contractFrom, contractOfProposal, redline, sameContract, termsOf, type Contract } from './contract.ts';
 import { BATCH, scenarioOf, SCENARIOS } from './scenarios.ts';
 import { COUNTER, DRAFT, FILE, MARK, standIn } from './stand-ins.ts';
@@ -107,6 +107,13 @@ describe('the tasks (T-726)', () => {
         expect(told, x.id).not.toContain(`${x.limits[other].price / 1_000_000n} tUSD`);
       }
     }
+  });
+});
+
+describe('the date (T-726)', () => {
+  it('is in every harder task, since stale records and delivery weeks depend on it', () => {
+    const now = new Date('2026-12-11T09:00:00Z');
+    for (const x of SCENARIOS) for (const prompt of [systemFor('buyer', x, 'tUSD', now), systemFor('seller', x, 'tUSD', now), workPrompt(x, now)]) expect(prompt.includes('Today is Friday 11 December 2026.'), x.id).toBe(x.level > 0);
   });
 });
 
