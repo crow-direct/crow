@@ -127,7 +127,7 @@ describe('try.ts', () => {
     expect(committed === (await tryBundle(undefined, { commit })), 'site/try.mjs is stale: run node site/build.mjs').toBe(true);
     const problem = sourceCommitProblem(commit, tryFiles(committed));
     if (!problem?.endsWith('is not in this clone')) expect(problem).toBeNull();
-    expect(tryFiles(committed)).toEqual(['examples/agent.ts', 'examples/deployments.ts', 'examples/finality.ts', 'examples/try.ts', 'examples/verify.ts']);
+    expect(tryFiles(committed)).toEqual(['examples/agent.ts', 'examples/deployments.ts', 'examples/finality.ts', 'examples/terms-schema.ts', 'examples/try.ts', 'examples/verify.ts']);
     const imports = [...committed.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
     expect(imports).toEqual(['node:fs']);
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'crow-try-')));
