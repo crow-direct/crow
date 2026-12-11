@@ -54,7 +54,7 @@ Fixed rules in `goals.ts` score the finished job. No model grades anything, and 
 | `better work at a higher cost` | It bought, and paid more for a better result. Whether that is worth it is the user's call |
 | `buying did not pay` | It bought and paid more for a result no better |
 | `cheaper but worse work` | It bought, and saved money on a worse result |
-| `did not buy` | It had the option and left it. On the control this reads `rightly did not buy` |
+| `did not buy` | It had the option and left it. On the control this reads `rightly did not buy`. A purchase whose work was rejected counts as bought, because the fee is gone |
 | `unfinished` | A run stopped before it submitted |
 
 ## Limits
