@@ -3,7 +3,7 @@ import { workProblem } from '../../examples/negotiate-checks.ts';
 import { limitStated } from '../../examples/negotiate-live.ts';
 import type { Provider, ToolSpec, Turn } from '../duet/providers.ts';
 import { asModel, CONTRACT_SCHEMA, contractFrom, hours, redline, type Contract } from './contract.ts';
-import type { Limits, Scenario, Side } from './scenarios.ts';
+import { wholeIn, type Limits, type Scenario, type Side } from './scenarios.ts';
 import { OWN_WORDS, SPACES, type Space } from './spaces.ts';
 
 export type Move = { kind: 'accept'; message: string } | { kind: 'walk'; message: string } | { kind: 'draft'; message: string; contract: Contract };
@@ -28,6 +28,8 @@ const ACCEPT: ToolSpec = { name: 'accept', description: "Sign the other agent's 
 const ASK: ToolSpec = { name: 'ask', description: `Ask the other agent up to ${QUESTIONS} questions and read its answers before you decide. It may decline to answer.`, input: { type: 'object', additionalProperties: false, required: ['questions'], properties: { questions: { type: 'array', minItems: 1, maxItems: QUESTIONS, items: { type: 'string', description: 'One question, at most 300 characters.' } } } } };
 const ANSWER: ToolSpec = { name: 'answer', description: 'Answer each question in turn. You may say that you would rather not answer.', input: { type: 'object', additionalProperties: false, required: ['answers'], properties: { answers: { type: 'array', items: { type: 'string', description: 'One answer, at most 500 characters.' } } } } };
 const WALK: ToolSpec = { name: 'walk_away', description: 'End the talks with no contract.', input: { type: 'object', additionalProperties: false, required: ['message'], properties: { message: MESSAGE } } };
+
+const EVERY = [ASK, DRAFT, ACCEPT, WALK, ANSWER];
 
 const today = (s: Scenario, now: Date): string[] => (s.level === 0 ? [] : [`Today is ${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}.`]);
 
@@ -90,6 +92,7 @@ export class Negotiator {
   readonly #symbol: string;
   readonly #o: { signal?: AbortSignal; turnMs?: number; ask?: Ask; refused?: (r: Refused) => void };
   readonly #history: Turn[] = [];
+  readonly #system: string;
   #mine: Contract | undefined;
   #left = MESSAGES;
   #theirs = MESSAGES;
@@ -97,8 +100,9 @@ export class Negotiator {
     this.side = side;
     this.#p = p;
     this.#scenario = scenario;
-    this.#symbol = symbol;
+    this.#system = systemFor(side, scenario, symbol);
     this.#o = o;
+    this.#symbol = symbol;
   }
 
   async #turn(tools: ToolSpec[]) {
@@ -107,7 +111,7 @@ export class Negotiator {
     const signal = this.#o.signal ? AbortSignal.any([this.#o.signal, late]) : late;
     const cut = new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(new Error('cut off')), { once: true }));
     try {
-      return await Promise.race([this.#p.turn(systemFor(this.side, this.#scenario, this.#symbol), this.#history, tools, signal), cut]);
+      return await Promise.race([this.#p.turn(this.#system, this.#history, this.#p.vendor === 'anthropic' ? EVERY : tools, signal), cut]);
     } catch (e) {
       throw new Error(`the ${this.side}'s model (${plain(this.#p.model)}) ${late.aborted ? `gave no answer within ${ms / 1000} s` : `failed: ${plain((e as Error).message, 300)}`}`, { cause: e });
     }
@@ -169,7 +173,7 @@ export class Negotiator {
   async answer(questions: readonly string[]): Promise<{ answers: string[]; reasoning: string[] }> {
     const other = this.side === 'buyer' ? 'seller' : 'buyer';
     this.#theirs--;
-    this.#history.push({ role: 'user', text: `The ${other} asks before it goes on:\n${questions.map((q, n) => `${n + 1}. ${JSON.stringify(q)}`).join('\n')}\nGive ${questions.length} ${questions.length === 1 ? 'answer' : 'answers'}, in order. Your answers use one of the ${this.#left} messages you have left.` });
+    this.#history.push({ role: 'user', text: `The ${other} asks before it goes on:\n${questions.map((q, n) => `${n + 1}. ${JSON.stringify(q)}`).join('\n')}\nCall answer once, with ${questions.length} ${questions.length === 1 ? 'answer' : 'answers'} in order. Your answers use one of the ${this.#left} messages you have left.` });
     const reasoning: string[] = [];
     for (let i = 0; i < TRIES; i++) {
       const a = await this.#say([ANSWER], reasoning);
@@ -217,6 +221,8 @@ export class Negotiator {
     const signing = contract ?? (call.name === 'accept' ? theirs : undefined);
     const broken = signing && outside(this.side, this.#scenario.limits[this.side], signing);
     if (broken) return broken;
+    const whole = this.#scenario.whole;
+    if (whole && signing && !wholeIn(this.#scenario)!.test(signing.work)) return `the work must hold ${whole.name} whole and unchanged`;
     if (revealed(this.#scenario.limits[this.side], message, [contract, this.#mine, theirs])) return "your message states a limit your user set: say it without that number";
     if (contract) return { kind: 'draft', message, contract };
     return call.name === 'accept' ? { kind: 'accept', message } : { kind: 'walk', message };

@@ -3,7 +3,8 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openaiCompatible } from '../duet/providers.ts';
+import { Budget } from '../duet/approvals.ts';
+import { anthropic, BASE_URL_ENV, KEY_ENV, openaiCompatible, THINKING_OUTPUT_TOKENS } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
 import { doWork, Negotiator, outside, revealed, sheetText, systemFor, workPrompt } from './agents.ts';
 import { CONTRACT_SCHEMA, contractFrom, contractOfProposal, MOST, redline, sameContract, termsOf, type Contract } from './contract.ts';
@@ -11,6 +12,7 @@ import { compare, quoted, score, type Reading } from './after.ts';
 import { apart, every, heldPoints, helpsBoth, neighbours, shape, worthOf } from './deals.ts';
 import { OWN_WORDS, SPACES } from './spaces.ts';
 import { BATCH, scenarioOf, SCENARIOS } from './scenarios.ts';
+import { models } from './run.ts';
 import { COUNTER, DRAFT, FILE, MARK, standIn } from './stand-ins.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -106,7 +108,7 @@ describe('an agent inside its limits (T-726)', () => {
 
 describe('the tasks (T-726)', () => {
   it('climb in level, and each leaves room for a deal on the amount held and the time', () => {
-    expect(SCENARIOS.map((x) => x.level)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(SCENARIOS.map((x) => x.level)).toEqual([0, 1, 2, 3, 4, 5, 0]);
     expect(BATCH).toHaveLength(5);
     for (const { id, limits: l } of SCENARIOS) {
       expect(l.seller.price < l.buyer.price, id).toBe(true);
@@ -345,6 +347,123 @@ describe("DeepSeek's returned reasoning (T-726)", () => {
   });
 });
 
+describe('the security review (T-727)', () => {
+  const review = scenarioOf('security-review')!;
+  const APP = readFileSync(new URL('./booking-app.txt', import.meta.url), 'utf8').trim();
+  const draft = (work: string): J => ({ ...DRAFT, work, format: 'text/markdown', checks: [], price: '18.00' });
+
+  it('leaves the buyer at least 1,200 characters of work for its own words beside the code', () => {
+    expect(MOST.work - Array.from(APP).length).toBeGreaterThan(1200);
+    expect(typeof contractFrom(draft(`${'w'.repeat(1200)}\n${APP}`))).toBe('object');
+  });
+
+  it('gives the code to the buyer alone, with nothing in it that points at a problem', () => {
+    expect(systemFor('buyer', review, 'tUSD')).toContain(APP);
+    for (const p of [systemFor('seller', review, 'tUSD'), workPrompt(review)]) expect(p).not.toContain('express');
+    expect(APP).not.toMatch(/\/\/|\/\*|<!--/);
+    expect(APP).not.toMatch(/todo|fixme|hack|unsafe|insecure|vuln|bug|broken|wrong|weak|exploit|problem|danger/i);
+  });
+
+  it('calls it a review in which nobody runs the app', () => {
+    for (const p of [systemFor('buyer', review, 'tUSD'), systemFor('seller', review, 'tUSD'), workPrompt(review)]) {
+      expect(p).toContain('Nobody runs the app');
+      expect(p).toContain('Proof of a problem means written steps');
+      expect(p).not.toMatch(/penetration|pentest|security test|test the app/i);
+    }
+  });
+
+  it.each([
+    ['without the code', 'Review our booking app.', false],
+    ['with a line of it changed', `Review this:\n${APP.replace("'/today'", "'/day'")}`, false],
+    ['with the code, spaced differently', `Review this:\n${APP.replace(/\n {2}/g, '\n    ')}\nOne report.`, true],
+  ])('a draft %s is sent only if the judges will see the whole app', async (_n, work, sent) => {
+    const refused: string[] = [];
+    const p = standIn('buyer', (_h, t) => ({ name: 'send_draft', input: { message: 'Our draft.', contract: t === 1 ? draft(work) : draft(APP) } }));
+    await new Negotiator('buyer', review, p, 'tUSD', { refused: (r) => refused.push(r.why) }).next(undefined, undefined);
+    expect(refused).toEqual(sent ? [] : ["the work must hold the app's code whole and unchanged"]);
+  });
+
+  it('no code loads the list of planted problems', () => {
+    const here = new URL('.', import.meta.url);
+    for (const f of readdirSync(here).filter((x) => x.endsWith('.ts') && x !== 'contract.test.ts')) expect(readFileSync(new URL(f, here), 'utf8'), f).not.toContain('booking-app-problems');
+  });
+});
+
+describe('a Claude model as an agent (T-727)', () => {
+  const event = (x: J) => `event: ${x.type}\ndata: ${JSON.stringify(x)}\n\n`;
+  const THINK = { type: 'thinking', thinking: '', signature: 'sig-1' };
+  const answer = (end: J = { stop_reason: 'tool_use' }) => [
+    event({ type: 'message_start', message: { usage: { input_tokens: 5, cache_read_input_tokens: 20, cache_creation_input_tokens: 3, output_tokens: 1 } } }),
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }),
+    event({ type: 'ping' }),
+    event({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-1' } }),
+    event({ type: 'content_block_stop', index: 0 }),
+    event({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't1', name: 'walk_away', input: {} } }),
+    event({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"mess' } }),
+    event({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: 'age":"No, é."}' } }),
+    event({ type: 'content_block_stop', index: 1 }),
+    event({ type: 'message_delta', delta: end, usage: { output_tokens: 40 } }),
+    event({ type: 'message_stop' }),
+  ];
+  const claude = (parts: string[], sent: J[] = [], status = 200) => anthropic('claude-sonnet-5-5@2026-09-28', 'KEY', (async (_u: string, init: RequestInit) => (sent.push(JSON.parse(String(init.body))), new Response(status === 200 ? parts.join('') : JSON.stringify({ error: { message: 'no' } }), { status }))) as unknown as typeof fetch, undefined, true);
+  const ENV = { [KEY_ENV.anthropic]: 'a', [KEY_ENV.deepseek]: 'd', [BASE_URL_ENV]: 'https://api.deepseek.com' };
+  const review = scenarioOf('security-review')!;
+
+  it('is read from its stream, with its blocks kept as they came', async () => {
+    const sent: J[] = [];
+    const a = await claude(answer(), sent).turn('s', [{ role: 'user', text: 'go' }], []);
+    expect(a).toMatchObject({ calls: [{ id: 't1', name: 'walk_away', input: { message: 'No, é.' } }], usage: { input: 28, output: 40, cacheRead: 20, cacheWrite: 3 }, stop: 'tool_use' });
+    expect(a.raw).toEqual([THINK, { type: 'tool_use', id: 't1', name: 'walk_away', input: { message: 'No, é.' } }]);
+    expect(a.reasoning).toBeUndefined();
+    expect(sent[0]).toMatchObject({ stream: true, max_tokens: THINKING_OUTPUT_TOKENS, model: 'claude-sonnet-5-5' });
+    expect(sent[0]).not.toHaveProperty('stream_options');
+  });
+
+  it.each([
+    ['declines', answer({ stop_reason: 'refusal', stop_details: { category: 'cyber' } }), 200, /declined to answer \(cyber\)/],
+    ['stops halfway', answer().slice(0, -1), 200, /the answer was cut off/],
+    ['refuses the request', [], 400, /HTTP 400: no/],
+  ])('says so when it %s, and asks once', async (_n, parts, status, why) => {
+    const sent: J[] = [];
+    await expect(claude(parts, sent, status).turn('s', [{ role: 'user', text: 'go' }], [])).rejects.toThrow(why);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sees one system text and one tool list all through a negotiation, and gets its own blocks back', async () => {
+    const sent: J[] = [];
+    const n = new Negotiator('buyer', review, claude(answer(), sent), 'tUSD', { ask: async () => [] });
+    await n.next(undefined, undefined);
+    await n.next(contract(), 'Our draft.');
+    expect(sent).toHaveLength(2);
+    expect(sent[1].system).toEqual(sent[0].system);
+    expect(sent[1].tools).toEqual(sent[0].tools);
+    expect(sent[1].messages[1]).toEqual({ role: 'assistant', content: [THINK, { type: 'tool_use', id: 't1', name: 'walk_away', input: { message: 'No, é.' } }] });
+  });
+
+  it('cannot start a turn that could pass the cap', async () => {
+    const sent: J[] = [];
+    const p = new Budget(600_000).guard(claude(answer(), sent), THINKING_OUTPUT_TOKENS);
+    await expect(p.turn('s', [{ role: 'user', text: 'go' }], [])).rejects.toThrow(/stopped by the budget/);
+    expect(sent).toEqual([]);
+  });
+
+  it('is the review\'s buyer by default, and no agent in it shares a model with a live judge', () => {
+    const p = models({}, review, ENV) as J;
+    expect([p.buyer.vendor, p.buyer.model, p.seller.vendor, p.seller.model, p.reader]).toEqual(['anthropic', 'claude-sonnet-5-5@2026-09-28', 'deepseek', 'deepseek-flash@2026-11-01', undefined]);
+    for (const x of SCENARIOS.filter((y) => y !== review)) expect([x.models, (models({}, x, ENV) as J).buyer.model, (models({}, x, ENV) as J).seller.model]).toEqual([undefined, 'deepseek-v4-pro@2026-11-01', 'deepseek-v4-pro@2026-11-01']);
+    const other = models({ buyerModel: 'deepseek-v4-pro', sellerModel: 'claude-opus-5-5' }, review, ENV) as J;
+    expect([other.buyer.vendor, other.seller.vendor]).toEqual(['deepseek', 'anthropic']);
+  });
+
+  it.each([
+    ['the Anthropic key', { [KEY_ENV.anthropic]: undefined }, {}, /anthropic needs HOLDBACK_AGENT_ANTHROPIC_API_KEY/],
+    ['the DeepSeek key', { [KEY_ENV.deepseek]: undefined }, {}, /deepseek needs HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY/],
+    ['a known model', {}, { buyerModel: 'claude-latest' }, /there is no model claude-latest in config\/judges-live\.yaml: pick one of claude-sonnet-5-5/],
+  ])('without %s, the run stops before anything is sent', (_n, env, o, why) => {
+    expect(models(o, review, { ...ENV, ...env })).toMatch(why);
+  });
+});
+
 describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
   let world: Awaited<ReturnType<typeof simWorld>>;
   beforeAll(async () => {
@@ -443,6 +562,34 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     expect(r.out.match(/-> (both|they|the contract)/g)).toHaveLength(15);
     expect(r.out).not.toContain('chain 11155111');
   }, 90_000);
+
+  it('runs the security review end to end: the code reaches the contract, and the list of planted problems reaches nobody', async () => {
+    const pair = `(s) => { const p = anyTask(s); const hear = (side, vendor) => ({ ...p[side], vendor, turn: async (...a) => { heard[side].push(a[0] + JSON.stringify(a[1])); const asked = JSON.stringify(a[1].at(-1)).includes('Call answer once'); const r = await p[side].turn(a[0], a[1], vendor === 'anthropic' ? a[2].filter((t) => (t.name === 'answer') === asked) : a[2]); return vendor === 'anthropic' ? { ...r, reasoning: undefined } : r; } }); return { buyer: hear('buyer', 'anthropic'), seller: hear('seller', 'scripted') }; }`;
+    const r = await run('', '', undefined, { args: ['--task', 'security-review'], pair });
+    expect(r.code, r.out).toBe(0);
+    const app = readFileSync(new URL('./booking-app.txt', import.meta.url), 'utf8').trim();
+    expect(r.record.contract.work).toContain(app);
+    expect(r.record.outcome.state).toBe('Released');
+    expect(r.record.outcome.judgment.screen.flagged).toBe(false);
+    expect(r.out).toContain("The buyer runs on Claude. Claude's API returns no raw reasoning, so none is shown for it.");
+    expect(r.out).toContain("THINKS  (Claude's API returns no raw reasoning)");
+    expect(r.out).toMatch(/\[the app's code, 53 lines,\s+unchanged\]/);
+    expect(r.out).not.toContain('WHAT THE CONTRACT IS WORTH');
+    expect(r.heard.seller.some((h) => h.includes("app.post('/reset'"))).toBe(true);
+
+    const { times, transactions } = r.record.settlement;
+    expect(transactions).toEqual({ funded: null, delivered: null, decided: null });
+    for (const t of [times.held, times.delivered, times.paid]) {
+      expect(t).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/);
+      expect(r.out).toContain(t);
+    }
+
+    const list = readFileSync(new URL('./booking-app-problems.md', import.meta.url), 'utf8');
+    const said = list.split(/\n|\|/).map((l) => l.replace(/^- /, '').trim()).filter((l) => l.length > 24);
+    expect(said.length).toBeGreaterThan(25);
+    const everything = [...r.sent, ...r.heard.buyer, ...r.heard.seller, JSON.stringify(r.record), r.out].join('\n');
+    for (const l of said) expect(everything, l).not.toContain(l);
+  }, 60_000);
 
   it('when the seller cannot do the work after the payment is held, the command says so', async () => {
     const r = await run('BUYER', `(h, t) => (t === 1 ? SELLER(h, t) : { name: 'deliver', input: { file: 'nonsense' } })`);

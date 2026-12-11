@@ -58,14 +58,16 @@ export const SELLER: Step = (_h, turn) => (turn === 1 ? { name: 'send_draft', in
 
 export const READER = (): Provider => standIn('reader', () => Promise.reject(new Error('the reader has no moves of its own')));
 
+export const REPORT = `# Review\n\n## 1. The note is shown as HTML\n\nSteps to reproduce:\n\n1. Send POST /bookings with the note "<script>alert(1)</script>".\n2. Open /today as staff.\n\nThis comes from reading the code. Nobody ran the app.\n`;
+
 export function anyTask(s: Scenario): { buyer: Provider; seller: Provider; reader: Provider } {
   const contract = {
-    work: `A plan for: ${s.title}.`, format: 'text/markdown', price: `${s.limits.seller.price / 1_000_000n}.00`, deliver_within_minutes: s.limits.buyer.minutes, checks: [],
+    work: `A plan for: ${s.title}.${s.whole ? `\n\n${s.whole.text}` : ''}`, format: 'text/markdown', price: `${s.limits.seller.price / 1_000_000n}.00`, deliver_within_minutes: s.limits.buyer.minutes, checks: [],
     criteria: [{ judge: 'The plan is complete.', weight: 100 }], pass_mark: 300, clauses: [{ title: 'Later goods', text: 'Invoiced apart from this contract.' }],
   };
   return {
     reader: READER(),
     buyer: standIn('buyer', (_h, turn) => (turn === 1 ? { name: 'ask', input: { questions: ['When did you last check it?'] } } : { name: 'send_draft', input: say('Our draft.', contract) })),
-    seller: standIn('seller', (_h, turn) => (turn === 1 ? { name: 'ask', input: { questions: ['Who will use it?'] } } : turn === 2 ? { name: 'accept', input: say('That works for us.') } : { name: 'deliver', input: { file: `# Plan\n\n${s.title}\n` } })),
+    seller: standIn('seller', (_h, turn) => (turn === 1 ? { name: 'ask', input: { questions: ['Who will use it?'] } } : turn === 2 ? { name: 'accept', input: say('That works for us.') } : { name: 'deliver', input: { file: s.whole ? REPORT : `# Plan\n\n${s.title}\n` } })),
   };
 }
