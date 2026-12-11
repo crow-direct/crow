@@ -10548,6 +10548,22 @@ var Agent = class Agent {
 	async readPrivate(path, id, api = this.operators[0]) {
 		return this.call("GET", path, void 0, api, { authorization: await this.readToken(id, api) });
 	}
+	async termsReaders(terms) {
+		const a = terms.adjudication;
+		const readers = new Map([[terms.buyer, terms.buyerEncryptionPublicKey], [terms.seller, terms.deliverable.sellerEncryptionPublicKey]].map(([who, key]) => [String(who).toLowerCase(), key]));
+		for (const who of [
+			a.adjudicator,
+			a.fallbackAdjudicator,
+			a.appealAdjudicator
+		]) {
+			const address = String(who).toLowerCase();
+			if (!readers.has(address)) readers.set(address, (await this.registration(address)).encryptionPublicKey);
+		}
+		return [...readers].map(([address, encryptionPublicKey]) => ({
+			address,
+			encryptionPublicKey
+		}));
+	}
 	async offerPrivate(given) {
 		const registration = await this.registration(given.adjudicators.primary);
 		const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
@@ -10564,14 +10580,7 @@ var Agent = class Agent {
 				acceptance: freshNonce().toLowerCase()
 			}
 		});
-		const readers = [{
-			address: terms.buyer,
-			encryptionPublicKey: terms.buyerEncryptionPublicKey
-		}, {
-			address: terms.adjudication.adjudicator,
-			encryptionPublicKey: registration.encryptionPublicKey
-		}];
-		const { sealed, id, keys } = await sealPrivateTerms(terms, readers);
+		const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
 		const signature = await this.account.signTypedData(typedOf("CommitmentTerms", terms, this.domain));
 		return {
 			id,
