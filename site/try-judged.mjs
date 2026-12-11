@@ -9492,7 +9492,8 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 			rubric: r.template === "checks-only" ? {
 				criteria: [],
 				passThreshold: 0
-			} : r.rubric
+			} : r.rubric,
+			...r.cureCap === void 0 ? {} : { cureCap: r.cureCap }
 		},
 		price: r.price,
 		adjudication: {

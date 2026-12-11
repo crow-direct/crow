@@ -39,6 +39,7 @@ export interface TermsInput {
   deliverable: Deliverable;
   checks?: DeterministicCheck[];
   rubric?: AcceptanceSpec['rubric'];
+  cureCap?: number;
   fee?: TokenAmount;
   timing?: Partial<RelativeTiming>;
 }
@@ -61,7 +62,7 @@ function draft(input: TermsInput, acceptance: AcceptanceSpec): TermsDraft {
     adjudicators: { ...input.adjudicators },
     price: { ...input.price },
     deliverable: structuredClone(input.deliverable),
-    acceptance: structuredClone(acceptance),
+    acceptance: { ...structuredClone(acceptance), ...(input.cureCap === undefined ? {} : { cureCap: input.cureCap }) },
     ...(input.fee ? { fee: { ...input.fee } } : {}),
     timing: { ...DEFAULT_TIMING, ...input.timing },
   };

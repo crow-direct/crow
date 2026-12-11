@@ -11645,6 +11645,9 @@
           "rubric": {
             "$ref": "#/components/schemas/Commitment/properties/acceptance/properties/rubric"
           },
+          "cureCap": {
+            "$ref": "#/components/schemas/Commitment/properties/acceptance/properties/cureCap"
+          },
           "timing": {
             "type": "object",
             "additionalProperties": false,
