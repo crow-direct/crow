@@ -36,7 +36,7 @@ afterEach(async () => {
   stub = undefined;
 });
 
-async function heldDeal(buyerLabel: string, over: Partial<SellerAdapterConfig> = {}) {
+async function heldDeal(buyerLabel: string, over: Partial<SellerAdapterConfig> = {}, state = 'Delivered') {
   stub = await startStubSellerApi({ port: 0, pollsUntilComplete: 0, report: 'fail-me' });
   const [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address);
   const dir = mkdtempSync(join(tmpdir(), 't625-'));
@@ -57,7 +57,7 @@ async function heldDeal(buyerLabel: string, over: Partial<SellerAdapterConfig> =
   delete terms.signatures;
   await buyer.agreeAndFund(terms, 6_000_000_000n);
   let view = await heldView(buyer, id);
-  for (const end = Date.now() + 30_000; !view.held && Date.now() < end; view = await heldView(buyer, id)) await new Promise((r) => setTimeout(r, 100));
+  for (const end = Date.now() + 30_000; !(view.held && view.escrowState === state) && Date.now() < end; view = await heldView(buyer, id)) await new Promise((r) => setTimeout(r, 100));
   return { running, buyer, id, view };
 }
 
@@ -70,7 +70,7 @@ describe('the adapter hands the held deal\'s buyer its signed delivery (T-625)',
     ['during the adjudicator\'s hold', 'buyer-1', 'Delivered', { rubricTiming: HOLD }],
     ['during the grace period the adapter writes by default on a rubric deal (ADR-0048)', 'seller-2', 'Rejected', {}],
   ] as const)('keeps the delivery its own key signed, and the buyer accepts with it %s', async (_when, label, state, over) => {
-    const { running, buyer, id, view } = await heldDeal(label, over);
+    const { running, buyer, id, view } = await heldDeal(label, over, state);
     expect(view).toMatchObject({ escrowState: state, held: true });
     const kept = running.deals().find((d) => d.id === id)!;
     expect(kept.signedDelivery?.body.commitmentId).toBe(id);

@@ -25,7 +25,9 @@ async function fresh() {
   return x;
 }
 
-async function rejected(timing: Record<string, number> = { judgeWithinSec: 87_000, appealDecideSec: 87_000 }) {
+async function rejected(timing: Record<string, number> = { judgeWithinSec: 87_000, appealDecideSec: 87_000 }, gate?: Promise<void>) {
+  const submit = world.chain.submit.bind(world.chain);
+  if (gate) world.chain.submit = async (s, o) => (s.kind === 'decide' && (await gate), submit(s, o));
   const seller = await fresh();
   const buyer = await fresh();
   const a = world.info.adjudicators;
@@ -87,8 +89,13 @@ describe('examples/held-reject.ts (ADR-0051)', () => {
   }, 60_000);
 
   it('reads the grace period the terms set: the reject is signed at once, the price is held, and the buyer accepts it (ADR-0048)', async () => {
-    const { offer, buyer, view, file } = await rejected({ judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 });
-    expect(view).toMatchObject({ escrowState: 'Rejected', held: true, signsAt: null, graceEndsAt: expect.stringMatching(/Z$/), moves: ['--accept <delivery.json>', '--settle <toSellerBps>'] });
+    let settle = () => {};
+    const { offer, buyer, view, file } = await rejected({ judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 }, new Promise<void>((r) => (settle = r)));
+    expect(view).toMatchObject({ escrowState: 'Delivered', held: true, signsAt: null, moves: ['--accept <delivery.json>', '--settle <toSellerBps>'] });
+    expect(view.graceEndsAt).toBeUndefined();
+    settle();
+    await buyer.agent.waitFor(offer.id, ['Rejected']);
+    expect(await heldView(buyer.agent, offer.id)).toMatchObject({ escrowState: 'Rejected', held: true, signsAt: null, graceEndsAt: expect.stringMatching(/Z$/), moves: ['--accept <delivery.json>', '--settle <toSellerBps>'] });
     const prepared = await buyer.agent.call('POST', '/v1/prepare/early-accept', { commitmentId: offer.id, nonce: `0x${'7'.repeat(64)}` });
     expect(prepared.check.join(' ')).toMatch(/stays with the adjudicator that rejected the work/);
     const early = await buyer.agent.call('POST', `/v1/commitments/${offer.id}/triggers/refund`).then(() => null, (e: Error) => e.message);
