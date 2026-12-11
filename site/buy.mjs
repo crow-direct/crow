@@ -786,6 +786,35 @@ async function openOwnEnvelope(x) {
 		plaintext
 	};
 }
+function sealableTerms(plain, x) {
+	if (x.level !== "private" && x.level !== "judgment") refuse$1(`a sealed offer is at level private or judgment, not ${JSON.stringify(x.level)}`);
+	if (!SALT.test(String(x.salts?.deliverable)) || !SALT.test(String(x.salts?.acceptance)) || x.salts.deliverable === x.salts.acceptance) refuse$1("both salts must be 32 random bytes of lowercase hex, and they must differ");
+	return {
+		...plain,
+		disclosure: { level: x.level },
+		deliverable: {
+			...plain.deliverable,
+			salt: x.salts.deliverable,
+			sellerEncryptionPublicKey: x.sellerEncryptionPublicKey
+		},
+		acceptance: {
+			...plain.acceptance,
+			salt: x.salts.acceptance
+		}
+	};
+}
+function agreedBodies(terms) {
+	if (terms?.disclosure?.level === "public") return {
+		deliverable: terms.deliverable,
+		acceptance: terms.acceptance
+	};
+	const { salt: _s, sellerEncryptionPublicKey: _k, ...deliverable } = terms?.deliverable ?? {};
+	const { salt: _a, ...acceptance } = terms?.acceptance ?? {};
+	return {
+		deliverable,
+		acceptance
+	};
+}
 function privateOfferTerms(x) {
 	if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse$1("the adjudicator's policyHash does not match its policy");
 	if (!whole(x.createdAt)) refuse$1("createdAt must be settlement-layer time in whole seconds");
@@ -957,7 +986,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, b64u, hexBytes, aadOf;
+var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
 	SIMCHAIN_DOMAIN = {
@@ -1259,8 +1288,8 @@ var init_verify = __esmMin((() => {
 	};
 	termsMessage = (t) => ({
 		...t,
-		deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable),
-		acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance),
+		deliverableHash: t.prunedTerms?.deliverableHash ?? t.privateTerms?.deliverable?.hash ?? jcsHash(t.deliverable),
+		acceptanceHash: t.prunedTerms?.acceptanceHash ?? t.privateTerms?.acceptance?.hash ?? jcsHash(t.acceptance),
 		price: amt(t.price),
 		adjudication: {
 			...t.adjudication,
@@ -1436,6 +1465,12 @@ var init_verify = __esmMin((() => {
 	sha256Of = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex")}`;
 	SALT = /^0x[0-9a-f]{64}$/;
 	whole = (ts) => typeof ts === "string" && Number.isFinite(Date.parse(ts)) && Date.parse(ts) % 1e3 === 0;
+	LEVELS = [
+		"private",
+		"judgment",
+		"public"
+	];
+	isProjection = (served) => served?.schemaVersion === void 0 && typeof served?.commitmentId === "string" && typeof served?.hashes?.deliverableHash === "string";
 	b64u = (b) => Buffer.from(b).toString("base64url");
 	hexBytes = (h) => new Uint8Array(Buffer.from(h.slice(2), "hex"));
 	aadOf = (id, name) => new Uint8Array([...hexBytes(id), ...new TextEncoder().encode(name)]);
@@ -1470,6 +1505,20 @@ async function agreedDealKey(served, commitmentId, adjudicator, domain) {
 		if (key) keys.add(key);
 	}
 	return keys.size === 1 ? [...keys][0] : null;
+}
+async function readTokenHeader(account, domain, x) {
+	const unsigned = {
+		type: "ReadToken",
+		viewer: account.address.toLowerCase(),
+		commitmentId: x.commitmentId,
+		audience: x.audience.toLowerCase(),
+		nonce: freshNonce(),
+		expiresAt: (/* @__PURE__ */ new Date(Math.floor(x.nowMs / 1e3) * 1e3 + (x.ttlSec ?? 300) * 1e3)).toISOString().replace(".000Z", "Z")
+	};
+	return `Holdback-ReadToken ${b64(new TextEncoder().encode(JSON.stringify({
+		...unsigned,
+		signature: await account.signTypedData(typedOf("ReadToken", unsigned, domain))
+	})))}`;
 }
 var DEAL_KEY_TYPES, b64, bytes, refusal, sha, CALL_ATTEMPTS, CALL_BACKOFF_MS, NOT_RETRIED, neverSent, networkError, Agent;
 var init_agent = __esmMin((() => {
@@ -1611,6 +1660,7 @@ var init_agent = __esmMin((() => {
 			return this.call("POST", path, body);
 		}
 		async offer(given) {
+			if (given.disclosure !== void 0 && given.disclosure !== "public") return this.offerSealed(given);
 			const request = {
 				nonce: freshNonce(),
 				disclosure: "public",
@@ -1647,6 +1697,42 @@ var init_agent = __esmMin((() => {
 					id,
 					signatures: { seller: signature }
 				})
+			};
+		}
+		async offerSealed(given) {
+			const registration = await this.registration(given.adjudicators.primary);
+			const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
+			const plain = publicOfferTerms({
+				...given,
+				seller: given.seller ?? this.address
+			}, registration, await this.rulebookHash(given.clubId), createdAt, String(given.nonce ?? freshNonce()).toLowerCase());
+			const salts = {
+				deliverable: freshNonce().toLowerCase(),
+				acceptance: freshNonce().toLowerCase()
+			};
+			return this.postSealed(sealableTerms(plain, {
+				level: given.disclosure,
+				sellerEncryptionPublicKey: this.encryptionPublicKey,
+				salts
+			}));
+		}
+		async postSealed(terms) {
+			if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal("the terms name an encryption key for the seller that this agent does not hold");
+			if (this.encryptionSecretKey.every((b) => b === 0)) refusal("this agent holds no encryption key of its own (its secret is 32 zero bytes), so anyone could open terms sealed to it: give it one before it offers a private deal");
+			const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
+			const signature = await this.account.signTypedData(typedOf("CommitmentTerms", terms, this.domain));
+			const posted = {
+				...sealed,
+				id,
+				signatures: { seller: signature }
+			};
+			return {
+				id,
+				terms,
+				sealed,
+				posted,
+				keys,
+				state: await this.call("POST", "/v1/commitments", posted)
 			};
 		}
 		operatorFeeSchedule = () => this.trusted("/.well-known/holdback.json", (x) => x.fees?.operator ?? null);
@@ -1899,19 +1985,12 @@ var init_agent = __esmMin((() => {
 			return (await (await fetch(`${api}/.well-known/holdback.json`)).json()).receiptSigner.toLowerCase();
 		}
 		async readToken(id, api = this.operators[0], ttlSec = 300) {
-			const unsigned = {
-				type: "ReadToken",
-				viewer: this.address,
+			return readTokenHeader(this.account, this.domain, {
 				commitmentId: id,
 				audience: await this.operatorAddress(api),
-				nonce: freshNonce(),
-				expiresAt: (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3 + ttlSec * 1e3)).toISOString().replace(".000Z", "Z")
-			};
-			const signature = await this.account.signTypedData(typedOf("ReadToken", unsigned, this.domain));
-			return `Holdback-ReadToken ${Buffer.from(JSON.stringify({
-				...unsigned,
-				signature
-			})).toString("base64url")}`;
+				nowMs: await this.settlementNow(),
+				ttlSec
+			});
 		}
 		async readPrivate(path, id, api = this.operators[0]) {
 			return this.call("GET", path, void 0, api, { authorization: await this.readToken(id, api) });
@@ -1948,24 +2027,36 @@ var init_agent = __esmMin((() => {
 					acceptance: freshNonce().toLowerCase()
 				}
 			});
-			const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
-			const signature = await this.account.signTypedData(typedOf("CommitmentTerms", terms, this.domain));
-			return {
-				id,
-				terms,
-				sealed,
-				keys,
-				state: await this.call("POST", "/v1/commitments", {
-					...sealed,
-					id,
-					signatures: { seller: signature }
-				})
-			};
+			return this.postSealed(terms);
+		}
+		async trustedPrivate(path, id, pick = (x) => x) {
+			const answers = await Promise.all(this.sources().map(async (api) => pick(await this.readPrivate(path, id, api))));
+			if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);
+			return answers[0];
 		}
 		async openTerms(id) {
-			const answers = await Promise.all(this.sources().map((api) => this.readPrivate(`/v1/commitments/${id}/terms`, id, api)));
-			if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on the terms of ${id}; do not proceed`);
-			return openPrivateTerms(answers[0], id, this.address, this.encryptionSecretKey);
+			return openPrivateTerms(await this.trustedPrivate(`/v1/commitments/${id}/terms`, id), id, this.address, this.encryptionSecretKey);
+		}
+		async readTerms(id) {
+			const path = `/v1/commitments/${id}/terms`;
+			const served = await this.trusted(path);
+			if (!isProjection(served)) {
+				if (served?.disclosure?.level !== "public" && !served?.prunedTerms) throw new Refusal(`refusing to sign: disclosure.level is ${JSON.stringify(served?.disclosure?.level ?? null)}, and the operators serve these terms to anyone in the clear`);
+				return served;
+			}
+			const own = await this.trustedPrivate(path, id);
+			return own.privateTerms ? {
+				...await openPrivateTerms(own, id, this.address, this.encryptionSecretKey),
+				id: own.id,
+				signatures: own.signatures
+			} : own;
+		}
+		async readJudgment(id, api = this.operators[0], path = "judgment") {
+			const at = `/v1/commitments/${id}/${path}`;
+			return this.call("GET", at, void 0, api).catch((e) => {
+				if (!/: unauthorized: /.test(e.message)) throw e;
+				return this.readPrivate(at, id, api);
+			});
 		}
 		async signPublish(m) {
 			return this.account.signTypedData(typedOf("Publish", {
@@ -2074,7 +2165,8 @@ var deal_record_exports = /* @__PURE__ */ __exportAll({
 	RETRY: () => RETRY,
 	dealRecord: () => dealRecord,
 	lateWorkLine: () => lateWorkLine,
-	lateWorkOf: () => lateWorkOf
+	lateWorkOf: () => lateWorkOf,
+	tokenFor: () => tokenFor
 });
 function lateWorkOf(events, settlement) {
 	if (events.some((e) => e.type === "delivery.submitted")) return null;
@@ -2103,7 +2195,7 @@ function readUrl(api, path) {
 	if (url.origin !== base.origin) throw new Error(`the record reads the configured operator ${base.origin} only`);
 	return url;
 }
-async function fetchRead(api, path, refused) {
+async function fetchRead(api, path, refused, authorization) {
 	let url;
 	try {
 		url = readUrl(api, path);
@@ -2115,7 +2207,10 @@ async function fetchRead(api, path, refused) {
 	for (let i = 0; i < RETRY.tries; i++) {
 		let wait = RETRY.pauseMs;
 		try {
-			last = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+			last = await fetch(url, {
+				signal: AbortSignal.timeout(15e3),
+				...authorization ? { headers: { authorization } } : {}
+			});
 			if (!refusedStatus(last.status)) return last;
 			if (last.status === 429) wait = await waitOf(last);
 			if (i < RETRY.tries - 1) await last.body?.cancel();
@@ -2127,8 +2222,8 @@ async function fetchRead(api, path, refused) {
 	refused?.push(`${path.split("?")[0]} ${last ? `answered ${last.status}` : "did not answer"} after ${RETRY.tries} tries`);
 	return last;
 }
-async function get(api, path, refused) {
-	const res = await fetchRead(api, path, refused);
+async function get(api, path, refused, authorization) {
+	const res = await fetchRead(api, path, refused, authorization);
 	if (!res) return null;
 	try {
 		return {
@@ -2151,13 +2246,32 @@ async function bytesFrom(api, path, refused) {
 		return null;
 	}
 }
-async function read(api, id, party, wantKey) {
+async function ownTerms(served, id, party, secretKey) {
+	if (!served?.body?.privateTerms || !secretKey) return served;
+	const { id: servedId, signatures } = served.body;
+	const opened = await openPrivateTerms(served.body, id, String(served.body[party]), new Uint8Array(Buffer.from(secretKey, "base64url"))).catch(() => null);
+	return opened ? {
+		status: served.status,
+		body: {
+			...opened,
+			id: servedId,
+			signatures
+		}
+	} : served;
+}
+async function read(api, id, o) {
+	const { party } = o;
 	const refused = [];
-	const g = (path) => get(api, path, refused);
+	let token;
+	const g = (path) => get(api, path, refused, token);
 	const discovery = await g("/.well-known/holdback.json");
 	const state = await g(`/v1/commitments/${id}`);
 	if (!discovery?.body || !state?.body) return null;
-	const terms = await g(`/v1/commitments/${id}/terms`);
+	let terms = await g(`/v1/commitments/${id}/terms`);
+	if (isProjection(terms?.body) && o.readToken) {
+		token = await o.readToken(api).catch(() => void 0);
+		if (token) terms = await ownTerms(await g(`/v1/commitments/${id}/terms`), id, party, o.encryptionSecretKey);
+	}
 	const page = async (path) => {
 		const items = [];
 		let cursor = null;
@@ -2185,7 +2299,7 @@ async function read(api, id, party, wantKey) {
 		const signer = role === "buyerPaymentAddress" ? lc(t.buyer) : role === "sellerPayoutAddress" ? lc(t.seller) : null;
 		if (ADDRESS.test(String(t[role])) && at !== signer) balances[role] = (await g(`/v1/balances/${at}`))?.body ?? null;
 	}
-	const key = wantKey && party === "buyer" && ADDRESS.test(String(t.buyer)) ? (await g(`/v1/commitments/${id}/key?recipient=${lc(t.buyer)}`))?.body?.items ?? null : null;
+	const key = o.encryptionSecretKey && party === "buyer" && ADDRESS.test(String(t.buyer)) ? (await g(`/v1/commitments/${id}/key?recipient=${lc(t.buyer)}`))?.body?.items ?? null : null;
 	return {
 		api,
 		discovery: discovery.body,
@@ -2259,7 +2373,7 @@ async function view(a, id, o, cache) {
 	const first = (type) => of(type)[0] ?? null;
 	let t = null;
 	let terms = null;
-	if (!a.terms?.body) add("commitment ID", null, a.terms?.status === 401 || a.terms?.status === 403 ? "the terms need a ReadToken (a private or judgment-level deal), which this program does not send" : `the operator did not serve the terms (HTTP ${a.terms?.status ?? "no answer"})`);
+	if (!a.terms?.body || isProjection(a.terms.body)) add("commitment ID", null, a.terms?.body || a.terms?.status === 401 || a.terms?.status === 403 ? "this is a private deal, and only its buyer, its seller and their adjudicators read its terms: set HOLDBACK_KEY to your signing key for this deal, and HOLDBACK_ENCRYPTION_KEY to your encryption secret key" : `the operator did not serve the terms (HTTP ${a.terms?.status ?? "no answer"})`);
 	else {
 		const { id: servedId, signatures, ...rest } = a.terms.body;
 		t = rest;
@@ -2288,11 +2402,13 @@ async function view(a, id, o, cache) {
 		const hashes = [...of("commitment.offered"), ...of("commitment.agreed")].map((e) => lc(e.payload?.termsHash));
 		add("termsHash in events", hashes.length > 0 && hashes.every((h) => h === id), `the offered and agreed events (${hashes.length}) carry the commitment ID as termsHash`);
 	}
+	const projected = events.filter((e) => e.payload?.projection !== void 0).length;
 	const badHash = events.filter((e) => {
+		if (e.payload?.projection !== void 0) return false;
 		const { hash, ...body } = e;
 		return jcsHash(body) !== lc(hash);
 	});
-	add("event hashes", events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(", ")} do not hash to the hash they carry` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
+	add("event hashes", events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(", ")} do not hash to the hash they carry` : projected ? `${events.length - projected} events hash to the hash they carry (keccak256 of RFC 8785 JSON); ${projected} of a private deal is served to you in part, so its hash cannot be checked` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
 	const signerOf = lc(a.discovery.receiptSigner);
 	if (!pin) add("operator receipts", null, "no pinned domain to recover them under");
 	else {
@@ -2613,7 +2729,7 @@ async function dealRecord(id, o) {
 		...o,
 		operators
 	};
-	const answered = (await Promise.all(operators.map((api) => read(api, cid, o.party, Boolean(o.encryptionSecretKey))))).filter((a) => a !== null);
+	const answered = (await Promise.all(operators.map((api) => read(api, cid, o)))).filter((a) => a !== null);
 	if (answered.length === 0) throw new Error(`no operator answered for ${cid} (${operators.join(", ")})`);
 	const cache = /* @__PURE__ */ new Map();
 	const views = /* @__PURE__ */ new Map();
@@ -2705,6 +2821,22 @@ async function dealRecord(id, o) {
 		row
 	};
 }
+function tokenFor(signingKey, id) {
+	return async (api) => {
+		const found = (await get(api, "/.well-known/holdback.json"))?.body;
+		const exact = (d) => jcs({
+			...d,
+			verifyingContract: lc(d?.verifyingContract)
+		});
+		const pin = knownPins().find((p) => exact(p.domain) === exact(found?.domain));
+		if (!pin) throw new Error(`${api} serves no domain pinned in verify.ts, so nothing is signed for it`);
+		return readTokenHeader(privateKeyToAccount(signingKey), pin.domain, {
+			commitmentId: id,
+			audience: String(found.receiptSigner),
+			nowMs: Date.parse(found.settlementTime)
+		});
+	};
+}
 async function main(argv) {
 	const asked = helpAsked(argv);
 	if (asked !== null) {
@@ -2725,13 +2857,17 @@ async function main(argv) {
 	const deliveryFile = flag("--delivery");
 	const delivery = deliveryFile ? JSON.parse(readFileSync(deliveryFile, "utf8")) : null;
 	const key = process.env["HOLDBACK_ENCRYPTION_KEY"] || void 0;
+	const signing = process.env["HOLDBACK_KEY"] || void 0;
+	if (signing !== void 0 && !/^0x[0-9a-fA-F]{64}$/.test(signing)) throw new Error("HOLDBACK_KEY is your signing key for this deal: 0x and 64 hex characters");
+	const readToken = signing === void 0 ? void 0 : tokenFor(signing, lc(id));
 	const settlementFile = flag("--settlement");
 	const r = await dealRecord(id, {
 		operators,
 		party,
 		delivery,
 		settlement: settlementFile ? JSON.parse(readFileSync(settlementFile, "utf8")) : null,
-		...key ? { encryptionSecretKey: key } : {}
+		...key ? { encryptionSecretKey: key } : {},
+		...readToken ? { readToken } : {}
 	});
 	const text = `${JSON.stringify(r, null, 2)}\n`;
 	const out = flag("--out");
@@ -2745,6 +2881,7 @@ async function main(argv) {
 }
 var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, RECEIPT_TYPES, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
 var init_deal_record = __esmMin((() => {
+	init_agent();
 	init_entry();
 	init_help();
 	init_verify();
@@ -2763,7 +2900,7 @@ var init_deal_record = __esmMin((() => {
 	];
 	termsKey = (x) => {
 		if (!x?.signed) return x ?? null;
-		const { deliverable: _d, acceptance: _a, prunedTerms: _p, ...rest } = x.signed;
+		const { deliverable: _d, acceptance: _a, prunedTerms: _p, privateTerms: _t, ...rest } = x.signed;
 		return {
 			...x,
 			signed: rest
@@ -3090,7 +3227,8 @@ var init_buyer_signer = __esmMin((() => {
 		"rulebookHash",
 		"policyId",
 		"policyHash",
-		"registryHash"
+		"registryHash",
+		"disclosure"
 	];
 	sellerDiffers = (got, want) => `seller is ${shown(got)}, not the expected ${shown(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
 	BuyerSigner = class {
@@ -3216,6 +3354,7 @@ var init_buyer_signer = __esmMin((() => {
 			throw new Error(`${id} is still ${seen.map((s) => s.escrowState).join(" / ")} after ${timeoutMs / 1e3} s, waiting for ${states.join(" or ")}`);
 		}
 		async quote(quoteUrl, scope, options) {
+			const disclosure = this.#expect.disclosure;
 			if (this.#saved.commitmentId) throw new Error(`this key already serves ${this.#saved.commitmentId}: one key, one deal. Call makeKeys for another deal`);
 			const u = new URL(quoteUrl);
 			if (u.protocol !== "https:" && !(u.protocol === "http:" && [
@@ -3246,7 +3385,8 @@ var init_buyer_signer = __esmMin((() => {
 					buyerEncryptionPublicKey: this.encryptionPublicKey,
 					...this.#saved.paymentAddress === void 0 ? {} : { buyerPaymentAddress: this.#saved.paymentAddress },
 					scope,
-					...options === void 0 ? {} : { options }
+					...options === void 0 ? {} : { options },
+					...disclosure === void 0 ? {} : { disclosure }
 				}),
 				signal: AbortSignal.timeout(12e4)
 			});
@@ -3363,8 +3503,9 @@ var init_buyer_signer = __esmMin((() => {
 		}
 		async #served(id) {
 			const { agent, pin } = await this.#connect();
-			const { id: servedId, signatures, ...terms } = await agent.trusted(`/v1/commitments/${id}/terms`);
-			if (terms.disclosure?.level !== "public") refuse(`disclosure.level is ${shown(terms.disclosure?.level ?? null)}, not "public", the one level whose terms this file can read and show`);
+			const { id: servedId, signatures, ...terms } = await agent.readTerms(id);
+			if (!LEVELS.includes(terms.disclosure?.level)) refuse(`disclosure.level is ${shown(terms.disclosure?.level ?? null)}, not one of ${LEVELS.join(", ")}`);
+			const bodies = agreedBodies(terms);
 			if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms the operators serve (recomputed ${commitmentIdOf(terms)})`);
 			if ((await recoverTypedDataAddress({
 				...typedOf("CommitmentTerms", terms, agent.domain),
@@ -3403,9 +3544,9 @@ var init_buyer_signer = __esmMin((() => {
 						amount: (BigInt(price.amount) + BigInt(adjudication.amount) + operator).toString()
 					}
 				},
-				deliverable: terms.deliverable,
-				checks: terms.acceptance.deterministicChecks,
-				rubric: terms.acceptance.rubric,
+				deliverable: bodies.deliverable,
+				checks: bodies.acceptance.deterministicChecks,
+				rubric: bodies.acceptance.rubric,
 				deadlines: terms.timing,
 				windows,
 				maxSubmissions: t.maxSubmissions,
@@ -3447,6 +3588,7 @@ var init_buyer_signer = __esmMin((() => {
 				modes: Array.isArray(x.settlementModes) ? x.settlementModes : [],
 				clubId: typeof x.demo?.clubId === "string" ? x.demo.clubId : null
 			}));
+			mine("disclosure.level", offer.disclosure.level, "disclosure");
 			const mode = offer.settlement.mode;
 			if (e.settlementMode !== void 0) mine("settlement.mode", mode, "settlementMode");
 			else if (!found.modes.includes(mode)) refuse(`settlement.mode is ${shown(mode ?? null)}, not a mode every operator lists (${shown(found.modes)}): set expect.settlementMode to sign another`);
@@ -3995,10 +4137,12 @@ var init_buyer_signer = __esmMin((() => {
 		async record(operators = this.#operators) {
 			const id = this.#saved.commitmentId;
 			if (!id) throw new Error("this key serves no deal yet: quote or checkOffer binds one");
+			const { agent } = await this.#connect();
 			return dealRecord(id, {
 				operators,
 				party: "buyer",
-				encryptionSecretKey: this.#saved.encryptionSecretKey
+				encryptionSecretKey: this.#saved.encryptionSecretKey,
+				readToken: (api) => agent.readToken(id, api)
 			});
 		}
 	};
