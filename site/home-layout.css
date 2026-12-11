@@ -131,7 +131,7 @@ h1 span { display: block; white-space: nowrap; }
 .sky .ck-brand { gap: 14px; } .sky .ck-mark { width: 64px; height: 64px; } .sky .ck-word { width: 109px; height: 38px; }
 .sky p { font-size: var(--size-lede); line-height: var(--lead-lede); letter-spacing: var(--track-lede); color: var(--ink-2); text-wrap: balance; }
 .sky-cta { display: flex; gap: var(--space-3); margin-top: var(--space-2); } .sky .ck-btn-out { background: color-mix(in srgb, var(--page) 70%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.home .ck-foot { margin-top: 0; } .home .ck-foot-row { border-top: 0; } .home .ck-foot-row > .ck-brand { display: none; } .home .ck-foot-nav { margin-left: 0; }
+.home .ck-foot { margin-top: 0; } .home .ck-foot-row { border-top: 0; } .home .ck-foot-row > .ck-brand { display: none; } .home .ck-foot-nav { margin-left: 0; justify-content: center; } .home .ck-foot-row, .home .ck-foot-bar { justify-content: center; text-align: center; }
 @media (max-width: 700px) { .sky { min-height: 640px; place-items: end center; padding: 96px 20px 132px; } .sky::before { background-position: 76% 0; background-size: auto 100%; } .sky .ck-mark { width: 52px; height: 52px; } .sky .ck-word { width: 89px; height: 31px; } .sky-cta { flex-direction: column; align-self: stretch; } }
 
 /* the two sections share a head */
