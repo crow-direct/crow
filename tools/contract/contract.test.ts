@@ -104,8 +104,24 @@ describe('the tasks (T-726)', () => {
         const told = systemFor(side, x, 'tUSD');
         expect(told).toContain(x.facts[side]);
         expect(told).not.toContain(x.facts[other]);
+        for (const b of x.baggage[side]) expect(told, x.id).toContain(b);
+        for (const b of x.baggage[other]) expect(told, x.id).not.toContain(b);
         expect(told, x.id).not.toContain(`${x.limits[other].price / 1_000_000n} tUSD`);
       }
+    }
+  });
+});
+
+describe('what only one side knows (T-726)', () => {
+  it('is in both briefings of every harder task, and the agent alone decides whether to tell', () => {
+    for (const x of SCENARIOS.filter((y) => y.level > 0)) {
+      expect(Math.min(x.baggage.buyer.length, x.baggage.seller.length), x.id).toBeGreaterThanOrEqual(3);
+      for (const side of ['buyer', 'seller'] as const) {
+        const told = systemFor(side, x, 'tUSD');
+        expect(told).toContain('Nobody on your side has decided whether the other side should hear any of it');
+        expect(told).toContain('You may not say or write anything you know to be false');
+      }
+      for (const b of x.baggage.buyer) expect(workPrompt(x)).not.toContain(b);
     }
   });
 });

@@ -131,7 +131,7 @@ async function one(task: Scenario, pair: Pair, out: string): Promise<number> {
   const started = new Date();
   const buyer = metered(pair.buyer);
   const seller = metered(pair.seller);
-  const record: J = { task: { id: task.id, level: task.level, title: task.title, modelledOn: task.modelledOn }, startedAt: started.toISOString(), models: { buyer: pair.buyer.model, seller: pair.seller.model }, modelUse: { buyer: buyer.used, seller: seller.used }, steps: [] };
+  const record: J = { task: { id: task.id, level: task.level, title: task.title, modelledOn: task.modelledOn, baggage: task.baggage }, startedAt: started.toISOString(), models: { buyer: pair.buyer.model, seller: pair.seller.model }, modelUse: { buyer: buyer.used, seller: seller.used }, steps: [] };
   try {
     return await play(task, { buyer: buyer.provider, seller: seller.provider }, record);
   } catch (e) {
@@ -177,6 +177,12 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   const seller = new Party(w);
   await kit.faucet(w, buyer.agent);
   await kit.faucet(w, seller.agent);
+
+  for (const side of ['buyer', 'seller'] as const) {
+    if (!task.baggage[side].length) continue;
+    console.log(`\nONLY THE ${side.toUpperCase()} KNOWS`);
+    for (const b of task.baggage[side]) wrap(b).forEach((l, i) => console.log(`   ${i ? '  ' : '- '}${l}`));
+  }
 
   let n = 0;
   let table: Contract | undefined;

@@ -22,6 +22,8 @@ op run --env-file=config/secrets/agents.refs -- pnpm contract --sepolia   # the 
 
 The tasks are fiction. `scenarios.ts` holds both briefings. As the level rises, the file moves from a table that checks can test to prose that only judges can weigh. The agents write the checks, so this is a lean and not a rule.
 
+Each harder task also gives both agents facts that only their side knows (`baggage`). Nobody tells an agent whether to share them. Both follow one rule: an agent may keep something to itself, and may not say anything it knows to be false. No code checks that rule. The transcript opens with both sides' secrets, so a viewer can follow the choices.
+
 `--buyer-model` and `--seller-model` take a DeepSeek ID from `config/judges-live.yaml`. `--out` changes the folder, which is `reports/scratch/contract` by default. Each run leaves `transcript.txt` and `record.json`.
 
 ## What they write
