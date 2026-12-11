@@ -2,6 +2,7 @@ import { checkOffer, fund, plain, same, sleep, units, until, type J, type World 
 import { WINDOWS } from '../../examples/negotiate-kit.ts';
 import { checkProblem, workProblem } from '../../examples/negotiate-checks.ts';
 import { answerTo, Party, readProposal, type Card } from '../../examples/negotiate-parties.ts';
+import { agreedBodies } from '../../examples/verify.ts';
 import { offerOf, type Offer } from './offers.ts';
 
 type Hex = `0x${string}`;
@@ -65,8 +66,10 @@ function contractOf(offer: string, token: string, t: { price: J; deliverable: J;
   if (wrong) return wrong;
   return same({ price: t.price, deliverable: t.deliverable, checks: t.checks, rubric: t.rubric }, termsOf(c, token)) ? c : 'the token, the format or the rubric is not one this offer takes';
 }
-export const contractOfTerms = (t: J, offer: string, token: string): Contract | string =>
-  contractOf(offer, token, { price: t?.price, deliverable: t?.deliverable, checks: t?.acceptance?.deterministicChecks, rubric: t?.acceptance?.rubric }, (Date.parse(t?.timing?.deliverBy) - Date.parse(t?.createdAt)) / 1000);
+export const contractOfTerms = (t: J, offer: string, token: string): Contract | string => {
+  const { deliverable, acceptance } = agreedBodies(t);
+  return contractOf(offer, token, { price: t?.price, deliverable, checks: acceptance?.deterministicChecks, rubric: acceptance?.rubric }, (Date.parse(t?.timing?.deliverBy) - Date.parse(t?.createdAt)) / 1000);
+};
 export const contractOfProposal = (p: J, token: string): Contract | string =>
   contractOf(String(p?.offer), token, { price: p?.terms?.price, deliverable: p?.terms?.deliverable, checks: p?.terms?.checks, rubric: p?.terms?.rubric }, p?.terms?.timing?.deliverWithinSec);
 export const sameContract = (a: Contract, b: Contract): boolean => a.offer === b.offer && a.minutes === b.minutes && same(termsOf(a, ''), termsOf(b, ''));
@@ -155,6 +158,7 @@ export class Shop {
     const { w } = me;
     const made = await me.agent.offer({
       nonce: ask.id,
+      disclosure: 'private',
       template: 'default',
       clubId: w.clubId,
       seller: me.agent.address,
@@ -190,7 +194,7 @@ export class Purchase {
       buyer: me.agent.address,
       buyerEncryptionPublicKey: me.agent.encryptionPublicKey,
       scope: { offer: contract.offer },
-      terms: { template: 'default', disclosure: 'public', ...t, timing: { deliverWithinSec: contract.minutes * 60 } },
+      terms: { template: 'default', disclosure: 'private', ...t, timing: { deliverWithinSec: contract.minutes * 60 } },
       ...(this.#held ? { answers: this.#held.id } : {}),
     });
     const a = await answerTo(me, this.#card.seller, id, (terms) => contractOfTerms(terms, contract.offer, token), (c) => sameContract(c, contract));
@@ -217,7 +221,7 @@ export class Purchase {
     const windows = { offer: WINDOWS.offerExpiresInSec, fund: WINDOWS.fundWithinSec, deliverBy: c.minutes * 60, judge: WINDOWS.judgeWithinSec, fallback: WINDOWS.fallbackWithinSec, appealWindow: WINDOWS.appealWindowSec, appealDecide: WINDOWS.appealDecideSec };
     const balance = async () => BigInt(await agent.trusted(`/v1/balances/${agent.address}`, (x) => x.amount));
     const before = await balance();
-    const terms = await checkOffer(w, agent, held.id, this.#card.seller, { ...t, windows });
+    const terms = await checkOffer(w, agent, held.id, this.#card.seller, { ...t, windows, disclosure: 'private' });
     await fund(w, agent, terms, maxTotal);
     this.#held = undefined;
     const end = await until(agent, held.id, ['Released', 'Refunded'], 600_000, 200);

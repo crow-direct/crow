@@ -2,7 +2,7 @@ import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
-import { checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf, type Pin } from './verify.ts';
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -159,6 +159,7 @@ export interface Want {
   deliverable: J;
   checks: J[];
   rubric: J;
+  disclosure?: 'private' | 'judgment' | 'public';
   windows: { offer: number; fund: number; deliverBy: number; judge: number; fallback: number; appealWindow: number; appealDecide: number };
 }
 
@@ -167,7 +168,9 @@ export async function checkOffer(w: World, buyer: Agent, id: Hex, seller: string
   await until(buyer, id, ['AcceptedByAdjudicator'], 60_000);
   say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(w.adjudicators.primary)} takes the deal`);
   at('check');
-  const { id: servedId, signatures, ...terms } = await buyer.trusted(`/v1/commitments/${id}/terms`);
+  const { id: servedId, signatures, ...terms } = await buyer.readTerms(id);
+  if (want.disclosure !== undefined && terms.disclosure?.level !== want.disclosure) refuse(`the contract's disclosure level is ${plain(terms.disclosure?.level)}, not the agreed ${want.disclosure}`);
+  const bodies = agreedBodies(terms);
   if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
   if (String(terms.seller).toLowerCase() !== seller) refuse(`the seller in the terms is ${plain(terms.seller)}, not the published ${seller}`);
   const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
@@ -180,8 +183,8 @@ export async function checkOffer(w: World, buyer: Agent, id: Hex, seller: string
   if (Number(t.maxSubmissions) !== 1) refuse(`the offer allows ${t.maxSubmissions} deliveries, not 1`);
   const fields: Array<[string, J, J]> = [
     ['buyer', terms.buyer, buyer.address], ['buyerPaymentAddress', terms.buyerPaymentAddress, buyer.address], ['buyerEncryptionPublicKey', terms.buyerEncryptionPublicKey, buyer.encryptionPublicKey],
-    ['price', terms.price, want.price], ['settlement', terms.settlement, { mode: 'guaranteed_on_decision', token: want.price.token }], ['clubId', terms.clubId, w.clubId], ['deliverable', terms.deliverable, want.deliverable],
-    ['acceptance', terms.acceptance, { deterministicChecks: want.checks, rubric: want.rubric }],
+    ['price', terms.price, want.price], ['settlement', terms.settlement, { mode: 'guaranteed_on_decision', token: want.price.token }], ['clubId', terms.clubId, w.clubId], ['deliverable', bodies.deliverable, want.deliverable],
+    ['acceptance', bodies.acceptance, { deterministicChecks: want.checks, rubric: want.rubric }],
     ['adjudicators', [terms.adjudication.adjudicator, terms.adjudication.fallbackAdjudicator, terms.adjudication.appealAdjudicator], [w.adjudicators.primary, w.adjudicators.fallback, w.adjudicators.appeal]],
     ['adjudication.fee', terms.adjudication.fee, (await buyer.registration(w.adjudicators.primary)).fee.min],
   ];

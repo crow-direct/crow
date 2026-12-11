@@ -412,7 +412,7 @@ describe('red team: the seller half', () => {
   });
 });
 
-describe('red team: the seller question (gofer#26)', () => {
+describe('red team: the seller question (ops-agent#26)', () => {
   let s: StandIn;
   let api: SlackApi;
   before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });

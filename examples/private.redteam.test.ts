@@ -2,6 +2,7 @@ import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { recoverAddress, isAddressEqual, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
+import { leaks } from './private-kit.ts';
 import { freshNonce } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -14,23 +15,6 @@ let world: SimWorld;
 let buyerLT: Agent;
 let sellerLT: Agent;
 let primary: string, fallback: string, appeal: string;
-
-function strings(v: unknown, out: string[] = [], seen = new Set<unknown>()): string[] {
-  if (typeof v === 'string') out.push(v);
-  else if (v instanceof Uint8Array) out.push(Buffer.from(v).toString('utf8'));
-  else if (v && typeof v === 'object' && !seen.has(v)) {
-    seen.add(v);
-    if (v instanceof Map)
-      for (const [k, x] of v) {
-        strings(k, out, seen);
-        strings(x, out, seen);
-      }
-    else if (v instanceof Set) for (const x of v) strings(x, out, seen);
-    else for (const k of Object.getOwnPropertyNames(v)) strings((v as Record<string, unknown>)[k], out, seen);
-  }
-  return out;
-}
-const leaks = (v: unknown, canaries: string[]) => canaries.filter((c) => strings(v).some((s) => s.includes(c)));
 
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {} });
@@ -94,6 +78,7 @@ describe('attack: a disclosure in flight while the rails retire the deal (crow#1
     await reached;
     settlement.signerCheck = original;
 
+    world.silence('primary', true);
     const { delivery } = await d.seller.deliverAndShare(d.terms, new TextEncoder().encode(`customer_id,${CANARY_A}${mark}\n1,${CANARY_W}${mark}\n`));
     expect((await d.buyer.earlyAccept(d.terms, delivery)).escrowState).toBe('Released');
     for (const end = Date.now() + 10_000; Date.now() < end && (await fetch(`${api}/v1/commitments/${d.id}/deletion`)).status !== 200; ) await new Promise((r) => setTimeout(r, 50));

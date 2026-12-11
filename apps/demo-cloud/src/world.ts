@@ -1,7 +1,7 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
-import { declinesOf, drandQuicknet, testAdjudicator, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, drandQuicknet, filesNamedOf, testAdjudicator, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
 import {
   fetchHandler,
   nameToken,
@@ -158,8 +158,6 @@ const CLOSED_PANEL = (missing: readonly string[]) =>
   `judge panel unavailable: this demo's live judge models are not all configured (missing: ${missing.join(', ')}), so Crow's adjudicators decline deals that can need a panel (reason judges_unconfigured:) and never judge with a scripted stand-in; use template checks-only with required checks`;
 const livePanel = (perDay: number) =>
   `live judge panel: pinned models from two families (Anthropic, DeepSeek; ${LIVE_DEFAULT_REGISTRY}), at most ${perDay} live judge calls a day across this demo; past that, Crow's adjudicators decline new deals that can need a panel until the next UTC day (demo.judges.judgedDeals), and one already open escalates and, unless a panel can run before its deadline, ends in the default outcome`;
-const SEALED =
-  'These demo adjudicators decline private and judgment offers: they cannot open sealed terms yet (T-207), so the offer would stay unaccepted and expire, and nobody could fund it. Offer at disclosure public on this demo; the work itself is encrypted either way.';
 
 const lc = (s: string) => s.toLowerCase();
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -491,14 +489,14 @@ export function workAt(s: EscrowState, ours: (address: string) => boolean, now: 
   }
 }
 
-export function fileUses(chain: SimChain | EvmSettlement, unretired: (id: Hex32) => boolean): FileUses {
+export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: Hex32) => boolean, opened: ReturnType<typeof filesNamedOf>): Promise<FileUses> {
   const evm = chain instanceof EvmSettlement ? chain : null;
   const uses = new FileUses();
   const ids = new Set<Hex32>();
   for (const e of chain.log()) if (e.commitmentId) ids.add(e.commitmentId);
   for (const id of ids) {
     const s = chain.escrowState(id);
-    if (s) uses.add(id, s, unretired(id), evm?.carriedFiles(id));
+    if (s) uses.add(id, s, unretired(id), evm?.carriedFiles(id), unretired(id) ? await opened(id, s) : null);
   }
   return uses;
 }
@@ -672,6 +670,7 @@ export class PublicWorld {
     const feedback = feedbackFrom(o, (id) => telemetry.lookup(id));
     const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
     let reservedJudgeCalls: () => number = () => 0;
+    const opensPanel = new Map<Hex32, boolean>();
     const declined = new Map<Hex32, string>();
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
@@ -743,14 +742,12 @@ export class PublicWorld {
     const defaultPays = 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work';
     const notices = async (about: NoticeSubject): Promise<string[]> => {
       if (about.kind === 'prepare' && about.prepareKind === 'offer') {
-        const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown; disclosure?: unknown };
-        if (i.hashOnly === true || i.disclosure === 'private' || i.disclosure === 'judgment') return [SEALED];
+        const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown };
         return i.template === 'checks-only' ? [] : [panelText()];
       }
       if (about.kind === 'write' && about.op.kind === 'offer') {
         const c = about.op.commitment as { privateTerms?: unknown; acceptance?: { rubric?: { criteria?: unknown[] } } };
-        if (c.privateTerms !== undefined) return [SEALED];
-        return (c.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? [panelText()] : [];
+        return c.privateTerms !== undefined || (c.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? [panelText()] : [];
       }
       if (about.kind === 'state') {
         const why = declined.get(about.commitmentId);
@@ -822,7 +819,10 @@ export class PublicWorld {
     for (const a of adjKeys) {
       const adj = testAdjudicator({
         name: nameOf(a, panel),
-        offerGate: async (c) => judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls()),
+        offerGate: async (c) => {
+          if (hidesBodies(c)) opensPanel.set(c.id, needsPanel(c));
+          return judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls());
+        },
         acceptLimit,
         judgeGate: async (task, size) => (await appealPanelGate(panel, task, size)) ?? (await turnLimit(task)),
         registry: panel.registry,
@@ -885,6 +885,7 @@ export class PublicWorld {
       };
       adjudicators[a.role] = adj;
     }
+    const filesNamed = filesNamedOf(() => Object.values(adjudicators));
     const deleter = key('demo-operator-1');
     const retirement = await Retirement.load({
       storage,
@@ -902,7 +903,13 @@ export class PublicWorld {
           await storage.put({ ...(latest ? { [`jr:${r.commitmentId}`]: r } : {}), ...(by ? { [`jrr:${r.commitmentId}:${r.role}:${r.attempt}`]: r } : {}) });
         },
       },
-      adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+      adjudicators: Object.values(adjudicators).map((a) => ({
+        address: a.address,
+        forget: (id: Hex32) => {
+          opensPanel.delete(id);
+          return a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0);
+        },
+      })),
       caches: operators,
       finalEvent: (id: Hex32) => {
         const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
@@ -912,7 +919,11 @@ export class PublicWorld {
         ? { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) }
         : { pruneSettled: (id: Hex32) => (chain as SimChain).pruneSettled(id), rewriteEvents: async () => undefined },
       references: {
-        uses: () => fileUses(chain, (id) => !deletions.log?.has(id)),
+        uses: () => fileUses(chain, (id) => !deletions.log?.has(id), filesNamed),
+        sealed: async (id) => {
+          const s = chain.escrowState(id);
+          return s ? filesNamed(id, s) : null;
+        },
         read: async (h) => (await storage.get<Uint8Array>(`ct:${h}`)) ?? null,
         remove: async (h) => void (await storage.delete([`ct:${h}`])),
       },
@@ -925,7 +936,7 @@ export class PublicWorld {
     const keys = [principal, key('demo-club-operator'), ...adjKeys.map((a) => a.keys), key('demo-operator-1'), key('demo-operator-2')];
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
-    reservedJudgeCalls = () => world.reservedJudgeCalls();
+    reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1094,13 +1105,13 @@ export class PublicWorld {
     return !this.live || (this.live.verified && this.live.toppedUp > 0);
   }
 
-  reservedJudgeCalls(): number {
+  reservedJudgeCalls(opened: ReadonlyMap<Hex32, boolean> = new Map()): number {
     const ours = (role: AdjudicatorRole, address: string) => lc(this.adjudicators[role].address) === lc(address);
     const policy = (role: AdjudicatorRole) => this.adjudicators[role].registration().policy;
     let n = 0;
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
-      if (!s || !needsPanel(s.terms as Parameters<typeof needsPanel>[0])) continue;
+      if (!s || !(opened.get(id) ?? needsPanel(s.terms as Parameters<typeof needsPanel>[0]))) continue;
       const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
       if (this.held.get(id)?.kind === s.kind) continue;
       if ((s.kind === 'Held' || s.kind === 'Delivered') && ours('primary', adjudicator)) n += 2 * policy('primary').panelSize;
@@ -1540,7 +1551,7 @@ export function notesFor(
     `Get test tokens: POST /v1/faucet {"address": "0x..."} with an Idempotency-Key header grants ${amount(faucet.amount.toString())} and a mandate in club ${clubId}, once per address per ${faucet.windowSec} seconds. To fund a larger test deal, add "amount" in base units, up to ${faucet.maxAmount} (${amount(faucet.maxAmount.toString())}): the price plus the adjudication fee plus the operator fee. Make your own keys: no route here ever returns a secret key.`,
     `The faucet mandate is signed by the demo club's own test principal, which this demo holds; it lets your address act as buyer or seller in ${clubId}.`,
     judges,
-    'Disclosure: offer at "public" on these nodes. The demo adjudicators cannot open sealed terms yet, so they decline private and judgment offers, which then expire unaccepted. The work itself is encrypted at every level.',
+    'Disclosure: at "private" the deliverable, the checks and the rubric reach these nodes only as ciphertext, sealed to the buyer, the seller and the three adjudicators the terms name; everyone else reads the projection. Amounts, addresses, deadlines and outcomes are public at every level. At "public" anyone reads the terms until the deal ends. The work itself is encrypted at every level.',
     `Settlement time is the wall clock. Club ${clubId} allows windows from ${minWindowSec} seconds: timing {"judgeWithinSec": ${minWindowSec}, "fallbackWithinSec": ${minWindowSec}, "appealWindowSec": 0, "appealDecideSec": ${minWindowSec}} completes a deal in a few minutes.`,
     ...(feeNote ? [feeNote] : []),
     'Request log: these nodes keep one line per request for seven days (Request-Id, time, node, method, route template, status, problem type, timing), never a body, a header value, an IP address, or the addresses and IDs in the path. Quote the Request-Id of a failed request when you report it.',

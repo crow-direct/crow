@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { canonicalKeccak, holdbackDomain, parseAdjudicator, wholeSecond, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type Hex32, type Judgment, type Timestamp } from '@holdback/core';
 import { MemoryCiphertextStore } from '@holdback/core/store';
-import { declinesOf, FAIL_MARKER, testAdjudicator, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, FAIL_MARKER, filesNamedOf, testAdjudicator, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
 import type { FakeScript } from '@holdback/judgment';
 import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis } from '@holdback/settlement/sim';
 import { testAccount, type TestAccount } from './accounts.js';
@@ -228,7 +228,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       domain,
       fee,
       ...(options.judges?.[a.role] ? { judges: options.judges[a.role]! } : {}),
-      acceptSealedUnread: true,
       trustedAdjudicators: adjKeys.map((k) => k.keys.address),
       judgedStore: { get: (k: string) => kept.get(`jd:${a.keys.address.toLowerCase()}|${k}`), put: (k: string, v: Parameters<JudgedStore['put']>[1]) => kept.put({ [`jd:${a.keys.address.toLowerCase()}|${k}`]: v }) },
     });
@@ -240,6 +239,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     adjudicators[a.role] = adj;
   }
 
+  const filesNamed = filesNamedOf(() => Object.values(adjudicators));
   const deleter = worldAccount('sim-operator-1');
   const retirement = await Retirement.load({
     storage: kept,
@@ -262,13 +262,17 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     },
     settlement: { pruneSettled: (id) => chain.pruneSettled(id), rewriteEvents: async () => undefined },
     references: {
-      uses: () => {
+      uses: async () => {
         const uses = new FileUses();
         for (const id of new Set(chain.log().flatMap((e) => (e.commitmentId ? [e.commitmentId] : [])))) {
           const s = chain.escrowState(id);
-          if (s) uses.add(id, s, !deletions.log?.has(id));
+          if (s) uses.add(id, s, !deletions.log?.has(id), [], deletions.log?.has(id) ? null : await filesNamed(id, s));
         }
         return uses;
+      },
+      sealed: async (id) => {
+        const s = chain.escrowState(id);
+        return s ? filesNamed(id, s) : null;
       },
       read: async (h) => store.get(h).catch(() => null),
       remove: async (h) => void (await store.delete(h)),

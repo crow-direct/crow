@@ -78,6 +78,13 @@ export function wrapKey(key: ContentKey, recipientPublicKey: Uint8Array | Base64
   return { scheme: ENVELOPE_SCHEME, ciphertext: encodeBase64Url(envelope) };
 }
 
+export function isEnvelope(sealed: SealedKey): boolean {
+  const envelope = sealed?.scheme === ENVELOPE_SCHEME ? decodeBase64Url(sealed.ciphertext) : undefined;
+  if (envelope?.length !== ENVELOPE_BYTES) return false;
+  const ephemeral = envelope.slice(0, KEY_BYTES);
+  return canonicalPoint(ephemeral) && !allZero(nacl.scalarMult(new Uint8Array(KEY_BYTES).fill(1), ephemeral));
+}
+
 export function unwrapKey(sealed: SealedKey, recipientSecretKey: Uint8Array): ContentKey {
   if (sealed?.scheme !== ENVELOPE_SCHEME) throw new CryptoError('unsupported_scheme');
   if (!(recipientSecretKey instanceof Uint8Array) || recipientSecretKey.length !== KEY_BYTES) throw new CryptoError('invalid_secret_key');

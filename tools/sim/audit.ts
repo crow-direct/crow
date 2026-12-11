@@ -73,7 +73,7 @@ export async function fetchAudit(auditUrl: string): Promise<Audit> {
 
 async function get<T>(url: string): Promise<T | null> {
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  if (res.status === 404) return null;
+  if (res.status === 404 || (res.status === 401 && url.endsWith('/judgment'))) return null;
   if (!res.ok) throw new Error(`GET ${url} answered ${res.status}: ${await res.text()}`);
   return (await res.json()) as T;
 }

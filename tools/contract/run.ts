@@ -272,7 +272,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     const offers = new Map<Hex, { terms: J; contract: Contract }>();
     const sign = async (to: { from: string; encryptionPublicKey: string; id: Hex }, c: Contract): Promise<Hex> => {
       const made = await seller.agent.offer({
-        nonce: to.id, template: 'default', clubId: w.clubId, seller: seller.agent.address, buyer: { address: to.from, encryptionPublicKey: to.encryptionPublicKey }, adjudicators: w.adjudicators,
+        nonce: to.id, disclosure: 'public', template: 'default', clubId: w.clubId, seller: seller.agent.address, buyer: { address: to.from, encryptionPublicKey: to.encryptionPublicKey }, adjudicators: w.adjudicators,
         ...termsOf(c, token), timing: { ...WINDOWS, deliverWithinSec: c.minutes * 60 },
       });
       offers.set(made.id, { terms: made.terms, contract: c });
