@@ -285,7 +285,7 @@ const CATHODE: Scenario = {
 
 const APP = readFileSync(new URL('./booking-app.txt', import.meta.url), 'utf8').trim();
 const REVIEW_MEANS = 'A review here means reading the code. Nobody runs the app, and the firm gets no running copy. Proof of a problem means written steps that would reproduce it. There is one report, and no second look after the fixes.';
-const WHO_READS = "On this test network, anyone can read a contract once one side has signed it, the app's code included. Crow deletes its copy when the deal settles. A signed draft that the other side did not take can stay readable. Unsigned drafts, questions and answers are sealed between the two of you. The report is sealed for the buyer and the judges.";
+const WHO_READS = 'Only the two of you can read this contract and its drafts. The judges see its work, its criteria and the report, and nothing else.';
 
 const REVIEW: Scenario = {
   id: 'security-review',

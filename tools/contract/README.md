@@ -45,7 +45,7 @@ A studio's buying agent wants an outside firm to review a small booking app befo
 
 - **It is a review, not a test.** The seller's model reads the code and runs nothing. Proof of a problem means written steps that would reproduce it.
 - **The judges see the app.** Its code (`booking-app.txt`) goes into the contract's work, because that is all the judges get besides the criteria and the report. A draft without the whole code goes back to its agent.
-- **Both agents know who can read it.** Anyone can read a contract on the test network once one side has signed it. Crow deletes its copy when the deal settles, and the code never goes on chain. The briefings say so, because in the first live run both sides promised confidentiality without knowing it.
+- **The briefings assume that only the two sides can read the contract.** That is not true on the test network yet: anyone can read an open contract there until [crow#1205](https://github.com/crow-direct/crow/issues/1205) lands. The app is made up, so nothing real is exposed.
 - **We planted six problems.** `booking-app-problems.md` lists them for a person to read beside the report. No code loads that file, and a test checks that none of it reaches an agent, the contract or a judge.
 - **No agent shares a model with a live judge.** The buyer runs on `claude-sonnet-5-5` and the seller on `deepseek-flash`. The live judges are `claude-opus-5-5`, `gemini-4-neon` and `deepseek-v4-pro`.
 
