@@ -22,6 +22,8 @@ export interface Contract {
   clauses: Clause[];
 }
 
+export const MOST = { work: 3900, clauses: 12, title: 80, clause: 900, together: 3700, checks: 10, criteria: 5, judge: 300 } as const;
+
 export const CONTRACT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -32,9 +34,9 @@ export const CONTRACT_SCHEMA = {
     price: { type: 'string', description: 'In tokens, as a decimal string such as "16.50". It is the amount held on Crow when both have signed.' },
     deliver_within_minutes: { type: 'integer', description: 'From the signature to the delivery of the file, 76 to 10080.' },
     checks: { type: 'array', maxItems: 10, items: { type: 'object' }, description: 'Automatic checks the file must pass, run before the judges. Each has an "id" and a "type": {"type":"csv_columns_exact","columns":["a","b"]}, {"type":"row_count_range","min":3,"max":3}, {"type":"unique_key","columns":["a"]}, {"type":"null_rate_max","column":"b","maxBps":0}, {"type":"regex_match_rate_min","column":"a","pattern":"^[A-Z]{3}$","minBps":10000}, {"type":"hidden_characters_max","max":{"total":0}}, {"type":"json_schema","schema":{...}}. Those with columns work on CSV only.' },
-    criteria: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'object', additionalProperties: false, required: ['judge', 'weight'], properties: { judge: { type: 'string', description: 'What independent judges score from 0 to 4, in one sentence.' }, weight: { type: 'integer' } } }, description: 'The weights add up to 100. The judges see the work, these criteria and the file. They do not see the clauses.' },
+    criteria: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'object', additionalProperties: false, required: ['judge', 'weight'], properties: { judge: { type: 'string', description: `What independent judges score from 0 to 4, in one sentence of at most ${MOST.judge} characters.` }, weight: { type: 'integer' } } }, description: 'The weights add up to 100. The judges see the work, these criteria and the file. They do not see the clauses.' },
     pass_mark: { type: 'integer', description: 'The weighted score the work must reach, in hundredths: 300 means 3.00 of 4.' },
-    clauses: { type: 'array', maxItems: 12, items: { type: 'object', additionalProperties: false, required: ['title', 'text'], properties: { title: { type: 'string' }, text: { type: 'string' } } }, description: 'Anything else the two of you agree to. Both sign them, and Crow does not enforce them.' },
+    clauses: { type: 'array', maxItems: 12, items: { type: 'object', additionalProperties: false, required: ['title', 'text'], properties: { title: { type: 'string', description: `At most ${MOST.title} characters.` }, text: { type: 'string', description: `At most ${MOST.clause} characters.` } } }, description: `Anything else the two of you agree to, in at most ${MOST.clauses} clauses. All of them together hold at most ${MOST.together} characters, so write them tightly. Both sign them, and Crow does not enforce them.` },
   },
 } as const;
 
@@ -56,25 +58,35 @@ export function contractFrom(i: J): Contract | string {
   return problem(c) ?? c;
 }
 
-const text = (v: unknown, max: number) => typeof v === 'string' && v.trim() !== '' && Array.from(v).length <= max;
-export function problem(c: Contract): string | undefined {
-  if (!text(c.work, 3900)) return 'work must say what the seller delivers, in at most 3900 characters';
-  if (!FORMATS.includes(c.format)) return `format must be one of ${FORMATS.join(', ')}`;
-  if (c.price < 10_000n) return 'the price must be at least 0.01';
-  if (!Number.isSafeInteger(c.minutes) || c.minutes < 76 || c.minutes > 10_080) return 'the delivery time must be a whole number of minutes from 76 to 10080';
-  if (!Number.isSafeInteger(c.passMark) || c.passMark < 1 || c.passMark > 400) return 'the pass mark must be a whole number from 1 to 400';
-  if (c.checks.length > 10) return 'there may be at most 10 checks';
+const size = (v: unknown) => (typeof v === 'string' ? Array.from(v).length : 0);
+const fits = (name: string, v: unknown, max: number): string[] => (typeof v !== 'string' || v.trim() === '' ? [`${name} is empty`] : size(v) > max ? [`${name} is ${size(v)} characters, and the most is ${max}`] : []);
+export function problems(c: Contract): string[] {
+  const out = [...fits('work', c.work, MOST.work)];
+  if (!FORMATS.includes(c.format)) out.push(`format must be one of ${FORMATS.join(', ')}`);
+  if (c.price < 10_000n) out.push('the price must be at least 0.01');
+  if (!Number.isSafeInteger(c.minutes) || c.minutes < 76 || c.minutes > 10_080) out.push('the delivery time must be a whole number of minutes from 76 to 10080');
+  if (!Number.isSafeInteger(c.passMark) || c.passMark < 1 || c.passMark > 400) out.push('the pass mark must be a whole number from 1 to 400');
+  if (c.checks.length > MOST.checks) out.push(`there are ${c.checks.length} checks, and the most is ${MOST.checks}`);
   for (const x of c.checks) {
     const wrong = checkProblem(x);
-    if (wrong) return `check ${plain(x?.id, 40)}: ${plain(wrong, 200)}`;
+    if (wrong) out.push(`check ${plain(x?.id, 40)}: ${plain(wrong, 200)}`);
   }
-  if (new Set(c.checks.map((x) => x.id)).size !== c.checks.length) return 'two checks have the same id';
-  if (c.criteria.length < 1 || c.criteria.length > 5 || c.criteria.some((x) => !text(x.judge, 300) || !Number.isSafeInteger(x.weight) || x.weight < 1)) return 'there must be 1 to 5 criteria, each a sentence of at most 300 characters with a whole weight above 0';
-  if (c.criteria.reduce((a, x) => a + x.weight, 0) !== 100) return 'the weights must add up to 100';
-  if (c.clauses.length > 12 || c.clauses.some((x) => !text(x.title, 80) || !text(x.text, 600))) return 'there may be at most 12 clauses, each with a title of at most 80 characters and a text of at most 600';
-  if (c.clauses.length && Array.from(notesOf(c.clauses)).length > 4000) return 'the clauses together are over 4000 characters';
-  return undefined;
+  if (new Set(c.checks.map((x) => x?.id)).size !== c.checks.length) out.push('two checks have the same id');
+  if (c.criteria.length < 1 || c.criteria.length > MOST.criteria) out.push(`there are ${c.criteria.length} criteria, and there must be 1 to ${MOST.criteria}`);
+  c.criteria.forEach((x, n) => {
+    out.push(...fits(`criterion ${n + 1}`, x.judge, MOST.judge));
+    if (!Number.isSafeInteger(x.weight) || x.weight < 1) out.push(`criterion ${n + 1} needs a whole weight above 0`);
+  });
+  const weights = c.criteria.reduce((a, x) => a + Number(x.weight), 0);
+  if (weights !== 100) out.push(`the weights add up to ${weights}, and they must add up to 100`);
+  if (c.clauses.length > MOST.clauses) out.push(`there are ${c.clauses.length} clauses, and the most is ${MOST.clauses}`);
+  c.clauses.forEach((x, n) => out.push(...fits(`the title of clause ${n + 1}`, x.title, MOST.title), ...fits(`clause ${n + 1}`, x.text, MOST.clause)));
+  const together = c.clauses.reduce((a, x) => a + size(x.title) + size(x.text), 0);
+  if (together > MOST.together) out.push(`the clauses together are ${together} characters, and the most is ${MOST.together}`);
+  else if (c.clauses.length && size(notesOf(c.clauses)) > 4000) out.push('the clauses do not fit on Crow: shorten them by a tenth');
+  return out;
 }
+export const problem = (c: Contract): string | undefined => problems(c).join('; ') || undefined;
 
 const notesOf = (clauses: readonly Clause[]) => JSON.stringify(clauses);
 export function termsOf(c: Contract, token: string) {

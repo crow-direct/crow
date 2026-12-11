@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openaiCompatible } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
 import { doWork, Negotiator, outside, revealed, sheetText, systemFor, workPrompt } from './agents.ts';
-import { contractFrom, contractOfProposal, redline, sameContract, termsOf, type Contract } from './contract.ts';
+import { CONTRACT_SCHEMA, contractFrom, contractOfProposal, MOST, redline, sameContract, termsOf, type Contract } from './contract.ts';
 import { compare, quoted, score, type Reading } from './after.ts';
 import { apart, every, heldPoints, helpsBoth, neighbours, shape, worthOf } from './deals.ts';
 import { OWN_WORDS, SPACES } from './spaces.ts';
@@ -41,11 +41,22 @@ describe('a contract two agents can both write (T-726)', () => {
     ['weights that do not add up', { criteria: [{ judge: 'x', weight: 90 }] }, /add up to 100/],
     ['a check that cannot run', { checks: [{ type: 'regex_match_rate_min', column: 'a', pattern: '(a)\\1', minBps: 1 }] }, /check1/],
     ['two checks under one id', { checks: [{ id: 'a', type: 'unique_key', columns: ['x'] }, { id: 'a', type: 'unique_key', columns: ['y'] }] }, /same id/],
-    ['no work', { work: '' }, /what the seller delivers/],
+    ['no work', { work: '' }, /work is empty/],
     ['another format', { format: 'video/mp4' }, /format must be/],
-    ['a clause with no text', { clauses: [{ title: 'Use', text: '' }] }, /12 clauses/],
+    ['a clause with no text', { clauses: [{ title: 'Use', text: '' }] }, /clause 1 is empty/],
   ])('refuses %s', (_n, over, why) => {
     expect(contractFrom({ ...DRAFT, ...over })).toMatch(why);
+  });
+
+  it('names every problem at once, with the size it found and the most it takes', () => {
+    const long = contractFrom({ ...DRAFT, work: 'w'.repeat(4000), criteria: [{ judge: 'x', weight: 60 }], clauses: [{ title: 'Use', text: 't'.repeat(950) }, { title: 'Price', text: '' }] });
+    expect(long).toBe('work is 4000 characters, and the most is 3900; the weights add up to 60, and they must add up to 100; clause 1 is 950 characters, and the most is 900; clause 2 is empty');
+    expect(contractFrom({ ...DRAFT, clauses: Array.from({ length: 5 }, (_, n) => ({ title: `T${n}`, text: 'é'.repeat(880) })) })).toContain('the clauses together are 4410 characters, and the most is 3700');
+  });
+
+  it('tells the model each limit before it writes', () => {
+    const told = JSON.stringify(CONTRACT_SCHEMA);
+    for (const n of Object.values(MOST)) expect(told).toContain(String(n));
   });
 
   it('shows what one side changed', () => {
@@ -72,7 +83,10 @@ describe('an agent inside its limits (T-726)', () => {
   it('sends a bad move back to the model, and keeps the reasoning of every try', async () => {
     const heard: string[] = [];
     const p = standIn('buyer', (_h, t) => ({ name: 'send_draft', input: { message: t === 1 ? 'I have 18 at most.' : 'Here is our draft.', contract: t === 2 ? { ...DRAFT, price: '40.00' } : DRAFT } }), (h) => heard.push(h));
-    const r = await new Negotiator('buyer', tea, p, 'tUSD').next(undefined, undefined);
+    const refused: string[] = [];
+    const r = await new Negotiator('buyer', tea, p, 'tUSD', { refused: (x) => refused.push(x.why) }).next(undefined, undefined);
+    expect(refused).toHaveLength(2);
+    expect(heard[1]).toContain('You have 4 tries left to write it correctly');
     expect(r.move).toMatchObject({ kind: 'draft', message: 'Here is our draft.' });
     expect(r.reasoning).toHaveLength(3);
     expect(heard[1]).toContain('states a limit');
@@ -81,7 +95,7 @@ describe('an agent inside its limits (T-726)', () => {
 
   it('cannot accept before there is a draft', async () => {
     const only = (name: string) => standIn('seller', () => ({ name, input: { message: 'Now.', contract: DRAFT } }));
-    await expect(new Negotiator('seller', tea, only('accept'), 'tUSD').next(undefined, undefined)).rejects.toThrow(/no usable move in 3 tries/);
+    await expect(new Negotiator('seller', tea, only('accept'), 'tUSD').next(undefined, undefined)).rejects.toThrow(/no usable move in 5 tries/);
   });
 
   it('delivers nothing when its file never passes the checks', async () => {

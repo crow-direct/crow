@@ -254,8 +254,13 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     await me.request({ seller: m.from, encryptionPublicKey: m.body.replyTo.encryptionPublicKey }, { type: 'crow-answer', answersTo: m.id, answers: a.answers });
   };
 
+  const refused = (by: 'buyer' | 'seller') => (r: { why: string; call: unknown; reasoning: string }): void => {
+    (record.refused ??= []).push({ at: new Date().toISOString(), by, ...r });
+    wrap(`(the form sent the ${by}'s attempt back: ${plain(r.why, 600)})`).forEach((l) => console.log(`   ${l}`));
+  };
+
   const selling = (async () => {
-    const mind = new Negotiator('seller', task, pair.seller, symbol, { signal: stop.signal, ask: asks('seller', seller, () => buyer.card) });
+    const mind = new Negotiator('seller', task, pair.seller, symbol, { signal: stop.signal, ask: asks('seller', seller, () => buyer.card), refused: refused('seller') });
     const seen = new Set<string>();
     const offers = new Map<Hex, { terms: J; contract: Contract }>();
     const sign = async (to: { from: string; encryptionPublicKey: string; id: Hex }, c: Contract): Promise<Hex> => {
@@ -312,7 +317,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   })();
 
   const buying = (async (): Promise<{ id: Hex; contract: Contract } | undefined> => {
-    const mind = new Negotiator('buyer', task, pair.buyer, symbol, { signal: stop.signal, ask: asks('buyer', buyer, () => seller.card) });
+    const mind = new Negotiator('buyer', task, pair.buyer, symbol, { signal: stop.signal, ask: asks('buyer', buyer, () => seller.card), refused: refused('buyer') });
     const heard = new Set<string>();
     const listen = async (done: AbortSignal): Promise<never> => {
       while (!done.aborted) {

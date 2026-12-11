@@ -11,10 +11,15 @@ export interface Turned {
   move: Move;
   reasoning: string[];
 }
+export interface Refused {
+  why: string;
+  call: unknown;
+  reasoning: string;
+}
 export type Ask = (questions: string[], reasoning: string[]) => Promise<string[]>;
 
 export const MESSAGES = 3;
-export const TRIES = 3;
+export const TRIES = 5;
 export const QUESTIONS = 3;
 export const TURN_MS = 900_000;
 const MESSAGE = { type: 'string', description: 'What you say to the other agent, at most 200 characters. Never state a limit your user set.' };
@@ -83,12 +88,12 @@ export class Negotiator {
   readonly #p: Provider;
   readonly #scenario: Scenario;
   readonly #symbol: string;
-  readonly #o: { signal?: AbortSignal; turnMs?: number; ask?: Ask };
+  readonly #o: { signal?: AbortSignal; turnMs?: number; ask?: Ask; refused?: (r: Refused) => void };
   readonly #history: Turn[] = [];
   #mine: Contract | undefined;
   #left = MESSAGES;
   #theirs = MESSAGES;
-  constructor(side: Side, scenario: Scenario, p: Provider, symbol: string, o: { signal?: AbortSignal; turnMs?: number; ask?: Ask } = {}) {
+  constructor(side: Side, scenario: Scenario, p: Provider, symbol: string, o: { signal?: AbortSignal; turnMs?: number; ask?: Ask; refused?: (r: Refused) => void } = {}) {
     this.side = side;
     this.#p = p;
     this.#scenario = scenario;
@@ -131,8 +136,7 @@ export class Negotiator {
       if (call?.name === 'ask' && tools.includes(ASK)) {
         const questions = this.#lines(call.input?.questions, QUESTIONS, 300, [this.#mine, theirs]);
         if (typeof questions === 'string') {
-          this.#reply(a, `Not sent: ${questions}.`, true);
-          i++;
+          this.#refuse(a, questions, ++i);
           continue;
         }
         this.#left--;
@@ -143,11 +147,11 @@ export class Negotiator {
         continue;
       }
       const move = call ? this.#read(call, tools, theirs) : 'call exactly one tool';
-      this.#reply(a, typeof move === 'string' ? `Not sent: ${move}.` : 'Sent.', typeof move === 'string');
       if (typeof move === 'string') {
-        i++;
+        this.#refuse(a, move, ++i);
         continue;
       }
+      this.#reply(a, 'Sent.', false);
       if (move.kind === 'draft') {
         this.#mine = move.contract;
         this.#left--;
@@ -171,7 +175,8 @@ export class Negotiator {
       const a = await this.#say([ANSWER], reasoning);
       const answers = a.calls.length === 1 && a.calls[0]!.name === 'answer' ? this.#lines((a.calls[0]!.input as J)?.answers, questions.length, 500, [this.#mine]) : 'call answer once';
       const wrong = typeof answers === 'string' ? answers : answers.length === questions.length ? undefined : `give ${questions.length} answers`;
-      this.#reply(a, wrong ? `Not sent: ${wrong}.` : 'Sent.', wrong !== undefined);
+      if (wrong) this.#refuse(a, wrong, i + 1);
+      else this.#reply(a, 'Sent.', false);
       if (!wrong) {
         this.#left--;
         return { answers: answers as string[], reasoning };
@@ -185,6 +190,12 @@ export class Negotiator {
     if (a.reasoning) reasoning.push(a.reasoning);
     this.#history.push({ role: 'assistant', text: a.text, calls: a.calls, ...(a.raw === undefined ? {} : { raw: a.raw }), ...(a.reasoning === undefined ? {} : { reasoning: a.reasoning }) });
     return a;
+  }
+
+  #refuse(a: { calls: Array<{ id: string; name: string; input: unknown }>; text: string; reasoning?: string }, why: string, tried: number): void {
+    this.#o.refused?.({ why, call: a.calls.length ? a.calls : a.text, reasoning: a.reasoning ?? '' });
+    const left = TRIES - tried;
+    this.#reply(a, `Not sent, and no message was used: ${why}. Fix ${why.includes('; ') ? 'all of these' : 'this'} and send it again. ${left > 0 ? `You have ${left} ${left === 1 ? 'try' : 'tries'} left to write it correctly.` : ''}`.trim(), true);
   }
 
   #reply(a: { calls: Array<{ id: string }> }, content: string, isError: boolean): void {
