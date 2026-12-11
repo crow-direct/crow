@@ -267,7 +267,6 @@ ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data'
 ${notice(STATUS_NOW)}
 ${sourceLine(statusSources())}
 <p class="alt">The same answers in plain text: <a href="${base}trust.txt">${esc(site)}trust.txt</a></p>
-<p class="alt">Crow is a demo on a test network, with no company yet: <a href="${base}legal">legal notice</a>.</p>
 ${toc(groups)}
 ${groups.map((g) => `<h2>${esc(g.group)}</h2>\n${g.questions.map(qaHtml).join('\n')}`).join('\n')}
 <p class="checked">Each answer was checked against its source on ${TRUST_CHECKED}. The addresses, the chain and the request log’s retention come from the deployment record and the code each time the site is built.</p>
@@ -292,7 +291,7 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
     `${STATUS_NOW.title}: ${plain(STATUS_NOW.text)}`,
     src_(statusSources()),
     '',
-    `Legal notice: Crow is a demo on a test network, with no company yet. ${site}legal.txt`,
+    `Legal notice: ${site}legal.txt`,
     '',
     ...groups.flatMap((g) => [`## ${g.group}`, '', ...g.questions.flatMap((x) => [`### ${plain(x.q)}`, '', plain(x.a), ...(x.list ? x.list.map((i) => `- ${plain(i)}`) : []), ...(x.after ? [plain(x.after)] : []), src_(x.sources), ''])]),
   ].join('\n');
