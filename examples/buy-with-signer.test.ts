@@ -68,7 +68,7 @@ async function front(target: string, o: { hang?: (path: string) => boolean; answ
     if (own) return void res.writeHead(own.status, { 'content-type': 'application/problem+json', ...own.headers }).end(JSON.stringify(own.body));
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
-    const r = await fetch(`${target}${req.url}`, { method: req.method!, headers: { 'content-type': String(req.headers['content-type'] ?? 'application/json'), ...(req.headers['idempotency-key'] ? { 'idempotency-key': String(req.headers['idempotency-key']) } : {}) }, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
+    const r = await fetch(`${target}${req.url}`, { method: req.method!, headers: { 'content-type': String(req.headers['content-type'] ?? 'application/json'), ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}), ...(req.headers['idempotency-key'] ? { 'idempotency-key': String(req.headers['idempotency-key']) } : {}) }, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
     const type = r.headers.get('content-type') ?? 'application/json';
     let body: string | Buffer = Buffer.from(await r.arrayBuffer());
     if (o.rewrite && r.ok && type.includes('json')) body = JSON.stringify(o.rewrite(req.url ?? '/', JSON.parse(body.toString())));
@@ -91,7 +91,7 @@ describe('buy-with-signer.ts: the approval stop', () => {
     const store = dir();
     const shown = stopped(await buy([quoteUrl(), store, SCOPE, BUDGET, `${adapter.url}/defaults`]));
     const id = shown.commitmentId as string;
-    expect(shown).toMatchObject({ approval: 'needed', budget: BUDGET, price: { token: 'tUSD', amount: '2000000000' }, settlement: { mode: expect.any(String) }, disclosure: { level: 'public' }, clubId: world.info.clubId, maxSubmissions: expect.any(Number) });
+    expect(shown).toMatchObject({ approval: 'needed', budget: BUDGET, price: { token: 'tUSD', amount: '2000000000' }, settlement: { mode: expect.any(String) }, disclosure: { level: 'private' }, clubId: world.info.clubId, maxSubmissions: expect.any(Number) });
     for (const k of ['seller', 'fees', 'deliverable', 'checks', 'rubric', 'deadlines', 'windows', 'adjudicators', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'differences']) expect(shown, k).toHaveProperty(k);
     expect(shown.fees.total.amount).toBe((2_000_000_000n + BigInt(shown.fees.adjudication.amount) + BigInt(shown.fees.operator.amount)).toString());
     expect(Date.parse(shown.deadlines.deliverBy)).toBeGreaterThan(Date.now());
@@ -135,7 +135,7 @@ describe('buy-with-signer.ts: the approval stop', () => {
       const front = createServer(async (req, res) => {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
-        const r = await fetch(`${target}${req.url}`, { method: req.method!, headers: { 'content-type': 'application/json', ...(req.headers['idempotency-key'] ? { 'idempotency-key': String(req.headers['idempotency-key']) } : {}) }, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
+        const r = await fetch(`${target}${req.url}`, { method: req.method!, headers: { 'content-type': 'application/json', ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}), ...(req.headers['idempotency-key'] ? { 'idempotency-key': String(req.headers['idempotency-key']) } : {}) }, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
         let body = await r.text();
         if (fee && req.url === '/.well-known/holdback.json') body = JSON.stringify({ ...JSON.parse(body), fees: { operator: { to: world.info.accounts[0]!.address, token: 'tUSD', bps: 1, min: '10000', max: null, appliesAt: 'agree-and-fund', refundable: false } } });
         res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' }).end(body);

@@ -4,7 +4,6 @@ export type CastKey =
   | 'benchA'
   | 'benchB'
   | 'benchC'
-  | 'backer'
   | 'observer'
   | 'club'
   | 'op1'
@@ -38,7 +37,6 @@ export interface JudgeSeat {
 export interface BalanceRow {
   who: CastKey;
   amount: Amount;
-  reserved?: Amount;
 }
 
 interface At {
@@ -97,16 +95,9 @@ export interface JudgingTiming {
 
 export type DemoEvent =
   | (At & { kind: 'adjudicator-proposal'; actor: CastKey; registrations: number; rules: string[]; considered: ConsideredAdjudicator[]; proposed: SlateKeys })
-  | (At & {
-      kind: 'adjudicator-agreement';
-      actor: CastKey;
-      agreed: SlateKeys;
-      policy: string[];
-      bondRequired: Amount;
-      bonds: { who: CastKey; free: Amount }[];
-    })
+  | (At & { kind: 'adjudicator-agreement'; actor: CastKey; agreed: SlateKeys; policy: string[] })
   | (At & { kind: 'offer'; actor: CastKey; commitmentId: string; price: Amount; fee: Amount; primary: CastKey; fallback: CastKey; appeal: CastKey; disclosure: 'public' | 'judgment' | 'private' })
-  | (At & { kind: 'acceptance'; actor: CastKey; bondReserved: Amount; seedCommitment: string })
+  | (At & { kind: 'acceptance'; actor: CastKey; seedCommitment: string })
   | (At & { kind: 'hold'; actor: CastKey; amount: Amount; via: Via })
   | (At & { kind: 'delivery'; actor: CastKey; deliveryHash: string; plaintextSha256: string; ciphertextBytes: number; keyRecipients: CastKey[]; via: Via })
   | (At & { kind: 'checks'; actor: CastKey; results: CheckResult[] })

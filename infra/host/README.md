@@ -1,6 +1,6 @@
 # The base of Crow's always-on machines
 
-State: used by the procurement runner's machine (`infra/runner`, T-659). Gofer's machine (row N272, repository `crow-direct/gofer`) is planned on the same base. Each machine is separate: neither can reach the other's keys.
+State: used by two machines: the procurement runner's (`infra/runner`, T-659) and the ops agent's (row N272, repository `crow-direct/ops-agent`, live since 2026-12-02). Each machine is separate: neither can reach the other's keys.
 
 A machine is this base plus its own install script, units and files. The base fixes the choices below, so every machine is set up, secured, watched and updated the same way. Rafa creates the machines and the 1Password service accounts; the sessions never do.
 
@@ -8,7 +8,7 @@ A machine is this base plus its own install script, units and files. The base fi
 
 | Choice | What every machine does |
 | --- | --- |
-| Provider and image | A DigitalOcean Droplet, Ubuntu 24.04 LTS, created by Rafa in his own team, never `crow-parties`. Its own tag (such as `crow-runner` or `crow-gofer`), never `party`. No backups or snapshots: they would hold the 1Password token |
+| Provider and image | A DigitalOcean Droplet, Ubuntu 24.04 LTS, created by Rafa in his own team, never `crow-parties`. Its own tag (such as `crow-runner`), never `party`. No backups or snapshots: they would hold the 1Password token |
 | First boot | `cloud-init.yaml`: one admin login `crow` for Rafa's SSH key; no password or root login; ufw allows SSH in and everything out; automatic security updates, with a reboot at 04:30 when one needs it; a persistent journal of up to 1 GB and 90 days. No code and no secret |
 | Network | A DigitalOcean cloud firewall allows SSH from Rafa's address only. Outbound is open unless a machine adds its own rules |
 | Install and update | One command on Rafa's Mac (`deploy.sh` of the machine). It shows the commits, waits for a typed yes, uploads what the server cannot clone to `/srv/crow/incoming`, and runs the machine's `install.sh` from a pinned commit over SSH. The same command updates after a merge. The server holds no credential for deploys |
@@ -100,5 +100,5 @@ A machine's CI job installs it on a fresh `ubuntu-24.04` GitHub runner, which ha
 
 ## Not in the base yet
 
-- **An outbound allowlist.** Gofer's machine needs one (Anthropic, GitHub, Slack). Allowlists by address break on content networks, so it likely takes a forward proxy with domain rules. When it is built as a base module, the runner can adopt it.
+- **An outbound allowlist.** The ops agent's machine has one (Anthropic, GitHub, Slack): a forward proxy with domain rules, kept in its own repository, because allowlists by address break on content networks. When it becomes a base module, the runner can adopt it.
 - **A watcher in this repository.** The heartbeat sends beats to an outside watch (above); the watcher itself is not part of this base.

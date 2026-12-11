@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { Hex } from 'viem';
 import { checksFor, DELIVERABLE, FPS, newLab, newOrder, recordEpisode } from './robot-episode.ts';
 import { at, chainLines, connect, faucet, flags, fromParty, plain, run, say, short, sleep, TEST_BUYER, until, Unavailable, type J } from './goal-kit.ts';
+import { inOwnNames } from './verify.ts';
 
 const option = flags([
   "try-sell: sells work to Crow's test buyer under deterministic checks, with fresh keys and test tokens only. --sample robot-log sells a robot's joint log, --sample robot-episode a robot arm episode in the LeRobot v3 layout; --work and --terms sell your own; --outcome refund delivers work that fails a check.",
@@ -106,7 +107,9 @@ await run(async () => {
 
   at('offer');
   if (sale.note) say(sale.note);
+  const disclosure = Array.isArray(card.accepts?.disclosures) && card.accepts.disclosures.includes('private') ? 'private' : 'public';
   const { id, terms } = await seller.offer({
+    disclosure,
     template: 'checks-only', clubId: w.clubId, seller: seller.address,
     buyer: { address: buyer, encryptionPublicKey: card.buyerEncryptionPublicKey },
     adjudicators: w.adjudicators, price: { token: w.pin.token.id, amount: sale.price }, deliverable: sale.deliverable, checks: sale.checks, timing: TIMING,
@@ -128,7 +131,7 @@ await run(async () => {
   at('outcome');
   const done = await until(seller, id as Hex, ['Released', 'Refunded'], 300_000, 2000);
   try {
-    const j = await seller.call('GET', `/v1/commitments/${id}/judgment`);
+    const j = inOwnNames(await seller.readJudgment(id as Hex), terms);
     say(`${done.escrowState}: checks ${j.deterministic.map((c: J) => `${plain(c.checkId, 40)} ${c.passed ? 'pass' : 'FAIL'}`).join(', ')}; decision ${plain(j.aggregate?.decision, 20)}`);
   } catch {
     say(`${done.escrowState}: no judgment record served`);

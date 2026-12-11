@@ -109,7 +109,7 @@ async function inboxRun(o: RunOpts = {}) {
   };
   const result = await runJob({
     folder, job: o.text ?? 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: o.jobId ?? `j-rt-inbox-${++jobs}`,
-    models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
+    models: noModels, vault, refusedTexts: () => [], chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
     verify: async (t, v) => { verified.push(v); return o.verify ? o.verify(t, v) : { ran: true, valid: true, summary: 'VALID' }; },
   });
   return { result, lines, kinds: lines.map((l) => l.kind), quoted, funded, verified, last: lines.at(-1)! };

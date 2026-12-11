@@ -52,7 +52,7 @@ T-614, D103. Atlas's terms say the handover note holds no email address and no T
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xd0a9…330f. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x47b4…e578. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

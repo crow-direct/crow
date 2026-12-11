@@ -284,12 +284,16 @@ export const isSealed = (t: AnyCommitmentTerms): t is SealedCommitmentTerms => (
 
 export const isPruned = (t: object): t is PrunedCommitmentTerms => (t as Partial<PrunedCommitmentTerms>).prunedTerms !== undefined;
 
-export function pruneTerms<T extends CommitmentTerms>(t: T): { pruned: Omit<T, 'deliverable' | 'acceptance'> & Pick<PrunedCommitmentTerms, 'prunedTerms'>; removed: Pick<CommitmentTerms, 'deliverable' | 'acceptance'> } {
-  const { deliverable, acceptance, ...rest } = t;
-  return { pruned: { ...rest, prunedTerms: bodyHashes(t) }, removed: { deliverable, acceptance } };
+export const hidesBodies = (t: Pick<CommitmentTerms, 'disclosure'>): boolean => t.disclosure.level !== 'public';
+
+type Bodies = Pick<CommitmentTerms, 'deliverable' | 'acceptance'>;
+
+export function pruneTerms<T extends AnyCommitmentTerms>(t: T): { pruned: Omit<T, 'deliverable' | 'acceptance' | 'privateTerms'> & Pick<PrunedCommitmentTerms, 'prunedTerms'>; removed: T extends SealedCommitmentTerms ? Pick<SealedCommitmentTerms, 'privateTerms'> : Bodies } {
+  const { deliverable, acceptance, privateTerms, ...rest } = t as T & Partial<Bodies & SealedCommitmentTerms>;
+  return { pruned: { ...rest, prunedTerms: bodyHashes(t) }, removed: (privateTerms ? { privateTerms } : { deliverable, acceptance }) as never };
 }
 
-export const hashedTermsOf = <T extends AnyCommitmentTerms>(t: T): AnyCommitmentTerms | PrunedCommitmentTerms => (isSealed(t) ? t : pruneTerms(t as CommitmentTerms).pruned);
+export const hashedTermsOf = (t: AnyCommitmentTerms): PrunedCommitmentTerms => pruneTerms(t).pruned as PrunedCommitmentTerms;
 
 export function bodyHashes(t: AnyCommitmentTerms | PrunedCommitmentTerms): { deliverableHash: Hex32; acceptanceHash: Hex32 } {
   if (isPruned(t)) return { deliverableHash: t.prunedTerms.deliverableHash, acceptanceHash: t.prunedTerms.acceptanceHash };

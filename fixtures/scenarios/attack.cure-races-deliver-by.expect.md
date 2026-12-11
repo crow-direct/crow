@@ -51,7 +51,7 @@ A seller that delivers broken work at the last moment carries that risk (D32). B
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xfa92…6398. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x8b5b…161f. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

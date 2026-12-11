@@ -51,6 +51,7 @@ async function offered(timing: Record<string, number> = { judgeWithinSec: 60, fa
   for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = d.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only',
     clubId: d.clubId,
     seller: seller.address,

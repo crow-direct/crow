@@ -94,6 +94,8 @@ const ID = /^0x[0-9a-fA-F]{64}$/;
 const lower = (s: unknown) => String(s).toLowerCase();
 const lowerHex = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
 
+const DISCLOSURES: readonly string[] = ['public', 'private'];
+
 export function checkTerms(id: string, t: J, c: Context): Broken | null {
   const no = (rule: string, error: string): Broken => ({ rule, error });
   if (!t || typeof t !== 'object') return no('terms', 'the operators serve no terms for that commitment');
@@ -113,7 +115,7 @@ export function checkTerms(id: string, t: J, c: Context): Broken | null {
   const named = { primary: lower(a.adjudicator), fallback: lower(a.fallbackAdjudicator), appeal: lower(a.appealAdjudicator) };
   const want = { primary: lower(c.adjudicators.primary), fallback: lower(c.adjudicators.fallback), appeal: lower(c.adjudicators.appeal) };
   if (jcs(named) !== jcs(want)) return no('accepts.adjudicators', `the offer names adjudicators ${jcs(named)}; this buyer accepts only the demo's three by role, ${jcs(want)}`);
-  if (t.disclosure?.level !== 'public') return no('accepts.disclosure', `the offer is ${t.disclosure?.level}; this buyer takes public terms only`);
+  if (!DISCLOSURES.includes(t.disclosure?.level)) return no('accepts.disclosures', `the offer's disclosure level is ${t.disclosure?.level}; this buyer takes ${DISCLOSURES.join(' or ')}`);
   if (jcs(t.acceptance?.rubric ?? null) !== jcs({ criteria: [], passThreshold: 0 })) return no('accepts.template', 'the offer has a rubric; this buyer takes checks-only deals, decided by declarative checks alone');
   const checks = t.acceptance?.deterministicChecks;
   if (!Array.isArray(checks) || checks.length < CHECKS_RULE.min) return no('accepts.checks.min', `the offer has no deterministic checks; this buyer needs at least ${CHECKS_RULE.min}`);
@@ -236,6 +238,7 @@ export class TestBuyer {
         ...(ctx ? { clubId: ctx.clubId, adjudicators: ctx.adjudicators } : {}),
         template: 'checks-only',
         disclosure: 'public',
+        disclosures: DISCLOSURES,
         remedy: 'full_refund',
         checks: CHECKS_RULE,
         windows: WINDOWS,
@@ -342,14 +345,14 @@ export class TestBuyer {
     let served: J;
     let ctx: Context;
     try {
-      [served, ctx] = await Promise.all([a.trusted(`/v1/commitments/${id}/terms`), this.context()]);
+      [served, ctx] = await Promise.all([a.readTerms(id), this.context()]);
     } catch (e) {
       if (/not_found/.test(message(e))) return problem(404, `the operators hold no commitment ${id}: offer on Crow first (https://crow.direct/ref/intake.txt, "Sell to Crow's test buyer")`);
       return problem(503, `the test buyer cannot read the operators now: ${message(e)}`, { retryAfterSec: 30 });
     }
     const { id: _servedId, signatures, ...terms } = served; // eslint-disable-line @typescript-eslint/no-unused-vars
     const broken = checkTerms(id, terms, ctx);
-    if (broken) return problem(422, `the test buyer refuses this offer: ${broken.error}`, { rule: broken.rule });
+    if (broken) return problem(422, `the test buyer refuses this offer: ${terms.disclosure?.level === 'public' ? broken.error : `its terms break the rule ${broken.rule} on this buyer's card, and they are private, so the answer says no more`}`, { rule: broken.rule });
     const seller = lower(terms.seller);
     let signer = '';
     try {

@@ -110,7 +110,6 @@ export function resolveJudges(
   });
 }
 
-export const BOND_BACKER = { name: 'Kite Capital' } as const;
 
 export const CLUB_NAME = 'Data Services Club';
 

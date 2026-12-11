@@ -1,5 +1,6 @@
 import type { Hex } from 'viem';
 import { at, checkOffer, chainLines, connect, faucet, flags, fund, plain, requestOffer, run, say, sellerCard, short, TEST_SELLER, until, type J } from './goal-kit.ts';
+import { inOwnNames } from './verify.ts';
 
 const option = flags([
   "try-judged: buys a short text from Crow's test seller that a live judge panel grades against a rubric, with fresh keys and test tokens only. --outcome refund buys the text the panel rejects.",
@@ -37,7 +38,7 @@ await run(async () => {
   const proposal = {
     type: 'crow-proposal', offer: name, buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, want: 'a short summary of the payment hold, judged against the rubric',
     budget: { token: t.price.token, amount: t.price.amount, covers: 'price' },
-    terms: { price: t.price, deliverable: t.deliverable, template: t.template, disclosure: 'public', checks: t.checks, rubric: t.rubric },
+    terms: { price: t.price, deliverable: t.deliverable, template: t.template, disclosure: 'private', checks: t.checks, rubric: t.rubric },
   };
   const id: Hex = await requestOffer(buyer, card, seller, proposal, 'try-judged.mjs');
   const terms = await checkOffer(w, buyer, id, seller, { price: t.price, deliverable: t.deliverable, checks: t.checks, rubric: t.rubric, windows: WINDOWS });
@@ -48,7 +49,7 @@ await run(async () => {
   const done = await until(buyer, id, ['Released', 'Refunded'], 300_000, 2000);
   at('outcome');
   try {
-    const j = await buyer.call('GET', `/v1/commitments/${id}/judgment`);
+    const j = inOwnNames(await buyer.readJudgment(id), terms);
     const members = (j.panel?.members ?? []).map((m: J) => `${plain(m.model ?? m.modelId ?? 'judge', 60)} ${plain(m.verdict?.overall, 10)}`);
     say(`${done.escrowState}: checks ${j.deterministic.map((c: J) => `${plain(c.checkId, 40)} ${c.passed ? 'pass' : 'FAIL'}`).join(', ')}; panel ${members.join(', ') || 'none recorded'}; decision ${plain(j.aggregate?.decision, 20)}`);
   } catch {

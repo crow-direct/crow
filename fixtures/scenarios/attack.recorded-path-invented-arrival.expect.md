@@ -52,7 +52,7 @@ ADR-0047. Tidewater delivers a path drawn joint by joint: q1 reaches 10000 while
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x8452…2a73. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x314b…37fa. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

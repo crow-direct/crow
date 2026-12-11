@@ -246,7 +246,7 @@ async function proxies(): Promise<{ urls: string[]; fee: J; close(): Promise<voi
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
-      const up = await fetch(`${target}${req.url}`, { method: req.method!, headers: { 'content-type': String(req.headers['content-type'] ?? 'application/json'), ...(req.headers['idempotency-key'] ? { 'idempotency-key': String(req.headers['idempotency-key']) } : {}) }, ...(body && req.method !== 'GET' ? { body } : {}) });
+      const up = await fetch(`${target}${req.url}`, { method: req.method!, headers: { 'content-type': String(req.headers['content-type'] ?? 'application/json'), ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}), ...(req.headers['idempotency-key'] ? { 'idempotency-key': String(req.headers['idempotency-key']) } : {}) }, ...(body && req.method !== 'GET' ? { body } : {}) });
       let text = await up.text();
       if (state.fee && new URL(req.url!, 'http://p').pathname === '/.well-known/holdback.json') {
         const j = JSON.parse(text);

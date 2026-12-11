@@ -272,14 +272,8 @@ export class StubSettlement {
   private async start(): Promise<SimChain | EvmSettlement> {
     const { scenario, ctx } = this;
     const at = wholeSecond(Date.parse(ctx.clock.now()));
-    const isAdjudicator = (name: string) => ['primary', 'fallback', 'appeal'].includes(this.actor(name).role);
     const balances: Record<Address, string> = {};
-    const bonds: Record<Address, { junior: string; senior: string }> = {};
-    for (const [who, amount] of Object.entries(scenario.faucet)) {
-      const a = this.address(who);
-      if (isAdjudicator(who)) bonds[a] = { junior: amount, senior: '0' };
-      else balances[a] = amount;
-    }
+    for (const [who, amount] of Object.entries(scenario.faucet)) balances[this.address(who)] = amount;
     const operator = privateKeyToAccount(testKey(ctx.seed, 'club-operator')).address;
     const base: Club = this.club ?? { id: STUB_CLUB_ID, name: 'Stub club', operator, rulebook: STUB_RULEBOOK, rulebookHash: rulebookHash(STUB_RULEBOOK) };
     const rulebook = rebindToken(base.rulebook, TOKEN, this.token);
@@ -308,7 +302,6 @@ export class StubSettlement {
       mandates,
       members: [],
       balances,
-      bonds,
       ...(scenario.cure ? { appliesCure: true } : {}),
     };
     if (this.backend.kind === 'local') return EvmSettlement.create(this.backend.world, this.genesis, this.actors.map((a) => a.address));
@@ -476,7 +469,7 @@ export class StubSettlement {
     const ledger = (this.sim as SimChain).ledger();
     const out: Record<string, bigint> = {};
     for (const a of this.actors) {
-      out[a.name] = (ledger[account.party(a.address)] ?? 0n) + (ledger[account.junior(a.address)] ?? 0n) + (ledger[account.senior(a.address)] ?? 0n);
+      out[a.name] = ledger[account.party(a.address)] ?? 0n;
     }
     out[ESCROW] = this.ids().reduce((a, id) => a + (ledger[account.escrow(id)] ?? 0n), 0n);
     return out;
@@ -746,7 +739,7 @@ export class StubSettlement {
       policyHash: this.tamperable('wrong_policy_hash', c.terms.adjudication.policyHash),
       registryHash: this.tamperable('wrong_registry_hash', c.terms.adjudication.registryHash),
       fee: c.terms.adjudication.fee,
-      bondReserved: this.backend.kind === 'local' ? ({ ...c.terms.price, amount: '0' } as typeof c.terms.price) : c.terms.price,
+      bondReserved: { ...c.terms.price, amount: '0' } as typeof c.terms.price,
       nonce: this.nonceFor(name, 'msg'),
       expiresAt: c.terms.timing.offerExpiresAt,
     } as const);

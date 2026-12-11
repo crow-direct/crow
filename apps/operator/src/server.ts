@@ -6,6 +6,7 @@ import {
   bodyKey,
   canonicalKeccak,
   holdbackDomain,
+  hidesBodies,
   isSealed,
   LEVEL_RANK,
   openPart,
@@ -59,15 +60,15 @@ import { ENVELOPE_SPEC } from './envelope-spec.js';
 import { FeedbackDesk, FeedbackError, MAX_REPORT_BYTES, parseReport, type FeedbackOptions } from './feedback.js';
 import { startupGuards } from './guards.js';
 import { tokenRefusal, type AcceptedToken } from './token.js';
-import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
-import { firstStored, hasBond, MAX_REGISTRATION_BYTES, register, RegistrationError, type Bond, type StoredRegistration } from './registrations.js';
+import { amountText, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
+import { firstStored, MAX_REGISTRATION_BYTES, register, RegistrationError, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
 import { fieldOf, problemBody, problemHeaders, statusOf, type ApiProblem, type ApiProblemType, type ProblemMembers } from './problems.js';
-import type { Registry } from './registry.js';
+import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
@@ -680,14 +681,12 @@ export class Operator {
     if (refused) fail(refused.type, refused.detail);
     if (dryRun) {
       await this.refuseUnstoredDelivery(op);
-      await this.refuseUnpayableFallback(op);
       return this.send(ctx, await this.dryRun(op));
     }
     return this.idempotent(ctx, raw, async (idempotencyKey) => {
       await this.refuseUnstoredDelivery(op);
-      await this.refuseUnpayableFallback(op);
       await this.chargeFee(op);
-      const notices = await this.bondNoticesFor(op);
+      const notices = await this.turnNoticesFor(op);
       const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op };
       const r = await this.withinQuota(subject, () => this.relay(ctx, op, notices));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
@@ -742,18 +741,18 @@ export class Operator {
     if (posted && lc(posted.deliveryHash) !== lc(m.deliveryHash ?? '')) fail('invalid_terms', `a delivery is posted for ${m.commitmentId} (${posted.deliveryHash}) and the settlement names ${m.deliveryHash}; prepare the settlement again, naming the posted delivery, and leave delivery out`, { field: 'delivery' });
   }
 
-  private async bondNoticesFor(op: Operation): Promise<string[]> {
+  private async turnNoticesFor(op: Operation): Promise<string[]> {
     return this.advisoryNotices(op).catch(() => []);
   }
 
   private async advisoryNotices(op: Operation): Promise<string[]> {
     const ctx = this.prepareContext();
-    if (op.kind === 'offer' || op.kind === 'hold') return [...(await bondNotices(ctx, op.commitment)), ...(await turnNotices(ctx, op.commitment)), ...refusedCheckNotices(op.commitment)];
+    if (op.kind === 'offer' || op.kind === 'hold') return [...(await turnNotices(ctx, op.commitment)), ...refusedCheckNotices(op.commitment)];
     if (op.kind !== 'agree') return [];
     const terms = await ctx.commitment(op.message.commitmentId);
     const state = terms ? await this.o.settlement.state(terms.id) : null;
     const primaryAccepted = state !== null && state.escrowState !== 'Offered';
-    return terms ? [...(await bondNotices(ctx, terms, { primaryAccepted })), ...(await turnNotices(ctx, terms, { primaryAccepted })), ...refusedCheckNotices(terms)] : [];
+    return terms ? [...(await turnNotices(ctx, terms, { primaryAccepted })), ...refusedCheckNotices(terms)] : [];
   }
 
   private async chargeFee(op: Operation): Promise<void> {
@@ -804,14 +803,6 @@ export class Operator {
     }
   }
 
-  private async refuseUnpayableFallback(op: Operation): Promise<void> {
-    if (this.phaseOne) return;
-    const terms = op.kind === 'offer' || op.kind === 'hold' ? op.commitment : op.kind === 'agree' ? await this.prepareContext().commitment(op.message.commitmentId) : undefined;
-    if (!terms) return;
-    const why = await fallbackBondRefusal(this.prepareContext(), terms);
-    if (why) fail('invalid_terms', why, op.kind === 'agree' ? {} : { field: `${op.kind === 'hold' ? 'commitment.' : ''}adjudication.fallbackAdjudicator` });
-  }
-
   private async registerAdjudicator(ctx: Ctx, raw: unknown, dryRun: boolean): Promise<void> {
     const store = this.o.registry.registrations ?? fail('not_found', 'this operator stores no adjudicator registrations; post yours to another operator');
     const run = async () => {
@@ -830,27 +821,9 @@ export class Operator {
     });
   }
 
-  private async liveBond(a: Address, o: { listing?: boolean } = {}): Promise<Bond | 'unreadable' | undefined> {
-    if (!this.o.registry.pool || this.phaseOne) return undefined;
-    try {
-      return await this.o.registry.pool(a, o);
-    } catch {
-      return 'unreadable';
-    }
-  }
-
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  private async bondOf(a: Address): Promise<Bond | undefined> {
-    const live = await this.liveBond(a, { listing: true });
-    return (live === 'unreadable' ? undefined : live) ?? this.o.registry.adjudicators().find((x) => lc(x.address) === lc(a))?.bond;
-  }
-
   private async listingOf(stored: StoredRegistration): Promise<Record<string, unknown>> {
     const r = stored.record;
-    const zero = { token: r.fee.min.token, amount: '0' } as TokenAmount;
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const read = await this.bondOf(r.address);
-    const bond = read ?? { junior: zero, senior: zero, reserved: zero };
+    const bond = noBond(r.fee.min.token);
     const defaults: Partial<Record<string, Address>> = this.o.registry.defaultAdjudicators ?? {};
     const defaultFor = (['primary', 'fallback', 'appeal'] as const).filter((role) => defaults[role] && lc(defaults[role]) === lc(r.address));
     return {
@@ -861,7 +834,7 @@ export class Operator {
         registeredAt: stored.registeredAt,
         lastUsedAt: this.lastUsed.get(lc(r.address)) ?? null,
         expired: !(Date.parse(this.settlementNow()) < Date.parse(r.registration.expiresAt)),
-        bond: this.phaseOne ? 'none' : !read ? 'unknown' : hasBond(bond) ? 'bonded' : 'none',
+        bond: 'none',
         ...(defaultFor.length ? { defaultFor } : {}),
         panelNumbers: listedNumbers(r.policy),
       },
@@ -1006,9 +979,10 @@ export class Operator {
     const body = parsed(parseDisclosure(raw));
     if (!isHex32(id) || body.commitmentId !== id) fail('invalid_terms', 'commitmentId must be the commitment in the path', { field: 'commitmentId' });
     const c = (await this.prepareContext().commitment(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
-    if (!isSealed(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
+    if (!hidesBodies(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
+    this.refuseDeleted(c!.id);
+    if (!isSealed(c!)) fail('invalid_state', 'this commitment reached its final state and this operator no longer holds its sealed bodies (ADR-0058)');
     const sealed = c as unknown as Extract<AnyCommitment, { privateTerms: unknown }>;
-    this.refuseDeleted(sealed.id);
     const current = this.disclosures.get(sealed.id) ?? { level: sealed.disclosure.level, disclosed: {} };
     let level = current.level;
     const p = body.publish;
@@ -1092,7 +1066,7 @@ export class Operator {
   private projectEvent(e: SettlementEvent): SettlementEvent {
     if (e.type !== 'commitment.offered' || !e.commitmentId) return e;
     const p = e.payload as unknown as { termsHash: Hex32; terms: AnyCommitmentTerms; sellerSignature: Signature };
-    if (!isSealed(p.terms)) return e;
+    if (!hidesBodies(p.terms)) return e;
     const c = { ...p.terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } } as AnyCommitment;
     return { ...e, payload: { termsHash: p.termsHash, projection: this.projection(c) } as unknown as SettlementEvent['payload'] };
   }
@@ -1136,7 +1110,6 @@ export class Operator {
       now: () => reg.now?.() ?? (new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') as Timestamp),
       club: (id) => reg.clubs.find((c) => c.id === id),
       registration: (a) => this.registrationOf(a),
-      bond: (a) => this.liveBond(a),
       ...(reg.defaultAdjudicators ? { defaultAdjudicators: reg.defaultAdjudicators } : {}),
       ...(reg.declines ? { declines: reg.declines } : {}),
       commitment: async (id) => {
@@ -1334,7 +1307,7 @@ export class Operator {
         return { ...wholeSeconds(state), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
       }
       const terms = (await this.prepareContext().commitment(id as Hex32))!;
-      const reader = isSealed(terms) ? await this.readerFor(ctx, terms) : ({ kind: 'party' } as const);
+      const reader = hidesBodies(terms) ? await this.readerFor(ctx, terms) : ({ kind: 'party' } as const);
       const outsider = reader.kind === 'anonymous';
       if (s.length === 4 && s[3] === 'events') return paginate(outsider ? entry!.events.map((e) => this.projectEvent(e)) : entry!.events, (e) => e.seq, q);
       if (s.length === 4 && s[3] === 'receipts') {
