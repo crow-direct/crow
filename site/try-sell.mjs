@@ -9919,6 +9919,36 @@ function sealableTerms(plain, x) {
 		}
 	};
 }
+function inOwnNames(record, terms) {
+	if (!record || terms?.disclosure?.level === "public" || !terms?.acceptance) return record;
+	const names = new Map([...(terms.acceptance.deterministicChecks ?? []).map((c, i) => [`check-${i + 1}`, String(c.id)]), ...(terms.acceptance.rubric?.criteria ?? []).map((c, i) => [`criterion-${i + 1}`, String(c.id)])]);
+	const own = (s) => typeof s === "string" ? names.get(s) ?? s : s;
+	const inText = (s) => typeof s === "string" ? s.replace(/\b(?:check|criterion)-\d+\b/g, (x) => names.get(x) ?? x) : s;
+	return {
+		...record,
+		deterministic: (record.deterministic ?? []).map((c) => ({
+			...c,
+			checkId: own(c.checkId)
+		})),
+		...record.panel ? { panel: {
+			...record.panel,
+			members: (record.panel.members ?? []).map((m) => m.verdict?.criteria ? {
+				...m,
+				verdict: {
+					...m.verdict,
+					criteria: m.verdict.criteria.map((c) => ({
+						...c,
+						id: own(c.id)
+					}))
+				}
+			} : m)
+		} } : {},
+		...record.aggregate ? { aggregate: {
+			...record.aggregate,
+			reasons: (record.aggregate.reasons ?? []).map(inText)
+		} } : {}
+	};
+}
 function privateOfferTerms(x) {
 	if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse("the adjudicator's policyHash does not match its policy");
 	if (!whole(x.createdAt)) refuse("createdAt must be settlement-layer time in whole seconds");
@@ -10275,10 +10305,12 @@ var Agent = class Agent {
 		return this.call("POST", path, body);
 	}
 	async offer(given) {
-		if (given.disclosure !== void 0 && given.disclosure !== "public") return this.offerSealed(given);
+		if (given.disclosure !== "public") return this.offerSealed({
+			...given,
+			disclosure: given.disclosure ?? "private"
+		});
 		const request = {
 			nonce: freshNonce(),
-			disclosure: "public",
 			...given
 		};
 		const prepared = await this.call("POST", "/v1/prepare/offer", request);
@@ -11583,7 +11615,9 @@ await run(async () => {
 	say(`Crow's test buyer at ${plain(BUYER)}: it buys from ${short(buyer)}`);
 	at("offer");
 	if (sale.note) say(sale.note);
+	const disclosure = Array.isArray(card.accepts?.disclosures) && card.accepts.disclosures.includes("private") ? "private" : "public";
 	const { id, terms } = await seller.offer({
+		disclosure,
 		template: "checks-only",
 		clubId: w.clubId,
 		seller: seller.address,
@@ -11620,7 +11654,7 @@ await run(async () => {
 	at("outcome");
 	const done = await until(seller, id, ["Released", "Refunded"], 3e5, 2e3);
 	try {
-		const j = await seller.call("GET", `/v1/commitments/${id}/judgment`);
+		const j = inOwnNames(await seller.readJudgment(id), terms);
 		say(`${done.escrowState}: checks ${j.deterministic.map((c) => `${plain(c.checkId, 40)} ${c.passed ? "pass" : "FAIL"}`).join(", ")}; decision ${plain(j.aggregate?.decision, 20)}`);
 	} catch {
 		say(`${done.escrowState}: no judgment record served`);

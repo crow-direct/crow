@@ -10286,10 +10286,12 @@ var Agent = class Agent {
 		return this.call("POST", path, body);
 	}
 	async offer(given) {
-		if (given.disclosure !== void 0 && given.disclosure !== "public") return this.offerSealed(given);
+		if (given.disclosure !== "public") return this.offerSealed({
+			...given,
+			disclosure: given.disclosure ?? "private"
+		});
 		const request = {
 			nonce: freshNonce(),
-			disclosure: "public",
 			...given
 		};
 		const prepared = await this.call("POST", "/v1/prepare/offer", request);
@@ -11058,7 +11060,7 @@ await run(async () => {
 			price: t.price,
 			deliverable: t.deliverable,
 			template: t.template,
-			disclosure: "public",
+			disclosure: "private",
 			checks: t.checks
 		}
 	};

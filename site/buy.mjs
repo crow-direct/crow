@@ -1660,10 +1660,12 @@ var init_agent = __esmMin((() => {
 			return this.call("POST", path, body);
 		}
 		async offer(given) {
-			if (given.disclosure !== void 0 && given.disclosure !== "public") return this.offerSealed(given);
+			if (given.disclosure !== "public") return this.offerSealed({
+				...given,
+				disclosure: given.disclosure ?? "private"
+			});
 			const request = {
 				nonce: freshNonce(),
-				disclosure: "public",
 				...given
 			};
 			const prepared = await this.call("POST", "/v1/prepare/offer", request);
@@ -3275,7 +3277,7 @@ var init_buyer_signer = __esmMin((() => {
 			this.#operators = options.operators ?? defaultOperators();
 			this.#quoteCredentialEnv = options.quoteCredentialEnv;
 			this.#expect = expectOf(options.expect);
-			this.#disclosure = options.disclosure;
+			this.#disclosure = options.disclosure ?? "private";
 			this.#log = options.log ?? ((line) => console.error(line));
 			this.#clockNow = options.clock ?? Date.now;
 			this.address = privateKeyToAccount(s.privateKey).address.toLowerCase();
