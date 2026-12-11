@@ -707,9 +707,13 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
     if (i >= 0) bad(`payouts[${i}].to ${payouts[i]!.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`, `payouts.${i}.to`);
   }
   const posted = await ctx.delivery(c.id);
-  const late = posted ? undefined : lateDeliveryIn(c, input['delivery']);
-  const named = posted?.deliveryHash ?? (late ? deliveryHash(late) : null);
-  if (posted && input['delivery'] !== undefined) bad(`a delivery is posted for ${c.id} (${posted.deliveryHash}); the settlement names that one, so leave delivery out`, 'delivery');
+  const given = lateDeliveryIn(c, input['delivery']);
+  const returned = posted !== undefined && given !== undefined && (await ctx.state(c.id))?.escrowState === 'Held';
+  if (posted && given && !returned) bad(`a delivery is posted for ${c.id} (${posted.deliveryHash}); the settlement names that one, so leave delivery out`, 'delivery');
+  if (returned && Date.parse(ctx.now()) < Date.parse(c.timing.deliverBy)) bad(`delivery ${posted.deliveryHash} was returned for cure, and the seller can post this one until ${c.timing.deliverBy}; a settlement takes it only from then on`, 'delivery');
+  if (returned && input['releaseKey'] === false) bad('after a return for cure, a settlement for late work releases its key: leave releaseKey out or set it true', 'releaseKey');
+  const late = given;
+  const named = late ? deliveryHash(late) : (posted?.deliveryHash ?? null);
   const givenExpiry = timestamp(input['expiresAt'], 'expiresAt');
   const expiresAt = givenExpiry ?? plusSeconds(ctx.now(), 3600);
   const givenRelease = typeof input['releaseKey'] === 'boolean';
@@ -731,7 +735,7 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
       `payouts: ${payouts.map((p) => `${amountText(p.amount)} to ${p.to}${payeeLabel(c, p.to)}`).join('; ')} (they must sum to the price ${amountText(c.price)})`,
       `the fee ${amountText(c.adjudication.fee)} returns to the buyer's payment address ${c.buyerPaymentAddress}`,
       releaseKey ? 'the buyer receives the content key' : 'the content key is not released',
-      ...(posted && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
+      ...(posted && !late && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
       'both parties sign the identical typed data; either may submit once both signatures are in',
       ...(late
         ? [
