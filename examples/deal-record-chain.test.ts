@@ -37,7 +37,7 @@ describe.skipIf(!anvilReady)(`deal-record.ts on anvil: a decided deal names who 
       template: 'checks-only', clubId: found.demo.clubId, seller: seller.address, sellerPayoutAddress: payout,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: { token: pin.token.id, amount: price },
-      deliverable: { kind: 'dataset', description: `customers, to be ${state} at ${price}`, format: 'text/csv' }, checks: CHECKS,
+      deliverable: { kind: 'dataset', description: `customers, to be ${state} at ${price}`, format: 'text/csv' }, checks: CHECKS, cureCap: 0,
       timing: { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 1800, judgeWithinSec: 120, fallbackWithinSec: 120 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator'], 90_000);
