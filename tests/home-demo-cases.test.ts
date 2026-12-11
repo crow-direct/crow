@@ -30,8 +30,9 @@ const trip = (deciCelsius = 46) => {
   const at = Array.from({ length: 5 }, () => STOPS.flatMap((stop, i) => Array.from({ length: 40 }, (_, k) => stop.map((v, axis) => Math.round(v + ((STOPS[i + 1] ?? stop)[axis]! - v) * (k / 40)))))).flat();
   return { minute: at.map((_, i) => i * 5), lat: at.map((p) => p[0]), lon: at.map((p) => p[1]), deciCelsius: at.map((_, i) => (i === 300 ? deciCelsius : 40 + (i % 9))) };
 };
-const plate = (proteins = 96) => ({ wells: Array.from({ length: 192 }, (_, i) => ({ protein: Math.min(proteins, Math.floor(i / 2) + 1), repeat: (i % 2) + 1, kdNm: 5 + ((i * 37) % 900) })), controls: [98, 101, 99, 103] });
+const plate = (proteins = 96) => ({ wells: Array.from({ length: 384 }, (_, i) => ({ protein: Math.min(proteins, Math.floor(i / 4) + 1), repeat: (i % 2) + 1, dose: (Math.floor(i / 2) % 2) + 1, kdNm: 5 + ((i * 37) % 900) })), controls: [98, 101, 99, 103] });
 const BLADES = Array.from({ length: 72 }, (_, i) => [1000 * Math.floor(i / 3), 120 * (i % 3), 900]);
+const WAYPOINTS = BLADES.flatMap(([x, y, z]) => [[x! - 40, y!, z!], [x! + 4, y! - 3, z! + 5], [x! + 40, y!, z!]]);
 const flight = (keep = 72) => {
   const at = BLADES.slice(0, keep).flatMap(([x, y, z]) => [[x! - 40, y!, z!], [x! + 4, y! - 3, z! + 5], [x! + 40, y!, z!]]);
   return { second: at.map((_, i) => i * 20), x: at.map((p) => p[0]), y: at.map((p) => p[1]), z: at.map((p) => p[2]), findings: BLADES.slice(0, keep).map((_, i) => ({ blade: i + 1, severity: i % 4 })) };
@@ -42,9 +43,9 @@ const CASES = [
   {
     market: '2,000 cast gearbox housings',
     checks: {
-      'Every part measured': schema(list(2000, { part: { type: 'integer', minimum: 1, maximum: 2000 } })),
+      '2,000 of 2,000': schema(list(2000, { part: { type: 'integer', minimum: 1, maximum: 2000 } })),
       'Within 0.05 mm': schema({ type: 'array', items: { type: 'object', required: ['offsetUm'], properties: { offsetUm: { type: 'integer', minimum: -50, maximum: 50 } } } }),
-      'Signed by the inspector': signature,
+      'Inspector’s signature': signature,
     },
     good: signed(parts()),
     bad: signed(parts(51)),
@@ -53,38 +54,36 @@ const CASES = [
   {
     market: 'Cold-chain freight, eight lanes',
     checks: {
-      'Every stop reached': passes(['lat', 'lon'], Array.from({ length: 5 }, () => STOPS).flat(), 2),
-      'Lane 6 under 8 °C': schema({ type: 'object', required: ['deciCelsius'], properties: { deciCelsius: integers(20, 80) } }),
-      'No gaps in the log': { type: 'monotonic_column', series: { pointer: '/data/minute' }, minStep: 1, maxStep: 5 },
-      'Signed at the dock': signature,
+      'Stops reached': passes(['lat', 'lon'], Array.from({ length: 5 }, () => STOPS).flat(), 2),
+      'Lane 6, under 8 °C': schema({ type: 'object', required: ['deciCelsius'], properties: { deciCelsius: integers(20, 80) } }),
+      'Readings': { type: 'monotonic_column', series: { pointer: '/data/minute' }, minStep: 1, maxStep: 5 },
+      'Dock signatures': signature,
     },
     good: signed(trip()),
     bad: signed(trip(94)),
-    fails: ['Lane 6 under 8 °C'],
+    fails: ['Lane 6, under 8 °C'],
   },
   {
     market: 'Binding assay, 96 proteins',
     checks: {
-      '96 of 96 proteins': schema({ type: 'object', required: ['wells'], properties: { wells: { type: 'array', items: { type: 'object', required: ['protein'], properties: { protein: { type: 'integer', minimum: 1, maximum: 96 } } } } } }),
-      'Two repeats each': schema({ type: 'object', required: ['wells'], properties: { wells: list(192, { protein: { type: 'integer' }, repeat: { enum: [1, 2] } }) } }),
-      'Controls in range': schema({ type: 'object', required: ['controls'], properties: { controls: integers(90, 110) } }),
-      'Signed by the lab': signature,
+      '96 of 96': schema({ type: 'object', required: ['wells'], properties: { wells: { type: 'array', items: { type: 'object', required: ['protein'], properties: { protein: { type: 'integer', minimum: 1, maximum: 96 } } } } } }),
+      '384 wells': schema({ type: 'object', required: ['wells'], properties: { wells: list(384, { protein: { type: 'integer' }, repeat: { enum: [1, 2] }, dose: { enum: [1, 2] } }) } }),
+      'In range': schema({ type: 'object', required: ['controls'], properties: { controls: integers(90, 110) } }),
     },
     good: signed(plate()),
     bad: signed({ ...plate(), controls: [98, 140] }),
-    fails: ['Controls in range'],
+    fails: ['In range'],
   },
   {
     market: 'Robot inspection, 24 turbines',
     checks: {
-      '72 of 72 blades': schema({ type: 'object', required: ['findings'], properties: { findings: list(72, { blade: { type: 'integer', minimum: 1, maximum: 72 } }) } }),
-      'Every waypoint passed': passes(['x', 'y', 'z'], BLADES, 10),
-      'No gaps in the log': { type: 'monotonic_column', series: { pointer: '/data/second' }, minStep: 1, maxStep: 30 },
-      'Signed by the robot': signature,
+      '72 blades': schema({ type: 'object', required: ['findings'], properties: { findings: list(72, { blade: { type: 'integer', minimum: 1, maximum: 72 } }) } }),
+      '216 of 216': passes(['x', 'y', 'z'], WAYPOINTS, 10),
+      'Robot’s signature': signature,
     },
     good: signed(flight()),
     bad: signed(flight(69)),
-    fails: ['72 of 72 blades', 'Every waypoint passed'],
+    fails: ['72 blades', '216 of 216'],
   },
 ];
 
@@ -102,6 +101,7 @@ describe('the home page demo shows only checks the engine runs (T-729)', () => {
     };
     expect(failed(good)).toEqual([]);
     expect(failed(bad)).toEqual(fails);
-    expect(failed({ ...good, data: bad.data })).toContain(labels.find((l) => l.startsWith('Signed')));
+    const sig = labels.find((l) => /signature/.test(l));
+    if (sig) expect(failed({ ...good, data: bad.data })).toContain(sig);
   });
 });

@@ -703,7 +703,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'crow-word.svg', 'favicon.png', 'og.png'];
+export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'crow-word.svg', 'favicon.png', 'og.png', 'img/casting.webp', 'img/truck.webp', 'img/plate.webp', 'img/turbine.webp', 'img/sky.webp'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
@@ -821,6 +821,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(join(out, 'seller-worker.mjs'), readFileSync(here('seller-worker.mjs')));
     writeFileSync(join(out, 'serve.mjs'), readFileSync(here('serve.mjs')));
     writeFileSync(join(out, 'version.json'), `${JSON.stringify({ commit: buildCommit() }, null, 2)}\n`);
+    mkdirSync(join(out, 'img'), { recursive: true });
     for (const f of ASSETS) writeFileSync(join(out, f), readFileSync(here(f)));
     writeFileSync(join(out, CARD_SCHEMA), readFileSync(here(CARD_SCHEMA)));
     writeFileSync(join(out, STANDING_CODE_FILE), standingCodeText());
