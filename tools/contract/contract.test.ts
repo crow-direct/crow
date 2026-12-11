@@ -364,6 +364,10 @@ describe('the security review (T-727)', () => {
     expect(APP).not.toMatch(/todo|fixme|hack|unsafe|insecure|vuln|bug|broken|wrong|weak|exploit|problem|danger/i);
   });
 
+  it('tells both agents who can read the contract, before either promises to keep it confidential', () => {
+    for (const side of ['buyer', 'seller'] as const) expect(systemFor(side, review, 'tUSD')).toContain("anyone can read a contract once one side has signed it, the app's code included");
+  });
+
   it('calls it a review in which nobody runs the app', () => {
     for (const p of [systemFor('buyer', review, 'tUSD'), systemFor('seller', review, 'tUSD'), workPrompt(review)]) {
       expect(p).toContain('Nobody runs the app');
