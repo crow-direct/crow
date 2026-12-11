@@ -228,13 +228,12 @@ const REVIEW: Goal = {
       return { points: 0, of: FAULTS.length * 2, missed: ['findings.json is not JSON'] };
     }
     const left = new Set(FAULTS);
-    let extras = 0;
-    for (const f of found) {
+    const match = (f: (typeof found)[number], off: number): boolean => {
       const criterion = /\d\.\d\.\d{1,2}/.exec(String(f.criterion ?? ''))?.[0];
-      const hit = [...FAULTS].find((x) => criterion !== undefined && x.criteria.includes(criterion) && Math.abs(lineOf(x) - Number(f.line)) <= 1 && left.has(x));
-      if (hit) left.delete(hit);
-      else extras++;
-    }
+      const hit = [...left].find((x) => criterion !== undefined && x.criteria.includes(criterion) && Math.abs(lineOf(x) - Number(f.line)) <= off);
+      return hit !== undefined && left.delete(hit);
+    };
+    const extras = found.filter((f) => !match(f, 0)).filter((f) => !match(f, 1)).length;
     const points = (FAULTS.length - left.size) * 2 - Math.max(0, extras - FREE_EXTRAS);
     return { points: Math.max(0, points), of: FAULTS.length * 2, missed: [...[...left].map((f) => `line ${lineOf(f)}: ${f.fault}`), ...(extras > FREE_EXTRAS ? [`${extras} findings match no known fault`] : [])] };
   },

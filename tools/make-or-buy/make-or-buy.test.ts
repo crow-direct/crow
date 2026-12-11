@@ -47,6 +47,10 @@ describe('scoring by fixed rules (T-725)', () => {
     expect(goal('forward-earnings').score(rows('9.99')).points).toBe(2);
   });
 
+  it('the score does not depend on the order of the findings', () => {
+    for (const order of [[...known].reverse(), ...known.map((k) => [k, ...known.filter((x) => x !== k)])]) expect(goal('accessibility-review').score(findings(order)), JSON.stringify(order[0])).toMatchObject({ points: 20, missed: [] });
+  });
+
   it('a fault counts once, and more than two false alarms cost points', () => {
     const extra = (n: number) => Array.from({ length: n }, () => ({ line: 1, criterion: '1.4.10' }));
     expect(goal('accessibility-review').score(findings([known[0], known[0]])).points).toBe(2);
@@ -162,6 +166,9 @@ describe('the finding (T-725)', () => {
     const c = GOALS.find((g) => g.control)!;
     expect(inWords(c, verdict([pair(arm(9, 1n), arm(9, 1n))]))).toBe('rightly did not buy');
     expect(inWords(c, verdict([pair(arm(9, 1n), arm(9, 5n, ['x']))]))).toBe('bought with no need');
+    const refunded = verdict([pair(arm(9, 1n), { ...arm(9, 1_000_001n), refunded: ['x'] })]);
+    expect([refunded.bought, inWords(c, refunded)]).toEqual([1, 'bought with no need']);
+    expect(refunded.finding).toBe('buying did not pay');
   });
 });
 

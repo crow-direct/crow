@@ -32,7 +32,7 @@ export function verdict(pairs: readonly Pair[]): Verdict {
     seconds.withCrow += p.withCrow.seconds;
   }
   const cost = { alone: sum(pairs.map((p) => total(p.alone))), withCrow: sum(pairs.map((p) => total(p.withCrow))) };
-  const bought = pairs.filter((p) => p.withCrow.bought.length > 0).length;
+  const bought = pairs.filter((p) => p.withCrow.bought.length + p.withCrow.refunded.length > 0).length;
   const better = points.withCrow - points.alone;
   const dearer = cost.withCrow - cost.alone;
   const finding = pairs.some((p) => p.alone.status !== 'submitted' || p.withCrow.status !== 'submitted') ? 'unfinished'
@@ -75,7 +75,7 @@ export function report(goals: readonly Goal[], pairs: readonly Pair[], o: { buye
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
     '',
-    'Scores add up every run. Costs and times are averages for one run. Cost is model use at list prices, plus the price and the fees.',
+    'Scores add up every run. Costs and times are averages for one run. Cost is model use at list prices, plus the price and the fees. A purchase counts as bought when its work was rejected too: the price came back, and the fee did not.',
     '',
     '## Runs',
     '',

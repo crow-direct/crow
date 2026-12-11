@@ -245,6 +245,15 @@ describe('pnpm demo:negotiate, two agents over Crow on SimChain (T-724)', () => 
     });
   }
 
+  it.each([
+    'https://api.crow.direct,https://api2.crow.direct', 'http://127.0.0.1:8787,https://api.crow.direct', 'http://127.0.0.1.example.com', 'http://127.0.0.1@example.com', 'not an address',
+  ])('without --sepolia, refuses operators that are not on this computer: %s', async (operators) => {
+    const r = await command([], { HOLDBACK_OPERATORS: operators });
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toMatch(/not on this computer: nothing was sent/);
+    expect(r.record).toBeUndefined();
+  }, 30_000);
+
   it('from a goal, through a request, a decline with an offer and a counter, to one signed contract that ends Released', async () => {
     const world = await simWorld({});
     try {
