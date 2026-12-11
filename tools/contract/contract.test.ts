@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openaiCompatible } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
-import { doWork, Negotiator, outside, revealed, systemFor, workPrompt } from './agents.ts';
+import { doWork, Negotiator, outside, revealed, sheetText, systemFor, workPrompt } from './agents.ts';
 import { contractFrom, contractOfProposal, redline, sameContract, termsOf, type Contract } from './contract.ts';
-import { compare, heldPoints, quoted, score, type Reading } from './after.ts';
+import { compare, quoted, score, type Reading } from './after.ts';
+import { apart, every, heldPoints, helpsBoth, neighbours, shape, worthOf } from './deals.ts';
+import { OWN_WORDS, SPACES } from './spaces.ts';
 import { BATCH, scenarioOf, SCENARIOS } from './scenarios.ts';
 import { COUNTER, DRAFT, FILE, MARK, standIn } from './stand-ins.ts';
 
@@ -149,25 +151,23 @@ describe('questions between agents (T-726)', () => {
 
 describe('what a contract is worth, and what it says later (T-726)', () => {
   const coffee = scenarioOf('coffee-harvest')!;
-  it('each scoresheet adds up to 100, and walking away is worth something', () => {
-    for (const x of SCENARIOS.filter((y) => y.sheet)) for (const side of ['buyer', 'seller'] as const) {
-      const { goals, held, walk } = x.sheet![side];
-      expect(goals.reduce((a, g) => a + g.points, held.points), `${x.id} ${side}`).toBe(100);
-      expect(walk.points).toBeGreaterThan(0);
-    }
+  const space = SPACES[coffee.id]!;
+  it('places the amount held between two amounts', () => {
+    const h = space.held.buyer;
+    expect([h.none, (h.none + h.full) / 2, h.full, h.full - 5].map((n) => heldPoints(h, BigInt(n) * 1_000_000n))).toEqual([0, h.points / 2, h.points, h.points]);
   });
 
-  it('scores the amount held by its place between two amounts', () => {
-    const h = coffee.sheet!.buyer.held;
-    expect([46, 41, 36, 30].map((n) => heldPoints(h, BigInt(n) * 1_000_000n))).toEqual([0, 7.5, 15, 15]);
-  });
-
-  it('gives no points for a wish whose quote is not in the contract', async () => {
-    const c = contract({ clauses: [{ title: 'Price', text: 'The price never passes 4.30 dollars a kilogram.' }] });
-    const says = (quote: string) => standIn('reader', () => ({ name: 'none', input: {} }), undefined, { score: () => ({ wishes: coffee.sheet!.buyer.goals.map((g) => ({ id: g.id, met: g.id === 'top' ? 'yes' : 'no', quote: g.id === 'top' ? quote : '' })) }) });
-    const points = async (quote: string) => (await score(says(quote), coffee, 'buyer', c)).goals.find((g) => g.id === 'top')!.points;
-    expect(await points('never passes 4.30 dollars')).toBe(30);
-    expect(await points('never passes 4.00 dollars')).toBe(0);
+  it('gives a choice its points only when its quote is in the contract', async () => {
+    const c = contract({ price: '40.00', clauses: [{ title: 'Price', text: 'The index on the day, never below 3.50 and never above 4.30 dollars a kilogram.' }] });
+    const says = (choice: string, quote: string) => standIn('reader', () => ({ name: 'none', input: {} }), undefined, { place: () => ({ answers: space.issues.map((i) => ({ question: i.id, choice: i.id === 'price' ? choice : 'silent', quote: i.id === 'price' ? quote : '' })) }) });
+    const read = async (choice: string, quote: string) => score(says(choice, quote), coffee, c);
+    const right = await read('collar', 'never below 3.50 and never above 4.30');
+    expect(right.picks['price']).toBe('collar');
+    expect(right.worth.buyer.points - right.worth.buyer.held).toBe(worthOf(space, right.picks)[0]);
+    const wrong = await read('collar', 'never below 3.90 and never above 4.30');
+    expect(wrong.picks['price']).toBe('silent');
+    expect(wrong.placed[0]!.note).toContain('its quote is not in the contract');
+    expect((await read('other', 'The index on the day')).placed[0]!.choice).toBe('other');
     expect(quoted(c, 'the')).toBe(false);
   });
 
@@ -181,6 +181,54 @@ describe('what a contract is worth, and what it says later (T-726)', () => {
 
   it('neither agent is told what happens later', () => {
     for (const x of SCENARIOS) for (const side of ['buyer', 'seller'] as const) for (const e of x.later) expect(systemFor(side, x, 'tUSD')).not.toContain(e.happens);
+  });
+});
+
+describe('many different good contracts (T-726)', () => {
+  it.each(BATCH)('%s: at least four unlike kinds of deal come close to the best, and few deals are worth signing', (id) => {
+    const s = SPACES[id]!;
+    const x = shape(s, { near: 0.9, apart: 4 });
+    expect(x.kinds.length).toBeGreaterThanOrEqual(4);
+    for (const a of x.kinds) for (const b of x.kinds) if (a !== b) expect(apart(a.picks, b.picks)).toBeGreaterThanOrEqual(4);
+    expect(x.frontier).toBeGreaterThanOrEqual(15);
+    expect(x.worthSigning / x.all).toBeLessThan(0.12);
+    const gains = x.kinds.map((k) => k.worth[0] - k.worth[1]);
+    expect(Math.max(...gains) - Math.min(...gains)).toBeGreaterThan(30);
+  }, 20_000);
+
+  it.each(BATCH)('%s: settling each point halfway falls well short of the best', (id) => {
+    const s = SPACES[id]!;
+    const x = shape(s);
+    expect(x.middle[0] + x.middle[1] + 8 - s.walk.buyer.points - s.walk.seller.points).toBeLessThan(0.65 * x.best);
+  }, 20_000);
+
+  it('finds a change that helps both only when there is one', () => {
+    const s = SPACES['coffee-harvest']!;
+    const silent = Object.fromEntries(s.issues.map((i) => [i.id, 'silent']));
+    expect(helpsBoth(s, silent)).toBeDefined();
+    const top = shape(s).kinds[0]!.picks;
+    expect(helpsBoth(s, top)).toBeUndefined();
+    expect(neighbours(s, top).length).toBe(s.issues.reduce((a, i) => a + i.choices.length, 0));
+    expect(every(s)).toHaveLength(s.issues.reduce((a, i) => a * (i.choices.length + 1), 1));
+  });
+
+  const SECRET: Array<[string, 'buyer' | 'seller', RegExp]> = [
+    ['cold-store-data', 'seller', /400|four hundred|vaccine|rival data/i], ['cold-store-data', 'buyer', /KH-0|contractor|bought|purchaser/i],
+    ['return-reasons', 'seller', /twelve|staff's|money back/i], ['return-reasons', 'buyer', /left on Monday|Since October/i],
+    ['controller-shortage', 'seller', /cargo|450|broker/i], ['controller-shortage', 'buyer', /C6|900|January chips|chip maker|other customer/i],
+    ['coffee-harvest', 'seller', /supermarket|pesticide/i], ['coffee-harvest', 'buyer', /five farms|23 |mapped|pledged|Swiss/i],
+    ['battery-material', 'seller', /investor|leaked|150 vans/i], ['battery-material', 'buyer', /batch 7|lender|furnace|older customer/i],
+  ];
+  it.each(SECRET)("%s: the %s's own list gives away nothing that only the other side knows", (id, side, secret) => {
+    expect(sheetText(scenarioOf(id)!, side).join('\n')).not.toMatch(secret);
+  });
+
+  it('gives its own words only to terms that exist', () => {
+    for (const [id, sides] of Object.entries(OWN_WORDS)) for (const w of Object.values(sides)) for (const ref of Object.keys(w)) {
+      const [i, c] = ref.split('.');
+      const issue = SPACES[id]!.issues.find((x) => x.id === i);
+      expect(issue && (c === undefined || issue.choices.some((x) => x.id === c)), `${id} ${ref}`).toBeTruthy();
+    }
   });
 });
 
@@ -299,6 +347,7 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     expect(r.out.match(/; SimChain; test tokens only/g)).toHaveLength(5);
     expect(r.out.match(/asks before going on/g)).toHaveLength(10);
     expect(r.out.match(/WHAT THE CONTRACT IS WORTH/g)).toHaveLength(5);
+    expect(r.out.match(/something of their own/g)).toHaveLength(5);
     expect(r.out.match(/-> (both|they|the contract)/g)).toHaveLength(15);
     expect(r.out).not.toContain('chain 11155111');
   }, 90_000);

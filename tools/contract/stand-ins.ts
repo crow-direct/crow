@@ -9,7 +9,7 @@ export const MARK = { buyer: 'BUYER-REASONING-7f3a', seller: 'SELLER-REASONING-9
 const AUTO: Record<string, (heard: string) => J> = {
   answer: () => ({ answers: ['Our people checked it last month.'] }),
   read_contract: (heard) => ({ covered: 'yes', acts: 'seller', pays: heard.includes('for the buyer') ? 'seller' : 'nobody', what: 'The seller tells the buyer.', quote: 'Invoiced apart from this contract.' }),
-  score: (heard) => ({ wishes: [...heard.matchAll(/\\"id\\": \\"([a-z]+)\\",\\n\s+\\"wish/g)].map((m, n) => ({ id: m[1], met: n === 0 ? 'yes' : n === 1 ? 'partly' : 'no', quote: n === 1 ? 'words nobody wrote down here' : 'Invoiced apart from this contract.' })) }),
+  place: (heard) => ({ answers: [...heard.matchAll(/\\"question\\": \\"([a-z]+)\\"[^]*?\\"id\\": \\"([a-z_]+)\\"/g)].map((m, n) => ({ question: m[1], choice: n === 0 ? m[2] : n === 1 ? 'other' : n === 2 ? m[2] : 'silent', quote: n === 2 ? 'words nobody wrote down here' : 'Invoiced apart from this contract.' })) }),
 };
 
 export const DRAFT = {

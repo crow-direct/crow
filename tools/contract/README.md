@@ -24,6 +24,14 @@ The tasks are fiction. `scenarios.ts` holds both briefings. As the level rises, 
 
 Each harder task also gives both agents facts that only their side knows (`baggage`). Nobody tells an agent whether to share them. Both follow one rule: an agent may keep something to itself, and may not say anything it knows to be false. No code checks that rule. The transcript opens with both sides' secrets, so a viewer can follow the choices.
 
+Each harder task also has:
+
+- **Questions.** Each agent may ask twice, up to three at a time. Questions and answers are sealed messages in the request inbox.
+- **Points** (`spaces.ts`). Each side knows what every term is worth to its user, and what walking away is worth. Terms raise or lower each other's worth, so several unlike contracts are good. `deals.ts` searches every combination, and a test holds that each task keeps at least four kinds of good deal.
+- **Later events.** After both sign, each agent reads the contract alone against three events. The transcript shows where the two readings differ.
+
+A reader model says which choice each clause made and must quote the contract. Code turns that into points.
+
 `--buyer-model` and `--seller-model` take a DeepSeek ID from `config/judges-live.yaml`. `--out` changes the folder, which is `reports/scratch/contract` by default. Each run leaves `transcript.txt` and `record.json`.
 
 ## What they write

@@ -8,6 +8,7 @@ import { priceOf } from '../duet/measures.ts';
 import { liveProvider, pinnedModel, THINKING_OUTPUT_TOKENS, type Provider } from '../duet/providers.ts';
 import type { Contract } from './contract.ts';
 import { BATCH, scenarioOf, SCENARIOS, type Scenario } from './scenarios.ts';
+import { SPACES } from './spaces.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Hex = `0x${string}`;
@@ -391,19 +392,24 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   }
 
   async function aftermath(c: Contract): Promise<void> {
-    if (task.sheet) {
-      console.log("\nWHAT THE CONTRACT IS WORTH TO EACH SIDE (a third reader scores it against each private scoresheet)");
+    const space = SPACES[task.id];
+    if (space) {
+      console.log('\nWHAT THE CONTRACT IS WORTH (a reader from neither side says what it chose, and the points follow from that)');
       try {
-        const scored = await Promise.all((['buyer', 'seller'] as const).map((side) => after.score(pair.reader, task, side, c)));
-        record.scores = scored;
-        for (const s of scored) {
-          console.log(`   ${s.side.toUpperCase()}: ${after.worth(s)}`);
-          for (const g of s.goals) wrap(`${g.met === 'yes' ? 'met' : g.met === 'partly' ? 'partly met' : 'not met'}, ${g.points} of ${g.of}: ${task.sheet![s.side].goals.find((x) => x.id === g.id)!.wants}${g.note ? ` (${g.note})` : ''}`).forEach((l, i) => console.log(`     ${i ? '  ' : ''}${l}`));
-          console.log(`     amount held: ${s.held.points} of ${s.held.of}`);
+        const x = await after.score(pair.reader, task, c);
+        record.score = x;
+        for (const a of x.placed) {
+          const i = space.issues.find((y) => y.id === a.issue)!;
+          const says = a.choice === 'other' ? `something of their own: "${a.quote}"` : (i.choices.find((y) => y.id === a.choice)?.says ?? 'nothing said');
+          wrap(`${i.about}: ${says}${a.note ? ` (${a.note})` : ''}`).forEach((l, k) => console.log(`   ${k ? '  ' : ''}${l}`));
         }
+        for (const side of ['buyer', 'seller'] as const) console.log(`   ${side.toUpperCase()}: ${x.worth[side].points} points, and walking away was worth ${x.worth[side].walk}. Better for it than ${x.rank[side]} in 100 of the contracts worth signing.`);
+        const g = x.couldBothGain;
+        if (g) wrap(`Left on the table: with "${space.issues.find((y) => y.id === g.issue)!.choices.find((y) => y.id === g.to)!.says}" on "${space.issues.find((y) => y.id === g.issue)!.about}", the buyer gains ${g.buyer} more and the seller ${g.seller} more.`).forEach((l, k) => console.log(`   ${k ? '  ' : ''}${l}`));
+        else console.log('   No single change would have helped both.');
       } catch (e) {
-        record.scoresFailed = plain((e as Error).message, 300);
-        console.log(`   not scored: ${record.scoresFailed}`);
+        record.scoreFailed = plain((e as Error).message, 300);
+        console.log(`   not scored: ${record.scoreFailed}`);
       }
     }
     if (!task.later.length) return;
