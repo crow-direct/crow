@@ -18,6 +18,9 @@ import { PREPARE_KINDS } from '../../apps/operator/src/prepare.ts';
 import { triggerPath } from '../../packages/sdk/src/operations.ts';
 import { TIMEOUT_KINDS } from '../../packages/settlement/src/interface.ts';
 import { simAgents, type Agent } from '../../examples/agent.ts';
+import { draftTerms, fileFor, judgeOf, postTerms, postWork, Side, signTermsAs, waitForVerdict, type Send } from '../../examples/signed-verdict.ts';
+import { sha256 } from '../../packages/core/src/crypto/hash.ts';
+import { verifySignedVerdict } from '../../packages/core/src/signed-verdict.ts';
 // @ts-expect-error -- plain ESM helper without type declarations
 import { buildOpenApi, checkOpenApiDocument, resolvePointer, serialize } from '../../scripts/openapi.mjs';
 import { checkExchange, checkValue, DOC, OPERATIONS, routeOf, type Checked, type Exchange } from './openapi-check.ts';
@@ -392,6 +395,23 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const lt = { type: 'ReadToken' as const, viewer: lister.address, commitmentId: `0x${'00'.repeat(32)}` as `0x${string}`, audience: status.receiptSigner, nonce: nonce() as `0x${string}`, expiresAt: until };
     const listed = await http('GET', `${api}/v1/requests`, undefined, { authorization: readTokenHeader({ ...lt, signature: await signMessage(lister.privateKey, dom, lt) }) });
     expect(listed.body.items.map((x: J) => x.id)).toEqual([posted.body.id]);
+
+    const send: Send = async (path, init = {}) => {
+      const r = await http(init.method === 'POST' ? 'POST' : 'GET', `${api}${path}`, init.body ? JSON.parse(String(init.body)) : undefined, init.headers as Record<string, string>);
+      return new Response(JSON.stringify(r.body), { status: r.status });
+    };
+    const { judge, now: at } = (await judgeOf(send))!;
+    const [vb, vs] = [new Side(), new Side()];
+    const vt = draftTerms({ buyer: vb, seller: vs, judge, now: at, attempts: 2, minutes: 60, deliverable: { kind: 'document', description: 'a review', format: 'text/markdown' }, acceptance: { deterministicChecks: [], rubric: { criteria: [{ id: 'c1', description: 'It is a review.', weight: 1, anchors: { '0': 'no', '2': 'partly', '4': 'yes' } }], passThreshold: 300 } } });
+    const work = new TextEncoder().encode('# Review');
+    const taken = await postTerms(send, judge, vt, { buyer: await signTermsAs(vb, vt), seller: await signTermsAs(vs, vt) });
+    const receipt = await postWork(send, vs, vt, taken, work);
+    const view = await waitForVerdict(send, vb, receipt.termsId, sha256(work), { clock: () => Date.parse(world.chain.now()), everyMs: 20, forMs: 20_000 });
+    expect((await verifySignedVerdict(await fileFor(vb, vt, taken, view, sha256(work)), { adjudicator: primary! })).ok).toBe(true);
+    const nobody = await http('GET', `${api}/v1/verdicts/${receipt.termsId}`);
+    const nothing = await http('GET', `${api}/v1/verdicts/0x${'0e'.repeat(32)}`);
+    expect([nobody.status, nobody.body.detail]).toEqual([nothing.status, nothing.body.detail]);
+    expect(nobody.status).toBe(401);
 
     const ctl = new AbortController();
     const stream = await fetch(`${api}/v1/events?from=0`, { signal: ctl.signal });

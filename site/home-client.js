@@ -48,80 +48,122 @@
   }
 
   {
-    const PAID = `Paid`;
-    const STEPS = [
-      ['Request sent', '$400 proposed', 'POST /requests', '<p>Scope, deadline and price, sealed to the seller</p>', 'Received', 'Requested'],
-      ['Terms negotiated', 'Agreed at $450', 'POST /commitments', '<ul class="talk"><li><b>Buyer</b> offers $400</li><li><b>Seller</b> needs $450</li><li><b>Buyer</b> offers $450</li><li><b>Seller</b> signs</li></ul>', 'Offered', 'Negotiated'],
-      ['Payment secured', 'Approved within policy', 'POST /agree', '<p>Both sides have signed. $450 held, and neither can take it alone</p>', 'Held', 'Payment secured'],
-      ['Report delivered', 'Thursday 14:20', 'POST /deliveries', '<p>Encrypted. The buyer can’t open it yet</p>', 'Delivered', 'Delivered'],
-      ['Checks passed', '5 of 5', 'GET /ciphertext', '<ul class="ticks"><li>Right version</li><li>Required sections</li><li>Evidence</li><li>On time</li><li>Two AI judges agree</li></ul>', '', 'Checking'],
-      ['Accepted and paid', 'Report ready to open', 'POST /decisions', '<p>Seller paid and report unlocked, in one step</p>', 'Released', PAID],
-    ];
-    const ORDERS = [
-      ['Security test, payments-api', 'Halden Security', 450, ['Released']],
-      ['2,000 support tickets labelled', 'Sable Data', 300, ['Delivered', 'Released']],
-      ['Technical manual into German', 'Tern Translation', 120, ['Held', 'Delivered', 'Released']],
-      ['Invoice data from 5,000 pages', 'Plover Docs', 210, ['Delivered', 'Refunded']],
-      ['Price survey, 40 products', 'Dunlin Research', 90, ['Held', 'Delivered', 'Released']],
-      ['Accessibility test, checkout', 'Fieldmark', 380, ['Offered', 'Held', 'Delivered']],
-    ];
-    const SHOWN = { Offered: 'Negotiating', Held: 'Payment secured', Delivered: 'Checking', Released: PAID, Refunded: 'Refunded' };
-    const SAID = {
-      Offered: (o) => `terms signed by ${o[1]}`,
-      Held: (o) => `$${o[2]} held`,
-      Delivered: (o) => `${o[1]} delivered, checks running`,
-      Released: (o) => `$${o[2]} to ${o[1]}, work unlocked`,
-      Refunded: (o) => `4,812 of 5,000 pages, $${o[2]} back to the buyer`,
+    const demo = byId('demo');
+    const PAID = `Paid`, GOOD = [PAID, `Stage paid`, `Settled`];
+    const usd = (n) => `$${n.toLocaleString('en-US')}`;
+    const dot = (x, y, r, c, at = 0) => `<circle cx="${x}" cy="${y}" r="${r}" class="${c}" data-i="${at}"/>`;
+    const say = (x, y, t, c = '', anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="${c}">${t}</text>`;
+
+    const auction = () => {
+      const best = [46, 72, 96], rest = [[14, 22, 30, 38, 20], [40, 54, 62], [82]], x = (r) => 70 + r * 150;
+      return `<path class="fall" pathLength="1" d="M${best.map((y, r) => `${x(r)} ${y}`).join('L')}"/>${rest.map((ys, r) => ys.map((y, k) => dot(x(r) + (k ? (k % 2 ? 14 : -14) : 0), y, 5, `bid r${r}`)).join('')).join('')}${best.map((y, r) => dot(x(r), y, 8, `best r${r}`) + say(x(r), 130, `Round ${r + 1}`, `cap r${r}`)).join('')}${say(390, 101, 'Winning bid', 'won', 'start')}`;
     };
-    const TURNS = [1, 4, 3, 2, 5, 4, 2, 5], demo = byId('demo'), wide = matchMedia('(min-width: 1101px)');
-    const pill = (s) => `<span class="ck-pill${s === PAID ? ' ck-pill-paid' : s === 'Refunded' ? ' ck-pill-warn' : ''}">${s}</span>`;
-    demo.innerHTML = `<div class="demo-bar"><strong>Larkspur Procure</strong>
-<div class="switch" role="group" aria-label="View"><button type="button" aria-pressed="true">One order</button><button type="button" aria-pressed="false">Many orders</button></div>
+    const LANES = [0, 0, 1, 0, 2, 1, 1, 0];
+    const lanes = () => `${LANES.map((c, i) => `<g class="lane${i === 5 ? ' warm' : ''}" data-i="${i}"><rect x="${6 + i * 59}" y="16" width="49" height="78" rx="12" class="c${c}"/><text x="${30.5 + i * 59}" y="60" text-anchor="middle">${i + 1}</text></g>`).join('')}${[['Tern, 4 lanes', 0], ['Plover, 3', 1], ['Dunlin, 1', 2]].map(([t, c], i) => `<circle cx="${[12, 160, 276][i]}" cy="125.500" r="5" class="key c${c}"/>${say([23, 171, 287][i], 130, t, 'cap on', 'start')}`).join('')}`;
+    const stages = () => {
+      const grid = (n, cols, x, gap, r, c, keep = []) => Array.from({ length: n }, (_, i) => dot(x + (i % cols) * gap, 20 + Math.floor(i / cols) * gap, r, `${c}${keep.includes(i) ? ' keep' : ''}`, i)).join('');
+      return `${grid(96, 16, 12, 14, 4.5, 's1', [5, 12, 19, 30, 34, 41, 47, 58, 66, 73, 85, 90])}${grid(12, 4, 286, 24, 7.5, 's2')}${grid(3, 1, 424, 34, 11, 's3')}${say(12, 130, '96 screened', 'cap on', 'start')}${say(279, 130, '12 confirmed', 'cap two', 'start')}${say(413, 130, 'Top 3', 'cap', 'start')}`;
+    };
+    const spot = () => {
+      const P = [[14, 98], [130, 98], [130, 62], [250, 62], [250, 28], [346, 28]];
+      return `<path class="path" d="M${P.map((p) => p.join(' ')).join('L')}"/><path class="climb" pathLength="1" d="M${P.map((p) => p.join(' ')).join('L')}"/>${dot(346, 28, 10, 'signed')}${say(364, 33, 'Skua signs', 'won', 'start')}${say(14, 130, '09:00', 'cap on', 'start')}${say(130, 130, '09:10', 'cap on', 'start')}${say(250, 130, '09:20', 'cap on', 'start')}`;
+    };
+
+    const MARKETS = [
+      { tab: 'Multi-round auction', art: auction, name: '2,000 cast gearbox housings', sub: 'Direct materials, six suppliers invited', open: 210000, path: [210000, 196000, 184000], price: 184000,
+        steps: [
+          ['Request sent', 'To six suppliers', 'POST /requests', '<p>Drawing, tolerances and volume, sealed to each supplier</p>', 'Received', 'Out to bid'],
+          ['Auction closed', 'Three rounds, $184,000', 'POST /commitments', ['<b>Round 1</b>$210,000', '<b>Round 2</b>$196,000', '<b>Round 3</b>$184,000', '<b>Whimbrel</b>signs'], 'Offered', 'Bidding'],
+          ['Payment secured', 'Limit $200,000', 'POST /agree', '<p>Both sides have signed. $184,000 held, and neither can take it alone</p>', 'Held', 'Payment secured'],
+          ['Records delivered', '2,000 parts', 'POST /deliveries', '<p>Encrypted. The buyer can’t open them yet</p>', 'Delivered', 'Delivered'],
+          ['Checks passed', '5 of 5', 'GET /ciphertext', ['Every part measured', 'Within 0.05 mm', 'Signed by the inspector', 'On time', 'AI judges agree'], '', 'Checking'],
+          ['Accepted and paid', 'Records ready to open', 'POST /decisions', '<p>Supplier paid and records unlocked, in one step</p>', 'Released', PAID],
+        ] },
+      { tab: 'Split award', art: lanes, name: 'Cold-chain freight, eight lanes', sub: 'Logistics, 40 loads in one week', open: 82000, path: [82000, 78500, 76000], price: 76000,
+        steps: [
+          ['Lanes out to bid', 'To nine carriers', 'POST /requests', '<p>Routes, volumes and temperature range, sealed to each carrier</p>', 'Received', 'Out to bid'],
+          ['Lanes awarded', 'To three carriers', 'POST /commitments', ['<b>Tern</b>four lanes', '<b>Plover</b>three lanes', '<b>Dunlin</b>one lane', 'One contract for each lane'], 'Offered', 'Awarding'],
+          ['Payment secured', 'Limit $80,000', 'POST /agree', '<p>$76,000 held across eight contracts, so each lane settles alone</p>', 'Held', 'Payment secured'],
+          ['Trip logs delivered', '40 loads', 'POST /deliveries', '<p>Location, temperature and dock signatures, encrypted</p>', 'Delivered', 'Delivered'],
+          ['One lane failed', 'Lane 6 got too warm', 'GET /ciphertext', ['Every stop reached', { no: 'Lane 6 under 8 °C' }, 'No gaps in the log', 'Signed at the dock', 'On time'], '', 'Checking'],
+          ['Seven lanes paid', 'Lane 6 out to bid again', 'POST /decisions', '<p>$66,500 paid to the carriers, $9,500 back to the buyer</p>', 'Released', 'Settled', 'Refunded'],
+        ] },
+      { tab: 'Stage gates', art: stages, name: 'Binding assay, 96 proteins', sub: 'Contract research, three stages', open: 42000, path: [42000, 42000, 42000], price: 42000, held: 14000,
+        steps: [
+          ['Request sent', 'To four laboratories', 'POST /requests', '<p>Sequences, method and controls, sealed to each laboratory</p>', 'Received', 'Out to bid'],
+          ['Stages priced', 'Three stages, $42,000', 'POST /commitments', ['<b>Screen</b>$14,000', '<b>Confirm</b>$18,000', '<b>Repeat</b>$10,000', 'One contract for each stage'], 'Offered', 'Priced'],
+          ['First stage secured', 'Limit $15,000', 'POST /agree', '<p>$14,000 held for the screen. The next stage is not signed yet</p>', 'Held', 'Payment secured'],
+          ['Results delivered', 'Robot run, 03:12', 'POST /deliveries', '<p>Encrypted. The buyer can’t open them yet</p>', 'Delivered', 'Delivered'],
+          ['Checks passed', '5 of 5', 'GET /ciphertext', ['96 of 96 proteins', 'Two repeats each', 'Controls in range', 'Signed by the lab', 'AI judges agree'], '', 'Checking'],
+          ['Stage one paid', 'Stage two opens', 'POST /decisions', '<p>Laboratory paid and results unlocked. Twelve proteins go forward</p>', 'Released', 'Stage paid'],
+        ] },
+      { tab: 'Spot price', art: spot, name: 'Robot inspection, 24 turbines', sub: 'Wind farm, needed before a storm', open: 7600, path: [7600, 8600, 9600], price: 9600,
+        steps: [
+          ['Call sent', 'To eleven operators', 'POST /requests', '<p>Sites, flight paths and deadline, sealed to each operator</p>', 'Received', 'Open call'],
+          ['Price found', 'First to sign, $9,600', 'POST /commitments', ['<b>09:00</b>$7,600', '<b>09:10</b>$8,600', '<b>09:20</b>$9,600', '<b>Skua</b>signs'], 'Offered', 'Price rising'],
+          ['Payment secured', 'Limit $10,000', 'POST /agree', '<p>Both sides have signed. $9,600 held, and neither can take it alone</p>', 'Held', 'Payment secured'],
+          ['Flight log delivered', '72 blades', 'POST /deliveries', '<p>Encrypted. The buyer can’t open it yet</p>', 'Delivered', 'Delivered'],
+          ['Checks passed', '5 of 5', 'GET /ciphertext', ['72 of 72 blades', 'Every waypoint passed', 'No gaps in the log', 'Signed by the robot', 'AI judges agree'], '', 'Checking'],
+          ['Accepted and paid', 'Log ready to open', 'POST /decisions', '<p>Operator paid and flight log unlocked, in one step</p>', 'Released', PAID],
+        ] },
+    ];
+    const TIMES = [2200, 4400, 2600, 2400, 3500, 3600], BEAT = 950;
+    const listOf = (items, kind) => `<ul class="${kind}">${items.map((t, i) => `<li data-i="${i}"${t.no ? ' class="no"' : ''}>${t.no ?? t}</li>`).join('')}</ul>`;
+    const bodyOf = (s, i) => (Array.isArray(s[3]) ? listOf(s[3], i === 4 ? 'ticks' : 'talk') : s[3]);
+    const tag = (s) => (s ? `<em${s === 'Released' ? ' class="good"' : s === 'Refunded' ? ' class="bad"' : ''}>${s}</em>` : '');
+
+    demo.innerHTML = `<div class="front"><div class="demo-bar"><strong>Larkspur Procure</strong>
+<div class="kinds" role="group" aria-label="Market">${MARKETS.map((m) => `<button type="button" aria-pressed="false">${m.tab}</button>`).join('')}</div>
 <button class="ck-icon-btn play" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M7 5v10M13 5v10"/><path class="resume" d="m7 5 8 5-8 5z"/></svg></button></div>
-<div class="views"><div class="view one"><div class="order"><div><h3>Security test, payments-api v0.4.2</h3><p>From Halden Security, due Friday 17:00</p></div><div class="amount"><b></b><span></span></div></div>
-<ol class="steps">${STEPS.map(([title, detail, call, body, state], i) => `<li><div class="top"><button class="dot" type="button" aria-label="Show step ${i + 1}: ${title}"></button><b>${title}</b><span>${detail}</span></div><div class="under"><code>${call}</code>${body}${state ? `<em${state === 'Released' ? ' class="paid"' : ''}>${state}</em>` : ''}</div></li>`).join('')}<li class="calls-head" aria-hidden="true">${NAME}</li></ol></div>
-<div class="view many"><table><thead><tr><th scope="col">Order</th><th scope="col">Supplier</th><th scope="col" class="n">Amount</th><th scope="col" class="s">Status</th></tr></thead><tbody></tbody></table><div class="feed"><p class="calls-head">${NAME}</p><ol></ol></div></div></div>`;
-    const find = (s) => demo.querySelector(s), [oneButton, manyButton] = demo.querySelectorAll('.switch button'), playButton = find('.play'), steps = [...demo.querySelectorAll('.steps > li:not(.calls-head)')];
-    let timer, playing = !calm, step = 0, turn = 0, at = [], feed = [];
-    const show = (n) => {
-      step = n;
-      steps.forEach((li, i) => { li.classList.toggle('on', i <= n); li.classList.toggle('now', i === n); });
-      find('.amount b').textContent = n ? '$450' : '$400';
-      find('.amount span').outerHTML = pill(STEPS[n][5]);
+<div class="deal"><div class="swap"><h3></h3><p></p><div class="sum"><b></b><span></span></div></div><div class="chart swap" aria-hidden="true"></div></div>
+<ol class="marks"></ol></div>
+<div class="back"><div class="calls-head">${NAME}</div><div class="calls"></div></div>`;
+    const find = (s) => demo.querySelector(s), kinds = [...demo.querySelectorAll('.kinds button')], button = find('.play'), chart = find('.chart'), marks = find('.marks'), calls = find('.calls'), deal = find('.deal');
+    let market = 0, step = calm ? 5 : 0, playing = !calm, seen = false, timer, beats = [];
+    const amount = (n) => { find('.sum b').textContent = usd(n); };
+    const write = () => {
+      const m = MARKETS[market], row = find('.kinds');
+      find('h3').textContent = m.name; find('.deal p').textContent = m.sub;
+      chart.innerHTML = `<svg viewBox="0 0 476 140">${m.art()}</svg>`; deal.dataset.kind = market;
+      marks.innerHTML = m.steps.map(([title, detail], i) => `<li><button type="button" aria-label="Show step ${i + 1}: ${title}"><span class="rail"><i></i></span><b class="swap">${title}</b><span class="swap">${detail}</span></button></li>`).join('');
+      calls.innerHTML = m.steps.map((s, i) => `<div class="call"><div class="swap"><code>${s[2]}</code>${bodyOf(s, i)}${tag(s[4])}${tag(s[6])}</div></div>`).join('');
+      demo.querySelectorAll('[data-i]').forEach((el) => el.style.setProperty('--i', el.dataset.i));
+      marks.querySelectorAll('button').forEach((b, i) => b.addEventListener('click', () => { step = i; play(false); show(); }));
+      kinds.forEach((b, i) => b.setAttribute('aria-pressed', i === market));
+      row.scrollTo({ left: kinds[market].offsetLeft - row.offsetLeft - 24, behavior: calm ? 'auto' : 'smooth' });
     };
-    const draw = () => {
-      find('tbody').innerHTML = ORDERS.map((o, i) => `<tr><td>${o[0]}</td><td>${o[1]}</td><td class="n">$${o[2]}</td><td class="s">${pill(SHOWN[o[3][at[i]]])}</td></tr>`).join('');
-      find('.feed ol').innerHTML = feed.slice(-4).map(([state, o]) => `<li><em${state === 'Released' ? ' class="paid"' : state === 'Refunded' ? ' class="back"' : ''}>${state}</em><span>${SAID[state](o)}</span></li>`).join('');
+    const show = () => {
+      const m = MARKETS[market], said = m.steps[step][5];
+      beats.forEach(clearTimeout); beats = [];
+      for (const set of [marks, calls]) [...set.children].forEach((el, i) => { el.classList.toggle('on', i <= step); el.classList.toggle('now', i === step); });
+      demo.style.setProperty('--t', `${TIMES[step]}ms`);
+      deal.dataset.step = step; deal.dataset.beat = step > 1 || (step && !playing) ? 3 : 0;
+      find('.sum span').className = `ck-pill${GOOD.includes(said) ? ' ck-pill-paid' : ''}`; find('.sum span').textContent = said;
+      amount(step > 1 ? m.held ?? m.price : step ? m.price : m.open);
+      if (step === 1 && playing) { amount(m.path[0]); beats = m.path.map((n, k) => setTimeout(() => { amount(n); deal.dataset.beat = k + 1; }, k * BEAT + 100)); }
     };
-    const move = (i) => { at[i]++; feed.push([ORDERS[i][3][at[i]], ORDERS[i]]); };
-    const start = (done) => {
-      turn = 0; at = ORDERS.map(() => 0);
-      feed = [['Held', ORDERS[2]], ['Delivered', ORDERS[1]], ['Delivered', ORDERS[3]], ['Released', ORDERS[0]]];
-      if (done) TURNS.forEach(move);
-      draw();
+    const turn = (to) => {
+      clearTimeout(timer); demo.classList.add('turning');
+      timer = setTimeout(() => { market = to; step = calm ? 5 : 0; write(); show(); requestAnimationFrame(() => requestAnimationFrame(() => demo.classList.remove('turning'))); wait(); }, 260);
     };
-    const view = (name) => { demo.dataset.view = name; oneButton.setAttribute('aria-pressed', name === 'one'); manyButton.setAttribute('aria-pressed', name === 'many'); };
-    const next = () => {
-      clearTimeout(timer);
-      if (!playing) return;
-      let pause = 1900;
-      if (demo.dataset.view === 'one') {
-        if (step < 5) { show(step + 1); pause = step === 2 ? 3400 : step === 5 ? 3000 : 1900; }
-        else if (wide.matches) { view('many'); start(); pause = 1500; }
-        else show(0);
-      } else if (turn < TURNS.length) { move(TURNS[turn++]); draw(); pause = turn === TURNS.length ? 4200 : 1150; }
-      else { view('one'); show(0); }
-      timer = setTimeout(next, pause);
-    };
-    const play = (on) => { playing = on; demo.toggleAttribute('data-playing', on); playButton.setAttribute('aria-label', on ? 'Pause the demo' : 'Play the demo'); clearTimeout(timer); if (on) timer = setTimeout(next, 700); };
-    demo.querySelectorAll('.dot').forEach((b, i) => b.addEventListener('click', () => { show(i); play(false); }));
-    playButton.addEventListener('click', () => play(!playing));
-    oneButton.addEventListener('click', () => { view('one'); show(5); play(false); });
-    manyButton.addEventListener('click', () => { view('many'); start(true); play(false); });
-    start(calm); view('one'); show(calm ? 5 : 0); play(playing);
+    const next = () => { if (step < 5) { step++; show(); wait(); } else turn((market + 1) % MARKETS.length); };
+    const wait = () => { clearTimeout(timer); if (playing && seen) timer = setTimeout(next, TIMES[step]); };
+    const play = (on) => { playing = on; demo.toggleAttribute('data-playing', on); button.setAttribute('aria-label', on ? 'Pause the demo' : 'Play the demo'); wait(); };
+    button.addEventListener('click', () => { play(!playing); if (playing) show(); });
+    kinds.forEach((b, i) => b.addEventListener('click', () => { if (!calm) play(true); turn(i); }));
+    new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was) show(); wait(); }).observe(demo);
+    write(); show(); play(playing);
     if (!calm) {
-      let held = false;
-      new IntersectionObserver(([e]) => { if (!e.isIntersecting && playing) { held = true; clearTimeout(timer); } else if (e.isIntersecting && held) { held = false; if (playing) timer = setTimeout(next, 700); } }).observe(demo);
+      let at = null, moving = false;
+      const drift = () => {
+        const box = demo.getBoundingClientRect(), goal = Math.max(-1, Math.min(1, (innerHeight / 2 - box.top - box.height / 2) / innerHeight));
+        at = at === null ? goal : at + (goal - at) * 0.14;
+        moving = Math.abs(goal - at) > 0.0005;
+        demo.style.setProperty('--drift', at.toFixed(4));
+        if (moving) requestAnimationFrame(drift);
+      };
+      const start = () => { if (!moving) { moving = true; requestAnimationFrame(drift); } };
+      addEventListener('scroll', start, { passive: true }); addEventListener('resize', start); start();
     }
   }
 
