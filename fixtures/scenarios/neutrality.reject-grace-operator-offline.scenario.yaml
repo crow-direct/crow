@@ -1,0 +1,37 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 84
+name: neutrality.reject-grace-operator-offline
+description: >-
+  Operator op-1 refuses to relay during the grace period after a reject (ADR-0048). The buyer's accept goes through op-2, and the deal settles as the terms say.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000-reject-grace.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+fails: op-1
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # reject: the fee is paid, the price stays held
+  - operator_refuses:   { operator: op-1 }
+  - early_accept:       { by: buyer, via: op-1 }
+  - early_accept:       { by: buyer, via: op-2 }
+expect:
+  terminal: Released
+  balances:
+    atlas-buyer: "7950000000"
+    tidewater-seller: "2000000000"
+    bench-a: "25050000000"
+    escrow: "0"

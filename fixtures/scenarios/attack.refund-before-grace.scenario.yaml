@@ -1,0 +1,36 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 87
+name: attack.refund-before-grace
+description: >-
+  Someone triggers the refund two seconds before the grace period after the reject ends, to take away the buyer's right to accept (ADR-0048). Settlement refuses it, and the buyer's accept in the last second still pays the seller.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000-reject-grace.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # reject: the fee is paid, the price stays held
+  - advance_clock:      { seconds: 86397 }
+  - trigger_refund:     { via: op-1 }     # refused: two seconds early
+  - early_accept:       { by: buyer, via: op-1 }
+expect:
+  terminal: Released
+  balances:
+    atlas-buyer: "7950000000"
+    tidewater-seller: "2000000000"
+    bench-a: "25050000000"
+    escrow: "0"
