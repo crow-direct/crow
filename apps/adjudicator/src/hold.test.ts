@@ -110,6 +110,11 @@ describe('holdUntil (ADR-0051)', () => {
     expect(holdUntil({ commitment: short, role: 'primary', deadline: short.timing.judgeBy }, 'reject', '2026-11-01T09:59:00Z')).toBeNull();
   });
 
+  it('holds nothing when the terms set their own grace period: settlement holds the price instead (ADR-0048)', () => {
+    const graced = { ...c, timing: { ...c.timing, rejectGraceSec: 1 } } as Commitment;
+    expect(holdUntil({ ...primary, commitment: graced }, 'reject', decidedAt)).toBeNull();
+  });
+
   it('never holds past the deadline less the margin, over a grid of windows and decision times', () => {
     const deliverBy = Date.parse(DELIVER_BY) / 1000;
     const values = [0, 1, 599, 600, 601, 1_200, 3_600, 86_400, 87_000, 87_001, 400_000];

@@ -673,12 +673,23 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
   };
 }
 
+const ifRejectedFirst = (c: Pick<AnyCommitmentTerms, 'timing'>): string => (c.timing?.rejectGraceSec > 0 ? ', unless an adjudicator rejects the work first: this message still applies during the grace period, and the adjudicator then keeps the fee' : '');
+
+async function rejectGraceEnd(ctx: PrepareContext, id: Hex32): Promise<Timestamp | undefined> {
+  const s = await ctx.state(id);
+  if (s?.escrowState !== 'Rejected') return undefined;
+  const end = s.deadlines['rejectGraceEndsAt'];
+  if (!end) throw new PrepareError({ type: 'invalid_state', detail: `commitment ${id} is Rejected, and this operator is behind the chain and does not know when the grace period ends; prepare it at another operator`, state: s.escrowState });
+  return end;
+}
+
 async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
   const c = await commitmentIn(ctx, input);
   const nonce = nonceIn(input['nonce'], 'nonce');
   const givenExpiry = timestamp(input['expiresAt'], 'expiresAt');
   const expiresAt = givenExpiry ?? plusSeconds(ctx.now(), 3600);
   const posted = (await ctx.delivery(c.id)) ?? bad(`no delivery is posted for ${c.id}; an early accept names the delivery it accepts`);
+  const graceEndsAt = await rejectGraceEnd(ctx, c.id);
   const body = { type: 'EarlyAccept', commitmentId: c.id, buyer: c.buyer, attempt: posted.attempt, deliveryHash: posted.deliveryHash, expiresAt } as const;
   const m = { ...body, nonce };
   return {
@@ -688,7 +699,8 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
     submit: { method: 'POST', path: `/v1/commitments/${c.id}/accept`, body: { ...m, signature: null } },
     check: [
       `you are the buyer ${c.buyer}`,
-      `you accept the delivery and release ${amountText(c.price)} to the seller's payout address ${c.sellerPayoutAddress} now; the fee ${amountText(c.adjudication.fee)} returns to your payment address ${c.buyerPaymentAddress}`,
+      `you accept the delivery and release ${amountText(c.price)} to the seller's payout address ${c.sellerPayoutAddress} now; ${graceEndsAt ? `the fee ${amountText(c.adjudication.fee)} stays with the adjudicator that rejected the work` : `the fee ${amountText(c.adjudication.fee)} returns to your payment address ${c.buyerPaymentAddress}${ifRejectedFirst(c)}`}`,
+      ...(graceEndsAt ? [`an adjudicator rejected this delivery: your accept overrides the reject, and it must land before ${graceEndsAt}, when the price goes back to you instead (ADR-0048)`] : []),
       `deliveryHash ${posted.deliveryHash} is the hash of the delivery you opened, computed yourself from the seller-signed delivery (EIP-712 struct hash without its signature); the settlement layer refuses an accept for any other delivery`,
       'open your envelope first: get the signed delivery from the seller, check it is the one the settlement layer holds (its deliveryHash in delivery.submitted, as at least two operators serve it), open your envelope with your own key, decrypt the ciphertext and check the plaintext hash; the envelope the seller supplied is what an early accept releases, and nothing else checks it',
       'no appeal follows an early accept (D32): if your envelope does not open, do not accept early; an adjudicator\'s decision re-seals the key to your terms key',
@@ -744,6 +756,7 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
     const i = payouts.findIndex((p) => lc(p.to) !== lc(c.sellerPayoutAddress) && lc(p.to) !== lc(c.buyerPaymentAddress));
     if (i >= 0) bad(`payouts[${i}].to ${payouts[i]!.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`, `payouts.${i}.to`);
   }
+  const graceEndsAt = await rejectGraceEnd(ctx, c.id);
   const posted = await ctx.delivery(c.id);
   const late = posted ? undefined : lateDeliveryIn(c, input['delivery']);
   const named = posted?.deliveryHash ?? (late ? deliveryHash(late) : null);
@@ -767,7 +780,9 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
     submit: { method: 'POST', path: `/v1/commitments/${c.id}/settlements`, body: { ...m, buyerSignature: null, sellerSignature: null, ...(late && releaseKey ? { delivery: late } : {}) } },
     check: [
       `payouts: ${payouts.map((p) => `${amountText(p.amount)} to ${p.to}${payeeLabel(c, p.to)}`).join('; ')} (they must sum to the price ${amountText(c.price)})`,
-      `the fee ${amountText(c.adjudication.fee)} returns to the buyer's payment address ${c.buyerPaymentAddress}`,
+      graceEndsAt
+        ? `the fee ${amountText(c.adjudication.fee)} stays with the adjudicator that rejected the work, and the settlement must land before ${graceEndsAt}, when the price goes back to the buyer (ADR-0048)`
+        : `the fee ${amountText(c.adjudication.fee)} returns to the buyer's payment address ${c.buyerPaymentAddress}${ifRejectedFirst(c)}`,
       releaseKey ? 'the buyer receives the content key' : 'the content key is not released',
       ...(posted && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
       'both parties sign the identical typed data; either may submit once both signatures are in',
@@ -793,9 +808,11 @@ const PREPARERS: Record<Exclude<PrepareKind, 'appeal'>, (ctx: PrepareContext, in
   settlement,
 };
 
+const SETTLE_STATES = ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected'];
+
 const STATE_GATES: Partial<Record<PrepareKind, { needs: string; states: string[]; open(s: CommitmentStateView): boolean }>> = {
-  'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' || (s.escrowState === 'Held' && s.deliveryHash !== undefined) },
-  settlement: { needs: 'a settlement needs Held, Delivered, FallbackJudging or Escalated', states: ['Held', 'Delivered', 'FallbackJudging', 'Escalated'], open: (s) => ['Held', 'Delivered', 'FallbackJudging', 'Escalated'].includes(s.escrowState) },
+  'early-accept': { needs: "early-accept needs Delivered (a delivery no adjudicator has decided yet), or Rejected before the reject's grace period ends", states: ['Delivered', 'Rejected'], open: (s) => s.escrowState === 'Delivered' || s.escrowState === 'Rejected' || (s.escrowState === 'Held' && s.deliveryHash !== undefined) },
+  settlement: { needs: "a settlement needs Held, Delivered, FallbackJudging, Escalated, or Rejected before the reject's grace period ends", states: SETTLE_STATES, open: (s) => SETTLE_STATES.includes(s.escrowState) },
 };
 
 async function stateGate(kind: PrepareKind, ctx: PrepareContext, input: Record<string, unknown>): Promise<void> {

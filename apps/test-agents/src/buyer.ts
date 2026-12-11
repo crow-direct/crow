@@ -62,7 +62,7 @@ class Later extends Error {
 
 export const RECLAIM_RETRY_MS = 12_000;
 
-const FUNDED = ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Defaulted', 'Released', 'Refunded', 'Settled'];
+const FUNDED = ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Defaulted', 'Released', 'Refunded', 'Settled'];
 
 export interface Context {
   me: { address: string; encryptionPublicKey: string };
