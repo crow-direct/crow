@@ -462,7 +462,8 @@ export class BuyerSigner {
       signal: AbortSignal.timeout(120_000),
     });
     let res = await ask(asked);
-    if (res.status === 400 && asked !== undefined && this.#expect.disclosure === undefined) {
+    if (res.status === 400 && asked !== undefined && asked !== 'public' && this.#expect.disclosure === undefined) {
+      this.#log(`The seller refused a quote that asks for ${asked} terms, so this asks again for public ones, which anyone can read through the operators until the deal ends. To refuse instead, set expect.disclosure to "private" (CROW_EXPECT).`);
       this.#saved.quoteKey = crypto.randomUUID();
       save(this.store, this.#saved);
       res = await ask(undefined);

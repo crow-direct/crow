@@ -2,7 +2,7 @@ import { webcrypto } from 'node:crypto';
 import { concat, hexToBytes, isAddressEqual, stringToBytes } from 'viem';
 import { canonicalJson, canonicalKeccak } from './canonical.js';
 import { ContentKey, CONTENT_KEY_BYTES } from './crypto/content.js';
-import { unwrapKeyFor, wrapKeyForRecipients, type Recipient } from './crypto/envelope.js';
+import { isEnvelope, unwrapKeyFor, wrapKeyForRecipients, type Recipient } from './crypto/envelope.js';
 import { CryptoError } from './crypto/errors.js';
 import { draw, systemRandom, type RandomSource } from './crypto/random.js';
 import { bodyHashes, commitmentId, isPruned, isSealed, termsOf, verifyMessage, type HoldbackDomain } from './eip712.js';
@@ -57,13 +57,16 @@ export async function openJson(ciphertext: string, additionalData: Uint8Array<Ar
   } catch {
     throw new CryptoError('decrypt_failed');
   }
+  const text = Buffer.from(plaintext).toString('utf8');
   let body: unknown;
+  let matches: boolean;
   try {
-    body = JSON.parse(Buffer.from(plaintext).toString('utf8'));
+    body = JSON.parse(text);
+    matches = canonicalJson(body) === text && canonicalKeccak(body) === hash;
   } catch {
-    throw new CryptoError('plaintext_hash_mismatch');
+    matches = false;
   }
-  if (canonicalJson(body) !== Buffer.from(plaintext).toString('utf8') || canonicalKeccak(body) !== hash) throw new CryptoError('plaintext_hash_mismatch');
+  if (!matches) throw new CryptoError('plaintext_hash_mismatch');
   return body;
 }
 
@@ -106,7 +109,7 @@ export async function openTerms(sealed: SealedCommitmentTerms, id: Hex32, recipi
 export function lackingEnvelopes(c: AnyCommitment, readers: readonly Address[]): Address[] {
   if (!isSealed(c)) return [];
   const { deliverable, acceptance } = c.privateTerms;
-  const holds = (part: PrivatePart, who: Address) => part.envelopes.filter((e) => isAddressEqual(e.recipient, who)).length === 1;
+  const holds = (part: PrivatePart, who: Address) => part.envelopes.filter((e) => isAddressEqual(e.recipient, who)).length === 1 && part.envelopes.every((e) => !isAddressEqual(e.recipient, who) || isEnvelope(e));
   return readers.filter((who, i) => readers.findIndex((r) => isAddressEqual(r, who)) === i && !(holds(deliverable, who) && holds(acceptance, who)));
 }
 
@@ -117,8 +120,7 @@ export async function openCommitment(c: AnyCommitment, recipient: Address, secre
   try {
     terms = await openTerms(termsOf(c) as SealedCommitmentTerms, c.id, recipient, secretKey);
   } catch (e) {
-    if (!(e instanceof CryptoError)) throw e;
-    return err(problem('invalid_terms', `the sealed terms do not open for ${recipient} to the hashes the commitment binds (${e.code})`));
+    return err(problem('invalid_terms', `the sealed terms do not open for ${recipient} to the hashes the commitment binds (${e instanceof CryptoError ? e.code : 'unreadable'})`));
   }
   const parsed = parseCommitment({ ...terms, disclosure: { level: 'public' }, id: c.id, signatures: c.signatures });
   if (!parsed.ok) return err(problem('invalid_terms', 'the sealed terms opened, and their bodies do not fit the commitment schema'));

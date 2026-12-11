@@ -1153,7 +1153,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     }
     if (validForSec !== undefined) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
     const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
-    const level = over.disclosure === undefined || over.disclosure === 'public' || remote || c.disclosure === 'public' ? 'public' : over.disclosure;
+    const level = over.disclosure ?? 'public';
     let signer = seller;
     let nonce: Hex | undefined = over.nonce;
     let grantMs: number | null = null;
@@ -1215,6 +1215,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const body = await readJson(req);
     const { buyer, buyerEncryptionPublicKey, buyerPaymentAddress, scope, options, disclosure } = body ?? {};
     if (disclosure !== undefined && !LEVELS.includes(disclosure)) throw new Refused(400, 'invalid_request', `disclosure must be one of ${LEVELS.join(', ')}, or left out for public`);
+    if (disclosure !== undefined && disclosure !== 'public' && (remote || c.disclosure === 'public')) throw new Refused(400, 'invalid_request', 'this seller offers public terms only, so nothing was offered: ask again with disclosure "public", or left out, if anyone may read the contract');
     const over = disclosure === undefined ? {} : { disclosure };
     if (typeof buyer !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(buyer)) throw new Refused(400, 'invalid_request', 'buyer must be an address: 0x and 40 hex characters');
     if (buyerPaymentAddress !== undefined && !isAddressText(buyerPaymentAddress)) throw new Refused(400, 'invalid_request', 'buyerPaymentAddress must be an address: 0x and 40 hex characters, or left out for the buyer\'s own');
@@ -1784,7 +1785,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const id = commitmentId.toLowerCase();
     const deal = Object.hasOwn(journal.deals, id) ? journal.deals[id]! : undefined;
     if (!deal) return none();
-    const why = publicRefusal(deal, true);
+    const quiet = deal.terms.disclosure?.level !== 'public' && !(refusal.ready && bearerOk(req, refusal.ready));
+    const why = quiet ? undefined : publicRefusal(deal, true);
     return send(200, { commitmentId: id, stage: deal.stage, ...(why === undefined ? {} : { refusal: why }) });
   }
 
