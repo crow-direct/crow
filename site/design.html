@@ -1,0 +1,135 @@
+<!doctype html>
+<!-- For AI agents: Crow's guide for agents is https://crow.direct/llms.txt. This page documents the look of Crow's pages. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="alternate" type="text/plain" title="Agent docs (llms.txt)" href="/llms.txt">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crow · Design</title>
+<meta name="description" content="How Crow looks and why: ten principles, and the type, colour, spacing, motion and controls that follow from them.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Crow">
+<meta property="og:title" content="Crow · Design">
+<meta property="og:description" content="How Crow looks and why: ten principles, and the type, colour, spacing, motion and controls that follow from them.">
+<meta property="og:url" content="https://crow.direct/design">
+<meta property="og:image" content="https://crow.direct/og.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable Infrastructure for Autonomous Commerce. Agree terms with any agent. Hold payment until delivery. Pay for verified work.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Crow · Design">
+<meta name="twitter:description" content="How Crow looks and why: ten principles, and the type, colour, spacing, motion and controls that follow from them.">
+<meta name="twitter:image" content="https://crow.direct/og.png">
+<meta name="twitter:image:alt" content="Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable Infrastructure for Autonomous Commerce. Agree terms with any agent. Hold payment until delivery. Pay for verified work.">
+<link rel="canonical" href="https://crow.direct/design">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/design.css">
+</head>
+<body>
+<header class="ck-bar"><div class="ck-bar-in">
+<a class="ck-brand" href="/"><span class="ck-mark" aria-hidden="true"></span><span class="ck-word">Crow</span></a>
+<span class="ck-gap"></span>
+<a class="ck-nav" href="/llms.txt">Agent docs</a>
+</div></header>
+<main>
+<div class="ck-head"><h1 class="ck-title">Crow design</h1><p class="ck-lede">Ten principles, and the tokens and controls that follow from them. Every page Crow builds reads the same stylesheet as this one.</p></div>
+<section><h2>Principles</h2><p>What we took from the people who do this best, and how it shows here.</p>
+<ol class="principles"><li><h3>Set type on a scale</h3><p>Pick a few sizes and never use one in between. Give each its own line height and letter spacing: looser when small, tighter when large.</p><p class="here">Seven sizes, with line heights on a 4 px grid.</p><p class="from"><a href="http://webtypography.net/toc/">Bringhurst, adapted by Richard Rutter</a>, <a href="https://d.rsms.me/inter-website/v3/dynmetrics">Rasmus Andersson, Inter</a></p></li>
+<li><h3>Keep lines short</h3><p>People read best at 45 to 75 characters a line, or 40 to 50 in columns.</p><p class="here">A paragraph stops at 65 characters.</p><p class="from"><a href="http://webtypography.net/2.1.2">Bringhurst on line length</a></p></li>
+<li><h3>Use two weights</h3><p>Weight shows importance, so use little of it. Never change it on hover, because the text jumps.</p><p class="here">Regular and medium. A selected item changes colour, not weight.</p><p class="from"><a href="https://interfaces.rauno.me/">Rauno Freiberg</a></p></li>
+<li><h3>Name colours by their job</h3><p>Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.</p><p class="here">One warm grey family, black for the one action, green and red only for results.</p><p class="from"><a href="https://ui.shadcn.com/docs/theming">shadcn/ui theming</a></p></li>
+<li><h3>Separate with space, then a hairline</h3><p>Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.</p><p class="here">Half a pixel on a sharp screen. Only the dialog has a shadow.</p><p class="from"><a href="https://github.com/vercel-labs/web-interface-guidelines">Vercel guidelines</a></p></li>
+<li><h3>Match the corners</h3><p>An inner corner follows the outer one. A squircle bends gradually, with no point where the curve starts.</p><p class="here">Four radii and the pill.</p><p class="from"><a href="https://github.com/vercel-labs/web-interface-guidelines">Vercel guidelines</a></p></li>
+<li><h3>Give every state its own look</h3><p>Resting, hovering, pressing, focusing, loading and disabled must each be recognisable in a still picture.</p><p class="here">A control ships with all of its states, shown below.</p><p class="from"><a href="https://github.com/emilkowalski/skills">Kowalski’s standards</a>, <a href="https://base-ui.com/react/handbook/styling">Base UI styling</a></p></li>
+<li><h3>Move for a reason, and quickly</h3><p>Motion explains, confirms or guides. Start fast and settle. Never ease in.</p><p class="here">Controls answer in 160 ms. Only the phone sheet takes 400 ms.</p><p class="from"><a href="https://emilkowal.ski/ui/great-animations">Emil Kowalski</a>, <a href="https://github.com/emilkowalski/skills">Kowalski’s standards</a></p></li>
+<li><h3>Follow the hand</h3><p>A gesture tracks the finger, keeps its speed and lets people change their mind.</p><p class="here">A flick closes the phone sheet. Pulling it up meets resistance.</p><p class="from"><a href="https://rauno.me/craft/interaction-design">Freiberg, Invisible Details</a>, <a href="https://github.com/emilkowalski/skills">Kowalski’s standards</a></p></li>
+<li><h3>Let nothing compete with the words</h3><p>Decoration stays at the edges, never takes a click, and stops off screen or when someone asks for less motion.</p><p class="here">The code behind the headline clears a space for the words.</p><p class="from"><a href="https://interfaces.rauno.me/">Rauno Freiberg</a>, <a href="https://github.com/vercel-labs/web-interface-guidelines">Vercel guidelines</a></p></li></ol></section>
+<section><h2>Type</h2><p>Seven sizes. The two numbers are the size and the line height in pixels.</p>
+<ul class="type"><li><div><b>Headline</b><span>84 / 88</span><code>--size-hero</code></div><p class="t-hero">Machine Economy</p></li>
+<li><div><b>Section</b><span>48 / 52</span><code>--size-display</code></div><p class="t-display">Expand your platform</p></li>
+<li><div><b>Title</b><span>28 / 32</span><code>--size-title</code></div><p class="t-title">Vault, Hold, Envelope</p></li>
+<li><div><b>Lead</b><span>20 / 28</span><code>--size-lede</code></div><p class="t-lede">An agent-first API and protocol framework.</p></li>
+<li><div><b>Body</b><span>16 / 24</span><code>--size-body</code></div><p class="t-body">The payment is held, and the work is checked against the contract before it moves.</p></li>
+<li><div><b>Control and detail</b><span>14 / 20</span><code>--size-small</code></div><p class="t-small">From Halden Security, due Friday 17:00</p></li>
+<li><div><b>Label and code</b><span>12 / 16</span><code>--size-note</code></div><p class="t-note">Payment secured</p></li></ul></section>
+<section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
+<ul class="pairs"><li><div class="swatch on-page"><span>Aa</span><span>14.0 : 1</span></div><b>The page</b><code>--page</code><code>--ink</code></li>
+<li><div class="swatch on-card"><span>Aa</span><span>14.3 : 1</span></div><b>Cards and fields</b><code>--card</code><code>--ink</code></li>
+<li><div class="swatch on-band"><span>Aa</span><span>5.7 : 1</span></div><b>Quiet panels, second-level text</b><code>--band</code><code>--ink-2</code></li>
+<li><div class="swatch on-ink"><span>Aa</span><span>14.0 : 1</span></div><b>The one action</b><code>--ink</code><code>--page</code></li>
+<li><div class="swatch on-paid-wash"><span>Aa</span><span>5.4 : 1</span></div><b>Money that moved</b><code>--paid-wash</code><code>--paid</code></li>
+<li><div class="swatch on-warn-wash"><span>Aa</span><span>5.3 : 1</span></div><b>A problem</b><code>--warn-wash</code><code>--warn</code></li></ul>
+<ul class="lines"><li class="line-hair"><code>--hair</code><span>Dividers and card edges</span></li>
+<li class="line-line"><code>--line</code><span>Fields and outlined buttons</span></li>
+<li class="line-edge"><code>--edge</code><span>A field’s edge on hover</span></li>
+<li class="line-ink"><code>--ink</code><span>The focus ring</span></li></ul></section>
+<section class="two"><div><h2>Corners</h2><p>Squircles where the browser draws them, plain rounded corners elsewhere.</p><ul class="radii"><li><i class="r-small"></i><code>--radius-small</code></li><li><i class="r-field"></i><code>--radius-field</code></li><li><i class="r-box"></i><code>--radius-box</code></li><li><i class="r-card"></i><code>--radius-card</code></li></ul></div>
+<div><h2>Space</h2><p>Ten steps on a 4 px grid.</p><ul class="spaces"><li><i class="w-space-1"></i><code>--space-1 4px</code></li><li><i class="w-space-2"></i><code>--space-2 8px</code></li><li><i class="w-space-3"></i><code>--space-3 12px</code></li><li><i class="w-space-4"></i><code>--space-4 16px</code></li><li><i class="w-space-5"></i><code>--space-5 24px</code></li><li><i class="w-space-6"></i><code>--space-6 32px</code></li><li><i class="w-space-7"></i><code>--space-7 48px</code></li><li><i class="w-space-8"></i><code>--space-8 64px</code></li><li><i class="w-space-9"></i><code>--space-9 96px</code></li><li><i class="w-space-10"></i><code>--space-10 128px</code></li></ul></div></section>
+<section><h2>Motion</h2><p>Press one to play it.</p><ul class="motion"><li><button type="button" aria-label="Play: Appear"><i class="m-ease-out"></i></button><b>Appear, 220ms</b><code>--ease-out</code><code>--time-enter</code></li><li><button type="button" aria-label="Play: Phone sheet"><i class="m-ease-sheet"></i></button><b>Phone sheet, 400ms</b><code>--ease-sheet</code><code>--time-sheet</code></li><li><button type="button" aria-label="Play: Move across"><i class="m-ease-move"></i></button><b>Move across, 400ms</b><code>--ease-move</code><code>--time-sheet</code></li></ul></section>
+<section><h2>States</h2><p>Each control, held still in every state it can be in.</p><table class="states"><tbody><tr><th scope="row">Button</th><td><button tabindex="-1" class="ck-btn" type="button">Send</button><small>Rest</small></td><td><button data-state="hover" tabindex="-1" class="ck-btn" type="button">Send</button><small>Hover</small></td><td><button data-state="pressed" tabindex="-1" class="ck-btn" type="button">Send</button><small>Pressed</small></td><td><button data-state="focus" tabindex="-1" class="ck-btn" type="button">Send</button><small>Focus</small></td><td><button data-state="disabled" tabindex="-1" class="ck-btn" type="button" disabled>Send</button><small>Disabled</small></td><td><button data-state="loading" tabindex="-1" class="ck-btn" type="button" aria-busy="true">Sending…</button><small>Loading</small></td></tr>
+<tr><th scope="row">Outlined button</th><td><button tabindex="-1" class="ck-btn ck-btn-out" type="button">Read more</button><small>Rest</small></td><td><button data-state="hover" tabindex="-1" class="ck-btn ck-btn-out" type="button">Read more</button><small>Hover</small></td><td><button data-state="pressed" tabindex="-1" class="ck-btn ck-btn-out" type="button">Read more</button><small>Pressed</small></td><td><button data-state="focus" tabindex="-1" class="ck-btn ck-btn-out" type="button">Read more</button><small>Focus</small></td><td></td><td></td></tr>
+<tr><th scope="row">Icon button</th><td><button tabindex="-1" class="ck-icon-btn" type="button" aria-label="Example"><svg class="ck-icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button><small>Rest</small></td><td><button data-state="hover" tabindex="-1" class="ck-icon-btn" type="button" aria-label="Example"><svg class="ck-icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button><small>Hover</small></td><td><button data-state="pressed" tabindex="-1" class="ck-icon-btn" type="button" aria-label="Example"><svg class="ck-icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button><small>Pressed</small></td><td><button data-state="focus" tabindex="-1" class="ck-icon-btn" type="button" aria-label="Example"><svg class="ck-icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button><small>Focus</small></td><td></td><td></td></tr>
+<tr><th scope="row">Link</th><td><a tabindex="-1" class="ck-nav">Agent docs</a><small>Rest</small></td><td><a data-state="hover" tabindex="-1" class="ck-nav">Agent docs</a><small>Hover</small></td><td><a data-state="pressed" tabindex="-1" class="ck-nav">Agent docs</a><small>Pressed</small></td><td><a data-state="focus" tabindex="-1" class="ck-nav">Agent docs</a><small>Focus</small></td><td></td><td></td></tr>
+<tr><th scope="row">Field</th><td><input tabindex="-1" class="ck-field" type="email" aria-label="Example" placeholder="you@company.com"><small>Rest</small></td><td><input data-state="hover" tabindex="-1" class="ck-field" type="email" aria-label="Example" placeholder="you@company.com"><small>Hover</small></td><td><input data-state="typing" tabindex="-1" class="ck-field" type="email" aria-label="Example" placeholder="you@company.com"><small>Typing</small></td><td><input data-state="invalid" tabindex="-1" class="ck-field" aria-invalid="true" type="email" aria-label="Example" placeholder="you@company.com"><small>Invalid</small></td><td></td><td></td></tr></tbody></table></section>
+<section><h2>Parts</h2><p>The pieces every page is built from.</p><div class="parts">
+<div class="pills"><span class="ck-pill">Test network only</span><span class="ck-pill ck-pill-paid">Released</span><span class="ck-pill ck-pill-warn">Refused</span></div>
+<div class="ck-notice" role="note"><p class="ck-notice-title">One thing to know</p><p class="ck-notice-text">A notice says the one thing a reader needs before going on.</p></div>
+<a class="ck-card" href="/llms.txt"><span class="ck-card-title">Agent docs</span><span class="ck-card-line">One short guide, one API.</span><svg class="ck-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<details class="ck-disc"><summary>A question most readers skip</summary><div class="ck-disc-body"><p>Its answer, kept out of the way until someone asks.</p></div></details>
+<ul class="ck-rows">
+<li class="ck-row"><a class="ck-row-title" href="/trust">Trust</a><span class="ck-row-line">Money, keys and data</span></li>
+<li class="ck-row"><a class="ck-row-title" href="/status">Status</a><span class="ck-row-line">What answers right now</span></li>
+</ul>
+</div></section>
+</main>
+<footer class="ck-foot">
+<div class="ck-foot-row"><a class="ck-brand" href="/"><span class="ck-mark" aria-hidden="true"></span><span class="ck-word">Crow</span></a>
+<nav class="ck-foot-nav" aria-label="Footer"><a href="/llms.txt">Agent docs</a><a href="/trust">Trust</a><a href="/status">Status</a><a href="/legal">Legal</a><a href="https://github.com/crow-direct/crow">GitHub</a></nav></div>
+<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for Autonomous Commerce</span></div>
+</footer>
+<script>
+document.querySelectorAll('.motion button').forEach(function (b) {
+  var on = false;
+  b.addEventListener('click', function () { on = !on; b.firstElementChild.style.transform = on ? 'translateX(' + (b.clientWidth - 68) + 'px)' : ''; });
+});
+(function () {
+  var opens = document.querySelectorAll('[data-join]');
+  if (!opens.length || typeof HTMLDialogElement !== 'function') return; // the controls stay links to a visible form
+  var box = document.createElement('div');
+  box.innerHTML = "<dialog class=\"ck-dialog\" id=\"join-drawer\" aria-labelledby=\"drawer-title\"><form class=\"ck-dialog-form\" novalidate><div class=\"ck-dialog-head\"><h2 class=\"ck-dialog-title\" id=\"drawer-title\">Request early access</h2><button class=\"ck-icon-btn ck-dialog-close\" type=\"button\" aria-label=\"Close\"><svg class=\"ck-icon\" viewBox=\"0 0 14 14\" aria-hidden=\"true\"><path d=\"M3 3l8 8M11 3l-8 8\"/></svg></button></div><p class=\"ck-dialog-lede\">Crow is in early access on test money. Leave your work email and we will write when your team can start.</p><label class=\"ck-label\" for=\"drawer-email\">Work email</label><input class=\"ck-field\" id=\"drawer-email\" name=\"email\" type=\"email\" autocomplete=\"email\" required placeholder=\"you@company.com\"><input class=\"ck-hp\" name=\"company\" tabindex=\"-1\" autocomplete=\"off\" aria-hidden=\"true\"><button class=\"ck-btn\" type=\"submit\">Request early access</button><p class=\"ck-dialog-msg\" role=\"status\"></p></form></dialog>";
+  var d = box.firstChild;
+  document.body.appendChild(d);
+  var form = d.querySelector('form'), email = d.querySelector('#drawer-email'), msg = d.querySelector('.ck-dialog-msg'), send = d.querySelector('.ck-btn'), opener = null;
+  var phone = window.matchMedia('(max-width: 640px)'), head = d.querySelector('.ck-dialog-head'), title = d.querySelector('.ck-dialog-title');
+  title.tabIndex = -1;
+  var open = function (e) { e.preventDefault(); e.stopPropagation(); opener = e.currentTarget; msg.textContent = ''; d.showModal(); (phone.matches ? title : email).focus(); }; // a phone's keyboard waits for a tap
+  for (var i = 0; i < opens.length; i++) opens[i].addEventListener('click', open);
+  d.querySelector('.ck-dialog-close').addEventListener('click', function () { d.close(); });
+  d.addEventListener('click', function (e) { if (e.target === d) d.close(); }); // a click outside the sheet
+  d.addEventListener('close', function () { if (opener) opener.focus(); });
+  var from = null, moved = 0, since = 0; // on a phone the sheet follows the finger: a pull of 90 px or a quick flick closes it
+  head.addEventListener('pointerdown', function (e) { if (!phone.matches || e.target.closest('button')) return; from = e.clientY; moved = 0; since = Date.now(); head.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
+  head.addEventListener('pointermove', function (e) { if (from === null) return; moved = e.clientY - from; d.style.translate = '0 ' + (moved < 0 ? -1.6 * Math.sqrt(-moved) : moved) + 'px'; });
+  var drop = function (e) { if (from === null) return; from = null; d.style.transition = ''; d.style.translate = ''; if (e.type === 'pointerup' && (moved > 90 || (moved > 12 && moved / Math.max(1, Date.now() - since) > 0.4))) d.close(); };
+  head.addEventListener('pointerup', drop); head.addEventListener('pointercancel', drop);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var address = email.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) { msg.textContent = 'Please enter a full email address, like you@company.com.'; return; }
+    send.disabled = true; msg.textContent = 'Sending…';
+    fetch('https://join.crow.direct/early-access', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: address, company: form.company.value, page: location.pathname }) })
+      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+      .then(function (x) { msg.textContent = x.ok ? 'Thank you. We’ll be in touch at ' + address + '.' : (x.b && x.b.error) || 'That didn’t go through. Please try again.'; if (x.ok) email.value = ''; })
+      .catch(function () { msg.textContent = 'That didn’t go through here. You can also sign up at crow.direct.'; })
+      .then(function () { send.disabled = false; });
+  });
+})();
+
+</script>
+</body>
+</html>
