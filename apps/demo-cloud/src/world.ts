@@ -1,7 +1,7 @@
 import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
-import { declinesOf, drandQuicknet, filesNamedOf, testAdjudicator, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
 import {
   fetchHandler,
   nameToken,
@@ -30,8 +30,9 @@ import { decodePublicKey } from '@holdback/core/crypto';
 import { ChainSync, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
-import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, type JudgeProvider, type PanelConfig } from './judges.js';
+import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
 import { StorageInbox } from './inbox-store.js';
+import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
 import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
@@ -53,6 +54,7 @@ export interface PublicWorldOptions {
   judgedDealsPerPairPerDay?: number;
   fundedDealsPerDay?: number;
   liveCallsPerDay?: number;
+  verdictCallsPerDay?: number;
   requireLiveJudges?: boolean;
   kept?: KeptPolicies;
   judgeProvider?: JudgeProvider;
@@ -502,6 +504,7 @@ export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: 
 }
 
 export class PublicWorld {
+  verdicts?: VerdictDesk;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -684,6 +687,9 @@ export class PublicWorld {
       fundedDealsAll: o.fundedDealsPerDay ?? wholeNumberVar(o.env, 'FUNDED_DEALS_PER_DAY', DEFAULT_DAILY_CAPS.fundedDealsAll),
       requests: wholeNumberVar(o.env, 'REQUESTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.requests),
       requestsAll: wholeNumberVar(o.env, 'REQUESTS_PER_DAY', DEFAULT_DAILY_CAPS.requestsAll),
+      verdicts: wholeNumberVar(o.env, 'VERDICTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdicts),
+      verdictsAll: wholeNumberVar(o.env, 'VERDICTS_PER_DAY', DEFAULT_DAILY_CAPS.verdictsAll),
+      verdictWork: wholeNumberVar(o.env, 'VERDICT_WORK_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdictWork),
     };
     const judgedPerPair = new JudgedDealsPerPair(storage, now, secret, o.judgedDealsPerPairPerDay ?? wholeNumberVar(o.env, 'JUDGED_DEALS_PER_PAIR_PER_DAY', DEFAULT_JUDGED_DEALS_PER_PAIR));
     const caps = new DailyCaps(storage, now, secret, capLimits);
@@ -786,9 +792,31 @@ export class PublicWorld {
         ]
       : undefined;
     const dealKeysOf = async (id: Hex32): Promise<DealKey[]> => Object.values((await storage.get<Record<string, DealKey>>(`dkp:${id}`)) ?? {});
+    const judge = adjKeys[0]!;
+    const forVerdicts = verdictPanel({ env: o.env, storage, now, ...(o.judgeProvider ? { judgeProvider: o.judgeProvider } : {}), ...(o.verdictCallsPerDay !== undefined ? { verdictCallsPerDay: o.verdictCallsPerDay } : {}) }, panel);
+    const verdicts = new VerdictDesk({
+      address: lc(judge.keys.address) as Address,
+      name: nameOf(judge, panel),
+      signingKey: judge.keys.privateKey,
+      encryptionSecretKey: judge.keys.encryptionSecretKey,
+      seedSecret: verdictSeedSecret(judge.keys.privateKey),
+      policy: defaultPolicy(`${judge.label}/p1`),
+      registry: panel.registry,
+      provider: panel.provider,
+      reserve: forVerdicts.reserve,
+      store: storageVerdicts(storage),
+      now,
+      ...(o.kept ? { kept: o.kept } : {}),
+    });
+    const verdictService = {
+      post: verdicts.post.bind(verdicts),
+      read: verdicts.read.bind(verdicts),
+      discovery: async () => ({ ...verdicts.offer(), judges: forVerdicts.judges, ...(forVerdicts.judges === 'live' ? { liveCallsPerDay: forVerdicts.budget.perDay, liveCallsToday: (await forVerdicts.budget.used()).calls } : {}) }),
+    };
     for (const i of [0, 1]) {
       operators.push(
         new Operator({
+          verdicts: verdictService,
           settlement: chain,
           registry,
           store,
@@ -937,6 +965,8 @@ export class PublicWorld {
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
+    await verdicts.load();
+    world.verdicts = verdicts;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -979,7 +1009,9 @@ export class PublicWorld {
     const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
     const due = this.live?.timeouts.nextAt() ?? null;
     const timeout = due === null ? null : due > this.now() ? due : this.now() + wait;
-    const at = Math.min(this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
+    const sweep = this.verdicts?.nextSweep() ?? null;
+    const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
+    const at = Math.min(erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
     return at === Infinity ? null : at;
   }
 
@@ -1176,6 +1208,7 @@ export class PublicWorld {
       }
     }
     await panel.budget.flush();
+    await this.verdicts?.sweep().catch((e) => this.o.onError?.(e as Error));
     const closed = this.live ? await this.closeDue() : false;
     await this.endHeld();
     const retiring = await this.retireDue();

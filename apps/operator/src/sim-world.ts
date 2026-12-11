@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { canonicalKeccak, holdbackDomain, parseAdjudicator, wholeSecond, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type Hex32, type Judgment, type Timestamp } from '@holdback/core';
 import { MemoryCiphertextStore } from '@holdback/core/store';
-import { declinesOf, FAIL_MARKER, filesNamedOf, testAdjudicator, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, defaultPolicy, FAIL_MARKER, filesNamedOf, markedFake, markerFake, memoryVerdictStore, placeholderRegistry, testAdjudicator, VerdictDesk, verdictSeedSecret, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
 import type { FakeScript } from '@holdback/judgment';
 import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis } from '@holdback/settlement/sim';
 import { testAccount, type TestAccount } from './accounts.js';
@@ -63,6 +63,7 @@ export interface SimWorldOptions {
 export const SIM_MAX_CIPHERTEXT_BYTES = 1_048_576;
 
 export interface SimWorld {
+  verdicts: VerdictDesk;
   url: string;
   info: SimInfo;
   published: SimPublicInfo;
@@ -154,6 +155,19 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     return r.ok ? { ok: true, grant: { ...r.grant, clubId: club.id, mandate: { ...mandate, mandateHash: canonicalKeccak(mandate) } } } : r;
   };
 
+  const judge = adjKeys[0]!;
+  const verdicts = new VerdictDesk({
+    address: judge.keys.address,
+    name: judge.name,
+    signingKey: judge.keys.privateKey,
+    encryptionSecretKey: judge.keys.encryptionSecretKey,
+    seedSecret: verdictSeedSecret(judge.keys.privateKey),
+    policy: defaultPolicy(`${judge.label}/p1`),
+    registry: placeholderRegistry(),
+    provider: markedFake(markerFake(options.judges?.primary ?? {})),
+    store: memoryVerdictStore(),
+    now: () => Date.parse(chain.now()),
+  });
   const operators: RunningOperator[] = [];
   const kept = new MapStorage();
   const deletions: { log?: Retirement } = {};
@@ -179,6 +193,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
         registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])], deletion: (id, op) => deletions.log?.get(id, op) ?? null },
         store,
         inbox: new MemoryInboxStore(),
+        verdicts: { post: (raw, admit) => verdicts.post(raw, admit), read: (header, id) => verdicts.read(header, id), discovery: () => ({ ...verdicts.offer(), judges: 'scripted' }) },
         maxCiphertextBytes: options.maxCiphertextBytes ?? SIM_MAX_CIPHERTEXT_BYTES,
         ...operatorFee,
         token: { id: TOKEN, symbol: TOKEN, decimals: 6 },
@@ -391,6 +406,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   }
 
   const world: SimWorld = {
+    verdicts,
     url,
     info,
     published,
