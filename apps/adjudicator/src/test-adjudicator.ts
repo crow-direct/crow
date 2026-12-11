@@ -120,7 +120,7 @@ export function filesNamedOf(adjudicators: () => readonly TestAdjudicator[]) {
     const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
     const named = [adjudicator, fallbackAdjudicator, appealAdjudicator].map((address) => adjudicators().find((x) => x.address === address.toLowerCase()));
     let files: readonly Sha256[] | null = null;
-    for (const a of named) files ??= (await a?.service.filesNamed({ ...s.terms, id, signatures: { seller: UNSIGNED } } as Commitment)) ?? null;
+    for (const a of named) files ??= (await a?.service.filesNamed({ ...s.terms, id, signatures: { seller: UNSIGNED } } as Commitment).catch(() => null)) ?? null;
     if (files === null && named.every((a) => a !== undefined)) files = [];
     known.set(s.terms, files);
     return files;
