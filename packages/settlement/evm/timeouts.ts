@@ -36,13 +36,14 @@ export interface TimeoutReport {
   reads: number;
 }
 
-const FN: Partial<Record<TimeoutKind, string>> = { reclaim: 'reclaim', fallback: 'triggerFallback', default: 'triggerDefault' };
-const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled'] as const;
+const FN: Partial<Record<TimeoutKind, string>> = { reclaim: 'reclaim', fallback: 'triggerFallback', default: 'triggerDefault', refund: 'triggerRefund' };
+const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled', 'Rejected'] as const;
 const PER_PASS = 4;
 const READS_PER_PASS = 16;
 const GRACE_MS = 60_000;
 const PAUSE = { first: 60_000, max: 900_000 } as const;
-const rankOf = (d: { stage: string }) => STAGES.indexOf(d.stage as (typeof STAGES)[number]);
+const ORDER: readonly string[] = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'];
+const rankOf = (d: { stage: string }) => ORDER.indexOf(d.stage);
 const FUNDED_ON_CHAIN = /the contract holds this deal \w+: it was funded/;
 
 const BACKOFF = {
@@ -68,6 +69,8 @@ export function nextTimeout(s: EscrowState): DueTimeout | null {
       return { kind: 'default', at: Date.parse(t.fallbackBy), rank: 0 };
     case 'Escalated':
       return { kind: 'default', at: Date.parse(s.escalation.appealDecideBy), rank: 0 };
+    case 'Rejected':
+      return { kind: 'refund', at: Date.parse(s.graceEndsAt), rank: 0 };
     default:
       return null;
   }
@@ -83,6 +86,8 @@ export function nextOnChain(d: { stage: string; t1: number }, t: Timing): DueTim
       return { kind: 'default', at: Date.parse(t.fallbackBy), rank: 0 };
     case 'Escalated':
       return { kind: 'default', at: (d.t1 + t.appealDecideSec) * 1000, rank: 0 };
+    case 'Rejected':
+      return { kind: 'refund', at: (d.t1 + t.rejectGraceSec) * 1000, rank: 0 };
     default:
       return null;
   }
@@ -92,6 +97,7 @@ interface Watch {
   notBefore: number;
   misses: number;
   onChain?: DueTimeout | null;
+  readAt?: string;
 }
 
 export class OperatorTimeouts {
@@ -131,7 +137,14 @@ export class OperatorTimeouts {
   private next(id: Hex32, w: Watch): DueTimeout | null | undefined {
     const s = this.evm.escrowState(id);
     if (!s) return null;
-    return this.evm.behindStage(id) ? w.onChain : nextTimeout(s);
+    const behind = this.evm.behindStage(id);
+    if (behind && w.readAt !== undefined && w.readAt !== behind.stage) {
+      delete w.onChain;
+      delete w.readAt;
+      w.notBefore = 0;
+      w.misses = 0;
+    }
+    return behind ? w.onChain : nextTimeout(s);
   }
 
   private closedFor(kind: TimeoutKind | undefined): number {
@@ -160,8 +173,8 @@ export class OperatorTimeouts {
     const report: TimeoutReport = { block: null, sent: [], marked: [], refused: [], deferred: 0, reads: 0 };
     const due: Array<{ id: Hex32; w: Watch; c: DueTimeout | undefined }> = [];
     for (const [id, w] of this.watched) {
-      if (w.notBefore > now) continue;
       const c = this.next(id, w);
+      if (w.notBefore > now) continue;
       if (c === null) {
         this.watched.delete(id);
         continue;
@@ -275,6 +288,7 @@ export class OperatorTimeouts {
         return null;
       }
       c = w.onChain = nextOnChain(d, s.terms.timing);
+      w.readAt = behind.stage;
     } else {
       c = nextTimeout(s);
     }

@@ -190,7 +190,7 @@ const ev = {
     },
     rule,
   }),
-  at: (type: 'reclaim' | 'trigger_fallback' | 'trigger_default' | 'expire' | 'apply_default_outcome', at: string): EscrowEvent => ({ type, at }),
+  at: (type: 'reclaim' | 'trigger_fallback' | 'trigger_default' | 'expire' | 'apply_default_outcome' | 'trigger_refund', at: string): EscrowEvent => ({ type, at }),
 };
 
 const testBeacon = (round: number): Hex => keccak256(`0x${round.toString(16).padStart(16, '0')}`);
@@ -232,6 +232,9 @@ const escalationDecideBy = '2026-11-01T10:06:00Z';
 const toReleased = [...toDelivered, ev.decide('primary', 'accept', T.decide)];
 const toRefunded = [...toDelivered, ev.decide('primary', 'reject', T.decide)];
 const toDefaulted = [...toFallback, ev.at('trigger_default', T.fallbackBy)];
+const GRACE = 600;
+const graced = (s: EscrowState, rejectGraceSec = GRACE): EscrowState => ({ ...s, terms: { ...s.terms, timing: { ...s.terms.timing, rejectGraceSec } } });
+const rejectedState = () => run([ev.decide('primary', 'reject', T.decide)], graced(run(toDelivered)));
 
 describe('offer', () => {
   it('opens an Offered commitment', () => {
@@ -552,15 +555,23 @@ describe('totality', () => {
     ev.decide('fallback', 'reject', T.fallbackDecide),
     ev.decide('appeal', 'accept', T.afterDecide),
     ev.mutual(T.deliver),
-    ...(['reclaim', 'trigger_fallback', 'trigger_default', 'expire', 'apply_default_outcome'] as const).map((t) => ev.at(t, far)),
+    ...(['reclaim', 'trigger_fallback', 'trigger_default', 'expire', 'apply_default_outcome', 'trigger_refund'] as const).map((t) => ev.at(t, far)),
   ];
 
   it('reaches every escrow state kind', () => {
-    expect(new Set(states.map(([, p]) => run(p).kind)).size).toBe(12);
+    expect(new Set([...states.map(([, p]) => run(p).kind), rejectedState().kind]).size).toBe(13);
   });
 
   it.each(states)('every event on %s returns a state or a known problem type, never throws', (_name, path) => {
     const s = run(path);
+    for (const e of events) {
+      const r = stepF(s, e);
+      if (!r.ok) expect(PROBLEM_TYPES).toContain(r.error.type);
+    }
+  });
+
+  it('every event on Rejected returns a state or a known problem type, never throws', () => {
+    const s = rejectedState();
     for (const e of events) {
       const r = stepF(s, e);
       if (!r.ok) expect(PROBLEM_TYPES).toContain(r.error.type);
@@ -962,7 +973,7 @@ const SEED = 20261030;
 
 describe('step never throws on parsed input', () => {
   const states: EscrowEvent[][] = [[], toAccepted, toAgreed, toHeld, toDelivered, toFallback, toEscalated, toReleased, toRefunded, toDefaulted];
-  const built = states.map((path) => run(path));
+  const built = [...states.map((path) => run(path)), rejectedState()];
   const anyValue = fc.oneof(
     fc.constant(NUDGE),
     fc.constant(NUDGE),
@@ -1352,5 +1363,94 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     let s = redelivered();
     s = runC([cure({ deliveryHash: REDH }, '2026-11-01T09:30:00Z')], s);
     expect(s.kind === 'Held' && s.cure).toEqual({ count: 2, returned: [DH, REDH] });
+  });
+});
+
+describe('the grace period after a reject (ADR-0048, crow#982)', () => {
+  const end = '2026-11-01T10:11:00Z';
+  const lastSecond = '2026-11-01T10:10:59Z';
+  const rejectFrom = {
+    primary: () => rejectedState(),
+    fallback: () => run([ev.decide('fallback', 'reject', T.fallbackDecide)], graced(run(toFallback))),
+    appeal: () => run([ev.decide('appeal', 'reject', T.afterDecide)], graced(run(toEscalated))),
+  };
+  const endOf = (s: EscrowState) => (s.kind === 'Rejected' ? s.graceEndsAt : '');
+  const minus = (ts: string, sec: number) => new Date(Date.parse(ts) - sec * 1000).toISOString();
+  const pay = (over: Partial<MutualSettlement> = {}) => ({ deliveryHash: DH, ...over });
+
+  it('a reject holds the price, and the fee leaves the hold', () => {
+    const s = rejectedState();
+    expect(s.kind).toBe('Rejected');
+    if (s.kind !== 'Rejected') return;
+    expect(s.hold.amount).toEqual(s.terms.price);
+    expect(s.rejectedAt).toBe(T.decide);
+    expect(Date.parse(s.graceEndsAt)).toBe(Date.parse(T.decide) + GRACE * 1000);
+    expect(s.via).toMatchObject({ kind: 'first_instance', role: 'primary' });
+    expect(postedDeliveryHash(s)).toBe(DH);
+  });
+
+  it.each(Object.keys(rejectFrom) as Array<keyof typeof rejectFrom>)('a reject by the %s adjudicator: accept and settle until the second before the end, refund from it', (role) => {
+    const s = rejectFrom[role]();
+    const close = endOf(s);
+    const accept = stepF(s, ev.earlyAccept(minus(close, 1)));
+    expect(accept.ok && accept.value).toMatchObject({ kind: 'Released', via: { kind: 'accept_after_reject', reject: { decision: { role, outcome: 'reject' } } } });
+    if (accept.ok) expect(postedDeliveryHash(accept.value)).toBe(DH);
+    const settle = stepF(s, ev.mutual(minus(close, 1), pay()));
+    expect(settle.ok && settle.value).toMatchObject({ kind: 'Settled', from: 'Rejected' });
+    const refund = stepF(s, ev.at('trigger_refund', close));
+    expect(refund.ok && refund.value).toMatchObject({ kind: 'Refunded', settledAt: close, via: { decision: { role, outcome: 'reject' } } });
+    for (const [e, type] of [
+      [ev.earlyAccept(close), 'deadline_passed'],
+      [ev.mutual(close, pay()), 'deadline_passed'],
+      [ev.at('trigger_refund', minus(close, 1)), 'invalid_state'],
+    ] as const) {
+      const r = stepF(s, e);
+      expect(!r.ok && r.error.type).toBe(type);
+    }
+  });
+
+  it('with 0 a reject refunds at once, and the refund timeout never applies', () => {
+    const s = run(toRefunded);
+    expect(s).toMatchObject({ kind: 'Refunded', via: { kind: 'first_instance' } });
+    const r = stepF(s, ev.at('trigger_refund', far));
+    expect(!r.ok && r.error.type).toBe('invalid_state');
+  });
+
+  it('takes nothing else in Rejected: no decision, delivery, reclaim, takeover or default', () => {
+    const s = rejectedState();
+    for (const e of [ev.decide('primary', 'accept', T.afterDecide), ev.deliver(), ev.at('reclaim', far), ev.at('trigger_fallback', far), ev.at('trigger_default', far), ev.at('apply_default_outcome', far), ev.at('expire', far)]) {
+      const r = stepF(s, e);
+      expect(!r.ok && r.error.type, e.type).toBe('invalid_state');
+    }
+  });
+
+  it('refuses an accept by another signer, for another delivery, or that expired on its own', () => {
+    const s = rejectedState();
+    for (const [e, type] of [
+      [ev.earlyAccept(lastSecond, seller), 'invalid_signature'],
+      [ev.earlyAccept(lastSecond, buyer, { deliveryHash: OTHER_DH }), 'invalid_terms'],
+      [ev.earlyAccept(lastSecond, buyer, { expiresAt: lastSecond }), 'deadline_passed'],
+      [ev.mutual(lastSecond, pay({ deliveryHash: OTHER_DH })), 'invalid_terms'],
+      [ev.mutual(lastSecond, pay({ payouts: split('2050000000', '0') })), 'invalid_terms'],
+    ] as const) {
+      const r = stepF(s, e);
+      expect(!r.ok && r.error.type).toBe(type);
+    }
+    expect(endOf(s)).toBe(end);
+  });
+
+  it('an accept is never delayed', () => {
+    const s = run([ev.decide('primary', 'accept', T.decide)], graced(run(toDelivered)));
+    expect(s).toMatchObject({ kind: 'Released', settledAt: T.decide });
+  });
+
+  it('an offer takes any grace period the encoding can represent (D31)', () => {
+    for (const rejectGraceSec of [0, 1, 86_400, 4_294_967_295]) {
+      const timing = { ...commitment.timing, rejectGraceSec };
+      const { id: _id, signatures, ...rest } = commitment; // eslint-disable-line @typescript-eslint/no-unused-vars
+      const terms = { ...rest, timing };
+      const r = offer(offerInput({ commitment: { ...terms, id: commitmentId(terms), signatures } as typeof commitment }));
+      expect(r.ok, String(rejectGraceSec)).toBe(true);
+    }
   });
 });

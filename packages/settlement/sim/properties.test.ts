@@ -24,6 +24,7 @@ interface Params {
   bondBps: number;
   junior: bigint;
   senior: bigint;
+  grace?: number[];
 }
 
 async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ chain: SimChain; genesis: Genesis; deals: Deal[]; cast: Cast }> {
@@ -41,7 +42,8 @@ async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ 
   const g: Genesis = profile === 'phase_one' ? { ...genesis, profile } : genesis;
   const chain = new SimChain(g);
   const timing = { offerExpiresAt: plusSeconds(START, 900), fundBy: plusSeconds(START, 1800), deliverBy: plusSeconds(START, 3600), judgeBy: plusSeconds(START, 4200), fallbackBy: plusSeconds(START, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 as const };
-  const deals = p.prices.map((price, i) => new Deal(chain, cast, { club, price: tusd(price), tag: `prop-${i}`, ...(profile === 'phase_one' ? { over: { timing } } : {}) }));
+  const timings = (p.grace ?? p.prices.map(() => 0)).map((rejectGraceSec) => ({ ...timing, rejectGraceSec }));
+  const deals = p.prices.map((price, i) => new Deal(chain, cast, { club, price: tusd(price), tag: `prop-${i}`, over: { timing: timings[i]! } }));
   return { chain, genesis: g, deals, cast };
 }
 
@@ -108,6 +110,7 @@ const params: fc.Arbitrary<Params> = fc.record({
   bondBps: fc.integer({ min: 0, max: 10000 }),
   junior: fc.constantFrom(500_000_000n, 3_000_000_000n, 8_000_000_000n),
   senior: fc.constantFrom(0n, 1_500_000_000n, 4_000_000_000n),
+  grace: fc.array(fc.constantFrom(0, 1, 60, 1200), { minLength: 3, maxLength: 3 }),
 });
 
 async function nextFor(chain: SimChain, d: Deal): Promise<Submission | null> {
@@ -126,6 +129,8 @@ async function nextFor(chain: SimChain, d: Deal): Promise<Submission | null> {
       return d.decide('fallback', 'reject');
     case 'Escalated':
       return d.decide('appeal', 'accept');
+    case 'Rejected':
+      return d.earlyAccept();
     case 'Defaulted':
       return d.trigger('apply_default');
     default:
@@ -146,6 +151,8 @@ function timeoutFor(chain: SimChain, d: Deal): { at: string; kind: TimeoutKind }
       return { at: t.fallbackBy, kind: 'default' };
     case 'Escalated':
       return { at: s.escalation.appealDecideBy, kind: 'default' };
+    case 'Rejected':
+      return { at: s.graceEndsAt, kind: 'refund' };
     case 'Defaulted':
       return { at: chain.now(), kind: 'apply_default' };
     default:
@@ -311,7 +318,8 @@ describe('the phase-one profile follows the contract and formal/Holdback.tla (cr
     const { kinds, stages, pruned } = await explore('phase_one', runs);
     expect(stages.has('Defaulted')).toBe(false);
     if (runs >= 80) {
-      for (const k of ['default.triggered', 'settlement.refunded', 'offer.expired', 'fallback.triggered']) expect(kinds, k).toContain(k);
+      expect(stages.has('Rejected')).toBe(true);
+      for (const k of ['settlement.reject_held', 'default.triggered', 'settlement.refunded', 'offer.expired', 'fallback.triggered']) expect(kinds, k).toContain(k);
       expect(pruned).toBeGreaterThan(0);
     }
   }, 300_000);

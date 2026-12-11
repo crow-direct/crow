@@ -45,6 +45,7 @@ describe('the next timeout the operators send for a book (T-231)', () => {
     expect(nextTimeout(book('Delivered'))).toEqual({ kind: 'fallback', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextTimeout(book('FallbackJudging'))).toEqual({ kind: 'default', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextTimeout(book('Escalated', { escalation: { appealDecideBy: '2026-11-06T11:30:00Z' } }))).toEqual({ kind: 'default', at: at('2026-11-06T11:30:00Z'), rank: 0 });
+    expect(nextTimeout(book('Rejected', { graceEndsAt: '2026-11-07T11:30:00Z' }))).toEqual({ kind: 'refund', at: at('2026-11-07T11:30:00Z'), rank: 0 });
   });
 
   it('sends nothing for a deal that is over', () => {
@@ -61,6 +62,7 @@ describe('the next timeout the operators send for a book (T-231)', () => {
     expect(nextOnChain({ stage: 'Delivered', t1: 0 }, TIMING)).toEqual({ kind: 'fallback', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextOnChain({ stage: 'FallbackJudging', t1 }, TIMING)).toEqual({ kind: 'default', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextOnChain({ stage: 'Escalated', t1 }, TIMING)).toEqual({ kind: 'default', at: (t1 + 600) * 1000, rank: 0 });
+    expect(nextOnChain({ stage: 'Rejected', t1 }, { ...TIMING, rejectGraceSec: 900 })).toEqual({ kind: 'refund', at: (t1 + 900) * 1000, rank: 0 });
     for (const stage of ['None', 'Released', 'Refunded', 'Settled', 'Expired']) expect(nextOnChain({ stage, t1 }, TIMING)).toBeNull();
   });
 });

@@ -148,7 +148,7 @@ export function checkInvariants(v: LedgerView): Invariant[] {
   const values = Object.values(v.balances);
   const total = values.reduce((a, b) => a + b, 0n);
   const perCommitment = new Map<string, number>();
-  for (const e of v.events) if (e.type.startsWith('settlement.') || e.type === 'commitment.settled') perCommitment.set(e.commitmentId ?? '', (perCommitment.get(e.commitmentId ?? '') ?? 0) + 1);
+  for (const e of v.events) if ((e.type.startsWith('settlement.') && e.type !== 'settlement.reject_held') || e.type === 'commitment.settled') perCommitment.set(e.commitmentId ?? '', (perCommitment.get(e.commitmentId ?? '') ?? 0) + 1);
   const settled = v.escrowOfSettled ? v.escrowOfSettled.settled : v.finalState !== null && SETTLED_STATES.includes(v.finalState);
   const leftInEscrow = v.escrowOfSettled ? v.escrowOfSettled.amount : (v.balances[ESCROW] ?? 0n);
   const released = v.events.find((e) => e.type === (v.releasedByDecision ? 'settlement.released' : 'commitment.settled'));
@@ -180,11 +180,12 @@ function testKey(seed: number, name: string): Hex {
   return keccak256(stringToBytes(`holdback/testkit/v0/${seed}/${name}`));
 }
 
-type TimeoutStep = 'trigger_fallback' | 'trigger_default' | 'apply_default_outcome' | 'expire';
+type TimeoutStep = 'trigger_fallback' | 'trigger_default' | 'trigger_refund' | 'apply_default_outcome' | 'expire';
 
 const TIMEOUTS: Record<TimeoutStep, TimeoutKind> = {
   trigger_fallback: 'fallback',
   trigger_default: 'default',
+  trigger_refund: 'refund',
   apply_default_outcome: 'apply_default',
   expire: 'expire_offer',
 };
@@ -546,6 +547,7 @@ export class StubSettlement {
         return { actor: s.trigger === 'anyone' ? 'anyone' : parties[s.trigger], via: s.via };
       case 'trigger_fallback':
       case 'trigger_default':
+      case 'trigger_refund':
       case 'apply_default_outcome':
       case 'expire':
         return { actor: 'anyone', via: s.via };
@@ -639,6 +641,7 @@ export class StubSettlement {
       }
       case 'trigger_fallback':
       case 'trigger_default':
+      case 'trigger_refund':
       case 'apply_default_outcome':
       case 'expire':
         return this.timeout(s.kind, s.via);
@@ -993,7 +996,7 @@ export class StubSettlement {
     this.decision = decision;
     const next = this.state!;
     this.row(name, decided, 'direct', 'ok');
-    if (next.kind === 'Released' || next.kind === 'Refunded') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
+    if (next.kind === 'Released' || next.kind === 'Refunded' || next.kind === 'Rejected') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
   }
 
   private curable(s: EscrowState, role: 'primary' | 'fallback' | 'appeal', view: JudgmentView): boolean {
@@ -1065,7 +1068,7 @@ export class StubSettlement {
     if (bypassed) this.outages.push({ step: this.stepNo, actor: bypassed, kind: 'timeout' });
     this.receipt(via, kind);
     this.row('anyone', kind, via, 'ok');
-    if (kind === 'apply_default_outcome') this.balanceRows.push({ after: this.label(kind), balances: await this.snapshotBalances() });
+    if (kind === 'apply_default_outcome' || kind === 'trigger_refund') this.balanceRows.push({ after: this.label(kind), balances: await this.snapshotBalances() });
   }
 
   private settle(who: string, via: string): void {
@@ -1107,7 +1110,7 @@ export class StubSettlement {
       attempt,
       deliveryHash: named,
       nonce: this.nonceFor(buyer, 'msg'),
-      expiresAt: c.terms.timing.judgeBy,
+      expiresAt: c.state.kind === 'Rejected' ? plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY) : c.terms.timing.judgeBy,
     } as const);
     if (!(await this.submit(buyer, call, via, { kind: 'early_accept', message }))) return;
     this.receipt(via, 'early_accept');
@@ -1233,7 +1236,7 @@ export class StubSettlement {
       faucetTotal: this.faucetTotal,
       events: this.events(),
       finalState: st?.kind ?? null,
-      releasedByDecision: st?.kind === 'Released' && st.via.kind !== 'early_accept',
+      releasedByDecision: st?.kind === 'Released' && st.via.kind !== 'early_accept' && st.via.kind !== 'accept_after_reject',
       keyForBuyer: !!this.decision?.keyForBuyer,
       settledWithKey: st?.kind === 'Settled' && st.keyReleased,
       replayOk: replay.ok,

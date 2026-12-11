@@ -220,6 +220,7 @@ const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle' | 'appeal_expiry'>, Es
   fallback: 'trigger_fallback',
   default: 'trigger_default',
   apply_default: 'apply_default_outcome',
+  refund: 'trigger_refund',
 };
 
 export class ReplayRefused extends Error {
@@ -784,10 +785,11 @@ export class SimChain implements Settlement {
         const { price, adjudication, buyer, buyerPaymentAddress, sellerPayoutAddress } = next.terms;
         const postings: Posting[] = [];
         tx.post(account.escrow(m.commitmentId), account.party(sellerPayoutAddress), BigInt(price.amount), 'price to the seller', postings);
-        tx.post(account.escrow(m.commitmentId), account.party(buyerPaymentAddress), BigInt(adjudication.fee.amount), 'fee back to the buyer: no adjudicator judged', postings);
+        const via = rec.state.kind === 'Rejected' ? 'accept_after_reject' : 'early_accept';
+        if (via === 'early_accept') tx.post(account.escrow(m.commitmentId), account.party(buyerPaymentAddress), BigInt(adjudication.fee.amount), 'fee back to the buyer: no adjudicator judged', postings);
         this.releaseAll(tx, m.commitmentId);
-        tx.emit('settlement.released', m.commitmentId, buyer, { via: 'early_accept', postings });
-        this.releaseHeld(tx, m.commitmentId, buyer, buyer, 'early_accept');
+        tx.emit('settlement.released', m.commitmentId, buyer, { via, postings });
+        this.releaseHeld(tx, m.commitmentId, buyer, buyer, via);
         return m.commitmentId;
       }
       case 'decide':
@@ -882,6 +884,13 @@ export class SimChain implements Settlement {
       if (next.kind === 'Released') this.releaseKey(tx, id, sealedFor(buyer, m.keyForBuyer!), m.adjudicator, 'decision');
       return id;
     }
+    if (next.kind === 'Rejected') {
+      tx.post(escrow, account.party(m.adjudicator), BigInt(adjudication.fee.amount), `fee to the ${m.role} adjudicator, whose decision settles`, postings);
+      tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
+      tx.emit('settlement.reject_held', id, m.adjudicator, { until: next.graceEndsAt, postings });
+      this.releaseAll(tx, id);
+      return id;
+    }
     if (next.kind === 'Held') {
       tx.emit('judgment.decided', id, m.adjudicator, { ...decidedBy, deliveryHash: m.deliveryHash, cures: next.cure?.count ?? 0 });
       return id;
@@ -909,16 +918,17 @@ export class SimChain implements Settlement {
     const { price, adjudication, buyer, buyerPaymentAddress, sellerPayoutAddress } = next.terms;
     const payouts = next.payouts.map((p) => ({ to: p.to, amount: BigInt(p.amount.amount) }));
     if (payouts.some((p) => p.amount <= 0n) || payouts.reduce((a, p) => a + p.amount, 0n) !== BigInt(price.amount)) refuse('invalid_terms', 'payouts must be positive and sum to the price');
-    const shareBps = BigInt(rec.club.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps);
+    const feePaid = prev.kind === 'Rejected';
+    const shareBps = feePaid ? 0n : BigInt(rec.club.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps);
     const capture = (to: Address) => lc(to) === lc(sellerPayoutAddress) || lc(to) !== lc(buyerPaymentAddress);
     if (payouts.some((p) => capture(p.to)) || (shareBps > 0n && BigInt(adjudication.fee.amount) > 0n)) this.beforeCaptureExpiry(next.terms, tx.at, 'this settlement pays someone other than the buyer');
     const postings: Posting[] = [];
     const escrow = account.escrow(id);
     for (const p of payouts) tx.post(escrow, account.party(p.to), p.amount, 'agreed payout', postings);
     const sitting = prev.kind === 'FallbackJudging' ? adjudication.fallbackAdjudicator : prev.kind === 'Escalated' ? adjudication.appealAdjudicator : adjudication.adjudicator;
-    const fee = splitBps(adjudication.fee, BigInt(rec.club.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps));
+    const fee = splitBps(adjudication.fee, shareBps);
     if (!fee.ok) refuse('invalid_terms', fee.error.kind);
-    if (fee.ok) {
+    if (fee.ok && !feePaid) {
       tx.post(escrow, account.party(sitting), BigInt(fee.value.share.amount), 'fee share to the sitting adjudicator', postings);
       tx.post(escrow, account.party(buyerPaymentAddress), BigInt(fee.value.remainder.amount), 'fee back to the buyer', postings);
     }
@@ -976,6 +986,10 @@ export class SimChain implements Settlement {
       case 'trigger_default':
         tx.emit('default.triggered', id, 'anyone', { from: prev.kind });
         break;
+      case 'trigger_refund':
+        tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price back to the buyer: the grace period after the reject ended', postings);
+        tx.emit('settlement.refunded', id, 'anyone', { via: 'reject_grace_ended', postings });
+        break;
       case 'apply_default_outcome': {
         if (prev.kind !== 'Defaulted') return refuse('invalid_state', 'no default to apply');
         tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
@@ -1004,6 +1018,7 @@ export class SimChain implements Settlement {
     const deadlines: Record<string, Timestamp> = { offerExpiresAt: t.offerExpiresAt, fundBy: t.fundBy, deliverBy: t.deliverBy, judgeBy: t.judgeBy, fallbackBy: t.fallbackBy };
     const appealState: CommitmentStateView['appealState'] = 'none';
     if (s.kind === 'Escalated') deadlines['appealDecideBy'] = s.escalation.appealDecideBy;
+    if (s.kind === 'Rejected') deadlines['rejectGraceEndsAt'] = s.graceEndsAt;
     const hold = 'hold' in s ? { hold: { amount: s.hold.amount, railRef: `sim:${account.escrow(id)}` } } : {};
     const attempt = 'delivery' in s ? s.delivery.attempt : s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? 1 : 0;
     const posted = postedDeliveryHash(s);

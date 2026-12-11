@@ -692,3 +692,72 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     expect((await p.ok(p.deal.decide('primary', 'cure'))).state.escrowState).toBe('Held');
   });
 });
+
+describe('the grace period after a reject (ADR-0048, crow#982)', () => {
+  async function rejected(o: { phaseOne?: boolean; feeShareBps?: number; by?: 'primary' | 'fallback' | 'appeal' } = {}) {
+    const w = await world({ ...(o.phaseOne ? { phaseOne: true } : {}), ...(o.feeShareBps ? { rulebook: { ...SIM_RULEBOOK, mutualSettlement: { ...SIM_RULEBOOK.mutualSettlement, adjudicatorFeeShareAfterDeliveryBps: o.feeShareBps } } } : {}) });
+    const deal = new Deal(w.chain, w.cast, { club: w.club, over: { timing: { ...w.deal.terms.timing, rejectGraceSec: 600 } } });
+    const g: World = { ...w, deal };
+    await delivered(g);
+    const by = o.by ?? 'primary';
+    if (by === 'fallback') {
+      g.chain.advanceTo(deal.terms.timing.judgeBy);
+      await g.ok(deal.trigger('fallback'));
+      g.chain.advance(5);
+    } else if (by === 'appeal') {
+      await g.ok(deal.decide('primary', 'escalate'));
+      g.chain.advance(5);
+    }
+    return { w: g, r: await g.ok(deal.decide(by, 'reject')), decider: g.cast[by] };
+  }
+
+  it.each([
+    [false, 'primary'],
+    [true, 'primary'],
+    [true, 'fallback'],
+    [true, 'appeal'],
+  ] as const)('phase one %s, rejected by the %s adjudicator: the fee is paid, the price is held, and no bond stays reserved', async (phaseOne, by) => {
+    const { w, r, decider } = await rejected({ phaseOne, by });
+    expect(types(r)).toEqual(['judgment.decided', 'settlement.reject_held']);
+    expect(r.state).toMatchObject({ escrowState: 'Rejected', finalAt: null, settledAt: null, hold: { amount: { amount: PRICE.toString() } } });
+    expect(r.events[1]!.payload['until']).toBe(r.state.deadlines['rejectGraceEndsAt']);
+    expect(await w.bal(decider)).toBe(FEE);
+    expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n - PRICE - FEE);
+    for (const a of [w.cast.primary, w.cast.fallback, w.cast.appeal]) expect(w.chain.pool(a.address).reserved).toBe(0n);
+  });
+
+  it("the buyer's accept pays the seller the price, releases the key, and leaves the fee with the decider", async () => {
+    const { w } = await rejected();
+    w.chain.advance(599);
+    const r = await w.ok(w.deal.earlyAccept());
+    expect(types(r)).toEqual(['settlement.released', 'key.released']);
+    expect(r.events[0]!.payload['via']).toBe('accept_after_reject');
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + PRICE);
+    expect(await w.bal(w.cast.primary)).toBe(FEE);
+    expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n - PRICE - FEE);
+    expect((await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).length).toBe(1);
+  });
+
+  it('the refund returns the price alone from the end, anyone may send it, and the replay reaches the same state', async () => {
+    const { w } = await rejected({ phaseOne: true });
+    w.chain.advance(599);
+    expect(await w.refused(w.deal.trigger('refund'))).toBe('invalid_state');
+    w.chain.advance(1);
+    expect(await w.refused(w.deal.earlyAccept())).toBe('deadline_passed');
+    const r = await w.ok(w.deal.trigger('refund'));
+    expect(types(r)).toEqual(['settlement.refunded']);
+    expect(r.state).toMatchObject({ escrowState: 'Refunded', finalAt: r.state.settledAt });
+    expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n - FEE);
+    const replayed = await SimChain.replay(w.genesis, w.chain.journal());
+    expect(replayed.digest()).toBe(w.chain.digest());
+  });
+
+  it('a settlement splits the price alone, whatever fee share the rulebook gives the sitting adjudicator', async () => {
+    const { w } = await rejected({ feeShareBps: 5000 });
+    const r = await w.ok(w.deal.mutual({ payouts: [{ to: w.cast.seller.address, amount: tusd(500_000_000n) }, { to: w.cast.buyer.address, amount: tusd(PRICE - 500_000_000n) }], releaseKey: true }));
+    expect(r.state.escrowState).toBe('Settled');
+    expect(await w.bal(w.cast.seller)).toBe(1_500_000_000n);
+    expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n - FEE - 500_000_000n);
+    expect(await w.bal(w.cast.primary)).toBe(FEE);
+  });
+});

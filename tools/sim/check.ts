@@ -70,7 +70,7 @@ const acct = {
   junior: (a: string) => `bond:${lc(a)}:junior`,
   senior: (a: string) => `bond:${lc(a)}:senior`,
 };
-const HOLDING = new Set(['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Defaulted']);
+const HOLDING = new Set(['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Defaulted']);
 
 type Posting = { from: string; to: string; amount: bigint };
 const key = (p: Posting) => `${lc(p.from)} -> ${lc(p.to)}: ${p.amount}`;
@@ -86,8 +86,9 @@ interface Ctx {
   adjudicators: Record<Role, string>;
   state: string;
   settledAt?: string;
-  via?: 'first_instance' | 'escalation' | 'early_accept' | 'reclaim' | 'default_outcome';
+  via?: 'first_instance' | 'escalation' | 'early_accept' | 'accept_after_reject' | 'reclaim' | 'default_outcome';
   escalationDecideBy?: string;
+  graceEndsAt?: string;
   defaultedFrom?: 'FallbackJudging' | 'Escalated';
   pending?: { by: string; role: Role; outcome: 'accept' | 'reject' } | undefined;
   paid: boolean;
@@ -193,7 +194,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
       if (actual) for (const p of actual) post(p, e);
       continue;
     }
-    if (c?.pending && e.type !== 'settlement.released' && e.type !== 'settlement.refunded') {
+    if (c?.pending && e.type !== 'settlement.released' && e.type !== 'settlement.refunded' && e.type !== 'settlement.reject_held') {
       within(e, `the ${c.pending.outcome} decision before it moved no money`);
       c.pending = undefined;
     }
@@ -289,7 +290,21 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
       case 'settlement.refunded': {
         const released = e.type === 'settlement.released';
         const via = e.payload['via'];
-        if (via === 'early_accept') {
+        if (via === 'accept_after_reject') {
+          if (!released) within(e, 'an accept after a reject can only release');
+          const ok = await take('early_accept', id, (s) => s.message, (m) => lc(m.buyer) === c!.buyer && signedBy(m, c!.buyer));
+          if (!ok) within(e, 'no unused accept signed by the buyer');
+          before(e, c!.graceEndsAt, "the reject's grace period");
+          step(c!, e, ['Rejected'], 'Released');
+          c!.via = 'accept_after_reject';
+          expected = [{ from: acct.escrow(id), to: acct.party(c!.seller), amount: c!.price }];
+          c!.paid = true;
+        } else if (via === 'reject_grace_ended') {
+          if (released) within(e, 'the end of a grace period only refunds');
+          notBefore(e, c!.graceEndsAt, "the reject's grace period");
+          step(c!, e, ['Rejected'], 'Refunded');
+          expected = [{ from: acct.escrow(id), to: acct.party(c!.buyer), amount: c!.price }];
+        } else if (via === 'early_accept') {
           if (!released) within(e, 'an early accept can only release');
           const ok = await take('early_accept', id, (s) => s.message, (m) => lc(m.buyer) === c!.buyer && signedBy(m, c!.buyer));
           if (!ok) within(e, 'no unused early accept signed by the buyer');
@@ -314,6 +329,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           }
           c!.pending = undefined;
           const role = p?.role ?? 'primary';
+          if (!released && c!.terms.timing.rejectGraceSec > 0) within(e, 'refunds at the reject, though the terms hold the price for a grace period');
           step(c!, e, [role === 'primary' ? 'Delivered' : role === 'fallback' ? 'FallbackJudging' : 'Escalated'], released ? 'Released' : 'Refunded');
           c!.via = role === 'appeal' ? 'escalation' : 'first_instance';
           expected = [
@@ -323,6 +339,21 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           if (released) c!.paid = true;
         }
         c!.settledAt = e.at;
+        break;
+      }
+      case 'settlement.reject_held': {
+        const p = c!.pending;
+        const prior = audit.log[i - 1];
+        if (!p || p.outcome !== 'reject' || p.by !== actor || prior?.type !== 'judgment.decided' || prior.commitmentId !== id) within(e, `no signed reject decision by ${actor} immediately before it, so nothing backs this posting`);
+        c!.pending = undefined;
+        const role = p?.role ?? 'primary';
+        const grace = c!.terms.timing.rejectGraceSec;
+        if (!(grace > 0)) within(e, 'holds the price after a reject, though the terms set no grace period');
+        c!.graceEndsAt = plus(e.at, grace);
+        if (ms(String(e.payload['until'])) !== ms(c!.graceEndsAt)) within(e, `the grace period ends at ${String(e.payload['until'])}, not at ${c!.graceEndsAt} as the terms say`);
+        step(c!, e, [role === 'primary' ? 'Delivered' : role === 'fallback' ? 'FallbackJudging' : 'Escalated'], 'Rejected');
+        c!.via = role === 'appeal' ? 'escalation' : 'first_instance';
+        expected = [{ from: acct.escrow(id), to: acct.party(actor), amount: c!.fee }];
         break;
       }
       case 'settlement.reclaimed':
@@ -345,12 +376,14 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         if (rule?.payoutsTo === 'parties' && payouts.some((p) => ![c!.buyer, c!.seller].includes(lc(p.to)))) within(e, 'a payout to someone other than the parties, which the rulebook forbids');
         const share = (c!.fee * BigInt(rule?.adjudicatorFeeShareAfterDeliveryBps ?? 0)) / BPS;
         const sitting = c!.state === 'Escalated' ? c!.adjudicators.appeal : c!.state === 'FallbackJudging' ? c!.adjudicators.fallback : c!.adjudicators.primary;
-        step(c!, e, ['Held', 'Delivered', 'FallbackJudging', 'Escalated'], 'Settled');
+        const feePaid = c!.state === 'Rejected';
+        if (feePaid) before(e, c!.graceEndsAt, "the reject's grace period");
+        step(c!, e, ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected'], 'Settled');
         c!.settledAt = e.at;
         derived = [
           ...payouts.map((p) => ({ from: acct.escrow(id), to: acct.party(p.to), amount: BigInt(p.amount.amount) })),
-          { from: acct.escrow(id), to: acct.party(sitting), amount: share },
-          { from: acct.escrow(id), to: acct.party(c!.buyer), amount: c!.fee - share },
+          { from: acct.escrow(id), to: acct.party(sitting), amount: feePaid ? 0n : share },
+          { from: acct.escrow(id), to: acct.party(c!.buyer), amount: feePaid ? 0n : c!.fee - share },
         ].filter((p) => p.amount !== 0n);
         c!.paid = m?.releaseKey === true;
         break;
@@ -543,6 +576,8 @@ function classify(c: Ctx, now: number): ['final' | 'open' | 'unexplained', strin
       return until(t.fallbackBy, 'waiting for the fallback adjudicator', 'default');
     case 'Escalated':
       return until(c.escalationDecideBy, 'waiting for the appeal adjudicator', 'default');
+    case 'Rejected':
+      return until(c.graceEndsAt, 'rejected; the price is held for the buyer to accept or both parties to settle', 'refund');
     case 'Defaulted':
       return ['open', 'defaulted; anyone may trigger apply-default'];
     default:

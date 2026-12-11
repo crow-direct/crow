@@ -229,7 +229,7 @@ export async function worldAfterRollback({ workers, worldWorker, before, ceiling
   return world;
 }
 
-export const OPEN_STATES = ['AcceptedByAdjudicator', 'Agreed', 'Held', 'Delivered', 'FallbackJudging', 'Escalated'];
+export const OPEN_STATES = ['AcceptedByAdjudicator', 'Agreed', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected'];
 export const APPEALABLE_STATES = ['Released', 'Refunded'];
 
 export function carriedBy(kept, fallback = []) {

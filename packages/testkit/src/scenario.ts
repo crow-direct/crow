@@ -29,6 +29,7 @@ export type StepBody =
   | { kind: 'restart_adjudicators'; screenVersion?: string; registry?: string }
   | { kind: 'trigger_fallback'; via: Via }
   | { kind: 'trigger_default'; via: Via }
+  | { kind: 'trigger_refund'; via: Via }
   | { kind: 'apply_default_outcome'; via: Via }
   | { kind: 'expire'; via: Via };
 
@@ -129,6 +130,7 @@ const STEP_KINDS = [
   'restart_adjudicators',
   'trigger_fallback',
   'trigger_default',
+  'trigger_refund',
   'apply_default_outcome',
   'expire',
   'early_accept',
@@ -300,6 +302,7 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
     }
     case 'trigger_fallback':
     case 'trigger_default':
+    case 'trigger_refund':
     case 'apply_default_outcome':
     case 'expire': {
       const o = object(body ?? {}, p, ['via']);

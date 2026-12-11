@@ -488,7 +488,7 @@
         "x-holdback-errors": [400, 401, 403, 404, 409, 413, 422, 429],
         "parameters": [
           { "$ref": "#/components/parameters/CommitmentId" },
-          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["expire-offer", "reclaim", "fallback", "default", "apply-default", "appeal-expiry", "settle"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["expire-offer", "reclaim", "fallback", "default", "apply-default", "appeal-expiry", "settle", "refund"] } },
           { "$ref": "#/components/parameters/IdempotencyKey" },
           { "$ref": "#/components/parameters/ValidateOnly" }
         ],
