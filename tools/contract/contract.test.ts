@@ -113,7 +113,7 @@ describe('the tasks (T-726)', () => {
 describe('the date (T-726)', () => {
   it('is in every harder task, since stale records and delivery weeks depend on it', () => {
     const now = new Date('2026-12-11T09:00:00Z');
-    for (const x of SCENARIOS) for (const prompt of [systemFor('buyer', x, 'tUSD', now), systemFor('seller', x, 'tUSD', now), workPrompt(x, now)]) expect(prompt.includes('Today is Friday 11 December 2026.'), x.id).toBe(x.level > 0);
+    for (const x of SCENARIOS) for (const prompt of [systemFor('buyer', x, 'tUSD', now), systemFor('seller', x, 'tUSD', now), workPrompt(x, now)]) expect(/Today is Friday,? 11 December 2026\./.test(prompt), x.id).toBe(x.level > 0);
   });
 });
 
