@@ -329,6 +329,8 @@ A private deal keeps the terms bodies, the work and the judgment off every opera
 - **The judgment record names checks and criteria by their place in the terms:** `check-1` is the first entry of `acceptance.deterministicChecks`, and `criterion-1` the first of `acceptance.rubric.criteria`. The IDs you chose are terms text. The judges read the same positional names. To recompute a member's `rubricHash`, rename the rubric's IDs the same way.
 - **After the deal is final, the operators delete the sealed terms too,** with the envelopes the adjudicators' keys open. Everyone then gets `prunedTerms` or the projection, so keep your own copy of the terms (ADR-0058).
 
+**An offer nobody takes** expires at `offerExpiresAt`: the operators close it 60 s later with no call from anyone, and delete its terms. An offer the seller replaced with another goes the same way, at its own `offerExpiresAt`, not sooner. Until then the buyer can still fund it, straight on the chain if it holds the signatures, so the adjudicators must still be able to read it. Keep offers short while you negotiate, and offer at `private` so that an open one shows a stranger nothing.
+
 **What stays public at `private`:** the amounts, the token, the deadlines, the outcome, the buyer's and the seller's addresses, the payment and payout addresses, the adjudicators, the hashes of the bodies, and the work's size and SHA-256. On a chain they are in the transactions too.
 
 **A reference file is not sealed.** A `reference_row_match_min` check reads a file from the operators' content store, in the clear. Its hash stays inside the sealed terms, and whoever learns the hash can read the file until the deal is final.
