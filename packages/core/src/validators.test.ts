@@ -85,10 +85,11 @@ describe('validators.generated.ts', () => {
     const names = schemaFiles()
       .map((s) => s.name)
       .sort();
-    const files = (set: Record<string, unknown>) => Object.keys(set).filter((k) => !k.startsWith('messages#') && !k.startsWith('judge-verdict#')).sort();
+    const files = (set: Record<string, unknown>) => Object.keys(set).filter((k) => !k.startsWith('messages#') && !k.startsWith('judge-verdict#') && !k.startsWith('signed-verdict#')).sort();
     expect(files(signedValidators)).toEqual(names);
     expect(files(plainValidators)).toEqual(names);
     expect(Object.keys(plainValidators).filter((k) => k.startsWith('judge-verdict#')).sort()).toEqual(['judge-verdict#coded', 'judge-verdict#prose']);
+    expect(Object.keys(signedValidators).filter((k) => k.startsWith('signed-verdict#')).sort()).toEqual(['post', 'read', 'receipt', 'terms', 'view'].map((k) => `signed-verdict#${k}`));
     const types = messageTypes(schemaFiles()).map((t) => `messages#${t.type}`).sort();
     expect(types.length).toBeGreaterThan(10);
     expect(Object.keys(signedValidators).filter((k) => k.startsWith('messages#')).sort()).toEqual(types);
