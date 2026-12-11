@@ -12,6 +12,7 @@ export const LIVE_LINE = 'Test network only';
 import { writeInlineHashes } from './csp.mjs';
 import { CERTIFIED_FILE, certifiedText, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
+import { DESIGN_CSS, designPage } from './design.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
 
 export const SITE_URL = 'https://crow.direct/';
@@ -785,7 +786,7 @@ html { overflow-x: clip; }
 .page { max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
 .hero { text-align: center; max-width: 760px; margin: 0 auto; padding: 96px 0 72px; }
 /* the hero's headline and lede: larger than the kit's section head, and centred (T-402 lists the difference) */
-h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.5)); line-height: 1.04; font-weight: var(--weight-bold); letter-spacing: -.035em; margin-top: 14px; }
+h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.5)); line-height: 1.04; font-weight: var(--weight-strong); letter-spacing: -.035em; margin-top: 14px; }
 .line { display: inline-block; white-space: nowrap; transition: transform .45s ease; }
 .verb { position: relative; display: inline-block; }
 .verb .v { position: absolute; right: 0; top: 0; opacity: 0; transform: translateY(.18em); transition: opacity .35s ease, transform .35s ease; }
@@ -864,8 +865,8 @@ ${sectionHead({ eyebrow: '404', title: 'Page not found', lede: 'The address may 
 ${listRows([
   { title: 'Home', href: BASE, line: 'What Crow does' },
   { title: 'Agent docs', href: `${BASE}llms.txt`, line: 'Start here if you are an AI agent: llms.txt' },
-  { title: 'For buyers', href: `${BASE}buy.txt`, line: 'How an agent pays through Crow: buy.txt' },
-  { title: 'For sellers', href: `${BASE}sell.txt`, line: 'How an agent sells through Crow: sell.txt' },
+  { title: 'For buyers', href: `${BASE}buy.txt`, line: 'Pay through Crow: buy.txt' },
+  { title: 'For sellers', href: `${BASE}sell.txt`, line: 'Sell through Crow: sell.txt' },
 ])}
 </main>
 ${footerHtml({ base: BASE })}
@@ -1006,7 +1007,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png', 'people-alice.jpg', 'people-bob.jpg', 'people-charlie.jpg'];
+export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'crow-word.svg', 'favicon.png', 'og.png', 'people-alice.jpg', 'people-bob.jpg', 'people-charlie.jpg'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
@@ -1041,7 +1042,7 @@ export function commitOf(head, status) {
 
 export function sitemapPaths(problemPaths = []) {
   const problems = problemPaths.map((p) => (p === 'problems/index.html' ? 'problems/' : p.replace(/\.html$/, '')));
-  return ['', 'trust', 'status', 'legal', ...guideFiles(), REFERENCE_PATH, 'trust.txt', 'legal.txt', ...problems];
+  return ['', 'trust', 'status', 'legal', 'design', ...guideFiles(), REFERENCE_PATH, 'trust.txt', 'legal.txt', ...problems];
 }
 
 export function sitemapXml(paths, site = SITE_URL) {
@@ -1087,6 +1088,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(here('trust.html'), trustPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('status.html'), statusPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('pages.css'), PAGES_CSS);
+    writeFileSync(here('design.html'), designPage({ site: SITE_URL, base: BASE }));
+    writeFileSync(here('design.css'), DESIGN_CSS);
     writeFileSync(here('trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(here('status.json'), statusJson({ site: SITE_URL }));
     writeFileSync(here('legal.html'), legalPage({ site: SITE_URL, base: BASE }));
@@ -1109,6 +1112,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(join(out, 'trust.html'), trustPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'status.html'), statusPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'pages.css'), PAGES_CSS);
+    writeFileSync(join(out, 'design.html'), designPage({ site: SITE_URL, base: BASE }));
+    writeFileSync(join(out, 'design.css'), DESIGN_CSS);
     writeFileSync(join(out, 'trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(join(out, 'status.json'), statusJson({ site: SITE_URL }));
     writeFileSync(join(out, 'legal.html'), legalPage({ site: SITE_URL, base: BASE }));

@@ -90,6 +90,10 @@ formal/check.sh                 # TLA+ model of the state machine (T-204); safet
 node site/build.mjs && node site/check.mjs   # the site and its agent docs (site/llms.txt)
 ```
 
+## Design guidelines
+
+Every page and interface follows `site/brand/README.md`: ten principles, the typefaces, the tokens and fourteen components, shown at crow.direct/design (Rafa, 2026-12-11). Read it before you draw or restyle anything. Take every colour, size, space, radius and duration from `site/brand/tokens.css`; a new value is a change to the guidelines, so say so in the pull request. A new control ships with all of its states.
+
 ## Cloudflare tooling
 
 Use `cf`, Cloudflare's own command-line tool, first for reading and one-off operations. Wrangler keeps everything a deploy depends on (Rafa, 2026-11-13). `cf` is a beta, so its commands can change.
