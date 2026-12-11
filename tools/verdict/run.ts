@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { plain } from '../../examples/goal-kit.ts';
 import { farOperators, simWorld } from '../../examples/negotiate.ts';
 import {
-  draftTerms, fileFor, judgeOf, postTerms, postWork, readVerdicts, Refused, sendTo, sha256, Side, signTermsAs, verdictTermsId, waitForVerdict,
+  draftTerms, fileFor, judgeOf, OUTSIDE_FACTS_ADVICE, outsideFacts, postTerms, postWork, readVerdicts, Refused, sendTo, sha256, Side, signTermsAs, verdictTermsId, waitForVerdict,
   type AcceptanceSpec, type SignedVerdictFile, type VerdictTerms,
 } from '../../examples/signed-verdict.ts';
 import { Budget } from '../duet/approvals.ts';
@@ -138,6 +138,11 @@ async function play(api: string, o: Options, model: Provider | undefined, given:
   say('Attempts', `${ATTEMPTS} at most, until ${terms.workBy}`);
   say('Judge', `${plain(judge.name, 120)}, ${short(judge.adjudicator)}`);
   say('Price', 'none. Nothing is held, and nobody is made to pay');
+  const unproven = outsideFacts({ description: WORK, acceptance: ACCEPTANCE });
+  if (unproven.length) {
+    for (const w of unproven) say('Warning', `${w.where}: ${w.why}.`);
+    say('', OUTSIDE_FACTS_ADVICE);
+  } else say('Warnings', 'none. No part of these terms rests on facts outside the file');
   const signatures = { buyer: await signTermsAs(buyer, terms), seller: await signTermsAs(seller, terms) };
   say('Signed by', `the buyer ${short(buyer.address)} and the seller ${short(seller.address)}`);
 
