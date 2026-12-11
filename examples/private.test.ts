@@ -2,6 +2,7 @@ import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { hashTypedData, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
+import { leaks as leaksIn, rawGet, sse } from './private-kit.ts';
 import { commitmentIdOf, freshNonce, jcsHash, privateOfferTerms, Refusal, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -17,44 +18,7 @@ let sellerLT: Agent;
 let outsider: Agent;
 let primary: string, fallback: string, appeal: string;
 
-function strings(v: unknown, out: string[] = [], seen = new Set<unknown>()): string[] {
-  if (typeof v === 'string') out.push(v);
-  else if (v instanceof Uint8Array) out.push(Buffer.from(v).toString('utf8'));
-  else if (v && typeof v === 'object' && !seen.has(v)) {
-    seen.add(v);
-    if (v instanceof Map)
-      for (const [k, x] of v) {
-        strings(k, out, seen);
-        strings(x, out, seen);
-      }
-    else if (v instanceof Set) for (const x of v) strings(x, out, seen);
-    else for (const k of Object.getOwnPropertyNames(v)) strings((v as Record<string, unknown>)[k], out, seen);
-  }
-  return out;
-}
-const leaks = (v: unknown, canaries = CANARIES) => canaries.filter((c) => strings(v).some((s) => s.includes(c)));
-
-async function rawGet(url: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
-  const res = await fetch(url, { headers });
-  return { status: res.status, text: await res.text() };
-}
-async function sse(api: string, ms = 400): Promise<string> {
-  const ctl = new AbortController();
-  const res = await fetch(`${api}/v1/events?from=0`, { signal: ctl.signal });
-  const reader = res.body!.getReader();
-  let text = '';
-  const stop = setTimeout(() => ctl.abort(), ms);
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += Buffer.from(value).toString('utf8');
-    }
-  } catch {
-  }
-  clearTimeout(stop);
-  return text;
-}
+const leaks = (v: unknown, canaries: readonly string[] = CANARIES) => leaksIn(v, canaries);
 
 interface Deal {
   id: Hex;
@@ -95,12 +59,18 @@ async function privateDeal(level: 'private' | 'judgment' = 'private', o: { until
 }
 
 async function release(d: Deal, mark = ''): Promise<void> {
-  const { delivery } = await d.seller.deliverAndShare(d.terms, new TextEncoder().encode(`customer_id,${CANARY_A}${mark}\n1,${CANARY_W}${mark}\n`));
-  const done = await d.buyer.earlyAccept(d.terms, delivery);
-  expect(done.escrowState).toBe('Released');
+  world.silence('primary', true);
+  try {
+    const { delivery } = await d.seller.deliverAndShare(d.terms, new TextEncoder().encode(`customer_id,${CANARY_A}${mark}\n1,${CANARY_W}${mark}\n`));
+    const done = await d.buyer.earlyAccept(d.terms, delivery);
+    expect(done.escrowState).toBe('Released');
+  } finally {
+    world.silence('primary', false);
+  }
 }
 
 let deal: Deal;
+let open: Deal;
 
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {} });
@@ -111,6 +81,7 @@ beforeAll(async () => {
   outsider = lt('buyer-2');
   [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address) as [string, string, string];
   deal = await privateDeal();
+  open = await privateDeal('private', { until: 'Held', mark: '-open' });
 }, 60_000);
 afterAll(() => world.close());
 
@@ -174,18 +145,18 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
   });
 
   it('a party reads ciphertext only: the full sealed terms carry no plaintext either', async () => {
-    const sealed = await deal.buyer.readPrivate(`/v1/commitments/${deal.id}/terms`, deal.id);
-    expect(sealed.privateTerms.deliverable.envelopes.length).toBe(2);
+    const sealed = await open.buyer.readPrivate(`/v1/commitments/${open.id}/terms`, open.id);
+    expect(sealed.privateTerms.deliverable.envelopes.length).toBe(5);
     expect(leaks(sealed)).toEqual([]);
   });
 
   it('attack.operator-reads-private-deal: no canary in the operators\' state or the settlement log, and settlement still checks every signature', async () => {
     expect(leaks([world.operators.map((o) => o.operator), world.chain])).toEqual([]);
-    const sealed = await deal.buyer.readPrivate(`/v1/commitments/${deal.id}/terms`, deal.id);
+    const sealed = await open.buyer.readPrivate(`/v1/commitments/${open.id}/terms`, open.id);
     const { id: _id, signatures: _s, ...rest } = sealed; // eslint-disable-line @typescript-eslint/no-unused-vars
     const forged = { ...rest, nonce: freshNonce().toLowerCase() };
-    const forgedId = commitmentIdOf({ ...deal.terms, nonce: forged.nonce });
-    await expect(deal.seller.call('POST', '/v1/commitments', { ...forged, id: forgedId, signatures: { seller: sealed.signatures.seller } })).rejects.toThrow(/invalid_signature/);
+    const forgedId = commitmentIdOf({ ...open.terms, nonce: forged.nonce });
+    await expect(open.seller.call('POST', '/v1/commitments', { ...forged, id: forgedId, signatures: { seller: sealed.signatures.seller } })).rejects.toThrow(/invalid_signature/);
   });
 
   it('publish.judgment-discloses-acceptance-only: two keys, so publishing the acceptance leaves the deliverable sealed', async () => {

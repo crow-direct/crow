@@ -294,7 +294,7 @@ Keys go only to those who need them. Whoever wants judgment carries the key; the
 | Fallback | Released on takeover: SimChain holds the envelope in Phase 1; time-locked to the fallback's beacon round later, with T-207's private-deal slices (Phase 8) |
 | Appeal | Carried by the `escalate` decision; time-locked as a backstop later, with the same slices (Phase 8) |
 
-Disclosure levels are a signed term: `private`, `judgment` or `public`. A rulebook sets `disclosureMin`, an adjudicator policy may require a minimum, and a co-signed `Publish` can raise the level, never lower it. Operators accept all three levels; the demo adjudicators cannot open sealed terms yet (T-207).
+Disclosure levels are a signed term: `private`, `judgment` or `public`. A rulebook sets `disclosureMin`, an adjudicator policy may require a minimum, and a co-signed `Publish` can raise the level, never lower it. Operators accept all three levels, and the demo adjudicators judge all three: each opens the sealed terms at its own turn (`docs/api.md`, Private deals).
 
 ## Finality (D20)
 

@@ -302,6 +302,16 @@ export class Agent {
     return this.call<T>('GET', path, undefined, api, { authorization: await this.readToken(id, api) });
   }
 
+  async termsReaders(terms: J): Promise<Array<{ address: string; encryptionPublicKey: string }>> {
+    const a = terms.adjudication;
+    const readers = new Map<string, string>([[terms.buyer, terms.buyerEncryptionPublicKey], [terms.seller, terms.deliverable.sellerEncryptionPublicKey]].map(([who, key]) => [String(who).toLowerCase(), key]));
+    for (const who of [a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator]) {
+      const address = String(who).toLowerCase();
+      if (!readers.has(address)) readers.set(address, (await this.registration(address)).encryptionPublicKey);
+    }
+    return [...readers].map(([address, encryptionPublicKey]) => ({ address, encryptionPublicKey }));
+  }
+
   async offerPrivate(given: Omit<Parameters<typeof privateOfferTerms>[0], 'rulebookHash' | 'registration' | 'createdAt' | 'nonce' | 'salts' | 'seller' | 'sellerEncryptionPublicKey'>): Promise<{ id: Hex; terms: J; sealed: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array }; state: J }> {
     const registration = await this.registration(given.adjudicators.primary);
     const createdAt = new Date(Math.floor((await this.settlementNow()) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
@@ -309,8 +319,7 @@ export class Agent {
       ...given, rulebookHash: await this.rulebookHash(given.clubId), registration, createdAt, seller: this.address, sellerEncryptionPublicKey: this.encryptionPublicKey,
       nonce: freshNonce().toLowerCase() as Hex, salts: { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex },
     });
-    const readers = [{ address: terms.buyer, encryptionPublicKey: terms.buyerEncryptionPublicKey }, { address: terms.adjudication.adjudicator, encryptionPublicKey: registration.encryptionPublicKey }];
-    const { sealed, id, keys } = await sealPrivateTerms(terms, readers);
+    const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
     const signature = await this.account.signTypedData(typedOf('CommitmentTerms', terms, this.domain));
     const state = await this.call('POST', '/v1/commitments', { ...sealed, id, signatures: { seller: signature } });
     return { id, terms, sealed, keys, state };
