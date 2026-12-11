@@ -2263,7 +2263,7 @@ var init_agent = __esmMin((() => {
 		throw new Refusal(`refusing to submit: ${why}`);
 	};
 	sha = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", bytes(b))).toString("hex")}`;
-	DECLINED = /^The primary adjudicator declined this offer: /;
+	DECLINED = /^The primary adjudicator declined this offer: (?!.*it reconsiders the deal on each pass)/s;
 	CALL_ATTEMPTS = 3;
 	CALL_BACKOFF_MS = 1e3;
 	NOT_RETRIED = /* @__PURE__ */ new Set([
@@ -2531,13 +2531,15 @@ var init_agent = __esmMin((() => {
 			return this.call("POST", v.path, v.body);
 		}
 		async waitFor(id, states, timeoutMs = 2e4) {
+			let notices = [];
+			const said = () => notices.length ? `: ${notices.join(" | ").replace(/[^\x20-\x7e]/g, "?").slice(0, 600)}` : "";
 			for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
 				const s = await this.call("GET", `/v1/commitments/${id}`);
 				if (states.includes(s.escrowState)) return s;
-				const declined = s.escrowState === "Offered" && !states.includes("Expired") ? (s.notices ?? []).map(String).find((n) => DECLINED.test(n)) : void 0;
-				if (declined) throw new Error(`${id} will not reach ${states.join(" | ")}: ${declined.replace(/[^\x20-\x7e]/g, "?").slice(0, 600)}`);
+				notices = (s.notices ?? []).map(String);
+				if (s.escrowState === "Offered" && !states.includes("Expired") && notices.some((n) => DECLINED.test(n))) throw new Error(`${id} will not reach ${states.join(" | ")}${said()}`);
 			}
-			throw new Error(`${id} did not reach ${states.join(" | ")}`);
+			throw new Error(`${id} did not reach ${states.join(" | ")}${said()}`);
 		}
 		async deliver(terms, plaintext) {
 			return (await this.deliverAndShare(terms, plaintext)).state;
