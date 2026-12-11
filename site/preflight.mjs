@@ -117,7 +117,7 @@ function pinned(d = SEPOLIA) {
 	return {
 		domain: {
 			name: "Holdback",
-			version: "0.8",
+			version: "0.9",
 			chainId: d.chainId,
 			verifyingContract: d.rules.toLowerCase()
 		},

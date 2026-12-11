@@ -122,7 +122,7 @@ function pinOf(d, explorer) {
 	return {
 		domain: {
 			name: "Holdback",
-			version: "0.8",
+			version: "0.9",
 			chainId: d.chainId,
 			verifyingContract: lc(d.rules)
 		},
@@ -165,7 +165,7 @@ function envDeploymentPin(d, o = {}) {
 function knownPins(o = {}) {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
 	const fromEnv = env ? envDeploymentPin(JSON.parse(env), o) : null;
-	return [
+	const pins = [
 		{
 			domain: configuredDomain(),
 			token: { ...SIM_TOKEN }
@@ -173,6 +173,14 @@ function knownPins(o = {}) {
 		...SEPOLIA ? [pinOf(SEPOLIA, "https://sepolia.etherscan.io")] : [],
 		...fromEnv ? [fromEnv] : []
 	];
+	const past = pins.filter((p) => p.chain).map((p) => ({
+		...p,
+		domain: {
+			...p.domain,
+			version: "0.8"
+		}
+	}));
+	return o.readOnly ? [...pins, ...past] : pins;
 }
 /**
 * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
@@ -207,7 +215,7 @@ function moneyAddressWarnings(role, address, pin, adjudicators) {
 }
 function fundingNonceOf(t, id, c) {
 	const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
-	const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + c.expiryMarginSec;
+	const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + (t.schemaVersion === "0.8" ? 0 : Number(t.timing.rejectGraceSec)) + c.expiryMarginSec;
 	const inner = keccak256(encodeAbiParameters(parseAbiParameters("bytes32, address, address, address, address, uint120, uint48, uint48, uint48, uint16, uint16, address, uint256"), [
 		PAYMENT_INFO_TYPEHASH,
 		c.rules,
@@ -239,7 +247,7 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 	};
 	const deliverBy = plus(createdAt, timing["deliverWithinSec"]), judgeBy = plus(deliverBy, timing["judgeWithinSec"]);
 	return {
-		schemaVersion: "0.8",
+		schemaVersion: "0.9",
 		clubId: r.clubId,
 		rulebookHash,
 		buyer: r.buyer.address.toLowerCase(),
@@ -273,6 +281,7 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 			fallbackBy: plus(judgeBy, timing["fallbackWithinSec"]),
 			appealWindowSec: timing["appealWindowSec"],
 			appealDecideSec: timing["appealDecideSec"],
+			rejectGraceSec: timing["rejectGraceSec"],
 			maxSubmissions: 1
 		},
 		settlement: {
@@ -802,7 +811,7 @@ function privateOfferTerms(x) {
 	const createdAt = iso(Date.parse(x.createdAt));
 	const deliverBy = plus(createdAt, timing["deliverWithinSec"]), judgeBy = plus(deliverBy, timing["judgeWithinSec"]);
 	return {
-		schemaVersion: "0.8",
+		schemaVersion: "0.9",
 		clubId: x.clubId,
 		rulebookHash: x.rulebookHash,
 		buyer: x.buyer.address.toLowerCase(),
@@ -836,6 +845,7 @@ function privateOfferTerms(x) {
 			fallbackBy: plus(judgeBy, timing["fallbackWithinSec"]),
 			appealWindowSec: timing["appealWindowSec"],
 			appealDecideSec: timing["appealDecideSec"],
+			rejectGraceSec: timing["rejectGraceSec"],
 			maxSubmissions: 1
 		},
 		settlement: {
@@ -958,12 +968,13 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, b64u, hexBytes, aadOf;
+var PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, PAST_TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
+	PAST_VERSION = "0.8";
 	SIMCHAIN_DOMAIN = {
 		name: "Holdback",
-		version: "0.8",
+		version: "0.9",
 		chainId: 31337,
 		verifyingContract: "0x00000000000000000000000000000000484f4c44"
 	};
@@ -1034,7 +1045,8 @@ var init_verify = __esmMin((() => {
 				"judgeBy",
 				"fallbackBy",
 				"appealWindowSec",
-				"appealDecideSec"
+				"appealDecideSec",
+				"rejectGraceSec"
 			].map((n) => f(n, "uint64")),
 			f("maxSubmissions", "uint8"),
 			...[
@@ -1215,6 +1227,10 @@ var init_verify = __esmMin((() => {
 			...exp
 		]
 	};
+	PAST_TYPES = {
+		...TYPES,
+		Timing: TYPES.Timing.filter((x) => x.name !== "rejectGraceSec")
+	};
 	DEFAULT_TIMING = {
 		offerExpiresInSec: 900,
 		fundWithinSec: 1800,
@@ -1222,7 +1238,8 @@ var init_verify = __esmMin((() => {
 		judgeWithinSec: 300,
 		fallbackWithinSec: 300,
 		appealWindowSec: 0,
-		appealDecideSec: 300
+		appealDecideSec: 300,
+		rejectGraceSec: 0
 	};
 	Refusal = class extends Error {};
 	refuse$1 = (why) => {
@@ -1278,14 +1295,16 @@ var init_verify = __esmMin((() => {
 			].map((k) => [k, secs(t.timing[k])])),
 			appealWindowSec: BigInt(t.timing.appealWindowSec),
 			appealDecideSec: BigInt(t.timing.appealDecideSec),
+			...t.schemaVersion === "0.8" ? {} : { rejectGraceSec: BigInt(t.timing.rejectGraceSec) },
 			maxSubmissions: t.timing.maxSubmissions,
 			disputeBy: 0n,
 			disputeJudgeSec: 0n,
 			disputeFallbackSec: 0n
 		}
 	});
+	typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" ? PAST_TYPES : TYPES;
 	commitmentIdOf = (t) => hashStruct({
-		types: TYPES,
+		types: typesOf("CommitmentTerms", t),
 		primaryType: "CommitmentTerms",
 		data: termsMessage(t)
 	});
@@ -1373,7 +1392,7 @@ var init_verify = __esmMin((() => {
 	};
 	typedOf = (primaryType, message, domain) => ({
 		domain,
-		types: TYPES,
+		types: typesOf(primaryType, message),
 		primaryType,
 		message: ENCODE[primaryType](message)
 	});
@@ -2895,7 +2914,11 @@ function differencesOf(defaults, offer) {
 	});
 	add("rubric", defaults.rubric ?? EMPTY_RUBRIC, offer.rubric);
 	if (defaults.fee) add("fees.adjudication", defaults.fee, offer.fees.adjudication);
-	for (const w of WINDOWS) if (defaults.timing[w] !== void 0) add(`deadlines.${w}`, defaults.timing[w], offer.windows[w]);
+	const agreed = {
+		rejectGraceSec: 0,
+		...defaults.timing
+	};
+	for (const w of WINDOWS) if (agreed[w] !== void 0) add(`deadlines.${w}`, agreed[w], offer.windows[w]);
 	if (defaults.maxSubmissions !== void 0) add("deadlines.maxSubmissions", defaults.maxSubmissions, offer.maxSubmissions);
 	for (const role of [
 		"primary",
@@ -2996,7 +3019,8 @@ var init_buyer_signer = __esmMin((() => {
 		"judgeWithinSec",
 		"fallbackWithinSec",
 		"appealWindowSec",
-		"appealDecideSec"
+		"appealDecideSec",
+		"rejectGraceSec"
 	];
 	watchFile = (store, address) => join(store, `${address}.watch.json`);
 	DEC = /^(0|[1-9][0-9]{0,77})$/;
@@ -3379,7 +3403,8 @@ var init_buyer_signer = __esmMin((() => {
 				judgeWithinSec: at(t.judgeBy) - at(t.deliverBy),
 				fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy),
 				appealWindowSec: t.appealWindowSec,
-				appealDecideSec: t.appealDecideSec
+				appealDecideSec: t.appealDecideSec,
+				rejectGraceSec: t.rejectGraceSec
 			};
 			const offer = {
 				commitmentId: id,

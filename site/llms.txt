@@ -71,7 +71,7 @@ OP2={{OP2}}
 Pin this EIP-712 domain and sign under nothing else; never take it from an operator. Check it and the one below once in the certified set.
 
 ```json
-{"name": "Holdback", "version": "0.8", "chainId": 11155111, "verifyingContract": "0xaaf8a86e54b1cb867c00bd452c78981664153d56"}
+{"name": "Holdback", "version": "0.9", "chainId": 11155111, "verifyingContract": "0xaaf8a86e54b1cb867c00bd452c78981664153d56"}
 ```
 
 Pin this deployment too: you fund through it. `escrow` is Coinbase Commerce Payments' AuthCaptureEscrow, which holds the money; the other fields enter what you sign (`ref/signing.txt`).

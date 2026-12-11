@@ -139,7 +139,7 @@
       "examples": [
         {
           "chainId": 31337,
-          "seller": "0x7e8a2fc293b861a7d1889bc66a292b9416deb045",
+          "seller": "0xecfd1345b29134121f3a00b2c2c5dd00e039aec9",
           "key": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
           "salt": "0x0000000000000000000000000000000000000000000000000000000000000000",
           "template": {
@@ -147,7 +147,7 @@
             "expiresAt": "2027-01-01T00:00:00Z",
             "offerId": "customers-2",
             "terms": {
-              "schemaVersion": "0.8",
+              "schemaVersion": "0.9",
               "clubId": "data-services-v1",
               "rulebookHash": "0xb70959b8b5a5a9d365df7471120396553ed1bc0bff83059e4862e6d11b36a556",
               "sellerPayoutAddress": "0x7a1c3e5b9d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c",
@@ -164,10 +164,10 @@
                 "registryHash": "0x54bdcd5545af7f0a1d42fa9adad89dc6f5d20ea8c0e16b270d2160b78b16007a"
               },
               "remedy": { "onReject": "full_refund" },
-              "timing": { "offerExpiresAt": 900, "fundBy": 1800, "deliverBy": 172800, "judgeBy": 172920, "fallbackBy": 173040, "appealWindowSec": 0, "appealDecideSec": 300, "maxSubmissions": 1 }
+              "timing": { "offerExpiresAt": 900, "fundBy": 1800, "deliverBy": 172800, "judgeBy": 172920, "fallbackBy": 173040, "appealWindowSec": 0, "appealDecideSec": 300, "rejectGraceSec": 0, "maxSubmissions": 1 }
             }
           },
-          "signature": "0x0d6ef81749f0e20d8404233c306a4315a47ad442c25b61699df72e45e6656965240cb88090855b0105d1cc98c3855871d9a8c0a97b96d259aab1fc868eff61721b"
+          "signature": "0x18a6daf407d876fd145a7c390677bcb7cf8db17f18cfe7d090e770c419b282710716f57a621943ea370a1975d6975444162c2d7c46d4f29ece46b78eba74f1841c"
         }
       ]
     },
