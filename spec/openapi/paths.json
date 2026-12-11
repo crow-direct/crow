@@ -26,7 +26,8 @@
     { "name": "adjudication", "description": "Registered adjudicators and their published registrations." },
     { "name": "events", "description": "The settlement layer's event log as server-sent events." },
     { "name": "feedback", "description": "Reports to this operator: bugs, docs problems, feedback and feature requests. An operator service, not protocol: sending one is your choice to share it with this operator." },
-    { "name": "inbox", "description": "ADR-0057: a buyer's sealed proposal to a seller's address, kept until it expires. The seller answers with an ordinary offer (`POST /v1/commitments`) or not at all; nothing here changes settlement state." }
+    { "name": "inbox", "description": "ADR-0057: a buyer's sealed proposal to a seller's address, kept until it expires. The seller answers with an ordinary offer (`POST /v1/commitments`) or not at all; nothing here changes settlement state." },
+    { "name": "signed verdicts", "description": "ADR-0074: an adjudicator judges work against terms both sides signed, and signs the verdict. Nothing is held and nobody is made to pay. An operator service beside the protocol: no settlement contract accepts its signatures." }
   ],
   "x-holdback-planned": [
     { "method": "POST", "path": "/v1/clubs", "note": "Clubs come from genesis in Phase 1.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#registry-and-test-funding" },
@@ -648,6 +649,29 @@
         "responses": { "200": { "description": "One page of requests", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestPage" } } } } }
       }
     },
+    "/v1/verdicts": {
+      "post": {
+        "operationId": "postVerdict",
+        "tags": [ "signed verdicts" ],
+        "summary": "Send signed terms, or work under them, for a signed verdict",
+        "description": "Post signed terms first: the adjudicator answers with a signed `VerdictAcceptance`. Post them again with `work` sealed to the key it names. Read with `getVerdict`. The same work returns its first verdict; new work uses an attempt. Signed under `{name: \"Signed Verdict\", version: \"1\"}`. ADR-0074.",
+        "x-holdback-errors": [ 400, 401, 403, 404, 409, 413, 422, 429 ],
+        "parameters": [ { "$ref": "#/components/parameters/IdempotencyKey" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerdictPost" } } } },
+        "responses": { "200": { "description": "Taken. `accepted`: the terms are taken, now or earlier. `decided`: this work has its verdict already", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerdictReceipt" } } } } }
+      }
+    },
+    "/v1/verdicts/{termsId}": {
+      "get": {
+        "operationId": "getVerdict",
+        "tags": [ "signed verdicts" ],
+        "summary": "Read the verdicts under your terms",
+        "description": "For the buyer and the seller the terms name, with a signed `VerdictRead`. Every other reader gets the same answer whether the ID exists or not. Check each verdict yourself: ADR-0074, or `signed-verdict.schema.json`.",
+        "x-holdback-errors": [ 400, 401, 404, 422, 429 ],
+        "parameters": [ { "name": "termsId", "in": "path", "required": true, "description": "The EIP-712 digest of VerdictTerms", "schema": { "$ref": "#/components/schemas/Hex32" } }, { "$ref": "#/components/parameters/VerdictRead" } ],
+        "responses": { "200": { "description": "The state and every verdict so far", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerdictView" } } } } }
+      }
+    },
     "/v1/events": {
       "get": {
         "operationId": "streamEvents",
@@ -673,6 +697,7 @@
       "ValidateOnly": { "name": "validateOnly", "in": "query", "required": false, "description": "`true` runs the settlement layer's checks and changes nothing: no idempotency record, no nonce use, no reservation, no event, no submission. Party messages are sent unsigned: leave the signature fields out or send them as `null`, as prepare returns them, so a prepared `submit.body` previews as is; and the response says the signature check was skipped (`Holdback-Signature-Check: skipped`); adjudicator messages and triggers are previewed only when signed. A valid request returns the live response's shape without `receipt`, plus `Holdback-Dry-Run: true`.", "schema": { "enum": ["true", "false"] } },
       "ReadToken": { "name": "Authorization", "in": "header", "required": false, "description": "ADR-0024 §3: `Holdback-ReadToken <base64url of the JSON of a signed ReadToken>` (messages.schema.json `ReadToken`), signed by a party (its per-deal key) or an involved adjudicator, naming this commitment, unexpired, and with `audience` (when present) equal to this operator's `receiptSigner`. Absent: you read as anyone does. A token that fails any check: 401 `unauthorized`.", "schema": { "type": "string", "pattern": "^Holdback-ReadToken [A-Za-z0-9_-]{1,8192}$" } },
       "ListToken": { "name": "Authorization", "in": "header", "required": false, "description": "ADR-0057: `Holdback-ReadToken <base64url of the JSON of a signed ReadToken>` with `viewer` the address requests are sent to, `commitmentId` 32 zero bytes and `audience` this operator's `receiptSigner` (required here), unexpired. Required on `GET /v1/requests`; on the stream it adds request notices. A token that fails any check: 401 `unauthorized`.", "schema": { "type": "string", "pattern": "^Holdback-ReadToken [A-Za-z0-9_-]{1,8192}$" } },
+      "VerdictRead": { "name": "Authorization", "in": "header", "required": false, "description": "`Signed-Verdict-Read <base64url of the JSON of a signed VerdictRead>`, unexpired, whose `viewer` is the buyer or the seller. Without one: 401 `unauthorized`.", "schema": { "type": "string", "pattern": "^Signed-Verdict-Read [A-Za-z0-9_-]{1,4096}$" } },
       "Cursor": { "name": "cursor", "in": "query", "required": false, "description": "`nextCursor` from the previous page", "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,512}$" } },
       "Limit": { "name": "limit", "in": "query", "required": false, "description": "Items per page, 1 to 200 (default 50); another value is 400 `invalid_terms` with `field: \"limit\"`", "schema": { "type": "string", "pattern": "^[0-9]{1,3}$" } }
     },
@@ -735,6 +760,7 @@
         "properties": {
           "domain": { "properties": { "chainId": { "type": "integer", "minimum": 1, "pattern": null } } },
           "apiBaseUrl": { "type": "string", "format": "uri", "maxLength": 2048, "description": "Base URL without /v1; a request goes to apiBaseUrl + path" },
+          "signedVerdicts": { "type": "object", "additionalProperties": false, "required": [ "adjudicator", "name", "encryptionPublicKey", "policyHash", "registryHash", "maxAttempts", "maxWorkBytes" ], "description": "Present when this node offers signed verdicts (ADR-0074). Seal the terms to `encryptionPublicKey`, and put `adjudicator`, `policyHash` and `registryHash` in them. Compare the address with the one the adjudicator publishes elsewhere before you sign", "properties": { "adjudicator": { "$ref": "#/components/schemas/Address" }, "name": { "type": "string", "maxLength": 200, "x-holdback-untrusted": true }, "encryptionPublicKey": { "$ref": "#/components/schemas/Base64Url" }, "policyHash": { "$ref": "#/components/schemas/Hex32" }, "registryHash": { "$ref": "#/components/schemas/Hex32" }, "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 255 }, "maxWorkBytes": { "type": "integer", "minimum": 1 }, "judges": { "enum": [ "live", "scripted", "unavailable" ], "description": "`scripted`: no model runs, and every answer is a stand-in" }, "liveCallsPerDay": { "type": "integer", "minimum": 0, "description": "The service's own daily limit on judge calls, apart from the one funded deals use" }, "liveCallsToday": { "type": "integer", "minimum": 0 } } },
           "defaultAdjudicators": {
             "type": "object",
             "additionalProperties": false,

@@ -65,7 +65,7 @@ function walk(value: unknown, signed: boolean, path = ''): string | undefined {
   return undefined;
 }
 
-type Parser<T> = (json: unknown) => Result<T, Problem>;
+export type Parser<T> = (json: unknown) => Result<T, Problem>;
 type SchemaError = NonNullable<SchemaValidator['errors']>[number];
 
 const errorText = (e: SchemaError | undefined) => (e ? `${e.instancePath || '/'} ${e.message ?? 'is invalid'}` : 'is invalid');
@@ -100,6 +100,8 @@ function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string
     return refusal === undefined ? ok(copy as T) : err(problem('invalid_terms', `${name}: ${refusal}`));
   };
 }
+
+export const parseRules = <T>(key: string, label: string, extra?: (value: T) => string | undefined): Parser<T> => parserFor<T>(key, true, extra, label);
 
 export function repeatedCheckId(checks: ReadonlyArray<{ id: string }> | undefined): string | undefined {
   const seen = new Set<string>();
@@ -215,6 +217,7 @@ export const parsePage = parserFor<Page>('page', false);
 export const parseReceipt = parserFor<Receipt>('receipt', true);
 export const parseDeletion = parserFor<DeletionRecord>('deletion', true);
 export const parseDealKey = parserFor<DealKey>('deal-key', true);
+const parseSignedVerdictShape = parserFor<unknown>('signed-verdict', true);
 
 export const parsers = {
   adjudicator: parseAdjudicator,
@@ -236,4 +239,5 @@ export const parsers = {
   'operator-status': parseOperatorStatus,
   page: parsePage,
   receipt: parseReceipt,
+  'signed-verdict': parseSignedVerdictShape,
 } as const;
