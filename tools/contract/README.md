@@ -28,9 +28,9 @@ Each harder task also has:
 
 - **Three messages a side** (`MESSAGES` in `agents.ts`). A draft, a set of up to three questions and a set of answers each count as one. Signing and walking away do not. When they run out with nothing signed, there is no deal. All of them are sealed messages in the request inbox.
 - **Points** (`spaces.ts`). Each side knows what every term is worth to its user, and what walking away is worth. Terms raise or lower each other's worth, so several unlike contracts are good. `deals.ts` searches every combination, and a test holds that each task keeps at least four kinds of good deal.
-- **Later events.** After both sign, each agent reads the contract alone against three events. The transcript shows where the two readings differ.
+- **Later events.** After both sign, each agent reads the contract alone against three events. The transcript says whether the two readings name the same side to act and to pay. It does not compare the rest of what they say.
 
-A reader model says which choice each clause made and must quote the contract. Code turns that into points.
+A reader model says which choice each clause made and must quote the contract. Code turns that into points. When the agents settled a point in words of their own, there is no total and no rank, because the list has no points for it.
 
 `--buyer-model` and `--seller-model` take a DeepSeek ID from `config/judges-live.yaml`. `--out` changes the folder, which is `reports/scratch/contract` by default. Each run leaves `transcript.txt` and `record.json`.
 
@@ -55,7 +55,7 @@ Both agents run on DeepSeek with thinking on, because its API returns the reason
 ## What code holds
 
 - Neither agent can draft or sign past the limits its user set on the amount held and the delivery time. A clause about later goods or prices is the agent's own judgement, and no code checks it.
-- A message that states one of those limits as a number goes back to the model.
+- A message, a question or an answer that states one of those limits as a number goes back to the model. The contract's own text is not screened, so a limit written into a clause would reach the other side.
 - An agent refuses terms that hold anything this contract form does not show.
 - Each agent may spend at most `MODEL_CAP_MICRO_USD` (`run.ts`) on its model, and has `TRIES` attempts a turn to write a move the form takes. A refused attempt uses no message. The form names every problem at once, and the transcript and the record show each refusal.
 - A model may think for up to 15 minutes a turn, as long as its answer keeps arriving. When it goes quiet for 2 minutes, fails or takes longer, the run stops and says whether the buyer had signed.

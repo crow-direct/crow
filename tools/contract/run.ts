@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { onlyThese, simWorld } from '../../examples/negotiate.ts';
+import { farOperators, onlyThese, simWorld } from '../../examples/negotiate.ts';
 import { Budget } from '../duet/approvals.ts';
 import { priceOf } from '../duet/measures.ts';
 import { liveProvider, pinnedModel, THINKING_OUTPUT_TOKENS, type Provider } from '../duet/providers.ts';
@@ -99,6 +99,11 @@ export async function main(args: string[], standIns?: (s: Scenario) => Pair): Pr
   if (typeof o === 'string') {
     (o === USAGE ? console.log : console.error)(o);
     return o === USAGE ? 0 : 2;
+  }
+  const far = o.sepolia ? undefined : farOperators();
+  if (far) {
+    console.error(far);
+    return 2;
   }
   const make = standIns ?? (() => models(o));
   const ready = make(o.tasks[0]!);
@@ -420,10 +425,14 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
           const says = a.choice === 'other' ? `something of their own: "${a.quote}"` : (i.choices.find((y) => y.id === a.choice)?.says ?? 'nothing said');
           wrap(`${i.about}: ${says}${a.note ? ` (${a.note})` : ''}`).forEach((l, k) => console.log(`   ${k ? '  ' : ''}${l}`));
         }
-        for (const side of ['buyer', 'seller'] as const) console.log(`   ${side.toUpperCase()}: ${x.worth[side].points} points, and walking away was worth ${x.worth[side].walk}. Better for it than ${x.rank[side]} in 100 of the contracts worth signing.`);
-        const g = x.couldBothGain;
-        if (g) wrap(`Left on the table: with "${space.issues.find((y) => y.id === g.issue)!.choices.find((y) => y.id === g.to)!.says}" on "${space.issues.find((y) => y.id === g.issue)!.about}", the buyer gains ${g.buyer} more and the seller ${g.seller} more.`).forEach((l, k) => console.log(`   ${k ? '  ' : ''}${l}`));
-        else console.log('   No single change would have helped both.');
+        const { worth, rank, couldBothGain: g } = x;
+        const say = (s: string) => wrap(s).forEach((l, k) => console.log(`   ${k ? '  ' : ''}${l}`));
+        if (!worth || !rank) say(`No total and no rank: the two agents settled ${x.open.length === 1 ? 'a point' : `${x.open.length} points`} in their own words (${x.open.map((id) => space.issues.find((y) => y.id === id)!.about).join('; ')}), and the list has no points for that.`);
+        else {
+          for (const side of ['buyer', 'seller'] as const) console.log(`   ${side.toUpperCase()}: ${worth[side].points} points, and walking away was worth ${worth[side].walk}. Better for it than ${rank[side]} in 100 of the contracts worth signing.`);
+          if (g) say(`Left on the table: with "${space.issues.find((y) => y.id === g.issue)!.choices.find((y) => y.id === g.to)!.says}" on "${space.issues.find((y) => y.id === g.issue)!.about}", the buyer gains ${g.buyer} more and the seller ${g.seller} more.`);
+          else console.log('   No single change would have helped both.');
+        }
       } catch (e) {
         record.scoreFailed = plain((e as Error).message, 300);
         console.log(`   not scored: ${record.scoreFailed}`);
