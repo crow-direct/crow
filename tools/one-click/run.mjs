@@ -10,7 +10,7 @@ import { DEFAULTS, ROOT, Sources, fetchCapped, gitCommit, iso, readEvents } from
 import { EFFORTS, HOMEPAGE, REQUESTED_MODEL_ID, WORKERS, buildRunFile, childEnv, cloudflareOf, countTailEvent, deniedRequest, emptyTailCount, runIdOf, summaryOf } from './metrics.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_PREFIX = 'Run a test deal with Crow';
+const EXPECTED_PREFIX = 'Hi! Could you check what crow.direct has for sale';
 const REPLY = 'Yes, go ahead.';
 
 const args = parseArgs({

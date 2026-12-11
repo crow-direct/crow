@@ -1,17 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { addFonts } from './fonts.mjs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
-import { drawerScript, JOIN_URL } from './drawer.ts';
+import { JOIN_URL } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
 import { headerBar, ICON_FILES, iconBytes, iconLinks, kitCss, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
-import { AUDIT_DEMO_CSS, AUDIT_DEMO_JS } from './home-demo.mjs';
+import { HOME_CSS, HOME_JS, homeMain } from './home.mjs';
 export const LIVE_LINE = 'Test network only';
 import { writeInlineHashes } from './csp.mjs';
 import { CERTIFIED_FILE, certifiedText, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
+import { DESIGN_CSS, designPage } from './design.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
 
 export const SITE_URL = 'https://crow.direct/';
@@ -537,25 +539,6 @@ export function render(md) {
 
 export const strip = (md) => md.split('\n').filter((l) => !l.startsWith('%% ')).join('\n');
 
-const FEATURES = [
-  ['Pay on Verified Delivery', 'Payment is held until the delivery meets the agreed terms, and refunded if it doesn\u2019t.', 'lock'],
-  ['Made for Machines', 'Your agent reads one short guide and calls one API. Nothing to install, and no wasted\u00a0tokens.', 'code'],
-  ['Open Protocols', 'Built on open protocols, so no single provider has to stand between your agent and its\u00a0payment.', 'globe'],
-  ['Delivery Checks', 'Automatic checks and AI judges you choose test the work against the agreed terms.', 'check'],
-  ['Spending Policies', 'Cap each purchase, each day and the total, and choose which sellers your agent may\u00a0pay.', 'card'],
-  ['Private Delivery', 'The seller encrypts the work. The reviewer opens it to check it, and the buyer opens it after paying.', 'eye'],
-];
-export const HEADLINES = ['Agree terms with any agent.', 'Hold payment until delivery.', 'Pay for verified work.'];
-export const AUDIENCE = ['Agents can already pay a listed price.', 'Now they can do business.'];
-const ICONS = {
-  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
-  code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
-  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16.2 9.5"/>',
-  card: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M2.5 10h19M6 15h4"/>',
-  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
-};
-
 export const homePrompt = () =>
   [
     `Hi! Could you check what crow.direct has for sale and buy me one small thing? Start at ${SITE_URL}llms.txt.`,
@@ -566,280 +549,10 @@ export const homePrompt = () =>
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
 const footer = () => footerHtml({
   base: BASE,
-  agents: `<span class="try-line"><button class="copy" id="copy" data-prompt="${esc(homePrompt())}" type="button" title="Copy a prompt that has your AI assistant shop on Crow\u2019s test network">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
-  after: `<p class="sr">For sale on Crow's test network: Crow's dataset of agent payment protocols, one JSON file, from Crow's test seller (${esc(SITE_URL)}agents/test-seller), for 1 tUSDC plus a 1 tUSDC adjudication fee, paid from a Crow Vault the buyer's person approves once by passkey. Steps for agents: ${esc(SITE_URL)}llms.txt.</p>`,
+  agents: `<span class="try-line"><button class="copy" id="copy" data-prompt="${esc(homePrompt())}" type="button">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
 });
-const PROPS = `<section class="props" id="props" aria-label="What Crow does">
-${FEATURES.map(([h, p, icon, note]) => `<div class="prop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><h2>${esc(h)}${note ? ` <em>· ${esc(note)}</em>` : ''}</h2><p>${esc(p)}</p></div>`).join('\n')}
-</section>`;
 export { JOIN_URL };
-const JOINFORM = `<form class="signup" id="join-form" novalidate aria-label="Request early access">
-<input id="join-email" name="email" type="email" autocomplete="email" required placeholder="you@company.com" aria-label="Email">
-<input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
-<button class="ck-btn" id="join-send" type="submit">Request early access</button>
-<p class="msg" id="join-msg" role="status"></p>
-</form>`;
-export const HOME_JS = `(function () {
-  // The headline shows its three lines in turn (HEADLINES in site/build.mjs), every
-  // 3.5 s, and holds while hovered. It stays on the first for a visitor who asks for reduced motion; screen readers
-  // read all of it from the .sr line. Only the line on show takes room, so each stays centred. At a swap the line is set
-  // back where it stood, then let go, so it glides to its new centre in 0.45 s and nothing jumps.
-  var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var h = document.querySelector('h1'), line = h.querySelector('.line'), slot = h.querySelector('.verb'), v = slot.querySelectorAll('.v'), i = 0, t;
-  var swap = function () {
-    var was = slot.getBoundingClientRect().right;
-    v[i].classList.remove('on'); i = (i + 1) % v.length; v[i].classList.add('on');
-    line.style.transition = 'none'; line.style.transform = 'translateX(' + (was - slot.getBoundingClientRect().right) + 'px)';
-    line.getBoundingClientRect(); // the line now stands where it stood
-    line.style.transition = ''; line.style.transform = '';
-  };
-  if (!still) {
-    var start = function () { clearInterval(t); t = setInterval(swap, 3500); };
-    h.addEventListener('mouseenter', function () { clearInterval(t); });
-    h.addEventListener('mouseleave', start);
-    start();
-  }
-  // The case study's code (examples/buy-dataset.ts: a buyer agent buys a cleaned customers.csv for 25 tUSDC from a
-  // seller agent), typed faintly down the page: the buyer's code on the left, the seller's on the right, each
-  // with its call results as comments. New lines arrive at the bottom and push older ones up. Each line is
-  // [delay ms, 'b' | 's', text], the delay scaled by K; a new deal starts every 6200 ms \u00d7 K, about 13.6 s.
-  var hex = function (n) { var s = ''; while (s.length < n) s += Math.floor(Math.random() * 16).toString(16); return s; };
-  var K = 2.2; // one pace for both streams
-  var CALLS = function (i, id) {
-    var open = [
-      [0, 'b', "const me = { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey };"],
-      [80, 'b', "await mail(seller, me); // ask for an offer: customers.csv, at most 30 tUSDC"],
-      [0, 's', "const offer = await seller.offer({"],
-      [60, 's', "  template: 'checks-only', price: { token: TUSDC, amount: '25000000' },"],
-      [120, 's', "  deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },"],
-      [180, 's', "  checks: [cols, rows, uniq], buyer: me, adjudicators: { primary, fallback, appeal },"],
-      [240, 's', "}); // \\u2192 offer " + id + ": Offered"],
-      [300, 's', "await mail(buyer, offer.terms);"],
-      [320, 'b', "await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);"],
-      [420, 'b', "const held = await buyer.agreeAndFund(offer.terms, 30_000_000n);"],
-      [520, 'b', "// verify domain, price, nonces \\u00b7 sign Agree + FundingAuthorization"],
-      [600, 'b', "// \\u2192 Held, 26000000 base units (price + fee)"],
-      [620, 's', "await seller.waitFor(offer.id, ['Held']); // \\u2192 Held"],
-      [700, 's', "await seller.deliver(offer.terms, new TextEncoder().encode(csv));"],
-      [820, 's', "// AES-256-GCM \\u00b7 key sealed to 3 adjudicators + buyer \\u00b7 sign Delivery"],
-      [1100, 's', "// \\u2192 Delivered"]
-    ];
-    var tail = [
-      [ // release
-        [1500, 'b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
-        [1500, 's', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
-        [2100, 'b', "// adjudicator: cols \\u2713 rows \\u2713 uniq \\u2713 \\u2192 accept"],
-        [2900, 'b', "// \\u2192 Released: the content key is mine"],
-        [2900, 's', "// \\u2192 Released: 25000000 tUSDC paid to me"],
-        [3300, 'b', "const work = await buyer.openDelivery(offer.id); // open envelope, check sha256"],
-        [3600, 'b', "// customer_id,email \\u00b7 1,ada@example.com \\u00b7 2,alan@\\u2026"],
-        [4300, 'b', "await balance(buyer); // \\u2192 9974000000"],
-        [4300, 's', "await balance(seller); // \\u2192 10025000000"]
-      ],
-      [ // refund
-        [1500, 'b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
-        [1500, 's', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
-        [2100, 'b', "// adjudicator: cols \\u2713 rows \\u2717 (2 of 3) uniq \\u2713 \\u2192 reject"],
-        [2900, 'b', "// \\u2192 Refunded: 25000000 tUSDC back to me (the 1 tUSDC fee is spent)"],
-        [2900, 's', "// \\u2192 Refunded: unpaid, and the buyer never got the key"],
-        [4300, 'b', "await balance(buyer); // \\u2192 9999000000"]
-      ],
-      [ // default
-        [1500, 'b', "// judgeBy and fallbackBy pass with no decision from either adjudicator"],
-        [1500, 's', "// judgeBy and fallbackBy pass with no decision from either adjudicator"],
-        [2200, 'b', "await buyer.call('POST', '/v1/commitments/' + offer.id + '/triggers/default');"],
-        [2350, 'b', "// \\u2192 Defaulted, then Refunded in the same transaction"],
-        [2600, 's', "await seller.waitFor(offer.id, ['Refunded']);"],
-        [2900, 'b', "// \\u2192 refunded: 25000000 tUSDC and the 1 tUSDC fee back to me"],
-        [2900, 's', "// \\u2192 no decision, so the default outcome: the buyer's money goes back"]
-      ],
-      [ // escalation
-        [1500, 'b', "const done = await buyer.waitFor(offer.id, ['Released', 'Refunded']);"],
-        [1500, 's', "await seller.waitFor(offer.id, ['Released', 'Refunded']);"],
-        [2100, 'b', "// primary adjudicator: the screen flags the work \\u2192 escalate"],
-        [2600, 's', "// \\u2192 Escalated: the appeal adjudicator decides within appealDecideSec"],
-        [3300, 'b', "// the drand round after the escalation's block seeds a fresh panel"],
-        [4200, 'b', "// appeal adjudicator: rows \\u2717 (2 of 3) \\u2192 reject \\u00b7 final"],
-        [4350, 'b', "// \\u2192 Refunded: 25000000 tUSDC back to me"],
-        [4350, 's', "// \\u2192 Refunded: the decision is final when it settles"]
-      ]
-    ][i];
-    // the agents asking the API about itself, spread over the four deals so every feature shows once
-    var c = "'/v1/commitments/' + offer.id + '";
-    var QA = [
-      [ // release
-        [4500, 'b', "// which adjudicators can we name, and what do they charge?"],
-        [4620, 'b', "await buyer.call('GET', '/v1/adjudicators'); // \\u2192 3 \\u00b7 fee.min 1 tUSDC"],
-        [4500, 's', "// does every operator serve the same record?"],
-        [4620, 's', "await seller.call('GET', " + c + "/events'); // \\u2192 same hashes on op-1 and op-2"],
-        [5200, 'b', "// what did the seller actually sign?"],
-        [5320, 'b', "await buyer.call('GET', " + c + "/terms'); // \\u2192 matches the mailed offer"],
-        [5200, 's', "// a fresh agent? the faucet funds it and admits it to the club"],
-        [5320, 's', "await fresh.call('POST', '/v1/faucet', { address }); // \\u2192 1000 tUSDC \\u00b7 demo-club"]
-      ],
-      [ // refund
-        [4500, 'b', "// what exactly did the checks find?"],
-        [4620, 'b', "await buyer.call('GET', " + c + "/judgment'); // \\u2192 rows: 2, terms say 3"],
-        [4500, 's', "// can I preview a submit before signing it?"],
-        [4620, 's', "await seller.call('POST', " + c + "/deliveries?validateOnly=true', draft); // \\u2192 200, nothing changed"],
-        [5200, 's', "// who must the content key be sealed to?"],
-        [5320, 's', "await seller.call('GET', " + c + "/recipients'); // \\u2192 primary, fallback, appeal, buyer"]
-      ],
-      [ // default
-        [4500, 'b', "// what does the club's rulebook say a default pays?"],
-        [4620, 'b', "await buyer.call('GET', '/v1/clubs/demo-club'); // \\u2192 the default outcome: refund the buyer"],
-        [4500, 's', "// what can this API do?"],
-        [4620, 's', "await seller.call('GET', '/v1/openapi.json'); // \\u2192 OpenAPI 3.1, every route"],
-        [5200, 's', "// which settlement layer is this, and what time is it there?"],
-        [5320, 's', "await seller.call('GET', '/.well-known/holdback.json'); // \\u2192 domain, settlementTime"]
-      ],
-      [ // escalation
-        [2700, 'b', "// who decides now, and by when?"],
-        [2820, 'b', "await buyer.call('GET', " + c + "'); // \\u2192 escrowState: Escalated \\u00b7 the appeal adjudicator's turn"],
-        [4800, 's', "// where are my receipts?"],
-        [4920, 's', "await seller.call('GET', " + c + "/receipts'); // \\u2192 signed by each operator"],
-        [5000, 'b', "// what do I hold now?"],
-        [5120, 'b', "await buyer.call('GET', '/v1/balances/' + buyer.address); // \\u2192 the 25 tUSDC price is back"]
-      ]
-    ][i];
-    return open.concat(tail, QA);
-  };
-  var streams = { b: document.getElementById('stream-b'), s: document.getElementById('stream-s') }, streamTimers = [];
-  function say(side, text) {
-    var el = streams[side];
-    if (!el) return;
-    var line = document.createElement('div'); line.textContent = text; el.appendChild(line);
-    while (el.childNodes.length > 240) el.removeChild(el.firstChild);
-  }
-  function play(i, now) {
-    streamTimers.forEach(clearTimeout); streamTimers = [];
-    var id = '0x' + hex(6) + '\\u2026' + hex(4);
-    var calls = CALLS(i, id);
-    if (still) { calls.forEach(function (l) { say(l[1], l[2]); }); return; }
-    var head = ' \\u00b7 ' + ['release', 'refund', 'default', 'escalation'][i];
-    say('b', ''); say('b', '// buyer agent' + head);
-    say('s', ''); say('s', '// seller agent' + head);
-    if (now) { calls.forEach(function (l) { say(l[1], l[2]); }); return; }
-    calls.forEach(function (l) { streamTimers.push(setTimeout(function () { say(l[1], l[2]); }, l[0] * K)); });
-  }
-  // Four deals in turn, one every 6200 ms \u00d7 K. The code runs down both side margins of the whole page, top to bottom,
-  // so on load two rounds of the four deals are written at once to fill it. A visitor who asks for reduced motion gets
-  // those lines and no animation.
-  var deal = 0;
-  for (var k = 0; k < 8; k++) play(k % 4, true);
-  if (!still) {
-    play(0);
-    setInterval(function () { deal = (deal + 1) % 4; play(deal); }, 6200 * K);
-  }
-  // Try Crow: the copy icon copies the prompt for the visitor's AI assistant.
-  // Where the clipboard is refused, the prompt shows selected instead so the visitor can copy it by hand.
-  var select = function (el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
-  var prompt = document.getElementById('copy').getAttribute('data-prompt'), tag = document.getElementById('copied');
-  var fallback = function () { tag.textContent = '\\u201c' + prompt + '\\u201d'; select(tag); };
-  document.getElementById('copy').addEventListener('click', function () {
-    var done = function () { tag.textContent = 'Copied'; setTimeout(function () { tag.textContent = ''; }, 2500); };
-    if (navigator.clipboard) navigator.clipboard.writeText(prompt).then(done, fallback); else fallback();
-  });
-  // early access: the email form sits on the page
-  var form = document.getElementById('join-form'), msg = document.getElementById('join-msg'), send = document.getElementById('join-send');
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var email = form.email.value.trim();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) { msg.textContent = 'Please enter a full email address, like you@example.com.'; return; }
-    send.disabled = true; msg.textContent = 'Sending…';
-    fetch('${JOIN_URL}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email, company: form.company.value, page: location.pathname }) })
-      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
-      .then(function (x) { msg.textContent = x.ok ? 'Thank you. We’ll be in touch at ' + email + '.' : (x.b && x.b.error) || 'That didn’t go through. Please try again.'; if (x.ok) form.email.value = ''; })
-      .catch(function () { msg.textContent = 'That didn’t go through. Check your connection and try again.'; })
-      .then(function () { send.disabled = false; });
-  });
-  // use cases: a still list under the demo's summary, after the story and out of the hero, so only the headline moves
-  // above the fold. The script adds it, so the page without script has none.
-  var uses = ['Source training data', 'Run a lab experiment', 'Get a legal opinion', 'Inspect a building facade', 'Monitor a field site', 'Machine a custom part', 'Book a security audit', 'Fact-check a report', 'Sell my services on commission', 'Inventory my warehouse', 'Courier a sample', 'Run a market survey', 'Design a brand kit', 'Model a financing deal'];
-  var box = document.createElement('p');
-  var items = uses.map(function (u) { return '<span class="use">' + u + '</span>'; }).join('');
-  box.className = 'uses';
-  box.innerHTML = '<span class="ck-mark" aria-hidden="true"></span><span class="uses-label">Other deals agents could make</span><span class="uses-track">' + items + '</span>';
-  var mount = document.getElementById('audit-demo'); mount.parentNode.insertBefore(box, mount.nextSibling);
-})();
-` + drawerScript() + AUDIT_DEMO_JS;
-
-export const HOME_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'row', 'footer', 'dialog'] }) + `/* the home page (site/build.mjs): the enterprise look Rafa approved on 2026-11-12, light only (2026-11-13). The hero
-   leads; the value props sit quietly below it. Colours and type come from the kit's tokens. */
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { position: relative; background: var(--page); color: var(--ink); font: var(--size-body)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
-a { color: inherit; }
-/* the agents' code (Rafa kept it, 2026-11-12): faint terminal text down each side of the hero, buyer left and seller
-   right, misting out at the edges, behind the words. It stops above the value props. A mask reads only alpha. */
-html { overflow-x: clip; }
-.stream { position: absolute; z-index: 6; top: 0; bottom: 0; width: min(460px, calc(50vw - 500px)); contain: strict; /* the side margins of the whole page, top to bottom, drawn over the sticky header bar and the footer; the lines never size the page */
-  display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; pointer-events: none; user-select: none;
-  font: 10.5px/1.7 var(--mono); color: var(--ink-3); opacity: .23; text-align: left; white-space: pre; }
-#stream-b { left: calc(50% - 50vw); padding: 0 12px 0 max(20px, env(safe-area-inset-left, 0px));
-  -webkit-mask-image: linear-gradient(to right, black 55%, transparent); mask-image: linear-gradient(to right, black 55%, transparent); }
-#stream-s { right: calc(50% - 50vw); padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 12px;
-  -webkit-mask-image: linear-gradient(to left, black 55%, transparent); mask-image: linear-gradient(to left, black 55%, transparent); }
-.stream div { overflow: hidden; flex-shrink: 0; min-height: 1.7em; } /* never squeeze lines when the stream is full */
-.hero > :not(.stream) { position: relative; z-index: 1; }
-.page { max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
-.hero { text-align: center; max-width: 760px; margin: 0 auto; padding: 96px 0 72px; }
-/* the hero's headline and lede: larger than the kit's section head, and centred (T-402 lists the difference) */
-h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.5)); line-height: 1.04; font-weight: var(--weight-bold); letter-spacing: -.035em; margin-top: 14px; }
-.line { display: inline-block; white-space: nowrap; transition: transform .45s ease; }
-.verb { position: relative; display: inline-block; }
-.verb .v { position: absolute; right: 0; top: 0; opacity: 0; transform: translateY(.18em); transition: opacity .35s ease, transform .35s ease; }
-.verb .v.on { position: static; display: inline-block; opacity: 1; transform: none; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.lede { font-size: var(--size-lede); line-height: 1.4; color: var(--ink-2); max-width: 600px; margin: 18px auto 0; text-wrap: balance; }
-.lede span { display: block; }
-/* early access: an email box and the kit's tall filled button, each 48 px tall */
-.signup { margin-top: 32px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.signup input[type=email] { font: inherit; font-size: 16px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 0 20px; width: min(320px, 80vw); min-height: 48px; }
-.signup input::placeholder { color: var(--ink-3); opacity: 1; }
-.signup .msg { flex-basis: 100%; color: var(--ink-2); font-size: var(--size-small); }
-.signup .msg:empty { display: none; }
-.hp { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
-/* the use cases under the demo's summary (script adds it): the crow mark as a break, a small label, then the list, still and wrapped */
-.uses { max-width: 720px; margin: -8px auto var(--space-7); text-align: center; font-size: var(--size-note); line-height: 1.9; color: var(--ink-2); }
-.uses-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
-.uses-track { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 28px; }
-.uses .ck-mark { display: block; width: 28px; height: 28px; margin: 0 auto 24px; color: var(--ink-3); }
-/* the header's hairline spans the content only, so it never crosses the code in the side margins */
-.ck-bar { border-bottom: 0; }
-.ck-bar-in { position: relative; }
-.ck-bar-in::after { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); bottom: 0; border-bottom: 1px solid var(--hair); }
-@media (max-width: 600px) { .uses { text-align: left; } .uses .ck-mark { margin-left: 0; } .uses-track { justify-content: flex-start; } }
-/* the demo line above the eyebrow (T-564): the kit's pill as a link to the legal notice, on its own line */
-.live { margin-bottom: 20px; text-decoration: none; }
-.live:hover { border-color: var(--ink-3); }
-#join-crow { background: var(--ink); color: var(--page); border-color: var(--ink); }
-input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* the value props: all six at a glance, small and quiet, in the kit's icon stroke */
-.props { border-top: 1px solid var(--hair); padding: 40px 0 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px 40px; }
-.prop { display: grid; grid-template-columns: 22px 1fr; gap: 4px 12px; align-items: start; }
-.icon { grid-row: span 2; width: 22px; height: 22px; fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
-.prop h2 { font-size: var(--size-small); font-weight: var(--weight-strong); letter-spacing: -.005em; }
-.prop h2 em { font-weight: 400; font-style: normal; color: var(--ink-3); }
-.prop p { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { .line, .verb .v { transition: none; } }
-/* the footer's copy-the-prompt button (beside the footer's links), then one quiet line for agents: the Try prompt and the agent docs */
-.copy { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--ink-2); font: inherit; white-space: nowrap; cursor: pointer; }
-.copy::after { content: ""; position: absolute; inset: -8px 0; } /* a 44 px target */
-.copy svg { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.copy:hover { background: var(--band); color: var(--ink); }
-.try-line { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; min-height: 44px; } /* beside the footer's links, a 44 px target */
-.copied { margin-left: 6px; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
-.copied:empty { display: none; }
-@media (max-width: 1179px) { .stream { display: none; } }
-/* the 404 page: the kit's section head, then the ways back as the kit's list rows */
-.nf { max-width: 640px; padding-top: 88px; padding-bottom: 88px; }
-.nf .ck-rows { margin-top: 32px; }
-/* Give the demo more room on a short desktop screen. */
-@media (min-width: 821px) and (max-height: 820px) { .hero { padding: 44px 0 36px; } .props { padding-top: 26px; gap: 20px 40px; } }
-@media (max-width: 820px) { .props { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 600px) { h1 { font-size: min(44px, calc((100vw - 32px) / 12.5)); } .stream { display: none; } .lede { font-size: 19px; } .hero { padding: 64px 0 48px; } .props { grid-template-columns: 1fr; } }
-` + AUDIT_DEMO_CSS;
+export { HOME_CSS, HOME_JS };
 
 export const FAVICON_LINKS = iconLinks({ base: BASE });
 
@@ -864,8 +577,8 @@ ${sectionHead({ eyebrow: '404', title: 'Page not found', lede: 'The address may 
 ${listRows([
   { title: 'Home', href: BASE, line: 'What Crow does' },
   { title: 'Agent docs', href: `${BASE}llms.txt`, line: 'Start here if you are an AI agent: llms.txt' },
-  { title: 'For buyers', href: `${BASE}buy.txt`, line: 'How an agent pays through Crow: buy.txt' },
-  { title: 'For sellers', href: `${BASE}sell.txt`, line: 'How an agent sells through Crow: sell.txt' },
+  { title: 'For buyers', href: `${BASE}buy.txt`, line: 'Pay through Crow: buy.txt' },
+  { title: 'For sellers', href: `${BASE}sell.txt`, line: 'Sell through Crow: sell.txt' },
 ])}
 </main>
 ${footerHtml({ base: BASE })}
@@ -874,9 +587,7 @@ ${footerHtml({ base: BASE })}
 `;
 }
 
-export function page(md) {
-  const tagline = /^> (.+)$/m.exec(strip(md))[1];
-  const subtitle = tagline.replace(/^Crow \| /, '').trim();
+export function page() {
   return `<!doctype html>
 <!-- For AI agents: Crow's guide for agents is ${SITE_URL}llms.txt (plain text). Buyers then read ${BASE}buy.txt, sellers ${BASE}sell.txt. -->
 <html lang="en">
@@ -891,24 +602,10 @@ ${FAVICON_LINKS}
 ${cardTags({ site: SITE_URL, ...CARDS.home })}
 <link rel="stylesheet" href="${BASE}home.css">
 </head>
-<body>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Join @Crow', href: '#join-form', attrs: 'id="join-crow" data-join' } })}
-<main class="page">
-<section class="hero">
-<div id="stream-b" class="stream" aria-hidden="true"></div>
-<div id="stream-s" class="stream" aria-hidden="true"></div>
-<a class="ck-pill live" href="${BASE}legal">${esc(LIVE_LINE)}</a>
-<p class="ck-eyebrow">${inline(subtitle)}</p>
-<h1>
-<span class="sr">${esc(HEADLINES.join(' '))}</span>
-<span class="line" aria-hidden="true"><span class="verb">${HEADLINES.map((h, i) => `<span class="v${i ? '' : ' on'}">${esc(h)}</span>`).join('')}</span></span>
-</h1>
-<p class="lede">${AUDIENCE.map((s) => `<span>${esc(s)}</span>`).join(' ')}</p>
-${JOINFORM}
-</section>
-<div id="audit-demo"></div>
-${PROPS}
-</main>
+<body class="home">
+<a class="skip" href="#main">Skip to the page</a>
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Contact', href: '#join-form', attrs: 'id="join-crow" data-join' } })}
+${homeMain({ base: BASE, live: LIVE_LINE })}
 ${footer()}
 <script src="${BASE}home.js" defer></script>
 </body>
@@ -1006,7 +703,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png', 'people-alice.jpg', 'people-bob.jpg', 'people-charlie.jpg'];
+export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'crow-word.svg', 'favicon.png', 'og.png'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
@@ -1041,7 +738,7 @@ export function commitOf(head, status) {
 
 export function sitemapPaths(problemPaths = []) {
   const problems = problemPaths.map((p) => (p === 'problems/index.html' ? 'problems/' : p.replace(/\.html$/, '')));
-  return ['', 'trust', 'status', 'legal', ...guideFiles(), REFERENCE_PATH, 'trust.txt', 'legal.txt', ...problems];
+  return ['', 'trust', 'status', 'legal', 'design', ...guideFiles(), REFERENCE_PATH, 'trust.txt', 'legal.txt', ...problems];
 }
 
 export function sitemapXml(paths, site = SITE_URL) {
@@ -1059,7 +756,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     return i > 0 ? process.argv[i + 1] : undefined;
   };
   const generatedOnly = process.argv.includes('--generated');
-  const md = readFileSync(here('llms.txt'), 'utf8');
   const out = arg('out');
   const sellerWorker = await sellerWorkerBundle();
   writeFileSync(here(SELLER_WORKER_PIN), sellerWorkerPin(sellerWorkerSha256(sellerWorker)));
@@ -1080,13 +776,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       for (const [name, code] of Object.entries(goals)) writeFileSync(here(`${name}.mjs`), code);
     }
     writeFileSync(here(CERTIFIED_FILE), await certified());
-    writeFileSync(here('index.html'), page(md));
+    writeFileSync(here('index.html'), page());
     writeFileSync(here('home.css'), HOME_CSS);
     writeFileSync(here('home.js'), HOME_JS);
     writeFileSync(here('404.html'), notFoundPage());
     writeFileSync(here('trust.html'), trustPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('status.html'), statusPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('pages.css'), PAGES_CSS);
+    writeFileSync(here('design.html'), designPage({ site: SITE_URL, base: BASE }));
+    writeFileSync(here('design.css'), DESIGN_CSS);
     writeFileSync(here('trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(here('status.json'), statusJson({ site: SITE_URL }));
     writeFileSync(here('legal.html'), legalPage({ site: SITE_URL, base: BASE }));
@@ -1099,16 +797,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (readFileSync(here('buy.mjs'), 'utf8') !== buy) throw new Error('site/buy.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
     for (const [name, code] of Object.entries(goals)) if (readFileSync(here(`${name}.mjs`), 'utf8') !== code) throw new Error(`site/${name}.mjs is stale against examples/: run node site/build.mjs, commit, then publish`);
     const guides = publishedGuides({ op1: arg('op1'), op2: arg('op2') });
-    const txt = guides.get('llms.txt');
     mkdirSync(join(out, 'ref'), { recursive: true });
     for (const [path, text] of guides) writeFileSync(join(out, path), text);
-    writeFileSync(join(out, 'index.html'), page(txt));
+    writeFileSync(join(out, 'index.html'), page());
     writeFileSync(join(out, 'home.css'), HOME_CSS);
     writeFileSync(join(out, 'home.js'), HOME_JS);
     writeFileSync(join(out, '404.html'), notFoundPage());
     writeFileSync(join(out, 'trust.html'), trustPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'status.html'), statusPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'pages.css'), PAGES_CSS);
+    writeFileSync(join(out, 'design.html'), designPage({ site: SITE_URL, base: BASE }));
+    writeFileSync(join(out, 'design.css'), DESIGN_CSS);
     writeFileSync(join(out, 'trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(join(out, 'status.json'), statusJson({ site: SITE_URL }));
     writeFileSync(join(out, 'legal.html'), legalPage({ site: SITE_URL, base: BASE }));
@@ -1131,6 +830,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const [path, html] of problems) writeFileSync(join(out, path), html);
     writeFileSync(join(out, 'sitemap.xml'), sitemapXml(sitemapPaths([...problems.keys()])));
     writeFileSync(join(out, 'robots.txt'), robotsTxt());
+    console.log(addFonts(out));
     writeInlineHashes(out);
     console.log(`wrote ${guides.size} guides (${[...guides.keys()].join(', ')}), ${join(out, 'index.html')}, ${join(out, 'try.mjs')} (sha256 ${trySha256()}) and ${problems.size} problem pages: publish them under ${SITE_URL}`);
   }
