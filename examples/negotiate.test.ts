@@ -350,6 +350,7 @@ describe('pnpm demo:negotiate, two agents over Crow on SimChain (T-724)', () => 
     expect(r.out).toContain('not a record of how it decided');
     expect(r.out).toContain('"It arrives in time." (shown here only: signing is the answer the other agent gets)');
     expect(r.record.outcome.state).toBe('Released');
+    expect(r.record.world).toBe('SimChain');
   }, 60_000);
 
   it.each([

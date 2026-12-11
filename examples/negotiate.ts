@@ -52,6 +52,11 @@ function options(args: string[]): Options | string {
   }
 }
 
+export function onlyThese(loaded: readonly string[]): void {
+  const meant = (process.env['HOLDBACK_OPERATORS'] ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  if (meant.join() !== loaded.join()) throw new Error(`the operator addresses loaded before this command chose its world (${loaded.join(', ')}), so it stops here: nothing was sent`);
+}
+
 export async function simWorld(faucetPerClient?: number): Promise<() => Promise<void>> {
   const { MemoryStorage, PublicWorld } = await import('@holdback/demo-cloud');
   const { serveTwoOrigins } = await import('./two-origins.ts');
@@ -144,6 +149,7 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
   const { buy, FEES_MAX, Party, sell, settled, who } = await import('./negotiate-parties.ts');
   const { modelNegotiator } = await import('./negotiate-live.ts');
   const { at, plain, say, short } = kit;
+  onlyThese(kit.OPERATORS);
 
   const discovery = (await (await fetch(`${kit.OPERATORS[0]}/.well-known/holdback.json`)).json()) as J;
   const liveJudges = discovery.demo?.judges?.panel === 'live';
