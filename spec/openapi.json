@@ -4803,7 +4803,7 @@
         "properties": {
           "schemaVersion": {
             "const": "0.9",
-            "description": "The signed encoding and EIP-712 domain version these terms are settled under (0.9 since schema v0.26, ADR-0048)"
+            "description": "The signed encoding and EIP-712 domain version these terms are settled under (0.9 since schema v0.25, ADR-0048)"
           },
           "id": {
             "$ref": "#/components/schemas/Hex32",
