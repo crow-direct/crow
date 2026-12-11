@@ -177,6 +177,13 @@ A later deploy is step 5's command without `--check-only`. It refuses while a de
 
 Workers rules learned the hard way (T-029, T-233): generate no code, at startup or inside a request. Core's validators are compiled ahead of time (T-233): a compile inside a request fails with error 1101, and one at startup spends the 1 s startup CPU limit (code 10021). A failed Durable Object alarm must be re-armed. Deploy only from a branch that has merged main, or a deploy can drop the custom domains.
 
+## The site's typeface
+
+The site is set in ABC Areal, which Dinamo gives away for free. Its terms forbid a public repository, so the two font files and the terms are in crow-ops-private `brand/fonts/areal/`.
+
+- **The deploy adds them.** `pnpm site:deploy` copies the files from `reports/crow-private/brand/fonts/areal/` in the main checkout, or from the folder `CROW_FONTS_DIR` names. Its output says whether ABC Areal is in the build.
+- **Without the files the deploy still runs,** and every page shows Arial. An automatic deploy has no copy of the private repository, so it needs a step that sets `CROW_FONTS_DIR` before anyone switches it on.
+
 ## Automatic deploys
 
 `.github/workflows/deploy.yml` ships switched off. Switched on, it deploys the Workers after CI passes on main (crow#1094). It runs the same three commands as "Deploy" above, with their pre-flight, deal guard, smoke deal and automatic rollback, and adds no deploy logic of its own:

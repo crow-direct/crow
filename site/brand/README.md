@@ -32,7 +32,7 @@ They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus An
 ## Typefaces
 
 - **The name** is D-DIN Bold, written "Crow" (Rafa, 2026-12-11). It is drawn as outlines in `site/crow-word.svg`, so no page loads a font for it. D-DIN is under the SIL Open Font License. Set the name beside the mark; never retype it in another face.
-- **Everything else** is ABC Areal (Dinamo), regular and medium (Rafa, 2026-12-11). Its web licence is not bought yet, so the site serves no font file and Arial shows. Never commit the font files, embed them in a page or serve them from this repository: the licence forbids all three. When the licence is bought, the files come from outside the repository and only `--font` is affected.
+- **Everything else** is ABC Areal (Dinamo), regular and medium (Rafa, 2026-12-11). Dinamo gives it to everybody for free; its licensing terms (section 8.12) include a web licence for one domain, and crow.direct is ours. The terms forbid a public repository, so never commit the font files here, convert them or embed them in an artifact. The private repository keeps them, and the site deploy adds them (`site/fonts.mjs`). A build without them shows Arial.
 - **Code** is the system's monospace face.
 
 ## The tokens

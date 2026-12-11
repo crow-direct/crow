@@ -14,8 +14,7 @@
   /* one seasonal accent at a time, by the date in Berlin (Mar 1, Jun 1, Sep 1, Dec 1); a small pill, a thin rule, a
      labelled chart series or the season's drawing; never body text, a large area or a state */
   --accent-spring: #6f7a14; --accent-summer: #8f6c14; --accent-autumn: #a55a17; --accent-winter: #24466e;
-  /* ABC Areal is the chosen face (README.md, "Typefaces"); until its web licence is bought the site serves no font file
-     and Arial shows */
+  /* the site deploy adds the ABC Areal files (README.md, "Typefaces"); without them Arial shows */
   --font: "ABC Areal", Arial, "Helvetica Neue", Helvetica, sans-serif;
   --display: var(--font);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
