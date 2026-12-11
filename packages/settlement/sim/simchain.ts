@@ -80,7 +80,7 @@ export const DEFAULT_EXPIRY_MARGIN_SEC = 86_400;
 const SIM_CODE = '0xfe';
 
 export function authorizationExpiry(terms: AnyCommitmentTerms, marginSec: number = DEFAULT_EXPIRY_MARGIN_SEC): Timestamp {
-  return toTimestamp(Date.parse(terms.timing.fallbackBy) + (terms.timing.appealDecideSec + marginSec) * 1000);
+  return toTimestamp(Date.parse(terms.timing.fallbackBy) + (terms.timing.appealDecideSec + terms.timing.rejectGraceSec + marginSec) * 1000);
 }
 
 export type JournalEntry =

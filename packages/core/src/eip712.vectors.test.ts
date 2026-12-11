@@ -70,17 +70,17 @@ const values: Record<string, Hex32> = {
 };
 
 const pins: Record<string, Hex32> = {
-  commitmentId: '0xaa5d018d99b55e9a09c1cd916d6e3185e52b9b0286b174c292567c991f8b923f',
-  schemaVersionHash: '0x15e7a716d821b9602c70f6d0f574efbb8147fb465215d43354c7b3e69d03ed92',
-  termsDigest: '0x2bb88f88c30641ab49ab6823d4cf2e692d1772f9137f681191123f4c19b46724',
-  deliveryHash: '0x066268f079f4bb4793fabf3fa8dd9747532bd69048bc3ff099f83b74799f04f8',
-  decisionDigest: '0x64343a2c8fff8bf7562a10e502a2fad78cda9674368b1c7cb4a893c8fd5459e1',
-  acceptanceDigest: '0x816923467536d8459e2cb690cea9439b7a31fa2cb9dfcd6ca0c62240c4d6e1c0',
-  agreeDigest: '0x5970a7aa087444ecfc533eb1c1bbfff3fe736922db3208b37707fb5c402b022b',
-  earlyAcceptDigest: '0x797d9eab50f3743a32aa900fb6d1652d486b9a7a117032288d8644ff5965fc58',
-  mutualDigest: '0x7a435893e73e059cbc988c3e29754dc13c95c14f9067cdd8bf22df53cea02aa5',
-  appealDigest: '0x55838aa7f5437ab2dc68d37668acc76eaa26bedfefa0ffd24fd517c55e7a4744',
-  panelSeed: '0x49566397618363247d353cc28e612aaceecc13dbbf17727b21034147547af0ad',
+  commitmentId: '0xb9da094d04d7bca3c0ecd3af9baa7215c4e45bae19ac48c0ee0acfaa90248e83',
+  schemaVersionHash: '0x244cb653b9722282a2238aa282e2dfe99032bfd1e9e0c158d0dcc8045ad18587',
+  termsDigest: '0xe6f541013d2bb7d9b23ce170e0a68ecd9b92b397ab4f9a16b058fb5667edde7d',
+  deliveryHash: '0x5b41a2b8b3205328b6d5537226291374ea64edd603bfa8935d759f72b3ff6d11',
+  decisionDigest: '0x311e27db80c9fa930872c6d7d0de9f1e9ebd0784a426399e9a7acf6db9c7d779',
+  acceptanceDigest: '0xc7cd11c9c7cd41c931b26d0b09d39d873ad69f551696a49a213d6989b71f6a54',
+  agreeDigest: '0x5771dda238da5b0ccb295eac4c1d89618e7e32954d4b7ec9bb6c6a3b52239429',
+  earlyAcceptDigest: '0x3f69bc7d80b0cbd233a5dcbce499934eddb3a03f194b2408bfe63fc19860beb4',
+  mutualDigest: '0xb65dd39bf96441eac75af804e2c6f4630bf0aec8e08fc10bc1689173de9df6eb',
+  appealDigest: '0xa5d136984b932e782622a966636c5db86d6e27f5216e544adb742a615bd1bc97',
+  panelSeed: '0x0e0307007d8c5dccc8aaa5448e932d5da39d5e27e10261bc6918de4ec6ebda9a',
 };
 
 describe('cross-language vectors (Vectors.t.sol)', () => {
@@ -175,14 +175,14 @@ const standingValues: Record<string, Hex32> = {
 };
 
 const standingPins: Record<string, Hex32> = {
-  templateHash: '0x071d690e6444834e84c36aaf51ac0a2c870fda94e33344044c48c8fbf53e24c8',
-  templateDigest: '0x031fa4e3462c3f5004485f3b008cc6db3ad14172e2fc7a5e84131afab3fc39ee',
-  revokeDigest: '0x4a51d240561fa1dabf9654a5868a929df757925183361fc330c363dcc5baa447',
+  templateHash: '0xcdac633cf795f8c201e7226263467d3cb2c2a1941152688775622d22b3835c1d',
+  templateDigest: '0x046ee5c45d6c9f510070d05f6a1814982172fbf20786d029592b6a9ac5ec003f',
+  revokeDigest: '0x54665552885cc418315cea2889361bb1ba9c258f103b57cb71c8a9b658dd9dc6',
   retireDigest: '0x1ff100a7dc122be06ffd4044bfba7a3c4eb154996b5f7550ea4bb7d7a6d8c10f',
-  takeNonce: '0x4ae1b56fe93213e2dae1bb08b2b87050acaeaccc2893f347d0b5d0f1c6813446',
-  takeCommitmentId: '0x4524262835512bdbda5594f8533a7245d6ccddfc547bded422d94d28e9c39607',
-  takeTermsDigest: '0xe657a52acfbfe4752c32c4e61aac46962413158de288eb2ebc5166e66083c4eb',
-  takeDeliveryHash: '0x74c4715dad3e71dc0e23328e80046d860417a2e6cb339d5c7fea228096769e4a',
+  takeNonce: '0x1ba82909d8cf26f69d49eea5f5442d1ccfa352b47b46d62921b9c10572daf1b5',
+  takeCommitmentId: '0x92b150f3e8b4dd949160f381695a2921610b76d10bb216b994af7b5bccf8ac09',
+  takeTermsDigest: '0x4060c3f171b53c9bc58cbcfed37278bc79138a71b51fdc6bb8312809167ff76d',
+  takeDeliveryHash: '0x0b4859fb29f3bb23efa4a1dbab7f561df3042f264cf87291793b7173ababdfac',
 };
 
 describe('standing offer vectors (StandingOfferVectors.t.sol)', () => {

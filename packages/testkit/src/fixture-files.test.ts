@@ -57,7 +57,7 @@ describe('fixtures/terms', () => {
   it('clean-customers-2000 builds terms that parse as a commitment and that core offer accepts under the club rulebook', () => {
     const p = params();
     const terms = termsFromTemplate(loadTermsFile(TERMS), p);
-    expect(terms.schemaVersion).toBe('0.8');
+    expect(terms.schemaVersion).toBe('0.9');
     expect(terms.price).toEqual({ token: 'tUSD', amount: '2000000000' });
     expect(terms.adjudication.fee).toEqual({ token: 'tUSD', amount: '50000000' });
     expect(terms.acceptance.deterministicChecks.map((c) => c.id)).toEqual(['cols', 'rows', 'uniq', 'dates', 'id_nulls', 'name_nulls', 'email_nulls', 'emails', 'hidden']);
@@ -69,7 +69,7 @@ describe('fixtures/terms', () => {
       judgeBy: '2026-11-03T09:02:00Z',
       fallbackBy: '2026-11-03T09:04:00Z',
       appealWindowSec: 0,
-      appealDecideSec: 300,
+      appealDecideSec: 300, rejectGraceSec: 0,
       maxSubmissions: 1,
     });
     const id = commitmentId(terms);

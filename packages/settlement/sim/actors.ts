@@ -158,7 +158,7 @@ export class Deal {
     const now = chain.now();
     const tag = options.tag ?? '0';
     this.terms = {
-      schemaVersion: '0.8',
+      schemaVersion: '0.9',
       clubId: options.club.id,
       rulebookHash: options.club.rulebookHash,
       buyer: cast.buyer.address,
@@ -185,6 +185,7 @@ export class Deal {
         fallbackBy: plusSeconds(now, 4800),
         appealWindowSec: 0,
         appealDecideSec: 300,
+        rejectGraceSec: 0,
         maxSubmissions: 1,
       },
       settlement: { mode: 'guaranteed_on_decision', token: TOKEN },

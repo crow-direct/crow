@@ -5,7 +5,7 @@ import type { CommitmentTerms } from './types.js';
 
 const A = (n: string) => `0x${n.repeat(40)}` as const;
 const terms = {
-  schemaVersion: '0.8',
+  schemaVersion: '0.9',
   clubId: 'club',
   rulebookHash: `0x${'11'.repeat(32)}`,
   buyer: A('1'),
@@ -16,7 +16,7 @@ const terms = {
   acceptance: { deterministicChecks: [], rubric: { criteria: [{ id: 'q', description: 'q', weight: 1, anchors: { '0': 'no', '4': 'yes' } }], passThreshold: 300 } },
   price: { token: A('a'), amount: '100' },
   adjudication: { adjudicator: A('4'), fallbackAdjudicator: A('5'), appealAdjudicator: A('6'), policyId: 'p', fee: { token: A('a'), amount: '1' }, registryHash: `0x${'22'.repeat(32)}`, policyHash: `0x${'33'.repeat(32)}` },
-  timing: { offerExpiresAt: '2026-01-01T00:15:00Z', fundBy: '2026-01-01T00:30:00Z', deliverBy: '2026-01-01T01:00:00Z', judgeBy: '2026-01-01T01:10:00Z', fallbackBy: '2026-01-01T01:20:00Z', appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
+  timing: { offerExpiresAt: '2026-01-01T00:15:00Z', fundBy: '2026-01-01T00:30:00Z', deliverBy: '2026-01-01T01:00:00Z', judgeBy: '2026-01-01T01:10:00Z', fallbackBy: '2026-01-01T01:20:00Z', appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
   settlement: { mode: 'guaranteed_on_decision', token: A('a') },
   remedy: { onReject: 'full_refund' },
   disclosure: { level: 'public' },

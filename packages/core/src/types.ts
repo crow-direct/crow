@@ -143,6 +143,7 @@ export interface Timing {
   fallbackBy: Timestamp;
   appealWindowSec: number;
   appealDecideSec: number;
+  rejectGraceSec: number;
   maxSubmissions: 1;
   disputeBy?: Timestamp;
   disputeJudgeSec?: number;
@@ -150,7 +151,7 @@ export interface Timing {
 }
 
 export interface CommitmentTerms {
-  schemaVersion: '0.8';
+  schemaVersion: '0.9';
   clubId: string;
   rulebookHash: Hex32;
   buyer: Address;

@@ -125,7 +125,7 @@ export class EvmDeal {
     const now = chain.now();
     const amt = (v: bigint) => ({ token: chain.token, amount: v.toString() }) as TokenAmount;
     this.terms = {
-      schemaVersion: '0.8',
+      schemaVersion: '0.9',
       clubId: club.id,
       rulebookHash: club.rulebookHash,
       buyer: cast.buyer.address,
@@ -144,7 +144,7 @@ export class EvmDeal {
         registryHash: canonicalKeccak({ registry: 'evm' }),
         policyHash: canonicalKeccak({ policy: 'evm' }),
       },
-      timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
+      timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
       settlement: { mode: 'guaranteed_on_decision', token: chain.token },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },

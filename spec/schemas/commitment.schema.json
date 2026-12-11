@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.23/commitment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.24/commitment.schema.json",
   "title": "Commitment (terms + EIP-712 signatures)",
   "type": "object",
   "required": [
@@ -27,8 +27,8 @@
   "description": "Two wire forms with one ID (ADR-0024): at disclosure level public the bodies travel in the clear as deliverable and acceptance; at private and judgment they travel only as privateTerms ciphertext, whose hashes are the same deliverableHash and acceptanceHash, so operators never see them. A party that opens privateTerms holds the plaintext form of the same commitment. A third form appears only after the deal's final state: prunedTerms carries the two body hashes, and neither the bodies nor privateTerms is served (ADR-0058).",
   "properties": {
     "schemaVersion": {
-      "const": "0.8",
-      "description": "The signed encoding and EIP-712 domain version these terms are settled under (0.8 since schema v0.11, ADR-0033)"
+      "const": "0.9",
+      "description": "The signed encoding and EIP-712 domain version these terms are settled under (0.9 since schema v0.24, ADR-0048)"
     },
     "id": {
       "$ref": "common.schema.json#/$defs/Hex32",
@@ -252,6 +252,7 @@
         "fallbackBy",
         "appealWindowSec",
         "appealDecideSec",
+        "rejectGraceSec",
         "maxSubmissions"
       ],
       "properties": {
@@ -278,6 +279,12 @@
         "appealDecideSec": {
           "type": "integer",
           "minimum": 1
+        },
+        "rejectGraceSec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Seconds a reject holds the price before the refund (ADR-0048). 0: a reject refunds at once. Above 0: the decider's fee is paid at the reject, and until the period ends the buyer alone may accept the posted delivery at the agreed price, or both parties may sign a settlement; from the end anyone triggers the refund. The largest value is the window type's (uint32)"
         },
         "maxSubmissions": {
           "type": "integer",

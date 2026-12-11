@@ -680,7 +680,7 @@ export class StubSettlement {
   private stubTerms(seller: string, now: Timestamp): CommitmentTerms {
     const { adjudicators } = this.scenario;
     return {
-      schemaVersion: '0.8',
+      schemaVersion: '0.9',
       clubId: STUB_CLUB_ID,
       rulebookHash: rulebookHash(STUB_RULEBOOK),
       buyer: this.address(this.scenario.parties.buyer),
@@ -707,6 +707,7 @@ export class StubSettlement {
         fallbackBy: plus(now, 3600 + 1200),
         appealWindowSec: 0,
         appealDecideSec: 300,
+        rejectGraceSec: 0,
         maxSubmissions: 1,
       },
       settlement: { mode: 'guaranteed_on_decision', token: TOKEN },

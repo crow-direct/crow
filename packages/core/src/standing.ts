@@ -36,6 +36,7 @@ export interface TimingOffsets {
   fallbackBy: number;
   appealWindowSec: number;
   appealDecideSec: number;
+  rejectGraceSec: number;
   maxSubmissions: 1;
   disputeBy?: number;
   disputeJudgeSec?: number;
@@ -128,6 +129,7 @@ function atEpoch(o: StandingOffer): CommitmentTerms {
       fallbackBy: after(EPOCH, t.fallbackBy),
       appealWindowSec: t.appealWindowSec,
       appealDecideSec: t.appealDecideSec,
+      rejectGraceSec: t.rejectGraceSec,
       maxSubmissions: t.maxSubmissions,
       ...(t.disputeBy ? { disputeBy: after(EPOCH, t.disputeBy) } : {}),
       ...(t.disputeJudgeSec !== undefined ? { disputeJudgeSec: t.disputeJudgeSec } : {}),
@@ -198,6 +200,7 @@ export function templateFrom(t: CommitmentTerms, o: { rules: Address; expiresAt:
         fallbackBy: off(timing.fallbackBy),
         appealWindowSec: timing.appealWindowSec,
         appealDecideSec: timing.appealDecideSec,
+        rejectGraceSec: timing.rejectGraceSec,
         maxSubmissions: timing.maxSubmissions,
         ...(timing.disputeBy ? { disputeBy: off(timing.disputeBy) } : {}),
         ...(timing.disputeJudgeSec !== undefined ? { disputeJudgeSec: timing.disputeJudgeSec } : {}),
@@ -229,6 +232,7 @@ export function takeTerms(o: StandingOffer, fill: TakeFill, sellerContract: Addr
       fallbackBy: after(at, t.fallbackBy),
       appealWindowSec: t.appealWindowSec,
       appealDecideSec: t.appealDecideSec,
+      rejectGraceSec: t.rejectGraceSec,
       maxSubmissions: t.maxSubmissions,
       ...(t.disputeBy ? { disputeBy: after(at, t.disputeBy) } : {}),
       ...(t.disputeJudgeSec !== undefined ? { disputeJudgeSec: t.disputeJudgeSec } : {}),
@@ -273,6 +277,7 @@ export const STANDING_OFFER_ABI = {
         { name: 'fallbackBy', type: 'uint64' },
         { name: 'appealWindowSec', type: 'uint64' },
         { name: 'appealDecideSec', type: 'uint64' },
+        { name: 'rejectGraceSec', type: 'uint64' },
         { name: 'maxSubmissions', type: 'uint8' },
         { name: 'disputeBy', type: 'uint64' },
         { name: 'disputeJudgeSec', type: 'uint64' },
@@ -338,6 +343,7 @@ export function standingOfferView(o: StandingOffer) {
       fallbackBy: BigInt(typed.timing['fallbackBy']!),
       appealWindowSec: BigInt(typed.timing['appealWindowSec']!),
       appealDecideSec: BigInt(typed.timing['appealDecideSec']!),
+      rejectGraceSec: BigInt(typed.timing['rejectGraceSec']!),
       maxSubmissions: Number(typed.timing['maxSubmissions']),
       disputeBy: BigInt(typed.timing['disputeBy']!),
       disputeJudgeSec: BigInt(typed.timing['disputeJudgeSec']!),
@@ -401,7 +407,7 @@ const TYPE = {
   encryptedKey: 'EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)',
   adjudication: 'Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)',
   timingOffsets:
-    'TimingOffsets(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)',
+    'TimingOffsets(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)',
   ciphertext: 'Ciphertext(string uri,string sha256,uint64 bytes,string cipher)',
   standingDelivery: 'StandingDelivery(Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)',
   standingOffer:
@@ -420,8 +426,8 @@ export function templateHashOfView(o: StandingBlob['offer']): Hex32 {
   const t = o.timing;
   const timing = keccak256(
     enc(
-      ['bytes32', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint8', 'uint64', 'uint64', 'uint64'],
-      [typeHash(TYPE.timingOffsets), t.offerExpiresAt, t.fundBy, t.deliverBy, t.judgeBy, t.fallbackBy, t.appealWindowSec, t.appealDecideSec, t.maxSubmissions, t.disputeBy, t.disputeJudgeSec, t.disputeFallbackSec],
+      ['bytes32', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint64', 'uint8', 'uint64', 'uint64', 'uint64'],
+      [typeHash(TYPE.timingOffsets), t.offerExpiresAt, t.fundBy, t.deliverBy, t.judgeBy, t.fallbackBy, t.appealWindowSec, t.appealDecideSec, t.rejectGraceSec, t.maxSubmissions, t.disputeBy, t.disputeJudgeSec, t.disputeFallbackSec],
     ),
   );
   const d = o.delivery[0];

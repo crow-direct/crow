@@ -26,6 +26,7 @@
     "fallbackBy": "2026-11-02T10:04:00Z",
     "appealWindowSec": 0,
     "appealDecideSec": 300,
+    "rejectGraceSec": 0,
     "maxSubmissions": 1
   },
   "settlement": {

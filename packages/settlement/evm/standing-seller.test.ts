@@ -13,7 +13,7 @@ describe('the pinned standing seller (T-549)', () => {
     const built = (JSON.parse(readFileSync(artifact, 'utf8')) as { bytecode: { object: Hex } }).bytecode.object;
     const code = (c: Hex) => c.slice(0, c.length - (parseInt(c.slice(-4), 16) + 2) * 2);
     expect(code(built)).toBe(code(STANDING_SELLER_CREATION_CODE));
-    expect(STANDING_SELLER_CREATION_CODE_HASH).toBe('0x0366811eb16ccee06c5c7ad013a8f23dd1086d0378ee50ade9e1c2ab7d2537c9');
+    expect(STANDING_SELLER_CREATION_CODE_HASH).toBe('0x3d61a2ad90a45acfe34af4dfae06c7a37ad06a781695cb02c63be817b6fca2f1');
   });
 
   it('the address is CREATE2 through the deterministic deployer at salt 0 over the code and the key, and the deployment carries exactly that', () => {

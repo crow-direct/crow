@@ -110,6 +110,8 @@ export const PHASE_ONE_NO_APPEAL =
 export const APPEAL_WINDOW_PROBLEM =
   'timing.appealWindowSec must be 0: there is no party appeal, so the first decision is final, and the phase-one contracts refuse any other appeal window (ADR-0033 §2b, crow-spec ADR-0072)';
 
+export const REJECT_GRACE_PROBLEM = 'timing.rejectGraceSec must be 0: this settlement refunds a reject at once (ADR-0048)';
+
 export type EscrowEvent =
   | { type: 'adjudicator_accept'; at: Timestamp; message: AdjudicatorAcceptance; unencumberedBond: TokenAmount }
   | { type: 'agree'; at: Timestamp; message: Agree; buyerScope: Scope; spentToday: TokenAmount; memberAdmitted: boolean }
@@ -191,6 +193,7 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   if ((level === 'public') === isSealed(terms)) return fail('invalid_terms', level === 'public' ? 'a public commitment carries its bodies in the clear, not privateTerms' : `a ${level} commitment carries its bodies only as privateTerms`);
 
   if (terms.timing.appealWindowSec !== 0) return fail('invalid_terms', APPEAL_WINDOW_PROBLEM);
+  if (terms.timing.rejectGraceSec !== 0) return fail('invalid_terms', REJECT_GRACE_PROBLEM);
   const timing = validateTiming(terms.timing, rulebook);
   if (!timing.ok) return timing;
   if (input.profile === 'phase_one') {

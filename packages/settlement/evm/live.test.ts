@@ -79,7 +79,7 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
 
   it('refuses the deployed 0.6 contract with a message that names the redeploy', async () => {
     onChain = { name: 'Holdback', version: '0.6' };
-    await expect(chainOf().verify()).rejects.toThrow(/signs under EIP-712 domain "Holdback" 0\.6, this build under "Holdback" 0\.8: every message would revert BadSignature\. Deploy the 0\.8 contracts/);
+    await expect(chainOf().verify()).rejects.toThrow(/signs under EIP-712 domain "Holdback" 0\.6, this build under "Holdback" 0\.9: every message would revert BadSignature\. Deploy the 0\.9 contracts/);
   });
 
   it("starts against a contract under core's domain", async () => {
@@ -117,8 +117,8 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
   });
 
   it('compares the name too', () => {
-    expect(domainMismatch({ name: 'Other', version: '0.8' }, holdbackDomain(31337))).toMatch(/"Other" 0\.8/);
-    expect(domainMismatch({ name: 'Holdback', version: '0.8' }, holdbackDomain(31337))).toBeNull();
+    expect(domainMismatch({ name: 'Other', version: '0.9' }, holdbackDomain(31337))).toMatch(/"Other" 0\.9/);
+    expect(domainMismatch({ name: 'Holdback', version: '0.9' }, holdbackDomain(31337))).toBeNull();
   });
 
   describe('the token (T-383)', () => {
@@ -189,7 +189,7 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
       onChain = { name: 'Holdback', version: '0.7' };
       onChainToken = '0x0000000000000000000000000000000000000000';
       const refused = await new LiveChain({ deployment: old!, rpcUrls: [rpc], relayerKey: RELAYER }).verify().then(() => null, (e: Error) => e.message);
-      expect(refused).toMatch(/signs under EIP-712 domain "Holdback" 0\.7, this build under "Holdback" 0\.8: every message would revert BadSignature\. Deploy the 0\.8 contracts/);
+      expect(refused).toMatch(/signs under EIP-712 domain "Holdback" 0\.7, this build under "Holdback" 0\.9: every message would revert BadSignature\. Deploy the 0\.9 contracts/);
       expect(refused).toContain(`(rules contract ${getAddress(old!.rules)} on chain 11155111)`);
     });
   });

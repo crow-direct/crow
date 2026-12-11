@@ -27,11 +27,12 @@ export interface RelativeTiming {
   fallbackWithinSec: number;
   appealWindowSec: number;
   appealDecideSec: number;
+  rejectGraceSec: number;
   maxSubmissions: CommitmentTerms['timing']['maxSubmissions'];
 }
 
 export interface TermsTemplate {
-  schemaVersion: '0.8';
+  schemaVersion: '0.9';
   clubId: string;
   deliverable: Deliverable;
   acceptance: AcceptanceSpec;
@@ -61,7 +62,7 @@ export interface TermsParams {
 
 const TEMPLATE_KEYS = ['schemaVersion', 'clubId', 'deliverable', 'acceptance', 'price', 'adjudication', 'timing', 'settlement', 'remedy', 'disclosure'] as const;
 const ADJUDICATION_KEYS = ['policyId', 'fee'] as const;
-const TIMING_KEYS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec', 'maxSubmissions'] as const;
+const TIMING_KEYS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec', 'maxSubmissions'] as const;
 
 const fail = (file: string, detail: string): never => {
   throw new ScenarioError(`${file}: ${detail}`);
@@ -136,6 +137,7 @@ export function termsFromTemplate(t: TermsTemplate, p: TermsParams): CommitmentT
       fallbackBy: plusSeconds(judgeBy, t.timing.fallbackWithinSec),
       appealWindowSec: t.timing.appealWindowSec,
       appealDecideSec: t.timing.appealDecideSec,
+      rejectGraceSec: t.timing.rejectGraceSec,
       maxSubmissions: t.timing.maxSubmissions,
     },
     settlement: { ...t.settlement },

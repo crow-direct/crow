@@ -38,13 +38,13 @@ export const SIMCHAIN_VERIFYING_CONTRACT: Address = '0x0000000000000000000000000
 
 export interface HoldbackDomain {
   name: 'Holdback';
-  version: '0.8';
+  version: '0.9';
   chainId: bigint;
   verifyingContract: Address;
 }
 
 export function holdbackDomain(chainId: number | bigint, verifyingContract: Address = SIMCHAIN_VERIFYING_CONTRACT): HoldbackDomain {
-  return { name: 'Holdback', version: '0.8', chainId: BigInt(chainId), verifyingContract };
+  return { name: 'Holdback', version: '0.9', chainId: BigInt(chainId), verifyingContract };
 }
 
 const ZERO32: Hex32 = `0x${'0'.repeat(64)}`;
@@ -72,6 +72,7 @@ const structs = {
     stamp('fallbackBy'),
     field('appealWindowSec', 'uint64'),
     field('appealDecideSec', 'uint64'),
+    field('rejectGraceSec', 'uint64'),
     field('maxSubmissions', 'uint8'),
     stamp('disputeBy'),
     field('disputeJudgeSec', 'uint64'),
@@ -350,6 +351,7 @@ export function typedTermsOf(t: AnyCommitmentTerms | PrunedCommitmentTerms): Enc
       fallbackBy: seconds(t.timing.fallbackBy),
       appealWindowSec: BigInt(t.timing.appealWindowSec),
       appealDecideSec: BigInt(t.timing.appealDecideSec),
+      rejectGraceSec: BigInt(t.timing.rejectGraceSec),
       maxSubmissions: t.timing.maxSubmissions,
       disputeBy: t.timing.disputeBy === undefined ? 0n : seconds(t.timing.disputeBy),
       disputeJudgeSec: BigInt(t.timing.disputeJudgeSec ?? 0),

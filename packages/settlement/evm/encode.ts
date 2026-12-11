@@ -68,6 +68,7 @@ export function termsView(t: AnyCommitmentTerms) {
       fallbackBy: BigInt(timing['fallbackBy']!),
       appealWindowSec: BigInt(timing['appealWindowSec']!),
       appealDecideSec: BigInt(timing['appealDecideSec']!),
+      rejectGraceSec: BigInt(timing['rejectGraceSec']!),
       maxSubmissions: Number(timing['maxSubmissions']),
       disputeBy: BigInt(timing['disputeBy']!),
       disputeJudgeSec: BigInt(timing['disputeJudgeSec']!),
@@ -192,7 +193,7 @@ export interface PaymentInfo {
 }
 
 export function paymentInfo(t: TermsView, rules: Address, commitmentId: Hex32, expiryMargin: bigint): PaymentInfo {
-  const expiry = Number(t.timing.fallbackBy + t.timing.appealDecideSec + expiryMargin);
+  const expiry = Number(t.timing.fallbackBy + t.timing.appealDecideSec + t.timing.rejectGraceSec + expiryMargin);
   return {
     operator: rules,
     payer: t.buyerPaymentAddress,
