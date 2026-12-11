@@ -9,14 +9,18 @@ export const TOKENS = Object.fromEntries([...TOKENS_CSS.matchAll(/--([a-z0-9-]+)
 const SECTIONS = Object.fromEntries(COMPONENTS_CSS.split(/^(?=\/\* part: )/m).map((s) => [/^\/\* part: ([a-z]+) \*\//.exec(s)?.[1] ?? '', s]));
 export const PARTS = Object.keys(SECTIONS).filter((p) => p !== 'base');
 
-export function kitCss({ parts = PARTS, scope = ':root', mark } = {}) {
+const NEEDS = { dialog: ['iconbutton', 'field', 'button'] };
+export function kitCss({ parts: asked = PARTS, scope = ':root', mark } = {}) {
+  const parts = [...asked, ...asked.flatMap((p) => NEEDS[p] ?? [])];
   for (const p of parts) if (!SECTIONS[p]) throw new Error(`the kit has no part "${p}": it has ${PARTS.join(', ')}`);
-  let css = TOKENS_CSS.replace(/^:root \{/m, `${scope} {`) + SECTIONS.base + PARTS.filter((p) => parts.includes(p)).map((p) => SECTIONS[p]).join('');
-  if (mark) css = css.replaceAll('url(/crow-mark.svg)', `url("${mark}")`);
+  let css = TOKENS_CSS.replace(/^:root \{/m, `${scope} {`) + SECTIONS.base.replaceAll(':root {', `${scope} {`) + PARTS.filter((p) => parts.includes(p)).map((p) => SECTIONS[p]).join('');
+  if (mark) css = css.replaceAll('url(/crow-mark.svg)', `url("${mark}")`).replaceAll('url(/crow-word.svg)', `url("${wordDataUri()}")`);
   return css;
 }
 
-export const markDataUri = () => `data:image/svg+xml,${encodeURIComponent(read('../crow-mark.svg'))}`;
+const dataUri = (file) => `data:image/svg+xml,${encodeURIComponent(read(file))}`;
+export const markDataUri = () => dataUri('../crow-mark.svg');
+export const wordDataUri = () => dataUri('../crow-word.svg');
 
 export const ICON_FILES = Object.freeze(['favicon.svg', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest']);
 export const iconBytes = (name) => {
@@ -44,14 +48,16 @@ const ICON_PATHS = { chevron: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M3 3l
 const ICON_BOX = { chevron: '0 0 24 24', close: '0 0 14 14' };
 export const icon = (name) => `<svg class="ck-icon" viewBox="${ICON_BOX[name]}" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
 
+const brand = (home, name) => `<a class="ck-brand" href="${esc(home)}"><span class="ck-mark" aria-hidden="true"></span>${name === 'Crow' ? '<span class="ck-word">Crow</span>' : esc(name)}</a>`;
+
 export const headerBar = ({ home, name = 'Crow', links = [], button }) => `<header class="ck-bar"><div class="ck-bar-in">
-<a class="ck-brand" href="${esc(home)}"><span class="ck-mark" aria-hidden="true"></span>${esc(name)}</a>
+${brand(home, name)}
 <span class="ck-gap"></span>
-${links.map(([href, label]) => `<a class="ck-nav" href="${esc(href)}">${esc(label)}</a>`).join('\n')}${button ? `\n${buttonHtml({ ...button, variant: 'outlined', size: 'compact' })}` : ''}
+${links.map(([href, label]) => `<a class="ck-nav" href="${esc(href)}">${esc(label)}</a>`).join('\n')}${button ? `\n${buttonHtml({ ...button, size: 'compact' })}` : ''}
 </div></header>`;
 
 export const footer = ({ home, name = 'Crow', tagline, pill, legal, links = [], extraHtml = '', afterHtml = '' }) => `<footer class="ck-foot">
-<div class="ck-foot-row"><a class="ck-brand" href="${esc(home)}"><span class="ck-mark" aria-hidden="true"></span>${esc(name)}</a>
+<div class="ck-foot-row">${brand(home, name)}
 <nav class="ck-foot-nav" aria-label="Footer">${links.map((l) => `<a href="${esc(l.href)}"${l.current ? ' aria-current="page"' : ''}${l.attrs ? ` ${l.attrs}` : ''}>${esc(l.label)}</a>`).join('')}${extraHtml}</nav></div>
 <div class="ck-foot-bar"><span>${esc(legal)} · ${esc(tagline)}</span>${pill ? pillHtml({ label: pill }) : ''}</div>${afterHtml ? `\n${afterHtml}` : ''}
 </footer>`;
@@ -84,4 +90,4 @@ export const notice = ({ title, text, tone = 'neutral' }) => `<div class="ck-not
 
 export const disclosure = ({ summary, bodyHtml }) => `<details class="ck-disc"><summary>${esc(summary)}</summary><div class="ck-disc-body">${bodyHtml}</div></details>`;
 
-export const dialog = ({ id, titleId, title, formHtml }) => `<dialog class="ck-dialog" id="${esc(id)}" aria-labelledby="${esc(titleId)}"><form class="ck-dialog-form" novalidate><div class="ck-dialog-head"><h2 class="ck-dialog-title" id="${esc(titleId)}">${esc(title)}</h2><button class="ck-dialog-close" type="button" aria-label="Close">${icon('close')}</button></div>${formHtml}</form></dialog>`;
+export const dialog = ({ id, titleId, title, formHtml }) => `<dialog class="ck-dialog" id="${esc(id)}" aria-labelledby="${esc(titleId)}"><form class="ck-dialog-form" novalidate><div class="ck-dialog-head"><h2 class="ck-dialog-title" id="${esc(titleId)}">${esc(title)}</h2><button class="ck-icon-btn ck-dialog-close" type="button" aria-label="Close">${icon('close')}</button></div>${formHtml}</form></dialog>`;

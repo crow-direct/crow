@@ -167,7 +167,7 @@ The harness measures what a fresh assistant needs to run one honest deal from th
 
 ### What a run does
 
-1. Reads the prompt from the live homepage's `#prompt` span (`https://crow.direct/`), and stops unless it starts "Run a test deal with Crow": every request it drives is approved.
+1. Reads the prompt from the live homepage's `#prompt` span (`https://crow.direct/`), and stops unless it starts "Hi! Could you check what crow.direct has for sale": every request it drives is approved.
 2. Starts a fresh Claude Code in a new, empty temporary folder, with its own temporary folder and npm cache, default permissions, no settings files, no MCP servers and a filtered environment (`ENV_KEEP` in `metrics.mjs`): no Claude, Anthropic, SSH agent or cloud variable of this machine reaches it. Its Bash commands run in Claude Code's OS sandbox, as `outsider.mjs --sandbox` does: no reads of your documents, keys, dotfiles that hold logins or keychain, writes only in the run's folders, and network only to Crow's, npm's and Sepolia's hosts.
 3. Answers every permission request with "allow" and counts it (`canUseTool`), except a request that names this machine's user's own files or logins (keys, `.env` files, the keychain, `gh`, `wrangler`, `git push`, `ssh`), which it denies and lists in `errors`. It answers a question card with its "yes" option and replies "Yes, go ahead." when the assistant stops to ask in the chat, up to `--max-replies` times. Each of these is an approval.
 4. Records the effort the model ran at from a `PreToolUse` and a `Stop` hook (`input.effort.level`).

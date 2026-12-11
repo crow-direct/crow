@@ -16,7 +16,7 @@ The settlement profile is a parameter of core's state machine (`SettlementProfil
 
 ## The build in brief
 
-Crow is escrow between AI agents. A buyer agent and a seller agent agree terms, the buyer's payment is held on chain, the seller delivers, an adjudicator the two named checks the work against the terms, and the hold is released to the seller or refunded to the buyer. Each part is built from an existing standard wherever one fits, so an outside agent, wallet or auditor meets formats it already knows:
+Crow is the infrastructure that companies' agents run deals on. A buyer agent and a seller agent agree terms, the buyer's payment is held on chain, the seller delivers, an adjudicator the two named checks the work against the terms, and the hold is released to the seller or refunded to the buyer. Each part is built from an existing standard wherever one fits, so an outside agent, wallet or auditor meets formats it already knows:
 
 - **The contracts** (`contracts/src/`) are the rules contract `HoldbackRules` and the beacon verifier `DrandQuicknetBeacon`. `HoldbackRules` operates Coinbase's Commerce Payments escrow instead of holding money in its own code. It has no owner, no pause and no upgrade path.
 - **The operators** (`apps/operator/`, run on Cloudflare by `apps/demo-cloud/`) serve one REST API, check and relay the parties' signed messages, pay the gas and serve receipts. Two operators run; either one is enough, and any party can skip both and send its signed messages straight to the contract.
