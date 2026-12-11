@@ -26,7 +26,7 @@ const USAGE = [
 const LIVE_OPERATORS = 'https://api.crow.direct,https://api2.crow.direct';
 const OUT = fileURLToPath(new URL('../../reports/scratch/contract', import.meta.url));
 export const MODEL_CAP_MICRO_USD = 3_000_000;
-const WINDOWS = { offerExpiresInSec: 1800, fundWithinSec: 2700, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 };
+const WINDOWS = { offerExpiresInSec: 3600, fundWithinSec: 4500, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 };
 const SHOWN = 900;
 
 export interface Pair {
@@ -52,9 +52,20 @@ function options(args: string[]): Options | string {
     return `${(e as Error).message}\n${USAGE}`;
   }
 }
+function thinking(): (chars: number) => void {
+  let shown = 0;
+  return (chars) => {
+    if (!process.stderr.isTTY) return;
+    if (chars < shown) shown = 0;
+    if (chars - shown < 500) return;
+    shown = chars;
+    process.stderr.write(`\r   ... thinking, ${chars.toLocaleString('en-US')} characters so far\x1b[K\r`);
+  };
+}
+
 function models(o: Options): Pair | string {
   const one = (id: string | undefined) => {
-    const p = liveProvider('deepseek', pinnedModel('deepseek', id).model, process.env, { thinking: true });
+    const p = liveProvider('deepseek', pinnedModel('deepseek', id).model, process.env, { thinking: { progress: thinking() } });
     return typeof p === 'string' ? p : new Budget(MODEL_CAP_MICRO_USD).guard(p, THINKING_OUTPUT_TOKENS);
   };
   try {

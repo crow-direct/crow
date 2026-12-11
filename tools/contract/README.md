@@ -58,7 +58,7 @@ Both agents run on DeepSeek with thinking on, because its API returns the reason
 - A message that states one of those limits as a number goes back to the model.
 - An agent refuses terms that hold anything this contract form does not show.
 - Each agent may spend at most `MODEL_CAP_MICRO_USD` (`run.ts`) on its model, and has 3 tries a turn.
-- When a model fails or takes too long, the run stops and says whether the buyer had signed.
+- A model may think for up to 15 minutes a turn, as long as its answer keeps arriving. When it goes quiet for 2 minutes, fails or takes longer, the run stops and says whether the buyer had signed.
 
 ## Limits
 

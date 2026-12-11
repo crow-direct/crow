@@ -59,7 +59,7 @@ describe('a contract two agents can both write (T-726)', () => {
 describe('an agent inside its limits (T-726)', () => {
   it('neither side may draft or sign past a limit its user set', () => {
     expect(outside('buyer', LIMITS.buyer, contract({ price: '18.01' }))).toMatch(/price/);
-    expect(outside('seller', LIMITS.seller, contract({ price: '12.99', deliver_within_minutes: 60 }))).toMatch(/price or delivery time/);
+    expect(outside('seller', LIMITS.seller, contract({ price: '12.99', deliver_within_minutes: 90 }))).toMatch(/price or delivery time/);
     expect(outside('buyer', LIMITS.buyer, contract())).toBeUndefined();
   });
 
@@ -264,26 +264,70 @@ describe('the date (T-726)', () => {
 });
 
 describe("DeepSeek's returned reasoning (T-726)", () => {
-  const stub = (sent: J[]) => (async (_u: string, init: RequestInit) => {
-    sent.push(JSON.parse(String(init.body)));
-    return new Response(JSON.stringify({ choices: [{ message: { content: '', reasoning_content: 'First the price.', tool_calls: [] }, finish_reason: 'stop' }], usage: {} }));
+  const chunk = (delta: J, more: J = {}) => `data: ${JSON.stringify({ choices: [{ delta, ...more }] })}\n\n`;
+  const TALK = [
+    ': keep-alive\n\n', chunk({ reasoning_content: 'First ' }), chunk({ reasoning_content: 'the price.' }), chunk({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'accept', arguments: '{"mess' } }] }),
+    chunk({ tool_calls: [{ index: 0, function: { arguments: 'age":"Fine, é."}' } }] }), chunk({}, { finish_reason: 'tool_calls' }), `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 9 } })}\n\n`, 'data: [DONE]\n\n',
+  ];
+  const says = (parts: string[], o: { cut?: number | undefined; hang?: boolean; sent?: J[]; status?: number } = {}) => (async (_u: string, init: RequestInit) => {
+    o.sent?.push(JSON.parse(String(init.body)));
+    if (o.status) return new Response(JSON.stringify({ error: { message: 'Insufficient Balance for sk-abcdef123' } }), { status: o.status });
+    const all = new TextEncoder().encode(parts.join(''));
+    const size = o.cut ?? all.length;
+    return new Response(new ReadableStream({
+      start(c) {
+        for (let i = 0; i < all.length; i += size) c.enqueue(all.slice(i, i + size));
+        if (!o.hang) c.close();
+        else init.signal!.addEventListener('abort', () => c.error(new Error('aborted')));
+      },
+    }));
   }) as unknown as typeof fetch;
+  const deep = (f: typeof fetch, o: J = true) => openaiCompatible('deepseek-v4-pro@2026-11-01', 'ds-KEY', 'https://api.deepseek.com', f, o);
 
-  it('is asked for, kept, and passed back only to the same model, as its API requires', async () => {
+  it('arrives in a stream, and is whole however the stream is cut', async () => {
+    for (const cut of [1, 7, undefined]) {
+      const seen: number[] = [];
+      const a = await deep(says(TALK, { cut }), { progress: (n: number) => seen.push(n) }).turn('s', [{ role: 'user', text: 'go' }], []);
+      expect(a).toMatchObject({ reasoning: 'First the price.', calls: [{ id: 'c1', name: 'accept', input: { message: 'Fine, é.' } }], usage: { input: 7, output: 9 }, stop: 'tool_calls' });
+      expect(seen.at(-1)).toBe(16);
+    }
+  });
+
+  it('is asked for, and passed back only to the same model, as its API requires', async () => {
     const sent: J[] = [];
-    const p = openaiCompatible('deepseek-v4-pro@2026-11-01', 'ds-KEY', 'https://api.deepseek.com', stub(sent), true);
-    const a = await p.turn('s', [{ role: 'user', text: 'go' }], []);
-    expect(a.reasoning).toBe('First the price.');
-    await p.turn('s', [{ role: 'user', text: 'go' }, { role: 'assistant', text: 'x', calls: [], reasoning: a.reasoning! }, { role: 'user', text: 'on' }], []);
-    expect(sent[0].thinking).toEqual({ type: 'enabled' });
-    expect(sent[1].messages[2]).toMatchObject({ role: 'assistant', reasoning_content: 'First the price.' });
+    await deep(says(TALK, { sent })).turn('s', [{ role: 'user', text: 'go' }, { role: 'assistant', text: 'x', calls: [], reasoning: 'First the price.' }, { role: 'user', text: 'on' }], []);
+    expect(sent[0]).toMatchObject({ stream: true, thinking: { type: 'enabled' } });
+    expect(sent[0].messages[2]).toMatchObject({ role: 'assistant', reasoning_content: 'First the price.' });
+  });
+
+  it.each([
+    ['goes quiet', says(TALK.slice(0, 3), { hang: true }), /nothing arrived for 0\.05 s/],
+    ['stops halfway', says(TALK.slice(0, 4)), /the answer was cut off/],
+    ['is refused for lack of credit', says([], { status: 402 }), /HTTP 402: Insufficient Balance for \[key\]/],
+  ])('says so when the answer %s', async (_n, f, why) => {
+    await expect(deep(f, { idleMs: 50 }).turn('s', [{ role: 'user', text: 'go' }], [])).rejects.toThrow(why);
+  });
+
+  it('has no limit on a long think that keeps arriving', async () => {
+    const slow = (async () => new Response(new ReadableStream({
+      async start(c) {
+        for (const p of TALK) {
+          await new Promise((ok) => setTimeout(ok, 30));
+          c.enqueue(new TextEncoder().encode(p));
+        }
+        c.close();
+      },
+    }))) as unknown as typeof fetch;
+    expect((await deep(slow, { idleMs: 150 }).turn('s', [{ role: 'user', text: 'go' }], [])).reasoning).toBe('First the price.');
   });
 
   it('stays off for every other tool', async () => {
     const sent: J[] = [];
-    const a = await openaiCompatible('deepseek-v4-pro@2026-11-01', 'ds-KEY', 'https://api.deepseek.com', stub(sent)).turn('s', [{ role: 'user', text: 'go' }], []);
+    const plain = (async (_u: string, init: RequestInit) => (sent.push(JSON.parse(String(init.body))), new Response(JSON.stringify({ choices: [{ message: { content: 'ok', reasoning_content: 'x' }, finish_reason: 'stop' }], usage: {} })))) as unknown as typeof fetch;
+    const a = await openaiCompatible('deepseek-v4-pro@2026-11-01', 'ds-KEY', 'https://api.deepseek.com', plain).turn('s', [{ role: 'user', text: 'go' }], []);
     expect(a.reasoning).toBeUndefined();
     expect(sent[0].thinking).toEqual({ type: 'disabled' });
+    expect(sent[0].stream).toBeUndefined();
   });
 });
 

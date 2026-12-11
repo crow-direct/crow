@@ -30,7 +30,7 @@ export const CONTRACT_SCHEMA = {
     work: { type: 'string', description: 'Exactly what the seller delivers: every input, the layout of the file and any rule it follows. At most 3900 characters.' },
     format: { type: 'string', enum: [...FORMATS], description: 'The one file the seller delivers. In a CSV, put quotes around any cell with a comma.' },
     price: { type: 'string', description: 'In tokens, as a decimal string such as "16.50". It is the amount held on Crow when both have signed.' },
-    deliver_within_minutes: { type: 'integer', description: 'From the signature to the delivery of the file, 46 to 10080.' },
+    deliver_within_minutes: { type: 'integer', description: 'From the signature to the delivery of the file, 76 to 10080.' },
     checks: { type: 'array', maxItems: 10, items: { type: 'object' }, description: 'Automatic checks the file must pass, run before the judges. Each has an "id" and a "type": {"type":"csv_columns_exact","columns":["a","b"]}, {"type":"row_count_range","min":3,"max":3}, {"type":"unique_key","columns":["a"]}, {"type":"null_rate_max","column":"b","maxBps":0}, {"type":"regex_match_rate_min","column":"a","pattern":"^[A-Z]{3}$","minBps":10000}, {"type":"hidden_characters_max","max":{"total":0}}, {"type":"json_schema","schema":{...}}. Those with columns work on CSV only.' },
     criteria: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'object', additionalProperties: false, required: ['judge', 'weight'], properties: { judge: { type: 'string', description: 'What independent judges score from 0 to 4, in one sentence.' }, weight: { type: 'integer' } } }, description: 'The weights add up to 100. The judges see the work, these criteria and the file. They do not see the clauses.' },
     pass_mark: { type: 'integer', description: 'The weighted score the work must reach, in hundredths: 300 means 3.00 of 4.' },
@@ -61,7 +61,7 @@ export function problem(c: Contract): string | undefined {
   if (!text(c.work, 3900)) return 'work must say what the seller delivers, in at most 3900 characters';
   if (!FORMATS.includes(c.format)) return `format must be one of ${FORMATS.join(', ')}`;
   if (c.price < 10_000n) return 'the price must be at least 0.01';
-  if (!Number.isSafeInteger(c.minutes) || c.minutes < 46 || c.minutes > 10_080) return 'the delivery time must be a whole number of minutes from 46 to 10080';
+  if (!Number.isSafeInteger(c.minutes) || c.minutes < 76 || c.minutes > 10_080) return 'the delivery time must be a whole number of minutes from 76 to 10080';
   if (!Number.isSafeInteger(c.passMark) || c.passMark < 1 || c.passMark > 400) return 'the pass mark must be a whole number from 1 to 400';
   if (c.checks.length > 10) return 'there may be at most 10 checks';
   for (const x of c.checks) {

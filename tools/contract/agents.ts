@@ -16,7 +16,7 @@ export type Ask = (questions: string[], reasoning: string[]) => Promise<string[]
 export const MESSAGES = 3;
 export const TRIES = 3;
 export const QUESTIONS = 3;
-export const TURN_MS = 280_000;
+export const TURN_MS = 900_000;
 const MESSAGE = { type: 'string', description: 'What you say to the other agent, at most 200 characters. Never state a limit your user set.' };
 const DRAFT: ToolSpec = { name: 'send_draft', description: 'Send the whole contract as you would sign it. It replaces the last draft.', input: { type: 'object', additionalProperties: false, required: ['message', 'contract'], properties: { message: MESSAGE, contract: CONTRACT_SCHEMA } } };
 const ACCEPT: ToolSpec = { name: 'accept', description: "Sign the other agent's last draft exactly as it stands.", input: { type: 'object', additionalProperties: false, required: ['message'], properties: { message: MESSAGE } } };
