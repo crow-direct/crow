@@ -10,7 +10,6 @@ export function operatorFeeLine(fee: OperatorFeeSchedule | null): string {
 
 export function simStartText(info: SimInfo, simUrl: string, o: { profile: 'full' | 'phase_one'; fee: OperatorFeeSchedule | null }): string {
   const e = info.economics;
-  const pct = (bps: string) => `${Number(bps) / 100}%`;
   const phaseOne = o.profile === 'phase_one';
   const lines = [
     'Holdback sim: SimChain (chain 31337), test token tUSD with 6 decimals. Fake judges. No real money.',
@@ -26,18 +25,14 @@ export function simStartText(info: SimInfo, simUrl: string, o: { profile: 'full'
     '',
     'Adjudicators (test adjudicators; fake judges, no model runs):',
     ...info.adjudicators.map((a) => `  ${a.role.padEnd(9)} ${a.name.padEnd(32)} ${a.address}`),
-    phaseOne ? `  minimum fee ${formatTusd(e['adjudicationFeeMin']!)} each` : `  each bonded ${formatTusd(e['adjudicatorBond']!)}, minimum fee ${formatTusd(e['adjudicationFeeMin']!)}`,
+    `  minimum fee ${formatTusd(e['adjudicationFeeMin']!)} each`,
     '',
     `Funded test accounts. TEST KEYS ONLY: each derives from a public label. Encryption keys at GET ${simUrl}/`,
     ...info.accounts.map((a) => `  ${a.label.padEnd(9)} ${a.address}  ${formatTusd(a.balance)}  signing key ${a.privateKey}`),
     '',
     'Economics (club rulebook):',
     `  the adjudication fee is paid on a judged refund: the buyer gets the price back, not the fee`,
-    ...(phaseOne
-      ? ['  default outcome (no adjudicator decided in time): the buyer gets the price and the adjudication fee back; nothing compensates the seller']
-      : [
-          `  default outcome (no adjudicator decided in time): the buyer gets the price and the adjudication fee back, and the seller is compensated ${pct(e['defaultOutcomeSellerCompensationRateBps']!)} of the price from the bond`,
-        ]),
+    '  default outcome (no adjudicator decided in time): the buyer gets the price and the adjudication fee back; nothing compensates the seller',
     '',
     `Fresh funded accounts: POST ${simUrl}/accounts. Work containing FAIL-ME fails the fake judges. Silence an adjudicator: POST ${simUrl}/adjudicators/primary {"silent": true}.`,
     '',

@@ -20,7 +20,6 @@ import {
   type Signature,
   type SignerCheck,
   type Timestamp,
-  type TokenAmount,
 } from '@holdback/core';
 import type { Settlement, SubmitResult } from '@holdback/settlement';
 import type { AdjudicatorSettlement, DecisionTask, OfferTask } from './settlement-port.js';
@@ -31,8 +30,6 @@ export interface SettlementReads extends Settlement {
   now(): Timestamp;
   beacon(round: number): Hex32 | null;
   escrowState(id: Hex32): EscrowState | null;
-  pool(adjudicator: Address): { junior: bigint; senior: bigint; reserved: bigint };
-  reservations?(): Array<{ commitmentId: Hex32; adjudicator: string; amount: bigint }>;
 }
 
 export interface ContentStore {
@@ -72,11 +69,6 @@ export class SettlementAdapter implements AdjudicatorSettlement {
         return value ? { value } : null;
       },
     };
-  }
-
-  get phaseOne(): boolean {
-    const chain = this.#o.chain as SettlementReads & { profile?: string };
-    return chain.kind !== 'sim' || chain.profile === 'phase_one';
   }
 
   get appliesCure(): boolean {
@@ -132,12 +124,9 @@ export class SettlementAdapter implements AdjudicatorSettlement {
 
   async offers(adjudicator: Hex32): Promise<OfferTask[]> {
     const me = lc(adjudicator);
-    const pool = this.#o.chain.pool(adjudicator as Address);
-    const free = pool.junior + pool.senior - pool.reserved;
-    const bond = (token: string) => ({ token, amount: (free > 0n ? free : 0n).toString() }) as TokenAmount;
     return (await this.#cases())
       .filter(({ c, s }) => s.kind === 'Offered' && lc(c.adjudication.adjudicator) === me)
-      .map(({ c }) => ({ commitment: c, unencumberedBond: bond(c.price.token) }));
+      .map(({ c }) => ({ commitment: c }));
   }
 
   async tasks(adjudicator: Hex32): Promise<DecisionTask[]> {
@@ -193,15 +182,6 @@ export class SettlementAdapter implements AdjudicatorSettlement {
 
   async triggerFallback(commitmentId: Hex32): Promise<Result<unknown, Problem>> {
     return fromSubmit(await this.#o.chain.trigger(commitmentId, 'fallback'));
-  }
-
-  async bondCover(adjudicator: Hex32, c: Commitment): Promise<bigint> {
-    const { chain } = this.#o;
-    const a = adjudicator as Address;
-    const pool = chain.pool(a);
-    const free = pool.junior + pool.senior - pool.reserved;
-    const held = chain.reservations?.().find((r) => r.commitmentId === c.id && lc(r.adjudicator) === lc(a))?.amount ?? 0n;
-    return (free > 0n ? free : 0n) + held;
   }
 
   ciphertext(uri: string): Promise<Uint8Array> {

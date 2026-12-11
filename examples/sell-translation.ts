@@ -31,7 +31,7 @@ await seller.deliver(offer.terms, new TextEncoder().encode(french));
 
 const done = await seller.waitFor(offer.id, ['Released', 'Refunded', 'Escalated']);
 console.log(`outcome: ${done.escrowState}`);
-const record = await seller.call('GET', `/v1/commitments/${offer.id}/judgment`);
+const record = await seller.readJudgment(offer.id);
 const fake = record.panel.members.some((m: { model: string }) => m.model.startsWith('placeholder-'));
 console.log(`panel of ${record.panel.members.length}${fake ? ', FAKE JUDGES (no model ran)' : ''}: ${record.aggregate.decision}`);
 for (const m of record.panel.members) console.log(`  ${m.model} (${m.family}): ${m.verdict?.overall ?? m.status}; ${m.verdict?.rationale ?? ''}`);

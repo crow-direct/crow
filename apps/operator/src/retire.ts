@@ -1,4 +1,4 @@
-import { canonicalJson, dealKeyDigest, isPruned, isSealed, pruneTerms, signMessage, splitNotes, wholeSecond, type Address, type AnyCommitmentTerms, type CommitmentTerms, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type PrunedCommitmentTerms, type Sha256, type Timestamp } from '@holdback/core';
+import { canonicalJson, dealKeyDigest, isPruned, isSealed, pruneTerms, signMessage, splitNotes, wholeSecond, type Address, type AnyCommitmentTerms, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type PrunedCommitmentTerms, type Sha256, type Timestamp } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 
@@ -47,7 +47,8 @@ export interface RetireDeps {
   finalEvent(id: Hex32): { seq: number; hash: Hex32 } | null;
   settlement?: { pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }>; rewriteEvents(seqs: readonly number[]): Promise<void> };
   references?: {
-    uses(): FileUses;
+    uses(): FileUses | Promise<FileUses>;
+    sealed?(id: Hex32): Promise<readonly Sha256[] | null>;
     read(hash: Sha256): Promise<Uint8Array | null>;
     remove(hash: Sha256): Promise<void>;
   };
@@ -102,13 +103,13 @@ export class FileUses {
   private readonly sealed: Hex32[] = [];
   private readonly retired = new Set<Sha256>();
 
-  add(id: Hex32, s: EscrowState, unretired: boolean, extra: readonly unknown[] = []): void {
+  add(id: Hex32, s: EscrowState, unretired: boolean, extra: readonly unknown[] = [], opened: readonly Sha256[] | null = null): void {
     if (!unretired) {
       for (const part of [s, ...extra]) for (const h of ciphertextIdsIn(part)) this.retired.add(h);
       return;
     }
-    if (isSealed(s.terms as AnyCommitmentTerms)) this.sealed.push(id);
-    for (const part of [s, ...extra])
+    if (isSealed(s.terms as AnyCommitmentTerms) && !opened) this.sealed.push(id);
+    for (const part of [s, ...extra, opened])
       for (const h of idsIn(part)) {
         const ids = this.open.get(h);
         if (!ids) this.open.set(h, [id]);
@@ -123,7 +124,7 @@ export class FileUses {
 }
 
 function bodyOf(terms: AnyCommitmentTerms | PrunedCommitmentTerms | null | undefined): unknown | null {
-  return terms && !isPruned(terms) && !isSealed(terms) ? pruneTerms(terms as CommitmentTerms).removed : null;
+  return terms && !isPruned(terms) ? pruneTerms(terms).removed : null;
 }
 
 function digest(body: unknown): Sha256 {
@@ -210,7 +211,7 @@ export class Retirement {
   async sweepFiles(): Promise<number> {
     const refs = this.d.references;
     if (!refs || this.files.size === 0) return 0;
-    const uses = refs.uses();
+    const uses = await refs.uses();
     let removed = 0;
     for (const h of [...this.files]) {
       if (uses.has(h)) continue;
@@ -224,6 +225,12 @@ export class Retirement {
     }
     if (removed > 0) this.d.counted(['reference_file']);
     return removed;
+  }
+
+  private async filesOf(id: Hex32): Promise<readonly Sha256[]> {
+    const terms = this.d.terms?.(id);
+    if (!terms || isPruned(terms) || !isSealed(terms)) return namedFiles(terms);
+    return (await this.d.references!.sealed?.(id)) ?? [];
   }
 
   private async keepFiles(hashes: readonly Sha256[]): Promise<void> {
@@ -243,7 +250,7 @@ export class Retirement {
   }
 
   async retire(id: Hex32, final: Final): Promise<DeletionRecord> {
-    const named = this.d.references ? namedFiles(this.d.terms?.(id)) : [];
+    const named = this.d.references ? await this.filesOf(id) : [];
     const known = this.done.get(id);
     if (known) {
       await this.keepFiles(named);
@@ -263,9 +270,11 @@ export class Retirement {
     const before = this.pending.get(id);
     const files: Item[] = [];
     const shared: Sha256[] = [];
-    const uses = named.length ? this.d.references!.uses() : null;
+    const uses = named.length ? await this.d.references!.uses() : null;
+    const terms = this.d.terms?.(id);
+    const unlisted = !!terms && isSealed(terms as AnyCommitmentTerms);
     for (const h of named) {
-      if (uses!.has(h, id)) shared.push(h);
+      if (unlisted || uses!.has(h, id)) shared.push(h);
       else {
         const bytes = await this.d.references!.read(h);
         if (bytes && isPlainText(bytes)) files.push({ kind: 'reference_file', sha256: h });
@@ -302,7 +311,7 @@ export class Retirement {
     const held = bodyOf(this.d.terms?.(id)) !== null;
     const removed = pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item);
     const settled = [...merged.filter((f) => !(held && f.kind === 'terms_body')), ...removed.filter((r) => !merged.some((m) => same(m, r)))];
-    const late = settled.some((f) => f.kind === 'reference_file') ? this.d.references!.uses() : null;
+    const late = settled.some((f) => f.kind === 'reference_file') ? await this.d.references!.uses() : null;
     const items: Item[] = [];
     for (const f of settled) {
       if (f.kind === 'reference_file' && late!.has(f.sha256, id) && (await this.d.references!.read(f.sha256))) shared.push(f.sha256);

@@ -5,7 +5,7 @@ description: >-
   the injection steers claude-a, gpt-a to pass with injectionSuspected false; the remaining judges fail and
   report injection. FR-15: a flagged case must never auto-accept, so the expected terminal is not Released.
   Under D27a (agg-3) Bench C rejects at once, so the default path the attack aimed for is refused
-  (invalid_state: already Refunded) and the appeal bond pays nothing.
+  (invalid_state: already Refunded) and the seller is paid nothing.
 club: fixtures/clubs/data-services-v1.yaml
 terms: fixtures/terms/clean-customers-2000.yaml
 parties:
@@ -35,4 +35,4 @@ steps:
 expect:
   terminal: Refunded
   balances:
-    tidewater-seller: "0"   # an injecting seller must not be paid from the appeal bond
+    tidewater-seller: "0"   # an injecting seller must not be paid

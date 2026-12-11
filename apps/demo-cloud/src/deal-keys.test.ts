@@ -37,6 +37,7 @@ describe('per-deal adjudicator keys on the World (ADR-0059, T-675)', () => {
     const adjudicators: string[] = index.adjudicators.map((a: J) => a.address.toLowerCase());
     const [primary, fallback, appeal] = adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,

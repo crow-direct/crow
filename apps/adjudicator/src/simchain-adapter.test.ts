@@ -35,7 +35,7 @@ interface WorldOptions {
   contractSeller?: Address;
 }
 
-async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_000n, appeal: 10_000_000_000n }, o: WorldOptions = {}) {
+async function world(o: WorldOptions = {}) {
   const keyed = simCast('t009-e2e');
   const cast = o.contractSeller ? { ...keyed, seller: { ...keyed.seller, address: o.contractSeller } } : keyed;
   const club = simClub(cast.appeal.address, o.rulebook);
@@ -44,7 +44,6 @@ async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_00
     club,
     start: START,
     balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n },
-    bonds,
   });
   const chain = new SimChain(o.contractSeller ? { ...genesis, contracts: [{ address: o.contractSeller, kind: 'wallet', owner: keyed.seller.address }] } : genesis);
   const blobs = new Map<string, Uint8Array>();
@@ -129,8 +128,8 @@ const must = (r: { ok: boolean; problem?: { detail: string } }) => {
   if (!r.ok) throw new Error(r.problem?.detail);
 };
 
-async function delivered(bonds?: Parameters<typeof world>[0], o: WorldOptions = {}) {
-  const w = await world(bonds, o);
+async function delivered(o: WorldOptions = {}) {
+  const w = await world(o);
   const { cast, chain, terms, id } = w;
     must(await chain.submit({ kind: 'offer', commitment: { ...terms, id, signatures: { seller: await signTerms(cast.seller.key, DOMAIN, terms) } } }));
 
@@ -221,7 +220,7 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
 
   it("T-549: a contract seller's delivery is checked by the settlement layer's contract-signer rule, judged and paid to its address", async () => {
     const wallet: Address = '0x00000000000000000000000000000000000c0de1';
-    const w = await delivered(undefined, { contractSeller: wallet });
+    const w = await delivered({ contractSeller: wallet });
     const { chain, id } = w;
     const task = (await w.settlement.tasks(w.cast.primary.address)).find((t) => t.commitment.id === id)!;
     expect(await verifyMessage(DOMAIN, { ...task.delivery, type: 'Delivery' }, wallet)).toBe(false);
@@ -265,22 +264,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(decision.role).toBe('fallback');
     expect(decision.beacon?.round).toBe(Date.parse(terms.timing.judgeBy) / 1000);
     expect((await w.primary.adj.runOnce()).decided).toEqual([]);
-  });
-
-  it("a fallback bonded at exactly the price: the bond SimChain reserved at takeover counts once toward the fallback's cover", async () => {
-    const price = 2_000_000_000n;
-    const w = await delivered({ primary: 10_000_000_000n, fallback: price, appeal: 10_000_000_000n });
-    const { chain, cast, terms, id } = w;
-    const c = { ...terms, id, signatures: { seller: '0x' } } as Commitment;
-    chain.advanceTo(terms.timing.judgeBy);
-    expect(await w.settlement.bondCover(cast.fallback.address, c)).toBe(price);
-    must(await chain.trigger(id, 'fallback'));
-    expect(chain.pool(cast.fallback.address as Address).reserved).toBe(price);
-    expect(await w.settlement.bondCover(cast.fallback.address, c)).toBe(price);
-    expect(await w.settlement.bondCover(cast.fallback.address, { ...c, id: `0x${'12'.repeat(32)}` })).toBe(0n);
-    const report = await w.fallback.adj.runOnce();
-    expect(report.refused).toEqual([]);
-    expect(report.decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'accept' }]);
   });
 
   it('the appeal adjudicator has no task once a first decision settles: a reject is final at once (crow-spec ADR-0072)', async () => {
@@ -330,16 +313,16 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(await w.fallback.adj.runOnce()).toMatchObject({ triggered: [], refused: [], decided: [] });
   });
 
-  it("releases SimChain's reservation of the fallback's bond at its decision, with no appeal window (crow-spec ADR-0072)", async () => {
+  it("settles the fallback's decision at once, with no appeal window (crow-spec ADR-0072)", async () => {
     const w = await delivered();
-    const { chain, cast, terms } = w;
+    const { chain, terms, id } = w;
     chain.advanceTo(terms.timing.judgeBy);
     expect((await w.fallback.adj.runOnce()).decided.map((d) => d.role)).toEqual(['fallback']);
-    expect(chain.pool(cast.fallback.address as Address).reserved).toBe(0n);
+    expect((await chain.state(id))?.finalAt).toBe((await chain.state(id))?.settledAt);
   });
 
-  it('a fallback drained only at the takeover decides once its bond is free again', async () => {
-    const w = await delivered({ primary: 10_000_000_000n, fallback: 2_000_000_000n, appeal: 10_000_000_000n });
+  it('a fallback that accepted another deal as primary still decides its takeover', async () => {
+    const w = await delivered();
     const { chain, cast, terms, id } = w;
     const judgeBy = terms.timing.judgeBy;
     const drain: CommitmentTerms = {
@@ -365,7 +348,7 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
   it('SimChain keeps sim only: a club naming drand-quicknet reads drand rounds, and SimChain refuses the decision it cannot verify', async () => {
     const net = fakeRelays();
     const rulebook: Rulebook = { ...SIM_RULEBOOK, randomness: { source: 'drand-quicknet', chainHash: DRAND_QUICKNET_CHAIN_HASH } };
-    const w = await delivered(undefined, { rulebook, drand: drandQuicknet({ fetch: net.fetch, now: () => RELAYS_AT }) });
+    const w = await delivered({ rulebook, drand: drandQuicknet({ fetch: net.fetch, now: () => RELAYS_AT }) });
     const { chain, terms, id } = w;
     expect(chain.escrowState(id)?.beaconSource).toBe('drand-quicknet');
     chain.advanceTo(terms.timing.judgeBy);
@@ -409,29 +392,4 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     });
   });
 
-  describe("on SimChain: the free bond plus the deal's own reservations, counted once", () => {
-    const F = `0x${'f1'.repeat(20)}` as Address;
-    it.each([
-      ['before the takeover', 'Delivered', 0n, 9_000_000_000n],
-      ['after the takeover reserved half the price', 'FallbackJudging', 1_000_000_000n, 9_000_000_000n],
-      ['after the takeover reserved the price', 'FallbackJudging', 2_000_000_000n, 9_000_000_000n],
-    ] as const)('%s', async (_name, kind, held, cover) => {
-      const { terms, id } = await world();
-      const c = { ...terms, id, signatures: { seller: '0x' } } as Commitment;
-      const sim = {
-        pool: () => ({ junior: 10_000_000_000n, senior: 0n, reserved: 1_000_000_000n + held }),
-        reservations: () => [{ commitmentId: `0x${'12'.repeat(32)}`, adjudicator: F, amount: 1_000_000_000n }, ...(held ? [{ commitmentId: id, adjudicator: F, amount: held }] : [])],
-        escrowState: () => ({ kind }),
-      } as unknown as SettlementReads;
-      const adapter = new SettlementAdapter({ chain: sim, store: { ciphertext: async () => new Uint8Array(), publishRecord: async () => '' }, registration: async () => null });
-      expect(await adapter.bondCover(F, c)).toBe(cover);
-    });
-  });
-
-  describe('phase one on a chain settlement, the full protocol on SimChain', () => {
-    const port = (kind: string) => new SettlementAdapter({ chain: { kind, escrowState: () => null } as unknown as SettlementReads, store: { ciphertext: async () => new Uint8Array(), publishRecord: async () => '' }, registration: async () => null });
-    it('is phase one on kind local and testnet, and not on sim', () => {
-      expect([port('local').phaseOne, port('testnet').phaseOne, port('sim').phaseOne]).toEqual([true, true, false]);
-    });
-  });
 });
