@@ -129,7 +129,7 @@ export function trustFaq(f = trustFacts()) {
         a: `Yes, when you send one. Each live operator keeps a report sent to <code>POST /v1/feedback</code> for 90 days in its private store, with its log line for the report’s <code>requestId</code>. A report is not encrypted, and the live operators take no sealed reports yet, so leave out keys, the work and terms.`,
         sources: [feedback, ['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt']] },
       { id: 'what-early-access-stores', q: 'What does the contact form store?',
-        a: `The email address, the time and the page it came from, and the name and message if you write them, with no IP address and no cookie. These have no deletion date yet.`,
+        a: `The email address, the time and the page it came from, and the name and message if you write them, with no IP address and no cookie. Each one is also posted to Crow’s Slack, so that someone can answer. These have no deletion date yet.`,
         sources: [file('apps/early-access/worker.js')] },
     ] },
     { group: 'Outside review', questions: [
@@ -301,7 +301,7 @@ const LEGAL_UPDATED_WORDS = '11 December 2026';
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
   ['There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
-  ['When you contact Crow, it keeps your email address, the time, the page you came from, and the name and message if you write them, to reply to you.'],
+  ['When you contact Crow, it keeps your email address, the time, the page you came from, and the name and message if you write them, to reply to you. Each one is also posted to Crow’s Slack.'],
   ['Everything else, from what the demo logs to how to reach Crow, is on the ', ['trust page', `${site}trust`], '.'],
 ];
 const LEGAL_TITLE = 'Test network only';

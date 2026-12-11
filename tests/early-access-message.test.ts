@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- plain ESM Worker without type declarations
 import join from '../apps/early-access/worker.js';
 
@@ -48,5 +48,51 @@ describe('a contact message on crow-early-access (T-729)', () => {
     const env = kv();
     expect(await (await send(env, { email: 'ada@example.com', note: 'hello', company: 'x' })).json()).toEqual({ ok: true });
     expect(env.store.size).toBe(0);
+  });
+});
+
+describe('the Slack alert for a contact message (T-729)', () => {
+  const HOOK = 'https://hooks.slack.com/services/T0/B0/x';
+  const slack = (answer: () => Promise<Response>) => {
+    const posts: { url: string; body: { blocks: { text: { type: string; text: string } }[] } }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => (expect(init.redirect, 'a Worker throws on redirect: error').toBe('manual'), posts.push({ url, body: JSON.parse(String(init.body)) }), answer()));
+    return posts;
+  };
+  const ok = async () => new Response('ok');
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('posts who wrote and what, as plain text, so nothing in a message can mention a channel or make a link', async () => {
+    const posts = slack(ok), env = { ...kv(), CONTACT_WEBHOOK: HOOK };
+    await send(env, { email: 'ada@example.com', name: 'Ada', note: '<!channel> see <https://example.com|this>', page: '/' });
+    expect(posts.map((p) => p.url)).toEqual([HOOK]);
+    expect(posts[0]!.body.blocks[0]!.text).toMatchObject({ type: 'plain_text', text: 'Ada (ada@example.com) wrote to Crow from crow.direct/\n\n<!channel> see <https://example.com|this>' });
+  });
+
+  it('posts a new address once, and every message', async () => {
+    const posts = slack(ok), env = { ...kv(), CONTACT_WEBHOOK: HOOK };
+    for (const body of [{}, {}, { note: 'hello' }]) await send(env, { email: 'ada@example.com', ...body });
+    expect(posts).toHaveLength(2);
+  });
+
+  it.each([
+    ['Slack refuses it', HOOK, async () => new Response('no', { status: 500 })],
+    ['Slack cannot be reached', HOOK, async () => Promise.reject(new Error('ada@example.com'))],
+    ['the address is not a Slack webhook', 'https://example.com/services/x', ok],
+  ])('keeps the message and logs no personal data when %s', async (_, hook, answer) => {
+    slack(answer);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {}), env = { ...kv(), CONTACT_WEBHOOK: hook };
+    expect((await send(env, { email: 'ada@example.com', note: 'hello' })).status).toBe(200);
+    expect(messages(env.store)).toHaveLength(1);
+    expect(log.mock.calls.flat().join()).not.toMatch(/ada|hello/);
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('posts nothing without the secret, for a refused form, or for a robot', async () => {
+    const posts = slack(ok);
+    await send(kv(), { email: 'ada@example.com', note: 'hello' });
+    const env = { ...kv(), CONTACT_WEBHOOK: HOOK };
+    await send(env, { email: 'nope', note: 'hello' });
+    await send(env, { email: 'ada@example.com', note: 'hello', company: 'x' });
+    expect(posts).toEqual([]);
   });
 });
