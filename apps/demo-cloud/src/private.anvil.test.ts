@@ -129,6 +129,27 @@ describe.skipIf(!ready)(`private deals on a local chain through the public world
     await x.unread('after settlement');
   }, 240_000);
 
+  it('a private deal returned for cure on the contract: nothing readable is served, stored or logged, and the redelivery is paid (ADR-0062, crow#982)', async () => {
+    const x = await offered('bb04', { judgeWithinSec: 60, fallbackWithinSec: 60 });
+    await untilBoth(x.buyer, x.id, ['AcceptedByAdjudicator'], 30_000);
+    expect((await x.buyer.agreeAndFund(await x.buyer.openTerms(x.id), 40_000_000n)).escrowState).toBe('Held');
+    const evm = world.chain as EvmSettlement;
+    const outcomes = () => evm.log().filter((e) => e.commitmentId === x.id && e.type === 'judgment.decided').map((e) => e.payload['outcome']);
+    await x.seller.deliver(x.offer.terms, new TextEncoder().encode(`${x.markers.join(' ')}\n`));
+    for (const end = Date.now() + 60_000; outcomes().length === 0 && Date.now() < end; ) await sleep(250);
+    expect(outcomes()).toEqual(['cure']);
+    expect((await evm.stage(x.id)).stage).toBe('Held');
+    await x.unread('returned for cure');
+    const cure = (await x.seller.readPrivate(`/v1/commitments/${x.id}/judgment`, x.id)) as Judgment;
+    expect(cure.aggregate).toMatchObject({ decision: 'cure', reasons: [expect.stringMatching(/^required deterministic check failed: check-\d+/), expect.any(String)] });
+    expect((await openJudgmentNotes(cure, x.seller.address as Hex, x.seller.encryptionSecretKey))!.deterministic.length).toBeGreaterThan(0);
+    await x.seller.deliver(x.offer.terms, new TextEncoder().encode(x.work));
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect(outcomes()).toEqual(['cure', 'accept']);
+    await deleted(x.id);
+    await x.unread('after settlement');
+  }, 240_000);
+
   it("a vault buyer, whose contract cannot sign a read, opens the sealed offer its seller's quote carried and checks it against the operators", async () => {
     vi.stubEnv('HOLDBACK_DEPLOYMENT', JSON.stringify(deployment));
     vi.stubEnv('HOLDBACK_ROOT', root);
