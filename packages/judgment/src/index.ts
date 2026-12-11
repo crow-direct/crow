@@ -16,6 +16,7 @@ export * from './references.js';
 export * from './refs.js';
 export * from './sample.js';
 export * from './screen.js';
+export * from './signed-verdict.js';
 export * from './terms.js';
 export * from './untrusted.js';
 export * from './verdict.js';

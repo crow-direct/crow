@@ -20,7 +20,7 @@ The kit is light only. It has no dark theme and no component framework.
 2. **Keep lines short.** Stop a paragraph at 65 characters, and a column at 50.
 3. **Use two weights.** Regular and medium. A selected or hovered item changes colour, never weight, so nothing jumps.
 4. **Name colours by their job.** Every background comes with the text that sits on it, at a contrast of 4.5 to 1 or more.
-5. **Separate with space, then a hairline.** A shadow means something floats above the page: only the dialog has one.
+5. **Separate with space, then a hairline.** A shadow means something floats above the page: the dialog has one, and so does the front card of the home page's demo. A card with a shadow has no line around it.
 6. **Match the corners.** An inner corner is the outer one less the padding between them. Corners are squircles where the browser draws them.
 7. **Give every state its own look.** A control ships with rest, hover, pressed, focus, and, where they apply, selected, disabled, loading and invalid. Each must be recognisable in a still picture.
 8. **Move for a reason, and quickly.** Motion explains, confirms or guides. Controls answer in 160 ms, start fast and settle; nothing eases in. Hover effects show only where there is a mouse.
@@ -39,7 +39,7 @@ They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus An
 
 Read the names and values in `tokens.css`. In short:
 
-- **Colour.** Backgrounds: `--page`, `--card`, `--band`. Text: `--ink`, `--ink-2`, `--ink-3`. Lines: `--hair`, `--line`, and `--edge` for a field under the pointer. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows.
+- **Colour.** Backgrounds: `--page`, `--card`, `--band`. Text: `--ink`, `--ink-2`, `--ink-3`. Lines: `--hair`, `--line`, and `--edge` for a field under the pointer. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows. `--float` is the shadow of a card that floats over the page.
 - **Type.** `--font`, `--display` and `--mono` are the stacks. Seven sizes, `--size-note` to `--size-hero`, each with a `--lead-` line height and a `--track-` letter spacing. One weight above regular, `--weight-strong`.
 - **Space, radius, width.** A 4 px scale, `--space-1` to `--space-10`. Four radii, `--radius-small`, `--radius-field`, `--radius-box` and `--radius-card`, and `--radius-pill`. `--hairline` is the thinnest line the screen draws. The page is `--width` wide with a `--gutter` each side.
 - **Motion.** Three curves, `--ease-out` to appear, `--ease-move` to travel, `--ease-sheet` for the phone sheet, and four durations, `--time-hover` to `--time-sheet`.
