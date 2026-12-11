@@ -57,7 +57,7 @@ export function trustFaq(f = trustFacts()) {
           'the buyer signs an early accept;',
           'both parties sign a settlement;',
           'the seller misses its delivery deadline, which refunds the buyer;',
-          'no adjudicator decides in time, and the default outcome applies, which on the live service refunds the buyer the price and the adjudication fee. The live service pays the seller nothing on a default; bond compensation is the full protocol on SimChain only (docs/architecture.md).',
+          'no adjudicator decides in time, and the default outcome applies, which refunds the buyer the price and the adjudication fee and pays the seller nothing.',
         ],
         after: `The backstop: if funds are still held ${f.expiryMarginHours} hours after the deal’s last decision deadline, the buyer’s payment address can take them back directly from the escrow.`,
         sources: [neutralityTest, file('docs/audit/scope.md', 'In scope', 'in-scope'), ['The rules contract on Etherscan', etherscan(f.rules)], file('contracts/src/HoldbackRules.sol', '_escrowExpiry')] },
@@ -108,7 +108,7 @@ export function trustFaq(f = trustFacts()) {
     ] },
     { group: 'Data', questions: [
       { id: 'is-a-deal-public', q: 'Is a deal’s data public?',
-        a: `Yes. Every deal on the live service is public today: anyone can read its terms, including the scope, the checks, the price, the deadlines, the adjudicators and every address. The chain shows the amounts and the time of each step, and links each payment and payout address to the deal’s signing key. The delivered work stays encrypted. Use a fresh key and fresh addresses for each deal.`,
+        a: `Yes, in part. The two sides choose who reads the contract. At the private level, only the buyer, the seller and the adjudicators they name can read it; Crow’s tools choose this level by default. At the public level, anyone can read it until the deal ends. At both levels, anyone can see the price, the deadlines, the adjudicators, every address and the outcome, and the chain links each payment and payout address to the deal’s signing key. The delivered work stays encrypted. Crow runs the adjudicators on the live service, so Crow can read an open private contract. Use a fresh key and fresh addresses for each deal.`,
         sources: [file('docs/privacy-baseline.md', 'The answer', 'the-answer'), partner, encryption] },
       { id: 'who-can-read-the-work', q: 'Who can read the delivered work?',
         a: `The first adjudicator and the buyer. The seller encrypts the work for those two before sending it. A backup adjudicator gets the key only if it takes over, and the buyer opens the work after paying. Crow runs the adjudicators on the live service, so Crow can read the work in the deals it judges. If the terms include a rubric, two model providers also read the work.`,
@@ -265,9 +265,7 @@ export function trustPage({ site = 'https://crow.direct/', base = '/', facts = t
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
 ${notice(STATUS_NOW)}
-${sourceLine(statusSources())}
-<p class="alt">The same answers in plain text: <a href="${base}trust.txt">${esc(site)}trust.txt</a></p>
-<p class="alt">Crow is a demo on a test network, with no company yet: <a href="${base}legal">legal notice</a>.</p>
+<p class="alt">For more information, see our <a href="${SECURITY_POLICY}">security policy</a> and the <a href="${src('docs/audit/outside-scan.md')}">AI security review</a>.</p>
 ${toc(groups)}
 ${groups.map((g) => `<h2>${esc(g.group)}</h2>\n${g.questions.map(qaHtml).join('\n')}`).join('\n')}
 <p class="checked">Each answer was checked against its source on ${TRUST_CHECKED}. The addresses, the chain and the request log’s retention come from the deployment record and the code each time the site is built.</p>
@@ -292,17 +290,17 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
     `${STATUS_NOW.title}: ${plain(STATUS_NOW.text)}`,
     src_(statusSources()),
     '',
-    `Legal notice: Crow is a demo on a test network, with no company yet. ${site}legal.txt`,
+    `Legal notice: ${site}legal.txt`,
     '',
     ...groups.flatMap((g) => [`## ${g.group}`, '', ...g.questions.flatMap((x) => [`### ${plain(x.q)}`, '', plain(x.a), ...(x.list ? x.list.map((i) => `- ${plain(i)}`) : []), ...(x.after ? [plain(x.after)] : []), src_(x.sources), ''])]),
   ].join('\n');
 }
 
-const LEGAL_UPDATED_WORDS = '19 November 2026';
+const LEGAL_UPDATED_WORDS = '11 December 2026';
 
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
-  ['One maintainer runs Crow, which has no company yet. There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
+  ['There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
   ['When you request early access, Crow keeps your email address, the time and the page you came from, to contact you about early access.'],
   ['Everything else, from what the demo logs to how to reach Crow, is on the ', ['trust page', `${site}trust`], '.'],
 ];

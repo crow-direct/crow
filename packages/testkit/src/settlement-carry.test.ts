@@ -7,8 +7,7 @@ const START = '2026-11-01T09:00:00Z';
 async function deliveredDeal(): Promise<{ chain: SimChain; deal: Deal; posted: Delivery; buyer: `0x${string}`; seller: ReturnType<typeof simCast>['seller'] }> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address);
-  const BOND = 25_000_000_000n;
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } });
   const chain = new SimChain(genesis);
   const deal = new Deal(chain, cast, { club });
   for (const s of [deal.offer(), deal.accept(), deal.agreeAndFund(), deal.deliver()]) {

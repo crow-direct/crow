@@ -65,7 +65,7 @@ On a settlement that applies cure (ADR-0062, crow#982), Tidewater's first delive
 
 ## Receipts and log
 
-- Events 0–11. Chain head 0xa1bb…aa90. Replay of 8 SimChain submissions from genesis matches the settlement state.
+- Events 0–11. Chain head 0xfbad…593f. Replay of 8 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

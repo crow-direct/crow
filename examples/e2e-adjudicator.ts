@@ -142,7 +142,7 @@ export class RoundAdjudicator {
     const a = terms.adjudication;
     const m = {
       type: 'AdjudicatorAcceptance', commitmentId: id, adjudicator: this.address, seedCommitment: keccak256(this.seedOf(r, id)), policyHash: a.policyHash, registryHash: a.registryHash,
-      fee: a.fee, bondReserved: r.round.chain ? { token: terms.price.token, amount: '0' } : terms.price, nonce: keccak256(concat([id, stringToHex('holdback/e2e/acceptance')])), expiresAt: terms.timing.offerExpiresAt,
+      fee: a.fee, bondReserved: { token: terms.price.token, amount: '0' }, nonce: keccak256(concat([id, stringToHex('holdback/e2e/acceptance')])), expiresAt: terms.timing.offerExpiresAt,
     };
     const signature = await this.agent.account.signTypedData(adjudicatorTyped(m, this.agent.domain));
     await this.agent.call('POST', `/v1/commitments/${id}/acceptance`, { ...m, signature });

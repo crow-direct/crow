@@ -5,7 +5,6 @@ import {
   buildPrompt,
   criteriaOrder,
   fakeProvider,
-  honestVerdict,
   judgeNonces,
   KEPT,
   loadRegistry,
@@ -142,7 +141,7 @@ describe('registration and quote', () => {
 });
 
 describe('acceptance (commit)', () => {
-  it('signs AdjudicatorAcceptance with the seed commitment, policy and registry hashes, fee and reserved bond', async () => {
+  it('signs AdjudicatorAcceptance with the seed commitment, policy and registry hashes, fee and a bond of 0', async () => {
     const { s, a, commitment } = await setup();
     const acc = s.submitted.find((m) => m.type === 'AdjudicatorAcceptance')!;
     expect(acc.type).toBe('AdjudicatorAcceptance');
@@ -151,17 +150,14 @@ describe('acceptance (commit)', () => {
     expect(acc.policyHash).toBe(commitment.adjudication.policyHash);
     expect(acc.registryHash).toBe(reg.hash);
     expect(acc.fee).toEqual(commitment.adjudication.fee);
-    expect(acc.bondReserved).toEqual(commitment.price);
+    expect(acc.bondReserved).toEqual({ token: commitment.price.token, amount: '0' });
   });
 
-  it('signs bondReserved 0 in the price token on a chain settlement, and the price on SimChain', async () => {
-    const chain = await setup({ phaseOne: true });
-    const onChain = chain.s.submitted.find((m) => m.type === 'AdjudicatorAcceptance');
-    expect(onChain?.type === 'AdjudicatorAcceptance' ? onChain.bondReserved : null).toEqual({ token: chain.commitment.price.token, amount: '0' });
-    expect(chain.s.cases.get(chain.id)?.state.kind).toBe('Delivered');
-    const sim = await setup();
-    const onSim = sim.s.submitted.find((m) => m.type === 'AdjudicatorAcceptance');
-    expect(onSim?.type === 'AdjudicatorAcceptance' ? onSim.bondReserved : null).toEqual(sim.commitment.price);
+  it.each([true, false])('signs bondReserved 0 in the price token, and the deal goes on (phase one: %s; crow-spec ADR-0072, D133)', async (phaseOne) => {
+    const w = await setup({ phaseOne });
+    const acc = w.s.submitted.find((m) => m.type === 'AdjudicatorAcceptance');
+    expect(acc?.type === 'AdjudicatorAcceptance' ? acc.bondReserved : null).toEqual({ token: w.commitment.price.token, amount: '0' });
+    expect(w.s.cases.get(w.id)?.state.kind).toBe('Delivered');
   });
 
   it('declines an offer bound to another policy or registry, or with a fee below its minimum', async () => {
@@ -245,19 +241,6 @@ describe('acceptance (commit)', () => {
     const report = await lone.runOnce();
     expect(report.declined.map((d) => d.commitmentId)).toEqual([others.id]);
     expect(report.accepted).toEqual([self.id]);
-  });
-
-  it('declines a private or judgment offer whose sealed terms it cannot open, and says why (T-030, F1, D29)', async () => {
-    const s = new TestSettlement();
-    const a = bench(A, 'bench-a', s);
-    const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER });
-    const { deliverable: _d, acceptance: _a, ...rest } = c; // eslint-disable-line @typescript-eslint/no-unused-vars
-    const part = (n: string) => ({ hash: `0x${n.repeat(32)}`, ciphertext: '', envelopes: [] });
-    s.offer({ ...rest, disclosure: { level: 'private' }, privateTerms: { deliverable: part('11'), acceptance: part('22') } } as unknown as typeof c);
-    const report = await a.adj.runOnce();
-    expect(s.state(c.id).kind).toBe('Offered');
-    expect(s.submitted).toEqual([]);
-    expect(report.declined).toEqual([{ commitmentId: c.id, reason: expect.stringMatching(/cannot open sealed terms/) }]);
   });
 });
 
@@ -801,22 +784,15 @@ describe('a judged result survives a restart (A-4)', () => {
     expect([kept.rows.size, a.calls.length]).toEqual([1, 3]);
   });
 
-  it('a fallback whose bond is taken while the panel runs keeps its result: after a restart it calls no judge', async () => {
+  it('a fallback whose decision fails to land keeps its result: after a restart it calls no judge', async () => {
     const kept = memory();
-    const box: { s?: TestSettlement } = {};
-    const drop = (req: JudgeRequest) => {
-      box.s!.bonds.set(B.address, 0n);
-      return honestVerdict(req);
-    };
-    const { s, b, id } = await setup({ scriptB: Object.fromEntries(REGISTRY.judges.map((j) => [j.id, drop])), overB: { judgedStore: kept.store } });
-    box.s = s;
+    const { s, b, id } = await setup({ overB: { judgedStore: kept.store } });
     s.at('2026-11-01T10:02:00Z');
+    s.failNextDecisions = 1;
     const first = await b.adj.runOnce();
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    expect(first.refused.map((r) => r.problem.type)).toEqual(['coverage_exceeded']);
+    expect(first.refused.map((r) => r.problem.type)).toEqual(['adjudicator_unavailable']);
     expect(b.calls.length).toBeGreaterThan(0);
-    expect([kept.rows.size, s.records.size]).toEqual([1, 0]);
-    s.bonds.delete(B.address);
+    expect(kept.rows.size).toBe(1);
     const again = bench(B, 'bench-b', s, {}, undefined, reg, undefined, { judgedStore: kept.store });
     await again.adj.runOnce();
     expect(s.state(id).kind).toBe('Released');
@@ -948,7 +924,7 @@ describe("the buyer's key travels only with an accept, never on a deal that stan
   );
 });
 
-describe('declines fallback turns outside its terms or its free bond, and appeal turns below its fee (T-211, T-206 M-3, D29)', () => {
+describe('declines fallback turns outside its terms, and appeal turns below its fee (T-211, T-206 M-3, D29)', () => {
   const CENTURY = 100 * 365 * 86_400;
   const SHAM: Partial<AdjudicatorConfig> = { appealLimits: { maxAppealDecideSec: Number.MAX_SAFE_INTEGER }, fee: { min: tusd('0') } };
 
@@ -992,25 +968,8 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
     expect(r.decided).toEqual([{ commitmentId: c.id, role: 'fallback', outcome: 'accept' }]);
   });
 
-  it('a fallback with less free bond than the price neither triggers nor decides; with the price free it does both', async () => {
-    const { s, b, id, commitment } = await setup();
-    const price = BigInt(commitment.price.amount);
-    s.bonds.set(B.address, price - 1n);
-    s.at('2026-11-01T10:02:00Z');
-    const report = await b.adj.runOnce();
-    expect(report.triggered).toEqual([]);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    expect(report.refused).toEqual([{ commitmentId: id, problem: { type: 'coverage_exceeded', detail: expect.stringMatching(/free bond/) } }]);
-    await s.triggerFallback(id);
-    expect((await b.adj.runOnce()).refused.map((r) => r.problem.type)).toEqual(['coverage_exceeded']);
-    expect(b.calls).toHaveLength(0);
-    s.bonds.set(B.address, price);
-    expect((await b.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'accept' }]);
-  });
-
-  it('on a chain settlement the fallback triggers, judges and signs with no bond at all, at the takeover and before signing', async () => {
-    const { s, b, id } = await setup({ phaseOne: true });
-    s.bonds.set(B.address, 0n);
+  it.each([true, false])('the fallback triggers, judges and signs with no bond at all (phase one: %s; crow-spec ADR-0072, D133)', async (phaseOne) => {
+    const { s, b, id } = await setup({ phaseOne });
     s.at('2026-11-01T10:02:00Z');
     const report = await b.adj.runOnce();
     expect(report.refused).toEqual([]);
@@ -1019,46 +978,16 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
     expect(s.state(id).kind).toBe('Released');
   });
 
-  it('reads its free bond again before signing a retry: judged, then the bond is taken, so it does not sign until it is back', async () => {
+  it('signs a retry of a judged fallback decision without calling a judge again', async () => {
     const { s, b, id } = await setup();
     s.at('2026-11-01T10:02:00Z');
     s.failNextDecisions = 1;
     await b.adj.runOnce();
     expect(b.calls).toHaveLength(3);
-    s.bonds.set(B.address, 0n);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    expect((await b.adj.runOnce()).refused.map((r) => r.problem.type)).toEqual(['coverage_exceeded']);
     expect(s.state(id).kind).toBe('FallbackJudging');
-    s.bonds.delete(B.address);
     await b.adj.runOnce();
     expect(s.state(id).kind).toBe('Released');
     expect(b.calls).toHaveLength(3);
-  });
-
-  it('reads its free bond again after the panel ran: the bond is taken meanwhile, so it signs nothing', async () => {
-    const box: { s?: TestSettlement } = {};
-    const draining: FakeScript = Object.fromEntries(REGISTRY.judges.map((j) => [j.id, (req: JudgeRequest) => (box.s!.bonds.set(B.address, 0n), honestVerdict(req, 'pass'))]));
-    const { s, b, id } = await setup({ scriptB: draining });
-    box.s = s;
-    s.at('2026-11-01T10:02:00Z');
-    const report = await b.adj.runOnce();
-    expect(report.triggered).toEqual([id]);
-    expect(b.calls).toHaveLength(3);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    expect(report.refused.map((r) => r.problem.type)).toEqual(['coverage_exceeded']);
-    expect(s.decisions(id)).toEqual([]);
-    expect(s.records.size).toBe(0);
-  });
-
-  it('signs an escalation after the panel even when its bond was taken while the panel ran', async () => {
-    const box: { s?: TestSettlement } = {};
-    const drainSplit: FakeScript = Object.fromEntries(
-      REGISTRY.judges.map((j) => [j.id, j.family === 'claude' ? (req: JudgeRequest) => (box.s!.bonds.set(B.address, 0n), honestVerdict(req, 'pass')) : ('timeout' as const)]),
-    );
-    const { s, b, id } = await setup({ scriptB: drainSplit });
-    box.s = s;
-    s.at('2026-11-01T10:02:00Z');
-    expect((await b.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'escalate' }]);
   });
 
   it.each(['escalation'] as const)('a named fallback that never acted gets no exemption at the appeal turn after %s', async (kind) => {
@@ -1079,14 +1008,13 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
     expect(b.calls).toHaveLength(0);
   });
 
-  it('a retry of a judged escalation signs it with its bond gone', async () => {
+  it('a retry of a judged escalation signs it without calling a judge again', async () => {
     const splitB: FakeScript = { 'gpt-a': 'timeout', 'gpt-b': 'timeout', 'qwen-a': 'timeout', 'qwen-b': 'timeout' };
     const { s, b, id } = await setup({ scriptB: splitB });
     s.at('2026-11-01T10:02:00Z');
     s.failNextDecisions = 1;
     await b.adj.runOnce();
     expect(b.calls).toHaveLength(3);
-    s.bonds.set(B.address, 0n);
     expect((await b.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'escalate' }]);
     expect(b.calls).toHaveLength(3);
   });
@@ -1145,16 +1073,7 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
       expect(who.calls).toHaveLength(0);
     });
 
-    if (role === 'fallback') {
-      it('declines a task it lacks free bond for', async () => {
-        const { s, who, task } = await turn();
-        s.bonds.set(who.adj.address, BigInt(task.commitment.price.amount) - 1n);
-        const r = await who.adj.decideTask(task);
-        // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-        expect(!r.ok && r.error.type).toBe('coverage_exceeded');
-        expect(who.calls).toHaveLength(0);
-      });
-    } else {
+    if (role === 'appeal') {
       it.each([
         ['appealDecideSec above its limit', OVER_DECIDE],
       ])('decides a task with %s: no window follows its final decision', async (_name, timing) => {
@@ -1162,14 +1081,13 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
         const r = await who.adj.decideTask(task);
         expect(r.ok && r.value.decision?.role).toBe('appeal');
       });
-
-      it('decides a task with no free bond', async () => {
-        const { s, who, task } = await turn();
-        s.bonds.set(who.adj.address, 0n);
-        const r = await who.adj.decideTask(task);
-        expect(r.ok && r.value.decision?.role).toBe('appeal');
-      });
     }
+
+    it('decides a task with no bond at all (crow-spec ADR-0072, D133)', async () => {
+      const { who, task } = await turn();
+      const r = await who.adj.decideTask(task);
+      expect(r.ok && r.value.decision?.role).toBe(role);
+    });
 
     it("refuses a delivery the seller did not sign before any judge is called, as the primary does", async () => {
       const { who, task } = await turn();
@@ -1180,11 +1098,10 @@ describe('declines fallback turns outside its terms or its free bond, and appeal
       expect(who.calls).toHaveLength(0);
     });
 
-    it('decides a task at exactly its limits, its quote and the price in free bond', async () => {
+    it('decides a task at exactly its limits and its quote', async () => {
       const limits = { appealDecideSec: DEFAULT_APPEAL_LIMITS.maxAppealDecideSec };
-      const { s, who, task, id } = await turn({ timing: limits, fee: tusd('25000000') });
+      const { who, task, id } = await turn({ timing: limits, fee: tusd('25000000') });
       expect(task.commitment.adjudication.fee).toEqual(who.adj.quote());
-      s.bonds.set(who.adj.address, BigInt(task.commitment.price.amount));
       const r = await who.adj.decideTask(task);
       expect(r.ok && r.value.decision).toMatchObject({ commitmentId: id, role, outcome: 'accept' });
     });
@@ -1210,9 +1127,8 @@ describe('attack.untrusted-appeal-adjudicator-via-fallback', () => {
     return { s, b, id: c.id, commitment: c };
   }
 
-  it('the demo fallback neither triggers nor decides under an appeal adjudicator it does not trust; the deal defaults and no bond moves', async () => {
+  it('the demo fallback neither triggers nor decides under an appeal adjudicator it does not trust; the deal defaults', async () => {
     const { s, b, id, commitment } = await deal(ATTACKERS_APPEAL);
-    const freeBefore = await s.bondCover(B.address);
     s.at('2026-11-01T10:02:00Z');
     const report = await b.adj.runOnce();
     expect(report.triggered).toEqual([]);
@@ -1235,7 +1151,6 @@ describe('attack.untrusted-appeal-adjudicator-via-fallback', () => {
     }
     expect(s.state(id)).toMatchObject({ kind: 'Refunded', via: { kind: 'default_outcome', from: 'FallbackJudging' } });
     expect(s.decisions(id)).toEqual([]);
-    expect(await s.bondCover(B.address)).toBe(freeBefore);
   });
 
   it('under a trusted appeal adjudicator the same fallback triggers and decides', async () => {

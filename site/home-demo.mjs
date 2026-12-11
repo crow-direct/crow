@@ -103,20 +103,20 @@ const DATA_BATCH = [
   crow(1, 8, '<p><strong>Terms signed by both agents.</strong> 2,000 rows, only labels from the spec, no empty fields, due Monday 09:00.</p>'),
   crow(1, 9, '<p><strong>300 tUSDC held.</strong> Neither side can take it alone.</p>'),
   sales(1, 10, 'Order agent', 'Sable Data', '<p><strong>Batch delivered.</strong> tickets-labelled.csv</p>'),
-  crow(1, 11, `<p><strong>Batch received.</strong> Checking it against the agreed terms.</p>
+  crow(1, 11, `<p><strong>Delivery posted.</strong> Opening the batch to check it.</p>
       <div class="slack-follow-up" data-demo-step="12">
-        <p class="slack-checks"><span>Labels from the spec</span><span>No empty fields</span><span>On time</span><span data-failed>1,640 of 2,000 rows</span></p>
-        <p><strong>Sent back to Sable Data</strong> with a signed notice: 360 rows are missing. The 300 tUSDC stays held until Monday 09:00.</p>
+        <p class="slack-checks"><span data-failed>Batch file not in the store</span></p>
+        <p><strong>Signed notice to Sable Data:</strong> the file isn’t uploaded, so the batch can’t be opened. Upload it before Monday 09:00. The 300 tUSDC stays held.</p>
       </div>`),
-  sales(1, 13, 'Order agent', 'Sable Data', `<p>Notice received. Labelling the missing 360 tickets.</p>
-        <p class="slack-follow-up" data-demo-step="14"><strong>Batch redelivered.</strong> 2,000 rows, Sunday 18:20.</p>`),
-  crow(1, 15, `<p><strong>New batch received.</strong> Checking it again.</p>
+  sales(1, 13, 'Order agent', 'Sable Data', `<p>Notice received. Uploading the batch file.</p>
+        <p class="slack-follow-up" data-demo-step="14"><strong>Batch file uploaded.</strong> Sunday 18:20.</p>`),
+  crow(1, 15, `<p><strong>Batch opened.</strong> Checking it against the agreed terms.</p>
       <div class="slack-follow-up" data-demo-step="16">
         <p class="slack-checks"><span>Labels from the spec</span><span>No empty fields</span><span>On time</span><span>2,000 of 2,000 rows</span></p>
         <p class="slack-paid">300 tUSDC paid to Sable Data</p>
       </div>`),
   procure(1, 17, 'Receiving agent', '<p>Order received. The batch and Crow’s signed receipt are in Fernhollow’s workspace.</p>'),
-  claude(1, 18, '<p><strong>Batch in.</strong> The first delivery was 360 rows short, so Sable Data fixed it before the deadline. All 2,000 tickets are in the eval set.</p>'),
+  claude(1, 18, '<p><strong>Batch in.</strong> Sable Data’s first upload never reached the store, so it fixed that before the deadline. All 2,000 tickets are in the eval set.</p>'),
 ];
 
 const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. buys work through Crow: its procurement platform's agent deals with a sales platform's agent. An illustrative example with test tokens">

@@ -1,6 +1,6 @@
 # Architecture
 
-How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain keeps the full protocol, party appeals and bonds included, as its reference. The full protocol's extra parts are in one section near the end, "SimChain's full protocol: appeals and bonds"; elsewhere, text marked "SimChain only" describes them.
+How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133): in every world the first decision by the primary or the fallback adjudicator is final. Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 
 The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions), record every decision; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
 
@@ -9,8 +9,8 @@ The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/
 | Settlement layer | Protocol | Where it runs |
 | --- | --- | --- |
 | The phase-one contracts (`contracts/src/`) on a chain | Phase one: the first decision by the primary or the fallback adjudicator is final; the appeal adjudicator decides escalations only; no bond | Ethereum Sepolia for the public demo: the fixed build, tag `contracts-phase-one-2`, since 2026-11-19, after the first build of 2026-11-13 (addresses and the deployed commit: `contracts/deployments/sepolia.json`); a local chain in tests (`pnpm snap --settlement=local`) |
-| SimChain, phase-one profile | The same rules as the contracts, in process | `pnpm sim`, and a new SimChain world of the public demo unless it is created with the full protocol (`simProfile` in `apps/demo-cloud/src/world.ts`) |
-| SimChain, full protocol | Phase one plus party appeals, bonds and their postings | `pnpm demo`, `pnpm snap` on SimChain, and the SimChain-only fixtures in `LOCAL_EXCLUSIONS` (`packages/testkit/src/runner.ts`) |
+| SimChain, phase-one profile | The same rules as the contracts, in process | `pnpm sim`, and a new SimChain world of the public demo unless it is created with the full profile (`simProfile` in `apps/demo-cloud/src/world.ts`) |
+| SimChain, full profile | Phase one plus parts not in phase one: Permit2 funding, payouts to third addresses in a mutual settlement, a recorded offer expiry, a two-step agree and fund, and a `Defaulted` state before the default refund | `pnpm demo` and `pnpm snap` on SimChain |
 
 The settlement profile is a parameter of core's state machine (`SettlementProfile` in `packages/core/src/state.ts`), so one implementation serves both protocols.
 
@@ -131,7 +131,7 @@ flowchart LR
     IDX[Indexer + event log]
     REL[Relayer / gas sponsor]
   end
-  subgraph Adjudicators["Adjudicators (permissionless; bonded on SimChain only)"]
+  subgraph Adjudicators["Adjudicators (permissionless)"]
     PIPE[Judgment pipeline]
     PANEL[Multi-model panel]
   end
@@ -151,13 +151,13 @@ flowchart LR
   RAMP -- deal token to the buyer's address --> BA
 ```
 
-**Settlement layer.** Escrow plus rules, with no owner. **SimChain** is an in-process, deterministic implementation of the rules; it was the only settlement layer in Phase 1. Since Phase 2 the rules also run as EVM contracts on a local chain and on a testnet (ADR-0003, ADR-0004). The public demo has settled on Ethereum Sepolia since 2026-11-03 (D41, ADR-0028), on the phase-one contracts since 2026-11-13, and on their fixed build (tag `contracts-phase-one-2`) since 2026-11-19. One `Settlement` interface covers both, and the scenario fixtures run against each (differential testing), except the SimChain-only fixtures in `LOCAL_EXCLUSIONS` (`packages/testkit/src/runner.ts`), which use party appeals or bonds.
+**Settlement layer.** Escrow plus rules, with no owner. **SimChain** is an in-process, deterministic implementation of the rules; it was the only settlement layer in Phase 1. Since Phase 2 the rules also run as EVM contracts on a local chain and on a testnet (ADR-0003, ADR-0004). The public demo has settled on Ethereum Sepolia since 2026-11-03 (D41, ADR-0028), on the phase-one contracts since 2026-11-13, and on their fixed build (tag `contracts-phase-one-2`) since 2026-11-19. One `Settlement` interface covers both, and the scenario fixtures run against each (differential testing).
 
 **Operator node.** Exposes the REST API, verifies and relays signed messages, sponsors gas, indexes events and serves receipts. Anyone can run one. An operator adds speed and convenience, never authority.
 
 **Rules contract.** `HoldbackRules`, the contract that acts as the escrow's operator in the Commerce Payments Protocol sense: the only party that can capture or void the buyer's funds. It has no admin keys and acts only on an adjudicator decision, a buyer's early acceptance, a settlement both parties signed or a timeout anyone can trigger. It also releases keys and supplies idempotency (ADR-0003). It holds no bonds: phase one has none (ADR-0031 §8). In Phase 1, SimChain plays this role. Do not confuse it with an operator node, which has no authority.
 
-**Adjudicator.** Runs the judgment pipeline and signs decisions; on SimChain under the full protocol it also posts a bond. Each commitment names a primary, a fallback and an appeal adjudicator; in phase one the appeal adjudicator decides escalations only.
+**Adjudicator.** Runs the judgment pipeline and signs decisions. Each commitment names a primary, a fallback and an appeal adjudicator; the appeal adjudicator decides escalations only.
 
 **Ramps.** Convert fiat to the settlement token and back. They act only before funds are held and after they are released. Each party chooses its own regulated ramp: an on-ramp sends USDC to the buyer's payment address, and an off-ramp takes the payout at a deposit address the seller's owner sets. Crow touches no card and holds no balance (D83).
 
@@ -177,20 +177,19 @@ flowchart LR
 | Delivery | ciphertext URI, plaintext SHA-256, ciphertext SHA-256, content key encrypted to the adjudicator, attempt | `delivery.schema.json` |
 | Verdict | one judge's structured output | `judge-verdict.schema.json` |
 | Judgment | pipeline record, panel, decision, adjudicator signature | `judgment.schema.json` |
-| Appeal (SimChain only, not in phase one) | appellant, grounds, bond | `appeal.schema.json` |
-| Adjudicator | address, policy, registry version, metrics; a bond on SimChain only | `adjudicator.schema.json` |
+| Adjudicator | address, policy, registry version, metrics | `adjudicator.schema.json` |
 | Event | seq, type, payload, prevHash, hash | `event.schema.json` |
 
 ## Commitment state machine
 
-The state has two parts (ADR-0016): the **escrow state** says where the money is, and the **appeal state** says whether a first-instance decision is under appeal. On a phase-one world it always reads `none`: the first decision is final (ADR-0031 §8).
+The state has two parts (ADR-0016): the **escrow state** says where the money is, and the **appeal state** says whether a first-instance decision is under appeal. It always reads `none`: the first decision is final (ADR-0031 §8; crow-spec ADR-0072, D133).
 
 **Escrow state**
 
 ```mermaid
 stateDiagram-v2
   [*] --> Offered: seller signs
-  Offered --> AcceptedByAdjudicator: primary adjudicator accepts (seed commitment; bondReserved 0 on a chain)
+  Offered --> AcceptedByAdjudicator: primary adjudicator accepts (seed commitment; bondReserved 0)
   Offered --> Expired: offer expiry (on a chain the operators' record, no transaction)
   AcceptedByAdjudicator --> Agreed: buyer signs
   AcceptedByAdjudicator --> Expired: offer expiry (on a chain the operators' record, no transaction)
@@ -210,7 +209,7 @@ stateDiagram-v2
   Escalated --> Released: appeal adjudicator accepts
   Escalated --> Refunded: appeal adjudicator rejects
   Escalated --> Defaulted: appealDecideBy passed (anyone)
-  Defaulted --> Refunded: default outcome (on a chain in the same transaction, with no compensation; SimChain under the full protocol, seller compensated from bonds)
+  Defaulted --> Refunded: default outcome (on a chain in the same transaction; the seller is paid nothing)
   Held --> Settled: buyer and seller co-sign a settlement
   Delivered --> Settled: buyer and seller co-sign a settlement
   FallbackJudging --> Settled: buyer and seller co-sign a settlement
@@ -219,29 +218,28 @@ stateDiagram-v2
 
 `Settled` is terminal and not appealable. A co-signed `MutualSettlement` pays any split of the price between the buyer's payment address and the seller's payout address, and chooses whether the buyer receives the content key. The fee returns to the buyer's payment address (ADR-0019, D15, ADR-0033). In `Held` it may name a delivery that was never posted and release its key, which settles late work (ADR-0031 §6b). Settle-once holds: if a settlement and a decision race, the first one applied wins.
 
-In `guaranteed_on_decision` a decision moves the money in the same step, so there is no separate settle step. `settle_after_window` (Phase 4) adds a `Decided` escrow state that settles when the appeal state closes. The appeal state's own machine, which only SimChain's full protocol runs, is in "SimChain's full protocol: appeals and bonds" below.
+In `guaranteed_on_decision` a decision moves the money in the same step, so there is no separate settle step. `settle_after_window` (Phase 4, not in this version) would add a `Decided` escrow state that settles later.
 
 Rules the types must enforce. Illegal states are unrepresentable (ADR-0009): a discriminated union per state, carrying only the fields valid in that state.
 
 | Transition | Who may trigger | Guard |
 | --- | --- | --- |
 | Offer | Seller agent signature | Scope allows seller role and price (an operator's relay policy; see below the table); rulebook hash known; nonce unused |
-| Accept (adjudicator) | Primary adjudicator signature | Its policy and registry hashes equal the commitment's; on a chain `bondReserved` is 0; on SimChain under the full protocol, unencumbered bond ≥ price in guaranteed mode; before offer expiry |
+| Accept (adjudicator) | Primary adjudicator signature | Its policy and registry hashes equal the commitment's; `bondReserved` is 0; before offer expiry |
 | Agree | Buyer agent signature over the identical terms hash | Scope allows buyer role, price and daily cap, by this operator's count (an operator's relay policy; see below the table); mandate unexpired; member admitted under a club rulebook |
 | Fund | Anyone holding the buyer's funding authorization | A valid adjudicator acceptance; scope allows buyer role and price (an operator's relay policy; see below the table); balance ≥ price + fee + gas buffer; before fundBy (on a chain agree and fund are one call, before both `offerExpiresAt` and `fundBy`) |
 | Deliver | Seller signature | Before deliverBy; attempt ≤ maxSubmissions; ciphertext and hashes present |
 | Reclaim | Anyone | After deliverBy with no delivery |
 | Accept early | Buyer signature | State Delivered. The rules contract also takes it in Held when the same call carries the seller-signed delivery (`earlyAccept`) |
-| Decide | The adjudicator whose turn it is | Before its deadline; seed valid for the role (primary: preimage of the acceptance's `seedCommitment`; fallback and appeal: the beacon seed for the first round after `judgeBy` minus 1 s plus the beacon margin, or after the escalation's time plus the margin, ADR-0018 and ADR-0032; on SimChain only, after a party appeal's filing); policy and registry hashes equal the commitment's; judgment record hash included |
+| Decide | The adjudicator whose turn it is | Before its deadline; seed valid for the role (primary: preimage of the acceptance's `seedCommitment`; fallback and appeal: the beacon seed for the first round after `judgeBy` minus 1 s plus the beacon margin, or after the escalation's time plus the margin, ADR-0018 and ADR-0032); policy and registry hashes equal the commitment's; judgment record hash included |
 | Fallback / default | Anyone | After judgeBy / fallbackBy; for an escalated case, after appealDecideBy |
-| Appeal (SimChain only, not in phase one) | Party signature + bond + appeal fee | Within appealWindow after a first-instance decision. Grounds: wrong outcome, missing or wrong key, policy or panel violation, mislabeled model |
 | Settle | Anyone | `settle_after_window` only (Phase 4): appeal state closed |
 
 **Where the scope guards run (ADR-0038).** The contracts read no mandate. The scope guards of Offer, Agree and Fund (the role, `maxPerCommitment` and `expiresAt` at all three, `maxDaily` at Agree) run in each operator that relays the step, as its own relay policy, and in SimChain at settlement. On a chain each operator keeps its own daily count, per buyer signing address and UTC day, of the agreements it relays; SimChain keeps one count for every operator. A step sent to another operator or straight to the contracts does not pass this operator's check, and a node joins a deal funded on chain without one (`packages/settlement/evm/evm-settlement.ts`). Nothing checks `categories`.
 
 Settlement modes (D6, ADR-0003, ADR-0007):
-- **`guaranteed_on_decision`:** release or refund executes at the decision (capture or void in the same step). On a chain the decision is final, and no bond is encumbered. On SimChain only, under the full protocol, if an appeal later overturns it, the adjudicator's bond pays the wronged party the price, so each such commitment encumbers bond equal to its price until `appealDecideBy`. This is the only mode in Phase 1.
-- **`settle_after_window`:** funds stay held until the appeal window closes, or the appeal is decided, then capture or void. Built in Phase 4, after its key-release design (see Two-sided hold).
+- **`guaranteed_on_decision`:** release or refund executes at the decision (capture or void in the same step). The decision is final. This is the only mode in Phase 1.
+- **`settle_after_window`:** planned for Phase 4. It waits on party appeals, whose design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec, and on its own key-release design (see Two-sided hold).
 
 Resubmission after a reject is not supported in Phase 1 (`maxSubmissions = 1`): in guaranteed mode the refund has already left escrow.
 
@@ -255,9 +253,9 @@ Resubmission after a reject is not supported in Phase 1 (`maxSubmissions = 1`): 
    - Core and the operators require envelopes for the three adjudicators and accept a delivery without one for the buyer (ADR-0040 section 2). A seller's standing offer leaves the buyer's envelope out, so that one delivery of a finished file serves every buyer who takes the offer.
    - Without the buyer's envelope, the buyer gets `K` only with an adjudicator's accept (step 4). Core refuses an early accept and a settlement that releases the key on such a delivery, with the reason, so SimChain refuses them. On a chain the rules contract's simulation reverts both (`BadKeyProof`) before the operator sends anything. A settlement that keeps the key stays open.
 6. On reject, `K` is never released to the buyer.
-7. The settlement layer cannot check that the released `K` decrypts the committed plaintext. On a chain no appeal can carry `K`: the buyer holds the signed decision and the judgment record as its evidence (D26). On SimChain only, a missing or wrong key is an appeal ground, and an appeal decision may carry `K` to the buyer.
+7. The settlement layer cannot check that the released `K` decrypts the committed plaintext. No appeal can carry `K`: the buyer holds the signed decision and the judgment record as its evidence (D26).
 
-In `settle_after_window`, capture happens after the appeal window, and a key published at the decision would be readable at once. That mode needs its own key-release design before Phase 4.
+In `settle_after_window`, capture would happen after the decision, and a key published at the decision would be readable at once. That mode needs its own key-release design before Phase 4.
 
 The buyer can verify the received plaintext against the committed plaintext hash.
 
@@ -272,7 +270,6 @@ The primary's panel seed comes from its own commit-reveal. The fallback and appe
 | Primary | none (reveals the preimage of `seedCommitment`) |
 | Fallback | the first round after `judgeBy` minus 1 s plus the beacon margin |
 | Appeal after escalation | the first round after the escalation's time plus the beacon margin |
-| Appeal after a party appeal (SimChain only) | the first round after the appeal was applied |
 
 SimChain runs a deterministic beacon, `keccak256(simSeed ‖ round)`, one round per simulated second. A chain deployment uses drand quicknet, verified on chain by `DrandQuicknetBeacon`. The rules contract's `BEACON_MARGIN()`, fixed at deploy, delays each round past the last moment a choice can be made (ADR-0032). Its value on Sepolia is the record's `beaconMarginSec` (D63 set it for Sepolia and Ethereum mainnet); it is 0 on SimChain and the local chain. If a round cannot be proven by the deadline, the decision is refused, and the fallback or default applies.
 
@@ -282,7 +279,7 @@ Every commitment has a public skeleton and a private body.
 
 | Part | Contents | Who sees it |
 | --- | --- | --- |
-| Skeleton | Commitment ID, terms hash, payout addresses, token, price and fee, deadlines, the three adjudicators, mode, `policyHash`, `registryHash`, `rulebookHash`, outcomes and money movements, and on SimChain bond movements | Everyone, at every level. Timeouts, settle-once and, on SimChain, the coverage gate need only this |
+| Skeleton | Commitment ID, terms hash, payout addresses, token, price and fee, deadlines, the three adjudicators, mode, `policyHash`, `registryHash`, `rulebookHash`, outcomes and money movements | Everyone, at every level. Timeouts and settle-once need only this |
 | Body | Description, criteria, rubric, sealed checks, judgment reasons | Public at `public`; criteria and judgment record public at `judgment`; otherwise the parties and involved adjudicators, through a record key wrapped to each |
 | Work | The deliverable | Never published by the protocol. Readable by whoever holds the content key |
 
@@ -295,34 +292,34 @@ Keys go only to those who need them. Whoever wants judgment carries the key; the
 | Optimistic mode | The buyer at delivery. A `Dispute` carries keys for all three adjudicators |
 | Guaranteed mode, primary | At delivery |
 | Fallback | Released on takeover: SimChain holds the envelope in Phase 1; time-locked to the fallback's beacon round later, with T-207's private-deal slices (Phase 8) |
-| Appeal | Carried by the `escalate` decision, or on SimChain only by a party appeal; time-locked to `appealBy` as a backstop later, with the same slices (Phase 8) |
+| Appeal | Carried by the `escalate` decision; time-locked as a backstop later, with the same slices (Phase 8) |
 
-Disclosure levels are a signed term: `private`, `judgment` or `public`. A rulebook sets `disclosureMin`, an adjudicator policy may require a minimum, and a co-signed `Publish` can raise the level, never lower it. Operators accept all three levels; the demo adjudicators cannot open sealed terms yet (T-207). Bond backers see aggregate signals recomputed from skeleton events, not cases.
+Disclosure levels are a signed term: `private`, `judgment` or `public`. A rulebook sets `disclosureMin`, an adjudicator policy may require a minimum, and a co-signed `Publish` can raise the level, never lower it. Operators accept all three levels, and the demo adjudicators judge all three: each opens the sealed terms at its own turn (`docs/api.md`, Private deals).
 
 ## Finality (D20)
 
 Two moments matter, and the read model reports both.
 
 - **Payee finality** (`settledAt`): the money a party receives is irrevocable at the posting that pays it. Nothing in the protocol takes it back out of escrow.
-- **Commitment finality** (`finalAt`): no appeal, dispute or settlement path remains, so nothing in the protocol can change who ended up with what, fees included. On a phase-one world `finalAt` is the decision's time: no appeal follows a decision (ADR-0031 §8). On SimChain only, under the full protocol, `finalAt` is reported once `appealBy` passes with no appeal, even if nobody has triggered `appeal-expiry`, because a late appeal is refused anyway.
+- **Commitment finality** (`finalAt`): no appeal, dispute or settlement path remains, so nothing in the protocol can change who ended up with what, fees included. `finalAt` is the decision's time: no appeal follows a decision (ADR-0031 §8).
 
 Both fields are derived from state, terms and the clock. They are never signed, so they change no EIP-712 type.
 
 | Path | Money moves | Irrevocable for the payee | Nothing can change any more | Work (key) |
 | --- | --- | --- | --- | --- |
-| Guaranteed, first-instance accept or reject | At the decision | At the decision. On SimChain only, an overturn pays from the bond, not from escrow | At the decision on a phase-one world. On SimChain under the full protocol: `appealBy` with no appeal; otherwise the appeal decision or `appealDecideBy` | Key with the payment on accept |
+| Guaranteed, first-instance accept or reject | At the decision | At the decision | At the decision | Key with the payment on accept |
 | Guaranteed, escalation decision | At the decision | At the decision | At the decision; not appealable | Same |
 | Early accept, reclaim, default, mutual settlement | At the step | At the step | At the step; none is appealable | Early accept, and settlement with `releaseKey` |
 | `settle_after_window` (Phase 4) | At window close | At window close | Same moment | Design open (ADR-0012) |
 | `optimistic` (Phase 4) | Release at `disputeBy` (anyone) or at the decision | At that step | `disputeBy` with no dispute; otherwise as guaranteed | At delivery: the work is final for the seller before the money is |
 
-On a phase-one world the first decision is final at once, with no indemnity: the signed decision and the judgment record are the parties' evidence (D26). On SimChain under the full protocol, guaranteed mode is finality with indemnity. The payee is final at the decision, and the other party's recourse until the window closes is a claim on the adjudicator's bond. A payee may act (ship, pay onward) at the posting. A payer should treat the case as closed at `finalAt`.
+The first decision is final at once, with no indemnity: the signed decision and the judgment record are the parties' evidence (D26). A payee may act (ship, pay onward) at the posting.
 
 Protocol finality is not legal finality. Courts can still compel real-world parties (residual 5), and chargebacks on a card on-ramp sit with the ramp (ADR-0002).
 
 ## Hold and settlement postings
 
-SimChain keeps accounts per address and per escrow, in base units of the test token; a chain makes the same postings through the escrow. In every row, `buyer` is the buyer's payment address and `seller` the seller's payout address (ADR-0033). The bond and appeal postings of the full protocol are in "SimChain's full protocol: appeals and bonds" below.
+SimChain keeps accounts per address and per escrow, in base units of the test token; a chain makes the same postings through the escrow. In every row, `buyer` is the buyer's payment address and `seller` the seller's payout address (ADR-0033).
 
 On a chain, the operators list these postings on the settled event after a decision or a reclaim, read from the rules contract's logs (`outPostings`, `packages/settlement/evm/evm-settlement.ts`), so a deal record names who was paid. They list none after an early acceptance or a default outcome, or after a decision on a price of 0, or where the two money addresses are one or the paid adjudicator is a party's address; a mutual settlement's event carries its payouts.
 
@@ -334,9 +331,8 @@ On a chain, the operators list these postings on the settled event after a decis
 | Refund | `escrow:{id} → buyer` (price); `escrow:{id} → adjudicator:{a}` (fee earned for judging) |
 | Early acceptance | `escrow:{id} → seller` (price); `escrow:{id} → buyer` (fee; no adjudicator judged) |
 | Reclaim (no delivery) | `escrow:{id} → buyer` (price + fee) |
-| Mutual settlement | one posting per payout: `escrow:{id} → payouts[i].to` (`payouts[i].amount`; the payouts sum to the price, D23; on a chain each `to` is `buyer` or `seller`); `escrow:{id} → buyer` (fee); on SimChain every reservation on the commitment released; buyer key emitted only if `releaseKey` |
-| Default outcome | `escrow:{id} → buyer` (price + fee); on SimChain only, under the full protocol, `bond:{a} + bond:{fallback} → seller` (compensation per rulebook) |
-| Default after escalation | `escrow:{id} → buyer` (price + fee); on SimChain only, under the full protocol, `bond:{appeal} → seller` (compensation per rulebook) |
+| Mutual settlement | one posting per payout: `escrow:{id} → payouts[i].to` (`payouts[i].amount`; the payouts sum to the price, D23; on a chain each `to` is `buyer` or `seller`); `escrow:{id} → buyer` (fee); buyer key emitted only if `releaseKey` |
+| Default outcome, also after an escalation | `escrow:{id} → buyer` (price + fee); the seller is paid nothing |
 
 `{a}` is the adjudicator whose decision settles the commitment: the primary, the fallback, or the appeal adjudicator for an escalated case. The fee goes to that adjudicator; an adjudicator that escalates earns no fee. On the Commerce Payments Protocol, the refund path is a fee-only capture followed by `void` (ADR-0003).
 
@@ -346,42 +342,9 @@ Invariants, property-tested on SimChain and fuzzed on the contracts (`contracts/
 - each escrow is settled at most once;
 - every rate is applied with `mulBps` or `splitBps` (ADR-0022): requirements round up; a split rounds the rate side down and pays the remainder to a named party (fee share: remainder to the buyer). No posting creates or destroys a unit.
 
-## SimChain's full protocol: appeals and bonds
+## Party appeals and bonds
 
-Not in phase one: no chain deployment takes a party appeal or holds a bond (D57, ADR-0031 §8). SimChain keeps both as the full protocol's reference, and the SimChain-only fixtures test them. They return to a chain with a later phase.
-
-**Appeal state.** Only after a first-instance decision by the primary or fallback; a decision reached through escalation is not appealable.
-
-```mermaid
-stateDiagram-v2
-  [*] --> none: first-instance decision
-  none --> open: party appeals before appealBy (bond and appeal fee)
-  none --> expired: appealBy passed
-  open --> upheld: appeal adjudicator upholds (the appealing party's bond to the adjudicator's bond)
-  open --> overturned: appeal adjudicator overturns (adjudicator bond pays the wronged party)
-  open --> expired: appealDecideBy passed (first decision stands, the appealing party's bond and fee returned)
-```
-
-An overturn moves bond money, not escrow money: the escrow is already `Released` or `Refunded`.
-
-**Bond pools.** Each adjudicator's bond is a pool with two tranches, `bond:{a}:junior` (its own stake, first loss) and `bond:{a}:senior` (backers, pro rata), plus one `reserved` counter (ADR-0014 §2a, D10). Below, `bond:{a}` means the pool: debits take junior first, then senior; the appeal-upheld credit goes to junior. Backers are proposed (ADR-0014) and not built, so senior is empty.
-
-| Operation | Postings |
-| --- | --- |
-| Appeal bond and fee (SimChain only) | `appellant → appealbond:{id}` (bond); `appellant → appealfee:{id}` (appeal fee, rulebook parameter, held until decided; D21) |
-| Appeal decided, upheld or overturned (SimChain only) | `appealfee:{id} → adjudicator:{appeal}`, plus the upheld or overturn row below |
-| Appeal expired undecided (SimChain only) | `appealbond:{id} → appellant`; `appealfee:{id} → appellant`; the first decision stands |
-| Overturn, guaranteed mode, wrongful accept (SimChain only) | `bond:{a} → buyer` (price); `appealbond:{id} → appellant` |
-| Overturn, guaranteed mode, wrongful reject (SimChain only) | `bond:{a} → seller` (price); `appealbond:{id} → appellant` |
-| Appeal upheld (SimChain only) | `appealbond:{id} → bond:{a}` |
-
-The default outcome under the full protocol also compensates the seller from the bonds (the rows "Default outcome" and "Default after escalation" in the postings table above).
-
-Invariants of the full protocol, property-tested on SimChain:
-- `junior + senior - reserved` ≥ `ceil(price × windowCoverageRatioBps / 10000)` before a new assignment, with a 100% ratio for `guaranteed_on_decision` commitments still open to appeal;
-- losses are taken from junior before senior;
-- encumbered bond is never counted twice (one commitment's overturn and another's default cannot draw on the same units);
-- bond rates follow the same `mulBps` and `splitBps` rule: the capital charge's remainder goes to the adjudicator, backers' dust to junior, and payouts from a bond round down with the bond keeping the dust.
+Neither runs in this version, on a chain or on SimChain (D57, ADR-0031 §8; crow-spec ADR-0072, D133). Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 
 ## Settlement interface
 
@@ -406,13 +369,13 @@ The operator API and the internal SDK call only this interface. Chain details st
 
 ## Timing rules
 
-- Fixed order, each deadline strictly before the next: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. Core and the contract refuse any other order. `appealDecideSec` times an escalation's decision from the escalation. On SimChain only, under the full protocol, a first decision also opens `appealBy` and `appealDecideBy` after it.
+- Fixed order, each deadline strictly before the next: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. Core and the contract refuse any other order. `appealDecideSec` times an escalation's decision from the escalation.
 - Each window has a rulebook minimum, sized for forced-inclusion delay on the target chain.
 - The beacon margin sets the smallest windows a chain can decide in, for an escalation and for the fallback; ADR-0032 derives them from the margin and the chain's slot time.
 - On the Commerce Payments Protocol, `authorizationExpiry` is `fallbackBy + appealDecideSec + EXPIRY_MARGIN`, and `refundExpiry` equals it (ADR-0003).
 - Prepare's defaults are `DEFAULT_TIMING` in `apps/operator/src/terms.ts`, with an appeal window of 0.
 - The largest instant a deadline can take is 9999-12-31T23:59:59-23:59, the last RFC 3339 instant, and `appealWindowSec` and `appealDecideSec` fit in 32 bits. Core's parser refuses more (`packages/core/src/parse.ts`), and the contract refuses a later `fallbackBy` or a longer escalation window at funding (`Unrepresentable()`). Core's state machine refuses a hold above `MAX_HOLD` (`packages/core/src/state.ts`, the escrow's uint120) at the offer, and the contract refuses it at funding (`Unrepresentable()`).
-- On a phase-one deployment `appealWindowSec` must be 0 (D62).
+- `appealWindowSec` must be 0 (D62; crow-spec ADR-0072, D133).
 - Agents never see card hold windows. Card and Stripe funding converts to tokens before the hold, so card authorization lifetimes do not bound the escrow.
 
 ## Repository layout
@@ -435,21 +398,21 @@ The repository map in [`README.md`](../README.md) lists each path and what it ho
 - **Panel / judge / verdict:** the set of pinned models; one model call; its structured output.
 - **Judgment:** the full pipeline record and decision.
 - **Escalation:** sending a case to the appeal adjudicator instead of auto-deciding.
-- **Appeal:** a party's bonded challenge to a decision; SimChain only, not in phase one.
-- **Adjudicator:** a service that judges and signs decisions; bonded on SimChain only. **Fallback adjudicator:** decides if the primary misses its deadline.
-- **Default outcome:** what anyone may trigger when no adjudicator decides in time.
-- **Bond:** adjudicator capital that pays when an appeal overturns its decision, or when it misses its deadline. SimChain only in phase one (ADR-0031 §8).
-- **Coverage ratio:** minimum bond as a share of open exposure. SimChain only in phase one.
+- **Appeal:** a party's bonded challenge to a first decision; not in this version (crow-spec ADR-0072, D133).
+- **Adjudicator:** a service that judges and signs decisions. **Fallback adjudicator:** decides if the primary misses its deadline.
+- **Default outcome:** what anyone may trigger when no adjudicator decides in time: the buyer gets the price and fee back, and the seller is paid nothing.
+- **Bond:** adjudicator capital that would pay when an appeal overturns its decision; not in this version.
+- **Coverage ratio:** minimum bond as a share of open exposure; not in this version.
 - **Operator node:** a node offering the REST API, relaying and indexing, with no authority. **Escape hatch:** direct submission without any operator node.
 - **Operator fee:** what an operator node publishes (`fees.operator`) and asks for relaying a buyer's funded agreement: max(min, ceil(price × bps / 10000)), capped at max, paid by the buyer's own signed transfer in the same step as the funding, outside the hold, never refunded. Only that node asks for it; direct submission is free (ADR-0023, D33). The public demo's nodes publish a fee of 0 for the first pilots (T-389).
 - **Rules contract:** the escrow's operator in the Commerce Payments Protocol sense, the only party that can capture or void, constrained to decisions, early acceptance, settlements both parties signed and timeouts.
 - **SimChain:** the in-process simulation of the settlement rules.
 - **Rail:** where custody happens. **On-ramp / off-ramp:** fiat conversion before the hold / after release.
 - **Receipt:** an operator-signed record of an accepted message or a settlement event.
-- **Mutual settlement:** a message buyer and seller both sign that ends a funded, undecided commitment at any split of the price between the buyer's payment address and the seller's payout address (on SimChain under the full protocol, to any address the rulebook allows), with or without releasing the content key to the buyer (ADR-0019, D23, ADR-0033).
+- **Mutual settlement:** a message buyer and seller both sign that ends a funded, undecided commitment at any split of the price between the buyer's payment address and the seller's payout address (on SimChain's full profile, to any address the rulebook allows), with or without releasing the content key to the buyer (ADR-0019, D23, ADR-0033).
 - **Skeleton:** the public part of a commitment: IDs and hashes, payout addresses, token and amounts, deadlines, adjudicators, mode, outcomes and money movements. Anyone can act on it (ADR-0020).
 - **Disclosure level:** a signed term, `private`, `judgment` or `public`, that sets which parts of the body are public. A rulebook sets the minimum; a co-signed `Publish` can raise it.
 - **View key:** a key a party hands to an auditor or examiner so it can read a commitment's body without publishing it.
 - **Pseudonymous identity:** a one-time signing key per commitment, linked to the agent's long-term identity only for the counterparty and involved adjudicators (ADR-0020, Phase 2).
 - **Beacon:** a public source of randomness rounds that no adjudicator or party controls. It seeds fallback and appeal panels (ADR-0018). SimChain in Phase 1, drand quicknet in Phase 2.
-- **Backer:** any address that deposits into an adjudicator's bond pool and earns its capital charge pro rata, behind the adjudicator's first-loss stake (ADR-0014). SimChain only in phase one.
+- **Backer:** any address that deposits into an adjudicator's bond pool and earns its capital charge pro rata, behind the adjudicator's first-loss stake (ADR-0014); not in this version.

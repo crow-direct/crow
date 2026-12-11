@@ -62,7 +62,7 @@ The buyer capped returns at 1 in the acceptance body (cureCap, ADR-0062 decision
 
 ## Receipts and log
 
-- Events 0–10. Chain head 0x399d…46ec. Replay of 8 SimChain submissions from genesis matches the settlement state.
+- Events 0–10. Chain head 0x0de7…bfd1. Replay of 8 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

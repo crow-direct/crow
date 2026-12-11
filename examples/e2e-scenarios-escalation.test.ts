@@ -40,7 +40,7 @@ describe('e2e-scenarios-escalation.ts', () => {
       for (const name of ['the primary escalates with no panel: the check ran out of its work budget', 'the appeal adjudicator judges again and escalates for the same reason', 'the appeal adjudicator signs no decision after the escalation', 'the deal ends Refunded by the default outcome']) {
         expect(named(byId['5a'], name)?.ok, name).toBe(true);
       }
-      expect(named(byId['5a'], 'the seller gets the default compensation')?.detail).toMatch(/^seller 2\.5 tUSD/);
+      expect(named(byId['5a'], 'the seller is paid nothing: no adjudicator bond compensates it')?.detail).toMatch(/^seller 0 tUSD/);
       expect(named(byId['5b'], 'the screen flags the delivery')?.detail).toMatch(/zero_width/);
       expect(named(byId['5b'], "the appeal adjudicator's five-seat panel decides (D27a/b)")?.detail).toMatch(/^accept by 5 seats/);
       expect(named(byId['5b'], 'a later appeal is refused (invalid_state)')?.detail).toMatch(/invalid_state/);
@@ -72,7 +72,7 @@ describe('e2e-scenarios-escalation.ts', () => {
       for (const name of ["the primary's decision on chain is an escalation", 'no Decided log names the appeal adjudicator', 'triggerDefault records the default from Escalated', 'the price and the adjudication fee return to the buyer on chain']) {
         expect(named(byId['5a'], name)?.ok, name).toBe(true);
       }
-      expect(named(byId['5a'], 'the seller gets the default compensation')?.detail).toMatch(/^seller 0 tUSDC/);
+      expect(named(byId['5a'], 'the seller is paid nothing: no adjudicator bond compensates it')?.detail).toMatch(/^seller 0 tUSDC/);
       expectNoSecrets(seed, r.out, folder);
     }, 600_000);
   });

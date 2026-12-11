@@ -50,7 +50,7 @@ describe('cast', () => {
       expect(parseAdjudicator(r).ok).toBe(true);
       expect(r.name).toBe(name);
       expect(r.registry.hash).toBe(demoRegistry().hash);
-      expect(r.pool.junior.amount).toBe((25_000n * TUSD).toString());
+      expect(r.pool.junior.amount).toBe('0');
     }
     expect(demoRegistry().doc.judges.every((j) =>/^placeholder-.+-\d{8}$/.test(j.model))).toBe(true);
   });
@@ -71,7 +71,6 @@ describe('beat 1: choose, agree and hold', () => {
     });
     expect(r.commitment.rulebookHash).toBe(w.club.rulebookHash);
     expect(await w.balance('atlas')).toBe(7_950n * TUSD);
-    expect(w.chain.pool(w.cast.benchA.address).reserved).toBe(2_000n * TUSD);
   });
 });
 
@@ -98,8 +97,8 @@ describe('adjudicator profiles (T-017)', () => {
     expect(() => resolveJudges({ ...PROFILES[BENCH_A.label]!, judges: [{ judge: 'qwen-b', effort: 'high' }] }, reg)).toThrow(/qwen-b/);
   });
 
-  it('terms come from the registration, the terms file and SimChain; history is marked role-play', async () => {
-    const { w, r } = await held();
+  it('terms come from the registration and the terms file; history is marked role-play', async () => {
+    const { r } = await held();
     const views = adjudicatorProfiles(r);
     expect(views.map((v) => v.name)).toEqual(['Clearfield Adjudication', 'Northgate Review', 'Atrium Appeals', 'Swiftline Verdicts']);
     expect(views.map((v) => v.selected)).toEqual(['primary', 'fallback', 'appeal', 'declined']);
@@ -109,11 +108,9 @@ describe('adjudicator profiles (T-017)', () => {
     expect(a!.terms.deadline).toEqual({ sec: 120, after: 'deliverBy' });
     expect(views[1]!.terms.deadline).toEqual({ sec: 120, after: 'judgeBy' });
     expect(c!.terms.deadline).toEqual({ sec: 300, after: 'appeal' });
-    expect(a!.terms.bond).toEqual({ token: 'tUSD', amount: (25_000n * TUSD).toString() });
-    expect(a!.terms.freeBond).toEqual({ token: 'tUSD', amount: (25_000n * TUSD).toString() });
-    expect(w.chain.pool(w.cast.benchA.address).reserved).toBe(2_000n * TUSD);
+    expect(a!.terms).not.toHaveProperty('bond');
     expect(c!.terms).toMatchObject({ appealPanelSize: 5, minFamiliesAppeal: 3 });
-    expect(s!.terms).toMatchObject({ panelSize: 1, minFamilies: 1, feeRateBps: 100, bond: { token: 'tUSD', amount: (40_000n * TUSD).toString() } });
+    expect(s!.terms).toMatchObject({ panelSize: 1, minFamilies: 1, feeRateBps: 100 });
     for (const v of views) {
       expect(v.history.rolePlay).toBe(true);
       expect(v.history.lines.length).toBeGreaterThan(0);
@@ -138,7 +135,6 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     const swift = proposal.considered.find((x) => x.address === w.cast.swiftline.address.toLowerCase())!;
     expect(swift.reasons.join(' | ')).toMatch(/1 model family.*panelPolicyMin\.minFamilies/);
     expect(swift.reasons.join(' | ')).toMatch(/panel of 1 judge.*panelPolicyMin\.panelSize/);
-    expect(w.chain.pool(w.cast.swiftline.address).junior).toBe(40_000n * TUSD);
     expect(swift.reasons.join(' ')).not.toMatch(/bond/);
   });
 
@@ -151,7 +147,7 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     const a = r.commitment.adjudication;
     expect(lc(r.negotiation.review.slate)).toEqual(lc({ primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator }));
     expect(lc(r.negotiation.review.slate)).toEqual(lc({ primary: w.cast.benchA.address, fallback: w.cast.benchB.address, appeal: w.cast.benchC.address }));
-    expect(r.negotiation.review.checks.map((c) => c.passed.length)).toEqual([5, 5, 5]);
+    expect(r.negotiation.review.checks.map((c) => c.passed.length)).toEqual([4, 4, 4]);
     expect(r.negotiation.review.checks[0]!.passed).toContain('offers the primary role');
   });
 
@@ -160,10 +156,9 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     const p = players(w);
     const clearfield = p.directory.listings().find((l) => l.address === w.cast.benchA.address.toLowerCase())!;
     const policy = { ...(clearfield.document.policy as object), minFamilies: 1 };
-    const reasons = rulebookReasons({ ...clearfield, document: { ...clearfield.document, policy } }, { rulebook: w.club.rulebook, price: 2_000n * TUSD, mode: 'guaranteed_on_decision' });
+    const reasons = rulebookReasons({ ...clearfield, document: { ...clearfield.document, policy } }, { rulebook: w.club.rulebook });
     expect(reasons.join(' ')).toMatch(/1 model family.*panelPolicyMin\.minFamilies/);
-    expect(rulebookReasons(clearfield, { rulebook: w.club.rulebook, price: 2_000n * TUSD, mode: 'guaranteed_on_decision' })).toEqual([]);
-    expect(rulebookReasons(clearfield, { rulebook: w.club.rulebook, price: 30_000n * TUSD, mode: 'guaranteed_on_decision' }).join(' ')).toMatch(/free bond 25,000 tUSD/);
+    expect(rulebookReasons(clearfield, { rulebook: w.club.rulebook })).toEqual([]);
   });
 
   it('a stricter rulebook excludes a schema-valid listing on the rulebook alone', async () => {
@@ -171,22 +166,21 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     const clearfield = players(w).directory.listings().find((l) => l.address === w.cast.benchA.address.toLowerCase())!;
     expect(parseAdjudicator(clearfield.document).ok).toBe(true);
     const strict = { ...w.club.rulebook, panelPolicyMin: { ...w.club.rulebook.panelPolicyMin, panelSize: 5 } };
-    expect(rulebookReasons(clearfield, { rulebook: strict, price: 2_000n * TUSD, mode: 'guaranteed_on_decision' })).toEqual(['panel of 3 judges (rulebook minimum 5, panelPolicyMin.panelSize)']);
+    expect(rulebookReasons(clearfield, { rulebook: strict })).toEqual(['panel of 3 judges (rulebook minimum 5, panelPolicyMin.panelSize)']);
   });
 
   it('Tide-7 refuses a slate that repeats a bench or names a bench for a role it does not offer', async () => {
     const w = await world();
     const p = players(w);
-    const terms = loadTermsFile(TERMS_FILE);
-    const proposal = p.atlas.proposeAdjudicators(p.directory.listings(), terms);
+    const proposal = p.atlas.proposeAdjudicators(p.directory.listings());
     const { primary, fallback, appeal } = proposal.slate;
-    const repeated = p.tidewater.reviewAdjudicators({ ...proposal, slate: { primary, fallback: primary, appeal } }, p.directory.listings(), terms);
+    const repeated = p.tidewater.reviewAdjudicators({ ...proposal, slate: { primary, fallback: primary, appeal } }, p.directory.listings());
     expect(repeated.agreed).toBe(false);
     if (!repeated.agreed) expect(repeated.refusals.map((x) => [x.role, x.reason])).toEqual([
       ['primary', 'proposed for more than one role; the slate needs three distinct adjudicators'],
       ['fallback', 'proposed for more than one role; the slate needs three distinct adjudicators'],
     ]);
-    const swapped = p.tidewater.reviewAdjudicators({ ...proposal, slate: { primary: fallback, fallback: primary, appeal } }, p.directory.listings(), terms);
+    const swapped = p.tidewater.reviewAdjudicators({ ...proposal, slate: { primary: fallback, fallback: primary, appeal } }, p.directory.listings());
     expect(swapped.agreed).toBe(false);
     if (!swapped.agreed) expect(swapped.refusals.map((x) => [x.name, x.reason])).toEqual([
       ['Northgate Review', 'does not offer the primary role'],
@@ -196,12 +190,12 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
 
   it('a seller policy that rejects the benches refuses the proposal, and no offer is made', async () => {
     const w = await world();
-    const p = players(w, { seller: { minFreeBondBps: 150_000 } });
+    const p = players(w, { seller: { registry: { ...demoRegistry(), hash: `0x${'00'.repeat(32)}` } } });
     const n = chooseAdjudicators(w, p, loadTermsFile(TERMS_FILE));
     expect(n.review.agreed).toBe(false);
     if (n.review.agreed) return;
     expect(n.review.refusals.map((x) => x.name)).toEqual(['Clearfield Adjudication', 'Northgate Review', 'Atrium Appeals']);
-    expect(n.review.refusals[0]!.reason).toMatch(/free bond 25,000 tUSD.*30,000 tUSD/);
+    expect(n.review.refusals[0]!.reason).toMatch(/is not the registry Tide-7 trusts/);
     await expect(beatHold(w, { players: p })).rejects.toThrow(/Tide-7 \(Tidewater Data\) refused/);
     expect(w.chain.log().filter((e) => e.type === 'commitment.offered')).toEqual([]);
   });
@@ -261,7 +255,6 @@ describe('beats 2-4: deliver encrypted, defended judgment, settle, open the work
     expect(await w.balance('bench-a')).toBe(50n * TUSD);
     expect(r.vias).toEqual([w.operatorUrl('op-1'), w.operatorUrl('op-1'), w.operatorUrl('op-1'), 'direct']);
     expect((await w.chain.state(r.commitmentId))?.finalAt).not.toBeNull();
-    expect(w.chain.pool(w.cast.benchA.address).reserved).toBe(0n);
   });
 });
 
@@ -354,7 +347,7 @@ describe('beat 7: nobody in control (T-018)', () => {
 });
 
 describe('beat 10: agree without a judge', () => {
-  it('Ledger and Tide-7 co-sign a 70/30 split after delivery; Ledger gets the key, Clearfield never judges and its bond is released, the fee returns to Atlas', async () => {
+  it('Ledger and Tide-7 co-sign a 70/30 split after delivery; Ledger gets the key, Clearfield never judges, the fee returns to Atlas', async () => {
     const w = await world();
     const r = await beatMutualSplit(w);
     expect(r.finalState).toBe('Settled');
@@ -366,7 +359,6 @@ describe('beat 10: agree without a judge', () => {
     expect(await w.balance('tidewater')).toBe(1_400n * TUSD);
     expect(await w.balance('atlas')).toBe(8_600n * TUSD);
     expect(await w.balance('bench-a')).toBe(0n);
-    expect(w.chain.pool(w.cast.benchA.address).reserved).toBe(0n);
     expect(r.opened!.matchesDelivery).toBe(true);
     expect(r.opened!.plaintextSha256).toBe(sha('customers.clean.csv'));
   });

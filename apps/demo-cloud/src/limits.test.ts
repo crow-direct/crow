@@ -46,6 +46,7 @@ async function acceptedOffer(urls: string[], buyer: Agent) {
   }
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only',
     clubId: index.clubId,
     seller: seller.address,

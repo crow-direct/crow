@@ -59,9 +59,9 @@ export type NegotiationStep = 'proposed' | 'reviewed';
 
 export function chooseAdjudicators(world: DemoWorld, p: Players, terms: TermsTemplate, observe?: (step: NegotiationStep) => void): Negotiation {
   const listings = p.directory.listings();
-  const proposal = p.atlas.proposeAdjudicators(listings, terms);
+  const proposal = p.atlas.proposeAdjudicators(listings);
   observe?.('proposed');
-  const review = p.tidewater.reviewAdjudicators(proposal, p.directory.listings(), terms);
+  const review = p.tidewater.reviewAdjudicators(proposal, p.directory.listings());
   observe?.('reviewed');
   return { proposal, review, listings };
 }

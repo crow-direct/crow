@@ -3,14 +3,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { canonicalKeccak, holdbackDomain, parseAdjudicator, wholeSecond, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type Hex32, type Judgment, type Timestamp } from '@holdback/core';
 import { MemoryCiphertextStore } from '@holdback/core/store';
-import { declinesOf, FAIL_MARKER, testAdjudicator, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, FAIL_MARKER, filesNamedOf, testAdjudicator, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
 import type { FakeScript } from '@holdback/judgment';
 import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis } from '@holdback/settlement/sim';
 import { testAccount, type TestAccount } from './accounts.js';
 import { MemoryFeedbackStore, ReportLimiter } from './feedback.js';
 import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
-import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
+import { DEFAULT_FAUCET_GRANT, noBond, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
 import { FileUses, MapStorage, Retirement } from './retire.js';
 import { TUSD } from './units.js';
@@ -51,7 +51,6 @@ export interface SimWorldOptions {
   publishSecrets?: boolean;
   spareAccounts?: number;
   balance?: bigint;
-  bond?: bigint;
   fee?: bigint;
   judges?: Partial<Record<AdjudicatorRole, FakeScript>>;
   pollMs?: number;
@@ -98,7 +97,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const host = options.host ?? '127.0.0.1';
   const labels = options.accounts ?? DEFAULT_ACCOUNTS;
   const balance = options.balance ?? 10_000n * TUSD;
-  const bond = options.bond ?? 25_000n * TUSD;
   const fee = { token: TOKEN, amount: (options.fee ?? TUSD).toString() } as AdjudicatorRegistration['fee']['min'];
   const onError = options.onError ?? ((e: Error) => console.error(`sim adjudicator: ${e.message}`));
   const publishSecrets = options.publishSecrets ?? true;
@@ -129,7 +127,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     mandates,
     members: [],
     balances: Object.fromEntries(accounts.map((a) => [a.address, balance.toString()])),
-    bonds: Object.fromEntries(adjKeys.map((a) => [a.keys.address, { junior: bond.toString(), senior: '0' }])),
     ...(options.profile ? { profile: options.profile } : {}),
   };
   const chain = new SimChain(genesis);
@@ -139,12 +136,12 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const store = new MemoryCiphertextStore();
   const latest = new Map<Hex32, Judgment>();
   const all = new Map<Hex32, Map<string, Judgment>>();
-  const base = simRegistry(chain);
+  const base = simRegistry(chain, adjKeys.map((a) => a.keys.address));
   const registrations = base.registrations!;
   const domain = holdbackDomain(SIM_CHAIN_ID);
   const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
     const r = await registrations.get(address);
-    return r ? ({ ...r.record, pool: { ...(await base.pool!(address)), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
+    return r ? ({ ...r.record, pool: { ...noBond(TOKEN), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
   };
 
   const faucetPrincipal = worldAccount('sim-faucet-principal');
@@ -231,7 +228,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       domain,
       fee,
       ...(options.judges?.[a.role] ? { judges: options.judges[a.role]! } : {}),
-      acceptSealedUnread: true,
       trustedAdjudicators: adjKeys.map((k) => k.keys.address),
       judgedStore: { get: (k: string) => kept.get(`jd:${a.keys.address.toLowerCase()}|${k}`), put: (k: string, v: Parameters<JudgedStore['put']>[1]) => kept.put({ [`jd:${a.keys.address.toLowerCase()}|${k}`]: v }) },
     });
@@ -243,6 +239,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     adjudicators[a.role] = adj;
   }
 
+  const filesNamed = filesNamedOf(() => Object.values(adjudicators));
   const deleter = worldAccount('sim-operator-1');
   const retirement = await Retirement.load({
     storage: kept,
@@ -265,13 +262,17 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     },
     settlement: { pruneSettled: (id) => chain.pruneSettled(id), rewriteEvents: async () => undefined },
     references: {
-      uses: () => {
+      uses: async () => {
         const uses = new FileUses();
         for (const id of new Set(chain.log().flatMap((e) => (e.commitmentId ? [e.commitmentId] : [])))) {
           const s = chain.escrowState(id);
-          if (s) uses.add(id, s, !deletions.log?.has(id));
+          if (s) uses.add(id, s, !deletions.log?.has(id), [], deletions.log?.has(id) ? null : await filesNamed(id, s));
         }
         return uses;
+      },
+      sealed: async (id) => {
+        const s = chain.escrowState(id);
+        return s ? filesNamed(id, s) : null;
       },
       read: async (h) => store.get(h).catch(() => null),
       remove: async (h) => void (await store.delete(h)),
@@ -341,7 +342,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     accounts: named.map(accountView),
     economics: {
       adjudicationFeeMin: fee.amount,
-      adjudicatorBond: bond.toString(),
       appealBondRateBps: String(rb.appealBondRateBps),
       appealFee: rb.appealFee.amount,
       defaultOutcomeSellerCompensationRateBps: String(rb.defaultOutcome.judged.sellerCompensationRateBps),
