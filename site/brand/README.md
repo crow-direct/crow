@@ -158,7 +158,7 @@ Each component has a fixed anatomy. A page places a part where it wants it; it n
 
 ## How a page reads the kit
 
-- **The site's build** (`site/build.mjs`) writes `kitCss({ parts })` at the top of `home.css`, then the home page's own layout, and builds the header, the section head, the list rows and the footer from `kit.mjs`. The problem pages inline the pill and footer parts.
+- **The home page** (`site/home.mjs`) writes `kitCss({ parts })` at the top of `home.css`, then its own layout (`site/home-layout.css`). The site's build (`site/build.mjs`) makes the header, the section head, the list rows and the footer from `kit.mjs`. The problem pages inline the pill and footer parts.
 - **The demo page's builder** (`tools/duet/replay.ts`) inlines `kitCss({ parts })` into the page's one `<style>`, so the page stays one self-contained file.
 - **Another repository** (Crow Control, the report pages) imports `kit.mjs` from a checkout of this repository at build time and inlines `kitCss()` into its own page. A page that must stay one file passes `mark: markDataUri()` so the header's mark needs no second file. A page with CSS variables of its own passes `scope` to put the tokens on one element instead of `:root`.
 - **Every page** should set `box-sizing: border-box` on all elements, as the home and demo pages do (the problem pages and the visual walkthrough do not yet, which is why their footer pill is 2 px taller), and draws its own layout around the parts. Pages that write a colour or a font stack fail `site/check.mjs`.

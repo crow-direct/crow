@@ -11,24 +11,6 @@
   /* the one action a view asks for, and the focus ring: black (Rafa, 2026-12-11) */
   --accent: var(--ink); --accent-hover: #47474a; --accent-press: #151516; --accent-ink: var(--page);
   --focus-glow: rgba(42, 42, 44, .12); --scrim: rgba(42, 42, 44, .34); --lift: 0 24px 64px -16px rgba(42, 42, 44, .22); --lift-sheet: 0 -12px 40px rgba(42, 42, 44, .12);
-  /* The homepage audit demo conversation window. */
-  --slack-aubergine: #4a154b;
-  --slack-header: #f6f6f5;
-  --slack-chrome-line: #dededc;
-  --slack-white: #fff;
-  --slack-ink: #1d1c1d;
-  --slack-muted: #565456;
-  --slack-line: #e1dbe2;
-  --slack-soft: #f6f3f6;
-  --slack-blue: #1264a3;
-  --slack-blue-wash: #e7f4fb;
-  --slack-green: #00684b;
-  --slack-green-wash: #e5f4ec;
-  --slack-yellow-wash: #fdf2d9;
-  --slack-yellow-ink: #805c17;
-  --window-red: #ff5f57;
-  --window-yellow: #ffbd2e;
-  --window-green: #28c840;
   /* one seasonal accent at a time, by the date in Berlin (Mar 1, Jun 1, Sep 1, Dec 1); a small pill, a thin rule, a
      labelled chart series or the season's drawing; never body text, a large area or a state */
   --accent-spring: #6f7a14; --accent-summer: #8f6c14; --accent-autumn: #a55a17; --accent-winter: #24466e;
