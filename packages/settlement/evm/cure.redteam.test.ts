@@ -97,6 +97,22 @@ describe.skipIf(!ready)('red team of cure on the EVM adapter (ADR-0062, crow#982
     expect((await chain.stage(d.id)).stage).toBe('Delivered');
   }, 60_000);
 
+  it('attack.cure-and-accept-in-one-batch: no node is left showing Held after the chain released', async () => {
+    const { chain, cast, d } = await returned('cure-batch');
+    const cure = (await d.decide('primary', 'cure')) as { message: Decision };
+    const ea = (await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] };
+    const call = (functionName: string, args: unknown[]) => encodeFunctionData({ abi: world.abis.rules, functionName, args });
+    const calls = [
+      call('decide', [termsView(d.terms), decisionView(cure.message), NO_DELIVERY, '0x']),
+      call('earlyAccept', [termsView(d.terms), earlyAcceptView(ea.message), deliveryView(d.delivery!), d.delivery!.signature, keyProof(d.delivery!, d.terms.buyer)!]),
+    ];
+    const data = encodeFunctionData({ abi: world.abis.multicall, functionName: 'aggregate3', args: [calls.map((callData) => ({ target: world.deployment.rules, callData, allowFailure: true }))] });
+    expect((await world.send({ key: cast.stranger.key, to: world.deployment.multicall, data }, at(chain.now()))).status).toBe('success');
+    await chain.resync(d.id);
+    expect((await chain.stage(d.id)).stage).toBe('Released');
+    expect(chain.behindStage(d.id)).toEqual({ stage: 'Released' });
+  }, 60_000);
+
   it('attack.cure-escalation-keys: a primary cure that carries escalation keys is refused on chain, so no book falls behind it', async () => {
     const { chain, cast, d } = await returned('cure-keys');
     const unsigned = {
