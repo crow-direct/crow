@@ -175,8 +175,8 @@ export async function checkOffer(w: World, buyer: Agent, id: Hex, seller: string
   const t = terms.timing, secs = (x: string) => Date.parse(x) / 1000;
   const now = (await buyer.settlementNow()) / 1000, created = secs(terms.createdAt);
   if (!(created >= now - CREATED_AT_BAND.behindSec && created <= now + CREATED_AT_BAND.aheadSec)) refuse(`the offer is dated ${plain(terms.createdAt, 40)}, not within ${CREATED_AT_BAND.behindSec} s before and ${CREATED_AT_BAND.aheadSec} s after settlement time`);
-  const windows: Record<string, number> = { offer: secs(t.offerExpiresAt) - secs(terms.createdAt), fund: secs(t.fundBy) - secs(terms.createdAt), deliverBy: secs(t.deliverBy) - secs(terms.createdAt), judge: secs(t.judgeBy) - secs(t.deliverBy), fallback: secs(t.fallbackBy) - secs(t.judgeBy), appealWindow: Number(t.appealWindowSec), appealDecide: Number(t.appealDecideSec) };
-  for (const [name, max] of Object.entries(want.windows)) if (!(windows[name]! <= max)) refuse(`the offer's ${name} window is ${windows[name]} s, longer than the ${max} s this buyer accepts`);
+  const windows: Record<string, number> = { offer: secs(t.offerExpiresAt) - secs(terms.createdAt), fund: secs(t.fundBy) - secs(terms.createdAt), deliverBy: secs(t.deliverBy) - secs(terms.createdAt), judge: secs(t.judgeBy) - secs(t.deliverBy), fallback: secs(t.fallbackBy) - secs(t.judgeBy), appealWindow: Number(t.appealWindowSec), appealDecide: Number(t.appealDecideSec), rejectGrace: Number(t.rejectGraceSec) };
+  for (const [name, max] of Object.entries({ rejectGrace: 0, ...want.windows })) if (!(windows[name]! <= max)) refuse(`the offer's ${name} window is ${windows[name]} s, longer than the ${max} s this buyer accepts`);
   if (Number(t.maxSubmissions) !== 1) refuse(`the offer allows ${t.maxSubmissions} deliveries, not 1`);
   const fields: Array<[string, J, J]> = [
     ['buyer', terms.buyer, buyer.address], ['buyerPaymentAddress', terms.buyerPaymentAddress, buyer.address], ['buyerEncryptionPublicKey', terms.buyerEncryptionPublicKey, buyer.encryptionPublicKey],

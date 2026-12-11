@@ -3,7 +3,8 @@ import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, keccak256, 
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 
 export type Domain = { name: 'Holdback'; version: string; chainId: number; verifyingContract: Hex };
-export const SIMCHAIN_DOMAIN: Domain = { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000484f4c44' };
+export const PAST_VERSION = '0.8';
+export const SIMCHAIN_DOMAIN: Domain = { name: 'Holdback', version: '0.9', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000484f4c44' };
 /** The local chain's ID (anvil and SimChain). Pins from the environment hold for it only (R17 item 6). */
 export const LOCAL_CHAIN_ID = 31337;
 const SIM_TOKEN = { id: 'tUSD', symbol: 'tUSD', decimals: 6 };
@@ -29,7 +30,7 @@ export type Pin = { domain: Domain; token: { id: string; symbol: string; decimal
 export function pinOf(d: DeploymentFile, explorer?: string): Pin {
   const lc = (a: string) => a.toLowerCase() as Hex;
   return {
-    domain: { name: 'Holdback', version: '0.8', chainId: d.chainId, verifyingContract: lc(d.rules) },
+    domain: { name: 'Holdback', version: '0.9', chainId: d.chainId, verifyingContract: lc(d.rules) },
     token: { id: lc(d.token.address), symbol: d.token.symbol, decimals: d.token.decimals },
     chain: {
       tokenDomain: { name: d.token.name, version: d.token.version, chainId: d.chainId, verifyingContract: lc(d.token.address) },
@@ -56,11 +57,13 @@ export function envDeploymentPin(d: DeploymentFile, o: { readOnly?: boolean } = 
 export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   const env = process.env['HOLDBACK_DEPLOYMENT'];
   const fromEnv = env ? envDeploymentPin(JSON.parse(env) as DeploymentFile, o) : null;
-  return [
+  const pins: Pin[] = [
     { domain: configuredDomain(), token: { ...SIM_TOKEN } },
     ...(SEPOLIA ? [pinOf(SEPOLIA, 'https://sepolia.etherscan.io')] : []),
     ...(fromEnv ? [fromEnv] : []),
   ];
+  const past = pins.filter((p) => p.chain).map((p) => ({ ...p, domain: { ...p.domain, version: PAST_VERSION } }));
+  return o.readOnly ? [...pins, ...past] : pins;
 }
 
 /**
@@ -99,7 +102,7 @@ const PAYMENT_INFO_TYPEHASH = keccak256(toBytes('PaymentInfo(address operator,ad
 
 export function fundingNonceOf(t: J, id: Hex, c: ChainPin): Hex {
   const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
-  const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + c.expiryMarginSec;
+  const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + (t.schemaVersion === PAST_VERSION ? 0 : Number(t.timing.rejectGraceSec)) + c.expiryMarginSec;
   const inner = keccak256(
     encodeAbiParameters(parseAbiParameters('bytes32, address, address, address, address, uint120, uint48, uint48, uint48, uint16, uint16, address, uint256'), [
       PAYMENT_INFO_TYPEHASH, c.rules, ZERO_ADDRESS, t.sellerPayoutAddress, t.price.token, total, Number(secs(t.timing.fundBy)), expiry, expiry, 0, 10_000, ZERO_ADDRESS, BigInt(id),
@@ -120,7 +123,7 @@ const exp = [f('nonce', 'bytes32'), f('expiresAt', 'uint64')];
 export const TYPES = {
   TokenAmount: [f('token', 'string'), f('amount', 'uint256')],
   Adjudication: [f('adjudicator', 'address'), f('fallbackAdjudicator', 'address'), f('appealAdjudicator', 'address'), f('policyId', 'string'), f('fee', 'TokenAmount'), f('registryHash', 'bytes32'), f('policyHash', 'bytes32')],
-  Timing: [...['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy', 'appealWindowSec', 'appealDecideSec'].map((n) => f(n, 'uint64')), f('maxSubmissions', 'uint8'), ...['disputeBy', 'disputeJudgeSec', 'disputeFallbackSec'].map((n) => f(n, 'uint64'))],
+  Timing: [...['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec'].map((n) => f(n, 'uint64')), f('maxSubmissions', 'uint8'), ...['disputeBy', 'disputeJudgeSec', 'disputeFallbackSec'].map((n) => f(n, 'uint64'))],
   Settlement: [f('mode', 'string'), f('token', 'string')],
   Remedy: [f('onReject', 'string')],
   Disclosure: [f('level', 'string')],
@@ -150,7 +153,8 @@ export const TYPES = {
   ],
   AdjudicatorRegistration: [f('adjudicator', 'address'), f('encryptionPublicKey', 'string'), f('keyId', 'string'), f('policyHash', 'bytes32'), f('registryHash', 'bytes32'), f('fee', 'TokenAmount'), f('poolTermsHash', 'bytes32'), f('bodyHash', 'bytes32'), f('issuedAt', 'uint64'), ...exp],
 };
-const DEFAULT_TIMING: Record<string, number> = { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 86_400, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 };
+const PAST_TYPES = { ...TYPES, Timing: TYPES.Timing.filter((x) => x.name !== 'rejectGraceSec') };
+const DEFAULT_TIMING: Record<string, number> = { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 86_400, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0 };
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export class Refusal extends Error {}
@@ -189,9 +193,10 @@ export const operatorFeeOf = (price: J, s: J): bigint => {
 
 const termsMessage = (t: J) => ({
   ...t, deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable), acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance), price: amt(t.price), adjudication: { ...t.adjudication, fee: amt(t.adjudication.fee) }, createdAt: secs(t.createdAt),
-  timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), maxSubmissions: t.timing.maxSubmissions, disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n },
+  timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), ...(t.schemaVersion === PAST_VERSION ? {} : { rejectGraceSec: BigInt(t.timing.rejectGraceSec) }), maxSubmissions: t.timing.maxSubmissions, disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n },
 });
-export const commitmentIdOf = (t: J): Hex => hashStruct({ types: TYPES, primaryType: 'CommitmentTerms', data: termsMessage(t) });
+const typesOf = (primaryType: string, message: J) => (primaryType === 'CommitmentTerms' && message.schemaVersion === PAST_VERSION ? PAST_TYPES : TYPES);
+export const commitmentIdOf = (t: J): Hex => hashStruct({ types: typesOf('CommitmentTerms', t), primaryType: 'CommitmentTerms', data: termsMessage(t) });
 const ENCODE: Record<string, (m: J) => J> = {
   CommitmentTerms: termsMessage,
   Agree: (m) => ({ ...m, expiresAt: secs(m.expiresAt) }),
@@ -208,7 +213,7 @@ const ENCODE: Record<string, (m: J) => J> = {
   }),
   Publish: (m) => ({ commitmentId: m.commitmentId, level: m.level, nonce: m.nonce, expiresAt: secs(m.expiresAt) }),
 };
-export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: TYPES, primaryType, message: ENCODE[primaryType]!(message) });
+export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: typesOf(primaryType, message), primaryType, message: ENCODE[primaryType]!(message) });
 
 export type Intent =
   | { kind: 'offer'; request: J; registration: { policy: J; policyHash: Hex; registry: { hash: Hex }; fee: { min: J } }; rulebookHash: Hex }
@@ -238,11 +243,11 @@ export function publicOfferTerms(r: J, registration: { policy: J; policyHash: He
   const timing = { ...DEFAULT_TIMING, ...r.timing };
   const deliverBy = plus(createdAt, timing['deliverWithinSec']!), judgeBy = plus(deliverBy, timing['judgeWithinSec']!);
   return {
-    schemaVersion: '0.8', clubId: r.clubId, rulebookHash, buyer: r.buyer.address.toLowerCase(), seller: r.seller.toLowerCase(),
+    schemaVersion: '0.9', clubId: r.clubId, rulebookHash, buyer: r.buyer.address.toLowerCase(), seller: r.seller.toLowerCase(),
     buyerPaymentAddress: moneyAddress(r.buyer.paymentAddress, r.buyer.address, 'buyer.paymentAddress'), sellerPayoutAddress: moneyAddress(r.sellerPayoutAddress, r.seller, 'sellerPayoutAddress'), deliverable: r.deliverable,
     acceptance: { deterministicChecks: r.checks ?? [], rubric: r.template === 'checks-only' ? { criteria: [], passThreshold: 0 } : r.rubric, ...(r.cureCap === undefined ? {} : { cureCap: r.cureCap }) }, price: r.price,
     adjudication: { adjudicator: r.adjudicators.primary, fallbackAdjudicator: r.adjudicators.fallback, appealAdjudicator: r.adjudicators.appeal, policyId: reg.policy.id, fee: r.fee ?? reg.fee.min, registryHash: reg.registry.hash, policyHash: reg.policyHash },
-    timing: { offerExpiresAt: plus(createdAt, timing['offerExpiresInSec']!), fundBy: plus(createdAt, timing['fundWithinSec']!), deliverBy, judgeBy, fallbackBy: plus(judgeBy, timing['fallbackWithinSec']!), appealWindowSec: timing['appealWindowSec'], appealDecideSec: timing['appealDecideSec'], maxSubmissions: 1 },
+    timing: { offerExpiresAt: plus(createdAt, timing['offerExpiresInSec']!), fundBy: plus(createdAt, timing['fundWithinSec']!), deliverBy, judgeBy, fallbackBy: plus(judgeBy, timing['fallbackWithinSec']!), appealWindowSec: timing['appealWindowSec'], appealDecideSec: timing['appealDecideSec'], rejectGraceSec: timing['rejectGraceSec'], maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: r.price.token }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
     buyerEncryptionPublicKey: r.buyer.encryptionPublicKey, nonce, createdAt,
   };
@@ -552,13 +557,13 @@ export function privateOfferTerms(x: PrivateOfferInput): J {
   const createdAt = iso(Date.parse(x.createdAt));
   const deliverBy = plus(createdAt, timing['deliverWithinSec']!), judgeBy = plus(deliverBy, timing['judgeWithinSec']!);
   return {
-    schemaVersion: '0.8', clubId: x.clubId, rulebookHash: x.rulebookHash, buyer: x.buyer.address.toLowerCase(), seller: x.seller.toLowerCase(),
+    schemaVersion: '0.9', clubId: x.clubId, rulebookHash: x.rulebookHash, buyer: x.buyer.address.toLowerCase(), seller: x.seller.toLowerCase(),
     buyerPaymentAddress: moneyAddress(x.buyer.paymentAddress, x.buyer.address, 'buyer.paymentAddress'), sellerPayoutAddress: moneyAddress(x.sellerPayoutAddress, x.seller, 'sellerPayoutAddress'),
     deliverable: { ...x.deliverable, salt: x.salts.deliverable, sellerEncryptionPublicKey: x.sellerEncryptionPublicKey },
     acceptance: { ...x.acceptance, salt: x.salts.acceptance },
     price: x.price,
     adjudication: { adjudicator: x.adjudicators.primary.toLowerCase(), fallbackAdjudicator: x.adjudicators.fallback.toLowerCase(), appealAdjudicator: x.adjudicators.appeal.toLowerCase(), policyId: x.registration.policy.id, fee: x.fee ?? x.registration.fee.min, registryHash: x.registration.registry.hash, policyHash: x.registration.policyHash },
-    timing: { offerExpiresAt: plus(createdAt, timing['offerExpiresInSec']!), fundBy: plus(createdAt, timing['fundWithinSec']!), deliverBy, judgeBy, fallbackBy: plus(judgeBy, timing['fallbackWithinSec']!), appealWindowSec: timing['appealWindowSec'], appealDecideSec: timing['appealDecideSec'], maxSubmissions: 1 },
+    timing: { offerExpiresAt: plus(createdAt, timing['offerExpiresInSec']!), fundBy: plus(createdAt, timing['fundWithinSec']!), deliverBy, judgeBy, fallbackBy: plus(judgeBy, timing['fallbackWithinSec']!), appealWindowSec: timing['appealWindowSec'], appealDecideSec: timing['appealDecideSec'], rejectGraceSec: timing['rejectGraceSec'], maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: x.price.token }, remedy: { onReject: 'full_refund' }, disclosure: { level },
     buyerEncryptionPublicKey: x.buyer.encryptionPublicKey, nonce: x.nonce, createdAt,
   };

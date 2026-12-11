@@ -69,7 +69,7 @@ export type StandingEntry = { chainId: number; seller: Address; key: Address; sa
 
 const TEMPLATE_KEYS = ['rules', 'expiresAt', 'offerId', 'terms', 'delivery'];
 const TERMS_KEYS = ['schemaVersion', 'clubId', 'rulebookHash', 'sellerPayoutAddress', 'deliverable', 'acceptance', 'price', 'adjudication', 'remedy', 'timing'];
-const TIMING_KEYS = ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy', 'appealWindowSec', 'appealDecideSec', 'maxSubmissions', 'disputeBy', 'disputeJudgeSec', 'disputeFallbackSec'];
+const TIMING_KEYS = ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec', 'maxSubmissions', 'disputeBy', 'disputeJudgeSec', 'disputeFallbackSec'];
 const DELIVERY_KEYS = ['ciphertext', 'plaintextSha256', 'plaintextMime', 'encryptedKeys', 'submittedAt'];
 
 function only(o: unknown, where: string, allowed: string[], required: string[] = allowed): Record<string, J> {
@@ -223,7 +223,7 @@ async function offerOf(e: StandingEntry, terms: CommitmentTerms, id: Hex32, agen
     commitmentId: id, seller: e.seller, price,
     fees: { adjudication, operator: { token: price.token, amount: operator.toString() }, total: { token: price.token, amount: (BigInt(price.amount) + BigInt(adjudication.amount) + operator).toString() } },
     deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, deadlines: terms.timing,
-    windows: { offerExpiresInSec: at(t.offerExpiresAt) - at(terms.createdAt), fundWithinSec: at(t.fundBy) - at(terms.createdAt), deliverWithinSec: at(t.deliverBy) - at(terms.createdAt), judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec },
+    windows: { offerExpiresInSec: at(t.offerExpiresAt) - at(terms.createdAt), fundWithinSec: at(t.fundBy) - at(terms.createdAt), deliverWithinSec: at(t.deliverBy) - at(terms.createdAt), judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec, rejectGraceSec: t.rejectGraceSec },
     maxSubmissions: t.maxSubmissions,
     adjudicators: { primary: lc(a.adjudicator), fallback: lc(a.fallbackAdjudicator), appeal: lc(a.appealAdjudicator) },
     settlement: { mode: terms.settlement.mode }, disclosure: { level: terms.disclosure.level }, clubId: terms.clubId, rulebookHash: terms.rulebookHash,

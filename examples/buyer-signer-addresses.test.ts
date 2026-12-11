@@ -128,7 +128,7 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
     expect(lines[0]).toBe(`Payment address: ${payment} funds the hold and the operator fee, and refunds return to it. The signing address ${signer.address} receives none of the deal's money.`);
     const offer = await signer.readOffer(quote.commitmentId);
     expect(offer).toMatchObject({
-      buyerPaymentAddress: payment, sellerPayoutAddress: payout, seller: seller.address, schemaVersion: '0.8', remedy: { onReject: 'full_refund' },
+      buyerPaymentAddress: payment, sellerPayoutAddress: payout, seller: seller.address, schemaVersion: '0.9', remedy: { onReject: 'full_refund' },
       nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/), createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), token: { id: 'tUSD', symbol: 'tUSD', decimals: 6 },
     });
     await expect(signer.checkOffer(quote.commitmentId, { ...offer, sellerPayoutAddress: payout })).resolves.toMatchObject({ sellerPayoutAddress: payout });

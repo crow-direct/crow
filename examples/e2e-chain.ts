@@ -71,7 +71,7 @@ export function termsTuple(t: J) {
     policyHash: t.adjudication.policyHash as Hex,
     timing: {
       offerExpiresAt: time('offerExpiresAt'), fundBy: time('fundBy'), deliverBy: time('deliverBy'), judgeBy: time('judgeBy'), fallbackBy: time('fallbackBy'),
-      appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), maxSubmissions: Number(t.timing.maxSubmissions),
+      appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), rejectGraceSec: BigInt(t.timing.rejectGraceSec), maxSubmissions: Number(t.timing.maxSubmissions),
       disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n,
     },
     remedyHash: hashStruct({ types: TYPES, primaryType: 'Remedy', data: t.remedy }),
@@ -85,7 +85,7 @@ export function termsTuple(t: J) {
 const PAYMENT_INFO_TYPEHASH = keccak256(toBytes('PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)'));
 
 export function paymentHashOf(t: J, id: Hex, d: DeploymentFile, payer: Address = getAddress(t.buyerPaymentAddress)): Hex {
-  const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + (d.expiryMarginSec ?? 86_400);
+  const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + Number(t.timing.rejectGraceSec) + (d.expiryMarginSec ?? 86_400);
   const inner = keccak256(
     encodeAbiParameters(parseAbiParameters('bytes32, address, address, address, address, uint120, uint48, uint48, uint48, uint16, uint16, address, uint256'), [
       PAYMENT_INFO_TYPEHASH, getAddress(d.rules), payer, getAddress(t.sellerPayoutAddress), getAddress(t.price.token), BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount),

@@ -44,7 +44,7 @@ describe('the quote takes one deal ID and nothing else', () => {
     const t = loadTermsFile(TERMS_FILE);
     expect(recordTemplate()).toEqual({ deliverable: t.deliverable, checks: t.acceptance.deterministicChecks });
     expect(V1.selling.products).toEqual([{ deliverable: t.deliverable, acceptance: t.acceptance }]);
-    expect({ price: t.price.amount, windows: t.timing }).toMatchObject({ price: V1.selling.price, windows: { ...V1.selling.windows, appealWindowSec: V1.selling.terms.appealWindowSec, appealDecideSec: V1.selling.terms.appealDecideSec, maxSubmissions: 1 } });
+    expect({ price: t.price.amount, windows: t.timing }).toMatchObject({ price: V1.selling.price, windows: { ...V1.selling.windows, appealWindowSec: V1.selling.terms.appealWindowSec, appealDecideSec: V1.selling.terms.appealDecideSec, rejectGraceSec: 0, maxSubmissions: 1 } });
   });
 
   it('the record seller reads no secret: no variable but the operators\' list', () => {

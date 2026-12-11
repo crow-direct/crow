@@ -165,7 +165,7 @@ export async function startSeller(o: { operators: string[]; report: 'ok' | 'miss
     }
     const w = t?.timing;
     const timing = w
-      ? { offerExpiresInSec: w.offerExpiresInSec, fundWithinSec: w.fundWithinSec, deliverWithinSec: w.deliverWithinSec, judgeWithinSec: w.judgeWithinSec, fallbackWithinSec: w.fallbackWithinSec, appealWindowSec: w.appealWindowSec, appealDecideSec: w.appealDecideSec }
+      ? { offerExpiresInSec: w.offerExpiresInSec, fundWithinSec: w.fundWithinSec, deliverWithinSec: w.deliverWithinSec, judgeWithinSec: w.judgeWithinSec, fallbackWithinSec: w.fallbackWithinSec, appealWindowSec: w.appealWindowSec, appealDecideSec: w.appealDecideSec, rejectGraceSec: w.rejectGraceSec ?? 0 }
       : adapterConfig.timing;
     const adapter = await startSellerAdapter(
       { ...adapterConfig, port: 0, sellerApi, template, ...(t ? { reportSalt: false } : {}), timing, clubId, adjudicators, journal: o.journal, pollMs: o.pollMs ?? 1000, ...(o.log ? { log: o.log } : {}) },
@@ -519,7 +519,7 @@ async function startCaseSeller(o: {
       ...(o.template ? { template: 'seller-template.json' } : {}),
       ...(o.mapping ? { reportMapping: resolve(o.mapping) } : {}),
       scope: adapterConfig.scope,
-      ...(w ? { timing: { offerExpiresInSec: w.offerExpiresInSec, fundWithinSec: w.fundWithinSec, deliverWithinSec: w.deliverWithinSec, judgeWithinSec: w.judgeWithinSec, fallbackWithinSec: w.fallbackWithinSec, appealWindowSec: w.appealWindowSec, appealDecideSec: w.appealDecideSec } } : {}),
+      ...(w ? { timing: { offerExpiresInSec: w.offerExpiresInSec, fundWithinSec: w.fundWithinSec, deliverWithinSec: w.deliverWithinSec, judgeWithinSec: w.judgeWithinSec, fallbackWithinSec: w.fallbackWithinSec, appealWindowSec: w.appealWindowSec, appealDecideSec: w.appealDecideSec, rejectGraceSec: w.rejectGraceSec ?? 0 } } : {}),
       journal: join(o.dir, 'seller-journal.json'),
       pollMs: o.pollMs,
       alerts: { callback: sink.url, secretEnv: 'HOLDBACK_ALERT_SECRET' },

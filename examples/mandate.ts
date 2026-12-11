@@ -119,7 +119,7 @@ export function pinFor(o: { sim?: boolean; deployment?: string | undefined } = {
   return o.deployment ? (envDeploymentPin(d) ?? pinOf(d)) : pinOf(d);
 }
 const pinnedDomain = (d: Domain) => {
-  if (d?.name !== 'Holdback' || d.version !== '0.8' || !PINNED_CHAINS.includes(d.chainId)) refuse(`the domain ${printable(jcs(d))} is not Holdback 0.8 on Ethereum Sepolia or a local chain`);
+  if (d?.name !== 'Holdback' || d.version !== '0.9' || !PINNED_CHAINS.includes(d.chainId)) refuse(`the domain ${printable(jcs(d))} is not Holdback 0.9 on Ethereum Sepolia or a local chain`);
 };
 
 const scopeMessage = (s: J) => ({

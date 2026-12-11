@@ -26,13 +26,14 @@
       "fee": "0"
     },
     "terms": {
-      "schemaVersion": "0.8",
+      "schemaVersion": "0.9",
       "settlementMode": "guaranteed_on_decision",
       "onReject": "full_refund",
       "disclosure": "public",
       "maxSubmissions": 1,
       "appealWindowSec": 0,
-      "appealDecideSec": 60
+      "appealDecideSec": 60,
+      "rejectGraceSec": 0
     },
     "windows": {
       "offerExpiresInSec": 300,
@@ -71,13 +72,14 @@
       "fee": "0"
     },
     "terms": {
-      "schemaVersion": "0.8",
+      "schemaVersion": "0.9",
       "settlementMode": "guaranteed_on_decision",
       "onReject": "full_refund",
       "disclosure": "public",
       "maxSubmissions": 1,
       "appealWindowSec": 0,
-      "appealDecideSec": 60
+      "appealDecideSec": 60,
+      "rejectGraceSec": 0
     },
     "windows": {
       "offerExpiresInSec": 300,

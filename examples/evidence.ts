@@ -20,7 +20,10 @@ export type Bundle = {
   transactions: Record<string, Hex>;
 };
 
-const RULES_ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
+const abiAt = (file: string) => (JSON.parse(readFileSync(new URL(`../packages/settlement/evm/${file}`, import.meta.url), 'utf8')) as { rules: Abi }).rules;
+export type SignedVersion = '0.8' | '0.9';
+const RULES_ABIS: Record<SignedVersion, Abi> = { '0.8': abiAt('abis-0.8.json'), '0.9': abiAt('abis.json') };
+const isSignedVersion = (v: unknown): v is SignedVersion => v === '0.8' || v === '0.9';
 const ID = /^0x[0-9a-f]{64}$/;
 const HEX = /^0x(?:[0-9a-f]{2})*$/;
 const CIPHERTEXT_ID = /^sha256:[0-9a-f]{64}$/;
@@ -33,15 +36,16 @@ const TOKEN_AMOUNT_T = 'TokenAmount(string token,uint256 amount)';
 const KEY_UNLOCK_T = 'KeyUnlock(string kind,uint64 round)';
 const ENCRYPTED_KEY_T = 'EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)';
 const ADJUDICATION_T = 'Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)';
-const TIMING_T = 'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)';
+const TIMING_TS: Record<SignedVersion, string> = {
+  '0.8': 'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)',
+  '0.9': 'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)',
+};
 const SETTLEMENT_T = 'Settlement(string mode,string token)';
 const CIPHERTEXT_T = 'Ciphertext(string uri,string sha256,uint64 bytes,string cipher)';
 const TH = {
   tokenAmount: k(TOKEN_AMOUNT_T),
   adjudication: k(ADJUDICATION_T + TOKEN_AMOUNT_T),
-  timing: k(TIMING_T),
   settlement: k(SETTLEMENT_T),
-  terms: k(`CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)${ADJUDICATION_T}Disclosure(string level)Remedy(string onReject)${SETTLEMENT_T}${TIMING_T}${TOKEN_AMOUNT_T}`),
   acceptance: k(`AdjudicatorAcceptance(bytes32 commitmentId,address adjudicator,bytes32 seedCommitment,bytes32 policyHash,bytes32 registryHash,TokenAmount fee,TokenAmount bondReserved,bytes32 nonce,uint64 expiresAt)${TOKEN_AMOUNT_T}`),
   agree: k('Agree(bytes32 commitmentId,address buyer,bytes32 nonce,uint64 expiresAt)'),
   ciphertext: k(CIPHERTEXT_T),
@@ -51,18 +55,20 @@ const TH = {
   decision: k(`Decision(bytes32 commitmentId,uint8 attempt,bytes32 deliveryHash,address adjudicator,string role,string outcome,bytes32 seed,bytes32 policyHash,bytes32 registryHash,bytes32 judgmentRecordHash,SealedKey keyForBuyer,string appealGround,Beacon beacon,EncryptedKey[] encryptedKeys,bytes32 nonce,uint64 expiresAt)Beacon(string source,uint64 round,bytes32 value,bytes signature)${ENCRYPTED_KEY_T}${KEY_UNLOCK_T}SealedKey(string scheme,string ciphertext)`),
   domain: k('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
 };
+const termsType = (v: SignedVersion) => k(`CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)${ADJUDICATION_T}Disclosure(string level)Remedy(string onReject)${SETTLEMENT_T}${TIMING_TS[v]}${TOKEN_AMOUNT_T}`);
 const ROLES = ['primary', 'fallback', 'appeal'] as const;
-const OUTCOMES = ['accept', 'reject', 'escalate'] as const;
+const OUTCOMES = ['accept', 'reject', 'escalate', 'cure'] as const;
 
-export function commitmentIdOfView(t: J): Hex {
+export function commitmentIdOfView(t: J, v: SignedVersion = '0.9'): Hex {
   const token = k(lc(t.token));
   const amount = (a: bigint) => H('bytes32, bytes32, uint256', [TH.tokenAmount, token, a]);
   const m = t.timing;
-  const timing = H('bytes32, uint64, uint64, uint64, uint64, uint64, uint64, uint64, uint8, uint64, uint64, uint64', [TH.timing, m.offerExpiresAt, m.fundBy, m.deliverBy, m.judgeBy, m.fallbackBy, m.appealWindowSec, m.appealDecideSec, m.maxSubmissions, m.disputeBy, m.disputeJudgeSec, m.disputeFallbackSec]);
+  const grace = v === '0.8' ? [] : [m.rejectGraceSec];
+  const timing = H(`bytes32, uint64, uint64, uint64, uint64, uint64, uint64, uint64, ${v === '0.8' ? '' : 'uint64, '}uint8, uint64, uint64, uint64`, [k(TIMING_TS[v]), m.offerExpiresAt, m.fundBy, m.deliverBy, m.judgeBy, m.fallbackBy, m.appealWindowSec, m.appealDecideSec, ...grace, m.maxSubmissions, m.disputeBy, m.disputeJudgeSec, m.disputeFallbackSec]);
   const adjudication = H('bytes32, address, address, address, bytes32, bytes32, bytes32, bytes32', [TH.adjudication, t.adjudicator, t.fallbackAdjudicator, t.appealAdjudicator, t.policyIdHash, amount(t.fee), t.registryHash, t.policyHash]);
   const settlement = H('bytes32, bytes32, bytes32', [TH.settlement, k('guaranteed_on_decision'), token]);
   return H('bytes32, bytes32, bytes32, bytes32, address, address, address, address, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, uint64', [
-    TH.terms, t.schemaVersionHash, t.clubIdHash, t.rulebookHash, t.buyer, t.seller, t.buyerPaymentAddress, t.sellerPayoutAddress, t.deliverableHash, t.acceptanceHash, amount(t.price),
+    termsType(v), t.schemaVersionHash, t.clubIdHash, t.rulebookHash, t.buyer, t.seller, t.buyerPaymentAddress, t.sellerPayoutAddress, t.deliverableHash, t.acceptanceHash, amount(t.price),
     adjudication, timing, settlement, t.remedyHash, t.disclosureHash, t.buyerKeyHash, t.nonce, t.createdAt,
   ]);
 }
@@ -142,13 +148,13 @@ const money = (amount: bigint, token: string, pin: Pin) =>
   lc(token) !== lc(pin.token.id) ? `${amount} base units of token ${lc(token)}` : `${decimalOf(amount, pin.token.decimals)} ${pin.token.symbol}`;
 type Shape = 1 | 'hashed' | { [key: string]: Shape };
 const AMOUNT: Shape = { token: 1, amount: 1 };
-const TERMS_SHAPE: Shape = {
+const termsShape = (v: SignedVersion): Shape => ({
   schemaVersion: 1, clubId: 1, rulebookHash: 1, buyer: 1, seller: 1, buyerPaymentAddress: 1, sellerPayoutAddress: 1, deliverable: 'hashed', acceptance: 'hashed', price: AMOUNT,
   adjudication: { adjudicator: 1, fallbackAdjudicator: 1, appealAdjudicator: 1, policyId: 1, fee: AMOUNT, registryHash: 1, policyHash: 1 },
-  timing: { offerExpiresAt: 1, fundBy: 1, deliverBy: 1, judgeBy: 1, fallbackBy: 1, appealWindowSec: 1, appealDecideSec: 1, maxSubmissions: 1 },
+  timing: { offerExpiresAt: 1, fundBy: 1, deliverBy: 1, judgeBy: 1, fallbackBy: 1, appealWindowSec: 1, appealDecideSec: 1, ...(v === '0.8' ? {} : { rejectGraceSec: 1 as const }), maxSubmissions: 1 },
   settlement: { mode: 1, token: 1 }, remedy: { onReject: 1 }, disclosure: { level: 1 }, buyerEncryptionPublicKey: 1, nonce: 1, createdAt: 1, id: 1, signatures: { seller: 1 },
-};
-const PRUNED_SHAPE: Shape = { ...Object.fromEntries(Object.entries(TERMS_SHAPE as { [key: string]: Shape }).filter(([k]) => k !== 'deliverable' && k !== 'acceptance')), prunedTerms: { deliverableHash: 1, acceptanceHash: 1 } };
+});
+const prunedShape = (v: SignedVersion): Shape => ({ ...Object.fromEntries(Object.entries(termsShape(v) as { [key: string]: Shape }).filter(([k]) => k !== 'deliverable' && k !== 'acceptance')), prunedTerms: { deliverableHash: 1, acceptanceHash: 1 } });
 const exact = (v: J, s: Shape): boolean =>
   s === 1 ? typeof v === 'string' || typeof v === 'number'
   : s === 'hashed' ? v !== null && typeof v === 'object'
@@ -179,13 +185,15 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   if (omitted) must('the work is left out', b.ciphertext === '0x', 'a bundle checked without the work carries ciphertext "0x"');
 
   const d = b.operator.domain;
-  const pin = knownPins({ readOnly: true }).find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
-  must('pinned settlement layer', pin, `the bundle's EIP-712 domain ${plain(JSON.stringify(d)).slice(0, 200)} is not a chain deployment this command pins (examples/deployments.ts); for an earlier deployment, pass its file from contracts/deployments/ as HOLDBACK_DEPLOYMENT`);
-  const c = pin!.chain!;
+  const known = knownPins({ readOnly: true }).find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && isSignedVersion(d.version) && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
+  must('pinned settlement layer', known, `the bundle's EIP-712 domain ${plain(JSON.stringify(d)).slice(0, 200)} is not a chain deployment this command pins (examples/deployments.ts); for an earlier deployment, pass its file from contracts/deployments/ as HOLDBACK_DEPLOYMENT`);
+  const version = d.version as SignedVersion;
+  const pin: Pin = known!;
+  const c = pin.chain!;
   const own = !SEPOLIA || lc(c.rules) !== lc(SEPOLIA.rules);
 
-  must('terms bodies are in the bundle', !exact(b.terms, PRUNED_SHAPE), 'the operator deleted the terms bodies when the deal reached its final state (ADR-0058): fetch again with --terms <your signed terms file>, which adds them after checking their hashes');
-  must('terms carry only signed fields', exact(b.terms, TERMS_SHAPE), 'the terms carry a field the commitment ID does not cover');
+  must('terms bodies are in the bundle', !exact(b.terms, prunedShape(version)), 'the operator deleted the terms bodies when the deal reached its final state (ADR-0058): fetch again with --terms <your signed terms file>, which adds them after checking their hashes');
+  must('terms carry only signed fields', exact(b.terms, termsShape(version)), 'the terms carry a field the commitment ID does not cover');
   const { id: _servedId, signatures: _signatures, ...terms } = b.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
   must('terms are a public deal', terms.disclosure?.level === 'public', 'this command checks public deals only');
 
@@ -226,7 +234,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
     must('transactions call the rules contract', tx && tx.chainId === c.tokenDomain.chainId && lc(tx.to) === lc(c.rules), `transaction ${hash} is not a call to the pinned rules contract ${c.rules} on chain ${c.tokenDomain.chainId}`);
     let call: J;
     try {
-      call = decodeFunctionData({ abi: RULES_ABI, data: tx.data });
+      call = decodeFunctionData({ abi: RULES_ABIS[version], data: tx.data });
     } catch {
       call = null;
     }
@@ -241,16 +249,16 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   const callOf = (e: J, fn: string[]) => {
     const call = calls.get(e.payload?.tx);
     must(`${e.type} transaction`, call && fn.includes(call.functionName), `${e.type} names a transaction that is not ${fn.join(' or ')}`);
-    must(`${e.type} transaction is for these terms`, commitmentIdOfView(call!.args[0]) === id, `the terms in transaction ${e.payload.tx} hash to another commitment ID`);
+    must(`${e.type} transaction is for these terms`, commitmentIdOfView(call!.args[0], version) === id, `the terms in transaction ${e.payload.tx} hash to another commitment ID`);
     return call!.args;
   };
   const funded = one('hold.funded');
   const [t, sellerSig, acc, agree, funding] = callOf(funded, ['agreeAndFund']);
-  must("seller's signature in the funding call", (await recover(digestOf(pin!, id), sellerSig)) === lc(t.seller) && lc(t.seller) === lc(terms.seller), 'it does not recover to the seller');
-  must("primary adjudicator's acceptance", (await recover(digestOf(pin!, acceptanceHashOf(id, t, acc)), acc.signature)) === lc(terms.adjudication.adjudicator) && acc.bondReserved === 0n, 'it does not recover to the primary adjudicator the terms name');
+  must("seller's signature in the funding call", (await recover(digestOf(pin, id), sellerSig)) === lc(t.seller) && lc(t.seller) === lc(terms.seller), 'it does not recover to the seller');
+  must("primary adjudicator's acceptance", (await recover(digestOf(pin, acceptanceHashOf(id, t, acc)), acc.signature)) === lc(terms.adjudication.adjudicator) && acc.bondReserved === 0n, 'it does not recover to the primary adjudicator the terms name');
   const accepted = one('adjudicator.accepted').payload?.acceptance;
   must("primary adjudicator's acceptance", accepted && accepted.seedCommitment === acc.seedCommitment && accepted.nonce === acc.nonce && lc(accepted.signature) === lc(acc.signature) && secs(accepted.expiresAt) === acc.expiresAt, 'the acceptance the event records is not the one the funding call carried');
-  must("buyer's agreement", (await recover(digestOf(pin!, agreeHashOf(id, t.buyer, agree)), agree.signature)) === lc(terms.buyer), 'it does not recover to the buyer the terms name');
+  must("buyer's agreement", (await recover(digestOf(pin, agreeHashOf(id, t.buyer, agree)), agree.signature)) === lc(terms.buyer), 'it does not recover to the buyer the terms name');
   const total = BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount);
   const fundingSigner = await recoverTypedDataAddress({
     domain: c.tokenDomain, types: { ReceiveWithAuthorization: ERC3009_TYPES.ReceiveWithAuthorization }, primaryType: 'ReceiveWithAuthorization',
@@ -265,7 +273,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   const p = delivered.payload;
   const deliveryHash = deliveryHashOfView(id, dv);
   must('delivery hash', deliveryHash === p.deliveryHash && dv.attempt === p.attempt && dv.attempt === 1, 'the delivery in the calldata is not the one the event records');
-  must("seller's signature on the delivery", (await recover(digestOf(pin!, deliveryHash), dvSig)) === lc(terms.seller), 'it does not recover to the seller the terms name');
+  must("seller's signature on the delivery", (await recover(digestOf(pin, deliveryHash), dvSig)) === lc(terms.seller), 'it does not recover to the seller the terms name');
   const ct = p.ciphertext ?? {};
   const ctHash = H('bytes32, bytes32, bytes32, uint64, bytes32', [TH.ciphertext, k(String(ct.uri)), k(String(ct.sha256)), BigInt(Number.isSafeInteger(ct.bytes) ? ct.bytes : 0), k(String(ct.cipher))]);
   must('delivery names the ciphertext', ctHash === dv.ciphertextHash && k(String(p.plaintextSha256)) === dv.plaintextSha256Hash, 'the ciphertext or plaintext hash the event records is not the one the seller signed');
@@ -280,7 +288,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   const outcome = OUTCOMES[m.outcome]!;
   const decider = lc(role === 'primary' ? terms.adjudication.adjudicator : role === 'fallback' ? terms.adjudication.fallbackAdjudicator : terms.adjudication.appealAdjudicator);
   must('decision names the delivery', m.attempt === dv.attempt && m.deliveryHash === deliveryHash, 'the decision judged another delivery');
-  must("adjudicator's signature on the decision", (await recover(digestOf(pin!, decisionHashOf(id, decider, t, m)), m.signature)) === decider, `it does not recover to the ${role} adjudicator ${decider} the terms name`);
+  must("adjudicator's signature on the decision", (await recover(digestOf(pin, decisionHashOf(id, decider, t, m)), m.signature)) === decider, `it does not recover to the ${role} adjudicator ${decider} the terms name`);
   if (role === 'primary') must('decision reveals the seed', keccak256(m.seed) === acc.seedCommitment, "the decision's seed does not hash to the seed commitment the primary signed at acceptance");
   must('decision carries the key on an accept only', (outcome === 'accept') === (m.keyCiphertext !== ''), 'an accept carries no key for the buyer, or a reject carries one');
   const dp = decidedEvent.payload;
@@ -311,7 +319,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
     '',
     'What this file proves, with no network:',
     `- The seller ${lc(terms.seller)} signed these terms. They hash to the commitment ID, so no term can differ from what was signed.`,
-    `- The buyer ${lc(terms.buyer)} signed its agreement to them, and its payment address ${lc(terms.buyerPaymentAddress)} signed the transfer of ${money(total, terms.price.token, pin!)} into the escrow: the price ${money(BigInt(terms.price.amount), terms.price.token, pin!)} and the adjudicator's fee.`,
+    `- The buyer ${lc(terms.buyer)} signed its agreement to them, and its payment address ${lc(terms.buyerPaymentAddress)} signed the transfer of ${money(total, terms.price.token, pin)} into the escrow: the price ${money(BigInt(terms.price.amount), terms.price.token, pin)} and the adjudicator's fee.`,
     `- The primary adjudicator ${lc(terms.adjudication.adjudicator)} signed its acceptance of the case.`,
     omitted ? `- The seller signed delivery ${short(deliveryHash)}, naming encrypted work ${short(sha)}; the work is left out of this file.` : `- The seller signed delivery ${short(deliveryHash)}; its encrypted work (${bytes.length} bytes, ${short(sha)}) is in this file.`,
     `- The ${role} adjudicator ${decider} signed the decision "${outcome}" on that delivery, citing judgment record ${short(recordHash)}, which it also signed.`,
@@ -331,7 +339,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
     must('chain receipt', x && x.transactionHash === decideTx && x.status === '0x1' && lc(x.to) === lc(c.rules) && /^0x[0-9a-f]+$/.test(String(x.blockNumber)), `the receipt is not a successful receipt of transaction ${decideTx} to the rules contract`);
     const logs = (Array.isArray(x.logs) ? x.logs : []).filter((l: J) => l && typeof l === 'object' && lc(l.address) === lc(c.rules)).map((l: J) => {
       try {
-        return decodeEventLog({ abi: RULES_ABI, data: l.data, topics: l.topics }) as J;
+        return decodeEventLog({ abi: RULES_ABIS[version], data: l.data, topics: l.topics }) as J;
       } catch {
         return null;
       }
@@ -342,12 +350,12 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
     must('chain receipt records the payment', paid, `the receipt has no ${outcome === 'accept' ? 'PaymentReleased' : 'Refunded'} event paying the price ${terms.price.amount} on this commitment for the ${outcome === 'accept' ? 'seller' : 'buyer'} the terms name`);
     lines.splice(lines.indexOf('What it does not prove:'), 4,
       'What the chain read adds:',
-      `- Transaction ${decideTx} succeeded in block ${BigInt(x.blockNumber)} on the chain the node serves: the rules contract recorded the decision "${outcome}" and ${outcome === 'accept' ? `paid the price ${money(BigInt(terms.price.amount), terms.price.token, pin!)} to the seller's payout address ${lc(terms.sellerPayoutAddress)}` : `returned the price ${money(BigInt(terms.price.amount), terms.price.token, pin!)} to the buyer's payment address ${lc(terms.buyerPaymentAddress)}`}. The contract checked the same signatures when it ran.`,
+      `- Transaction ${decideTx} succeeded in block ${BigInt(x.blockNumber)} on the chain the node serves: the rules contract recorded the decision "${outcome}" and ${outcome === 'accept' ? `paid the price ${money(BigInt(terms.price.amount), terms.price.token, pin)} to the seller's payout address ${lc(terms.sellerPayoutAddress)}` : `returned the price ${money(BigInt(terms.price.amount), terms.price.token, pin)} to the buyer's payment address ${lc(terms.buyerPaymentAddress)}`}. The contract checked the same signatures when it ran.`,
       '',
       'What it does not prove:');
     lines[0] = `PASSED  ${passed.length} checks on commitment ${id}, chain ${c.tokenDomain.chainId}, rules contract ${lc(c.rules)}: offline, and the chain read you gave.`;
   }
-  return { lines, decideTx, decisionSignature: m.signature as Hex, rpcCommand, pin: pin!, pinned: !own };
+  return { lines, decideTx, decisionSignature: m.signature as Hex, rpcCommand, pin: pin, pinned: !own };
 }
 
 export function withBodies(served: J, own: J): J {

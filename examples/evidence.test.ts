@@ -5,9 +5,9 @@ import { gunzipSync } from 'node:zlib';
 import { decodeFunctionData, encodeFunctionData, keccak256, parseTransaction, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { checkBundle, main, withBodies } from './evidence.ts';
+import { checkBundle, commitmentIdOfView, main, withBodies } from './evidence.ts';
 import { pruneTerms } from '@holdback/core';
-import { jcsHash, knownPins } from './verify.ts';
+import { commitmentIdOf, jcsHash, knownPins, PAST_VERSION } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const here = (f: string) => new URL(`../fixtures/evidence/${f}`, import.meta.url);
@@ -15,13 +15,13 @@ const bundleOf = (name: string): J => JSON.parse(gunzipSync(readFileSync(here(`$
 const receiptOf = (name: string): J => JSON.parse(readFileSync(here(`${name}.receipt.json`), 'utf8'));
 const RELEASED = 'released-0x341562cc';
 const REFUNDED = 'refunded-0x9908966e';
-const ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
+const ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis-0.8.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
 const dealRules = bundleOf(RELEASED).operator.domain.verifyingContract;
 const deployments = readdirSync(new URL('../contracts/deployments/', import.meta.url)).filter((f) => f.endsWith('.json'));
 const ranOn = deployments.find((f) => JSON.parse(readFileSync(new URL(`../contracts/deployments/${f}`, import.meta.url), 'utf8')).rules.toLowerCase() === dealRules)!;
 const pinnedHere = ranOn === 'sepolia.json';
 if (!pinnedHere) process.env['HOLDBACK_DEPLOYMENT'] = readFileSync(new URL(`../contracts/deployments/${ranOn}`, import.meta.url), 'utf8');
-const pin = knownPins({ readOnly: true }).find((p) => p.chain && p.domain.verifyingContract.toLowerCase() === dealRules)!;
+const pin = knownPins({ readOnly: true }).find((p) => p.chain && p.domain.version === PAST_VERSION && p.domain.verifyingContract.toLowerCase() === dealRules)!;
 const clone = (x: J): J => JSON.parse(JSON.stringify(x));
 
 beforeAll(() => {
@@ -93,6 +93,17 @@ describe('the offline check on real deals', () => {
     expect((await checkBundle({ ...full, terms: restored })).ok).toBe(true);
     expect(() => withBodies(served, { ...terms, deliverable: { ...terms.deliverable, description: 'another order' } })).toThrow(/do not hash/);
   });
+  it('rebuilds a commitment ID from calldata under either signed version, as verify.ts does from the terms (ADR-0048)', () => {
+    const b = bundleOf(RELEASED);
+    const view = callIn(b, 'hold.funded').call.args[0];
+    const { id: _id, signatures: _signatures, ...terms } = b.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect(commitmentIdOfView(view, '0.8')).toBe(commitmentIdOf(terms));
+    const next = { ...terms, schemaVersion: '0.9', timing: { ...terms.timing, rejectGraceSec: 600 } };
+    const nextView = { ...view, schemaVersionHash: keccak256(new TextEncoder().encode('0.9')), timing: { ...view.timing, rejectGraceSec: 600n } };
+    expect(commitmentIdOfView(nextView)).toBe(commitmentIdOf(next));
+    expect(commitmentIdOfView(nextView)).not.toBe(commitmentIdOfView(view, '0.8'));
+  });
+
   it('passes the Refunded deal, where the proof check failed', async () => {
     const r = await checkBundle(bundleOf(REFUNDED));
     expect(r.ok, JSON.stringify(r)).toBe(true);

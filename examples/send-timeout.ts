@@ -100,7 +100,7 @@ function normalized(t: J) {
   const timing = {
     offerExpiresAt: seconds(tm.offerExpiresAt, 'offerExpiresAt'), fundBy: seconds(tm.fundBy, 'fundBy'), deliverBy: seconds(tm.deliverBy, 'deliverBy'),
     judgeBy: seconds(tm.judgeBy, 'judgeBy'), fallbackBy: seconds(tm.fallbackBy, 'fallbackBy'),
-    appealWindowSec: count(tm.appealWindowSec, 'appealWindowSec'), appealDecideSec: count(tm.appealDecideSec, 'appealDecideSec'), maxSubmissions: Number(tm.maxSubmissions),
+    appealWindowSec: count(tm.appealWindowSec, 'appealWindowSec'), appealDecideSec: count(tm.appealDecideSec, 'appealDecideSec'), rejectGraceSec: count(tm.rejectGraceSec, 'rejectGraceSec'), maxSubmissions: Number(tm.maxSubmissions),
     disputeBy: tm.disputeBy === undefined ? 0n : seconds(tm.disputeBy, 'disputeBy'),
     disputeJudgeSec: tm.disputeJudgeSec === undefined ? 0n : count(tm.disputeJudgeSec, 'disputeJudgeSec'),
     disputeFallbackSec: tm.disputeFallbackSec === undefined ? 0n : count(tm.disputeFallbackSec, 'disputeFallbackSec'),

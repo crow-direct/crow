@@ -58,7 +58,7 @@ export interface SellerAdapterConfig {
   adjudicators?: { primary: string; fallback: string; appeal: string };
   mandate?: { fromFaucet?: boolean; renewBeforeSec?: number };
   signingKey?: 'standing' | 'per-deal';
-  timing: { offerExpiresInSec: number; fundWithinSec: number; deliverWithinSec: number; judgeWithinSec: number; fallbackWithinSec: number; appealWindowSec: number; appealDecideSec: number };
+  timing: { offerExpiresInSec: number; fundWithinSec: number; deliverWithinSec: number; judgeWithinSec: number; fallbackWithinSec: number; appealWindowSec: number; appealDecideSec: number; rejectGraceSec: number };
   rubricTiming?: Partial<SellerAdapterConfig['timing']>;
   journal: string;
   events?: string;
@@ -88,7 +88,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
     },
     { when: [{ field: 'options.panel', equals: true }], rubric: true },
   ],
-  timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 604_800, judgeWithinSec: 120, fallbackWithinSec: 120, appealWindowSec: 0, appealDecideSec: 300 },
+  timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 604_800, judgeWithinSec: 120, fallbackWithinSec: 120, appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0 },
   rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000 },
   journal: 'seller-adapter.journal.json',
   pollMs: 5000,
@@ -316,7 +316,7 @@ const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
 const WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
 const BEFORE_HOLD = ['Offered', 'AcceptedByAdjudicator', 'Agreed'];
 const MAX_BODY_BYTES = 65_536;
-const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'] as const;
+const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec'] as const;
 const RULE_KEYS = ['when', 'refuse', 'timing', 'dropChecks', 'checks', 'describe', 'rubric'];
 const ZERO_ADDRESS = `0x${'0'.repeat(40)}`;
 const isRecord = (v: J): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
