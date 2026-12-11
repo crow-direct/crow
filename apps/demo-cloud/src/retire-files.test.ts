@@ -39,7 +39,7 @@ async function offer(urls: string[], reference: Sha256 | null, level: 'public' |
     timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
   };
   const checks = [reference ? { id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${urls[0]}/v1/ciphertext/${reference}`, sha256: reference }, keyColumn: 'customer_id', minBps: 9500 } : { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }];
-  const o = level === 'public' ? await seller.offer({ ...given, template: 'checks-only', seller: seller.address, checks }) : await seller.offerPrivate({ ...given, acceptance: { deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } } });
+  const o = level === 'public' ? await seller.offer({ disclosure: 'public', ...given, template: 'checks-only', seller: seller.address, checks }) : await seller.offerPrivate({ ...given, acceptance: { deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } } });
   await buyer.waitFor(o.id, ['AcceptedByAdjudicator']);
   return { id: o.id as Hex32, terms: o.terms, buyer, seller };
 }

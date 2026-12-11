@@ -192,6 +192,7 @@ describe.skipIf(!ready)(`the terms body leaves the rails at the final state (anv
         const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
         for (const a of [b.agent, s.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
         const offer = await s.agent.offer({
+          disclosure: 'public',
           template: 'checks-only',
           clubId: d.demo.clubId,
           seller: s.agent.address,

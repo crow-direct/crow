@@ -53,6 +53,7 @@ async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; 
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: o.rubric ? 'default' : 'checks-only',
     clubId: index.clubId,
     seller: seller.address,

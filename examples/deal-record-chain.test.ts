@@ -34,6 +34,7 @@ describe.skipIf(!anvilReady)(`deal-record.ts on anvil: a decided deal names who 
     for (const who of [buyer, seller]) await who.call('POST', '/v1/faucet', { address: who.address });
     const [primary, fallback, appeal] = ['primary', 'fallback', 'appeal'].map((r) => (found.demo.adjudicators as J[]).find((x) => x.role === r).address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: found.demo.clubId, seller: seller.address, sellerPayoutAddress: payout,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: { token: pin.token.id, amount: price },
@@ -84,6 +85,7 @@ describe.skipIf(!anvilReady)(`deal-record.ts on anvil: a decided deal names who 
     for (const who of [buyer, seller]) await who.call('POST', '/v1/faucet', { address: who.address });
     const [primary, fallback, appeal] = ['primary', 'fallback', 'appeal'].map((r) => (found.demo.adjudicators as J[]).find((x) => x.role === r).address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'default', clubId: found.demo.clubId, seller: seller.address, sellerPayoutAddress: payout,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: { token: pin.token.id, amount: '5000000' },

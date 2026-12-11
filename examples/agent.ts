@@ -149,8 +149,8 @@ export class Agent {
     return this.call('POST', path, body);
   }
   async offer(given: J): Promise<{ id: Hex; terms: J; state: J }> {
-    if (given.disclosure !== undefined && given.disclosure !== 'public') return this.offerSealed(given);
-    const request = { nonce: freshNonce(), disclosure: 'public', ...given };
+    if (given.disclosure !== 'public') return this.offerSealed({ ...given, disclosure: given.disclosure ?? 'private' });
+    const request = { nonce: freshNonce(), ...given };
     const prepared = await this.call('POST', '/v1/prepare/offer', request);
     const intent: Intent = { kind: 'offer', request, registration: await this.registration(request.adjudicators.primary), rulebookHash: await this.rulebookHash(request.clubId) };
     const terms = { ...verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow()).body };

@@ -60,7 +60,7 @@ async function serveSeller(operators: string[]): Promise<typeof seller> {
     if (state.credential && req.headers.authorization !== `Bearer ${state.credential}`) return void res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end('{"type":"unauthorized","detail":"a bearer credential is required"}');
     const asked = JSON.parse(Buffer.concat(chunks).toString()) as { buyer: string; buyerEncryptionPublicKey: string };
     const encryptionPublicKey = state.swapKey ? agent.encryptionPublicKey : asked.buyerEncryptionPublicKey;
-    const offer = await agent.offer({ template: 'checks-only', clubId: found.clubId, seller: agent.address, buyer: { address: asked.buyer, encryptionPublicKey }, adjudicators, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING });
+    const offer = await agent.offer({ disclosure: 'public', template: 'checks-only', clubId: found.clubId, seller: agent.address, buyer: { address: asked.buyer, encryptionPublicKey }, adjudicators, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING });
     void deliverWhenHeld(offer.id, offer.terms).catch(() => undefined);
     const adjudication = (await agent.registration(adjudicators.primary)).fee.min;
     const operator = found.schedule ? operatorFeeOf(PRICE, found.schedule) : 0n;

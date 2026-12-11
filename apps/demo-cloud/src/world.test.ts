@@ -346,6 +346,7 @@ async function rubricOffer(urls: string[], { checksOnly = false, timing = {} as 
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   const offer = await seller.offer({
+    disclosure: 'public',
     template: checksOnly ? 'checks-only' : 'default',
     clubId: index.clubId,
     seller: seller.address,
@@ -811,6 +812,7 @@ describe('a checks-only deal between two fresh agents, over HTTP', () => {
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -991,6 +993,7 @@ describe('telemetry (T-031)', () => {
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,
@@ -1088,6 +1091,7 @@ describe('operator fee from Worker variables (ADR-0023, T-029)', () => {
       for (const x of [buyer, seller]) await x.call('POST', '/v1/faucet', { address: x.address });
       const [primary, fallback, appeal] = index.adjudicators.map((x: J) => x.address);
       const offer = await seller.offer({
+        disclosure: 'public',
         template: 'checks-only', clubId: index.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
         adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '25000000' },
         deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' }, checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
@@ -1317,6 +1321,7 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only',
       clubId: index.clubId,
       seller: seller.address,

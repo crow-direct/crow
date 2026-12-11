@@ -200,6 +200,7 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     const [seller, buyer] = [s, b].map((x) => new Agent([...world.info.operators], x.privateKey, Buffer.from(x.encryptionSecretKey, 'base64url')));
     const relayed = `${CANARY_D}${mark}-relayed`;
     const offer = await seller!.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller!.address, buyer: { address: buyer!.address, encryptionPublicKey: buyer!.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: PRICE, deliverable: { kind: 'dataset', description: `customers ${relayed}`, format: 'text/csv' },
       checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id'] }], timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 120 },
