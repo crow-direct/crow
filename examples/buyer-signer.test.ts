@@ -316,7 +316,7 @@ describe('buyer-signer.ts', () => {
         return { ...b, policy, policyHash: rehash(policy) };
       }, /^refusing to sign: policyHash is "0x[0-9a-f]{64}", not the primary adjudicator's as every operator serves it \("0x[0-9a-f]{64}"\)/],
       ['registryHash', (path: string, b: J) => (path.startsWith('/v1/adjudicators/') ? { ...b, registry: { ...b.registry, hash: `0x${'7'.repeat(64)}` } } : undefined), /^refusing to sign: registryHash is "0x[0-9a-f]{64}", not the primary adjudicator's as every operator serves it \("0x7{64}"\)/],
-      ['disclosure.level', (path: string, b: J) => (path.endsWith('/terms') ? { ...b, disclosure: { level: 'judgment' } } : undefined), /^refusing to sign: disclosure\.level is "judgment", not "public", the one level whose terms this file can read and show/],
+      ['disclosure.level', (path: string, b: J) => (path.endsWith('/terms') ? { ...b, disclosure: { level: 'judgment' } } : undefined), /^refusing to sign: disclosure\.level is "judgment", and the operators serve these terms to anyone in the clear/],
     ])('checkOffer refuses when every operator serves another %s after the approval', async (_field, change, message) => {
       const signer = await makeKeys(store(), { operators: tampered.urls });
       const quote = await signer.quote(other.quoteUrl, '3 rows of customer_id,email');

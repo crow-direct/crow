@@ -10,7 +10,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -58,6 +58,7 @@ export interface SellerAdapterConfig {
   adjudicators?: { primary: string; fallback: string; appeal: string };
   mandate?: { fromFaucet?: boolean; renewBeforeSec?: number };
   signingKey?: 'standing' | 'per-deal';
+  disclosure?: 'as-asked' | 'public';
   timing: { offerExpiresInSec: number; fundWithinSec: number; deliverWithinSec: number; judgeWithinSec: number; fallbackWithinSec: number; appealWindowSec: number; appealDecideSec: number };
   rubricTiming?: Partial<SellerAdapterConfig['timing']>;
   journal: string;
@@ -95,7 +96,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
   redelivery: { refetchEverySec: 600 },
 };
 
-export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox'];
+export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'disclosure', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox'];
 const REMOVED: Array<[string, (c: J) => boolean, string]> = [
   ['stream', (c) => c?.stream !== undefined, 'the adapter learns of a funded hold by polling every pollMs; remove the field'],
   ['host', (c) => c?.host !== undefined, 'the adapter listens on 127.0.0.1 only, behind your proxy; remove the field'],
@@ -151,6 +152,7 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
   if (f.events !== undefined && (typeof f.events !== 'string' || f.events === '')) throw new Error(`${file}: events must be a file path`);
   if (f.reportSalt !== undefined && typeof f.reportSalt !== 'boolean') throw new Error(`${file}: reportSalt must be true or false`);
   if (f.signingKey !== undefined && f.signingKey !== 'standing' && f.signingKey !== 'per-deal') throw new Error(`${file}: signingKey must be "standing" or "per-deal"`);
+  if (f.disclosure !== undefined && f.disclosure !== 'as-asked' && f.disclosure !== 'public') throw new Error(`${file}: disclosure must be "as-asked" or "public"`);
   if (f.shareDelivery !== undefined && !['held-reject', 'delivered', 'never'].includes(f.shareDelivery)) throw new Error(`${file}: shareDelivery must be "held-reject", "delivered" or "never"`);
   if (own && Array.isArray(f.termsRules) && f.termsRules.some((r: J) => r?.rubric === true)) {
     let t: J;
@@ -168,7 +170,7 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
     sellerApi: { ...(api.baseUrl === undefined ? {} : { baseUrl: api.baseUrl }), ...(api.auth === undefined ? {} : { auth: api.auth }), ...(api.workspace === undefined ? {} : { workspace: api.workspace }), quote: api.quote, start: api.start, result: api.result },
     template: own ? beside(f.template, 'template') : files.shippedTemplate,
     ...(f.reportMapping === undefined ? {} : { reportMapping: beside(f.reportMapping, 'reportMapping') }),
-    ...pass('reportSalt'), ...pass('signingKey'), ...pass('shareDelivery'),
+    ...pass('reportSalt'), ...pass('signingKey'), ...pass('disclosure'), ...pass('shareDelivery'),
     scope: f.scope ?? DEFAULTS.scope,
     ...(own ? { ...pass('options'), ...pass('termsRules') } : { options: f.options ?? DEFAULTS.options, termsRules: f.termsRules ?? DEFAULTS.termsRules }),
     timing: { ...DEFAULTS.timing, ...(f.timing ?? {}) },
@@ -702,14 +704,15 @@ export function derivedKey(key: Hex, label: string, nonce?: Hex): Hex {
   return k;
 }
 export const dealKeyOf = (key: Hex, nonce: Hex): Hex => derivedKey(key, 'crow.seller-adapter.deal-key/1', nonce);
+export const termsKeyOf = (key: Hex): Uint8Array => new Uint8Array(Buffer.from(derivedKey(key, 'crow.seller-adapter.terms-key/1').slice(2), 'hex'));
 export const holdingKeyOf = (key: Hex): Hex => derivedKey(key, 'crow.seller-adapter.faucet-holding/1');
 export function signerFor(key: Hex, operators: string[], pin: ReturnType<typeof knownPins>[number], terms: J): Agent {
   const seller = String(terms?.seller ?? '').toLowerCase();
-  const standing = new Agent(operators, key, new Uint8Array(32), pin.domain, pin.chain);
+  const standing = new Agent(operators, key, termsKeyOf(key), pin.domain, pin.chain);
   if (seller === standing.address) return standing;
   const nonce = terms?.nonce;
   if (typeof nonce === 'string' && /^0x[0-9a-fA-F]{64}$/.test(nonce)) {
-    const deal = new Agent(operators, dealKeyOf(key, nonce as Hex), new Uint8Array(32), pin.domain, pin.chain);
+    const deal = new Agent(operators, dealKeyOf(key, nonce as Hex), termsKeyOf(key), pin.domain, pin.chain);
     if (seller === deal.address) return deal;
   }
   throw new Error(`the terms name the seller ${plain(seller).slice(0, 60)}, which is neither HOLDBACK_KEY's address nor the deal key their nonce derives from it`);
@@ -735,7 +738,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
   if (!pin) throw new Error(`the operators serve EIP-712 domain ${plain(jcs(served.domain)).slice(0, 300)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
   checkServedSettlement(pin, served.settlement);
-  return { seller: new Agent(operators, key as Hex, new Uint8Array(32), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
+  return { seller: new Agent(operators, key as Hex, termsKeyOf(key as Hex), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
 }
 
 export interface RemoteSigner {
@@ -1110,7 +1113,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     return { token: price.token, amount: price.amount };
   }
 
-  async function offerFor(buyer: string, buyerEncryptionPublicKey: string, buyerPaymentAddress: string | undefined, scope: J, options: J, over: { nonce?: Hex; requestId?: string; price?: (quoted: { token: string; amount: string }) => { token: string; amount: string } } = {}): Promise<J> {
+  async function offerFor(buyer: string, buyerEncryptionPublicKey: string, buyerPaymentAddress: string | undefined, scope: J, options: J, over: { nonce?: Hex; requestId?: string; disclosure?: (typeof LEVELS)[number]; price?: (quoted: { token: string; amount: string }) => { token: string; amount: string } } = {}): Promise<J> {
     refusalFor(c, template, scope, options);
     for (const w of moneyAddressWarnings('payment', buyerPaymentAddress ?? buyer, pin, adjudicators)) log(`Quote from ${buyer}: ${w}`);
     try {
@@ -1150,6 +1153,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     }
     if (validForSec !== undefined) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
     const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
+    const level = over.disclosure === undefined || over.disclosure === 'public' || remote || c.disclosure === 'public' ? 'public' : over.disclosure;
     let signer = seller;
     let nonce: Hex | undefined = over.nonce;
     let grantMs: number | null = null;
@@ -1157,7 +1161,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const waitSec = Math.ceil((dealGrantAfter - Date.now()) / 1000);
       if (waitSec > 0) throw new Refused(503, 'seller_unavailable', 'the seller cannot take a key for a new deal now; try again later', { 'retry-after': String(waitSec) });
       nonce = freshNonce().toLowerCase() as Hex;
-      signer = new Agent(operators, dealKeyOf(sellerKey, nonce), new Uint8Array(32), pin.domain, pin.chain);
+      signer = new Agent(operators, dealKeyOf(sellerKey, nonce), termsKeyOf(sellerKey), pin.domain, pin.chain);
       const asked = Date.now();
       try {
         await grantDealKey(signer.address);
@@ -1173,6 +1177,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       const given = {
         ...(nonce === undefined ? {} : { nonce }),
+        disclosure: level,
         template: panel ? 'default' : 'checks-only',
         clubId,
         seller: signer.address,
@@ -1202,13 +1207,15 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const operatorFee = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
     const operator = schedule ? { token: schedule.token, amount: operatorFee.toString() } : null;
     const total = { token: terms.price.token, amount: (BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount) + operatorFee).toString() };
-    return { commitmentId: id, price: terms.price, fees: { adjudication: terms.adjudication.fee, operator, total }, expiresAt: terms.timing.offerExpiresAt };
+    return { commitmentId: id, price: terms.price, fees: { adjudication: terms.adjudication.fee, operator, total }, expiresAt: terms.timing.offerExpiresAt, ...(over.disclosure === undefined ? {} : { disclosure: level }), ...(level === 'public' ? {} : { sealed: (offer as J).posted }) };
   }
 
   const inFlight = new Map<string, { bodyHash: string; answer: Promise<J> }>();
   async function quote(req: Request): Promise<{ answer: J; replayed: boolean }> {
     const body = await readJson(req);
-    const { buyer, buyerEncryptionPublicKey, buyerPaymentAddress, scope, options } = body ?? {};
+    const { buyer, buyerEncryptionPublicKey, buyerPaymentAddress, scope, options, disclosure } = body ?? {};
+    if (disclosure !== undefined && !LEVELS.includes(disclosure)) throw new Refused(400, 'invalid_request', `disclosure must be one of ${LEVELS.join(', ')}, or left out for public`);
+    const over = disclosure === undefined ? {} : { disclosure };
     if (typeof buyer !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(buyer)) throw new Refused(400, 'invalid_request', 'buyer must be an address: 0x and 40 hex characters');
     if (buyerPaymentAddress !== undefined && !isAddressText(buyerPaymentAddress)) throw new Refused(400, 'invalid_request', 'buyerPaymentAddress must be an address: 0x and 40 hex characters, or left out for the buyer\'s own');
     const paying: string | undefined = buyerPaymentAddress?.toLowerCase();
@@ -1216,13 +1223,13 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const wrong = fieldsError('scope', scope, c.scope) ?? (options === undefined ? null : fieldsError('options', options, c.options ?? {}));
     if (wrong) throw new Refused(400, 'invalid_request', wrong);
     const idempotencyKey = req.headers.get('idempotency-key') ?? undefined;
-    if (idempotencyKey === undefined) return { answer: await offerFor(buyer.toLowerCase(), buyerEncryptionPublicKey, paying, scope, options), replayed: false };
+    if (idempotencyKey === undefined) return { answer: await offerFor(buyer.toLowerCase(), buyerEncryptionPublicKey, paying, scope, options, over), replayed: false };
     if (typeof idempotencyKey !== 'string' || !/^[\x21-\x7e]{1,200}$/.test(idempotencyKey)) throw new Refused(400, 'invalid_request', 'Idempotency-Key must be 1 to 200 printable characters');
-    const bodyHash = createHash('sha256').update(jcs({ buyer: buyer.toLowerCase(), buyerEncryptionPublicKey, ...(paying === undefined ? {} : { buyerPaymentAddress: paying }), scope, ...(options === undefined ? {} : { options }) })).digest('hex');
+    const bodyHash = createHash('sha256').update(jcs({ buyer: buyer.toLowerCase(), buyerEncryptionPublicKey, ...(paying === undefined ? {} : { buyerPaymentAddress: paying }), scope, ...(options === undefined ? {} : { options }), ...over })).digest('hex');
     const seen = journal.quotes[idempotencyKey] ?? inFlight.get(idempotencyKey);
     if (seen && seen.bodyHash !== bodyHash) throw new Refused(409, 'idempotency_conflict', 'this Idempotency-Key was used with another request');
     if (seen) return { answer: await seen.answer, replayed: true };
-    const answer = offerFor(buyer.toLowerCase(), buyerEncryptionPublicKey, paying, scope, options);
+    const answer = offerFor(buyer.toLowerCase(), buyerEncryptionPublicKey, paying, scope, options, over);
     inFlight.set(idempotencyKey, { bodyHash, answer });
     try {
       journal.quotes[idempotencyKey] = { bodyHash, answer: await answer };
@@ -1795,8 +1802,9 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x?.escrowState);
       if (state !== 'Delivered') return false;
       if (mode === 'delivered') return true;
-      const record = await seller.trusted<J>(`/v1/commitments/${id}/judgment`, (x) => x);
       const terms = deal.terms;
+      const at = `/v1/commitments/${id}/judgment`;
+      const record = terms.disclosure.level === 'private' ? await signerOf(deal).trustedPrivate<J>(at, id as Hex) : await seller.trusted<J>(at, (x) => x);
       const body = { ...record };
       delete body.recordHash;
       delete body.signature;

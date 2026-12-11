@@ -6,7 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
-import { checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -58,6 +58,7 @@ export type Expect = {
   policyId?: string;
   policyHash?: string;
   registryHash?: string;
+  disclosure?: string;
 };
 export type Window = 'offerExpiresInSec' | 'fundWithinSec' | 'deliverWithinSec' | 'judgeWithinSec' | 'fallbackWithinSec' | 'appealWindowSec' | 'appealDecideSec';
 const WINDOWS: Window[] = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'];
@@ -274,7 +275,7 @@ const SIGNED_FIELDS = OFFER_FIELDS.filter(([f]) => ['settlement.mode', 'disclosu
 const sha256 = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
 const defaultOperators = () => (process.env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 
-const EXPECT_KEYS = ['settlementMode', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash'];
+const EXPECT_KEYS = ['settlementMode', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'disclosure'];
 function expectOf(e: unknown): Expect {
   if (e === undefined) return {};
   if (!isRecord(e)) throw new Error(`expect is not an object of ${EXPECT_KEYS.join(', ')}`);
@@ -436,6 +437,7 @@ export class BuyerSigner {
   }
 
   async quote(quoteUrl: string, scope: unknown, options?: unknown): Promise<Quote> {
+    const disclosure = this.#expect.disclosure;
     if (this.#saved.commitmentId) throw new Error(`this key already serves ${this.#saved.commitmentId}: one key, one deal. Call makeKeys for another deal`);
     const u = new URL(quoteUrl);
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) throw new Error(`the quote URL must be https (or http on this machine), not ${u.protocol}//${u.hostname}`);
@@ -453,7 +455,7 @@ export class BuyerSigner {
       method: 'POST',
       redirect: 'manual',
       headers: { 'content-type': 'application/json', 'idempotency-key': this.#saved.quoteKey, ...(credential ? { authorization: `Bearer ${credential}` } : {}) },
-      body: JSON.stringify({ buyer: this.address, buyerEncryptionPublicKey: this.encryptionPublicKey, ...(this.#saved.paymentAddress === undefined ? {} : { buyerPaymentAddress: this.#saved.paymentAddress }), scope, ...(options === undefined ? {} : { options }) }),
+      body: JSON.stringify({ buyer: this.address, buyerEncryptionPublicKey: this.encryptionPublicKey, ...(this.#saved.paymentAddress === undefined ? {} : { buyerPaymentAddress: this.#saved.paymentAddress }), scope, ...(options === undefined ? {} : { options }), ...(disclosure === undefined ? {} : { disclosure }) }),
       signal: AbortSignal.timeout(120_000),
     });
     if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
@@ -524,8 +526,9 @@ export class BuyerSigner {
 
   async #served(id: Hex): Promise<{ terms: J; offer: Offer }> {
     const { agent, pin } = await this.#connect();
-    const { id: servedId, signatures, ...terms } = await agent.trusted(`/v1/commitments/${id}/terms`);
-    if (terms.disclosure?.level !== 'public') refuse(`disclosure.level is ${shown(terms.disclosure?.level ?? null)}, not "public", the one level whose terms this file can read and show`);
+    const { id: servedId, signatures, ...terms } = await agent.readTerms(id);
+    if (!LEVELS.includes(terms.disclosure?.level)) refuse(`disclosure.level is ${shown(terms.disclosure?.level ?? null)}, not one of ${LEVELS.join(', ')}`);
+    const bodies = agreedBodies(terms);
     if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms the operators serve (recomputed ${commitmentIdOf(terms)})`);
     const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, agent.domain), signature: signatures?.seller }).catch(() => '');
     if (signer.toLowerCase() !== String(terms.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller in the terms");
@@ -545,7 +548,7 @@ export class BuyerSigner {
     const offer: Offer = {
       commitmentId: id, seller: String(terms.seller).toLowerCase(), price,
       fees: { adjudication, operator: { token: price.token, amount: operator.toString() }, total: { token: price.token, amount: (BigInt(price.amount) + BigInt(adjudication.amount) + operator).toString() } },
-      deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, deadlines: terms.timing, windows, maxSubmissions: t.maxSubmissions,
+      deliverable: bodies.deliverable, checks: bodies.acceptance.deterministicChecks, rubric: bodies.acceptance.rubric, deadlines: terms.timing, windows, maxSubmissions: t.maxSubmissions,
       adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator },
       settlement: { mode: terms.settlement?.mode }, disclosure: { level: terms.disclosure?.level }, clubId: terms.clubId, rulebookHash: terms.rulebookHash,
       policyId: a.policyId, policyHash: a.policyHash, registryHash: a.registryHash,
@@ -567,6 +570,7 @@ export class BuyerSigner {
     };
     const found = await agent.trusted('/.well-known/holdback.json', (x) => ({ modes: Array.isArray(x.settlementModes) ? x.settlementModes : [], clubId: typeof x.demo?.clubId === 'string' ? x.demo.clubId : null }));
 
+    mine('disclosure.level', offer.disclosure.level, 'disclosure');
     const mode = offer.settlement.mode;
     if (e.settlementMode !== undefined) mine('settlement.mode', mode, 'settlementMode');
     else if (!found.modes.includes(mode)) refuse(`settlement.mode is ${shown(mode ?? null)}, not a mode every operator lists (${shown(found.modes)}): set expect.settlementMode to sign another`);
@@ -939,7 +943,8 @@ export class BuyerSigner {
   async record(operators: string[] = this.#operators): Promise<DealRecord> {
     const id = this.#saved.commitmentId;
     if (!id) throw new Error('this key serves no deal yet: quote or checkOffer binds one');
-    return dealRecord(id, { operators, party: 'buyer', encryptionSecretKey: this.#saved.encryptionSecretKey });
+    const { agent } = await this.#connect();
+    return dealRecord(id, { operators, party: 'buyer', encryptionSecretKey: this.#saved.encryptionSecretKey, readToken: (api) => agent.readToken(id, api) });
   }
 }
 

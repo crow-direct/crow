@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import type { Hex } from 'viem';
 import type { Brief, Draft, Negotiator } from './negotiate-kit.ts';
 import type { Message } from './negotiate-parties.ts';
+import { inOwnNames } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -234,7 +235,7 @@ async function play(o: Options, pair: { buyer: J; seller: J } | undefined, recor
 
   async function outcome(d: { id: Hex; draft: Draft; terms: J; state: string }): Promise<number> {
     const { id, state } = d;
-    const j = (await buyer.agent.call('GET', `/v1/commitments/${id}/judgment`).catch(() => null)) as J;
+    const j = inOwnNames(await buyer.agent.readJudgment(id).catch(() => null), d.terms);
     at('checks');
     say((j?.deterministic ?? []).map((c: J) => `${plain(c.checkId, 40)} ${c.passed ? 'pass' : 'FAIL'}`).join(', ') || 'no judgment record served');
     at('judges');
