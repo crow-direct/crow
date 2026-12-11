@@ -21,6 +21,7 @@ export type Offer = {
   deliverable: J;
   checks: J[];
   rubric: J;
+  cureCap?: number;
   deadlines: J;
   windows: Record<Window, number>;
   maxSubmissions: number;
@@ -48,6 +49,7 @@ export type Approved = Pick<Offer, 'price' | 'deliverable' | 'checks' | 'deadlin
   seller?: string;
   sellerPayoutAddress?: string;
   rubric?: J;
+  cureCap?: number;
   commitmentId?: Hex;
   differences?: Difference[];
 };
@@ -262,7 +264,7 @@ export function differencesOf(defaults: Defaults, offer: Offer): Difference[] {
 const OFFER_FIELDS: Array<[string, (o: Offer) => J]> = [
   ['commitmentId', (o) => o.commitmentId], ['seller', (o) => o.seller], ['price', (o) => o.price],
   ['fees.adjudication', (o) => o.fees.adjudication], ['fees.operator', (o) => o.fees.operator], ['fees.total', (o) => o.fees.total],
-  ['deliverable', (o) => o.deliverable], ['checks', (o) => o.checks], ['rubric', (o) => o.rubric], ['deadlines', (o) => o.deadlines],
+  ['deliverable', (o) => o.deliverable], ['checks', (o) => o.checks], ['rubric', (o) => o.rubric], ['cureCap', (o) => o.cureCap ?? null], ['deadlines', (o) => o.deadlines],
   ['windows', (o) => o.windows], ['maxSubmissions', (o) => o.maxSubmissions], ['adjudicators', (o) => o.adjudicators],
   ['settlement.mode', (o) => o.settlement?.mode], ['disclosure.level', (o) => o.disclosure?.level], ['clubId', (o) => o.clubId], ['rulebookHash', (o) => o.rulebookHash],
   ['policyId', (o) => o.policyId], ['policyHash', (o) => o.policyHash], ['registryHash', (o) => o.registryHash],
@@ -545,7 +547,7 @@ export class BuyerSigner {
     const offer: Offer = {
       commitmentId: id, seller: String(terms.seller).toLowerCase(), price,
       fees: { adjudication, operator: { token: price.token, amount: operator.toString() }, total: { token: price.token, amount: (BigInt(price.amount) + BigInt(adjudication.amount) + operator).toString() } },
-      deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, deadlines: terms.timing, windows, maxSubmissions: t.maxSubmissions,
+      deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, ...(terms.acceptance.cureCap === undefined ? {} : { cureCap: terms.acceptance.cureCap }), deadlines: terms.timing, windows, maxSubmissions: t.maxSubmissions,
       adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator },
       settlement: { mode: terms.settlement?.mode }, disclosure: { level: terms.disclosure?.level }, clubId: terms.clubId, rulebookHash: terms.rulebookHash,
       policyId: a.policyId, policyHash: a.policyHash, registryHash: a.registryHash,
@@ -641,6 +643,7 @@ export class BuyerSigner {
       ['deliverable', offer.deliverable, approved.deliverable],
       ['checks', offer.checks, approved.checks],
       ['rubric', offer.rubric, approved.rubric ?? EMPTY_RUBRIC],
+      ['cureCap', offer.cureCap ?? null, approved.cureCap ?? null],
       ['deadlines', offer.deadlines, approved.deadlines],
       ['adjudicators', offer.adjudicators, approved.adjudicators],
       ...(approved.seller !== undefined ? [['seller', offer.seller, String(approved.seller).toLowerCase()] as [string, J, J]] : []),

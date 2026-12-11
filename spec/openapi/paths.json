@@ -1305,6 +1305,7 @@
           "deliverable": { "$ref": "#/components/schemas/Commitment/properties/deliverable" },
           "checks": { "type": "array", "items": { "$ref": "#/components/schemas/DeterministicCheck" } },
           "rubric": { "$ref": "#/components/schemas/Commitment/properties/acceptance/properties/rubric" },
+          "cureCap": { "$ref": "#/components/schemas/Commitment/properties/acceptance/properties/cureCap" },
           "timing": {
             "type": "object",
             "additionalProperties": false,

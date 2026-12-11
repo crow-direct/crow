@@ -217,8 +217,13 @@ async function commitmentIn(ctx: PrepareContext, input: Record<string, unknown>)
 
 const PLACEHOLDER_BODY = { deliverable: { kind: 'other', description: 'hash-only', format: 'text/plain' }, check: { id: 'hash-only', type: 'row_count_range', required: true, min: 0, max: 0 } } as const;
 
+function cureCapIn(v: unknown): number {
+  if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 4_294_967_295) bad('cureCap is how many returns for cure the deal allows, a whole number from 0 (waive cure) to 4294967295; leave it out for no cap', 'cureCap');
+  return v as number;
+}
+
 async function hashOnlyOffer(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
-  for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
+  for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'cureCap', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
   for (const k of ['deliverableHash', 'acceptanceHash']) if (!isHex32(input[k])) bad('deliverableHash and acceptanceHash are keccak256 of the RFC 8785 JSON of each body (docs/api.md, the client-side recipe)', k);
   const level = input['disclosure'] as DisclosureLevel;
   if (level !== 'private' && level !== 'judgment') bad('a hash-only offer signs disclosure "private" (the bodies stay sealed to the parties and the adjudicators) or "judgment" (the acceptance is published with the decision); a public offer is prepared from the plain bodies instead', 'disclosure');
@@ -292,6 +297,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     adjudicators: slate,
     price: amountIn(input['price'], 'price'),
     deliverable: input['deliverable'] as unknown as TermsDraft['deliverable'],
+    ...(input['cureCap'] !== undefined ? { cureCap: cureCapIn(input['cureCap']) } : {}),
     ...(input['fee'] !== undefined ? { fee: amountIn(input['fee'], 'fee') } : {}),
     ...(input['timing'] !== undefined ? { timing: timingIn(input['timing'])! } : {}),
   };
