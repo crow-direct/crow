@@ -794,7 +794,7 @@ const PREPARERS: Record<Exclude<PrepareKind, 'appeal'>, (ctx: PrepareContext, in
 };
 
 const STATE_GATES: Partial<Record<PrepareKind, { needs: string; states: string[]; open(s: CommitmentStateView): boolean }>> = {
-  'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' },
+  'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' || (s.escrowState === 'Held' && s.deliveryHash !== undefined) },
   settlement: { needs: 'a settlement needs Held, Delivered, FallbackJudging or Escalated', states: ['Held', 'Delivered', 'FallbackJudging', 'Escalated'], open: (s) => ['Held', 'Delivered', 'FallbackJudging', 'Escalated'].includes(s.escrowState) },
 };
 
