@@ -1,6 +1,8 @@
 import { plain, same, units, type J } from '../../examples/goal-kit.ts';
 import { checkProblem } from '../../examples/negotiate-checks.ts';
+import { agreedBodies } from '../../examples/verify.ts';
 
+export const LEVEL = 'private';
 export const FORMATS = ['text/csv', 'application/json', 'text/plain', 'text/markdown'] as const;
 export type Format = (typeof FORMATS)[number];
 export interface Clause {
@@ -114,10 +116,13 @@ function read(t: { price: J; deliverable: J; checks: J; rubric: J }, seconds: un
   if (wrong) return wrong;
   return same({ price: t.price, deliverable: t.deliverable, checks: t.checks, rubric: t.rubric }, termsOf(c, token)) ? c : 'it holds something this contract form does not show';
 }
-export const contractOfTerms = (t: J, token: string): Contract | string =>
-  read({ price: t?.price, deliverable: t?.deliverable, checks: t?.acceptance?.deterministicChecks, rubric: t?.acceptance?.rubric }, (Date.parse(t?.timing?.deliverBy) - Date.parse(t?.createdAt)) / 1000, token);
+export const contractOfTerms = (t: J, token: string): Contract | string => {
+  if (t?.disclosure?.level !== LEVEL) return `its disclosure level is ${plain(t?.disclosure?.level, 20)}, so people outside the deal could read it, and the buyer asked for ${LEVEL}`;
+  const { deliverable, acceptance } = agreedBodies(t);
+  return read({ price: t?.price, deliverable, checks: acceptance?.deterministicChecks, rubric: acceptance?.rubric }, (Date.parse(t?.timing?.deliverBy) - Date.parse(t?.createdAt)) / 1000, token);
+};
 export const contractOfProposal = (p: J, token: string): Contract | string =>
-  read({ price: p?.terms?.price, deliverable: p?.terms?.deliverable, checks: p?.terms?.checks, rubric: p?.terms?.rubric }, p?.terms?.timing?.deliverWithinSec, token);
+  p?.terms?.disclosure !== LEVEL ? `this seller signs ${LEVEL} contracts only, and the draft asks for ${plain(p?.terms?.disclosure, 20)}` : read({ price: p?.terms?.price, deliverable: p?.terms?.deliverable, checks: p?.terms?.checks, rubric: p?.terms?.rubric }, p?.terms?.timing?.deliverWithinSec, token);
 
 export const sameContract = (a: Contract, b: Contract): boolean => a.minutes === b.minutes && same(termsOf(a, ''), termsOf(b, ''));
 

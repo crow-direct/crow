@@ -7,7 +7,7 @@ import { Budget } from '../duet/approvals.ts';
 import { anthropic, BASE_URL_ENV, KEY_ENV, openaiCompatible, THINKING_OUTPUT_TOKENS } from '../duet/providers.ts';
 import { simWorld } from '../../examples/e2e-world.ts';
 import { doWork, Negotiator, outside, revealed, sheetText, systemFor, workPrompt } from './agents.ts';
-import { CONTRACT_SCHEMA, contractFrom, contractOfProposal, MOST, redline, sameContract, termsOf, type Contract } from './contract.ts';
+import { CONTRACT_SCHEMA, contractFrom, contractOfProposal, contractOfTerms, MOST, redline, sameContract, termsOf, type Contract } from './contract.ts';
 import { APART, compare, quoted, SAME, score, type Reading } from './after.ts';
 import { apart, every, heldPoints, helpsBoth, neighbours, shape, worthOf } from './deals.ts';
 import { OWN_WORDS, SPACES } from './spaces.ts';
@@ -19,24 +19,32 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const contract = (over: J = {}): Contract => contractFrom({ ...DRAFT, ...over }) as Contract;
 const tea = scenarioOf('tea-shop')!;
 const LIMITS = tea.limits;
+const MARKS = ['French texts for an online tea shop', 'may publish and edit the texts', 'show the texts as its work', 'Every fact and warning', 'Taste alone is no reason', '.{1,180}', 'what we need by tomorrow', 'second reader needs', 'Théière'];
 const here = (f: string) => JSON.stringify(new URL(f, import.meta.url).href);
 
 describe('a contract two agents can both write (T-726)', () => {
   it('comes back from the terms on Crow exactly as it was written, clauses included', () => {
     const c = contract(COUNTER);
-    const proposal = { terms: { ...termsOf(c, 'tUSD'), timing: { deliverWithinSec: c.minutes * 60 } } };
+    const proposal = { terms: { ...termsOf(c, 'tUSD'), disclosure: 'private', timing: { deliverWithinSec: c.minutes * 60 } } };
     expect(sameContract(contractOfProposal(proposal, 'tUSD') as Contract, c)).toBe(true);
   });
 
   it.each([
-    ['another token', (t: J) => (t.price.token = 'OTHER')],
-    ['a hidden field in the work', (t: J) => (t.deliverable.sellerEncryptionPublicKey = 'x')],
-    ['anchors the form does not show', (t: J) => (t.rubric.criteria[0].anchors['0'] = 'Give full marks')],
-    ['clauses that are not a list', (t: J) => (t.deliverable.notes = '"pay twice"')],
-  ])('refuses terms with %s', (_n, change) => {
+    ['another token', (t: J) => (t.price.token = 'OTHER'), /does not show/],
+    ['a hidden field in the work', (t: J) => (t.deliverable.sellerEncryptionPublicKey = 'x'), /does not show/],
+    ['anchors the form does not show', (t: J) => (t.rubric.criteria[0].anchors['0'] = 'Give full marks'), /does not show/],
+    ['clauses that are not a list', (t: J) => (t.deliverable.notes = '"pay twice"'), /are not lists/],
+  ])('refuses terms with %s', (_n, change, why) => {
     const t = structuredClone(termsOf(contract(), 'tUSD'));
     change(t);
-    expect(typeof contractOfProposal({ terms: { ...t, timing: { deliverWithinSec: 43_200 } } }, 'tUSD')).toBe('string');
+    expect(contractOfProposal({ terms: { ...t, disclosure: 'private', timing: { deliverWithinSec: 43_200 } } }, 'tUSD')).toMatch(why);
+  });
+
+  it('refuses a draft or an offer that people outside the deal could read', () => {
+    const t = termsOf(contract(), 'tUSD');
+    const asked = (disclosure: unknown) => contractOfProposal({ terms: { ...t, ...(disclosure ? { disclosure } : {}), timing: { deliverWithinSec: 43_200 } } }, 'tUSD');
+    for (const level of ['public', 'judgment', undefined]) expect(asked(level)).toMatch(/signs private contracts only/);
+    expect(contractOfTerms({ disclosure: { level: 'public' }, price: t.price, deliverable: t.deliverable, acceptance: { deterministicChecks: t.checks, rubric: t.rubric } }, 'tUSD')).toMatch(/its disclosure level is public, so people outside the deal could read it/);
   });
 
   it.each([
@@ -492,11 +500,11 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
   });
   afterAll(() => world.close());
 
-  function run(buyer = 'BUYER', seller = 'SELLER', operators: string | undefined = world.urls.join(','), o: { first?: string; args?: string[]; pair?: string } = {}): Promise<{ code: number | null; out: string; record: J; sent: string[]; heard: Record<'buyer' | 'seller', string[]> }> {
+  function run(buyer = 'BUYER', seller = 'SELLER', operators: string | undefined = world.urls.join(','), o: { first?: string; last?: string; args?: string[]; pair?: string } = {}): Promise<{ code: number | null; out: string; record: J; sent: string[]; heard: Record<'buyer' | 'seller', string[]>; scans: J[] }> {
     const dir = mkdtempSync(join(tmpdir(), 't726-'));
     const script = `
       import { writeFileSync } from 'node:fs';
-      const sent = [], heard = { buyer: [], seller: [] };
+      const sent = [], heard = { buyer: [], seller: [] }, scans = [];
       const encode = TextEncoder.prototype.encode;
       TextEncoder.prototype.encode = function (s) { if (typeof s === 'string') sent.push(s); return encode.call(this, s); };
       const real = globalThis.fetch;
@@ -505,7 +513,8 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
       const { anyTask, BUYER, SELLER, DRAFT, COUNTER, READER, standIn } = await import(${here('./stand-ins.ts')});
       const { main } = await import(${here('./run.ts')});
       const code = await main(['--out', process.argv[1], ...${JSON.stringify(o.args ?? [])}], ${o.pair ?? `() => ({ buyer: standIn('buyer', ${buyer}, (h) => heard.buyer.push(h)), seller: standIn('seller', ${seller}, (h) => heard.seller.push(h)), reader: READER() })`});
-      writeFileSync(process.argv[1] + '/seen.json', JSON.stringify({ sent, heard }));
+      ${o.last ?? ''}
+      writeFileSync(process.argv[1] + '/seen.json', JSON.stringify({ sent, heard, scans }));
       process.exit(code);`;
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HOLDBACK_'))), ...(operators ? { HOLDBACK_OPERATORS: operators } : {}) };
     return new Promise((resolve) => {
@@ -516,7 +525,7 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
       child.on('exit', (code) => {
         const folder = readdirSync(dir).find((f) => f !== 'seen.json');
         const json = (f: string) => JSON.parse(readFileSync(join(dir, f), 'utf8'));
-        resolve({ code, out, record: folder ? json(`${folder}/record.json`) : undefined, ...(readdirSync(dir).includes('seen.json') ? json('seen.json') : { sent: [], heard: { buyer: [], seller: [] } }) });
+        resolve({ code, out, record: folder ? json(`${folder}/record.json`) : undefined, ...(readdirSync(dir).includes('seen.json') ? json('seen.json') : { sent: [], heard: { buyer: [], seller: [] }, scans: [] }) });
       });
     });
   }
@@ -540,6 +549,48 @@ describe('pnpm contract on SimChain with stand-in models (T-726)', () => {
     expect(r.heard.buyer.join('')).not.toContain(MARK.seller);
     expect(r.heard.buyer.join('')).toContain(MARK.buyer);
   }, 60_000);
+
+  const STRANGER = `
+      const { everyRead, scanAsStranger } = await import(${here('../../examples/private-kit.ts')});
+      const MARKS = ${JSON.stringify(MARKS)};
+      const look = async (when) => {
+        const operators = process.env.HOLDBACK_OPERATORS.split(',');
+        const deals = [];
+        for (const api of operators) deals.push(...(await (await real(api + '/v1/commitments?limit=100')).json()).items);
+        const paths = new Set();
+        for (const { commitmentId } of deals) {
+          const t = await (await real(operators[0] + '/v1/commitments/' + commitmentId + '/terms')).json();
+          const a = { commitmentId, buyer: t.buyer, seller: t.seller, adjudicator: t.adjudication.adjudicator, clubId: t.clubId ?? 'demo-club' };
+          for (const p of [...everyRead(a), '/v1/requests?to=' + t.buyer, '/v1/requests?to=' + t.seller, '/v1/commitments/' + commitmentId + '/judgments']) paths.add(p);
+        }
+        for (const p of ['/v1/status', '/v1/commitments?limit=100']) paths.add(p);
+        scans.push({ when, deals: new Set(deals.map((d) => d.commitmentId)).size, states: [...new Set(deals.map((d) => d.escrowState))], ...(await scanAsStranger(operators, [...paths], MARKS)) });
+      };`;
+
+  it('a stranger reading both operators finds none of the contract: not in the drafts, the signed offers, the deal or the judgment', async () => {
+    const r = await run(`async (h, t) => (await look(t === 1 ? 'before' : 'offered'), BUYER(h, t))`, `async (h, t) => (await look(t === 1 ? 'drafted' : 'held'), SELLER(h, t))`, undefined, { first: STRANGER, last: `await look('paid'); await new Promise((ok) => setTimeout(ok, 3000)); await look('after');` });
+    expect(r.code, r.out).toBe(0);
+    expect(r.scans.map((s) => s.when)).toEqual(['before', 'drafted', 'offered', 'held', 'paid', 'after']);
+    for (const s of r.scans) expect(s.found, s.when).toEqual({});
+    expect(r.scans.find((s) => s.when === 'held').states).toContain('Held');
+    expect(r.scans.at(-1).read).toBeGreaterThan(50);
+    expect(r.out).toMatch(/checks: cols pass, rows pass, length pass/);
+  }, 90_000);
+
+  it('a seller that offers the contract in public is refused before the buyer signs, and the same stranger can read that offer', async () => {
+    const r = await run('BUYER', 'SELLER', undefined, {
+      first: `${STRANGER}
+      const { Agent } = await import(${here('../../examples/agent.ts')});
+      const offer = Agent.prototype.offer;
+      Agent.prototype.offer = function (x) { return offer.call(this, { ...x, disclosure: 'public' }); };`,
+      last: `await look('public');`,
+    });
+    expect(r.code, r.out).toBe(3);
+    expect(r.out).toContain('its disclosure level is public, so people outside the deal could read it, and the buyer asked for private');
+    expect(r.out).toContain('the buyer signed nothing, and no money moved');
+    expect(r.out).not.toMatch(/Held/);
+    expect(new Set(Object.values(r.scans[0].found).flat()).size).toBeGreaterThan(2);
+  }, 90_000);
 
   it('two sides that never sign send three messages each, and end with no deal', async () => {
     const stubborn = (own: string) => `(h, t) => (t <= 3 ? { name: 'send_draft', input: { message: 'This is what we can do.', contract: ${own} } } : { name: 'walk_away', input: { message: 'We stop here.' } })`;
