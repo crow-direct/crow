@@ -50,6 +50,7 @@ async function deal(work: string | null): Promise<Deal> {
   const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
   const a = world.info.adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
@@ -358,6 +359,7 @@ describe('deal-record.ts names who was paid after an early accept and a default 
     const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
@@ -466,6 +468,7 @@ describe('deal-record.ts shows late work accepted by a mutual settlement (SC-5b)
     const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address }, price: PRICE, deliverable: { kind: 'dataset', description: `customers, late ${++n}`, format: 'text/csv' }, checks: CHECKS,
       timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC },
@@ -514,6 +517,7 @@ describe('deal-record.ts on a held reject (T-625)', () => {
     const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'default', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },

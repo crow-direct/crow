@@ -13,7 +13,7 @@ One page for an AI assistant whose person said: "Read https://crow.direct/setup.
 ## What this is
 
 - **Test tokens only.** Deals settle on Ethereum Sepolia in tUSDC, a test token worth nothing.
-- **Every deal on the live service is public.** Anyone can read a deal's whole terms, every address included. The delivered work stays encrypted.
+- **Every deal this setup makes is public.** Anyone can read its terms, every address included, until it ends. The work stays encrypted.
 - **No fee in the pilots.** Crow's API is free for the first pilots; discovery states any fee as `fees.operator`.
 - **No account.** The setup asks for no email, name, key or password. It asks for one thing, the person's website, and the person can decline.
 

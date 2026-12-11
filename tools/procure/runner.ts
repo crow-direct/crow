@@ -83,6 +83,7 @@ export interface Env {
   rulesBytes: Buffer;
   vault: VaultClient;
   chain: ChainCheck;
+  refusedTexts: (checks: J[]) => string[];
   report: Reporter;
   secrets?: Secrets;
   now?: () => number;
@@ -626,7 +627,7 @@ async function waitForFunds(j: Job, ref: QuoteRef, limits: Limits, total: bigint
   }
   j.state.needsFunds = { ...need, arrived: new Date(j.now).toISOString() };
   j.say('funds.arrived', { totalBaseUnits: total.toString(), balanceBaseUnits: balance.toString() });
-  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
+  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows, j.e.refusedTexts), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   return refusals.length ? { refused: refusals } : { ok: true };
 }
 
@@ -640,7 +641,7 @@ async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
 }
 
 async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver; askWhy?: string }, limits: Limits, gate?: string): Promise<Act> {
-  let refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
+  let refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows, j.e.refusedTexts), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   if (refusals.length === 0) {
     const f = await awaitFunds(j, ref, limits);
     if ('lapsed' in f) return { lapsed: true };
@@ -710,7 +711,7 @@ export function rehearsedToday(folder: string, key: string, nowMs: number): J | 
 
 async function rehearseAct(j: Job, ref: QuoteRef, limits: Limits): Promise<JobEnd> {
   const findings: string[] = [...(j.state.findings ?? [])];
-  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
+  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows, j.e.refusedTexts), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   const total = BigInt(ref.offer.fees.total.amount);
   const notes: string[] = [...(j.state.notes ?? [])];
   if (j.e.balance) {
@@ -918,7 +919,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
         sellerCause = q.sellerCause;
         return result({ failed: text(q.reason, 400) }, true);
       }
-      const refusals = [...offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows), ...exactRefusals(task, q.offer, built.values)];
+      const refusals = [...offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows, o.refusedTexts), ...exactRefusals(task, q.offer, built.values)];
       const template = templateMatches(task, q.offer, built.values);
       const ref: QuoteRef = { ref: nextRef, task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
       quotes.push(ref);
@@ -1037,7 +1038,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   const q = j.state.quote;
   const limits = limitsFor(o.rules, task, [BigInt(q.limits.budget)], q.limits.deliverBy);
   const ref: QuoteRef = { ref: q.ref, task, values: q.values, offer: q.offer, vaultAllows: q.vaultAllows };
-  const refusals = [...policyRefusals(o.rules, task), ...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...exactRefusals(task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
+  const refusals = [...policyRefusals(o.rules, task), ...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows, o.refusedTexts), ...exactRefusals(task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   if (refusals.length) {
     j.say('refused', { by: 'runner', field: 'recheck', why: refusals.join('; ') });
     return j.end('refused', 'the offer no longer passes the rules: nothing was paid', { refusals });

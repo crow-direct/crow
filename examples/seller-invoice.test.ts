@@ -37,6 +37,7 @@ async function funded(price: string, description = `customers, deal ${++n}`) {
   const { seller, buyer } = await parties();
   const a = world.info.adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
     price: { token: 'tUSD', amount: price }, deliverable: { kind: 'dataset', description, format: 'text/csv' }, checks: CHECKS,

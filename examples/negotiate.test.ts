@@ -301,7 +301,7 @@ describe('pnpm demo:negotiate, two agents over Crow on SimChain (T-724)', () => 
     try {
       const r = await command([], { HOLDBACK_OPERATORS: lying.urls.join(',') });
       expect(r.code, r.out).toBe(3);
-      expect(r.out).toMatch(/refused: refusing to agree: the commitment ID does not match the terms/);
+      expect(r.out).toMatch(/refused: refusing to sign: the opened terms are not the commitment you asked for/);
       expect(r.out).not.toContain('Held');
     } finally {
       await lying.close();

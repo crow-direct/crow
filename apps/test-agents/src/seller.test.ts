@@ -151,6 +151,24 @@ describe("Crow's test seller", () => {
     await s.stop();
   });
 
+  it('signs a private offer when the proposal or the quote asks for one, and a stranger reads only its projection (crow#1205)', async () => {
+    const s = startSeller();
+    const buyer = await freshBuyer();
+    const asked = proposalFor(buyer);
+    const { token } = await propose(s, buyer, { ...asked, terms: { ...asked.terms, disclosure: 'private' } });
+    const offered = await statusUntil(s, token, (x) => x.status === 'offered');
+    expect(offered.countered).toBe(false);
+    const { id: _i, signatures: _g, ...terms } = await buyer.readTerms(offered.commitmentId); // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect([commitmentIdOf(terms), terms.disclosure.level]).toEqual([offered.commitmentId, 'private']);
+    const served = await (await fetch(`${buyer.operators[0]}/v1/commitments/${offered.commitmentId}/terms`)).text();
+    expect(served).not.toContain(DELIVERABLE.description);
+    await buyer.waitFor(offered.commitmentId, ['AcceptedByAdjudicator']);
+    await buyer.agreeAndFund(terms, 100_000_000n);
+    expect((await statusUntil(s, token, (x) => x.deal === 'released', 30_000)).status).toBe('released');
+    expect(await buyer.openDelivery(offered.commitmentId)).toBe(GOOD_CSV);
+    await s.stop();
+  }, 60_000);
+
   it('delivers work that fails the rows check when the buyer asks to see a refund', async () => {
     const s = startSeller();
     const buyer = await freshBuyer();

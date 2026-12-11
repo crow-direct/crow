@@ -40,6 +40,7 @@ export interface QuoteRequest {
   buyerEncryptionPublicKey: string;
   buyerPaymentAddress?: string;
   scope: { rows: number } | Record<string, never>;
+  disclosure?: 'public' | 'private';
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -60,13 +61,14 @@ export function emptyScope(s: J): Record<string, never> | string {
 
 export function readQuote(body: J, scopeOf: (s: J) => QuoteRequest['scope'] | string = squaresScope): QuoteRequest | string {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return `send one JSON object: {buyer, buyerEncryptionPublicKey, scope}. ${NEXT}`;
-  const known = ['buyer', 'buyerEncryptionPublicKey', 'buyerPaymentAddress', 'scope', 'options'];
+  const known = ['buyer', 'buyerEncryptionPublicKey', 'buyerPaymentAddress', 'scope', 'options', 'disclosure'];
   const extra = Object.keys(body).find((k) => !known.includes(k));
   if (extra !== undefined) return `the quote has a field this seller does not take: ${extra.replace(/[^\x20-\x7e]/g, '?').slice(0, 40)}. ${NEXT}`;
   if (typeof body.buyer !== 'string' || !ADDRESS.test(body.buyer)) return `buyer must be your address: 0x and 40 hex characters. ${NEXT}`;
   if (typeof body.buyerEncryptionPublicKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.buyerEncryptionPublicKey) || Buffer.from(body.buyerEncryptionPublicKey, 'base64url').length !== 32) return `buyerEncryptionPublicKey must be your x25519 public key, 43 characters of base64url. ${NEXT}`;
   if (body.buyerPaymentAddress !== undefined && (typeof body.buyerPaymentAddress !== 'string' || !ADDRESS.test(body.buyerPaymentAddress))) return `buyerPaymentAddress must be an address, or left out for the buyer's own. ${NEXT}`;
   if (body.options !== undefined && (body.options === null || typeof body.options !== 'object' || Array.isArray(body.options) || Object.keys(body.options).length > 0)) return `this seller takes no options: leave them out. ${NEXT}`;
+  if (body.disclosure !== undefined && body.disclosure !== 'public' && body.disclosure !== 'private') return `disclosure must be "private" or "public", or left out for public. ${NEXT}`;
   const scope = scopeOf(body.scope);
   if (typeof scope === 'string') return `${scope} ${NEXT}`;
   return {
@@ -74,6 +76,7 @@ export function readQuote(body: J, scopeOf: (s: J) => QuoteRequest['scope'] | st
     buyerEncryptionPublicKey: body.buyerEncryptionPublicKey,
     ...(body.buyerPaymentAddress === undefined ? {} : { buyerPaymentAddress: body.buyerPaymentAddress.toLowerCase() }),
     scope,
+    ...(body.disclosure === undefined ? {} : { disclosure: body.disclosure }),
   };
 }
 

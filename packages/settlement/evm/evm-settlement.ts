@@ -10,7 +10,6 @@ import {
   hashedTermsOf,
   holdbackDomain,
   isPruned,
-  isSealed,
   offer,
   pruneTerms,
   decisionFieldsProblem,
@@ -553,14 +552,14 @@ export class EvmSettlement implements Settlement {
       const out: { removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] } = { removed: [], events: [] };
       if (!book || !this.finalForDeletion(id, book)) return out;
       const terms = book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
-      if (!isPruned(terms) && !isSealed(terms)) {
+      if (!isPruned(terms)) {
         const { pruned, removed } = pruneTerms(terms);
         book.state = { ...book.state, terms: pruned } as unknown as EscrowState;
         out.removed.push({ kind: 'terms_body', body: removed });
       }
       const legacy = (e: SettlementEvent): boolean => {
         const t = e.payload['terms'] as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
-        if (e.commitmentId !== id || e.type !== 'commitment.offered' || !t || isPruned(t) || isSealed(t)) return false;
+        if (e.commitmentId !== id || e.type !== 'commitment.offered' || !t || isPruned(t)) return false;
         e.payload = { ...e.payload, terms: pruneTerms(t).pruned, termsPruned: true };
         return true;
       };
@@ -578,7 +577,7 @@ export class EvmSettlement implements Settlement {
     const book = this.books.get(id);
     if (!book || !this.finalForDeletion(id, book)) return false;
     const t = book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
-    return !isPruned(t) && !isSealed(t);
+    return !isPruned(t);
   }
 
   terms(id: Hex32): AnyCommitmentTerms | PrunedCommitmentTerms | null {

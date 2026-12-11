@@ -315,6 +315,7 @@ async function pass(c: Call, state: State): Promise<number> {
   const waits = new Map<string, string>();
   const run = {
     ...config, journal: journalFile, quoteAuth: { kind: 'bearer' as const, env: 'CROW_SETUP_QUOTE' },
+    disclosure: 'public' as const,
     log: (line: string) => {
       const wait = /^\S+ (0x[0-9a-f]{64}) waits at [a-z-]+: (.*)\. The adapter tries again at the next poll\.$/.exec(line);
       if (wait) waits.set(wait[1]!, wait[2]!);

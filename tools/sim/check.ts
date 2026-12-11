@@ -418,6 +418,7 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
       if (read.view.appealState !== appealState) v['records-match'].push(`${op} says ${short(id)} has appeal ${read.view.appealState}; the log replays to ${appealState}`);
       if (c.lastRecordHash && requireRecords) {
         const rec = read.judgment;
+        if (!rec && c.terms.disclosure.level === 'private') continue;
         if (!rec) v['records-match'].push(`${op} serves no judgment record for ${short(id)}, which was decided`);
         else if (recordHashOf(rec) !== rec.recordHash) v['records-match'].push(`${op} serves a judgment record for ${short(id)} that does not hash to its recordHash`);
         else if (rec.recordHash !== c.lastRecordHash) v['records-match'].push(`${op} serves judgment record ${short(rec.recordHash)} for ${short(id)}; the last signed decision names ${short(c.lastRecordHash)}`);

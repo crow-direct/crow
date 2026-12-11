@@ -6,6 +6,7 @@ import {
   bodyKey,
   canonicalKeccak,
   holdbackDomain,
+  hidesBodies,
   isSealed,
   LEVEL_RANK,
   openPart,
@@ -978,9 +979,10 @@ export class Operator {
     const body = parsed(parseDisclosure(raw));
     if (!isHex32(id) || body.commitmentId !== id) fail('invalid_terms', 'commitmentId must be the commitment in the path', { field: 'commitmentId' });
     const c = (await this.prepareContext().commitment(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
-    if (!isSealed(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
+    if (!hidesBodies(c!)) fail('invalid_terms', 'this commitment is public: its bodies are already served in the clear');
+    this.refuseDeleted(c!.id);
+    if (!isSealed(c!)) fail('invalid_state', 'this commitment reached its final state and this operator no longer holds its sealed bodies (ADR-0058)');
     const sealed = c as unknown as Extract<AnyCommitment, { privateTerms: unknown }>;
-    this.refuseDeleted(sealed.id);
     const current = this.disclosures.get(sealed.id) ?? { level: sealed.disclosure.level, disclosed: {} };
     let level = current.level;
     const p = body.publish;
@@ -1064,7 +1066,7 @@ export class Operator {
   private projectEvent(e: SettlementEvent): SettlementEvent {
     if (e.type !== 'commitment.offered' || !e.commitmentId) return e;
     const p = e.payload as unknown as { termsHash: Hex32; terms: AnyCommitmentTerms; sellerSignature: Signature };
-    if (!isSealed(p.terms)) return e;
+    if (!hidesBodies(p.terms)) return e;
     const c = { ...p.terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } } as AnyCommitment;
     return { ...e, payload: { termsHash: p.termsHash, projection: this.projection(c) } as unknown as SettlementEvent['payload'] };
   }
@@ -1305,7 +1307,7 @@ export class Operator {
         return { ...wholeSeconds(state), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
       }
       const terms = (await this.prepareContext().commitment(id as Hex32))!;
-      const reader = isSealed(terms) ? await this.readerFor(ctx, terms) : ({ kind: 'party' } as const);
+      const reader = hidesBodies(terms) ? await this.readerFor(ctx, terms) : ({ kind: 'party' } as const);
       const outsider = reader.kind === 'anonymous';
       if (s.length === 4 && s[3] === 'events') return paginate(outsider ? entry!.events.map((e) => this.projectEvent(e)) : entry!.events, (e) => e.seq, q);
       if (s.length === 4 && s[3] === 'receipts') {

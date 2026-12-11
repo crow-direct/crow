@@ -37,6 +37,7 @@ async function offerFrom(urls: string[], seller: Agent, buyer: Agent, o: { input
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
   return seller.offer({
+    disclosure: 'public',
     template: 'checks-only',
     clubId: index.clubId,
     seller: seller.address,
@@ -167,6 +168,7 @@ describe('attack.inputs-flood-stalls-passes: each waiting file costs one scan th
     const [primary, fallback, appeal] = index.adjudicators.map((a: J) => a.address);
     const pad = (inputs: Sha256[], offerExpiresInSec: number, references: Sha256[] = []) =>
       stranger.offer({
+        disclosure: 'public',
         template: 'checks-only', clubId: index.clubId, seller: stranger.address,
         buyer: { address: sock.address, encryptionPublicKey: sock.encryptionPublicKey },
         adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '1' },

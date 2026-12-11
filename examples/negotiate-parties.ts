@@ -6,6 +6,7 @@ import { Agent } from './agent.ts';
 import { checkOffer, fund, OPERATORS, plain, refuse, short, sleep, until, type J, type World } from './goal-kit.ts';
 import { contractOf, decide, draftOf, draftOfTerms, sameDraft, WINDOWS, type Brief, type Draft, type Negotiator } from './negotiate-kit.ts';
 import { quotedWords } from './plain.ts';
+import { Refusal } from './verify.ts';
 import { declineOf, InboxReader, readRow, sendDecline, type Row } from './seller-inbox.ts';
 
 const OFFER_ID = 'shop-texts-fr';
@@ -82,8 +83,10 @@ export class Party {
   async offerFor(seller: string, id: string): Promise<{ id: Hex; terms: J } | undefined> {
     const page = await this.agent.call('GET', `/v1/commitments?party=${this.agent.address}&role=buyer`);
     for (const s of page.items as J[]) {
-      const terms = await this.agent.trusted(`/v1/commitments/${s.commitmentId}/terms`);
-      if (terms.nonce === id && String(terms.seller).toLowerCase() === seller) return { id: s.commitmentId as Hex, terms };
+      const shown = await this.agent.trusted(`/v1/commitments/${s.commitmentId}/terms`);
+      if (String(shown.seller).toLowerCase() !== seller) continue;
+      const terms = await this.agent.readTerms(s.commitmentId as Hex);
+      if (terms.nonce === id) return { id: s.commitmentId as Hex, terms };
     }
     return undefined;
   }
@@ -109,6 +112,7 @@ export async function answerTo<T extends object>(me: Party, seller: string, id: 
       said = await me.declineFrom(seller, id);
       offer = await me.offerFor(seller, id);
     } catch (e) {
+      if (e instanceof Refusal) throw e;
       last = (e as Error).message;
       continue;
     }
@@ -151,7 +155,7 @@ export async function buy(me: Party, card: Card, o: BuyerRun): Promise<BuyerEnd>
       o.accepted(draft, move.reason);
       const c = contractOf(draft, token);
       const windows = { offer: WINDOWS.offerExpiresInSec, fund: WINDOWS.fundWithinSec, deliverBy: Number(draft.deliverWithinSec), judge: WINDOWS.judgeWithinSec, fallback: WINDOWS.fallbackWithinSec, appealWindow: WINDOWS.appealWindowSec, appealDecide: WINDOWS.appealDecideSec };
-      const terms = await checkOffer(w, agent, open!, seller, { price: c.price, deliverable: c.deliverable, checks: c.checks, rubric: c.rubric, windows });
+      const terms = await checkOffer(w, agent, open!, seller, { price: c.price, deliverable: c.deliverable, checks: c.checks, rubric: c.rubric, windows, disclosure: 'private' });
       o.signal.throwIfAborted();
       o.funding(open!);
       await fund(w, agent, terms, draft.price + FEES_MAX);
@@ -167,7 +171,7 @@ export async function buy(me: Party, card: Card, o: BuyerRun): Promise<BuyerEnd>
       buyerEncryptionPublicKey: agent.encryptionPublicKey,
       ...(move.reason ? { want: move.reason } : {}),
       scope: { offer: OFFER_ID },
-      terms: { template: c.template, disclosure: 'public', price: c.price, deliverable: c.deliverable, checks: c.checks, rubric: c.rubric, timing: { deliverWithinSec: Number(mine.deliverWithinSec) } },
+      terms: { template: c.template, disclosure: 'private', price: c.price, deliverable: c.deliverable, checks: c.checks, rubric: c.rubric, timing: { deliverWithinSec: Number(mine.deliverWithinSec) } },
       ...(open ? { answers: open } : {}),
     });
     tell({ by: 'buyer', kind: 'request', requestId: id, draft: mine, reason: move.reason, ...(open ? { answers: open } : {}) });
@@ -217,6 +221,7 @@ export async function sell(me: Party, o: SellerRun): Promise<void> {
     const c = contractOf(draft, w.pin.token.id);
     const made = await agent.offer({
       nonce,
+      disclosure: 'private',
       template: c.template,
       clubId: w.clubId,
       seller: agent.address,

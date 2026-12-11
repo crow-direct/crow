@@ -30,3 +30,5 @@ export function refusedChecks(checks: J, skip: (check: J) => boolean = () => fal
 
 export const refusedText = (r: RefusedCheck): string =>
   `the check ${r.id === undefined ? 'with no id' : JSON.stringify(plain(r.id).slice(0, 80))} is one Crow's checks refuse (${plain(r.why)}), so no delivery can pass it`;
+
+export const refusedTexts = (checks: J): string[] => refusedChecks(checks).map(refusedText);
