@@ -2,6 +2,7 @@ import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
+  bodiesProblem,
   commitmentIdOf,
   configuredDomain,
   freshNonce,
@@ -53,6 +54,7 @@ const refusal = (why: string): never => {
   throw new Refusal(`refusing to submit: ${why}`);
 };
 const sha = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', bytes(b))).toString('hex')}`;
+const DECLINED = /^The primary adjudicator declined this offer: /;
 export const CALL_ATTEMPTS = 3;
 const CALL_BACKOFF_MS = 1000;
 const NOT_RETRIED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT']);
@@ -185,6 +187,8 @@ export class Agent {
     return { ...made, state };
   }
   async sealAndSign(terms: J): Promise<Sealed> {
+    const bad = bodiesProblem(terms);
+    if (bad) refusal(`these terms are not a valid commitment: ${bad}. Nothing is sealed, signed or posted`);
     if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal('the terms name an encryption key for the seller that this agent does not hold');
     if (this.encryptionSecretKey.every((b) => b === 0)) refusal('this agent holds no encryption key of its own (its secret is 32 zero bytes), so anyone could open terms sealed to it: give it one before it offers a private deal');
     const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
@@ -232,6 +236,8 @@ export class Agent {
     for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
       const s = await this.call('GET', `/v1/commitments/${id}`);
       if (states.includes(s.escrowState)) return s;
+      const declined = s.escrowState === 'Offered' && !states.includes('Expired') ? (s.notices ?? []).map(String).find((n: string) => DECLINED.test(n)) : undefined;
+      if (declined) throw new Error(`${id} will not reach ${states.join(' | ')}: ${declined.replace(/[^\x20-\x7e]/g, '?').slice(0, 600)}`);
     }
     throw new Error(`${id} did not reach ${states.join(' | ')}`);
   }

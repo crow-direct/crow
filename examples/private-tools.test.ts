@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -29,6 +29,7 @@ let demo: TwoOrigins;
 let stub: StubSellerApi;
 let clubId: string;
 let primary: string;
+let slate: { primary: string; fallback: string; appeal: string };
 const dirs: string[] = [];
 const folder = (p: string) => {
   const d = mkdtempSync(join(tmpdir(), p));
@@ -42,7 +43,9 @@ beforeAll(async () => {
   demo = await serveTwoOrigins(world, { tickMs: 100 });
   const d = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
   clubId = d.demo.clubId;
-  primary = d.demo.adjudicators[0].address;
+  const [p, f, a] = d.demo.adjudicators.map((x: J) => x.address);
+  slate = { primary: p, fallback: f, appeal: a };
+  primary = p;
   stub = await startStubSellerApi({ port: 0 });
 }, 60_000);
 afterEach(async () => void (await Promise.all(closers.splice(0).map((c) => c()))));
@@ -76,6 +79,14 @@ const run = (file: string, args: string[], env: Record<string, string>) =>
     child.stderr.on('data', (d: Buffer) => (err += d.toString()));
     child.on('exit', (code) => resolve({ code, out, err }));
   });
+
+const funded = async (): Promise<Agent> => {
+  const s = new Agent([...demo.urls], generatePrivateKey(), nacl.randomBytes(32));
+  await s.call('POST', '/v1/faucet', { address: s.address });
+  return s;
+};
+const offersOf = async (s: Agent): Promise<J[]> => (await s.call('GET', `/v1/commitments?party=${s.address}`)).items;
+const givenBy = (s: Agent, checks: J[]): J => ({ template: 'checks-only', clubId, seller: s.address, buyer: { address: s.address, encryptionPublicKey: s.encryptionPublicKey }, adjudicators: slate, price: { token: 'tUSD', amount: '1000000' }, deliverable: { kind: 'dataset', description: 'x', format: 'text/csv' }, checks });
 
 describe('the seller adapter and the buyer tool close a private deal (crow#1205)', () => {
   it.each(['standing', 'per-deal'] as const)('a %s selling key: quote to work, the buyer reads every term, a stranger reads none, and both records check', async (signingKey) => {
@@ -136,6 +147,39 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
     await s.call('POST', '/v1/faucet', { address: s.address });
     const [p, f, a] = ((await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J).demo.adjudicators.map((x: J) => x.address);
     await expect(s.offer({ disclosure: 'private', template: 'checks-only', clubId, seller: s.address, buyer: { address: s.address, encryptionPublicKey: s.encryptionPublicKey }, adjudicators: { primary: p, fallback: f, appeal: a }, price: { token: 'tUSD', amount: '1000000' }, deliverable: { kind: 'dataset', description: 'x', format: 'text/csv' }, checks: [] })).rejects.toThrow(/no encryption key of its own/);
+  });
+
+  it.each(['offer', 'sealOffer', 'offerSealed', 'offerPrivate'] as const)('%s refuses a private offer whose check has the wrong fields, names the field, and posts nothing', async (method) => {
+    const s = await funded();
+    const before = await offersOf(s);
+    const bad = { id: 'rows', type: 'row_count_range', required: true, columns: ['a'] };
+    const { checks: _c, template: _t, ...rest } = givenBy(s, []); // eslint-disable-line @typescript-eslint/no-unused-vars
+    const made = method === 'offerPrivate' ? s.offerPrivate({ ...rest, acceptance: { deterministicChecks: [bad], rubric: { criteria: [], passThreshold: 0 } } } as J) : s[method]({ ...givenBy(s, [bad]), disclosure: 'private' });
+    await expect(made).rejects.toThrow(/not a valid commitment: \/acceptance\/deterministicChecks\/0 must have the property min\. Nothing is sealed, signed or posted/);
+    expect(await offersOf(s)).toEqual(before);
+  });
+
+  it('waitFor stops at once on a private offer the primary declined, with the notice the operators serve, and still waits for its expiry', async () => {
+    const s = await funded();
+    const { id } = await s.offer(givenBy(s, [{ id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${demo.urls[0]}/v1/ciphertext/sha256:${'0'.repeat(64)}`, sha256: `sha256:${'0'.repeat(64)}` }, keyColumn: 'a', minBps: 9000 }]));
+    const from = Date.now();
+    await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 60_000)).rejects.toThrow(/will not reach AcceptedByAdjudicator: The primary adjudicator declined this offer: .+nobody can fund it/);
+    expect(Date.now() - from).toBeLessThan(20_000);
+    await expect(s.waitFor(id, ['Expired'], 300)).rejects.toThrow(/did not reach Expired/);
+  }, 60_000);
+
+  it('the seller adapter refuses a quote whose private terms do not fit the schema, names the field in its own log only, and posts nothing', async () => {
+    const log: string[] = [];
+    const template = join(folder('private-template-'), 'template.json');
+    const terms = JSON.parse(readFileSync(shipped.template, 'utf8')) as J;
+    writeFileSync(template, JSON.stringify({ ...terms, deliverable: { ...terms.deliverable, pages: 3 } }));
+    const { running, key } = await seller({ template, log: (line: string) => void log.push(line) });
+    const b = await buyer();
+    const res = await fetch(`${running.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ buyer: b.address, buyerEncryptionPublicKey: b.encryptionPublicKey, scope: SCOPE, disclosure: 'private' }) });
+    expect([res.status, ((await res.json()) as J).type]).toEqual([502, 'offer_failed']);
+    expect(log.join('\n')).toMatch(/Offer failed: .*\/deliverable must not have the property "pages"/);
+    expect(running.deals()).toEqual([]);
+    expect((await (await fetch(`${demo.urls[0]}/v1/commitments?party=${privateKeyToAccount(key).address}`)).json() as J).items).toEqual([]);
   });
 
   it('the record seller reads as a stranger, so it refuses a private deal and says who can make its record', async () => {
