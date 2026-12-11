@@ -1978,6 +1978,7 @@ export class EvmSettlement implements Settlement {
         const d = has('Decided');
         const m = r.ctx.decision!;
         if (!d) return 'no Decided';
+        if (m.outcome !== 'accept' && has('JobCompleted')) return 'the same transaction also released the deal, which this decision does not';
         const a = d.args;
         return same(a['adjudicator'], m.adjudicator) && Number(a['role']) === ROLES.indexOf(m.role) && Number(a['outcome']) === OUTCOMES.indexOf(m.outcome) && same(a['judgmentRecordHash'], m.judgmentRecordHash) && same(a['seed'], m.seed) ? null : 'its Decided names another decision';
       }
