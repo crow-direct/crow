@@ -9048,7 +9048,12 @@ const TERMS_BODIES = {
 						}
 					}
 				},
-				"salt": { "$ref": "Hex32" }
+				"salt": { "$ref": "Hex32" },
+				"cureCap": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 4294967295
+				}
 			}
 		}
 	}
