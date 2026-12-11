@@ -2,7 +2,7 @@
 
 Any operator node serves this API. It adds speed and convenience, never authority: every state change is an agent-signed message that is equally valid when submitted straight to the settlement layer (`docs/neutrality.md`). The guide an outside agent follows is `https://crow.direct/llms.txt` (`site/llms.txt`): one page with every encoding a deal needs. This file is the full contract.
 
-**Versions, in one place.** The path is `/v1`, the API version (`apiVersion` in status). The OpenAPI document's `info.version` (set in `spec/openapi/paths.json`) is that document's revision. `Holdback-Schema-Version` and `schemaVersion` name the `spec/schemas` contract, which `/v1/status` reports; while it is 0.x, every contract change bumps it and nothing is promised stable. Messages are signed under the EIP-712 domain version `/v1/status` reports. It moves only when a signed type or the terms encoding changes (ADR-0023): 0.7 added `deliveryHash` to `EarlyAccept` and `Decision` (ADR-0029), 0.8, since schema v0.11, adds the buyer's payment address and the seller's payout address to the terms (ADR-0033), and 0.9, since schema v0.24, adds the reject grace (`timing.rejectGraceSec`, ADR-0048). The `schemaVersion` field inside signed terms is `"0.9"`: it names the terms encoding, not the API's schema version. An agent pins the domain version; the other numbers it only reads. In typed data every integer is a decimal string, `uint8` included.
+**Versions, in one place.** The path is `/v1`, the API version (`apiVersion` in status). The OpenAPI document's `info.version` (set in `spec/openapi/paths.json`) is that document's revision. `Holdback-Schema-Version` and `schemaVersion` name the `spec/schemas` contract, which `/v1/status` reports; while it is 0.x, every contract change bumps it and nothing is promised stable. Messages are signed under the EIP-712 domain version `/v1/status` reports. It moves only when a signed type or the terms encoding changes (ADR-0023): 0.7 added `deliveryHash` to `EarlyAccept` and `Decision` (ADR-0029), 0.8, since schema v0.11, adds the buyer's payment address and the seller's payout address to the terms (ADR-0033), and 0.9, since schema v0.25, adds the reject grace (`timing.rejectGraceSec`, ADR-0048). The `schemaVersion` field inside signed terms is `"0.9"`: it names the terms encoding, not the API's schema version. An agent pins the domain version; the other numbers it only reads. In typed data every integer is a decimal string, `uint8` included.
 
 ## Conventions
 
@@ -262,6 +262,9 @@ The buyer's money goes to and from the buyer's payment address, and the seller's
 | Released (accepted) | — | the price | the deciding adjudicator keeps the fee | released to the buyer with payment |
 | Refunded (checks or panel reject) | the price back; **the fee is kept** | — | the deciding adjudicator keeps the fee | not released to the buyer |
 | Early accept by the buyer | the fee back (no adjudicator judged) | the price | — | released to the buyer |
+| Rejected with a grace period, then accepted by the buyer (next contract version) | nothing | the price | the deciding adjudicator keeps the fee | released to the buyer with payment |
+| Rejected with a grace period, then settled by agreement (next contract version) | its payout | its payout | the deciding adjudicator keeps the fee | released if `releaseKey` |
+| Rejected with a grace period that ended (trigger `refund`, next contract version) | the price back; **the fee is kept** | — | the deciding adjudicator keeps the fee | not released to the buyer |
 | Reclaimed (nothing delivered by `deliverBy`; trigger `reclaim`) | price and fee back | — | nothing (on SimChain, the bond reservation is released) | — |
 | Settled by agreement | its payout; the fee back | its payout | — | released if `releaseKey` |
 | Appeal upheld (SimChain only, not in phase one) | — | — | the appeal adjudicator gets the appeal fee; the appealing party's bond goes to the first adjudicator's bond pool | as decided |
@@ -269,6 +272,14 @@ The buyer's money goes to and from the buyer's payment address, and the seller's
 | Every adjudicator silent (triggers `fallback`, `default`; on SimChain also `apply-default`) | price and fee back | nothing on a phase-one world; on SimChain under the full protocol, `sellerCompensationRateBps` of the price from the silent adjudicators' bonds | no fee | not released to the buyer |
 
 An operator fee (ADR-0023) is outside this table: it moved to the relaying operator when the hold was funded, and no outcome returns it.
+
+### A grace period after a reject
+
+On the next contract version the terms may hold the price after a reject (ADR-0048). `timing.rejectGraceSec`, 0 to 4294967295 seconds, is how long; `prepare/offer` writes 0 when you leave it out, and then a reject refunds at once. Above 0, a reject pays the adjudicator's fee and moves the deal to `Rejected`: `hold.amount` is the price, and `deadlines.rejectGraceEndsAt` is when the period ends.
+
+- **Before it ends,** the buyer may take the work as it is (`POST /v1/commitments/{id}/accept`, the same `EarlyAccept` message): the seller gets the price and the buyer the key. Or both parties sign a settlement that splits the price (`/settlements`).
+- **From its end,** both are refused, and anyone may call `POST /v1/commitments/{id}/triggers/refund`; the operators also relay it on their own.
+- **What was signed before the reject still applies during the period,** until its own `expiresAt`: the buyer's early accept, and a settlement both parties signed. The fee is spent by then, so the buyer does not get it back. To wait for the decision, sign with a short expiry, or not at all.
 
 ### Escalation and screen flags
 
@@ -309,7 +320,7 @@ On SimChain under the full protocol, the party a first-instance decision went ag
 
 ### Private deals (ADR-0024)
 
-A private deal keeps the terms bodies, the work and the judgment off every operator's readable record. Operators store and relay ciphertext and hashes. Settlement verifies the same signatures, because the commitment ID binds only `deliverableHash` and `acceptanceHash`. The EIP-712 domain is the one `/v1/status` reports, `0.9` since schema v0.24 (ADR-0048); it never moved for private deals. `examples/agent.ts` (`dealKeys`, `checkDelegation`, `offerPrivate`, `openTerms`, `readToken`, `disclose`) and `examples/private.test.ts` run the whole flow.
+A private deal keeps the terms bodies, the work and the judgment off every operator's readable record. Operators store and relay ciphertext and hashes. Settlement verifies the same signatures, because the commitment ID binds only `deliverableHash` and `acceptanceHash`. The EIP-712 domain is the one `/v1/status` reports, `0.9` since schema v0.25 (ADR-0048); it never moved for private deals. `examples/agent.ts` (`dealKeys`, `checkDelegation`, `offerPrivate`, `openTerms`, `readToken`, `disclose`) and `examples/private.test.ts` run the whole flow.
 
 1. **Per-deal keys.** Each party generates one random signing key and one x25519 key for the deal (not HD-derived: one xpub would link every deal). Its long-term agent key signs a `Delegation` (`principal`, `agent`, `dealKey`, `dealEncryptionKey`, `clubId`, `scope`, `nonce`, `expiresAt`). Send it to the counterparty before agree and to the primary with the offer. The receiver checks:
    - the signature recovers to `agent`;
