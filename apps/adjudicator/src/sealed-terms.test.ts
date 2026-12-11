@@ -68,9 +68,9 @@ describe('a primary opens sealed terms before it accepts (ADR-0024 §5)', () => 
 
   const garble = (part: 'deliverable' | 'acceptance') => (c: SealedCommitment): SealedCommitment => ({ ...c, privateTerms: { ...c.privateTerms, [part]: { ...c.privateTerms[part], ciphertext: `${c.privateTerms[part].ciphertext.slice(0, -4)}AAAA` } } });
   const cases: Array<[string, Parameters<typeof sealedOffer>[1], RegExp]> = [
-    ['no envelope for the fallback', { readers: [BUYER, SELLER, A, C] }, /no envelope for 0x[0-9a-f]{40}: seal/],
-    ['no envelope for the appeal adjudicator', { readers: [BUYER, SELLER, A, B] }, /no envelope for/],
-    ['no envelope for the primary', { readers: [BUYER, B, C] }, /no envelope for/],
+    ['no envelope for the fallback', { readers: [BUYER, SELLER, A, C] }, /no usable envelope for 0x[0-9a-f]{40}: seal/],
+    ['no envelope for the appeal adjudicator', { readers: [BUYER, SELLER, A, B] }, /no usable envelope for/],
+    ['no envelope for the primary', { readers: [BUYER, B, C] }, /no usable envelope for/],
     ['an envelope sealed to another key', { readers: [{ ...A, enc: BUYER.enc }, B, C] }, /do not open for .* \(unwrap_failed\)/],
     ['a changed deliverable', { edit: garble('deliverable') }, /do not open for .* \(decrypt_failed\)/],
     ['a changed acceptance', { edit: garble('acceptance') }, /do not open for .* \(decrypt_failed\)/],

@@ -352,7 +352,7 @@ export class TestBuyer {
     }
     const { id: _servedId, signatures, ...terms } = served; // eslint-disable-line @typescript-eslint/no-unused-vars
     const broken = checkTerms(id, terms, ctx);
-    if (broken) return problem(422, `the test buyer refuses this offer: ${broken.error}`, { rule: broken.rule });
+    if (broken) return problem(422, `the test buyer refuses this offer: ${terms.disclosure?.level === 'public' ? broken.error : `its terms break the rule ${broken.rule} on this buyer's card, and they are private, so the answer says no more`}`, { rule: broken.rule });
     const seller = lower(terms.seller);
     let signer = '';
     try {

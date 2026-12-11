@@ -271,8 +271,10 @@ export class Retirement {
     const files: Item[] = [];
     const shared: Sha256[] = [];
     const uses = named.length ? await this.d.references!.uses() : null;
+    const terms = this.d.terms?.(id);
+    const unlisted = !!terms && isSealed(terms as AnyCommitmentTerms);
     for (const h of named) {
-      if (uses!.has(h, id)) shared.push(h);
+      if (unlisted || uses!.has(h, id)) shared.push(h);
       else {
         const bytes = await this.d.references!.read(h);
         if (bytes && isPlainText(bytes)) files.push({ kind: 'reference_file', sha256: h });

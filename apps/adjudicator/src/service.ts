@@ -597,7 +597,7 @@ export class Adjudicator {
     const { adjudicator, fallbackAdjudicator, appealAdjudicator } = c.adjudication;
     const lacking = lackingEnvelopes(c, [adjudicator, fallbackAdjudicator, appealAdjudicator]);
     if (!lacking.length) return null;
-    return problem('invalid_terms', `the sealed terms carry no envelope for ${lacking.join(' and ')}: seal the deliverable and the acceptance once to each adjudicator the terms name, or the deal could not be judged if its turn came (ADR-0024 §5)`);
+    return problem('invalid_terms', `the sealed terms carry no usable envelope for ${lacking.join(' and ')}: seal the deliverable and the acceptance once to each adjudicator the terms name, or the deal could not be judged if its turn came (ADR-0024 §5)`);
   }
 
   async #openOffer(c: DecisionTask['commitment']): Promise<Result<DecisionTask['commitment'], Problem>> {
@@ -764,7 +764,7 @@ export class Adjudicator {
     const { unavailable } = await loadReferences(c.acceptance?.deterministicChecks ?? [], read);
     if (!unavailable.length) return null;
     const late = timedOut();
-    if (late) throw late;
+    if (late) throw hidesBodies(c) ? new StoreReadTimeout('the store read of a file the sealed terms name', late.ms) : late;
     return problem('adjudicator_unavailable', `${this.#cfg.name} serves a deal only when its store holds every reference the terms name, and the reference ${hidesBodies(c) ? 'a check in the sealed terms names is not one it can read' : describeUnavailable(unavailable)}: upload it with POST /v1/ciphertext to the store this adjudicator reads; it reconsiders the deal on each pass (an offer until it expires, a takeover until fallbackBy)`);
   }
 
