@@ -1,0 +1,242 @@
+{
+  "format": "signed-verdict-1",
+  "terms": {
+    "buyer": "0x1fc460ad9d8a789c5ee5355096c77d02cc3af6f2",
+    "seller": "0xf20f7273d283a1ab5740e1fb835520af79ac1842",
+    "adjudicator": "0x02dd450ddd2b2d3b25e08bd3f58906efeec083b4",
+    "policyHash": "0xfbea57eb9ff649e9ec4c5a4fb8539b1e0c7860b786771eeace669645a881560a",
+    "registryHash": "0x8aa41fa98b874dca122885418370c665a9ec04911d03dc7a877ccd2772274549",
+    "attempts": 2,
+    "workBy": "2026-12-11T13:00:00Z",
+    "buyerEncryptionPublicKey": "0e-PZqWEpFb8ize4M2Ed3iFA8FQ5KZRNlbLoEyGfs3s",
+    "sellerEncryptionPublicKey": "kPlbzXW0ZNQShcW0fcA13a_zw7nGkjxDe9CdkoOqxxk",
+    "nonce": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+    "deliverable": {
+      "kind": "document",
+      "description": "A written security review of the booking app whose code both sides hold. Every finding gives the steps that reproduce it.",
+      "format": "text/markdown",
+      "salt": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    },
+    "acceptance": {
+      "deterministicChecks": [
+        {
+          "id": "no-hidden",
+          "type": "hidden_characters_max",
+          "required": true,
+          "max": {
+            "total": 0
+          }
+        }
+      ],
+      "rubric": {
+        "criteria": [
+          {
+            "id": "steps",
+            "description": "Every finding gives steps that reproduce it.",
+            "weight": 100,
+            "anchors": {
+              "0": "Not met",
+              "2": "Partly met",
+              "4": "Fully met"
+            }
+          }
+        ],
+        "passThreshold": 300
+      },
+      "salt": "0x6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b"
+    }
+  },
+  "signatures": {
+    "buyer": "0x4d940212231a9ec653c6d66ef457f4912d1b8ce75bb2fdda90c45bbeb95295634c913c08a2889167d9ff5e8214b7801119ca00b7db1777af253b85775028fd2b1b",
+    "seller": "0xea1923ac4c2f988f5824bcffd16f854f1baadbf5c0b25576b32a16788ca737e85d4a28d0bdf132a918e707e179de739bc5ac39ffbcdb29c3567a0fddd4d905e61b"
+  },
+  "acceptance": {
+    "termsId": "0xed5aed7e31ceff4f46e0b2b9c594b06b2ef0c38a94c4ef3ccc628f641f1ea2fc",
+    "adjudicator": "0x02dd450ddd2b2d3b25e08bd3f58906efeec083b4",
+    "seedCommitment": "0xd87fc4687bc0e58103ad349b673c58021c5999a7032c9e6981bc98ddf3537516",
+    "workEncryptionPublicKey": "j-z-xSTtcMiEOY0ms4GcUWs5ODz3zOEdcB2cb-xAOhc",
+    "panelSize": 3,
+    "minFamilies": 2,
+    "acceptedAt": "2026-12-11T12:00:00Z",
+    "signature": "0x45d4b711ac0ec83dcfa8400e1139c52cd4b649b98a585d6bcea63aa23b0c39ab6e65372e505df4b875aa249d6019140d7c4a1bca795a64908fdfd6dbe8d17eb21b"
+  },
+  "work": {
+    "termsId": "0xed5aed7e31ceff4f46e0b2b9c594b06b2ef0c38a94c4ef3ccc628f641f1ea2fc",
+    "acceptanceId": "0x584ba080bf90576e2bc02b7884e7fdde1f0ae7332ca86f33caec2374ab56e6eb",
+    "seller": "0xf20f7273d283a1ab5740e1fb835520af79ac1842",
+    "workSha256": "sha256:487774e542ae1dcfae6dc4fd3800ede7d3aeff8bf4b7ad811d4870b3a4d04f8f",
+    "mime": "text/markdown",
+    "signature": "0x445337c3f13476dd0b09977d4c13926c001e6b4b1783102daa524b7ba84e7d145d614ed6468c4129610f47e674b3af554eead2554a51bf66c8a9ba3799f10a641c"
+  },
+  "verdict": {
+    "termsId": "0xed5aed7e31ceff4f46e0b2b9c594b06b2ef0c38a94c4ef3ccc628f641f1ea2fc",
+    "acceptanceId": "0x584ba080bf90576e2bc02b7884e7fdde1f0ae7332ca86f33caec2374ab56e6eb",
+    "workId": "0x04a31004e166eda06c11318e1d229d6ea6d28a8d83e23ab098f56f63d0b62d89",
+    "adjudicator": "0x02dd450ddd2b2d3b25e08bd3f58906efeec083b4",
+    "attempt": 2,
+    "attempts": 2,
+    "outcome": "accept",
+    "seed": "0x77142eedd6cffdef51b328981ab9cc0e342a256ba38ee1eeeb60e0062e2166d7",
+    "recordHash": "0xe87c92fe35befae1871cfec5397a346544ac8e669ef11b596308f66eb7accc6d",
+    "decidedAt": "2026-12-11T12:00:00Z",
+    "signature": "0x35303cbbc222ec57829451cd53062b202ea221f1d22c80c1d5e6eadd3eca0dae3aec90549cc09e24e86b1444ec3ff6ad8ec5318f16450f6f82dc0b6ff7c1aa8b1b"
+  },
+  "record": {
+    "intake": {
+      "plaintextHashVerified": true,
+      "mime": "text/markdown",
+      "bytes": 103,
+      "normalized": true
+    },
+    "deterministic": [
+      {
+        "checkId": "check-1",
+        "required": true,
+        "passed": true
+      }
+    ],
+    "screen": {
+      "flagged": false,
+      "signals": []
+    },
+    "panel": {
+      "policyId": "judge/p1",
+      "policyHash": "0xfbea57eb9ff649e9ec4c5a4fb8539b1e0c7860b786771eeace669645a881560a",
+      "seedSource": "commit-reveal",
+      "seedCommitment": "0xd87fc4687bc0e58103ad349b673c58021c5999a7032c9e6981bc98ddf3537516",
+      "seed": "0x77142eedd6cffdef51b328981ab9cc0e342a256ba38ee1eeeb60e0062e2166d7",
+      "ran": true,
+      "members": [
+        {
+          "judgeId": "claude-b",
+          "provider": "anthropic",
+          "family": "claude",
+          "model": "placeholder-claude-b-20260601",
+          "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+          "inputHash": "0x81d1bf60b28d72b99e14a7d3b68f6af9f36ddbec1b5174358d39dd069a1d2a1c",
+          "rubricHash": "0xb228f7cc02734a4fcf60fb77a5e0c1b0fb83ded29a28376ac8be4c8fbb220bbb",
+          "status": "ok",
+          "latencyMs": 1,
+          "verdict": {
+            "format": "coded-1",
+            "criteria": [
+              {
+                "id": "criterion-1",
+                "refs": [],
+                "reasons": [
+                  "meets_terms"
+                ],
+                "score": 4
+              }
+            ],
+            "overall": "pass",
+            "injectionSuspected": false,
+            "injectionKinds": [],
+            "injectionRefs": [],
+            "dropped": {
+              "reasons": 0,
+              "refs": 0,
+              "keys": 0
+            }
+          }
+        },
+        {
+          "judgeId": "gpt-a",
+          "provider": "openai-compatible",
+          "family": "gpt",
+          "model": "placeholder-gpt-a-20260601",
+          "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+          "inputHash": "0x9f7df96d7df16b7f496f1fcb179a13fa08057b8dd689eff58857d6d5a324b65b",
+          "rubricHash": "0xb228f7cc02734a4fcf60fb77a5e0c1b0fb83ded29a28376ac8be4c8fbb220bbb",
+          "status": "ok",
+          "latencyMs": 1,
+          "verdict": {
+            "format": "coded-1",
+            "criteria": [
+              {
+                "id": "criterion-1",
+                "refs": [],
+                "reasons": [
+                  "meets_terms"
+                ],
+                "score": 4
+              }
+            ],
+            "overall": "pass",
+            "injectionSuspected": false,
+            "injectionKinds": [],
+            "injectionRefs": [],
+            "dropped": {
+              "reasons": 0,
+              "refs": 0,
+              "keys": 0
+            }
+          }
+        },
+        {
+          "judgeId": "claude-a",
+          "provider": "anthropic",
+          "family": "claude",
+          "model": "placeholder-claude-a-20260601",
+          "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+          "inputHash": "0x63aab62d6a104d16579067060122a8bb68606d0a7bb45e868a96dc6416e9aff4",
+          "rubricHash": "0xb228f7cc02734a4fcf60fb77a5e0c1b0fb83ded29a28376ac8be4c8fbb220bbb",
+          "status": "ok",
+          "latencyMs": 1,
+          "verdict": {
+            "format": "coded-1",
+            "criteria": [
+              {
+                "id": "criterion-1",
+                "refs": [],
+                "reasons": [
+                  "meets_terms"
+                ],
+                "score": 4
+              }
+            ],
+            "overall": "pass",
+            "injectionSuspected": false,
+            "injectionKinds": [],
+            "injectionRefs": [],
+            "dropped": {
+              "reasons": 0,
+              "refs": 0,
+              "keys": 0
+            }
+          }
+        }
+      ]
+    },
+    "aggregate": {
+      "decision": "accept",
+      "passCount": 3,
+      "failCount": 0,
+      "validCount": 3,
+      "passFamilies": [
+        "claude",
+        "gpt"
+      ],
+      "reasons": [
+        "3 of 3 valid verdicts pass, from 2 families, score at or above 3"
+      ],
+      "weightedScore": 400
+    },
+    "notes": {
+      "hash": "0xf333e23e35b69d2648b28864d73e2a49561628c1da974d6f1723dfd040599bf6",
+      "ciphertext": "1XISkjZn7u7o04d4rn6gOP65xPhhig9xyJS8t8VNys7oN3X5CXAGgZ4tdDHWFiNoK3eEhIaV5HgctmhOtjsByOU25ivI2A1vc_EdUGspa7vv9NJpW0iV5GYQxUaKIwxWxDVUPIP2Ov7FNrGadb5PErQDBGYQpcRXJ_Vq9fPNnUzjlBJL_lUqP5yQ64AIT1RcMTOsxTjyK6lXK-66cDRyKZ2sJR5ghalQ0X825eJHWo6ae3ai37wAvb-e46l4I1wtEjM1TeBhr2eWgfPAodttius6YdjXDBiZ4C-i9B6Fi2C_zoprIHnbVrVMydynTOTfewB8G35OfZ75O7eraA",
+      "envelopes": [
+        {
+          "recipient": "0x1fc460ad9d8a789c5ee5355096c77d02cc3af6f2",
+          "scheme": "x25519-xsalsa20poly1305",
+          "ciphertext": "2_cN7aSCnPjNMSJK4cJRozcQoWQfAuHrQkFmTlEo_13GO6OXeJst_VuC0QpTmkqsZAj1eblQUD25vmPtLoLcFo8EAKR0KErDSxf1WlyGlNPE50lGywYSZSnk8SzVaDW0lwfKZZOYZ8A"
+        },
+        {
+          "recipient": "0xf20f7273d283a1ab5740e1fb835520af79ac1842",
+          "scheme": "x25519-xsalsa20poly1305",
+          "ciphertext": "eOH39wu3sOUNbbcNhlkGLJwUdtXdyvzmOjwpVcQhbUWJ-FcpIOjTPlUxg2hbt7aJSYZnzbRBxp6qpsmJibF401Bzi2BW2PosZIoPw20umdmF4uptzU6N9A0LNTaXCZLQtlqMdzVM1I8"
+        }
+      ]
+    }
+  }
+}

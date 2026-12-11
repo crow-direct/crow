@@ -11,6 +11,8 @@
   /* the one action a view asks for, and the focus ring: black (Rafa, 2026-12-11) */
   --accent: var(--ink); --accent-hover: #47474a; --accent-press: #151516; --accent-ink: var(--page);
   --focus-glow: rgba(42, 42, 44, .12); --scrim: rgba(42, 42, 44, .34); --lift: 0 24px 64px -16px rgba(42, 42, 44, .22); --lift-sheet: 0 -12px 40px rgba(42, 42, 44, .12);
+  /* a card that floats over the page: six faint warm layers, and no line around it (Rafa, 2026-12-11) */
+  --float: 0 0 2px rgba(60, 48, 28, .07), 0 1px 2px rgba(60, 48, 28, .04), 0 4px 8px -1px rgba(60, 48, 28, .04), 0 12px 24px -4px rgba(60, 48, 28, .05), 0 32px 56px -12px rgba(60, 48, 28, .08), 0 64px 96px -32px rgba(60, 48, 28, .08);
   /* one seasonal accent at a time, by the date in Berlin (Mar 1, Jun 1, Sep 1, Dec 1); a small pill, a thin rule, a
      labelled chart series or the season's drawing; never body text, a large area or a state */
   --accent-spring: #6f7a14; --accent-summer: #8f6c14; --accent-autumn: #a55a17; --accent-winter: #24466e;
