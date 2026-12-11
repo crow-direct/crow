@@ -219,7 +219,7 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 .toc a:hover { text-decoration: underline; }
 .doc h2 { margin: 64px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--hair); font-size: var(--size-note); font-weight: var(--weight-strong); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .qa { padding: 24px 0 0; scroll-margin-top: 72px; }
-.qa h3 { margin: 0; font-family: var(--display); font-size: var(--size-lede); line-height: 1.3; font-weight: var(--weight-bold); letter-spacing: -.01em; text-wrap: balance; }
+.qa h3 { margin: 0; font-family: var(--display); font-size: var(--size-lede); line-height: 1.3; font-weight: var(--weight-strong); letter-spacing: -.01em; text-wrap: balance; }
 /* the legal notice (T-564): a few short paragraphs at a reading measure */
 .legal { margin-top: 32px; }
 .legal p { max-width: 65ch; margin: 0 0 16px; text-wrap: pretty; }

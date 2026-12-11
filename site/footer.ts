@@ -53,6 +53,7 @@ export const CARDS = {
   notFound: { path: '', title: 'Page not found · Crow', description: `${TAGLINE}. ${PITCH_LINE}` },
   problems: { path: 'problems/', title: 'Crow · API problem types', description: "The problem types Crow's operators answer with, one page each: what went wrong and what to do next." },
   trust: { path: 'trust', title: 'Crow · Trust: money, keys and data', description: 'How Crow handles money, keys and data, for your company’s security team: where a deal’s payment sits, who can move it, what is kept, and what is not there yet. Each statement links to its source.' },
+  design: { path: 'design', title: 'Crow · Design', description: 'How Crow looks and why: ten principles, and the type, colour, spacing, motion and controls that follow from them.' },
   legal: { path: 'legal', title: 'Crow · Legal notice', description: 'Crow is a demo on a test network, with test tokens that are worth nothing. No real money moves through Crow.' },
   status: { path: 'status', title: 'Crow · Status', description: 'Whether each part of Crow answers right now: the two operators, the site, the test seller and the Sepolia network, checked when you open the page.' },
 } as const;

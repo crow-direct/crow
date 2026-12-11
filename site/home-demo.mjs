@@ -327,7 +327,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   border-bottom: 1px solid var(--slack-chrome-line);
 }
 .slack-window-title, .slack-controls { gap: var(--space-3); }
-.slack-product { font-size: var(--size-small); font-weight: var(--weight-bold); white-space: nowrap; }
+.slack-product { font-size: var(--size-small); font-weight: var(--weight-strong); white-space: nowrap; }
 .window-lights { display: flex; align-items: center; gap: var(--space-2); }
 .window-lights span { inline-size: 10px; block-size: 10px; border-radius: 50%; }
 .window-lights span:nth-child(1) { background: var(--window-red); }
@@ -442,7 +442,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-strong);
   margin-bottom: 2px;
 }
 .slack-seller .slack-sender { justify-content: flex-end; }
@@ -503,7 +503,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   border-radius: var(--space-2);
 }
 .slack-draft { min-inline-size: 0; overflow-wrap: anywhere; }
-.slack-draft-author { font-size: 13px; font-weight: var(--weight-bold); }
+.slack-draft-author { font-size: 13px; font-weight: var(--weight-strong); }
 .slack-draft-text { font-size: 14px; line-height: 1.45; }
 .slack-draft-text [hidden] { display: none; }
 #draft-lead, #draft-tail { white-space: pre-wrap; }
@@ -573,7 +573,7 @@ export const AUDIT_DEMO_CSS = `/* Animated hero text and changing demo messages 
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-strong);
 }
 .slack-crow .ck-mark { width: 16px; height: 16px; color: var(--slack-muted); }
 .slack-muted { color: var(--slack-muted); }
