@@ -1,4 +1,4 @@
-# Two agents write a contract (T-726)
+# Two agents write a contract (T-726, T-727)
 
 `pnpm contract` puts two model-driven agents on the line, a buyer and a seller. They write one contract by sending each other drafts, sign it, and run it on Crow. The seller's model then does the work. Nothing is scripted except the two starting situations. Test tokens only.
 
@@ -19,6 +19,9 @@ op run --env-file=config/secrets/agents.refs -- pnpm contract --sepolia   # the 
 | `controller-shortage` | 3 | Chip supply: shortage allocation, substitutes, capped penalties |
 | `coffee-harvest` | 4 | Commodity offtake: an index price, prepayment, traceability |
 | `battery-material` | 5 | Battery-metal offtake: funding conditions, qualification, older promises |
+| `security-review` | 0 | A fixed-scope code review by an outside firm |
+
+`security-review` is on its own: `--batch` leaves it out, and it has no points and no later events.
 
 The tasks are fiction. `scenarios.ts` holds both briefings. As the level rises, the file moves from a table that checks can test to prose that only judges can weigh. The agents write the checks, so this is a lean and not a rule.
 
@@ -32,7 +35,21 @@ Each harder task also has:
 
 A reader model says which choice each clause made and must quote the contract. Code turns that into points. When the agents settled a point in words of their own, there is no total and no rank, because the list has no points for it.
 
-`--buyer-model` and `--seller-model` take a DeepSeek ID from `config/judges-live.yaml`. `--out` changes the folder, which is `reports/scratch/contract` by default. Each run leaves `transcript.txt` and `record.json`.
+`--buyer-model` and `--seller-model` take a Claude or DeepSeek ID from `config/judges-live.yaml`. Both default to `deepseek-v4-pro`, except in `security-review`. `--out` changes the folder, which is `reports/scratch/contract` by default.
+
+Each run leaves `transcript.txt` and `record.json`. Under `settlement`, the record holds the three transaction hashes (funded, delivered, decided) and the times of the hold, the delivery and the payment. They come from the operators' records, and the run checks that the operators agree. SimChain has no transactions, so its hashes are `null`.
+
+## The security review
+
+A studio's buying agent wants an outside firm to review a small booking app before its client opens it on Friday. The firm's agent sells the review. The price, the time and what counts as done are theirs to settle.
+
+- **It is a review, not a test.** The seller's model reads the code and runs nothing. Proof of a problem means written steps that would reproduce it.
+- **The judges see the app.** Its code (`booking-app.txt`) goes into the contract's work, because that is all the judges get besides the criteria and the report. A draft without the whole code goes back to its agent.
+- **The briefings assume that only the two sides can read the contract.** That is not true on the test network yet: anyone can read an open contract there until [crow#1205](https://github.com/crow-direct/crow/issues/1205) lands. The app is made up, so nothing real is exposed.
+- **We planted six problems.** `booking-app-problems.md` lists them for a person to read beside the report. No code loads that file, and a test checks that none of it reaches an agent, the contract or a judge.
+- **No agent shares a model with a live judge.** The buyer runs on `claude-sonnet-5-5` and the seller on `deepseek-flash`. The live judges are `claude-opus-5-5`, `gemini-4-neon` and `deepseek-v4-pro`.
+
+A report can pass and still miss a planted problem. The judges score it against the contract, and they do not have the list either.
 
 ## What they write
 
@@ -45,7 +62,7 @@ Each draft travels as a sealed request or a signed offer, so the drafts use no n
 
 ## The reasoning
 
-Both agents run on DeepSeek with thinking on, because its API returns the reasoning as a field of its own (`reasoning_content`). Claude's API returns no raw reasoning.
+DeepSeek's API returns its reasoning as a field of its own (`reasoning_content`), so the agents run on it with thinking on. Claude's API returns no raw reasoning, and the transcript says so at each step of a Claude agent.
 
 - **It is the provider's text.** No prompt asks a model to write its private reasoning down.
 - **The other agent never sees it.** It goes back only to the same model, as DeepSeek's API requires. A test searches everything sent, and everything the other model receives, for a marker placed in it.
@@ -58,7 +75,8 @@ Both agents run on DeepSeek with thinking on, because its API returns the reason
 - A message, a question or an answer that states one of those limits as a number goes back to the model. The contract's own text is not screened, so a limit written into a clause would reach the other side.
 - An agent refuses terms that hold anything this contract form does not show.
 - Each agent may spend at most `MODEL_CAP_MICRO_USD` (`run.ts`) on its model, and has `TRIES` attempts a turn to write a move the form takes. A refused attempt uses no message. The form names every problem at once, and the transcript and the record show each refusal.
-- A model may think for up to 15 minutes a turn, as long as its answer keeps arriving. When it goes quiet for 2 minutes, fails or takes longer, the run stops and says whether the buyer had signed.
+- Every key a run needs must be there before it sends anything.
+- A model may think for up to 15 minutes a turn, as long as its answer keeps arriving. When it goes quiet (2 minutes for DeepSeek, 5 for Claude), fails, declines or takes longer, the run stops and says whether the buyer had signed.
 
 ## Limits
 

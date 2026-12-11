@@ -5,9 +5,9 @@ import { parseArgs } from 'node:util';
 import { farOperators, onlyThese, simWorld } from '../../examples/negotiate.ts';
 import { Budget } from '../duet/approvals.ts';
 import { priceOf } from '../duet/measures.ts';
-import { liveProvider, pinnedModel, THINKING_OUTPUT_TOKENS, type Provider } from '../duet/providers.ts';
+import { DEFAULT_MODEL, liveProvider, pinnedModel, registry, THINKING_OUTPUT_TOKENS, type Provider } from '../duet/providers.ts';
 import type { Contract } from './contract.ts';
-import { BATCH, scenarioOf, SCENARIOS, type Scenario } from './scenarios.ts';
+import { BATCH, scenarioOf, SCENARIOS, wholeIn, type Scenario } from './scenarios.ts';
 import { SPACES } from './spaces.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -19,7 +19,7 @@ const USAGE = [
   `  --task          one of ${SCENARIOS.map((x) => x.id).join(', ')}; the default is tea-shop`,
   '  --batch         the five harder tasks, one after the other',
   '  --sepolia       run on the live test network with its live judges; the default is SimChain in this process',
-  '  --buyer-model   a DeepSeek model in config/judges-live.yaml; the default is deepseek-v4-pro',
+  '  --buyer-model   a Claude or DeepSeek model in config/judges-live.yaml; the default is deepseek-v4-pro, or the one the task names',
   '  --seller-model  the same for the seller',
   'It needs the agent keys: op run --env-file=config/secrets/agents.refs -- pnpm contract',
 ].join('\n');
@@ -32,7 +32,7 @@ const SHOWN = 900;
 export interface Pair {
   buyer: Provider;
   seller: Provider;
-  reader: Provider;
+  reader?: Provider;
 }
 interface Options {
   tasks: Scenario[];
@@ -63,16 +63,17 @@ function thinking(): (chars: number) => void {
   };
 }
 
-function models(o: Options): Pair | string {
-  const one = (id: string | undefined) => {
-    const p = liveProvider('deepseek', pinnedModel('deepseek', id).model, process.env, { thinking: { progress: thinking() } });
-    return typeof p === 'string' ? p : new Budget(MODEL_CAP_MICRO_USD).guard(p, THINKING_OUTPUT_TOKENS);
+export function models(o: { buyerModel?: string | undefined; sellerModel?: string | undefined }, s: Scenario, env = process.env): Pair | string {
+  const one = (id: string = DEFAULT_MODEL.deepseek) => {
+    const found = registry().find((r) => r.id === id);
+    if (!found) throw new Error(`there is no model ${id} in config/judges-live.yaml: pick one of ${registry().map((r) => r.id).join(', ')}`);
+    const vendor = found.provider === 'anthropic' ? 'anthropic' : 'deepseek';
+    const p = liveProvider(vendor, pinnedModel(vendor, id).model, env, { thinking: { progress: thinking() } });
+    if (typeof p === 'string') throw new Error(p);
+    return new Budget(MODEL_CAP_MICRO_USD).guard(p, THINKING_OUTPUT_TOKENS);
   };
   try {
-    const buyer = one(o.buyerModel);
-    const seller = one(o.sellerModel);
-    const reader = one(undefined);
-    return typeof buyer === 'string' ? buyer : typeof seller === 'string' ? seller : typeof reader === 'string' ? reader : { buyer, seller, reader };
+    return { buyer: one(o.buyerModel ?? s.models?.buyer), seller: one(o.sellerModel ?? s.models?.seller), ...(SPACES[s.id] ? { reader: one() } : {}) };
   } catch (e) {
     return (e as Error).message;
   }
@@ -105,18 +106,21 @@ export async function main(args: string[], standIns?: (s: Scenario) => Pair): Pr
     console.error(far);
     return 2;
   }
-  const make = standIns ?? (() => models(o));
-  const ready = make(o.tasks[0]!);
-  if (typeof ready === 'string') {
-    console.error(ready);
-    return 2;
+  const pairs: Pair[] = [];
+  for (const task of o.tasks) {
+    const pair = standIns ? standIns(task) : models(o, task);
+    if (typeof pair === 'string') {
+      console.error(pair);
+      return 2;
+    }
+    pairs.push(pair);
   }
   if (o.sepolia) process.env['HOLDBACK_OPERATORS'] = LIVE_OPERATORS;
   const close = process.env['HOLDBACK_OPERATORS'] ? async () => {} : await simWorld();
   const codes: number[] = [];
   try {
     if (o.tasks.length > 1) console.log(`${o.tasks.length} tasks, at most $${(o.tasks.length * 3 * MODEL_CAP_MICRO_USD) / 1_000_000} of model use in all\n`);
-    for (const [n, task] of o.tasks.entries()) codes.push(await one(task, n === 0 ? ready : (make(task) as Pair), o.out));
+    for (const [n, task] of o.tasks.entries()) codes.push(await one(task, pairs[n]!, o.out));
     if (codes.length > 1) console.log(`\nBATCH\n${o.tasks.map((t, n) => `   ${t.id}: ${['released', 'stopped or refunded', '', 'no deal, or refused to sign'][codes[n]!]}`).join('\n')}`);
   } finally {
     await close();
@@ -150,10 +154,10 @@ async function one(task: Scenario, pair: Pair, out: string): Promise<number> {
   const started = new Date();
   const buyer = metered(pair.buyer);
   const seller = metered(pair.seller);
-  const reader = metered(pair.reader);
-  const record: J = { task: { id: task.id, level: task.level, title: task.title, modelledOn: task.modelledOn, baggage: task.baggage }, startedAt: started.toISOString(), models: { buyer: pair.buyer.model, seller: pair.seller.model }, modelUse: { buyer: buyer.used, seller: seller.used, reader: reader.used }, steps: [] };
+  const reader = pair.reader && metered(pair.reader);
+  const record: J = { task: { id: task.id, level: task.level, title: task.title, modelledOn: task.modelledOn, baggage: task.baggage }, startedAt: started.toISOString(), models: { buyer: pair.buyer.model, seller: pair.seller.model }, modelUse: { buyer: buyer.used, seller: seller.used, ...(reader ? { reader: reader.used } : {}) }, steps: [] };
   try {
-    return await play(task, { buyer: buyer.provider, seller: seller.provider, reader: reader.provider }, record);
+    return await play(task, { buyer: buyer.provider, seller: seller.provider, ...(reader ? { reader: reader.provider } : {}) }, record);
   } catch (e) {
     const { plain, Refusal } = await import('../../examples/goal-kit.ts');
     const refused = e instanceof Refusal;
@@ -188,6 +192,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   record.world = settlement?.kind === 'chain' ? `chain ${plain(settlement.chainId, 20)}` : 'SimChain';
   console.log(`buyer ${pair.buyer.model}, seller ${pair.seller.model}; ${record.world}; test tokens only`);
   console.log("THINKS is the reasoning text the model's provider returned with each answer. The other agent never sees it. It may not be everything the model weighed.");
+  for (const side of ['buyer', 'seller'] as const) if (pair[side].vendor === 'anthropic') console.log(`The ${side} runs on Claude. Claude's API returns no raw reasoning, so none is shown for it.`);
   console.log('SAYS is what the other agent receives.');
   console.log(`Each agent may send ${MESSAGES} messages: a draft, a set of questions or a set of answers. Then they sign, or there is no deal.\n`);
 
@@ -208,9 +213,11 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
 
   let n = 0;
   let table: Contract | undefined;
-  const think = (reasoning: readonly string[]) => {
+  const code = wholeIn(task);
+  const shown = (c: Contract): string[] => written(code ? { ...c, work: c.work.replace(code, () => ` [${task.whole!.name}, ${task.whole!.text.split('\n').length} lines, unchanged] `) } : c, symbol);
+  const think = (by: 'buyer' | 'seller', reasoning: readonly string[]) => {
     const text = reasonText(reasoning.join('\n')).trim();
-    if (!text) return console.log('   THINKS  (the provider returned no reasoning)');
+    if (!text) return console.log(`   THINKS  (${pair[by].vendor === 'anthropic' ? "Claude's API returns no raw reasoning" : 'the provider returned no reasoning'})`);
     const cut = Array.from(text).slice(0, SHOWN).join('');
     wrap(cut).forEach((l, i) => console.log(`   ${i ? '      ' : 'THINKS'}  ${l}`));
     if (cut.length < text.length) console.log(`           [${Array.from(text).length - SHOWN} more characters in record.json]`);
@@ -218,10 +225,10 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
   const step = (by: 'buyer' | 'seller', does: string, t: { reasoning: string[]; message: string; contract?: Contract; heard: boolean }): void => {
     const name = `${by.toUpperCase()} ${who(by === 'buyer' ? buyer : seller)}`;
     console.log(`\n${++n}. ${name} ${does}`);
-    think(t.reasoning);
+    think(by, t.reasoning);
     console.log(`   SAYS    "${plain(t.message, 200)}"${t.heard ? '' : ' (shown here only: signing is the answer the other agent gets)'}`);
     if (t.contract) {
-      const lines = table ? redline(table, t.contract, symbol) : written(t.contract, symbol);
+      const lines = table ? redline(table, t.contract, symbol) : shown(t.contract);
       lines.forEach((l, i) => wrap(l).forEach((x, k) => console.log(`   ${i || k ? '     ' : table ? 'EDITS' : 'DRAFT'}   ${k ? '  ' : ''}${x}`)));
       table = t.contract;
     }
@@ -230,7 +237,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
 
   const talk = (by: 'buyer' | 'seller', does: string, word: 'ASKS' | 'ANSWERS', t: { reasoning: string[]; lines: string[] }): void => {
     console.log(`\n${++n}. ${by.toUpperCase()} ${who(by === 'buyer' ? buyer : seller)} ${does}`);
-    think(t.reasoning);
+    think(by, t.reasoning);
     t.lines.forEach((l, i) => wrap(`${i + 1}) ${plain(l, 500)}`).forEach((x, k) => console.log(`   ${i || k ? ' '.repeat(7) : word.padEnd(7)} ${k ? '   ' : ''}${x}`)));
     record.steps.push({ at: new Date().toISOString(), by, does, [word.toLowerCase()]: t.lines, reasoning: t.reasoning });
   };
@@ -315,7 +322,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
         record.work = { file, reasoning };
         await seller.agent.deliver(o.terms, new TextEncoder().encode(file));
         console.log(`\n${++n}. SELLER ${who(seller)} does the work and delivers it sealed`);
-        think(reasoning);
+        think('seller', reasoning);
       }
       await sleep(w.pin.chain ? 1500 : 100);
     }
@@ -369,7 +376,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     async function pay(id: Hex, c: Contract, why: { reasoning: string[]; message: string } | undefined) {
       if (why) step('buyer', 'signs the draft as it stands', { ...why, heard: false });
       console.log('\nTHE CONTRACT BOTH SIGN');
-      for (const l of written(c, symbol)) wrap(l).forEach((x, k) => console.log(`   ${k ? '  ' : ''}${x}`));
+      for (const l of shown(c)) wrap(l).forEach((x, k) => console.log(`   ${k ? '  ' : ''}${x}`));
       console.log('');
       const windows = { offer: WINDOWS.offerExpiresInSec, fund: WINDOWS.fundWithinSec, deliverBy: c.minutes * 60, judge: WINDOWS.judgeWithinSec, fallback: WINDOWS.fallbackWithinSec, appealWindow: WINDOWS.appealWindowSec, appealDecide: WINDOWS.appealDecideSec };
       const terms = await kit.checkOffer(w, buyer.agent, id, address, { ...termsOf(c, token), windows });
@@ -406,6 +413,7 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     }
     await kit.chainLines(w, buyer.agent, deal.id);
     console.log(`   commitment ${deal.id}`);
+    await settlementOf(deal.id);
     await aftermath(deal.contract);
     return released ? 0 : 1;
   } finally {
@@ -413,9 +421,31 @@ async function play(task: Scenario, pair: Pair, record: J): Promise<number> {
     await Promise.allSettled([selling, buying]);
   }
 
+  async function settlementOf(id: Hex): Promise<void> {
+    try {
+      const events: J[] = await buyer.agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.map((e: J) => ({ seq: e.seq, type: e.type, at: e.at, tx: e.payload?.tx ?? null })));
+      const of = (...types: string[]) => events.filter((e) => types.includes(e.type)).sort((a, b) => a.seq - b.seq)[0];
+      const [funded, delivered, decided, paid] = [of('hold.funded'), of('delivery.submitted'), of('judgment.decided'), of('settlement.released', 'settlement.refunded', 'settlement.reclaimed')];
+      const end = !paid || paid.type === 'settlement.released' ? 'paid' : 'refunded';
+      record.settlement = {
+        source: "the operators' records, which agree",
+        transactions: { funded: funded?.tx ?? null, delivered: delivered?.tx ?? null, decided: decided?.tx ?? null },
+        times: { held: funded?.at ?? null, delivered: delivered?.at ?? null, [end]: paid?.at ?? null },
+      };
+      const at = (e: J) => (e ? plain(e.at, 40) : 'not in the records');
+      console.log("   times, from the operators' records:");
+      console.log(`     held       ${at(funded)}`);
+      console.log(`     delivered  ${at(delivered)}`);
+      console.log(`     ${end.padEnd(9)}  ${at(paid)}`);
+    } catch (e) {
+      record.settlementFailed = plain((e as Error).message, 300);
+      console.log(`   times not read: ${record.settlementFailed}`);
+    }
+  }
+
   async function aftermath(c: Contract): Promise<void> {
     const space = SPACES[task.id];
-    if (space) {
+    if (space && pair.reader) {
       console.log('\nWHAT THE CONTRACT IS WORTH (a reader from neither side says what it chose, and the points follow from that)');
       try {
         const x = await after.score(pair.reader, task, c);
