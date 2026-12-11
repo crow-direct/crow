@@ -79,7 +79,7 @@ const acceptance = (over: Partial<AdjudicatorAcceptance> = {}): AdjudicatorAccep
   policyHash,
   registryHash,
   fee: terms.adjudication.fee,
-  bondReserved: terms.price,
+  bondReserved: tusd('0'),
   nonce: ZERO32,
   expiresAt: T.offerExpiry,
   signature: SIG,
@@ -127,11 +127,10 @@ const split = (toSeller: string, toBuyer: string) =>
 const outsider: Hex = '0x00000000000000000000000000000000000000ab';
 
 const ev = {
-  accept: (over: Partial<AdjudicatorAcceptance> = {}, at = T.accept, bond = tusd('10000000000')): EscrowEvent => ({
+  accept: (over: Partial<AdjudicatorAcceptance> = {}, at = T.accept): EscrowEvent => ({
     type: 'adjudicator_accept',
     at,
     message: acceptance(over),
-    unencumberedBond: bond,
   }),
   agree: (at = T.agree, over: { buyerScope?: Scope; spentToday?: TokenAmount; memberAdmitted?: boolean; commitmentId?: Hex; message?: Partial<Agree> } = {}): EscrowEvent => ({
     type: 'agree',
@@ -391,7 +390,7 @@ describe('legal transitions', () => {
     if (!start.ok) throw new Error(start.error.detail);
     const hid = huge.id;
     const events: EscrowEvent[] = [
-      { type: 'adjudicator_accept', at: T.accept, message: acceptance({ commitmentId: hid, bondReserved: MAX }), unencumberedBond: MAX },
+      { type: 'adjudicator_accept', at: T.accept, message: acceptance({ commitmentId: hid }) },
       { type: 'agree', at: T.agree, message: { type: 'Agree', commitmentId: hid, buyer, nonce: ZERO32, expiresAt: far, signature: SIG }, buyerScope: big, spentToday: tusd('0'), memberAdmitted: true },
     ];
     let s: EscrowState = start.value;
@@ -434,8 +433,8 @@ const illegal: Illegal[] = [
   ['acceptance with another fee', [], ev.accept({ fee: tusd('1') }), 'acceptance_mismatch'],
   ['acceptance for another commitment', [], ev.accept({ commitmentId: ZERO32 }), 'acceptance_mismatch'],
   ['acceptance by the fallback adjudicator', [], ev.accept({ adjudicator: fallback }), 'not_your_turn'],
-  ['acceptance reserving less bond than the price', [], ev.accept({ bondReserved: tusd('1999999999') }), 'coverage_exceeded'],
-  ['acceptance without enough unencumbered bond', [], ev.accept({}, T.accept, tusd('1999999999')), 'coverage_exceeded'],
+  ['acceptance reserving a bond of one base unit, where no bond exists', [], ev.accept({ bondReserved: tusd('1') }), 'acceptance_mismatch'],
+  ['acceptance reserving the price as a bond, where no bond exists', [], ev.accept({ bondReserved: terms.price }), 'acceptance_mismatch'],
   ['agreement to other terms', toAccepted, ev.agree(T.agree, { commitmentId: ZERO32 }), 'invalid_terms'],
   ['agreement without the buyer role', toAccepted, ev.agree(T.agree, { buyerScope: scope(['seller']) }), 'scope_exceeded'],
   ['agreement above the daily cap', toAccepted, ev.agree(T.agree, { spentToday: tusd('7000000001') }), 'scope_exceeded'],
@@ -509,7 +508,7 @@ const illegal: Illegal[] = [
   ['acceptance after offer expiry with a message valid beyond it', [], ev.accept({ expiresAt: far }, T.offerExpiry), 'deadline_passed'],
   ['a gas buffer in another token', toAgreed, ev.fund(T.fund, { gasBuffer: { token: 'tEUR', amount: '1' as TokenAmount['amount'] } }), 'invalid_terms'],
   ['a balance in another token', toAgreed, ev.fund(T.fund, { balance: { token: 'tEUR', amount: '3000000000' as TokenAmount['amount'] } }), 'invalid_terms'],
-  ['an acceptance bond in another token', [], ev.accept({ bondReserved: { token: 'tEUR', amount: '2000000000' as TokenAmount['amount'] } }), 'invalid_terms'],
+  ['an acceptance bond in another token', [], ev.accept({ bondReserved: { token: 'tEUR', amount: '2000000000' as TokenAmount['amount'] } }), 'acceptance_mismatch'],
   ['a daily spend in another token', toAccepted, ev.agree(T.agree, { spentToday: { token: 'tEUR', amount: '0' as TokenAmount['amount'] } }), 'invalid_terms'],
   ['a daily cap in another token', toAccepted, ev.agree(T.agree, { buyerScope: scope(['buyer'], { maxDaily: { token: 'tEUR', amount: '9000000000' as TokenAmount['amount'] } }) }), 'invalid_terms'],
   ['a funding value that is not canonical base units', toAgreed, ev.fund(T.fund, { message: { value: '02050000000' } }), 'invalid_terms'],
@@ -1046,11 +1045,11 @@ describe('phase_one profile', () => {
     return s;
   };
   const zeroBond = { bondReserved: tusd('0') };
-  const toHeldP1 = [ev.accept(zeroBond, T.accept, tusd('0')), ev.agree(), ev.fund()];
+  const toHeldP1 = [ev.accept(zeroBond), ev.agree(), ev.fund()];
   const toDeliveredP1 = [...toHeldP1, ev.deliver()];
 
   it('takes an acceptance that reserves 0 and reads no free bond', () => {
-    expect(phaseOne([ev.accept(zeroBond, T.accept, tusd('0'))]).kind).toBe('AcceptedByAdjudicator');
+    expect(phaseOne([ev.accept(zeroBond)]).kind).toBe('AcceptedByAdjudicator');
   });
 
   it.each([
@@ -1078,7 +1077,7 @@ describe('phase_one profile', () => {
   });
 
   it('refuses a Permit2 funding authorization, which the full protocol takes', () => {
-    const agreed = phaseOne([ev.accept(zeroBond, T.accept, tusd('0')), ev.agree()]);
+    const agreed = phaseOne([ev.accept(zeroBond), ev.agree()]);
     const permit2 = ev.fund(T.fund, { message: { scheme: 'permit2' } });
     const r = step(agreed, fill(agreed, permit2), 'phase_one');
     expect(r.ok).toBe(false);
@@ -1092,10 +1091,11 @@ describe('phase_one profile', () => {
     expect(full.ok ? full.value.kind : full.error.type).toBe('Held');
   });
 
-  it('keeps the full rule by default: an acceptance reserving 0 is below the price', () => {
+  it('the full profile takes the same acceptance: it reserves 0, and a bond above 0 is refused (crow-spec ADR-0072, D133)', () => {
     const r = step(offered(), ev.accept(zeroBond));
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error.type).toBe('coverage_exceeded');
+    expect(r.ok ? r.value.kind : r.error.type).toBe('AcceptedByAdjudicator');
+    const priced = step(offered(), ev.accept({ bondReserved: terms.price }));
+    expect(priced.ok ? priced.value.kind : priced.error.type).toBe('acceptance_mismatch');
   });
 
   it.each([
@@ -1209,7 +1209,7 @@ describe('two money addresses (ADR-0033)', () => {
   };
   const agreedApart = (): EscrowState => {
     let s = offeredApart();
-    for (const e of [ev.accept({ commitmentId: aid, bondReserved: tusd('0') }, T.accept, tusd('0')), ev.agree(T.agree, { commitmentId: aid })]) {
+    for (const e of [ev.accept({ commitmentId: aid, bondReserved: tusd('0') }), ev.agree(T.agree, { commitmentId: aid })]) {
       const r = p1(s, e);
       if (!r.ok) throw new Error(r.error.detail);
       s = r.value;
@@ -1231,8 +1231,8 @@ describe('two money addresses (ADR-0033)', () => {
   });
 
   it('the agreement and the early accept stay on the signing address', () => {
-    expect(p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') }, T.accept, tusd('0'))).ok).toBe(true);
-    const accepted = (p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') }, T.accept, tusd('0'))) as { value: EscrowState }).value;
+    expect(p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') })).ok).toBe(true);
+    const accepted = (p1(offeredApart(), ev.accept({ commitmentId: aid, bondReserved: tusd('0') })) as { value: EscrowState }).value;
     expect(p1(accepted, ev.agree(T.agree, { commitmentId: aid, message: { buyer: PAYMENT } }))).toMatchObject({ ok: false, error: { type: 'invalid_signature' } });
     const delivered = (p1(heldApart(), ev.deliver(T.deliver, { commitmentId: aid })) as { value: EscrowState }).value;
     expect(p1(delivered, ev.earlyAccept(T.decide, PAYMENT, { commitmentId: aid, deliveryHash: adh }))).toMatchObject({ ok: false });

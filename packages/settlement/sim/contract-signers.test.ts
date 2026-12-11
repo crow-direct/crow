@@ -12,7 +12,7 @@ async function world(withContract: boolean) {
   const base = simCast('contract-signers');
   const cast: Cast = { ...base, seller: { ...base.seller, address: WALLET } };
   const club = simClub(simActor('club-operator').address);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n } });
   const chain = new SimChain(withContract ? { ...genesis, contracts: [{ address: WALLET, kind: 'wallet', owner: base.seller.address }] } : genesis);
   const submit = async (s: Submission | Promise<Submission>): Promise<SubmitResult> => chain.submit(await s, { via: 'op-1' });
   const ok = async (s: Submission | Promise<Submission>) => {

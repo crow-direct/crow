@@ -226,12 +226,8 @@ describe('pnpm snap', () => {
     expect(r.text).toMatch(/T-206/);
   });
 
-  it('names every fixture kept on SimChain (until Phase 4, or not in phase one), each with a reason', () => {
-    expect(Object.keys(LOCAL_EXCLUSIONS).length).toBeGreaterThan(0);
-    for (const [name, reason] of Object.entries(LOCAL_EXCLUSIONS)) {
-      expect(existsSync(join(repo, 'fixtures/scenarios', `${name}.scenario.yaml`))).toBe(true);
-      expect(reason).toMatch(/Phase 4|not in phase one: .*\(SC-7, ADR-0031\)$/);
-    }
+  it('keeps no fixture on SimChain alone: every fixture runs on the contract too (crow-spec ADR-0072, D133)', () => {
+    expect(LOCAL_EXCLUSIONS).toEqual({});
   });
 
   it('diffs normalised transcripts line by line', () => {
@@ -253,7 +249,15 @@ describe('pnpm snap', () => {
   }, 120_000);
 
   it('pins every known difference with a reason and lines, for a fixture that runs on the contract (D88)', () => {
-    expect(Object.keys(LOCAL_KNOWN_DIFFERENCES).sort()).toEqual(['neutrality.store-drops-standing-ciphertext', 'neutrality.store-withholds-delivery']);
+    expect(Object.keys(LOCAL_KNOWN_DIFFERENCES).sort()).toEqual([
+      'neutrality.adjudicator-and-fallback-offline',
+      'neutrality.appeal-adjudicator-offline-after-escalation',
+      'neutrality.fallback-lacks-check-kind',
+      'neutrality.store-drops-standing-ciphertext',
+      'neutrality.store-withholds-delivery',
+      'neutrality.store-withholds-reference',
+    ]);
+    for (const k of Object.values(LOCAL_KNOWN_DIFFERENCES)) expect(k.diff.join('\n')).not.toMatch(/balances|bond/);
     for (const [name, k] of Object.entries(LOCAL_KNOWN_DIFFERENCES)) {
       expect(existsSync(join(repo, 'fixtures/scenarios', `${name}.scenario.yaml`))).toBe(true);
       expect(LOCAL_EXCLUSIONS[name]).toBeUndefined();

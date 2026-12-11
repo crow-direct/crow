@@ -1,9 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { recoverMessageAddress, recoverTypedDataAddress, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { readTokenHeader } from './agent.ts';
 import { isMain } from './entry.ts';
 import { help, helpAsked } from './help.ts';
-import { commitmentIdOf, deliveryHashOf, jcs, jcsHash, knownPins, operatorFeeOf, typedOf, type Pin } from './verify.ts';
+import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, typedOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Money = { token: string; amount: string };
@@ -39,6 +41,7 @@ export type Options = {
   operators: string[];
   party: 'buyer' | 'seller';
   encryptionSecretKey?: string;
+  readToken?: (api: string) => Promise<string>;
   delivery?: J | null;
   settlement?: J | null;
 };
@@ -50,7 +53,7 @@ const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const SECTIONS = ['terms', 'outcome', 'steps', 'delivery', 'judgment', 'settlement', 'balances'] as const;
 const termsKey = (x: J): J => {
   if (!x?.signed) return x ?? null;
-  const { deliverable: _d, acceptance: _a, prunedTerms: _p, ...rest } = x.signed; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { deliverable: _d, acceptance: _a, prunedTerms: _p, privateTerms: _t, ...rest } = x.signed; // eslint-disable-line @typescript-eslint/no-unused-vars
   return { ...x, signed: rest };
 };
 const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
@@ -92,7 +95,7 @@ function readUrl(api: string, path: string): URL {
   if (url.origin !== base.origin) throw new Error(`the record reads the configured operator ${base.origin} only`);
   return url;
 }
-async function fetchRead(api: string, path: string, refused?: string[]): Promise<Response | null> {
+async function fetchRead(api: string, path: string, refused?: string[], authorization?: string): Promise<Response | null> {
   let url: URL;
   try {
     url = readUrl(api, path);
@@ -104,7 +107,7 @@ async function fetchRead(api: string, path: string, refused?: string[]): Promise
   for (let i = 0; i < RETRY.tries; i++) {
     let wait = RETRY.pauseMs;
     try {
-      last = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      last = await fetch(url, { signal: AbortSignal.timeout(15_000), ...(authorization ? { headers: { authorization } } : {}) });
       if (!refusedStatus(last.status)) return last;
       if (last.status === 429) wait = await waitOf(last);
       if (i < RETRY.tries - 1) await last.body?.cancel();
@@ -116,8 +119,8 @@ async function fetchRead(api: string, path: string, refused?: string[]): Promise
   refused?.push(`${path.split('?')[0]} ${last ? `answered ${last.status}` : 'did not answer'} after ${RETRY.tries} tries`);
   return last;
 }
-async function get(api: string, path: string, refused?: string[]): Promise<{ status: number; body: J } | null> {
-  const res = await fetchRead(api, path, refused);
+async function get(api: string, path: string, refused?: string[], authorization?: string): Promise<{ status: number; body: J } | null> {
+  const res = await fetchRead(api, path, refused, authorization);
   if (!res) return null;
   try {
     return { status: res.status, body: res.ok ? await res.json() : null };
@@ -135,15 +138,29 @@ async function bytesFrom(api: string, path: string, refused?: string[]): Promise
   }
 }
 
+async function ownTerms(served: { status: number; body: J } | null, id: Hex, party: 'buyer' | 'seller', secretKey: string | undefined): Promise<{ status: number; body: J } | null> {
+  if (!served?.body?.privateTerms || !secretKey) return served;
+  const { id: servedId, signatures } = served.body;
+  const opened = await openPrivateTerms(served.body, id, String(served.body[party]), new Uint8Array(Buffer.from(secretKey, 'base64url'))).catch(() => null);
+  return opened ? { status: served.status, body: { ...opened, id: servedId, signatures } } : served;
+}
+
 type Answers = { api: string; discovery: J; state: J; terms: { status: number; body: J } | null; events: J[]; receipts: J[]; judgment: J | null; balances: Record<string, J>; key: J[] | null; refused: string[] };
 
-async function read(api: string, id: Hex, party: 'buyer' | 'seller', wantKey: boolean): Promise<Answers | null> {
+async function read(api: string, id: Hex, o: Options): Promise<Answers | null> {
+  const { party } = o;
   const refused: string[] = [];
-  const g = (path: string) => get(api, path, refused);
+  let token: string | undefined;
+  const g = (path: string) => get(api, path, refused, token);
   const discovery = await g('/.well-known/holdback.json');
   const state = await g(`/v1/commitments/${id}`);
   if (!discovery?.body || !state?.body) return null;
-  const terms = await g(`/v1/commitments/${id}/terms`);
+  let terms = await g(`/v1/commitments/${id}/terms`);
+  const hidden = isProjection(terms?.body);
+  if (hidden && o.readToken) {
+    token = await o.readToken(api).catch(() => undefined);
+    if (token) terms = await ownTerms(await g(`/v1/commitments/${id}/terms`), id, party, o.encryptionSecretKey);
+  }
   const page = async (path: string) => {
     const items: J[] = [];
     let cursor: string | null = null;
@@ -166,7 +183,7 @@ async function read(api: string, id: Hex, party: 'buyer' | 'seller', wantKey: bo
     const signer = role === 'buyerPaymentAddress' ? lc(t.buyer) : role === 'sellerPayoutAddress' ? lc(t.seller) : null;
     if (ADDRESS.test(String(t[role])) && at !== signer) balances[role] = (await g(`/v1/balances/${at}`))?.body ?? null;
   }
-  const key = wantKey && party === 'buyer' && ADDRESS.test(String(t.buyer)) ? ((await g(`/v1/commitments/${id}/key?recipient=${lc(t.buyer)}`))?.body?.items ?? null) : null;
+  const key = o.encryptionSecretKey && party === 'buyer' && ADDRESS.test(String(t.buyer)) ? ((await g(`/v1/commitments/${id}/key?recipient=${lc(t.buyer)}`))?.body?.items ?? null) : null;
   return { api, discovery: discovery.body, state: state.body, terms, events, receipts, judgment, balances, key, refused };
 }
 
@@ -221,8 +238,8 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
 
   let t: J = null;
   let terms: J = null;
-  if (!a.terms?.body) {
-    add('commitment ID', null, a.terms?.status === 401 || a.terms?.status === 403 ? 'the terms need a ReadToken (a private or judgment-level deal), which this program does not send' : `the operator did not serve the terms (HTTP ${a.terms?.status ?? 'no answer'})`);
+  if (!a.terms?.body || isProjection(a.terms.body)) {
+    add('commitment ID', null, a.terms?.body || a.terms?.status === 401 || a.terms?.status === 403 ? 'this is a private deal, and only its buyer, its seller and their adjudicators read its terms: set HOLDBACK_KEY to your signing key for this deal, and HOLDBACK_ENCRYPTION_KEY to your encryption secret key' : `the operator did not serve the terms (HTTP ${a.terms?.status ?? 'no answer'})`);
   } else {
     const { id: servedId, signatures, ...rest } = a.terms.body;
     t = rest;
@@ -242,11 +259,13 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
     add('termsHash in events', hashes.length > 0 && hashes.every((h) => h === id), `the offered and agreed events (${hashes.length}) carry the commitment ID as termsHash`);
   }
 
+  const projected = events.filter((e) => e.payload?.projection !== undefined).length;
   const badHash = events.filter((e) => {
+    if (e.payload?.projection !== undefined) return false;
     const { hash, ...body } = e;
     return jcsHash(body) !== lc(hash);
   });
-  add('event hashes', events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(', ')} do not hash to the hash they carry` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
+  add('event hashes', events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(', ')} do not hash to the hash they carry` : projected ? `${events.length - projected} events hash to the hash they carry (keccak256 of RFC 8785 JSON); ${projected} of a private deal is served to you in part, so its hash cannot be checked` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
   const signerOf = lc(a.discovery.receiptSigner);
   if (!pin) add('operator receipts', null, 'no pinned domain to recover them under');
   else {
@@ -470,7 +489,7 @@ export async function dealRecord(id: Hex, o: Options): Promise<DealRecord> {
   const operators = [...new Set(o.operators.map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean))];
   if (operators.length === 0) throw new Error('configure at least one operator (HOLDBACK_OPERATORS)');
   const opts = { ...o, operators };
-  const answers = await Promise.all(operators.map((api) => read(api, cid, o.party, Boolean(o.encryptionSecretKey))));
+  const answers = await Promise.all(operators.map((api) => read(api, cid, o)));
   const answered = answers.filter((a): a is Answers => a !== null);
   if (answered.length === 0) throw new Error(`no operator answered for ${cid} (${operators.join(', ')})`);
   const cache = new Map<string, Uint8Array | null>();
@@ -524,6 +543,16 @@ export async function dealRecord(id: Hex, o: Options): Promise<DealRecord> {
   } as DealRecord;
 }
 
+export function tokenFor(signingKey: Hex, id: Hex): (api: string) => Promise<string> {
+  return async (api) => {
+    const found = (await get(api, '/.well-known/holdback.json'))?.body;
+    const exact = (d: J) => jcs({ ...d, verifyingContract: lc(d?.verifyingContract) });
+    const pin = knownPins().find((p) => exact(p.domain) === exact(found?.domain));
+    if (!pin) throw new Error(`${api} serves no domain pinned in verify.ts, so nothing is signed for it`);
+    return readTokenHeader(privateKeyToAccount(signingKey), pin.domain, { commitmentId: id, audience: String(found.receiptSigner), nowMs: Date.parse(found.settlementTime) });
+  };
+}
+
 async function main(argv: string[]): Promise<number> {
   const asked = helpAsked(argv);
   if (asked !== null) {
@@ -544,9 +573,12 @@ async function main(argv: string[]): Promise<number> {
   const deliveryFile = flag('--delivery');
   const delivery = deliveryFile ? JSON.parse(readFileSync(deliveryFile, 'utf8')) : null;
   const key = process.env['HOLDBACK_ENCRYPTION_KEY'] || undefined;
+  const signing = process.env['HOLDBACK_KEY'] || undefined;
+  if (signing !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(signing)) throw new Error('HOLDBACK_KEY is your signing key for this deal: 0x and 64 hex characters');
+  const readToken = signing === undefined ? undefined : tokenFor(signing as Hex, lc(id) as Hex);
   const settlementFile = flag('--settlement');
   const settlement = settlementFile ? JSON.parse(readFileSync(settlementFile, 'utf8')) : null;
-  const r = await dealRecord(id as Hex, { operators, party, delivery, settlement, ...(key ? { encryptionSecretKey: key } : {}) });
+  const r = await dealRecord(id as Hex, { operators, party, delivery, settlement, ...(key ? { encryptionSecretKey: key } : {}), ...(readToken ? { readToken } : {}) });
   const text = `${JSON.stringify(r, null, 2)}\n`;
   const out = flag('--out');
   if (out) writeFileSync(out, text);

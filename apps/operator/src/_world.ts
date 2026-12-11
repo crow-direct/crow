@@ -1,11 +1,12 @@
-import type { Hex32 } from '@holdback/core';
+import type { Address, Hex32 } from '@holdback/core';
 import type { Submission } from '@holdback/settlement';
 import { Deal, SimChain, simActor, simCast, simClub, simGenesis, type Cast } from '@holdback/settlement/sim';
 import type { Operation } from '@holdback/sdk';
 import { simRegistry, startOperator, type OperatorOptions, type RunningOperator } from './index.js';
 
 export const START = '2026-11-01T09:00:00Z';
-export const BOND = 25_000_000_000n;
+
+export const adjudicatorsOf = (cast: Cast): Address[] => [cast.primary.address, cast.fallback.address, cast.appeal.address];
 
 export interface World {
   chain: SimChain;
@@ -20,12 +21,12 @@ export interface World {
 export async function world(): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } });
   const chain = new SimChain(genesis);
   const deal = new Deal(chain, cast, { club });
   const operators: RunningOperator[] = [];
   const operator = async (id: string, over: Partial<OperatorOptions> = {}) => {
-    const op = await startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, ...over });
+    const op = await startOperator({ settlement: chain, registry: simRegistry(chain, adjudicatorsOf(cast)), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, ...over });
     operators.push(op);
     return op;
   };

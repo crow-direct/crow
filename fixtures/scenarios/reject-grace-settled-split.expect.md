@@ -53,7 +53,7 @@ Bench A rejects the work, and the price stays held for a day (ADR-0048). Both pa
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x1101…778f. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x3061…d8b1. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

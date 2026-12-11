@@ -5,9 +5,8 @@ description: >-
   lost it: the runner's store returns no file under fixtures/data/unstored/. Tidewater is offline from setup on. Atlas
   funds and posts the standing delivery, which holds no envelope for the buyer. Bench A does not judge bytes it cannot
   read and signs nothing, twice; after judgeBy anyone triggers the fallback, and Bench B does not judge either; after
-  fallbackBy anyone triggers the default and applies the default outcome. Atlas gets its price and fee back; on SimChain
-  the two bonds pay Tidewater, as when both adjudicators are offline (the phase-one contracts pay no bond on a
-  default). No store's refusal signs a verdict, and no key reaches the buyer. `fails:` takes one name, so it names Bench B, the last one to
+  fallbackBy anyone triggers the default and applies the default outcome. Atlas gets its price and fee back, and
+  Tidewater is paid nothing, as when both adjudicators are offline. No store's refusal signs a verdict, and no key reaches the buyer. `fails:` takes one name, so it names Bench B, the last one to
   miss its deadline.
 fails: bench-b
 club: fixtures/clubs/data-services-v1.yaml

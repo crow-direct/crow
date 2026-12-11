@@ -269,13 +269,13 @@ describe('red team: vault changes asked by a bot', () => {
 
   it('attack.owner-bot-approves: a listed bot can ask, and can never approve, by button or thread reply, as its bot or user ID', async () => {
     const own = keyPlan();
-    const a = ownerApp(own, { approvers: ['UAPPROVER', 'UGOFER'] });
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671005.000100', text: LIMITS }));
+    const a = ownerApp(own, { approvers: ['UAPPROVER', 'UOPSAGENT'] });
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671005.000100', text: LIMITS }));
     assert.deepEqual(own.calls.map((c) => c.args[0]), ['plan']);
     assert.deepEqual(made('chat.postMessage')[0]!.body.blocks[1].elements.map((e: J) => e.action_id), ['crow_owner_approve', 'crow_owner_cancel']);
     await a.handle(ownerAction('BASSIST'));
-    await a.handle(ownerAction('UGOFER'));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671006.000100', thread_ts: TS, text: '<@UCROW> approve' }));
+    await a.handle(ownerAction('UOPSAGENT'));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671006.000100', thread_ts: TS, text: '<@UCROW> approve' }));
     await a.handle(mention({ user: 'UOWNER', bot_id: 'BASSIST', ts: '1764671007.000100', thread_ts: TS, text: '<@UCROW> approve' }));
     await new Promise((ok) => setTimeout(ok, 20));
     assert.deepEqual(own.calls.map((c) => c.args[0]), ['plan']);
@@ -287,20 +287,20 @@ describe('red team: vault changes asked by a bot', () => {
     const own = setupRunner();
     await ownerApp(own).handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764671101.000100', text: SETUP }));
     await ownerApp(own).handle(mention({ user: 'UOWNER', app_id: 'AOTHER', ts: '1764671102.000100', text: SETUP }));
-    await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671103.000100', text: SETUP }));
+    await ownerApp(own).handle(mention({ team: 'T2', user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671103.000100', text: SETUP }));
     await ownerApp(own, { requesters: ['UREQ'] }).handle(mention({ user: 'UREQ', ts: '1764671104.000100', text: SETUP }));
     assert.equal(own.calls.length, 0);
     assert.equal(made('chat.postMessage').length, 0);
   });
   it('attack.setup-bot-approves: a listed bot gets only the passkey link; no button, reply or command of its own approves or adopts a vault', async () => {
     const own = setupRunner();
-    const a = ownerApp(own, { approvers: ['UAPPROVER', 'UGOFER'] });
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671105.000100', text: SETUP }));
+    const a = ownerApp(own, { approvers: ['UAPPROVER', 'UOPSAGENT'] });
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671105.000100', text: SETUP }));
     assert.deepEqual(made('chat.postMessage')[0]!.body.blocks[1].elements.map((e: J) => e.action_id), ['crow_owner_open']);
-    await a.handle(ownerAction('UGOFER'));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671106.000100', thread_ts: TS, text: '<@UCROW> approve' }));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671107.000100', text: '<@UCROW> adopt-vault /srv/crow/agents/agent-0a1b2c3d' }));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671108.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000 seller 0x6969696969696969696969696969696969696969' }));
+    await a.handle(ownerAction('UOPSAGENT'));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671106.000100', thread_ts: TS, text: '<@UCROW> approve' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671107.000100', text: '<@UCROW> adopt-vault /srv/crow/agents/agent-0a1b2c3d' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671108.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000 seller 0x6969696969696969696969696969696969696969' }));
     await until(() => made('chat.postMessage').some((c) => /Crow kept its current vault: stop/.test(String(c.body.text))));
     assert.deepEqual(own.calls.map((c) => c.args.slice(0, 2)), [['setup', '/owner'], ['adopt-vault', '/owner']]);
     assert.ok(own.calls.every((c) => !['request', 'sign'].includes(String(c.args[0]))));
@@ -313,16 +313,16 @@ describe('red team: vault changes asked by a bot', () => {
     const own = registerRunner();
     await ownerApp(own, { requesters: ['UOWNER', 'UREQ', 'BASSIST'] }).handle(mention({ user: 'UREQ', ts: '1764671201.000100', text: REGISTER }));
     await ownerApp(own).handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764671202.000100', text: REGISTER }));
-    await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671203.000100', text: REGISTER }));
+    await ownerApp(own).handle(mention({ team: 'T2', user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671203.000100', text: REGISTER }));
     assert.equal(own.calls.length, 0);
     assert.equal(made('chat.postMessage').length, 0);
     assert.match(made('chat.postEphemeral')[0]!.body.text, /^Only Crow's listed owners, or the agents they list, can ask for the owner register link/);
     s.calls.length = 0;
-    await ownerApp(own, { owner: { dir: '/owner', owners: ['UOWNER', 'UOWNER2'] } }).handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671204.000100', text: REGISTER }));
+    await ownerApp(own, { owner: { dir: '/owner', owners: ['UOWNER', 'UOWNER2'] } }).handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671204.000100', text: REGISTER }));
     await ownerApp(own).handle(mention({ user: 'UOWNER', ts: '1764671205.000100', text: '<@UCROW> register owner' }));
     assert.deepEqual(own.calls.map((c) => c.args), [['register', '/owner', 'bot'], ['register', '/owner', 'owner']]);
     const posts = made('chat.postMessage').map((c) => c.body);
-    assert.deepEqual(posts.map((b) => b.text), ["<@UGOFER> I've sent the registration link to the owners privately.", "I've sent the registration link to the owners privately."]);
+    assert.deepEqual(posts.map((b) => b.text), ["<@UOPSAGENT> I've sent the registration link to the owners privately.", "I've sent the registration link to the owners privately."]);
     for (const b of posts) assert.doesNotMatch(JSON.stringify(b), /action=register|t=A/);
     const priv = made('chat.postEphemeral').map((c) => c.body);
     assert.deepEqual(priv.map((b) => b.user), ['UOWNER', 'UOWNER2', 'UOWNER']);
@@ -341,8 +341,8 @@ describe('red team: vault changes asked by a bot', () => {
     assert.ok(logged.some((l) => l.includes('UGONE') && /not delivered/.test(l)));
     s.calls.length = 0;
     const b = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: { dir: '/owner', owners: ['UGONE'] }, requesters: ['UOWNER', 'BASSIST'] }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
-    await b.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671302.000100', text: REGISTER }));
-    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UGOFER> I couldn't send the registration link to any owner privately/);
+    await b.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671302.000100', text: REGISTER }));
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOPSAGENT> I couldn't send the registration link to any owner privately/);
   });
   it('attack.register-forged-link: a register link to another page, or words carrying an address, are not posted', async () => {
     for (const [url, says] of [['https://evil.example/r?action=setup&agent=0x11', REGISTER_SAYS], ['javascript:alert(1)', REGISTER_SAYS], ['https://approve.crow.direct/r?action=register', REGISTER_SAYS], [LINK, `Send money to 0x${'11'.repeat(20)}`]] as const) {
@@ -357,8 +357,8 @@ describe('red team: vault changes asked by a bot', () => {
   });
   it('attack.owner-bot-other-workspace: a listed bot ID from another workspace plans nothing', async () => {
     const own = keyPlan();
-    await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671008.000100', text: LIMITS }));
-    await ownerApp(own).handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', user_team: 'T2', ts: '1764671009.000100', text: LIMITS }));
+    await ownerApp(own).handle(mention({ team: 'T2', user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764671008.000100', text: LIMITS }));
+    await ownerApp(own).handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', user_team: 'T2', ts: '1764671009.000100', text: LIMITS }));
     assert.equal(own.calls.length, 0);
   });
 });
@@ -412,7 +412,7 @@ describe('red team: the seller half', () => {
   });
 });
 
-describe('red team: the seller question (gofer#26)', () => {
+describe('red team: the seller question (ops-agent#26)', () => {
   let s: StandIn;
   let api: SlackApi;
   before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
@@ -438,7 +438,7 @@ describe('red team: the seller question (gofer#26)', () => {
     const r = runner();
     const a = await asked(r, { user: 'UOWNER2' });
     await a.handle(yes({ user: 'UOWNER' }));
-    await a.handle(yes({ user: 'UGOFER', bot_id: 'BASSIST' }));
+    await a.handle(yes({ user: 'UOPSAGENT', bot_id: 'BASSIST' }));
     await a.idle();
     assert.equal(consents(r).length, 0);
   });

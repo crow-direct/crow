@@ -1,7 +1,6 @@
 import {
   hashedTermsOf,
   isPruned,
-  isSealed,
   pruneTerms,
   beaconRoundFor,
   canonicalKeccak,
@@ -12,7 +11,6 @@ import {
   contractSignerRule,
   recoversFrom,
   standingApproval,
-  mulBps,
   offer,
   postedDeliveryHash,
   problem,
@@ -29,7 +27,6 @@ import {
   type PrunedCommitmentTerms,
   type BeaconFact,
   type Club,
-  type Commitment,
   type CommitmentStateView,
   type Delivery,
   type EncryptedKey,
@@ -60,13 +57,12 @@ export interface Genesis {
   mandates: Mandate[];
   members: Array<{ clubId: string; member: Address }>;
   balances: Record<Address, string>;
-  bonds: Record<Address, { junior: string; senior: string }>;
   gasBuffer?: string;
   expiryMarginSec?: number;
   /**
-   * The protocol this SimChain enforces (T-378): `full` (the default) keeps bonds, for `pnpm snap` and the
-   * SimChain-only fixtures; `phase_one` runs core's phase-one profile, as the contracts do (ADR-0031 §8), for the local
-   * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses. On `phase_one` no bond is reserved.
+   * The protocol this SimChain enforces (T-378): `full` (the default), for `pnpm snap` and the SimChain-only
+   * fixtures; `phase_one` runs core's phase-one profile, as the contracts do (ADR-0031 §8), for the local
+   * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses.
    */
   profile?: SettlementProfile;
   appliesCure?: boolean;
@@ -92,14 +88,11 @@ export type JournalEntry =
 
 const MAINNETS: ReadonlySet<number> = new Set(MAINNET_CHAIN_IDS);
 const GENESIS_HASH: Hex32 = `0x${'00'.repeat(32)}`;
-const ALL_BPS = 10000n;
-const HALF_BPS = 5000n;
 const UINT256_MAX = (2n ** 256n - 1n).toString();
 
 interface Rec {
   state: EscrowState;
   club: Club;
-  reservations: Record<string, bigint>;
   held: EncryptedKey[];
   released: EncryptedKey[];
   lastEventSeq: number;
@@ -109,7 +102,6 @@ interface Rec {
 type Posting = { from: string; to: string; amount: TokenAmount; why: string };
 
 const lc = (a: string): string => a.toLowerCase();
-const min = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 const signedEnvelope = (k: EncryptedKey): EncryptedKey => ({
   recipient: k.recipient,
   scheme: k.scheme,
@@ -122,7 +114,6 @@ interface Stores {
   ledger: Map<string, bigint>;
   recs: Map<Hex32, Rec>;
   nonces: Set<string>;
-  reserved: Map<string, bigint>;
   spent: Map<string, bigint>;
   log: SettlementEvent[];
 }
@@ -131,7 +122,6 @@ class Tx {
   readonly ledger = new Map<string, bigint>();
   readonly recs = new Map<Hex32, Rec>();
   readonly nonces = new Set<string>();
-  readonly reserved = new Map<string, bigint>();
   readonly spent = new Map<string, bigint>();
   readonly events: SettlementEvent[] = [];
 
@@ -157,9 +147,6 @@ class Tx {
   useNonce(key: string): void {
     if (this.nonceUsed(key)) refuse('nonce_reused', `nonce ${key} was used before`);
     this.nonces.add(key);
-  }
-  reservedOf(a: string): bigint {
-    return this.reserved.get(lc(a)) ?? this.base.reserved.get(lc(a)) ?? 0n;
   }
   spentOf(key: string): bigint {
     return this.spent.get(key) ?? this.base.spent.get(key) ?? 0n;
@@ -199,7 +186,6 @@ class Tx {
     for (const [k, v] of this.ledger) this.base.ledger.set(k, v);
     for (const [k, v] of this.recs) this.base.recs.set(k, v);
     for (const k of this.nonces) this.base.nonces.add(k);
-    for (const [k, v] of this.reserved) this.base.reserved.set(k, v);
     for (const [k, v] of this.spent) this.base.spent.set(k, v);
     this.base.log.push(...this.events);
   }
@@ -208,13 +194,11 @@ class Tx {
 export const account = {
   party: (a: string) => lc(a),
   escrow: (id: Hex32) => `escrow:${id}`,
-  junior: (a: string) => `bond:${lc(a)}:junior`,
-  senior: (a: string) => `bond:${lc(a)}:senior`,
 };
 
 const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'mutual_settle']);
 
-const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle' | 'appeal_expiry'>, EscrowEvent['type']> = {
+const TRIGGER_EVENT: Partial<Record<TimeoutKind, EscrowEvent['type']>> = {
   expire_offer: 'expire',
   reclaim: 'reclaim',
   fallback: 'trigger_fallback',
@@ -238,7 +222,7 @@ export class SimChain implements Settlement {
   readonly kind = 'sim' as const;
   readonly beaconMarginSec = 0;
   private readonly domain;
-  private readonly w: Stores = { ledger: new Map(), recs: new Map(), nonces: new Set(), reserved: new Map(), spent: new Map(), log: [] };
+  private readonly w: Stores = { ledger: new Map(), recs: new Map(), nonces: new Set(), spent: new Map(), log: [] };
   private readonly idempotency = new Map<string, { body: Hex32; result: Extract<SubmitResult, { ok: true }> }>();
   private readonly entries: JournalEntry[] = [];
   private readonly rewritten = new Set<number>();
@@ -257,10 +241,6 @@ export class SimChain implements Settlement {
     this.clockMs = start;
     this.domain = holdbackDomain(genesis.chainId);
     for (const [a, v] of Object.entries(genesis.balances)) this.mint(account.party(a), BigInt(v));
-    for (const [a, b] of Object.entries(genesis.bonds)) {
-      this.mint(account.junior(a), BigInt(b.junior));
-      this.mint(account.senior(a), BigInt(b.senior));
-    }
     for (const m of genesis.mandates) this.mandates.set(`${lc(m.agent)}|${m.clubId}`, m);
     for (const c of genesis.contracts ?? []) this.contracts.set(lc(c.address), c);
     this.ready = this.verifyGenesis();
@@ -336,20 +316,12 @@ export class SimChain implements Settlement {
     return this.w.recs.get(id)?.state ?? null;
   }
 
-  pool(a: Address): { junior: bigint; senior: bigint; reserved: bigint } {
-    return { junior: this.w.ledger.get(account.junior(a)) ?? 0n, senior: this.w.ledger.get(account.senior(a)) ?? 0n, reserved: this.w.reserved.get(lc(a)) ?? 0n };
-  }
-
   ledger(): Record<string, bigint> {
     return Object.fromEntries([...this.w.ledger].filter(([, v]) => v !== 0n));
   }
 
   minted(): bigint {
     return this.mintedTotal;
-  }
-
-  reservations(): Array<{ commitmentId: Hex32; adjudicator: string; amount: bigint }> {
-    return [...this.w.recs].flatMap(([commitmentId, r]) => Object.entries(r.reservations).map(([adjudicator, amount]) => ({ commitmentId, adjudicator, amount })));
   }
 
   log(): SettlementEvent[] {
@@ -380,7 +352,6 @@ export class SimChain implements Settlement {
         ledger: sorted(this.w.ledger),
         recs: sorted(this.w.recs),
         nonces: [...this.w.nonces].sort(),
-        reserved: sorted(this.w.reserved),
         spent: sorted(this.w.spent),
         idempotency: sorted(this.idempotency).map(([k, v]) => [k, v.body]),
         head: this.w.log.at(-1)?.hash ?? GENESIS_HASH,
@@ -426,20 +397,20 @@ export class SimChain implements Settlement {
 
   holdsBody(id: Hex32): boolean {
     const t = this.w.recs.get(id)?.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
-    return t !== undefined && !isPruned(t) && !isSealed(t);
+    return t !== undefined && !isPruned(t);
   }
 
   pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }> {
     return this.enqueue(async () => {
       const rec = this.w.recs.get(id);
       const terms = rec?.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
-      if (!rec || !terms || this.finalAt(rec) === null || isPruned(terms) || isSealed(terms)) return { removed: [], events: [] };
+      if (!rec || !terms || this.finalAt(rec) === null || isPruned(terms)) return { removed: [], events: [] };
       const { pruned, removed } = pruneTerms(terms);
       this.w.recs.set(id, { ...rec, state: { ...rec.state, terms: pruned } as unknown as EscrowState });
       const at = this.entries.findIndex((e) => e.op === 'submit' && e.submission.kind === 'offer' && e.submission.commitment.id === id);
       const offered = this.entries[at];
       if (offered?.op === 'submit' && offered.submission.kind === 'offer' && !isPruned(offered.submission.commitment)) {
-        const commitment = pruneTerms(offered.submission.commitment as Commitment).pruned as unknown as AnyCommitment;
+        const commitment = pruneTerms(offered.submission.commitment).pruned as unknown as AnyCommitment;
         this.entries[at] = { ...offered, submission: { ...offered.submission, commitment }, body: offered.body ?? canonicalKeccak(toJson(offered.submission)) };
         this.rewritten.add(at);
       }
@@ -647,49 +618,6 @@ export class SimChain implements Settlement {
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
-  private reserve(tx: Tx, id: Hex32, a: string, amount: bigint): void {
-    if (amount === 0n || this.profile === 'phase_one') return;
-    const r = tx.rec(id)!;
-    tx.setRec(id, { ...r, reservations: { ...r.reservations, [lc(a)]: (r.reservations[lc(a)] ?? 0n) + amount } });
-    tx.reserved.set(lc(a), tx.reservedOf(a) + amount);
-  }
-
-  private available(tx: Tx, a: string): bigint {
-    return tx.bal(account.junior(a)) + tx.bal(account.senior(a)) - tx.reservedOf(a);
-  }
-
-  private reserveUpTo(tx: Tx, id: Hex32, a: string, price: bigint): void {
-    const free = this.available(tx, a);
-    this.reserve(tx, id, a, min(price, free > 0n ? free : 0n));
-  }
-
-  private release(tx: Tx, id: Hex32, a: string): void {
-    const r = tx.rec(id)!;
-    const held = r.reservations[lc(a)] ?? 0n;
-    if (held === 0n) return;
-    const rest = { ...r.reservations };
-    delete rest[lc(a)];
-    tx.setRec(id, { ...r, reservations: rest });
-    tx.reserved.set(lc(a), tx.reservedOf(a) - held);
-  }
-
-  private releaseAll(tx: Tx, id: Hex32): void {
-    for (const a of Object.keys(tx.rec(id)!.reservations)) this.release(tx, id, a);
-  }
-
-  private payFromBond(tx: Tx, id: Hex32, a: string, to: string, amount: bigint, reason: 'default', postings: Posting[]): void {
-    const r = tx.rec(id)!;
-    const cap = min(amount, r.reservations[lc(a)] ?? 0n);
-    const fromJunior = min(cap, tx.bal(account.junior(a)));
-    const fromSenior = min(cap - fromJunior, tx.bal(account.senior(a)));
-    tx.post(account.junior(a), to, fromJunior, `${reason} payout from junior`, postings);
-    tx.post(account.senior(a), to, fromSenior, `${reason} payout from senior`, postings);
-    const paid = fromJunior + fromSenior;
-    tx.setRec(id, { ...r, reservations: { ...r.reservations, [lc(a)]: (r.reservations[lc(a)] ?? 0n) - paid } });
-    tx.reserved.set(lc(a), tx.reservedOf(a) - paid);
-    tx.emit('bond.slashed', id, 'anyone', { adjudicator: a, junior: tx.amount(fromJunior), senior: tx.amount(fromSenior), reason });
-  }
-
   private releaseKey(tx: Tx, id: Hex32, envelope: EncryptedKey, actor: Address | 'anyone', path: string): void {
     const r = tx.rec(id)!;
     tx.setRec(id, { ...r, released: [...r.released, envelope] });
@@ -730,7 +658,7 @@ export class SimChain implements Settlement {
         const r = offer({ commitment: c, allowPruned: this.replaying, at, sellerScope, rulebook: club?.rulebook ?? null, nonceUsed: tx.nonceUsed(nonce), profile: this.profile });
         if (!r.ok) refuse(r.error.type, r.error.detail);
         tx.useNonce(nonce);
-        tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, reservations: {}, held: [], released: [], lastEventSeq: 0, updatedAt: at });
+        tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, held: [], released: [], lastEventSeq: 0, updatedAt: at });
         tx.emit('commitment.offered', c.id, t.seller, { termsHash: c.id, terms: hashedTermsOf(t), sellerSignature: c.signatures.seller });
         return c.id;
       }
@@ -738,15 +666,9 @@ export class SimChain implements Settlement {
         const m = s.message;
         const rec = this.recOf(tx, m.commitmentId);
         tx.useNonce(`${lc(m.adjudicator)}:${m.nonce}`);
-        const unencumbered = this.available(tx, m.adjudicator);
-        const next = this.stepped(rec.state, { type: 'adjudicator_accept', at, message: m, unencumberedBond: tx.amount(unencumbered > 0n ? unencumbered : 0n) });
+        const next = this.stepped(rec.state, { type: 'adjudicator_accept', at, message: m });
         this.setState(tx, m.commitmentId, next);
-        const required = mulBps(next.terms.price, ALL_BPS, 'ceil');
-        if (!required.ok) refuse('invalid_terms', required.error.kind);
-        const need = this.profile === 'phase_one' ? 0n : BigInt(required.ok ? required.value.amount : '0');
-        if (unencumbered < need) refuse('coverage_exceeded', `free bond ${unencumbered} is below ${need}`);
-        this.reserve(tx, m.commitmentId, m.adjudicator, need);
-        tx.emit('adjudicator.accepted', m.commitmentId, m.adjudicator, { seedCommitment: m.seedCommitment, bondReserved: tx.amount(need) });
+        tx.emit('adjudicator.accepted', m.commitmentId, m.adjudicator, { seedCommitment: m.seedCommitment, bondReserved: tx.amount(0n) });
         return m.commitmentId;
       }
       case 'agree':
@@ -787,7 +709,6 @@ export class SimChain implements Settlement {
         tx.post(account.escrow(m.commitmentId), account.party(sellerPayoutAddress), BigInt(price.amount), 'price to the seller', postings);
         const via = rec.state.kind === 'Rejected' ? 'accept_after_reject' : 'early_accept';
         if (via === 'early_accept') tx.post(account.escrow(m.commitmentId), account.party(buyerPaymentAddress), BigInt(adjudication.fee.amount), 'fee back to the buyer: no adjudicator judged', postings);
-        this.releaseAll(tx, m.commitmentId);
         tx.emit('settlement.released', m.commitmentId, buyer, { via, postings });
         this.releaseHeld(tx, m.commitmentId, buyer, buyer, via);
         return m.commitmentId;
@@ -880,7 +801,6 @@ export class SimChain implements Settlement {
       tx.post(escrow, account.party(m.adjudicator), BigInt(adjudication.fee.amount), `fee to the ${m.role} adjudicator, whose decision settles`, postings);
       tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
       tx.emit(next.kind === 'Released' ? 'settlement.released' : 'settlement.refunded', id, m.adjudicator, { postings });
-      this.releaseAll(tx, id);
       if (next.kind === 'Released') this.releaseKey(tx, id, sealedFor(buyer, m.keyForBuyer!), m.adjudicator, 'decision');
       return id;
     }
@@ -888,7 +808,6 @@ export class SimChain implements Settlement {
       tx.post(escrow, account.party(m.adjudicator), BigInt(adjudication.fee.amount), `fee to the ${m.role} adjudicator, whose decision settles`, postings);
       tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
       tx.emit('settlement.reject_held', id, m.adjudicator, { until: next.graceEndsAt, postings });
-      this.releaseAll(tx, id);
       return id;
     }
     if (next.kind === 'Held') {
@@ -896,8 +815,6 @@ export class SimChain implements Settlement {
       return id;
     }
     if (next.kind === 'Escalated') {
-      this.releaseAll(tx, id);
-      this.reserveUpTo(tx, id, adjudication.appealAdjudicator, BigInt(price.amount));
       tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
       const env = (m.encryptedKeys ?? []).find((k) => lc(k.recipient) === lc(adjudication.appealAdjudicator))!;
       this.releaseKey(tx, id, signedEnvelope(env), m.adjudicator, 'escalation');
@@ -932,7 +849,6 @@ export class SimChain implements Settlement {
       tx.post(escrow, account.party(sitting), BigInt(fee.value.share.amount), 'fee share to the sitting adjudicator', postings);
       tx.post(escrow, account.party(buyerPaymentAddress), BigInt(fee.value.remainder.amount), 'fee back to the buyer', postings);
     }
-    this.releaseAll(tx, id);
     tx.emit('commitment.settled', id, 'anyone', { payouts: next.payouts, keyReleased: next.keyReleased });
     if (next.keyReleased && late) {
       const env = late.encryptedKeys.find((k) => lc(k.recipient) === lc(buyer))!;
@@ -949,7 +865,6 @@ export class SimChain implements Settlement {
     tx.emit('default.triggered', id, 'anyone', { from: prev.kind });
     tx.post(escrow, account.party(next.terms.buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
     tx.emit('settlement.refunded', id, 'anyone', { via: 'default_outcome', from: prev.kind, postings });
-    this.releaseAll(tx, id);
     return id;
   }
 
@@ -960,26 +875,23 @@ export class SimChain implements Settlement {
       if (timeout === 'apply_default') return rec.state.kind === 'Refunded' && rec.state.via.kind === 'default_outcome' ? id : refuse('invalid_state', 'no default to apply');
       if (timeout === 'default') return this.defaultInOneCall(tx, id, rec.state);
     }
-    if (timeout === 'appeal_expiry') return refuse('invalid_state', NO_PARTY_APPEAL);
-    const prev = rec.state;
     const type = TRIGGER_EVENT[timeout];
+    if (!type) return refuse('invalid_state', NO_PARTY_APPEAL);
+    const prev = rec.state;
     const next = this.stepped(prev, { type, at: tx.at } as EscrowEvent);
     this.setState(tx, id, next);
-    const { price, adjudication, buyerPaymentAddress, sellerPayoutAddress } = next.terms;
+    const { adjudication, buyerPaymentAddress } = next.terms;
     const escrow = account.escrow(id);
     const postings: Posting[] = [];
     switch (type) {
       case 'expire':
-        this.releaseAll(tx, id);
         tx.emit('offer.expired', id, 'anyone', { from: prev.kind });
         break;
       case 'reclaim':
         tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: nothing delivered', postings);
-        this.releaseAll(tx, id);
         tx.emit('settlement.reclaimed', id, 'anyone', { postings });
         break;
       case 'trigger_fallback':
-        this.reserveUpTo(tx, id, adjudication.fallbackAdjudicator, BigInt(price.amount));
         tx.emit('fallback.triggered', id, 'anyone', { beaconRound: beaconRoundFor(next, 'fallback') });
         this.releaseHeld(tx, id, adjudication.fallbackAdjudicator, 'anyone', 'fallback takeover');
         break;
@@ -994,18 +906,6 @@ export class SimChain implements Settlement {
         if (prev.kind !== 'Defaulted') return refuse('invalid_state', 'no default to apply');
         tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
         tx.emit('settlement.refunded', id, 'anyone', { via: 'default_outcome', from: prev.from, postings });
-        const comp = mulBps(price, BigInt(rec.club.rulebook.defaultOutcome.judged.sellerCompensationRateBps), 'floor');
-        if (!comp.ok) return refuse('invalid_terms', comp.error.kind);
-        const bondPostings: Posting[] = [];
-        if (prev.from === 'Escalated') {
-          this.payFromBond(tx, id, adjudication.appealAdjudicator, account.party(sellerPayoutAddress), BigInt(comp.value.amount), 'default', bondPostings);
-        } else {
-          const split = splitBps(comp.value, HALF_BPS);
-          if (!split.ok) return refuse('invalid_terms', split.error.kind);
-          this.payFromBond(tx, id, adjudication.adjudicator, account.party(sellerPayoutAddress), BigInt(split.value.remainder.amount), 'default', bondPostings);
-          this.payFromBond(tx, id, adjudication.fallbackAdjudicator, account.party(sellerPayoutAddress), BigInt(split.value.share.amount), 'default', bondPostings);
-        }
-        this.releaseAll(tx, id);
         break;
       }
     }

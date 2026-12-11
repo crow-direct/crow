@@ -110,9 +110,7 @@ async function defaultAfterEscalation(r: Run): Promise<void> {
   r.check('the deal ends Refunded by the default outcome', views.every((v) => v.escrowState === 'Refunded'), views.map((v) => v.escrowState).join(' / '));
   r.check('the default is final at once', views.every((v) => v.finalAt && v.finalAt === v.settledAt), views.map((v) => `finalAt ${v.finalAt}, settledAt ${v.settledAt}`).join('; '));
   r.check('the buyer gets the price and the adjudication fee back', delta(deal.record, buyer) === -(deal.operatorFee ?? 0n), `buyer ${round.amount(delta(deal.record, buyer))} (the operator fee is never refunded)`);
-  const rate = BigInt((await deal.buyer.club(round.demo.clubId)).rulebook.defaultOutcome?.judged?.sellerCompensationRateBps ?? 0);
-  const comp = round.chain ? 0n : (price * rate) / 10_000n;
-  r.check('the seller gets the default compensation', delta(deal.record, seller) === comp, `seller ${round.amount(delta(deal.record, seller))}, expected ${round.amount(comp)}${round.chain ? ': no compensation from bonds on chain (Phase 4)' : ` (${rate} bps of the price from the appeal adjudicator's bond)`}`);
+  r.check('the seller is paid nothing: no adjudicator bond compensates it', delta(deal.record, seller) === 0n, `seller ${round.amount(delta(deal.record, seller))}`);
   if (round.chain) deal.record.notes.push('No seller compensation on chain after a default: Phase 4 economics, recorded, not passed (T-216 non-goals).');
   const keys = await buyerKeys(deal);
   r.check('no key reaches the buyer', keys.every((n) => n === 0), `the key read serves ${keys.join(' and ')} envelope(s) to the buyer`);

@@ -50,7 +50,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–4. Chain head 0xb5cc…6067. Replay of 5 SimChain submissions from genesis matches the settlement state.
+- Events 0–4. Chain head 0x4679…6537. Replay of 5 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 4 (rcpt-0001–rcpt-0004). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0005–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 

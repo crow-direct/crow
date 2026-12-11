@@ -35,7 +35,7 @@ const bookingTerms = (w: World, seller: Agent, buyer: Agent, production: Hex) =>
 });
 
 async function servedTerms(a: Agent, id: Hex, seller: string): Promise<J> {
-  const { id: servedId, signatures, ...terms } = await a.trusted(`/v1/commitments/${id}/terms`);
+  const { id: servedId, signatures, ...terms } = await a.readTerms(id);
   if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the terms served for ${id} hash to ${commitmentIdOf(terms)}`);
   const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, a.domain), signature: signatures?.seller });
   if (signer.toLowerCase() !== seller) refuse(`the seller's signature on ${short(id)} recovers to ${signer}, not ${seller}`);

@@ -1,6 +1,7 @@
 import nacl from 'tweetnacl';
-import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, keccak256, parseAbiParameters, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
+import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, isAddress, keccak256, parseAbiParameters, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
+import { TERMS_BODIES, TERMS_DEFS, URI } from './terms-schema.ts';
 
 export type Domain = { name: 'Holdback'; version: string; chainId: number; verifyingContract: Hex };
 export const PAST_VERSION = '0.8';
@@ -192,7 +193,7 @@ export const operatorFeeOf = (price: J, s: J): bigint => {
 };
 
 const termsMessage = (t: J) => ({
-  ...t, deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable), acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance), price: amt(t.price), adjudication: { ...t.adjudication, fee: amt(t.adjudication.fee) }, createdAt: secs(t.createdAt),
+  ...t, deliverableHash: t.prunedTerms?.deliverableHash ?? t.privateTerms?.deliverable?.hash ?? jcsHash(t.deliverable), acceptanceHash: t.prunedTerms?.acceptanceHash ?? t.privateTerms?.acceptance?.hash ?? jcsHash(t.acceptance), price: amt(t.price), adjudication: { ...t.adjudication, fee: amt(t.adjudication.fee) }, createdAt: secs(t.createdAt),
   timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), ...(t.schemaVersion === PAST_VERSION ? {} : { rejectGraceSec: BigInt(t.timing.rejectGraceSec) }), maxSubmissions: t.timing.maxSubmissions, disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n },
 });
 const typesOf = (primaryType: string, message: J) => (primaryType === 'CommitmentTerms' && message.schemaVersion === PAST_VERSION ? PAST_TYPES : TYPES);
@@ -544,6 +545,108 @@ export type PrivateOfferInput = {
   nonce: Hex;
   salts: { deliverable: Hex; acceptance: Hex };
 };
+
+export const LEVELS = ['private', 'judgment', 'public'] as const;
+export const isProjection = (served: J): boolean => served?.schemaVersion === undefined && typeof served?.commitmentId === 'string' && typeof served?.hashes?.deliverableHash === 'string';
+
+export function sealableTerms(plain: J, x: { level: string; sellerEncryptionPublicKey: string; salts: { deliverable: Hex; acceptance: Hex } }): J {
+  if (x.level !== 'private' && x.level !== 'judgment') refuse(`a sealed offer is at level private or judgment, not ${JSON.stringify(x.level)}`);
+  if (!SALT.test(String(x.salts?.deliverable)) || !SALT.test(String(x.salts?.acceptance)) || x.salts.deliverable === x.salts.acceptance) refuse('both salts must be 32 random bytes of lowercase hex, and they must differ');
+  return { ...plain, disclosure: { level: x.level }, deliverable: { ...plain.deliverable, salt: x.salts.deliverable, sellerEncryptionPublicKey: x.sellerEncryptionPublicKey }, acceptance: { ...plain.acceptance, salt: x.salts.acceptance } };
+}
+
+const TYPE_OF: Record<string, (v: J) => boolean> = {
+  object: (v) => v !== null && typeof v === 'object' && !Array.isArray(v), array: Array.isArray, string: (v) => typeof v === 'string', boolean: (v) => typeof v === 'boolean', integer: (v) => Number.isInteger(v),
+};
+function schemaProblem(s: J, v: J, at: string): string | null {
+  if (s.$ref) return schemaProblem((TERMS_DEFS as J)[s.$ref], v, at);
+  const no = (why: string) => `${at || '/'} ${why}`;
+  if (s.type && !TYPE_OF[s.type]!(v)) return no(`must be ${s.type}`);
+  if (s.oneOf) {
+    const kinds = s.oneOf.map((x: J) => x.properties?.type?.const);
+    if (kinds.every((k: J) => k !== undefined) && TYPE_OF['object']!(v)) {
+      const own = s.oneOf[kinds.indexOf(v.type)];
+      return own ? schemaProblem(own, v, at) : `${at}/type must be one of ${kinds.join(', ')}`;
+    }
+    if (s.oneOf.filter((x: J) => schemaProblem(x, v, at) === null).length !== 1) return no(`must have exactly one of these shapes: ${s.oneOf.map((x: J) => `{${(x.required ?? []).join(', ')}}`).join(' or ')}`);
+  }
+  if ('const' in s && v !== s.const) return no(`must be ${JSON.stringify(s.const)}`);
+  if (s.enum && !s.enum.includes(v)) return no(`must be one of ${s.enum.join(', ')}`);
+  if (typeof v === 'string') {
+    if (s.maxLength !== undefined && [...v].length > s.maxLength) return no(`must not have more than ${s.maxLength} characters`);
+    if (s.pattern && !new RegExp(s.pattern, 'u').test(v)) return no(`must match the pattern ${s.pattern}`);
+    if (s.format === 'uri' && !URI.test(v)) return no('must be an absolute URI');
+  }
+  if (typeof v === 'number') {
+    if (s.minimum !== undefined && v < s.minimum) return no(`must be at least ${s.minimum}`);
+    if (s.maximum !== undefined && v > s.maximum) return no(`must be at most ${s.maximum}`);
+  }
+  if (Array.isArray(v)) {
+    if (s.minItems !== undefined && v.length < s.minItems) return no(`must have at least ${s.minItems} items`);
+    if (s.maxItems !== undefined && v.length > s.maxItems) return no(`must not have more than ${s.maxItems} items`);
+    for (const [i, x] of s.items ? v.entries() : []) {
+      const bad = schemaProblem(s.items, x, `${at}/${i}`);
+      if (bad) return bad;
+    }
+  } else if (v && typeof v === 'object') {
+    if (s.minProperties !== undefined && Object.keys(v).length < s.minProperties) return no(`must have at least ${s.minProperties} properties`);
+    for (const k of s.required ?? []) if (!Object.hasOwn(v, k)) return no(`must have the property ${k}`);
+    for (const [k, x] of Object.entries(v)) {
+      const known = Object.hasOwn(s.properties ?? {}, k);
+      if (!known && s.additionalProperties === false) return no(`must not have the property ${printableText(JSON.stringify(k))}`);
+      const bad = known ? schemaProblem(s.properties[k], x, `${at}/${k}`) : null;
+      if (bad) return bad;
+    }
+  }
+  return s.if && schemaProblem(s.if, v, at) === null ? schemaProblem(s.then, v, at) : null;
+}
+function valueProblem(v: J, at: string): string | null {
+  if (typeof v === 'number') return Number.isInteger(v) && !Number.isSafeInteger(v) ? `${at} is not an exact integer` : null;
+  if (typeof v === 'string') return ADDRESS.test(v) && !isAddress(v, { strict: true }) ? `${at} has an invalid address checksum` : null;
+  if (!v || typeof v !== 'object') return null;
+  if (Object.keys(v).sort().join() === 'amount,token' && (v.token === '' || !DEC.test(v.amount) || BigInt(v.amount) >= 2n ** 256n)) return `${at}/amount is not a uint256 base-units amount`;
+  for (const [k, x] of Object.entries(v)) {
+    const bad = valueProblem(x, `${at}/${printableText(k)}`);
+    if (bad) return bad;
+  }
+  return null;
+}
+export function bodiesProblem(terms: J): string | null {
+  let bodies: J;
+  try {
+    bodies = JSON.parse(jcs({ deliverable: terms?.deliverable, acceptance: terms?.acceptance }));
+  } catch {
+    return 'the deliverable or the acceptance is not JSON data';
+  }
+  const bad = schemaProblem(TERMS_BODIES, bodies, '') ?? valueProblem(bodies, '');
+  if (bad) return bad;
+  const ids = bodies.acceptance.deterministicChecks.map((c: J) => c.id);
+  const twice = ids.find((id: string, i: number) => ids.indexOf(id) !== i);
+  return twice === undefined ? null : `/acceptance/deterministicChecks uses the id ${twice} for more than one check`;
+}
+
+export function agreedBodies(terms: J): { deliverable: J; acceptance: J } {
+  if (terms?.disclosure?.level === 'public') return { deliverable: terms.deliverable, acceptance: terms.acceptance };
+  const { salt: _s, sellerEncryptionPublicKey: _k, ...deliverable } = terms?.deliverable ?? {}; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { salt: _a, ...acceptance } = terms?.acceptance ?? {}; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { deliverable, acceptance };
+}
+
+export function inOwnNames(record: J, terms: J): J {
+  if (!record || terms?.disclosure?.level === 'public' || !terms?.acceptance) return record;
+  const names = new Map<string, string>([
+    ...(terms.acceptance.deterministicChecks ?? []).map((c: J, i: number) => [`check-${i + 1}`, String(c.id)] as const),
+    ...(terms.acceptance.rubric?.criteria ?? []).map((c: J, i: number) => [`criterion-${i + 1}`, String(c.id)] as const),
+  ]);
+  const own = (s: J): J => (typeof s === 'string' ? (names.get(s) ?? s) : s);
+  const inText = (s: J): J => (typeof s === 'string' ? s.replace(/\b(?:check|criterion)-\d+\b/g, (x) => names.get(x) ?? x) : s);
+  return {
+    ...record,
+    deterministic: (record.deterministic ?? []).map((c: J) => ({ ...c, checkId: own(c.checkId) })),
+    ...(record.panel ? { panel: { ...record.panel, members: (record.panel.members ?? []).map((m: J) => (m.verdict?.criteria ? { ...m, verdict: { ...m.verdict, criteria: m.verdict.criteria.map((c: J) => ({ ...c, id: own(c.id) })) } } : m)) } } : {}),
+    ...(record.aggregate ? { aggregate: { ...record.aggregate, reasons: (record.aggregate.reasons ?? []).map(inText) } } : {}),
+  };
+}
 
 export function privateOfferTerms(x: PrivateOfferInput): J {
   if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse("the adjudicator's policyHash does not match its policy");

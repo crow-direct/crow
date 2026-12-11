@@ -15,7 +15,6 @@ import type {
   Problem,
   Result,
   Timestamp,
-  TokenAmount,
 } from '@holdback/core';
 import type { RandomnessSource } from './randomness.js';
 
@@ -33,11 +32,9 @@ export interface DecisionTask {
 
 export interface OfferTask {
   commitment: Commitment;
-  unencumberedBond: TokenAmount;
 }
 
 export interface AdjudicatorSettlement {
-  readonly phaseOne?: boolean;
   readonly appliesCure?: boolean;
   now(): Timestamp;
   randomness(commitment: Commitment): RandomnessSource | null;
@@ -45,8 +42,6 @@ export interface AdjudicatorSettlement {
   tasks(adjudicator: Hex32): Promise<DecisionTask[]>;
   takeoversDue(adjudicator: Hex32): Promise<Commitment[]>;
   triggerFallback(commitmentId: Hex32): Promise<Result<unknown, Problem>>;
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  bondCover(adjudicator: Hex32, commitment: Commitment): Promise<bigint>;
   ciphertext(uri: string): Promise<Uint8Array>;
   publishRecord(record: Judgment): Promise<string>;
   dealKeysDue?(adjudicator: Hex32): Promise<Commitment[]>;

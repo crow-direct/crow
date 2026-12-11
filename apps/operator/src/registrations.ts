@@ -189,11 +189,3 @@ export async function signRegistration(
   void _unsigned;
   return { ...draft, registration: { ...draft.registration, signature: await signMessage(privateKey, domain, message) } };
 }
-
-export function freeBond(bond: Bond, token: string): bigint {
-  if (lc(bond.junior.token) !== lc(token)) return 0n;
-  const free = BigInt(bond.junior.amount) + BigInt(bond.senior.amount) - BigInt(bond.reserved.amount);
-  return free > 0n ? free : 0n;
-}
-
-export const hasBond = (bond: Bond): boolean => BigInt(bond.junior.amount) + BigInt(bond.senior.amount) > 0n;

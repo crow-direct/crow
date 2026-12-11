@@ -58,7 +58,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x386a…7b6e. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x8840…7d8c. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

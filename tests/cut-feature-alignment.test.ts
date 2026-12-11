@@ -91,7 +91,6 @@ export const IDENTIFIERS: readonly Identifier[] = [
 
 export const EXCLUDED: Readonly<Record<string, string>> = {
   'contracts/': "the lane's own gates check the contracts (plan section 6), and its side-by-side harness names the old contract on purpose; vendored code (contracts/lib) is here too, the only vendored code in the tree",
-  'packages/settlement/sim/': 'SimChain keeps the full feature set as the full protocol\'s reference (ADR-0031 §8, open point 5)',
   'docs/decisions/': 'ADRs are history (ADR-0031 appendix: records do not change)',
   'docs/reviews/': 'reviews are history',
   'reports/': 'tracked reports are records of past runs',
@@ -168,6 +167,21 @@ export const ALLOWED: ReadonlyArray<{ path: string; name: string; reason: string
     name: 'expire_offer',
     reason: "the operators' clock record of an unfunded offer's expiry, which phase one keeps with no transaction (ADR-0031 §7; T-378)",
   },
+  ...['packages/settlement/sim/simchain.ts', 'packages/settlement/sim/simchain.test.ts'].map((path) => ({
+    path,
+    name: 'expire_offer',
+    reason: "the operators' clock record of an unfunded offer's expiry, which phase one keeps with no transaction (ADR-0031 §7; T-378)",
+  })),
+  {
+    path: 'packages/settlement/sim/simchain.test.ts',
+    name: 'payoutsTo: any',
+    reason: "the full profile's third-party payout in a mutual settlement, one of the ways the two profiles still differ (crow-spec ADR-0072 keeps both profiles)",
+  },
+  ...['appeal_expiry', 'appeal-expiry'].map((name) => ({
+    path: 'packages/settlement/sim/simchain.test.ts',
+    name,
+    reason: 'SimChain refuses the trigger in both profiles; spec/openapi.json still enumerates it (crow-spec ADR-0072)',
+  })),
   {
     path: 'packages/sdk/src/operations.ts',
     name: 'expire-offer',

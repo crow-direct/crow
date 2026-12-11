@@ -21,23 +21,18 @@ const SETTLING = new Set(['settlement.released', 'settlement.refunded', 'settlem
 interface Params {
   prices: bigint[];
   compBps: number;
-  bondBps: number;
-  junior: bigint;
-  senior: bigint;
   grace?: number[];
 }
 
 async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ chain: SimChain; genesis: Genesis; deals: Deal[]; cast: Cast }> {
   const cast = simCast('prop');
-  const rulebook = { ...SIM_RULEBOOK, appealBondRateBps: p.bondBps, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: p.compBps } } };
+  const rulebook = { ...SIM_RULEBOOK, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: p.compBps } } };
   const club = simClub(simActor('club-operator', 'prop').address, rulebook);
   const genesis = await simGenesis({
     cast,
     club,
     start: START,
     balances: { buyer: 30_000_000_000n, seller: 2_000_000_000n },
-    bonds: { primary: p.junior, fallback: p.junior, appeal: p.junior },
-    seniorForTests: { primary: p.senior, fallback: p.senior, appeal: p.senior },
   });
   const g: Genesis = profile === 'phase_one' ? { ...genesis, profile } : genesis;
   const chain = new SimChain(g);
@@ -47,7 +42,7 @@ async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ 
   return { chain, genesis: g, deals, cast };
 }
 
-function checkInvariants(chain: SimChain, cast: Cast): void {
+function checkInvariants(chain: SimChain): void {
   const ledger = chain.ledger();
   const total = Object.values(ledger).reduce((a, b) => a + b, 0n);
   expect(total, 'conservation').toBe(chain.minted());
@@ -55,17 +50,9 @@ function checkInvariants(chain: SimChain, cast: Cast): void {
   const settlements = new Map<string, number>();
   for (const e of chain.log()) if (SETTLING.has(e.type)) settlements.set(e.commitmentId!, (settlements.get(e.commitmentId!) ?? 0) + 1);
   for (const [id, n] of settlements) expect(n, `settled more than once: ${id}`).toBe(1);
-  const byAdjudicator = new Map<string, bigint>();
-  for (const r of chain.reservations()) {
-    expect(r.amount >= 0n).toBe(true);
-    byAdjudicator.set(r.adjudicator, (byAdjudicator.get(r.adjudicator) ?? 0n) + r.amount);
-  }
-  for (const a of [cast.primary, cast.fallback, cast.appeal]) {
-    const pool = chain.pool(a.address);
-    expect(pool.reserved, `reserved counter equals the sum of reservations for ${a.name}`).toBe(byAdjudicator.get(a.address.toLowerCase()) ?? 0n);
-    expect(pool.reserved <= pool.junior + pool.senior, `reserved bond is backed for ${a.name}`).toBe(true);
-  }
   expect(chain.log().filter((e) => e.type.startsWith('appeal.')), 'no party appeal in either profile (crow-spec ADR-0072, D133)').toEqual([]);
+  expect(chain.log().filter((e) => e.type.startsWith('bond.')), 'no adjudicator bond moves in either profile (crow-spec ADR-0072, D133)').toEqual([]);
+  for (const k of Object.keys(ledger)) expect(/^0x[0-9a-f]{40}$|^escrow:0x[0-9a-f]{64}$/.test(k), `the ledger holds only party and escrow accounts, not ${k}`).toBe(true);
 }
 
 function checkCommitments(chain: SimChain, deals: Deal[]): void {
@@ -76,7 +63,6 @@ function checkCommitments(chain: SimChain, deals: Deal[]): void {
     const escrow = ledger[account.escrow(d.id)] ?? 0n;
     if (TERMINAL.has(s.kind)) expect(escrow, `escrow empty once ${s.kind}`).toBe(0n);
     if ('hold' in s) expect(escrow, `escrow holds the hold in ${s.kind}`).toBe(BigInt(s.hold.amount.amount));
-    if (TERMINAL.has(s.kind)) expect(chain.reservations().filter((r) => r.commitmentId === d.id && r.amount > 0n)).toEqual([]);
   }
 }
 
@@ -96,10 +82,10 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 6, arbitrary: deal.map((d) => ({ a: 'next' as const, d })) },
   { weight: 5, arbitrary: fc.record({ a: fc.constant('decide' as const), d: deal, role: fc.constantFrom('primary' as const, 'fallback' as const, 'appeal' as const), outcome: fc.constantFrom('accept' as const, 'reject' as const, 'escalate' as const) }) },
   { weight: 1, arbitrary: deal.map((d) => ({ a: 'early' as const, d })) },
-  { weight: 1, arbitrary: fc.record({ a: fc.constant('mutual' as const), d: deal, sellerBps: fc.integer({ min: 0, max: 10000 }), releaseKey: fc.boolean(), over: fc.boolean() }) },
-  { weight: 3, arbitrary: fc.record({ a: fc.constant('trigger' as const), d: deal, kind: fc.constantFrom(...TIMEOUT_KINDS) }) },
+  { weight: 2, arbitrary: fc.record({ a: fc.constant('mutual' as const), d: deal, sellerBps: fc.integer({ min: 0, max: 10000 }), releaseKey: fc.boolean(), over: fc.boolean() }) },
+  { weight: 4, arbitrary: fc.record({ a: fc.constant('trigger' as const), d: deal, kind: fc.constantFrom(...TIMEOUT_KINDS) }) },
   { weight: 3, arbitrary: fc.constantFrom(1, 5, 60, 300, 600, 1200, 3600).map((seconds) => ({ a: 'advance' as const, seconds })) },
-  { weight: 3, arbitrary: deal.map((d) => ({ a: 'timeout' as const, d })) },
+  { weight: 5, arbitrary: deal.map((d) => ({ a: 'timeout' as const, d })) },
   { weight: 1, arbitrary: fc.constant({ a: 'resubmit' as const }) },
   { weight: 1, arbitrary: deal.map((d) => ({ a: 'validate' as const, d })) },
 );
@@ -107,9 +93,6 @@ const action: fc.Arbitrary<Action> = fc.oneof(
 const params: fc.Arbitrary<Params> = fc.record({
   prices: fc.array(fc.bigInt({ min: 1n, max: 3_000_000_000n }), { minLength: 3, maxLength: 3 }),
   compBps: fc.integer({ min: 0, max: 10000 }),
-  bondBps: fc.integer({ min: 0, max: 10000 }),
-  junior: fc.constantFrom(500_000_000n, 3_000_000_000n, 8_000_000_000n),
-  senior: fc.constantFrom(0n, 1_500_000_000n, 4_000_000_000n),
   grace: fc.array(fc.constantFrom(0, 1, 60, 1200), { minLength: 3, maxLength: 3 }),
 });
 
@@ -195,7 +178,7 @@ describe('random interleavings of messages and triggers', () => {
     const kinds = new Set<string>();
     await fc.assert(
       fc.asyncProperty(params, fc.array(action, { minLength: 20, maxLength: 60 }), async (p, actions) => {
-        const { chain, genesis, deals, cast } = await build(p);
+        const { chain, genesis, deals } = await build(p);
         let last: { submission: Submission; key: string } | null = null;
         let n = 0;
         for (const x of actions) {
@@ -231,7 +214,7 @@ describe('random interleavings of messages and triggers', () => {
               } else refusedCount++;
             }
           }
-          checkInvariants(chain, cast);
+          checkInvariants(chain);
           checkCommitments(chain, deals);
         }
         expect(SimChain.verifyLog(chain.log())).toBe(true);
@@ -257,7 +240,7 @@ async function explore(profile: SettlementProfile, runs: number): Promise<{ kind
   let pruned = 0;
   await fc.assert(
     fc.asyncProperty(params, fc.array(withPrune, { minLength: 20, maxLength: 60 }), async (p, actions) => {
-      const { chain, genesis, deals, cast } = await build(p, profile);
+      const { chain, genesis, deals } = await build(p, profile);
       let n = 0;
       for (const x of actions) {
         if (x.a === 'advance') chain.advance(x.seconds);
@@ -290,7 +273,7 @@ async function explore(profile: SettlementProfile, runs: number): Promise<{ kind
           const kind = chain.escrowState(d.id)?.kind;
           if (kind) stages.add(kind);
         }
-        checkInvariants(chain, cast);
+        checkInvariants(chain);
         checkCommitments(chain, deals);
       }
       if (profile === 'phase_one') {
@@ -302,7 +285,6 @@ async function explore(profile: SettlementProfile, runs: number): Promise<{ kind
           if (s?.kind === 'Expired') expect(funded, 'only an unfunded offer is marked Expired: the contract stores nothing for it').toBeUndefined();
           if (funded) expect(Date.parse(funded.at) < Date.parse(d.terms.timing.offerExpiresAt), 'phase one funds only before offerExpiresAt').toBe(true);
         }
-        expect(log.filter((e) => e.type === 'bond.slashed' || e.type === 'appeal.filed'), 'phase one has no bonds and no party appeal').toEqual([]);
       }
       const replayed = await SimChain.replay(genesis, chain.journal());
       expect(replayed.digest(), 'a replay of the journal, prunes included, reaches the same state').toBe(chain.digest());
@@ -337,7 +319,7 @@ describe('settle-once race between a mutual settlement and a decision', () => {
   it('applies whichever arrives first and refuses the other, in either order', async () => {
     await fc.assert(
       fc.asyncProperty(fc.boolean(), fc.integer({ min: 0, max: 10000 }), fc.constantFrom('accept' as const, 'reject' as const), async (settleFirst, bps, outcome) => {
-        const { chain, deals, cast } = await build({ prices: [2_000_000_000n], compBps: 1000, bondBps: 500, junior: 3_000_000_000n, senior: 0n });
+        const { chain, deals } = await build({ prices: [2_000_000_000n], compBps: 1000 });
         const d = deals[0]!;
         for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) expect((await chain.submit(await s)).ok).toBe(true);
         const settle = await d.mutual({ payouts: d.split((2_000_000_000n * BigInt(bps)) / 10000n) });
@@ -347,41 +329,30 @@ describe('settle-once race between a mutual settlement and a decision', () => {
         expect(a.ok).toBe(true);
         expect(b.ok ? 'ok' : b.problem.type).toBe('invalid_state');
         expect(chain.escrowState(d.id)?.kind).toBe(settleFirst ? 'Settled' : outcome === 'accept' ? 'Released' : 'Refunded');
-        checkInvariants(chain, cast);
+        checkInvariants(chain);
       }),
       { numRuns: propertyRuns(20), seed: SEED },
     );
   }, 120_000);
 });
 
-describe('bond pools (ADR-0014 §2a)', () => {
-  it('takes a default payout from junior first, then senior, and never beyond the commitment reservation', async () => {
-    const { chain, deals, cast } = await build({ prices: [2_000_000_000n], compBps: 10000, bondBps: 500, junior: 500_000_000n, senior: 4_000_000_000n });
-    const d = deals[0]!;
-    for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) expect((await chain.submit(await s)).ok).toBe(true);
-    chain.advanceTo(d.terms.timing.judgeBy);
-    expect((await chain.submit(d.trigger('fallback'))).ok).toBe(true);
-    chain.advanceTo(d.terms.timing.fallbackBy);
-    expect((await chain.submit(d.trigger('default'))).ok).toBe(true);
-    expect((await chain.submit(d.trigger('apply_default'))).ok).toBe(true);
-    expect(chain.pool(cast.primary.address)).toEqual({ junior: 0n, senior: 3_500_000_000n, reserved: 0n });
-  });
-
-  it('pays a default from bonds rounded down, so the bonds keep the dust', async () => {
+describe('the default outcome with no adjudicator bond (crow-spec ADR-0072, D133)', () => {
+  it('refunds the buyer the price and the fee and pays the seller nothing, whatever compensation rate the rulebook names', async () => {
     await fc.assert(
       fc.asyncProperty(fc.bigInt({ min: 1n, max: 3_000_000_000n }), fc.integer({ min: 0, max: 10000 }), async (price, compBps) => {
-        const { chain, deals, cast } = await build({ prices: [price], compBps, bondBps: 500, junior: 5_000_000_000n, senior: 0n });
+        const { chain, deals, cast } = await build({ prices: [price], compBps });
         const d = deals[0]!;
         for (const s of [d.offer(), d.accept(), d.agreeAndFund(), d.deliver()]) expect((await chain.submit(await s)).ok).toBe(true);
-        const sellerBefore = BigInt((await chain.balances([cast.seller.address]))[cast.seller.address]!.amount);
+        const read = async () => Object.values(await chain.balances([cast.buyer.address, cast.seller.address])).map((b) => BigInt(b.amount));
+        const before = await read();
         chain.advanceTo(d.terms.timing.judgeBy);
         expect((await chain.submit(d.trigger('fallback'))).ok).toBe(true);
         chain.advanceTo(d.terms.timing.fallbackBy);
         expect((await chain.submit(d.trigger('default'))).ok).toBe(true);
         expect((await chain.submit(d.trigger('apply_default'))).ok).toBe(true);
-        const sellerAfter = BigInt((await chain.balances([cast.seller.address]))[cast.seller.address]!.amount);
-        expect(sellerAfter - sellerBefore).toBe((price * BigInt(compBps)) / 10000n);
-        checkInvariants(chain, cast);
+        const hold = price + BigInt(d.terms.adjudication.fee.amount);
+        expect(await read()).toEqual([before[0]! + hold, before[1]!]);
+        checkInvariants(chain);
       }),
       { numRuns: propertyRuns(15), seed: SEED },
     );

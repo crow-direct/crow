@@ -1,4 +1,4 @@
-import { ATLAS, BENCH_A, BENCH_B, BENCH_C, BOND_BACKER, CLUB_NAME, TIDEWATER } from '@holdback/demo/agents/cast.js';
+import { ATLAS, BENCH_A, BENCH_B, BENCH_C, CLUB_NAME, TIDEWATER } from '@holdback/demo/agents/cast.js';
 import type { CastKey } from './types.js';
 
 export interface CastMember {
@@ -16,7 +16,6 @@ export const CAST: Readonly<Record<CastKey, CastMember>> = {
   benchA: bench(BENCH_A),
   benchB: bench(BENCH_B),
   benchC: bench(BENCH_C),
-  backer: { name: BOND_BACKER.name, role: 'bond backer' },
   observer: { name: 'Ledgerwatch Audit', role: 'observer' },
   club: { name: CLUB_NAME, org: 'open rulebook v1', role: 'club operator' },
   op1: { name: 'op-1', role: 'operator node' },

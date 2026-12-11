@@ -1,10 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { concat, decodeEventLog, decodeFunctionData, encodeAbiParameters, keccak256, parseAbiParameters, parseTransaction, recoverAddress, recoverTypedDataAddress, stringToBytes, type Abi, type Hex } from 'viem';
-import { dealRecord, type Check } from './deal-record.ts';
+import { privateKeyToAccount } from 'viem/accounts';
+import { dealRecord, tokenFor, type Check } from './deal-record.ts';
 import { SEPOLIA } from './deployments.ts';
 import { plain } from './plain.ts';
-import { ERC3009_TYPES, fundingNonceOf, jcsHash, knownPins, type Pin } from './verify.ts';
+import { ERC3009_TYPES, fundingNonceOf, isProjection, jcsHash, knownPins, LEVELS, openPrivateTerms, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const FORMAT = 'holdback-evidence/1';
@@ -195,7 +196,8 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   must('terms bodies are in the bundle', !exact(b.terms, prunedShape(version)), 'the operator deleted the terms bodies when the deal reached its final state (ADR-0058): fetch again with --terms <your signed terms file>, which adds them after checking their hashes');
   must('terms carry only signed fields', exact(b.terms, termsShape(version)), 'the terms carry a field the commitment ID does not cover');
   const { id: _servedId, signatures: _signatures, ...terms } = b.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
-  must('terms are a public deal', terms.disclosure?.level === 'public', 'this command checks public deals only');
+  must('terms name a disclosure level', LEVELS.includes(terms.disclosure?.level), `the terms name the level ${plain(String(terms.disclosure?.level))}`);
+  const hidden = terms.disclosure.level !== 'public';
 
   const events: J[] = b.events;
   must('events', events.length > 0 && events.every((e, i) => Number.isSafeInteger(e?.seq) && (i === 0 || e.seq > events[i - 1].seq)), 'the events are not in increasing sequence order');
@@ -299,7 +301,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   must('judgment record is the decision\'s', r.recordUri === undefined && recordHash === m.judgmentRecordHash, `the record's hash is ${plain(String(recordHash))}; the signed decision names ${m.judgmentRecordHash}`);
   must('judgment record names this deal', r.commitmentId === id && r.attempt === m.attempt && r.deliveryHash === deliveryHash && lc(r.adjudicator) === decider && r.role === role, 'the record is for another commitment, attempt, delivery, adjudicator or role');
   must('judgment record names the policy and seed', r.panel?.policyHash === terms.adjudication.policyHash && r.panel?.policyId === terms.adjudication.policyId && r.panel?.seed === m.seed && (role !== 'primary' || r.panel?.seedCommitment === acc.seedCommitment), "the record's policy or seed is not the terms' and the decision's");
-  const want = (terms.acceptance?.deterministicChecks ?? []).map((x: J) => `${x.id}:${x.required}`).sort().join(',');
+  const want = (terms.acceptance?.deterministicChecks ?? []).map((x: J, i: number) => `${hidden ? `check-${i + 1}` : x.id}:${x.required}`).sort().join(',');
   const det: J[] = Array.isArray(r.deterministic) ? r.deterministic : [];
   must("judgment record ran the terms' checks", det.map((x) => `${x.checkId}:${x.required}`).sort().join(',') === want && det.every((x) => typeof x.passed === 'boolean'), "the record's checks are not exactly the terms' deterministic checks");
   must('judgment record decides as the decision', r.aggregate?.decision === outcome, `the record decides ${plain(String(r.aggregate?.decision))}; the signed decision is ${outcome}`);
@@ -317,6 +319,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   const lines = [
     `PASSED  ${passed.length} offline checks on commitment ${id}, chain ${c.tokenDomain.chainId}, rules contract ${lc(c.rules)}.`,
     ...(own ? ['Settlement layer: the deployment you passed in HOLDBACK_DEPLOYMENT. This command does not pin it, so these results hold only if you trust that file.'] : []),
+    ...(hidden ? ['This is a private deal, and this file holds its contract in the clear. Whoever you give the file to can read it.'] : []),
     '',
     'What this file proves, with no network:',
     `- The seller ${lc(terms.seller)} signed these terms. They hash to the commitment ID, so no term can differ from what was signed.`,
@@ -365,12 +368,13 @@ export function withBodies(served: J, own: J): J {
   return { ...rest, deliverable: own.deliverable, acceptance: own.acceptance };
 }
 
-export async function fetchBundle(id: string, o: { operator: string; rpc: string; terms?: J }): Promise<Bundle> {
+export async function fetchBundle(id: string, o: { operator: string; rpc: string; terms?: J; signingKey?: Hex; encryptionSecretKey?: string }): Promise<Bundle> {
   if (!ID.test(id)) throw new Error('give the commitment ID as 0x and 64 lowercase hex characters');
   const base = new URL(o.operator).origin;
+  let authorization: string | undefined;
   const get = async (path: string) => {
-    const res = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) throw new Error(`${base}${path} answered ${res.status}${res.status === 401 ? ' (a private deal: this command checks public deals only)' : ''}`);
+    const res = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(20_000), ...(authorization ? { headers: { authorization } } : {}) });
+    if (!res.ok) throw new Error(`${base}${path} answered ${res.status}${res.status === 401 ? ' (a private deal: set HOLDBACK_KEY to the signing key you dealt with)' : ''}`);
     return res;
   };
   const json = async (path: string) => (await get(path)).json() as Promise<J>;
@@ -386,7 +390,16 @@ export async function fetchBundle(id: string, o: { operator: string; rpc: string
     return items;
   };
   const discovery = await json('/.well-known/holdback.json');
-  const served = await json(`/v1/commitments/${id}/terms`);
+  let served = await json(`/v1/commitments/${id}/terms`);
+  if (isProjection(served)) {
+    if (!o.signingKey || !o.encryptionSecretKey) throw new Error('this is a private deal, so only its buyer and its seller can fetch its evidence: set HOLDBACK_KEY and HOLDBACK_ENCRYPTION_KEY to the two keys you dealt with');
+    authorization = await tokenFor(o.signingKey, id as Hex)(base);
+    served = await json(`/v1/commitments/${id}/terms`);
+    if (served?.privateTerms) {
+      const opened = await openPrivateTerms(served, id as Hex, privateKeyToAccount(o.signingKey).address, new Uint8Array(Buffer.from(o.encryptionSecretKey, 'base64url')));
+      served = { ...opened, id: served.id, signatures: served.signatures };
+    }
+  }
   const terms = served?.prunedTerms && o.terms ? withBodies(served, o.terms) : served;
   const events = (await page(`/v1/commitments/${id}/events`)).sort((a, b) => a.seq - b.seq);
   const receipts = (await page(`/v1/commitments/${id}/receipts`)).sort((a, b) => a.eventSeq - b.eventSeq);
@@ -411,6 +424,7 @@ const USAGE = [
   'Usage:',
   '  node examples/evidence.ts fetch <commitment ID> [--out <file>] [--terms <your signed terms>]   (env HOLDBACK_OPERATOR, SEPOLIA_RPC_URL)',
   '  A final deal\'s terms come without their bodies (ADR-0058); --terms adds yours after checking their hashes.',
+  '  A private deal: set HOLDBACK_KEY and HOLDBACK_ENCRYPTION_KEY to the two keys you dealt with. The file then holds the contract in the clear.',
   '  node examples/evidence.ts check <bundle file> [--receipt <file>]',
   'Example:',
   '  node examples/evidence.ts fetch 0x341562ccb28591a4df09a0cfbabfeffec1fff011631585e0a020a177ec192e9b --out deal.json',
@@ -419,6 +433,11 @@ const USAGE = [
 ].join('\n');
 
 class UsageError extends Error {}
+function evidenceKeys(): { signingKey?: Hex; encryptionSecretKey?: string } {
+  const signingKey = process.env['HOLDBACK_KEY'], encryptionSecretKey = process.env['HOLDBACK_ENCRYPTION_KEY'];
+  if (signingKey && !/^0x[0-9a-fA-F]{64}$/.test(signingKey)) throw new UsageError('HOLDBACK_KEY is your signing key for this deal: 0x and 64 hex characters');
+  return { ...(signingKey ? { signingKey: signingKey as Hex } : {}), ...(encryptionSecretKey ? { encryptionSecretKey } : {}) };
+}
 export async function main(argv: readonly string[], io = { out: (s: string) => console.log(s), err: (s: string) => console.error(s) }): Promise<number> {
   const help = (a: string | undefined) => a === '--help' || a === '-h';
   if (argv.some(help)) {
@@ -438,7 +457,7 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     if (!target) throw new UsageError('give a commitment ID or a bundle file');
     if (cmd === 'fetch') {
       const termsFile = flag('--terms');
-      const bundle = await fetchBundle(target, { operator: process.env['HOLDBACK_OPERATOR'] || 'https://api.crow.direct', rpc: process.env['SEPOLIA_RPC_URL'] || 'https://ethereum-sepolia-rpc.publicnode.com', ...(termsFile ? { terms: JSON.parse(readFileSync(termsFile, 'utf8')) } : {}) });
+      const bundle = await fetchBundle(target, { operator: process.env['HOLDBACK_OPERATOR'] || 'https://api.crow.direct', rpc: process.env['SEPOLIA_RPC_URL'] || 'https://ethereum-sepolia-rpc.publicnode.com', ...evidenceKeys(), ...(termsFile ? { terms: JSON.parse(readFileSync(termsFile, 'utf8')) } : {}) });
       const out = flag('--out') ?? `evidence-${target.slice(0, 10)}.json`;
       writeFileSync(out, `${JSON.stringify(bundle, null, 2)}\n`);
       io.out(`Wrote ${out}: ${bundle.events.length} events, ${Object.keys(bundle.transactions).length} transactions. Check it with: node examples/evidence.ts check ${out}`);

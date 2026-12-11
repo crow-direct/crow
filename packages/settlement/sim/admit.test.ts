@@ -3,12 +3,11 @@ import { Deal, mandateFor, simActor, simCast, simClub, simGenesis, wideScope, ty
 import { SimChain } from './simchain.js';
 
 const START = '2026-11-01T09:00:00Z';
-const BOND = 25_000_000_000n;
 
 async function bare(): Promise<{ chain: SimChain; cast: Cast; club: ReturnType<typeof simClub>; genesis: Awaited<ReturnType<typeof simGenesis>> }> {
   const cast = simCast('admit');
   const club = simClub(simActor('club-operator').address);
-  const full = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
+  const full = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n } });
   const genesis = { ...full, mandates: [] };
   return { chain: new SimChain(genesis), cast, club, genesis };
 }
