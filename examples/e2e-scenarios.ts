@@ -106,7 +106,7 @@ const BUILT: Scenario[] = [
     async run(r) {
       const { round } = r;
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
-      const deal = await openDeal(r, { label: 'checks-only, a delivery that drops a row', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, relay: 1 }, [buyer, seller, round.demo.adjudicators.primary]);
+      const deal = await openDeal(r, { label: 'checks-only, a delivery that drops a row', template: 'checks-only', deliverable: DATASET, checks: CHECKS, cureCap: 0, price: PRICE, relay: 1 }, [buyer, seller, round.demo.adjudicators.primary]);
       await fund(r, deal);
       await deliver(r, deal, BAD_CSV);
       r.step = 'outcome';

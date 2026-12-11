@@ -46,7 +46,7 @@ export const ADDRESSES: Scenario[] = [
         r.check('the funding names both money addresses on chain (SettlementAddresses)', settled.length === 1 && lc(settled[0]!.args.buyerPaymentAddress) === payment && lc(settled[0]!.args.sellerPayoutAddress) === payout, `${settled.length} log(s)`);
       }
 
-      const refunded = await openDeal(r, { label: 'two money addresses, a delivery that drops a row', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, money: true, relay: 1 }, parties);
+      const refunded = await openDeal(r, { label: 'two money addresses, a delivery that drops a row', template: 'checks-only', deliverable: DATASET, checks: CHECKS, cureCap: 0, price: PRICE, money: true, relay: 1 }, parties);
       await fund(r, refunded);
       await signersUntouched(r, refunded, 'funding');
       await deliver(r, refunded, BAD_CSV);
