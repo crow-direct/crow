@@ -37,9 +37,9 @@ library HoldbackTypes {
     /// @notice The settlement view: enforced fields in the clear, 32-byte encodings for the rest. Its struct hash is
     ///         the commitment ID, and the seller's signature over that ID is the offer.
     /// @dev Enforced: the parties (`buyer`, `seller`), the money addresses (`buyerPaymentAddress`,
-    ///      `sellerPayoutAddress`), `token` (must be the deployment's `TOKEN`), `price`, `fee`, the three adjudicators
-    ///      and `timing`. `policyHash` and `registryHash` are also hashed into the primary's acceptance and into every
-    ///      decision, so each adjudicator signs them. Signed only:
+    ///      `sellerPayoutAddress`), `token` (must be the deployment's `TOKEN`), `price`, `fee`, the three
+    ///      adjudicators, `timing` and `releaseHash` (one of the two release rules). `policyHash` and `registryHash` are
+    ///      also hashed into the primary's acceptance and into every decision, so each adjudicator signs them. Signed only:
     ///      `schemaVersionHash`, `clubIdHash`, `rulebookHash`, `deliverableHash`, `acceptanceHash`, `policyIdHash`,
     ///      `remedyHash`, `disclosureHash`, `buyerKeyHash`, `nonce` and `createdAt`. `appealAdjudicator` is the appeal
     ///      adjudicator, which in phase one hears escalations only.
@@ -63,6 +63,7 @@ library HoldbackTypes {
         bytes32 registryHash;
         bytes32 policyHash;
         Timing timing;
+        bytes32 releaseHash; // keccak256(settlement.release)
         bytes32 remedyHash; // struct hash of Remedy
         bytes32 disclosureHash; // struct hash of Disclosure
         bytes32 buyerKeyHash; // keccak256(buyerEncryptionPublicKey)
@@ -95,14 +96,17 @@ library HoldbackTypes {
     }
 
     /// @notice The seller-signed Delivery as its field encodings (no ciphertext or envelopes on chain).
-    /// @dev Enforced: `attempt` (must be 1; a cure keeps it) and `encryptedKeysHash` (the buyer's key proof checks
-    ///      against it). Signed only: `ciphertextHash`, `plaintextSha256Hash`, `plaintextMimeHash` and `submittedAt`.
+    /// @dev Enforced: `attempt` (must be 1; a cure keeps it) and `buyerSealedKeyHash`, the only key of the buyer's a
+    ///      payment may release (ADR-0046); zero commits to none. Signed only: `ciphertextHash`, `plaintextSha256Hash`,
+    ///      `plaintextMimeHash`, `encryptedKeysHash`, `proofsHash` and `submittedAt`.
     struct Delivery {
         uint8 attempt;
         bytes32 ciphertextHash; // struct hash of Ciphertext
         bytes32 plaintextSha256Hash; // keccak256(plaintextSha256)
         bytes32 plaintextMimeHash; // keccak256(plaintextMime)
         bytes32 encryptedKeysHash; // keccak256(concat(struct hash of each EncryptedKey))
+        bytes32 buyerSealedKeyHash; // struct hash of the buyer's EncryptedKey
+        bytes32 proofsHash; // keccak256(concat(keccak256(each proof)))
         uint64 submittedAt;
     }
 
@@ -145,16 +149,11 @@ library HoldbackTypes {
         bytes signature;
     }
 
-    /// @notice The buyer's envelope inside a delivery's encryptedKeys, with the list's element hashes as proof. The
-    ///         envelope must be addressed to the buyer, sit at `index` of `keyHashes`, and `keyHashes` must hash to the
-    ///         delivery's `encryptedKeysHash`. `scheme` and `ciphertext` are emitted in `KeyReleased`.
-    struct KeyProof {
+    /// @notice The content key sealed to the buyer, emitted in `KeyReleased`. Its EncryptedKey, addressed to the buyer
+    ///         and with no unlock, must hash to the delivery's `buyerSealedKeyHash`.
+    struct SealedKey {
         string scheme;
         string ciphertext;
-        bytes32 unlockKindHash; // keccak256(unlock.kind), keccak256("") when absent
-        uint64 unlockRound;
-        bytes32[] keyHashes; // struct hash of every EncryptedKey in the delivery, in order
-        uint256 index; // position of the buyer's envelope
     }
 
     /// @notice One payout of a mutual settlement: to the seller's payout address or the buyer's payment address, a
@@ -210,7 +209,7 @@ library HoldbackTypes {
         "Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)";
     string internal constant TIMING_T =
         "Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
-    string internal constant SETTLEMENT_T = "Settlement(string mode,string token)";
+    string internal constant SETTLEMENT_T = "Settlement(string mode,string token,string release)";
 
     bytes32 internal constant TOKEN_AMOUNT_TYPEHASH = keccak256(bytes(TOKEN_AMOUNT_T));
     bytes32 internal constant KEY_UNLOCK_TYPEHASH = keccak256(bytes(KEY_UNLOCK_T));
@@ -255,7 +254,7 @@ library HoldbackTypes {
     );
     bytes32 internal constant DELIVERY_TYPEHASH = keccak256(
         abi.encodePacked(
-            "Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)",
+            "Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,bytes32 buyerSealedKeyHash,bytes[] proofs,uint64 submittedAt)",
             "Ciphertext(string uri,string sha256,uint64 bytes,string cipher)",
             ENCRYPTED_KEY_T,
             KEY_UNLOCK_T
@@ -272,6 +271,8 @@ library HoldbackTypes {
     );
 
     bytes32 internal constant GUARANTEED_HASH = keccak256("guaranteed_on_decision");
+    bytes32 internal constant RELEASE_ON_DECISION = keccak256("on_decision");
+    bytes32 internal constant RELEASE_ON_DECISION_AND_KEY = keccak256("on_decision_and_key");
     bytes32 internal constant EMPTY_HASH = keccak256("");
 
     // Struct hashes
@@ -327,7 +328,7 @@ library HoldbackTypes {
         bytes memory tail = abi.encode(
             adjudicationHash(t, tokenHash),
             timingHash(t.timing),
-            keccak256(abi.encode(SETTLEMENT_TYPEHASH, GUARANTEED_HASH, tokenHash)),
+            keccak256(abi.encode(SETTLEMENT_TYPEHASH, GUARANTEED_HASH, tokenHash, t.releaseHash)),
             t.remedyHash,
             t.disclosureHash,
             t.buyerKeyHash,
@@ -380,20 +381,27 @@ library HoldbackTypes {
                 d.plaintextSha256Hash,
                 d.plaintextMimeHash,
                 d.encryptedKeysHash,
+                d.buyerSealedKeyHash,
+                d.proofsHash,
                 d.submittedAt
             )
         );
     }
 
-    /// @notice The struct hash of the EncryptedKey that `k` describes, addressed to `recipient`.
-    function encryptedKeyHash(address recipient, KeyProof calldata k) internal pure returns (bytes32) {
+    /// @notice The struct hash of the EncryptedKey that seals `ciphertext` under `scheme` to `recipient`, with no unlock:
+    ///         the form of a delivery's `buyerSealedKeyHash`.
+    function sealedKeyHash(address recipient, string calldata scheme, string calldata ciphertext)
+        internal
+        pure
+        returns (bytes32)
+    {
         return keccak256(
             abi.encode(
                 ENCRYPTED_KEY_TYPEHASH,
                 recipient,
-                keccak256(bytes(k.scheme)),
-                keccak256(bytes(k.ciphertext)),
-                keccak256(abi.encode(KEY_UNLOCK_TYPEHASH, k.unlockKindHash, k.unlockRound))
+                keccak256(bytes(scheme)),
+                keccak256(bytes(ciphertext)),
+                keccak256(abi.encode(KEY_UNLOCK_TYPEHASH, EMPTY_HASH, uint256(0)))
             )
         );
     }

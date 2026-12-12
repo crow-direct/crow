@@ -11,7 +11,7 @@ contract EarlyAcceptTest is Base {
 
     function test_pricetoSeller_feeBack_keyReleased_deliveryCarried() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         uint256 b0 = usdc.balanceOf(buyer);
         uint256 s0 = usdc.balanceOf(seller);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
@@ -27,14 +27,14 @@ contract EarlyAcceptTest is Base {
 
     function test_afterOnChainDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         rules.earlyAccept(t, _early(t, id, BUYER_PK), d, _deliverySig(id, d, SELLER_PK), k);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
     function test_refuses_notTheBuyer() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         H.EarlyAccept memory m = _early(t, id, OTHER_PK);
         bytes memory dsig = _deliverySig(id, d, SELLER_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
@@ -43,7 +43,7 @@ contract EarlyAcceptTest is Base {
 
     function test_refuses_aKeyNotInTheDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         k.ciphertext = "an envelope the seller never sealed";
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         bytes memory dsig = _deliverySig(id, d, SELLER_PK);
@@ -53,7 +53,7 @@ contract EarlyAcceptTest is Base {
 
     function test_refuses_secondSettle() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         bytes memory dsig = _deliverySig(id, d, SELLER_PK);
         rules.earlyAccept(t, m, d, dsig, k);
@@ -84,7 +84,7 @@ contract MutualSettleTest is Base {
     /// adds the shares up; the API's parser takes each payee once (`packages/core/src/parse.ts`), so an agent sends one.
     function test_paysAnySplit_feeBackToBuyer_releasesKey() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         uint256 b0 = usdc.balanceOf(buyer);
         uint256 s0 = usdc.balanceOf(seller);
         H.Payout[] memory p = new H.Payout[](3);
@@ -105,7 +105,7 @@ contract MutualSettleTest is Base {
         H.Payout[] memory p = new H.Payout[](1);
         p[0] = H.Payout(buyer, PRICE);
         H.Mutual memory m = _mutual(t, id, p, false, bytes32(0));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         rules.mutualSettle(t, m, _noDelivery(), none);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Settled));
         assertEq(_held(t), 0);
@@ -116,7 +116,7 @@ contract MutualSettleTest is Base {
         H.Payout[] memory p = new H.Payout[](1);
         p[0] = H.Payout(seller, PRICE + FEE);
         H.Mutual memory m = _mutual(t, id, p, false, bytes32(0));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
@@ -127,7 +127,7 @@ contract MutualSettleTest is Base {
         p[0] = H.Payout(seller, PRICE);
         H.Mutual memory m = _mutual(t, id, p, false, bytes32(0));
         m.sellerSignature = m.buyerSignature;
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
@@ -137,7 +137,7 @@ contract MutualSettleTest is Base {
         H.Payout[] memory p = new H.Payout[](1);
         p[0] = H.Payout(seller, PRICE);
         H.Mutual memory m = _mutual(t, id, p, false, bytes32(0));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         rules.mutualSettle(t, m, _noDelivery(), none);
         vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Settled));
         rules.mutualSettle(t, m, _noDelivery(), none);

@@ -34,10 +34,10 @@ contract PinnedSourceTest is Test {
     bytes32 internal constant BEACON_IFACE = 0x91f6b5fa005d7ea75b872d7dc19293167379c43e0e61550f25f9e65db476de28;
     bytes32 internal constant SIM = 0x674a26c77a2803179c8b0e9e2571c2bf16e785126f022e2a3c151cc86b968a41;
     string internal constant PARENT = "test/differential/parent/";
-    bytes32 internal constant PARENT_RULES = 0x237b9c2d12086d82342af3871a7af996911ac3dffbebfecd5e9f10385d9fd950;
-    bytes32 internal constant PARENT_TYPES = 0xebd027de2e8a3ac4c5eb360e50bdfada2dd83cc565b219e3d7a836fe6c1aa1b2;
+    bytes32 internal constant PARENT_RULES = 0xd5d4080745db8bfa7668feb5c875b755749a19bc43512d1c13aeb9634854f98e;
+    bytes32 internal constant PARENT_TYPES = 0x5255c9868e7e82ed0534c216b736560cbe1484cfed87b7865b6c19f5f76091d0;
     bytes32 internal constant PARENT_BEACON_IFACE = 0xd9a32bbbbf432f05199e0fb35c82aff4f944783ffd9fc59816d094fba5db2ae3;
-    bytes32 internal constant PLANTED = 0xb8632f47243a79e13e5e74f94f430d804e623077be2e92bbba653d3c3b04fd78;
+    bytes32 internal constant PLANTED = 0x142c1bef53ce6d2f82ab16820d338adb038792d0db046689ee5252a335535208;
 
     /// The keccak256 the compiler recorded for `source` in the artifact at `artifact`.
     function _compiled(string memory artifact, string memory source) internal view returns (bytes32) {
@@ -58,7 +58,7 @@ contract PinnedSourceTest is Test {
     /// three files the pinned side deploys (the sim beacon is `script/SimBeacon.sol`, unchanged since). Since T-380 the
     /// parent is `73bbafa` (holdback PR 431), whose contracts are R8's last fix as merged in PR 426 (`7a9f1d2`): each of
     /// the three files is `73bbafa:contracts/src/<file>` with one edit (2026-12-10, ADR-0048): the signed `rejectGraceSec` field of
-    /// `Timing`, `afterReject` of the two messages (2026-12-12) and domain 0.9, with no logic, so both sides take the same calls. The values below are the compiler's keccak256 of each file.
+    /// `Timing`, `afterReject` of the two messages (2026-12-12) and domain 0.9, with no logic, and ADR-0046's encodings with its key check in place of the key list, so both sides take the same calls. The values below are the compiler's keccak256 of each file.
     function test_parentIsTheChangesParent() public view {
         string memory a = "HoldbackRules.73bbafa.sol/HoldbackRules.json";
         assertEq(_compiled(a, string.concat(PARENT, "HoldbackRules.73bbafa.sol")), PARENT_RULES, "parent/HoldbackRules");

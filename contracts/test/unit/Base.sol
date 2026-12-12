@@ -37,8 +37,8 @@ contract TypesHarness {
         return H.deliveryHash(i, d);
     }
 
-    function key(address r, H.KeyProof calldata k) external pure returns (bytes32) {
-        return H.encryptedKeyHash(r, k);
+    function key(address r, H.SealedKey calldata k) external pure returns (bytes32) {
+        return H.sealedKeyHash(r, k.scheme, k.ciphertext);
     }
 
     function decision(bytes32 i, address a, H.Terms calldata t, H.Decision calldata m)
@@ -102,7 +102,7 @@ abstract contract Base is Test, DeployPermit2 {
     bytes32 internal constant SEED = keccak256("primary seed");
     bytes32 internal constant SIM_SEED = keccak256("sim seed");
     string internal constant KEY_SCHEME = "x25519-xsalsa20poly1305";
-    string internal constant KEY_CT = "c2VhbGVkLWtleS1mb3ItYnV5ZXI";
+    string internal constant KEY_CT = "buyer-envelope";
 
     uint256 internal salt;
 
@@ -178,6 +178,7 @@ abstract contract Base is Test, DeployPermit2 {
                 disputeJudgeSec: 0,
                 disputeFallbackSec: 0
             }),
+            releaseHash: H.RELEASE_ON_DECISION_AND_KEY,
             remedyHash: keccak256("remedy"),
             disclosureHash: keccak256("disclosure"),
             buyerKeyHash: keccak256("buyer key"),
@@ -290,29 +291,33 @@ abstract contract Base is Test, DeployPermit2 {
 
     // ------------------------------------------------------------ delivery and keys
 
-    function _buyerKey() internal pure returns (H.KeyProof memory k) {
-        k.scheme = KEY_SCHEME;
-        k.ciphertext = "buyer-envelope";
-        k.unlockKindHash = keccak256("");
-        k.unlockRound = 0;
-        k.keyHashes = new bytes32[](3);
-        k.keyHashes[0] = keccak256("primary envelope");
-        k.keyHashes[2] = keccak256("fallback envelope");
-        k.index = 1;
+    function _buyerKey() internal pure returns (H.SealedKey memory k) {
+        (k.scheme, k.ciphertext) = (KEY_SCHEME, KEY_CT);
     }
 
-    /// A delivery whose encryptedKeys hold the buyer's envelope (index 1) among others. Its fields are fixed (the
+    /// A delivery that commits the buyer's sealed key and lists its envelope among others. Its fields are fixed (the
     /// contract never reads submittedAt), so it hashes the same before and after a warp: a signature that names it
     /// (ADR-0029) still names the posted delivery later.
-    function _delivery() internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _keyHash(address to, H.SealedKey memory k) internal pure returns (bytes32) {
+        bytes32 unlock = keccak256(abi.encode(H.KEY_UNLOCK_TYPEHASH, H.EMPTY_HASH, uint256(0)));
+        return keccak256(
+            abi.encode(H.ENCRYPTED_KEY_TYPEHASH, to, keccak256(bytes(k.scheme)), keccak256(bytes(k.ciphertext)), unlock)
+        );
+    }
+
+    function _delivery() internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         k = _buyerKey();
-        k.keyHashes[1] = hx.key(buyer, k);
+        bytes32 committed = _keyHash(buyer, k);
         d = H.Delivery({
             attempt: 1,
             ciphertextHash: keccak256("ciphertext"),
             plaintextSha256Hash: keccak256("sha256:plain"),
             plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
+            encryptedKeysHash: keccak256(
+                abi.encodePacked(keccak256("primary envelope"), committed, keccak256("fallback envelope"))
+            ),
+            buyerSealedKeyHash: committed,
+            proofsHash: keccak256(""),
             submittedAt: 1_790_000_000
         });
     }
@@ -321,12 +326,16 @@ abstract contract Base is Test, DeployPermit2 {
         return _sign(pk, hx.delivery(id, d));
     }
 
-    function _deliver(H.Terms memory t, bytes32 id) internal returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _deliver(H.Terms memory t, bytes32 id) internal returns (H.Delivery memory d, H.SealedKey memory k) {
         (d, k) = _delivery();
         rules.deliver(t, d, _deliverySig(id, d, SELLER_PK));
     }
 
     function _noDelivery() internal pure returns (H.Delivery memory d) {}
+
+    function _posted() internal view returns (H.Delivery memory d) {
+        (d,) = _delivery();
+    }
 
     // ------------------------------------------------------------ decisions
 

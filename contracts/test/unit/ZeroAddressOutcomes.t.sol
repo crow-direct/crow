@@ -21,7 +21,7 @@ contract ZeroAddressOutcomesTest is Base {
         _deliver(t, id);
         uint256 burnedBefore = usdc.balanceOf(address(0));
         uint256 feeBefore = usdc.balanceOf(adjudicator);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
         assertEq(usdc.balanceOf(address(0)) - burnedBefore, PRICE, "the price went to the zero address");
         assertEq(usdc.balanceOf(adjudicator) - feeBefore, FEE, "the primary got its fee");
@@ -39,7 +39,7 @@ contract ZeroAddressOutcomesTest is Base {
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, uint64(t.timing.judgeBy));
         m = _signDecision(t, id, m, address(0), FB_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.warp(t.timing.fallbackBy);
         uint256 before = usdc.balanceOf(t.buyerPaymentAddress);
         rules.triggerDefault(t);

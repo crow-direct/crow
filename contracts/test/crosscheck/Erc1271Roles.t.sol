@@ -87,7 +87,7 @@ contract Erc1271RolesTest is Base {
         (H.Delivery memory d,) = _delivery();
         rules.deliver(t, d, _deliverySig(id, d, SW_PK));
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Delivered));
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
         assertEq(usdc.balanceOf(address(sellerWallet)), PRICE, "the wallet is paid the price");
     }
@@ -143,7 +143,7 @@ contract Erc1271RolesTest is Base {
         _deliver(t, id);
         H.Decision memory m =
             _signDecision(t, id, _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT), address(adjWallet), AW_PK);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
         assertEq(usdc.balanceOf(address(adjWallet)), FEE, "the wallet is paid the fee");
     }
@@ -175,15 +175,15 @@ contract Erc1271RolesTest is Base {
         for (uint256 i; i < modes.length; i++) {
             adjWallet.setMode(modes[i]);
             vm.expectRevert(IHoldbackRules.BadSignature.selector);
-            rules.decide(t, m, _noDelivery(), "");
+            rules.decide(t, m, _posted(), "");
         }
         adjWallet.setMode(0);
         H.Decision memory forged =
             _signDecision(t, id, _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT), address(adjWallet), OTHER_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, forged, _noDelivery(), "");
+        rules.decide(t, forged, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Delivered));
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 

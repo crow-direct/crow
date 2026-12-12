@@ -266,7 +266,7 @@ contract StandingSellerAttackTest is StandingSellerBase {
         assertEq(ss.isValidSignature(rules.typedDataHash(mh), poison), NO);
         m.buyerSignature = _sign(BUYER_PK, mh);
         m.sellerSignature = poison;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         H.Delivery memory dv = _standingDelivery(o);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
         rules.mutualSettle(t, m, dv, k);
@@ -291,12 +291,14 @@ contract StandingSellerAttackTest is StandingSellerBase {
         IS.Fill memory f = _fill(1);
         (H.Terms memory t,) = _take(o, sig, f);
         bytes memory blob = _blob(STANDING_DELIVERY, o, sig, f);
-        for (uint256 i; i < 5; ++i) {
+        for (uint256 i; i < 7; ++i) {
             H.Delivery memory d = _standingDelivery(o);
             if (i == 0) d.ciphertextHash = keccak256("another file");
             else if (i == 1) d.plaintextSha256Hash = keccak256("sha256:another");
             else if (i == 2) d.plaintextMimeHash = keccak256("text/html");
             else if (i == 3) d.encryptedKeysHash = keccak256("envelopes to someone else");
+            else if (i == 4) d.buyerSealedKeyHash = keccak256("a key the seller never committed");
+            else if (i == 5) d.proofsHash = keccak256("a proof");
             else d.submittedAt += 1;
             vm.expectRevert(IHoldbackRules.BadSignature.selector);
             rules.deliver(t, d, blob);
@@ -408,7 +410,7 @@ contract StandingSellerAttackTest is StandingSellerBase {
             else if (i == 33) (v.delivery[0].plaintextMimeHash, termsField) = (keccak256("x10"), false);
             else if (i == 34) (v.delivery[0].encryptedKeysHash, termsField) = (keccak256("x11"), false);
             else if (i == 35) (v.delivery[0].submittedAt, termsField) = (a.delivery[0].submittedAt + 1, false);
-            else (v.delivery, termsField) = (new IS.StandingDelivery[](0), false);
+            else v.delivery = new IS.StandingDelivery[](0);
             bytes32 thV = ss.templateHash(v);
             assertTrue(thV != thA, "the variant is another template");
             assertFalse(ss.revoked(thV));

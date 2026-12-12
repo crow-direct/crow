@@ -68,16 +68,16 @@ contract WithstoodTest is Base {
         vm.warp(t.timing.judgeBy);
         rules.triggerFallback(t);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, primary, _noDelivery(), "");
+        rules.decide(t, primary, _posted(), "");
         // Re-labelled as a fallback decision with the primary's seed: the seed must be the beacon's.
         H.Decision memory relabelled = _decision(H.ROLE_FALLBACK, H.OUTCOME_ACCEPT);
         relabelled = _signDecision(t, id, relabelled, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, relabelled, _noDelivery(), "");
+        rules.decide(t, relabelled, _posted(), "");
         // The honest fallback decision settles.
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, t.timing.judgeBy);
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -90,7 +90,7 @@ contract WithstoodTest is Base {
         p[1] = H.Payout(buyer, PRICE - 1);
         H.Mutual memory m = _mutual(t, id, p);
         H.Delivery memory none;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, none, k);
         assertEq(_held(t), PRICE + FEE);
@@ -105,7 +105,7 @@ contract WithstoodTest is Base {
         p[0] = H.Payout(address(rules), PRICE);
         H.Mutual memory m = _mutual(t, id, p);
         H.Delivery memory none;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, none, k);
         assertEq(usdc.balanceOf(address(rules)), 0, "nothing stranded");
@@ -133,7 +133,7 @@ contract WithstoodTest is Base {
         p[1] = H.Payout(buyer, PRICE - 1_000_000);
         H.Mutual memory m = _mutual(t, id, p);
         H.Delivery memory none;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
 
         // 1. Re-enter the rules contract with the same co-signed settlement.
         r.arm(address(rules), abi.encodeCall(HoldbackRules.mutualSettle, (t, m, none, k)));
@@ -186,7 +186,7 @@ contract WithstoodTest is Base {
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, t.timing.judgeBy);
         m = _signDecision(t, id, m, address(0), OTHER_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.warp(t.timing.fallbackBy);
         rules.triggerDefault(t);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));

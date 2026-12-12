@@ -49,6 +49,7 @@ library HoldbackTypes {
         bytes32 registryHash;
         bytes32 policyHash;
         Timing timing;
+        bytes32 releaseHash;
         bytes32 remedyHash; // struct hash of Remedy
         bytes32 disclosureHash; // struct hash of Disclosure
         bytes32 buyerKeyHash; // keccak256(buyerEncryptionPublicKey)
@@ -85,6 +86,8 @@ library HoldbackTypes {
         bytes32 plaintextSha256Hash; // keccak256(plaintextSha256)
         bytes32 plaintextMimeHash; // keccak256(plaintextMime)
         bytes32 encryptedKeysHash; // keccak256(concat(struct hash of each EncryptedKey))
+        bytes32 buyerSealedKeyHash;
+        bytes32 proofsHash;
         uint64 submittedAt;
     }
 
@@ -119,13 +122,9 @@ library HoldbackTypes {
     }
 
     /// @notice The buyer's envelope inside a delivery's encryptedKeys, with the list's element hashes as proof.
-    struct KeyProof {
+    struct SealedKey {
         string scheme;
         string ciphertext;
-        bytes32 unlockKindHash; // keccak256(unlock.kind), keccak256("") when absent
-        uint64 unlockRound;
-        bytes32[] keyHashes; // struct hash of every EncryptedKey in the delivery, in order
-        uint256 index; // position of the buyer's envelope
     }
 
     struct Payout {
@@ -162,7 +161,7 @@ library HoldbackTypes {
         "Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)";
     string internal constant TIMING_T =
         "Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
-    string internal constant SETTLEMENT_T = "Settlement(string mode,string token)";
+    string internal constant SETTLEMENT_T = "Settlement(string mode,string token,string release)";
 
     bytes32 internal constant TOKEN_AMOUNT_TYPEHASH = keccak256(bytes(TOKEN_AMOUNT_T));
     bytes32 internal constant KEY_UNLOCK_TYPEHASH = keccak256(bytes(KEY_UNLOCK_T));
@@ -207,7 +206,7 @@ library HoldbackTypes {
     );
     bytes32 internal constant DELIVERY_TYPEHASH = keccak256(
         abi.encodePacked(
-            "Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)",
+            "Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,bytes32 buyerSealedKeyHash,bytes[] proofs,uint64 submittedAt)",
             "Ciphertext(string uri,string sha256,uint64 bytes,string cipher)",
             ENCRYPTED_KEY_T,
             KEY_UNLOCK_T
@@ -275,7 +274,7 @@ library HoldbackTypes {
         bytes memory tail = abi.encode(
             adjudicationHash(t, tokenHash),
             timingHash(t.timing),
-            keccak256(abi.encode(SETTLEMENT_TYPEHASH, GUARANTEED_HASH, tokenHash)),
+            keccak256(abi.encode(SETTLEMENT_TYPEHASH, GUARANTEED_HASH, tokenHash, t.releaseHash)),
             t.remedyHash,
             t.disclosureHash,
             t.buyerKeyHash,
@@ -321,19 +320,21 @@ library HoldbackTypes {
                 d.plaintextSha256Hash,
                 d.plaintextMimeHash,
                 d.encryptedKeysHash,
+                d.buyerSealedKeyHash,
+                d.proofsHash,
                 d.submittedAt
             )
         );
     }
 
-    function encryptedKeyHash(address recipient, KeyProof calldata k) internal pure returns (bytes32) {
+    function encryptedKeyHash(address recipient, SealedKey calldata k) internal pure returns (bytes32) {
         return keccak256(
             abi.encode(
                 ENCRYPTED_KEY_TYPEHASH,
                 recipient,
                 keccak256(bytes(k.scheme)),
                 keccak256(bytes(k.ciphertext)),
-                keccak256(abi.encode(KEY_UNLOCK_TYPEHASH, k.unlockKindHash, k.unlockRound))
+                keccak256(abi.encode(KEY_UNLOCK_TYPEHASH, keccak256(""), uint256(0)))
             )
         );
     }

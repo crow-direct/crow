@@ -191,8 +191,9 @@ contract CureHandler is CureBase {
         (, H.Terms memory t, bytes32 id) = _pick(dealSeed);
         IHoldbackRules.Stage before = _stage(id);
         H.Decision memory m = _primary(t, id, accept ? H.OUTCOME_ACCEPT : H.OUTCOME_REJECT);
+        (H.Delivery memory dv,) = _redelivery(_indexOf(id, rules.deliveryHashOf(id)));
         (_reason, _decider) = (1, 1);
-        try rules.decide(t, m, _noDelivery(), "") {
+        try rules.decide(t, m, dv, "") {
             if (block.timestamp >= t.timing.judgeBy) {
                 deadlineMoved++;
                 _flag("a primary decision landed at or after judgeBy");
@@ -207,7 +208,7 @@ contract CureHandler is CureBase {
         (, H.Terms memory t, bytes32 id) = _pick(dealSeed);
         if (_returned[id].length == 0) revert Refused();
         IHoldbackRules.Stage before = _stage(id);
-        (H.Delivery memory d, H.KeyProof memory k) = _redelivery(_indexOf(id, rules.deliveryHashOf(id)));
+        (H.Delivery memory d, H.SealedKey memory k) = _redelivery(_indexOf(id, rules.deliveryHashOf(id)));
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
         (_reason, _decider) = (2, 0);
         try rules.earlyAccept(t, e, d, "", k) {
@@ -236,7 +237,7 @@ contract CureHandler is CureBase {
         bytes32 h = hx.mutual(id, t.token, m);
         m.buyerSignature = _sign(BUYER_PK, h);
         m.sellerSignature = _sign(SELLER_PK, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         bool current = m.deliveryHash == posted;
         (_reason, _decider) = (3, 0);
         try rules.mutualSettle(t, m, _noDelivery(), none) {

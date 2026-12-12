@@ -32,7 +32,7 @@ contract NoAdminFuzzTest is Base {
         // CPP deploys the rules contract's TokenStore clone at the first payout.
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         address store = escrow.getTokenStore(address(rules));
         require(store.code.length > 0, "TokenStore clone not deployed");
         targets = [

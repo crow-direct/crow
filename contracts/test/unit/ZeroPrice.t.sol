@@ -354,7 +354,7 @@ contract ZeroPriceDealTest is Base {
         Bal memory b0 = _bal();
 
         _start();
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         Ev[] memory w = new Ev[](7);
         w[0] = _decided(id, adjudicator, H.ROLE_PRIMARY, H.OUTCOME_ACCEPT, SEED);
         w[1] = _captured(t, FEE, FEE, adjudicator);
@@ -420,7 +420,7 @@ contract ZeroPriceDealTest is Base {
         Bal memory b0 = _bal();
 
         _start();
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         Ev[] memory w = new Ev[](7);
         w[0] = _decided(id, fallbackAdj, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, m.seed);
         w[1] = _captured(t, FEE, FEE, fallbackAdj);
@@ -555,7 +555,7 @@ contract ZeroPriceDealTest is Base {
         Bal memory b0 = _bal();
 
         _start();
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         Ev[] memory w = new Ev[](7);
         w[0] = _decided(id, appealAdj, H.ROLE_APPEAL, H.OUTCOME_ACCEPT, m.seed);
         w[1] = _captured(t, FEE, FEE, appealAdj);
@@ -599,7 +599,7 @@ contract ZeroPriceDealTest is Base {
     /// No capture (the price is 0); the void returns the fee; the seller is paid 0 and the event says 0.
     function test_earlyAccept_carryingTheDelivery_feeBackToBuyer_zeroToSeller() public {
         (H.Terms memory t, bytes32 id) = _fundedZero();
-        (H.Delivery memory dv, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory k) = _delivery();
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         bytes memory dsig = _deliverySig(id, dv, SELLER_PK);
         Bal memory b0 = _bal();
@@ -624,7 +624,7 @@ contract ZeroPriceDealTest is Base {
     /// The same after `deliver`: the call carries the posted delivery, so no `JobSubmitted`.
     function test_earlyAccept_afterDelivery_feeBackToBuyer_zeroToSeller() public {
         (H.Terms memory t, bytes32 id) = _fundedZero();
-        (H.Delivery memory dv, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory dv, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         bytes memory dsig = _deliverySig(id, dv, SELLER_PK);
         Bal memory b0 = _bal();
@@ -667,7 +667,7 @@ contract ZeroPriceDealTest is Base {
 
         H.Decision memory m = _appealDecision(t, id, at, H.OUTCOME_ACCEPT);
         _start();
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         w = new Ev[](7);
         w[0] = _decided(id, appealAdj, H.ROLE_APPEAL, H.OUTCOME_ACCEPT, m.seed);
         w[1] = _captured(t, FEE, FEE, appealAdj);
@@ -724,7 +724,7 @@ contract ZeroPriceDealTest is Base {
         (H.Terms memory t, bytes32 id) = _fundedZero();
         _toFallback(t, id);
         H.Mutual memory m = _mutualMsg(t, id, new H.Payout[](0), false, _postedHash(id));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         Bal memory b0 = _bal();
 
         _start();
@@ -745,7 +745,7 @@ contract ZeroPriceDealTest is Base {
     function test_mutual_beforeDelivery_emptyPayouts_feeBackToBuyer() public {
         (H.Terms memory t, bytes32 id) = _fundedZero();
         H.Mutual memory m = _mutualMsg(t, id, new H.Payout[](0), false, bytes32(0));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         Bal memory b0 = _bal();
 
         _start();
@@ -764,7 +764,7 @@ contract ZeroPriceDealTest is Base {
 
     function test_mutual_afterDelivery_releasesTheKey_feeBackToBuyer() public {
         (H.Terms memory t, bytes32 id) = _fundedZero();
-        (H.Delivery memory dv, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory dv, H.SealedKey memory k) = _deliver(t, id);
         H.Mutual memory m = _mutualMsg(t, id, new H.Payout[](0), true, hx.delivery(id, dv));
         Bal memory b0 = _bal();
 
@@ -789,7 +789,7 @@ contract ZeroPriceDealTest is Base {
         (H.Delivery memory dv,) = _deliver(t, id);
         uint256 at = _escalateChecked(t, id);
         H.Mutual memory m = _mutualMsg(t, id, new H.Payout[](0), false, hx.delivery(id, dv));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         Bal memory b0 = _bal();
 
         _start();
@@ -811,7 +811,7 @@ contract ZeroPriceDealTest is Base {
     /// of 0.
     function test_mutual_refusesAnyPayout() public {
         (H.Terms memory t, bytes32 id) = _fundedZero();
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         H.Payout[] memory one = new H.Payout[](1);
         one[0] = H.Payout(t.sellerPayoutAddress, 1);
         H.Mutual memory m = _mutualMsg(t, id, one, false, bytes32(0));

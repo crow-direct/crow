@@ -44,7 +44,7 @@ contract CureEscalatedAttack is CureBase {
         assertEq(StateOracle.rowOf(s), "P19");
 
         (t, id) = _funded();
-        (, H.KeyProof memory k) = _deliver(t, id);
+        (, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
         (H.Delivery memory d,) = _delivery();
         rules.earlyAccept(t, _early(t, id, BUYER_PK), d, "", k);

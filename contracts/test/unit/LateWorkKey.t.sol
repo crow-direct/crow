@@ -11,21 +11,21 @@ import {Base} from "./Base.sol";
 /// T-346 (ADR-0031 §6b, SC-5b kept): the settlement for late work releases the key of the delivery it names, and
 /// of no other. In Held, from deliverBy, both parties may settle and release the buyer's envelope in the same
 /// transaction (`mutualSettle`, `HoldbackRules.sol`, the `releaseKey` branch). No delivery was posted, so the
-/// contract holds the carried delivery to the hash both parties signed, and the buyer's envelope to that delivery's
-/// key list. These tests pin both checks.
+/// contract holds the carried delivery to the hash both parties signed, and the buyer's envelope to the key that
+/// delivery commits. These tests pin both checks.
 contract LateWorkKeyTest is Base {
-    /// A second delivery: another body, with its own key list, whose buyer envelope is another ciphertext.
-    function _otherDelivery() internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    /// A second delivery: another body, whose buyer envelope is another ciphertext.
+    function _otherDelivery() internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         k = _buyerKey();
         k.ciphertext = "another-buyer-envelope";
-        k.keyHashes[0] = keccak256("another primary envelope");
-        k.keyHashes[1] = hx.key(buyer, k);
         d = H.Delivery({
             attempt: 1,
             ciphertextHash: keccak256("another ciphertext"),
             plaintextSha256Hash: keccak256("sha256:another"),
             plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
+            encryptedKeysHash: keccak256(abi.encodePacked(hx.key(buyer, k))),
+            buyerSealedKeyHash: hx.key(buyer, k),
+            proofsHash: keccak256(""),
             submittedAt: 1_790_000_000
         });
     }
@@ -45,7 +45,7 @@ contract LateWorkKeyTest is Base {
 
     function test_lateWork_releasesTheNamedDeliverysEnvelope() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory dv, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory k) = _delivery();
         H.Mutual memory mu = _late(t, id, dv);
         vm.warp(t.timing.deliverBy);
         vm.recordLogs();
@@ -60,10 +60,9 @@ contract LateWorkKeyTest is Base {
             (uint8 path, string memory scheme, string memory ciphertext) = abi.decode(logs[i].data, (uint8, string, string));
             assertEq(path, rules.KEY_MUTUAL());
             assertEq(scheme, k.scheme);
-            // The envelope released is the one the named delivery's key list holds for the buyer.
+            // The envelope released is the one the named delivery commits to the buyer.
             assertEq(ciphertext, "buyer-envelope");
-            assertEq(hx.key(buyer, k), k.keyHashes[k.index]);
-            assertEq(keccak256(abi.encodePacked(k.keyHashes)), dv.encryptedKeysHash);
+            assertEq(hx.key(buyer, k), dv.buyerSealedKeyHash);
         }
         assertEq(released, 1, "one key released");
         assertEq(uint8(rules.dealOf(id).stage), uint8(IHoldbackRules.Stage.Settled));
@@ -75,30 +74,30 @@ contract LateWorkKeyTest is Base {
     function test_lateWork_refusesAnotherDeliverysKey() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory named,) = _delivery();
-        (H.Delivery memory other, H.KeyProof memory otherKey) = _otherDelivery();
+        (H.Delivery memory other, H.SealedKey memory otherKey) = _otherDelivery();
         H.Mutual memory mu = _late(t, id, named);
         vm.warp(t.timing.deliverBy);
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
         rules.mutualSettle(t, mu, other, otherKey);
     }
 
-    /// The carried delivery is the named one, but the envelope is proven against another delivery's key list.
-    function test_lateWork_refusesAnEnvelopeFromAnotherKeyList() public {
+    /// The carried delivery is the named one, but the key is the one another delivery commits.
+    function test_lateWork_refusesTheKeyAnotherDeliveryCommits() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory named,) = _delivery();
-        (, H.KeyProof memory otherKey) = _otherDelivery();
+        (, H.SealedKey memory otherKey) = _otherDelivery();
         H.Mutual memory mu = _late(t, id, named);
         vm.warp(t.timing.deliverBy);
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
         rules.mutualSettle(t, mu, named, otherKey);
     }
 
-    /// The named delivery's key list, but an envelope at another index: one sealed to another recipient.
+    /// The named delivery commits a key sealed to another recipient: nothing is released to the buyer.
     function test_lateWork_refusesAnotherRecipientsEnvelope() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory dv, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory k) = _delivery();
+        dv.buyerSealedKeyHash = hx.key(adjudicator, k);
         H.Mutual memory mu = _late(t, id, dv);
-        k.index = 0; // the primary's envelope slot
         vm.warp(t.timing.deliverBy);
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
         rules.mutualSettle(t, mu, dv, k);
@@ -113,7 +112,7 @@ contract LateWorkKeyTest is Base {
         bytes32 h = hx.mutual(id, t.token, mu);
         mu.buyerSignature = _sign(BUYER_PK, h);
         mu.sellerSignature = _sign(SELLER_PK, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.warp(t.timing.deliverBy);
         vm.recordLogs();
         rules.mutualSettle(t, mu, dv, none);

@@ -73,7 +73,7 @@ contract Erc1271GasBurnTest is SignerBase {
         _deliver(t, id);
         H.Decision memory m =
             _signDecision(t, id, _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT), address(w), AW_PK);
-        bytes memory data = abi.encodeCall(HoldbackRules.decide, (t, m, _noDelivery(), bytes("")));
+        bytes memory data = abi.encodeCall(HoldbackRules.decide, (t, m, _posted(), bytes("")));
 
         w.setMode(BURN);
         _refusedAtBothLimits(t, id, data, "decide");
@@ -96,7 +96,7 @@ contract Erc1271GasBurnTest is SignerBase {
         t.buyer = address(w);
         t.buyerPaymentAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BW_PK, SELLER_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SELLER_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SELLER_PK);
         bytes memory data =
             abi.encodeCall(HoldbackRules.earlyAccept, (t, _earlyFor(t, id, d, BW_PK), d, bytes(""), k));
 
@@ -105,7 +105,7 @@ contract Erc1271GasBurnTest is SignerBase {
         _is(id, IHoldbackRules.Stage.Delivered);
 
         uint256 sellerBefore = usdc.balanceOf(seller);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), d, "");
         _is(id, IHoldbackRules.Stage.Released);
         assertEq(usdc.balanceOf(seller) - sellerBefore, PRICE);
     }

@@ -118,7 +118,7 @@ contract Eip7702SignersTest is SignerBase {
     /// the fee returns to the buyer.
     function test_delegatedBuyer_selfKeyCode_plainEarlyAcceptKeepsWorking() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
 
         _delegate(BUYER_PK, address(selfKey));
@@ -139,7 +139,7 @@ contract Eip7702SignersTest is SignerBase {
         _deliver(t, id);
         _is(id, IHoldbackRules.Stage.Delivered);
         uint256 sellerBefore = usdc.balanceOf(seller);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         _is(id, IHoldbackRules.Stage.Released);
         assertEq(usdc.balanceOf(seller) - sellerBefore, PRICE);
         assertEq(usdc.balanceOf(adjudicator), FEE);
@@ -157,13 +157,13 @@ contract Eip7702SignersTest is SignerBase {
 
         _delegate(ADJ_PK, address(executorOnly));
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         _is(id, IHoldbackRules.Stage.Delivered);
 
         vm.warp(t.timing.judgeBy);
         rules.triggerFallback(t);
         uint256 sellerBefore = usdc.balanceOf(seller);
-        rules.decide(t, _fallbackDecision(t, id, H.OUTCOME_ACCEPT, fallbackAdj, FB_PK), _noDelivery(), "");
+        rules.decide(t, _fallbackDecision(t, id, H.OUTCOME_ACCEPT, fallbackAdj, FB_PK), _posted(), "");
         _is(id, IHoldbackRules.Stage.Released);
         assertEq(usdc.balanceOf(seller) - sellerBefore, PRICE);
         assertEq(usdc.balanceOf(fallbackAdj), FEE);

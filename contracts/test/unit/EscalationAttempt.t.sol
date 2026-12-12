@@ -56,7 +56,7 @@ contract EscalationAttemptTest is Base {
         m.attempt = 2;
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_primaryCarryingTheDelivery_refusesAnotherAttempt() public {

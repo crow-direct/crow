@@ -23,7 +23,7 @@ contract CureStaleSignaturesAttack is CureBase {
         m.sellerSignature = _sign(SELLER_PK, h);
     }
 
-    function _noKey() internal pure returns (H.KeyProof memory k) {}
+    function _noKey() internal pure returns (H.SealedKey memory k) {}
 
     function test_aReturnDoesNotReviveAPreDeliverySettlement_soTheBuyerAloneCannotEndTheCure() public {
         (H.Terms memory t, bytes32 id) = _funded();
@@ -76,7 +76,7 @@ contract CureStaleSignaturesAttack is CureBase {
 
     function test_held_returnedDelivery_afterEscrowExpiry_endsByTheReclaim() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
         AuthCaptureEscrow.PaymentInfo memory pi = _pi(t);
         vm.warp(pi.authorizationExpiry);

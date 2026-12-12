@@ -495,7 +495,7 @@ contract DrandRedTeamTest is Base {
         (H.Terms memory t, bytes32 id) = _toFallback();
         H.Decision memory m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND, FALLBACK_SIG);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
-        bytes memory callData = abi.encodeCall(rules.decide, (t, m, _noDelivery(), ""));
+        bytes memory callData = abi.encodeCall(rules.decide, (t, m, _posted(), ""));
 
         uint256 saidInvalid;
         uint256 saidShort;
@@ -563,7 +563,7 @@ contract DrandRedTeamTest is Base {
         assertEq(m.signature.length, 0, "nobody signed this decision");
 
         uint256 g = gasleft();
-        try rules.decide(t, m, _noDelivery(), "") {
+        try rules.decide(t, m, _posted(), "") {
             fail();
         } catch (bytes memory err) {
             uint256 outsideG1 = g - gasleft();
@@ -576,7 +576,7 @@ contract DrandRedTeamTest is Base {
         m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND, APPEAL_SIG);
         m.deliveryHash = _namedDelivery(id);
         g = gasleft();
-        try rules.decide(t, m, _noDelivery(), "") {
+        try rules.decide(t, m, _posted(), "") {
             fail();
         } catch (bytes memory err) {
             uint256 wrongPoint = g - gasleft();
@@ -588,7 +588,7 @@ contract DrandRedTeamTest is Base {
         m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND + 1, ORDER_11);
         m.deliveryHash = _namedDelivery(id);
         g = gasleft();
-        try rules.decide(t, m, _noDelivery(), "") {
+        try rules.decide(t, m, _posted(), "") {
             fail();
         } catch (bytes memory err) {
             uint256 wrongRound = g - gasleft();
@@ -694,13 +694,13 @@ contract DrandRedTeamTest is Base {
         H.Decision memory old = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, JUDGEBY_ROUND, JUDGEBY_SIG);
         old = _signDecision(t, id, old, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, old, _noDelivery(), "");
+        rules.decide(t, old, _posted(), "");
 
         vm.warp(_timeOf(FALLBACK_ROUND));
         assertEq(block.timestamp, uint256(t.timing.judgeBy) + 31);
         H.Decision memory m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND, FALLBACK_SIG);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -782,7 +782,7 @@ contract DrandRedTeamTest is Base {
         vm.mockCallRevert(address(0x0f), bytes(""), bytes(""));
         _refused(FALLBACK_ROUND, FALLBACK_SIG);
         vm.expectRevert(INVALID);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         uint256 buyerBefore = usdc.balanceOf(buyer);
         vm.warp(t.timing.fallbackBy);
         rules.triggerDefault(t);

@@ -27,8 +27,8 @@ contract StandingSellerTest is StandingSellerBase {
         rules.deliver(t1, _standingDelivery(o), _blob(STANDING_DELIVERY, o, sig, f1));
         vm.prank(buyer);
         rules.deliver(t2, _standingDelivery(o), _blob(STANDING_DELIVERY, o, sig, f2));
-        rules.decide(t1, _primary(t1, id1, H.OUTCOME_ACCEPT), _noDelivery(), "");
-        rules.decide(t2, _primary(t2, id2, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t1, _primary(t1, id1, H.OUTCOME_ACCEPT), _standingDelivery(o), "");
+        rules.decide(t2, _primary(t2, id2, H.OUTCOME_ACCEPT), _standingDelivery(o), "");
         assertEq(usdc.balanceOf(payout), 2 * PRICE, "paid twice to the payout address");
         assertEq(usdc.balanceOf(address(ss)), 0, "the seller contract holds nothing");
         assertEq(usdc.balanceOf(key), 0, "the key holds nothing");
@@ -56,9 +56,13 @@ contract StandingSellerTest is StandingSellerBase {
     function test_workOffer_keyDeliversPerBuyer() public {
         IS.StandingOffer memory o = _workOffer();
         (H.Terms memory t, bytes32 id) = _take(o, _offerSig(o, KEY_PK), _fill(1));
-        (H.Delivery memory d,) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
+        d.buyerSealedKeyHash = hx.key(t.buyer, k);
         rules.deliver(t, d, _sign(KEY_PK, hx.delivery(id, d)));
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        assertEq(t.releaseHash, H.RELEASE_ON_DECISION_AND_KEY);
+        H.Decision memory m = _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT);
+        m.keyCiphertext = k.ciphertext;
+        rules.decide(t, _signDecision(t, id, m, adjudicator, ADJ_PK), d, "");
         assertEq(usdc.balanceOf(payout), PRICE);
     }
 
@@ -86,7 +90,7 @@ contract StandingSellerTest is StandingSellerBase {
         bytes32 mh = hx.mutual(id, t.token, m);
         m.buyerSignature = _sign(BUYER_PK, mh);
         m.sellerSignature = _sign(KEY_PK, mh);
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         rules.mutualSettle(t, m, _noDelivery(), k);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Settled));
     }
@@ -282,7 +286,7 @@ contract StandingSellerTest is StandingSellerBase {
             ss.termsOf(o, f2), _blob(TAKE, o, sig, f2), abi.encodeWithSelector(IHoldbackRules.BadSignature.selector)
         );
         rules.deliver(t1, _standingDelivery(o), _blob(STANDING_DELIVERY, o, sig, f));
-        rules.decide(t1, _primary(t1, id1, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t1, _primary(t1, id1, H.OUTCOME_ACCEPT), _standingDelivery(o), "");
         assertEq(usdc.balanceOf(payout), PRICE);
     }
 
@@ -319,7 +323,7 @@ contract StandingSellerTest is StandingSellerBase {
         vm.prank(key);
         ss.retire("");
         rules.deliver(t1, _standingDelivery(o), _blob(STANDING_DELIVERY, o, sig, f1));
-        rules.decide(t1, _primary(t1, id1, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t1, _primary(t1, id1, H.OUTCOME_ACCEPT), _standingDelivery(o), "");
         assertEq(usdc.balanceOf(payout), PRICE);
         H.Mutual memory m;
         m.payouts = new H.Payout[](1);
@@ -329,7 +333,7 @@ contract StandingSellerTest is StandingSellerBase {
         bytes32 mh = hx.mutual(id2, t2.token, m);
         m.buyerSignature = _sign(BUYER_PK, mh);
         m.sellerSignature = _sign(KEY_PK, mh);
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         rules.mutualSettle(t2, m, _noDelivery(), k);
         assertEq(uint8(_stage(id2)), uint8(IHoldbackRules.Stage.Settled));
     }

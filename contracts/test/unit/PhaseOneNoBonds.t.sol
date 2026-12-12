@@ -242,7 +242,7 @@ contract PhaseOneNoBondsTest is Base {
 
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         OldH.Appeal memory a = OldH.Appeal({
             appellant: 0,
             groundsHash: keccak256("fails check rows"),
@@ -272,7 +272,7 @@ contract PhaseOneNoBondsTest is Base {
     function test_decisionOnAReleasedDeal_revertsWrongStage() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         uint64 round = uint64(rules.dealOf(id).t1) + 1;
         vm.warp(round);
         uint256 b0 = usdc.balanceOf(buyer);
@@ -297,7 +297,7 @@ contract PhaseOneNoBondsTest is Base {
         (m.keyScheme, m.keyCiphertext) = ("", "");
         m = _signDecision(t, id, m, appealAdj, AP_PK);
         vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Refunded));
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
     }
 }

@@ -26,9 +26,9 @@ contract StandingOfferVectorsTest is Test {
     bytes32 internal constant REVOKE_DIGEST = 0x54665552885cc418315cea2889361bb1ba9c258f103b57cb71c8a9b658dd9dc6;
     bytes32 internal constant RETIRE_DIGEST = 0x1ff100a7dc122be06ffd4044bfba7a3c4eb154996b5f7550ea4bb7d7a6d8c10f;
     bytes32 internal constant TAKE_NONCE = 0x1ba82909d8cf26f69d49eea5f5442d1ccfa352b47b46d62921b9c10572daf1b5;
-    bytes32 internal constant TAKE_ID = 0x92b150f3e8b4dd949160f381695a2921610b76d10bb216b994af7b5bccf8ac09;
-    bytes32 internal constant TAKE_TERMS_DIGEST = 0x4060c3f171b53c9bc58cbcfed37278bc79138a71b51fdc6bb8312809167ff76d;
-    bytes32 internal constant TAKE_DELIVERY_HASH = 0x0b4859fb29f3bb23efa4a1dbab7f561df3042f264cf87291793b7173ababdfac;
+    bytes32 internal constant TAKE_ID = 0x085cd6d0c1974416e189ba6fb5511e9b27bceac0f75589ec26b52f365aea2848;
+    bytes32 internal constant TAKE_TERMS_DIGEST = 0x516b986f964522cc2cdf237e43804eaa6edf4d1c71235cf20539042635362341;
+    bytes32 internal constant TAKE_DELIVERY_HASH = 0x661a574dd6cbc90c88064b187c0bf7c7e19fef760bd51b9d02cd4cb88e6dd914;
 
     HoldbackStandingSeller internal ss;
 
@@ -164,6 +164,8 @@ contract StandingOfferVectorsTest is Test {
             plaintextSha256Hash: _offer().delivery[0].plaintextSha256Hash,
             plaintextMimeHash: _offer().delivery[0].plaintextMimeHash,
             encryptedKeysHash: _offer().delivery[0].encryptedKeysHash,
+            buyerSealedKeyHash: bytes32(0),
+            proofsHash: keccak256(""),
             submittedAt: _offer().delivery[0].submittedAt
         });
         assertEq(ss.deliveryHash(TAKE_ID, d), TAKE_DELIVERY_HASH);

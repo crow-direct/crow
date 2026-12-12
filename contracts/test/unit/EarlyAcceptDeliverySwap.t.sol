@@ -15,16 +15,17 @@ contract EarlyAcceptDeliverySwapTest is Base {
     event KeyReleased(bytes32 indexed id, address indexed recipient, uint8 path, string scheme, string ciphertext);
 
     /// A second seller-signed attempt-1 delivery with other content and another buyer envelope.
-    function _otherDelivery() internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _otherDelivery() internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         k = _buyerKey();
         k.ciphertext = "an envelope the buyer never opened";
-        k.keyHashes[1] = hx.key(buyer, k);
         d = H.Delivery({
             attempt: 1,
             ciphertextHash: keccak256("other ciphertext"),
             plaintextSha256Hash: keccak256("sha256:other"),
             plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
+            encryptedKeysHash: keccak256(abi.encodePacked(hx.key(buyer, k))),
+            buyerSealedKeyHash: hx.key(buyer, k),
+            proofsHash: keccak256(""),
             submittedAt: uint64(block.timestamp)
         });
     }
@@ -34,8 +35,8 @@ contract EarlyAcceptDeliverySwapTest is Base {
     /// swap is refused, and the buyer's accept settles only with A.
     function test_regression_early_accept_paired_with_another_signed_delivery_after_onchain_deliver() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory a, H.KeyProof memory ka) = _deliver(t, id); // A is the delivery on chain
-        (H.Delivery memory b, H.KeyProof memory kb) = _otherDelivery();
+        (H.Delivery memory a, H.SealedKey memory ka) = _deliver(t, id); // A is the delivery on chain
+        (H.Delivery memory b, H.SealedKey memory kb) = _otherDelivery();
         assertTrue(hx.delivery(id, a) != hx.delivery(id, b));
         H.EarlyAccept memory m = _early(t, id, BUYER_PK); // names A, the posted delivery
         bytes memory sigB = _deliverySig(id, b, SELLER_PK);
@@ -54,7 +55,7 @@ contract EarlyAcceptDeliverySwapTest is Base {
     /// no delivery is recorded.
     function test_regression_early_accept_in_held_records_a_delivery_the_buyer_never_saw() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory b, H.KeyProof memory kb) = _otherDelivery();
+        (H.Delivery memory b, H.SealedKey memory kb) = _otherDelivery();
         H.EarlyAccept memory m = _early(t, id, BUYER_PK); // names `_delivery()`, the one the buyer opened
         assertTrue(m.deliveryHash != hx.delivery(id, b));
         bytes memory sigB = _deliverySig(id, b, SELLER_PK);

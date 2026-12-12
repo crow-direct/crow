@@ -35,7 +35,7 @@ contract PartiesOnlyPayoutTest is Base {
         p[2] = H.Payout(buyer, 10_000_000);
         H.Mutual memory m = _mutual(t, id, p);
         H.Delivery memory none;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         uint256 s0 = usdc.balanceOf(seller);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, none, k);
@@ -52,7 +52,7 @@ contract PartiesOnlyPayoutTest is Base {
         p[0] = H.Payout(THIRD, PRICE);
         H.Mutual memory m = _mutual(t, id, p);
         H.Delivery memory none;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, none, k);
         assertEq(_held(t), PRICE + FEE);
@@ -61,7 +61,7 @@ contract PartiesOnlyPayoutTest is Base {
     /// After a delivery, with the key: still refused for the third address, and the key is not released.
     function test_thirdPartyPayout_withKey_refused_noKeyReleased() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.Payout[] memory p = new H.Payout[](2);
         p[0] = H.Payout(THIRD, 1);
         p[1] = H.Payout(seller, PRICE - 1);
@@ -89,7 +89,7 @@ contract PartiesOnlyPayoutTest is Base {
         p[1] = H.Payout(buyer, PRICE - 20_000_000);
         H.Mutual memory m = _mutual(t, id, p);
         H.Delivery memory none;
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         uint256 b0 = usdc.balanceOf(buyer);
         uint256 s0 = usdc.balanceOf(seller);
         vm.recordLogs();

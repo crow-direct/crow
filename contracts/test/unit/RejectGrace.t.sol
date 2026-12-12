@@ -23,7 +23,7 @@ abstract contract GraceBase is CureBase {
 
     function _rejected(uint64 grace)
         internal
-        returns (H.Terms memory t, bytes32 id, H.Delivery memory d, H.KeyProof memory k)
+        returns (H.Terms memory t, bytes32 id, H.Delivery memory d, H.SealedKey memory k)
     {
         (t, id) = _fundedWithGrace(grace);
         (d, k) = _deliver(t, id);
@@ -45,7 +45,7 @@ abstract contract GraceBase is CureBase {
         m.sellerSignature = _sign(SELLER_PK, h);
     }
 
-    function _noProof() internal pure returns (H.KeyProof memory k) {}
+    function _noProof() internal pure returns (H.SealedKey memory k) {}
 
     function _word(bytes32 id) internal view returns (IHoldbackRules.Deal memory) {
         return rules.dealOf(id);
@@ -152,7 +152,7 @@ contract RejectGraceTest is GraceBase {
             setUp();
             uint8 role = ROLES[i];
             (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
-            (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+            (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
             _rejectAs(role, t, id);
             uint256 sellerBefore = usdc.balanceOf(seller);
             uint256 buyerBefore = usdc.balanceOf(buyer);
@@ -175,7 +175,7 @@ contract RejectGraceTest is GraceBase {
         for (uint256 i; i < 3; i++) {
             setUp();
             (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
-            (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+            (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
             H.Mutual memory half = _settlement(t, id, PRICE / 2);
             H.EarlyAccept memory early = _early(t, id, BUYER_PK);
             uint256 sellerBefore = usdc.balanceOf(seller);
@@ -198,7 +198,7 @@ contract RejectGraceTest is GraceBase {
 
     function test_aRejectJustAheadOfTheBuyersAccept_inTheSameBlock_endsTheAccept() public {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory sent = _early(t, id, BUYER_PK);
         uint256 sellerBefore = usdc.balanceOf(seller);
         uint256 at = block.number;
@@ -213,7 +213,7 @@ contract RejectGraceTest is GraceBase {
 
     function test_aMessageForAfterAReject_waitsForTheReject() public {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
         e.afterReject = true;
         e.signature = _sign(BUYER_PK, hx.early(id, buyer, e));
@@ -302,7 +302,7 @@ contract RejectGraceTest is GraceBase {
     }
 
     function test_acceptAndSettle_fromTheGraceEnd_areRefused() public {
-        (H.Terms memory t, bytes32 id, H.Delivery memory d, H.KeyProof memory k) = _rejected(GRACE);
+        (H.Terms memory t, bytes32 id, H.Delivery memory d, H.SealedKey memory k) = _rejected(GRACE);
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
         H.Mutual memory m = _settlement(t, id, PRICE);
         vm.warp(block.timestamp + GRACE);
@@ -323,7 +323,7 @@ contract RejectGraceTest is GraceBase {
         _expectWrongStage(r);
         rules.deliver(t, d, sig);
         _expectWrongStage(r);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         _expectWrongStage(r);
         rules.decide(t, c, _noDelivery(), "");
         _expectWrongStage(r);
@@ -335,7 +335,7 @@ contract RejectGraceTest is GraceBase {
     }
 
     function test_acceptAfterReject_needsTheBuyerThePostedDeliveryAndItsKey() public {
-        (H.Terms memory t, bytes32 id, H.Delivery memory d, H.KeyProof memory k) = _rejected(GRACE);
+        (H.Terms memory t, bytes32 id, H.Delivery memory d, H.SealedKey memory k) = _rejected(GRACE);
         H.EarlyAccept memory bad = _early(t, id, SELLER_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
         rules.earlyAccept(t, bad, d, "", k);
@@ -345,7 +345,7 @@ contract RejectGraceTest is GraceBase {
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.earlyAccept(t, e, other, "", k);
 
-        H.KeyProof memory wrong = k;
+        H.SealedKey memory wrong = k;
         wrong.ciphertext = "another envelope";
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
         rules.earlyAccept(t, e, d, "", wrong);
@@ -355,7 +355,7 @@ contract RejectGraceTest is GraceBase {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
         _deliver(t, id);
         uint256 sellerBefore = usdc.balanceOf(seller);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         _assertWord(
             id, IHoldbackRules.Stage.Released, IHoldbackRules.Reason.Decided, IHoldbackRules.Decider.Primary, "accept"
         );
@@ -394,7 +394,7 @@ contract RejectGraceTest is GraceBase {
             H.Terms memory t = _terms();
             t.timing.rejectGraceSec = type(uint32).max;
             bytes32 id = _fund(t);
-            (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+            (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
             vm.warp(t.timing.judgeBy);
             rules.triggerFallback(t);
             vm.warp(t.timing.fallbackBy - 1);
@@ -455,7 +455,7 @@ contract RejectGraceTest is GraceBase {
             if (i % 2 == 0) t.price = 0;
             else t.fee = 0;
             bytes32 id = _fund(t);
-            (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+            (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
             uint256 sellerBefore = usdc.balanceOf(seller);
             uint256 buyerBefore = usdc.balanceOf(buyer);
             _reject(t, id);
@@ -497,7 +497,7 @@ contract RejectGraceTest is GraceBase {
 
     function test_cureThenReject_holdsTheRedelivery_andTheReturnedOneCannotBeAccepted() public {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
-        (H.Delivery memory first, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory first, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory forFirst = _early(t, id, BUYER_PK);
         _applyPrimaryCure(t, id);
         H.Delivery memory second = _redeliver(t, id, 1);

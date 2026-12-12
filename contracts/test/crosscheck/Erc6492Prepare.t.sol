@@ -119,7 +119,7 @@ contract Erc6492PrepareTest is Base {
     function test_defense_prepareCallCannotReachAnyMoneyPath_fundingCompletes() public {
         H.Terms memory t = _terms();
         bytes32 id = hx.id(t);
-        (H.Delivery memory dv, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory k) = _delivery();
         bytes memory dSig = _deliverySig(id, dv, SELLER_PK);
 
         // (1) early accept, carrying the delivery
@@ -154,7 +154,7 @@ contract Erc6492PrepareTest is Base {
         bytes32 muHash = hx.mutual(id, t.token, mu);
         mu.buyerSignature = _sign(BUYER_PK, muHash);
         mu.sellerSignature = _sign(SELLER_PK, muHash);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         probe.add(address(rules), abi.encodeCall(HoldbackRules.mutualSettle, (t, mu, _noDelivery(), none)));
         // (4) direct CPP calls from a stranger are refused by onlySender regardless
         probe.add(address(escrow), abi.encodeCall(AuthCaptureEscrow.void, (_pi(t))));

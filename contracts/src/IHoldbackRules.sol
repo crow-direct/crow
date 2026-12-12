@@ -321,8 +321,8 @@ interface IHoldbackRules {
     ///         (another delivery, attempt, role, outcome or payout address). Each function lists its cases.
     error InvalidMessage();
 
-    /// @notice The buyer's key proof fails: the envelope is not the buyer's, is not in the delivery's list, or the
-    ///         list does not hash to the delivery's `encryptedKeysHash`; or the carried delivery is not the one named.
+    /// @notice The key is not the one the delivery commits to the buyer (`buyerSealedKeyHash`), or the delivery in the
+    ///         call is not the one the message names.
     error BadKeyProof();
 
     /// @notice A decision's seed is wrong: the primary's does not open its seed commitment, or the fallback's or
@@ -478,7 +478,9 @@ interface IHoldbackRules {
     ///         until `deliverBy`; the same panel, still secret, judges whichever delivery reaches it.
     /// @dev In Held the call must be an accept or a cure and carry the delivery it is about, seller-signed, before
     ///      `deliverBy`; the deal moves to Delivered first. A reject or an escalation needs the delivery posted by
-    ///      `deliver`. Outside Held `dv` and `sellerSignature` are ignored. The fallback's seed
+    ///      `deliver`. Outside Held `sellerSignature` is ignored, and `dv` is read only for an accept, which must carry
+    ///      the posted delivery: the accept pays only with the key that delivery commits to the buyer, and with any
+    ///      key only where the terms say `on_decision` and it commits none (ADR-0046). The fallback's seed
     ///      comes from the first beacon round published after `judgeBy − 1 + BEACON_MARGIN`; the appeal
     ///      adjudicator's from the first published after `t1 + BEACON_MARGIN`.
     ///      Refuses with
@@ -494,14 +496,16 @@ interface IHoldbackRules {
     ///        a seed, a beacon field, escalation keys, a key scheme, or an `expiresAt` after `deliverBy`;
     ///      - `DeadlinePassed` at or after the role's deadline, and for a cure at or after `deliverBy`;
     ///      - `BadSeed` when the seed is wrong (see the error), and the beacon's own error when its proof fails;
-    ///      - `BadSignature` when the adjudicator's signature fails.
+    ///      - `BadSignature` when the adjudicator's signature fails;
+    ///      - `BadKeyProof`, on an accept, when `dv` is not the delivery the decision names or the decision's key is
+    ///        not the one it commits.
     ///      Emits `JobSubmitted` (in Held, and `Redelivered` after a return) and `Decided`; then, on an accept,
     ///      `JobCompleted`, `PaymentReleased` and `KeyReleased`; on a reject, `JobRejected` and `Refunded`, or
     ///      `RejectHeld` in place of `Refunded` when the terms set a grace period; on either,
     ///      `FeePaid` when the fee is above zero; on a cure, `ReturnedForCure`.
     /// @param t The deal's settlement view.
     /// @param m The signed decision.
-    /// @param dv The delivery judged, when the deal is in Held; ignored otherwise.
+    /// @param dv The delivery judged, when the deal is in Held or the decision accepts; ignored otherwise.
     /// @param sellerSignature The seller's signature over `dv`, when the deal is in Held; ignored otherwise.
     function decide(H.Terms calldata t, H.Decision calldata m, H.Delivery calldata dv, bytes calldata sellerSignature)
         external;
@@ -524,7 +528,7 @@ interface IHoldbackRules {
     ///        `DeliveryReturned`, `BadSignature`);
     ///      - `InvalidMessage` when `afterReject` is true outside Rejected or false in it, when the message's attempt or
     ///        delivery hash is not the carried delivery's, or when the carried delivery is not the posted one;
-    ///      - `BadKeyProof` when the key proof fails;
+    ///      - `BadKeyProof` when `k` is not the key the delivery commits;
     ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the price is above 0: the call has
     ///        no deadline of its own, but the escrow refuses the capture;
     ///      - the escrow's `ZeroAuthorization` when the price is 0, the fee is above 0 and the payment address has
@@ -536,13 +540,13 @@ interface IHoldbackRules {
     /// @param m The buyer's signed early accept.
     /// @param dv The delivery the buyer opened.
     /// @param sellerSignature The seller's signature over `dv`, when the deal is in Held; ignored otherwise.
-    /// @param k The buyer's envelope and the delivery's list of envelope hashes.
+    /// @param k The content key sealed to the buyer, as the delivery commits it.
     function earlyAccept(
         H.Terms calldata t,
         H.EarlyAccept calldata m,
         H.Delivery calldata dv,
         bytes calldata sellerSignature,
-        H.KeyProof calldata k
+        H.SealedKey calldata k
     ) external;
 
     /// @notice Applies a settlement both parties signed to a funded deal that has not closed (ADR-0019): the payouts
@@ -563,7 +567,7 @@ interface IHoldbackRules {
     ///        in Held from `deliverBy`, a settlement with `releaseKey` may name late work, a delivery that was never
     ///        returned; when a payout is zero or names another address; or when the payouts do not add up to the price;
     ///      - `BadSignature` when the buyer's or the seller's signature fails;
-    ///      - `BadKeyProof`, with `releaseKey`, when `dv` is not the named delivery or the key proof fails;
+    ///      - `BadKeyProof`, with `releaseKey`, when `dv` is not the named delivery or `k` is not the key it commits;
     ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the seller's share is above 0, and
     ///        its `ZeroAuthorization` when the payment address has already reclaimed the hold: the call has no
     ///        deadline of its own.
@@ -572,8 +576,8 @@ interface IHoldbackRules {
     /// @param t The deal's settlement view.
     /// @param m The settlement, signed by the buyer and the seller.
     /// @param dv The named delivery, read only with `releaseKey`.
-    /// @param k The buyer's envelope and the delivery's list of envelope hashes, read only with `releaseKey`.
-    function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.KeyProof calldata k)
+    /// @param k The content key sealed to the buyer, as the delivery commits it. Read only with `releaseKey`.
+    function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.SealedKey calldata k)
         external;
 
     /// @notice Timeout: nothing was delivered on chain by `deliverBy`, or the last delivery was returned for cure and

@@ -44,12 +44,12 @@ contract EscalationSeedAttemptTest is Base {
         assertTrue(m.seed != honest, "attempt 7 names a different panel");
         m = _signDecision(t, id, m, appealAdj, AP_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Escalated), "nothing settled");
 
         H.Decision memory ok = _appealWithAttempt(id, H.OUTCOME_ACCEPT, at + 1, 1);
         assertEq(ok.seed, honest);
-        rules.decide(t, _signDecision(t, id, ok, appealAdj, AP_PK), _noDelivery(), "");
+        rules.decide(t, _signDecision(t, id, ok, appealAdj, AP_PK), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
         assertEq(rules.dealOf(id).attempt, 1, "the chain records delivery attempt 1");
     }
@@ -91,6 +91,6 @@ contract EscalationSeedAttemptTest is Base {
         m.seed = hx.panelSeed(id, H.ROLE_FALLBACK, 7, m.beaconValue);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 }

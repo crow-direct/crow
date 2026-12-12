@@ -110,22 +110,23 @@ abstract contract SignerBase is Base {
     }
 
     /// Base's `_delivery()` with the buyer envelope keyed to `recipient` (the terms' buyer, wallet or not).
-    function _deliveryFor(address recipient) internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _deliveryFor(address recipient) internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         k = _buyerKey();
-        k.keyHashes[1] = hx.key(recipient, k);
         d = H.Delivery({
             attempt: 1,
             ciphertextHash: keccak256("ciphertext"),
             plaintextSha256Hash: keccak256("sha256:plain"),
             plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
+            encryptedKeysHash: keccak256(abi.encodePacked(hx.key(recipient, k))),
+            buyerSealedKeyHash: hx.key(recipient, k),
+            proofsHash: keccak256(""),
             submittedAt: 1_790_000_000
         });
     }
 
     function _deliverAs(H.Terms memory t, bytes32 id, uint256 sellerPk)
         internal
-        returns (H.Delivery memory d, H.KeyProof memory k)
+        returns (H.Delivery memory d, H.SealedKey memory k)
     {
         (d, k) = _deliveryFor(t.buyer);
         rules.deliver(t, d, _deliverySig(id, d, sellerPk));

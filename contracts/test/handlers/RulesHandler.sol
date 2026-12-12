@@ -114,6 +114,7 @@ contract RulesHandler is Base {
     uint256 public strangerSuccess; // a direct call to CPP's operator functions on a Holdback hold succeeded
     uint256 public timeoutMismatch; // a timeout succeeded before its deadline, or was refused when due
     uint256 public keyWithoutPayment; // a KeyReleased on a deal that does not stand Released or Settled
+    uint256 public keyNotCommitted;
     // T-336 (known issue G-5): the liveness counter. Every delivery that lands, whichever call carries it, is counted
     // with the hash of the delivery the handler posted, so an invariant can check the chain stores exactly that hash.
     uint256 public deliveries; // deliveries that landed on chain (a deal's attempt went from 0 to 1 in Held)
@@ -310,7 +311,7 @@ contract RulesHandler is Base {
 
     function _violations() internal view returns (uint256) {
         return reopened + unauthorisedSuccess + unexpectedMovement + strangerSuccess + timeoutMismatch
-            + keyWithoutPayment + deliveryHashLost + deliverRefused + signerMoved + decideRefused;
+            + keyWithoutPayment + keyNotCommitted + deliveryHashLost + deliverRefused + signerMoved + decideRefused;
     }
 
     /// Re-reverts a refused call so the metrics count it, unless the refusal itself was a violation. In trace mode
@@ -660,15 +661,15 @@ contract RulesHandler is Base {
         if ((outcomeSeed >> 16) % 16 == 15) m.expiresAt = uint64(block.timestamp);
         // Rarely a decision about another seller-signed body (ADR-0029); otherwise the posted or carried delivery.
         if ((outcomeSeed >> 24) % 16 == 15) m.deliveryHash = keccak256("another body");
+        if (outcome == H.OUTCOME_ACCEPT && !traceMode && (outcomeSeed >> 32) % 8 == 7) m.keyCiphertext = "another key";
         uint256 good = _rolePk[id][role];
         uint256 k = _signer(signerSeed, good);
         m = _signDecision(t, id, m, vm.addr(good), k);
 
-        H.Delivery memory dv;
+        (H.Delivery memory dv,) = _delivery();
         bytes memory dsig;
         uint256 sk = SELLER_PK;
         if (d.stage == IHoldbackRules.Stage.Held) {
-            (dv,) = _delivery();
             sk = _signer(signerSeed >> 8, SELLER_PK);
             dsig = _deliverySig(id, dv, sk);
         }
@@ -747,7 +748,7 @@ contract RulesHandler is Base {
             && _timelyDecision(t, d, m, H.ROLE_FALLBACK, true, postedHash[id]);
         _recordLogs();
         _closingAs(R_DECIDED, D_FALLBACK);
-        bool ok = _relayDecide(_caller(callerSeed), t, m, _noDelivery(), "");
+        bool ok = _relayDecide(_caller(callerSeed), t, m, _posted(), "");
         _decisionLiveness("decideFallback", ok, timely);
         _keyOnlyWithPayment();
         _track(id, before);
@@ -792,6 +793,13 @@ contract RulesHandler is Base {
                 keyWithoutPayment++;
                 lastViolation = "released the buyer's key on a deal that is not Released or Settled";
             }
+            (, string memory scheme, string memory ciphertext) = abi.decode(logs[i].data, (uint8, string, string));
+            (H.Delivery memory dv,) = _delivery();
+            if (hx.key(address(uint160(uint256(logs[i].topics[2]))), H.SealedKey(scheme, ciphertext)) != dv.buyerSealedKeyHash)
+            {
+                keyNotCommitted++;
+                lastViolation = "released a key the delivery does not commit to the buyer";
+            }
         }
     }
 
@@ -831,6 +839,7 @@ contract RulesHandler is Base {
         IHoldbackRules.Stage s = d.stage;
         if (!_isOpen(s) || m.role != role || m.attempt != 1 || m.deliveryHash != expected) return false;
         if (block.timestamp >= m.expiresAt) return false;
+        if (m.outcome == H.OUTCOME_ACCEPT && keccak256(bytes(m.keyCiphertext)) != keccak256(bytes(KEY_CT))) return false;
         if (
             s == IHoldbackRules.Stage.Held
                 && (!sellerSigned || block.timestamp >= t.timing.deliverBy || m.outcome != H.OUTCOME_ACCEPT)
@@ -864,7 +873,7 @@ contract RulesHandler is Base {
         uint256 i = _pickFor(dealSeed, M_HELD | M_DELIVERED);
         H.Terms memory t = _terms_[i];
         bytes32 id = _ids[i];
-        (H.Delivery memory dv, H.KeyProof memory kp) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory kp) = _delivery();
         // The buyer names the delivery it opened: the one carried in Held, the posted one after (ADR-0029). Rarely
         // another body, so the refusal stays exercised.
         bytes32 named = (signerSeed >> 16) % 16 == 15 ? keccak256("another body") : hx.delivery(id, dv);
@@ -884,6 +893,7 @@ contract RulesHandler is Base {
         bool ok;
         _recordLogs();
         _closingAs(R_ACCEPTED_EARLY, D_NONE);
+        if (!traceMode && (signerSeed >> 24) % 8 == 7) kp.ciphertext = "another key";
         ok = _relay(_caller(callerSeed), abi.encodeCall(HoldbackRules.earlyAccept, (t, m, dv, dsig, kp)));
         if (ok) {
             // After `deliver` the carried signature is not read: the posted delivery was verified when it landed.
@@ -908,13 +918,13 @@ contract RulesHandler is Base {
                 thirdPartyPayout = true;
             }
         }
-        (H.Delivery memory dv, H.KeyProof memory kp) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory kp) = _delivery();
         bytes32 h = hx.mutual(id, t.token, m);
         uint256 bk = _signer(signerSeed, BUYER_PK);
         uint256 sk = _signer(signerSeed >> 8, SELLER_PK);
         m.buyerSignature = _sign(bk, h);
         m.sellerSignature = _sign(sk, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         if (m.releaseKey) none = kp;
         bool ok;
         _recordLogs();

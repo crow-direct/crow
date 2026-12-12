@@ -66,7 +66,7 @@ contract PhaseOneRedTeamTest is Base {
         uint256 s0 = usdc.balanceOf(seller);
         vm.recordLogs();
         vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Refunded));
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(_keyReleases(vm.getRecordedLogs()), 0, "no key left");
         assertEq(usdc.balanceOf(buyer), b0);
         assertEq(usdc.balanceOf(seller), s0);
@@ -76,7 +76,7 @@ contract PhaseOneRedTeamTest is Base {
     function test_attack_fallbackDecisionOnReleasedDeal_isRefused() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         vm.warp(t.timing.judgeBy);
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_REJECT, t.timing.judgeBy);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
@@ -95,14 +95,14 @@ contract PhaseOneRedTeamTest is Base {
         m.nonce = keccak256("second");
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Refunded));
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     /// No timeout and no settlement reopens a decided deal.
     function test_attack_noExitAppliesToADecidedDeal() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         vm.warp(t.timing.fallbackBy + t.timing.appealDecideSec + MARGIN);
         bytes memory wrong = abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Released);
         vm.expectRevert(wrong);
@@ -135,11 +135,11 @@ contract PhaseOneRedTeamTest is Base {
         p.nonce = keccak256("after escalation");
         p = _signDecision(t, id, p, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, p, _noDelivery(), "");
+        rules.decide(t, p, _posted(), "");
         H.Decision memory f = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, t.timing.judgeBy);
         f = _signDecision(t, id, f, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, f, _noDelivery(), "");
+        rules.decide(t, f, _posted(), "");
     }
 
     /// An escalation's accept pays the price to the seller and the fee to the appeal adjudicator, nobody else, and
@@ -150,7 +150,7 @@ contract PhaseOneRedTeamTest is Base {
         vm.warp(at + 1);
         uint256 s0 = usdc.balanceOf(seller);
         vm.recordLogs();
-        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, at), _noDelivery(), "");
+        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, at), _posted(), "");
         assertEq(_keyReleases(vm.getRecordedLogs()), 1, "one key release");
         assertEq(usdc.balanceOf(seller) - s0, PRICE, "the seller gets the price");
         assertEq(usdc.balanceOf(appealAdj), FEE, "the appeal adjudicator gets the fee");
@@ -209,7 +209,7 @@ contract PhaseOneRedTeamTest is Base {
         rules.decide(t, _signDecision(t, id, f, fallbackAdj, FB_PK), _noDelivery(), "");
         vm.warp(uint256(at) + t.timing.appealDecideSec - 1);
         assertLt(block.timestamp, _pi(t).authorizationExpiry, "before the escrow's expiry");
-        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, at), _noDelivery(), "");
+        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, at), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
         assertEq(usdc.balanceOf(appealAdj), FEE);
     }
@@ -240,10 +240,10 @@ contract PhaseOneRedTeamTest is Base {
         (H.Terms memory ta, bytes32 a) = _funded();
         (H.Terms memory tb, bytes32 b) = _funded();
         _deliver(ta, a);
-        rules.decide(ta, _primary(ta, a, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(ta, _primary(ta, a, H.OUTCOME_ACCEPT), _posted(), "");
         uint64 at = _escalateByPrimary(tb, b);
         vm.warp(at + 1);
-        rules.decide(tb, _appealDecision(tb, b, H.OUTCOME_ACCEPT, at), _noDelivery(), "");
+        rules.decide(tb, _appealDecision(tb, b, H.OUTCOME_ACCEPT, at), _posted(), "");
 
         IHoldbackRules.Deal memory da = rules.dealOf(a);
         IHoldbackRules.Deal memory db = rules.dealOf(b);

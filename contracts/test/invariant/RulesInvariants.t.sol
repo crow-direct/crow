@@ -132,6 +132,7 @@ contract RulesInvariants is Test {
     /// forge-config: default.invariant.depth = 100
     function invariant_keyOnlyWithPayment() public view {
         assertEq(h.keyWithoutPayment(), 0, h.lastViolation());
+        assertEq(h.keyNotCommitted(), 0, h.lastViolation());
     }
 
     /// Every landed delivery stays named on chain (ADR-0029, T-336): a deal the handler delivered stores exactly the

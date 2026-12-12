@@ -65,7 +65,7 @@ contract LateCarriedDeliveryTest is Base {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
         vm.warp(t.timing.deliverBy);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -73,7 +73,7 @@ contract LateCarriedDeliveryTest is Base {
     /// reclaim, even one the buyer opened and named (ADR-0029).
     function test_earlyAcceptCarryingADelivery_refusedFromDeliverBy() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory dv, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory k) = _delivery();
         bytes memory sig = _deliverySig(id, dv, SELLER_PK);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         vm.warp(t.timing.deliverBy);
@@ -84,7 +84,7 @@ contract LateCarriedDeliveryTest is Base {
     /// A buyer who wants the late work settles for it with the seller: both sign, so the deadline is theirs to waive.
     function test_lateWork_settlesByMutualSettlement() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory dv, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory dv, H.SealedKey memory k) = _delivery();
         H.Mutual memory mu;
         mu.hasDelivery = true;
         mu.deliveryHash = hx.delivery(id, dv);

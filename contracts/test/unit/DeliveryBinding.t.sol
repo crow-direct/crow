@@ -15,16 +15,17 @@ contract DeliveryBindingTest is Base {
     event KeyReleased(bytes32 indexed id, address indexed recipient, uint8 path, string scheme, string ciphertext);
 
     /// A second seller-signed attempt-1 delivery: another body, with its own envelope for the buyer.
-    function _other() internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _other() internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         k = _buyerKey();
         k.ciphertext = "envelope-for-another-body";
-        k.keyHashes[1] = hx.key(buyer, k);
         d = H.Delivery({
             attempt: 1,
             ciphertextHash: keccak256("another ciphertext"),
             plaintextSha256Hash: keccak256("sha256:another"),
             plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
+            encryptedKeysHash: keccak256(abi.encodePacked(hx.key(buyer, k))),
+            buyerSealedKeyHash: hx.key(buyer, k),
+            proofsHash: keccak256(""),
             submittedAt: 1_790_000_000
         });
     }
@@ -87,16 +88,16 @@ contract DeliveryBindingTest is Base {
         _deliver(t, id); // D1
         H.Decision memory m = _primaryNaming(t, id, H.OUTCOME_ACCEPT, _otherHash(id));
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     /// D1 is posted; the buyer opened D1 and named it. Relayed with D2 and D2's key proof: refused. Relayed with D1:
     /// paid, and the envelope released is D1's.
     function test_attack_earlyAcceptPairedWithAnotherSignedDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d1, H.KeyProof memory k1) = _deliver(t, id);
+        (H.Delivery memory d1, H.SealedKey memory k1) = _deliver(t, id);
         H.EarlyAccept memory m = _earlyFor(t, id, hx.delivery(id, d1));
-        (H.Delivery memory d2, H.KeyProof memory k2) = _other();
+        (H.Delivery memory d2, H.SealedKey memory k2) = _other();
         bytes memory sig2 = _deliverySig(id, d2, SELLER_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.earlyAccept(t, m, d2, sig2, k2);
@@ -112,7 +113,7 @@ contract DeliveryBindingTest is Base {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id); // D1
         H.Mutual memory m = _mutualNaming(t, id, _otherHash(id));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
@@ -139,7 +140,7 @@ contract DeliveryBindingTest is Base {
 
     function test_held_carriedDeliveryMustMatchTheNamedHash_earlyAccept() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d1, H.KeyProof memory k1) = _delivery();
+        (H.Delivery memory d1, H.SealedKey memory k1) = _delivery();
         bytes memory sig1 = _deliverySig(id, d1, SELLER_PK);
         H.EarlyAccept memory wrong = _earlyFor(t, id, _otherHash(id));
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
@@ -153,7 +154,7 @@ contract DeliveryBindingTest is Base {
     /// In Held the carried delivery must still be the seller's: the hash check does not replace the signature.
     function test_held_carriedDeliveryStillNeedsTheSellersSignature() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d1, H.KeyProof memory k1) = _delivery();
+        (H.Delivery memory d1, H.SealedKey memory k1) = _delivery();
         bytes memory forged = _deliverySig(id, d1, OTHER_PK);
         H.EarlyAccept memory m = _earlyFor(t, id, hx.delivery(id, d1));
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
@@ -164,7 +165,7 @@ contract DeliveryBindingTest is Base {
     /// and is not read again (one ecrecover less).
     function test_delivered_earlyAcceptDoesNotReReadTheSellerSignature() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d1, H.KeyProof memory k1) = _deliver(t, id);
+        (H.Delivery memory d1, H.SealedKey memory k1) = _deliver(t, id);
         rules.earlyAccept(t, _earlyFor(t, id, hx.delivery(id, d1)), d1, "", k1);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
@@ -227,7 +228,7 @@ contract DeliveryBindingTest is Base {
         m.deliveryHash = bytes32(0);
         m.signature = _sign(ADJ_PK, hx.decision(id, adjudicator, t, m));
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     // ------------------------------------------------------------ mutual settlement parity and the stored hash
@@ -237,7 +238,7 @@ contract DeliveryBindingTest is Base {
         (H.Delivery memory d1,) = _deliver(t, id);
         vm.warp(t.timing.judgeBy);
         rules.triggerFallback(t);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         H.Mutual memory wrong = _mutualNaming(t, id, _otherHash(id));
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, wrong, _noDelivery(), none);

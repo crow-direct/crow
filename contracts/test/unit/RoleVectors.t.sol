@@ -9,9 +9,9 @@ import {VectorsTest} from "./Vectors.t.sol";
 ///         that `roleHash` could hash the fallback role as the appeal role with every test passing (mutant T05): the
 ///         tests sign through the same library, so the contract and the test agree, while every off-chain signer
 ///         (packages/core, eip712.ts) would have its fallback decisions refused. These vectors are core's
-///         `messageDigest` for the same example decision with only the role changed, computed on 2026-12-10 under
+///         `messageDigest` for the same example decision with only the role changed, computed on 2026-12-12 under
 ///         domain 0.9 with the same inputs as `packages/core/src/eip712.vectors.test.ts` (whose primary digest,
-///         0x311e27db…d779, the same computation reproduced). Inheriting `VectorsTest` reuses its terms and domain, so
+///         0xae8d793a…f893, the same computation reproduced). Inheriting `VectorsTest` reuses its terms and domain, so
 ///         its own vector tests run here a second time. Both digests name the example's adjudicator, as the primary's
 ///         vector does: they pin the role's hash, not a digest a real fallback or appeal adjudicator would sign.
 contract RoleVectorsTest is VectorsTest {
@@ -39,7 +39,7 @@ contract RoleVectorsTest is VectorsTest {
         H.Terms memory t = _terms();
         assertEq(
             _digest(hx.decision(ID, t.adjudicator, t, _decision(H.ROLE_FALLBACK))),
-            0x500d555d733b7adc890949e686d29c5b55a97262a5dd54a5815d771283df07a8
+            0x55164b8c0d93b6d68b0eea4093726695c88f7cf7f921bf397cf08b4c1692bbff
         );
     }
 
@@ -48,7 +48,7 @@ contract RoleVectorsTest is VectorsTest {
         H.Terms memory t = _terms();
         assertEq(
             _digest(hx.decision(ID, t.adjudicator, t, _decision(H.ROLE_APPEAL))),
-            0x319425dbea68219acb87ad1b9af9c83490f1fe2d1d7915e2b18fbc6a6a872565
+            0x7e748c5a92ba4115d04117ef3dbdfacef16a4d9a9bb4e81ded0164d24e76d7fb
         );
     }
 }

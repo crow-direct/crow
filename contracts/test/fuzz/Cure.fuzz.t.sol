@@ -24,7 +24,8 @@ contract CureFuzzTest is CureBase {
             assertEq(afterCures[k], before[k], "a cure moved money");
         }
         vm.warp(t.timing.judgeBy - 1);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        (H.Delivery memory last,) = _redelivery(n);
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), last, "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released), "judgeBy did not move");
         assertEq(usdc.balanceOf(adjudicator), FEE, "the fee is paid once");
     }
@@ -79,7 +80,7 @@ contract CureFuzzTest is CureBase {
 
     function testFuzz_buyerAcceptOfTheReturnedDelivery_racesOnlyTheReclaim(uint64 rawAt, bool reclaimFirst) public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
         uint256 at = bound(rawAt, block.timestamp, t.timing.fallbackBy);
         vm.warp(at);
