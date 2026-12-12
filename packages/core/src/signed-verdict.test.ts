@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { canonicalKeccak } from './canonical.js';
 import { encodePublicKey, generateEncryptionKeyPair } from './crypto/index.js';
-import { holdbackDomain, signMessage, signTerms, SIMCHAIN_VERIFYING_CONTRACT, type UnsignedMessage } from './eip712.js';
+import { holdbackDomain, signMessage, signTerms, SIMCHAIN_VERIFYING_CONTRACT, verifyTerms, type UnsignedMessage } from './eip712.js';
 import { parseSignedVerdict, seedOpensCommitment, hashedVerdictTerms, openVerdictTerms, parseVerdictPost, sealVerdictTerms, signVerdict, verdictAcceptanceId, verdictRecordHash, verdictSeedBase, verdictSeedOf, verdictTermsId, verdictWorkId, verifySignedVerdict, verifyVerdict, verifyVerdictAcceptance, verifyVerdictTerms, verifyVerdictWork, type SignedVerdictFile, type VerdictTerms } from './signed-verdict.js';
 import type { Address, CommitmentTerms, Hex32 } from './types.js';
 
@@ -69,8 +69,9 @@ describe("a deal's signature is never a verdict's", () => {
 
   it.each(domains.map((d, i) => [i, d] as const))('under domain %s, a decision, an acceptance, deal terms and a record signature all fail as verdict messages', async (_i, domain) => {
     const recordSignature = await privateKeyToAccount(KEY).signMessage({ message: { raw: f.verdict.recordHash } });
-    const deal = { schemaVersion: '0.8', clubId: 'sim-club', rulebookHash: hex('01'), buyer: me, seller: me, buyerPaymentAddress: me, sellerPayoutAddress: me, deliverable: f.terms.deliverable, acceptance: f.terms.acceptance, price: { token: 'tUSD', amount: '1' }, adjudication: { adjudicator: me, fallbackAdjudicator: me, appealAdjudicator: me, policyId: 'p', fee: { token: 'tUSD', amount: '1' }, registryHash: hex('01'), policyHash: hex('01') }, timing: { offerExpiresAt: '2027-01-01T00:00:00Z', fundBy: '2027-01-01T00:00:01Z', deliverBy: '2027-01-01T00:00:02Z', judgeBy: '2027-01-01T00:00:03Z', fallbackBy: '2027-01-01T00:00:04Z', appealWindowSec: 0, appealDecideSec: 1, maxSubmissions: 1 }, settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'private' }, buyerEncryptionPublicKey: 'a', nonce: hex('01'), createdAt: '2026-12-11T00:00:00Z' } as unknown as CommitmentTerms;
+    const deal = { schemaVersion: '0.9', clubId: 'sim-club', rulebookHash: hex('01'), buyer: me, seller: me, buyerPaymentAddress: me, sellerPayoutAddress: me, deliverable: f.terms.deliverable, acceptance: f.terms.acceptance, price: { token: 'tUSD', amount: '1' }, adjudication: { adjudicator: me, fallbackAdjudicator: me, appealAdjudicator: me, policyId: 'p', fee: { token: 'tUSD', amount: '1' }, registryHash: hex('01'), policyHash: hex('01') }, timing: { offerExpiresAt: '2027-01-01T00:00:00Z', fundBy: '2027-01-01T00:00:01Z', deliverBy: '2027-01-01T00:00:02Z', judgeBy: '2027-01-01T00:00:03Z', fallbackBy: '2027-01-01T00:00:04Z', appealWindowSec: 0, appealDecideSec: 1, rejectGraceSec: 0, maxSubmissions: 1 }, settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'private' }, buyerEncryptionPublicKey: 'a', nonce: hex('01'), createdAt: '2026-12-11T00:00:00Z' } as unknown as CommitmentTerms;
     const signatures = [await signMessage(KEY, domain, decision), await signMessage(KEY, domain, acceptance), await signTerms(KEY, domain, deal), recordSignature];
+    expect(await verifyTerms(domain, deal, signatures[2]!, me)).toBe(true);
     for (const signature of signatures) {
       expect(await verifyVerdict({ ...f.verdict, adjudicator: me, signature }, me)).toBe(false);
       expect(await verifyVerdictAcceptance({ ...f.acceptance, adjudicator: me, signature }, me)).toBe(false);
