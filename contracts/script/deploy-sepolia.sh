@@ -543,6 +543,7 @@ expect "rules BEACON" "$BEACON" call "$RULES" 'BEACON()(address)'
 expect "rules EXPIRY_MARGIN" "$EXPIRY_MARGIN" call "$RULES" 'EXPIRY_MARGIN()(uint64)'
 expect "rules TOKEN" "$TOKEN" call "$RULES" 'TOKEN()(address)'
 expect "rules BEACON_MARGIN" "$BEACON_MARGIN" call "$RULES" 'BEACON_MARGIN()(uint64)'
+expect "rules curesOf" 0 call "$RULES" 'curesOf(bytes32)(uint32)' 0x0000000000000000000000000000000000000000000000000000000000000000
 
 # T-383: one token, three ways. TOKEN() equals the record's token (above); the token holds code; and the table's entry
 # for this chain, when it has one, names the same token. The contract's constructor checks neither on purpose: a token
@@ -648,6 +649,7 @@ RECORD="$(jq -n \
     beacon: $beacon,
     expiryMarginSec: $expiryMarginSec,
     beaconMarginSec: $beaconMarginSec,
+    appliesCure: true,
     token: $token,
     checks: {
       creationCodeMatchesBuild: true,
