@@ -7,6 +7,7 @@ export { compileJsonSchema, type Validator } from './checks/json-schema.js';
 export { compileSafeRegex, type SafeRegex } from './checks/safe-regex.js';
 export * from './intake.js';
 export * from './normalize.js';
+export * from './outside-facts.js';
 export * from './pipeline.js';
 export * from './preflight.js';
 export * from './prompt.js';

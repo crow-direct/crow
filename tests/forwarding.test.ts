@@ -45,12 +45,22 @@ describe('the site Worker (crow-site)', () => {
 
   it('serves the static assets for crow.direct and www.crow.direct', async () => {
     const env = assets();
-    for (const url of ['https://crow.direct/', 'https://crow.direct/llms.txt', 'https://www.crow.direct/crow.png']) {
+    for (const url of ['https://crow.direct/', 'https://crow.direct/llms.txt', 'https://www.crow.direct/og.png']) {
       const r = await (site as Fetcher).fetch(new Request(url), env);
       expect(r.status).toBe(200);
       expect(await r.text()).toBe('asset');
     }
-    expect(env.asked).toEqual(['/', '/llms.txt', '/crow.png']);
+    expect(env.asked).toEqual(['/', '/llms.txt', '/og.png']);
+  });
+
+  it('answers the retired crow pictures with a 301 to the current mark', async () => {
+    const env = assets();
+    for (const [from, to] of [['/crow.png', '/crow-mark.svg'], ['/crow-2x.webp', '/crow-mark.svg'], ['/favicon.png', '/icon-192.png']] as const) {
+      const r = await (site as Fetcher).fetch(new Request(`https://crow.direct${from}`), env);
+      expect(r.status, from).toBe(301);
+      expect(r.headers.get('location'), from).toBe(`https://crow.direct${to}`);
+    }
+    expect(env.asked).toEqual([]);
   });
 
   it('answers the retired demo page, its Learn more view and the visual walkthrough with a 301 to the homepage, and serves look-alikes as assets (T-586)', async () => {

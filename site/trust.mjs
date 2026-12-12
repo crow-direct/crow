@@ -204,7 +204,7 @@ a { color: inherit; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 code { font: .9em var(--mono); overflow-wrap: anywhere; }
 .ck-bar .ck-btn { white-space: nowrap; }
-.doc { max-width: 760px; margin: 0 auto; padding: 72px var(--gutter) 88px; }
+.doc { width: 100%; max-width: 760px; margin: 0 auto; padding: 72px var(--gutter) 88px; }
 /* the title and the lede wrap with no word alone on a line, at a reading measure (Rafa, 2026-11-14) */
 .doc .ck-title { text-wrap: balance; }
 .doc .ck-lede { max-width: 65ch; text-wrap: balance; }
