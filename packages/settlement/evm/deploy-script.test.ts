@@ -43,13 +43,16 @@ export interface Run {
   stderr: string;
 }
 
-export function run(cmd: string, args: string[], env: Record<string, string> = {}): Promise<Run> {
+export function run(cmd: string, args: string[], env: Record<string, string> = {}, onStderr?: (soFar: string) => void): Promise<Run> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd: root, env: { ...process.env, ...env } });
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
-    p.stderr.on('data', (d: Buffer) => (stderr += d.toString()));
+    p.stderr.on('data', (d: Buffer) => {
+      stderr += d.toString();
+      onStderr?.(stderr);
+    });
     p.on('error', reject);
     p.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }));
   });
@@ -100,8 +103,8 @@ export class Rehearsal {
     return body.result;
   }
 
-  deploy(record: string, env: Record<string, string> = {}): Promise<Run> {
-    return run('bash', [SCRIPT, this.rpc, this.keystore, this.passwordFile], { DEPLOY_RECORD: record, DEPLOY_FINALITY: 'latest', ...env });
+  deploy(record: string, env: Record<string, string> = {}, onStderr?: (soFar: string) => void): Promise<Run> {
+    return run('bash', [SCRIPT, this.rpc, this.keystore, this.passwordFile], { DEPLOY_RECORD: record, DEPLOY_FINALITY: 'latest', ...env }, onStderr);
   }
 
   async nonce(): Promise<number> {
@@ -411,7 +414,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
               `  n=$(sed -E 's/.*--nonce ([0-9]+).*/\\1/' <<<"$*")`,
               `  cast rpc evm_setAutomine false --rpc-url '${chain.rpc}' >/dev/null || exit 9`,
               `  cast send --nonce "$n" --async --keystore '${chain.keystore}' --password-file '${chain.passwordFile}' --rpc-url '${chain.rpc}' --create "$(forge inspect --root '${join(root, 'contracts')}' 'src/DrandQuicknetBeacon.sol:DrandQuicknetBeacon' bytecode)$(cast abi-encode 'constructor(uint256)' 250000 | sed 's/^0x//')" >/dev/null || { cast rpc evm_setAutomine true --rpc-url '${chain.rpc}' >/dev/null; exit 9; }`,
-              `  ( sleep 4; cast rpc evm_setAutomine true --rpc-url '${chain.rpc}'; cast rpc evm_mine --rpc-url '${chain.rpc}' ) >/dev/null 2>&1 &`,
               `  ${underpriced}; exit 1`,
             ]
           : []),
@@ -507,7 +509,11 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
       const out = join(chain.dir, 'pending.json');
       let d: Run;
       try {
-        d = await chain.deploy(out, { DEPLOY_FORGE: f.file, DEPLOY_POLL_SEC: '1' });
+        let mined: Promise<unknown> | undefined;
+        d = await chain.deploy(out, { DEPLOY_FORGE: f.file, DEPLOY_POLL_SEC: '1' }, (soFar) => {
+          if (!mined && soFar.includes('is pending; waiting until it is mined')) mined = chain.rpcCall('evm_setAutomine', [true]).then(() => chain.rpcCall('evm_mine', []));
+        });
+        await mined;
       } finally {
         await chain.rpcCall('evm_setAutomine', [true]);
       }
