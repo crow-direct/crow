@@ -202,11 +202,21 @@ jobs:
       - run: pnpm test --shard=${{ matrix.shard }}/4
 
   contracts:
-    name: contracts (forge test)
+    name: contracts (forge test, ${{ matrix.part.name }})
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.chain == 'true' && needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: unit
+            paths: --match-path 'test/unit/*'
+          - name: differential
+            paths: --match-path 'test/differential/*'
+          - name: the rest
+            paths: --no-match-path '{test/unit/*,test/differential/*}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,7 +239,7 @@ jobs:
           echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
       - name: forge test
         working-directory: contracts
-        run: forge test
+        run: forge test ${{ matrix.part.paths }}
 
   anvil:
     name: anvil tests, ${{ matrix.suite.name }} (must not skip)

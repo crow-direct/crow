@@ -54,7 +54,7 @@ forge test
 Notes:
 - `NoAdmin.fuzz.t.sol` reads the compiled ABIs from `out/`, and the drand tests read `../fixtures/beacon`. `foundry.toml` grants read access to those two paths only.
 - `forge test` prints today's count of tests and suites; CI prints it on every run.
-- CI runs `forge test` in its `contracts` job. Its `anvil` job runs `forge build`, because `forge test` does not compile `script/`, which the anvil tests need.
+- CI runs `forge test` in its `contracts` job, in three parallel parts: `test/unit/`, `test/differential/`, and everything else. Each part compiles only what its tests import, so the run waits for the slowest part, not the sum. Its `anvil` job runs `forge build`, because `forge test` does not compile `script/`, which the anvil tests need.
 
 ## TypeScript tests that need anvil
 

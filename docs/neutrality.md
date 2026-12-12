@@ -18,6 +18,8 @@ No single party can stop a valid commitment from settling according to its terms
 
 ## Control-point analysis
 
+This analysis covers deals. A signed verdict (ADR-0074) holds nothing and settles nothing, so the test does not apply to it: if the adjudicator its terms name refuses or goes offline, no verdict comes.
+
 The Fixture column names scenario fixtures in `fixtures/scenarios/` and named tests that exist today (measured 2026-11-03; all pass `pnpm snap` or `pnpm test`). **Planned** marks a fixture that does not exist yet; the plan's scenario index, kept privately, says which task owns it.
 
 | Actor | Can | Cannot | How the transaction still completes if this actor refuses or disappears | Fixture |
