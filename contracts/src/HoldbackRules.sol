@@ -30,6 +30,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     uint8 public constant KEY_EARLY_ACCEPT = 1;
     /// @inheritdoc IHoldbackRules
     uint8 public constant KEY_MUTUAL = 2;
+    uint8 public constant KEY_AFTER_REJECT = 3;
 
     /// @inheritdoc IHoldbackRules
     /// @dev The rulebook's `adjudicatorFeeShareAfterDeliveryBps` is not on chain, so its default of 0 applies. No code
@@ -176,19 +177,21 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (
             tm.offerExpiresAt >= tm.fundBy || tm.fundBy >= tm.deliverBy || tm.deliverBy >= tm.judgeBy
                 || tm.judgeBy >= tm.fallbackBy || tm.maxSubmissions != ONLY_ATTEMPT || tm.appealDecideSec == 0
-                || tm.appealWindowSec != 0 || tm.rejectGraceSec != 0 || tm.disputeBy != 0 || tm.disputeJudgeSec != 0 || tm.disputeFallbackSec != 0
+                || tm.appealWindowSec != 0 || tm.disputeBy != 0 || tm.disputeJudgeSec != 0 || tm.disputeFallbackSec != 0
         ) {
             revert InvalidMessage();
         }
         // Values core cannot represent, refused for that reason only (D31; T-380): a deadline after the last RFC 3339
-        // instant (the deadlines are in order, so fallbackBy bounds them all) and an escalation window above 32 bits,
-        // core's window type. With both, an escalation's `t1` and every decision's (block times before
+        // instant (the deadlines are in order, so fallbackBy bounds them all) and a window above 32 bits, core's window
+        // type. With both, an escalation's `t1` and every decision's (block times before
         // fallbackBy + appealDecideSec) fit the word's 40 bits. The escrow's expiry fits 48 bits for every such deal
-        // only while EXPIRY_MARGIN is at most 2^48 - 1 - LAST_TIMESTAMP - (2^32 - 1) = 281,217,279,356,221 s; above it,
+        // only while EXPIRY_MARGIN is at most 2^48 - 1 - LAST_TIMESTAMP - 2 * (2^32 - 1) = 281,212,984,388,926 s; above it,
         // `_paymentInfo` refuses a deal whose expiry does not fit, before any write. `triggerFallback`'s `t1` has no
         // upper bound in time (it may run long after fallbackBy) and wraps only from 2^40 s, about the year 36,812;
         // nothing reads it but `dealOf`. A hold above 120 bits is refused in `_paymentInfo`, as before.
-        if (tm.fallbackBy > LAST_TIMESTAMP || tm.appealDecideSec > type(uint32).max) revert Unrepresentable();
+        if (
+            tm.fallbackBy > LAST_TIMESTAMP || tm.appealDecideSec > type(uint32).max || tm.rejectGraceSec > type(uint32).max
+        ) revert Unrepresentable();
         _requireSigned(t.seller, id, sellerSignature);
         _requireSigned(t.adjudicator, H.acceptanceHash(id, t, acc), acc.signature);
         _requireSigned(t.buyer, H.agreeHash(id, t.buyer, ag), ag.signature);
@@ -228,6 +231,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         if (d.stage == Stage.Held) {
             _acceptDelivery(id, t, dv, sellerSignature);
+            if (m.outcome != H.OUTCOME_ACCEPT && m.outcome != H.OUTCOME_CURE) revert InvalidMessage();
             (d.stage, d.attempt) = (Stage.Delivered, dv.attempt);
         }
 
@@ -323,9 +327,9 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             _deals[id] = d;
             return;
         }
-        d.stage = m.outcome == H.OUTCOME_ACCEPT ? Stage.Released : Stage.Refunded;
         d.t1 = uint40(block.timestamp);
-        (d.reason, d.decider) = (Reason.Decided, m.role == H.ROLE_PRIMARY ? Decider.Primary : Decider.Fallback);
+        d.decider = m.role == H.ROLE_PRIMARY ? Decider.Primary : Decider.Fallback;
+        (d.stage, d.reason) = _decidedStage(t, m.outcome);
         _deals[id] = d;
         _settleDecision(id, t, adjudicator, m);
     }
@@ -334,10 +338,17 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     function _escalationDecision(bytes32 id, H.Terms calldata t, Deal memory d, H.Decision calldata m) internal {
         // Phase one has no party appeal, so no decision carries an appeal ground (T-529).
         if (m.appealGroundHash != H.EMPTY_HASH) revert InvalidMessage();
-        d.stage = m.outcome == H.OUTCOME_ACCEPT ? Stage.Released : Stage.Refunded;
-        (d.reason, d.decider) = (Reason.Decided, Decider.Appeal);
+        d.decider = Decider.Appeal;
+        (d.stage, d.reason) = _decidedStage(t, m.outcome);
+        if (d.stage == Stage.Rejected) d.t1 = uint40(block.timestamp);
         _deals[id] = d;
         _settleDecision(id, t, t.appealAdjudicator, m);
+    }
+
+    function _decidedStage(H.Terms calldata t, uint8 outcome) internal pure returns (Stage, Reason) {
+        if (outcome == H.OUTCOME_ACCEPT) return (Stage.Released, Reason.Decided);
+        if (t.timing.rejectGraceSec > 0) return (Stage.Rejected, Reason.Open);
+        return (Stage.Refunded, Reason.Decided);
     }
 
     /// @dev guaranteed_on_decision: the money moves at the decision. Accept: price to the seller's payout address and
@@ -353,9 +364,11 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             _releaseKey(id, t.buyer, KEY_DECISION, m.keyScheme, m.keyCiphertext);
         } else {
             if (t.fee > 0) _capture(pi, t.fee, t.fee, adjudicator);
-            if (t.price > 0) _void(pi);
+            bool held = t.timing.rejectGraceSec > 0;
+            if (!held && t.price > 0) _void(pi);
             emit JobRejected(id, adjudicator, m.judgmentRecordHash);
-            emit Refunded(id, t.buyer, t.price);
+            if (held) emit RejectHeld(id, _graceEnd(t, uint40(block.timestamp)));
+            else emit Refunded(id, t.buyer, t.price);
         }
         if (t.fee > 0) emit FeePaid(id, adjudicator, t.fee);
     }
@@ -373,9 +386,11 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         bytes32 id = H.commitmentId(t);
         Deal storage d = _deals[id];
         Stage s = d.stage;
-        if (s != Stage.Held && s != Stage.Delivered) revert WrongStage(s);
+        if (s != Stage.Held && s != Stage.Delivered && s != Stage.Rejected) revert WrongStage(s);
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
-        if (m.afterReject) revert InvalidMessage();
+        bool rejected = s == Stage.Rejected;
+        if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();
+        if (m.afterReject != rejected) revert InvalidMessage();
         _requireSigned(t.buyer, H.earlyAcceptHash(id, t.buyer, m), m.signature);
         bytes32 dh = H.deliveryHash(id, dv);
         if (s == Stage.Held && dh != deliveryHashOf[id]) {
@@ -386,14 +401,15 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (m.attempt != dv.attempt || m.deliveryHash != dh || dh != deliveryHashOf[id]) revert InvalidMessage();
         _requireKeyProof(t.buyer, dv.encryptedKeysHash, k);
 
-        (d.stage, d.reason) = (Stage.Released, Reason.AcceptedEarly);
+        (d.stage, d.reason) = (Stage.Released, rejected ? Reason.AcceptedAfterReject : Reason.AcceptedEarly);
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
         if (t.price > 0) _capture(pi, t.price, 0, address(0));
-        if (t.fee > 0) _void(pi);
+        bool feeBack = t.fee > 0 && !rejected;
+        if (feeBack) _void(pi);
         emit JobCompleted(id, t.buyer, bytes32(0));
         emit PaymentReleased(id, t.seller, t.price);
-        if (t.fee > 0) emit Refunded(id, t.buyer, t.fee);
-        _releaseKey(id, t.buyer, KEY_EARLY_ACCEPT, k.scheme, k.ciphertext);
+        if (feeBack) emit Refunded(id, t.buyer, t.fee);
+        _releaseKey(id, t.buyer, rejected ? KEY_AFTER_REJECT : KEY_EARLY_ACCEPT, k.scheme, k.ciphertext);
     }
 
     // Mutual settlement
@@ -406,11 +422,13 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         bytes32 id = H.commitmentId(t);
         Deal storage d = _deals[id];
         Stage s = d.stage;
-        if (s != Stage.Held && s != Stage.Delivered && s != Stage.FallbackJudging && s != Stage.Escalated) {
+        bool rejected = s == Stage.Rejected;
+        if (s != Stage.Held && s != Stage.Delivered && s != Stage.FallbackJudging && s != Stage.Escalated && !rejected) {
             revert WrongStage(s);
         }
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
-        if (m.afterReject) revert InvalidMessage();
+        if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();
+        if (m.afterReject != rejected) revert InvalidMessage();
         if (!m.hasDelivery && (m.releaseKey || m.deliveryHash != bytes32(0) || s != Stage.Held)) {
             revert InvalidMessage();
         }
@@ -433,7 +451,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         }
 
         (d.stage, d.reason) = (Stage.Settled, Reason.Settled);
-        _payOut(id, t, m.payouts);
+        _payOut(id, t, m.payouts, rejected);
         emit MutuallySettled(id, m.releaseKey);
         if (m.releaseKey) _releaseKey(id, t.buyer, KEY_MUTUAL, k.scheme, k.ciphertext);
     }
@@ -442,7 +460,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     ///      the seller's payout address or the buyer's payment address, and any other address reverts, a signing address
     ///      that differs from them included. So a settlement makes at most one capture, to the payout address, and one
     ///      void, to the payment address. With the two equal, every payout counts as the seller's share.
-    function _payOut(bytes32 id, H.Terms calldata t, H.Payout[] calldata payouts) internal {
+    function _payOut(bytes32 id, H.Terms calldata t, H.Payout[] calldata payouts, bool feePaid) internal {
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
         uint256 total;
         uint256 toSeller;
@@ -459,7 +477,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         }
         // Everything still held (the buyer's payouts and the whole fee, MUTUAL_FEE_SHARE_BPS being 0) goes back to
         // the buyer's payment address.
-        uint256 rest = pi.maxAmount - toSeller;
+        uint256 rest = (feePaid ? t.price : pi.maxAmount) - toSeller;
         if (rest > 0) {
             _void(pi);
             emit Refunded(id, t.buyer, rest);
@@ -477,7 +495,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         Deal storage d = _deals[id];
         if (d.stage != Stage.Held) revert WrongStage(d.stage);
         if (block.timestamp < t.timing.deliverBy) revert TooEarly();
-        _refundAll(id, t, d, Reason.Reclaimed);
+        _refundAll(id, t, d, Reason.Reclaimed, t.price + t.fee);
         emit JobExpired(id);
     }
 
@@ -506,7 +524,17 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             revert WrongStage(s);
         }
         emit Defaulted(id, s);
-        _refundAll(id, t, d, Reason.Defaulted);
+        _refundAll(id, t, d, Reason.Defaulted, t.price + t.fee);
+    }
+
+    /// @inheritdoc IHoldbackRules
+    function triggerRefund(H.Terms calldata t) external {
+        bytes32 id = H.commitmentId(t);
+        Deal storage d = _deals[id];
+        if (d.stage != Stage.Rejected) revert WrongStage(d.stage);
+        if (block.timestamp < _graceEnd(t, d.t1)) revert TooEarly();
+        emit RejectGraceEnded(id);
+        _refundAll(id, t, d, Reason.Decided, t.price);
     }
 
     // Internals
@@ -523,12 +551,16 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         return uint256(t1) + t.timing.appealDecideSec;
     }
 
-    /// @dev The escrow's expiry, its `authorizationExpiry` and `refundExpiry`: every decision lands before
-    ///      `fallbackBy + appealDecideSec` (a fallback's escalation just before fallbackBy gives the latest), and the
-    ///      margin follows it (ADR-0003). From it the escrow refuses captures; voids still work, and the payment
-    ///      address may reclaim the hold on the escrow itself.
+    function _graceEnd(H.Terms calldata t, uint40 t1) internal pure returns (uint256) {
+        return uint256(t1) + t.timing.rejectGraceSec;
+    }
+
+    /// @dev The escrow's expiry, its `authorizationExpiry` and `refundExpiry`: every decision lands before `fallbackBy +
+    ///      appealDecideSec`, a reject's grace ends within `rejectGraceSec` of it, and the margin follows (ADR-0003,
+    ///      ADR-0048). From it the escrow refuses captures; voids still work, and the payment address may reclaim the
+    ///      hold on the escrow itself.
     function _escrowExpiry(H.Terms calldata t) internal view returns (uint256) {
-        return uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + EXPIRY_MARGIN;
+        return uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + EXPIRY_MARGIN;
     }
 
     /// @dev ADR-0032 §3.1: the first beacon round published strictly after `lastChoice + BEACON_MARGIN`, where
@@ -552,20 +584,18 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         return _roundAfter(t1);
     }
 
-    /// @dev Closes the deal as Refunded with `reason`, then voids the whole hold back to the buyer's payment address
-    ///      and emits `Refunded`. From the escrow's expiry the payment address may have reclaimed the hold on the
-    ///      escrow already; the deal then closes with nothing to void and no `Refunded`.
-    function _refundAll(bytes32 id, H.Terms calldata t, Deal storage d, Reason reason) internal {
+    /// @dev Closes the deal as Refunded with `reason`, then voids `amount`, all that is still held, back to the buyer's
+    ///      payment address and emits `Refunded`. From the escrow's expiry the payment address may have reclaimed it on
+    ///      the escrow already (ADR-0003's backstop); the deal then closes with nothing to void and no `Refunded`.
+    function _refundAll(bytes32 id, H.Terms calldata t, Deal storage d, Reason reason, uint256 amount) internal {
         (d.stage, d.reason) = (Stage.Refunded, reason);
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
-        // From authorizationExpiry the buyer's payment address may have reclaimed on CPP already (ADR-0003's backstop). The deal still
-        // closes here; there is just nothing left to void.
-        if (block.timestamp >= pi.authorizationExpiry) {
+        if (amount > 0 && block.timestamp >= pi.authorizationExpiry) {
             (, uint120 held,) = ESCROW.paymentState(ESCROW.getHash(pi));
             if (held == 0) return;
         }
-        _void(pi);
-        emit Refunded(id, t.buyer, pi.maxAmount);
+        if (amount > 0) _void(pi);
+        emit Refunded(id, t.buyer, amount);
     }
 
     /// @dev Verifies the seller-signed delivery for attempt 1 (maxSubmissions is 1; a cure keeps its attempt), never a

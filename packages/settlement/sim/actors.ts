@@ -308,7 +308,7 @@ export class Deal {
   }
 
   async earlyAccept(over: { deliveryHash?: Hex32; afterReject?: boolean } = {}): Promise<Submission> {
-    const message = await sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.cast.buyer.address, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? false, nonce: this.nonce(), expiresAt: this.far() } as const);
+    const message = await sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.cast.buyer.address, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? this.chain.escrowState(this.id)?.kind === 'Rejected', nonce: this.nonce(), expiresAt: this.far() } as const);
     return { kind: 'early_accept', message };
   }
 
@@ -359,7 +359,7 @@ export class Deal {
       deliveryHash: over.deliveryHash !== undefined ? over.deliveryHash : this.delivery ? deliveryHash(this.delivery) : null,
       payouts: over.payouts ?? this.split((BigInt(this.terms.price.amount) * 7n) / 10n),
       releaseKey: over.releaseKey ?? false,
-      afterReject: over.afterReject ?? false,
+      afterReject: over.afterReject ?? this.chain.escrowState(this.id)?.kind === 'Rejected',
       nonce: this.nonce(),
       expiresAt: this.far(),
     };

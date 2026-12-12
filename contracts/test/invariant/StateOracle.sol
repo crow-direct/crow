@@ -37,6 +37,7 @@ library StateOracle {
     uint8 internal constant SETTLED = 3;
     uint8 internal constant RECLAIMED = 4;
     uint8 internal constant DEFAULTED = 5;
+    uint8 internal constant AFTER_REJECT = 6;
     uint8 internal constant NOBODY = 0;
     uint8 internal constant PRIMARY = 1;
     uint8 internal constant FALLBACK = 2;
@@ -95,7 +96,7 @@ library StateOracle {
         IHoldbackRules.Stage rel = IHoldbackRules.Stage.Released;
         IHoldbackRules.Stage ref = IHoldbackRules.Stage.Refunded;
         IHoldbackRules.Stage set = IHoldbackRules.Stage.Settled;
-        r = new Row[](19);
+        r = new Row[](28);
         r[0] = _r("P01", IHoldbackRules.Stage.None, 0, OPEN, NOBODY, ZERO);
         r[1] = _r("P02", IHoldbackRules.Stage.Held, 0, OPEN, NOBODY, ZERO);
         r[2] = _r("P03", IHoldbackRules.Stage.Delivered, 1, OPEN, NOBODY, ZERO);
@@ -115,6 +116,15 @@ library StateOracle {
         r[16] = _r("P17", set, 1, SETTLED, NOBODY, SET);
         r[17] = _r("P18", IHoldbackRules.Stage.Held, 1, OPEN, NOBODY, ZERO);
         r[18] = _r("P19", ref, 1, RECLAIMED, NOBODY, ZERO);
+        for (uint8 k; k < 3; k++) {
+            r[19 + k] = _r(_three("P20", "P21", "P22", k), IHoldbackRules.Stage.Rejected, 1, OPEN, PRIMARY + k, SET);
+            r[22 + k] = _r(_three("P23", "P24", "P25", k), rel, 1, AFTER_REJECT, PRIMARY + k, SET);
+            r[25 + k] = _r(_three("P26", "P27", "P28", k), set, 1, SETTLED, PRIMARY + k, SET);
+        }
+    }
+
+    function _three(string memory a, string memory b, string memory c, uint8 k) private pure returns (string memory) {
+        return k == 0 ? a : k == 1 ? b : c;
     }
 
     function matches(Row memory r, State memory s) internal pure returns (bool) {
@@ -181,16 +191,30 @@ library StateOracle {
         // escalated before judgeBy, or the fallback before fallbackBy. The word does not say which, so the bound is the
         // later of the two. (Since SC-5 the terms keep judgeBy before fallbackBy, so this is t1 < fallbackBy; T-356
         // left the expression as it was.)
-        if ((_is(row, "P05") || _is(row, "P10") || _is(row, "P11")) && t1 >= judgeBy && t1 >= fallbackBy) {
+        bool graced = t.timing.rejectGraceSec > 0;
+        bool escalated = _is(row, "P05") || _is(row, "P10") || (_is(row, "P11") && !graced);
+        if (escalated && t1 >= judgeBy && t1 >= fallbackBy) {
             return string.concat(row, ": escalated at or after both judgeBy and fallbackBy");
         }
-        if ((_is(row, "P06") || _is(row, "P07")) && t1 >= judgeBy) {
+        if ((_is(row, "P11") && graced) || _is(row, "P22") || _is(row, "P25") || _is(row, "P28")) {
+            uint256 last = (judgeBy > fallbackBy ? judgeBy : fallbackBy) + t.timing.appealDecideSec;
+            if (t1 >= last) return string.concat(row, ": rejected at or after the last appeal deadline");
+        }
+        if (_rejectedRow(d) && !graced) return string.concat(row, ": a reject held the price with no grace period");
+        bool first = _is(row, "P06") || _is(row, "P07");
+        if ((first || _is(row, "P20") || _is(row, "P23") || _is(row, "P26")) && t1 >= judgeBy) {
             return string.concat(row, ": the primary decided at or after judgeBy");
         }
-        if ((_is(row, "P08") || _is(row, "P09")) && (t1 < judgeBy || t1 >= fallbackBy)) {
+        bool second = _is(row, "P08") || _is(row, "P09") || _is(row, "P21") || _is(row, "P24") || _is(row, "P27");
+        if (second && (t1 < judgeBy || t1 >= fallbackBy)) {
             return string.concat(row, ": the fallback decided outside [judgeBy, fallbackBy)");
         }
         return "";
+    }
+
+    function _rejectedRow(IHoldbackRules.Deal memory d) private pure returns (bool) {
+        return d.stage == IHoldbackRules.Stage.Rejected || uint8(d.reason) == AFTER_REJECT
+            || (uint8(d.reason) == SETTLED && uint8(d.decider) != NOBODY);
     }
 
     /// Section 9.4: what the escrow holds for each row.
@@ -201,6 +225,12 @@ library StateOracle {
             if (s.capturable != 0 || s.refundable != 0) return string.concat(row, ": an unfunded deal holds money");
             return "";
         }
+        uint256 fee = _rejectedRow(s.d) ? t.fee : 0;
+        if (st == IHoldbackRules.Stage.Rejected) {
+            if (s.refundable != fee) return string.concat(row, ": a reject did not pay exactly the fee");
+            if (s.capturable == t.price || (s.capturable == 0 && s.buyerReclaimed)) return "";
+            return string.concat(row, ": the escrow does not hold the price");
+        }
         if (s.reason == OPEN) {
             if (s.refundable != 0) return string.concat(row, ": a funded deal paid out");
             if (s.capturable == hold || (s.capturable == 0 && s.buyerReclaimed)) return "";
@@ -209,7 +239,7 @@ library StateOracle {
         if (s.capturable != 0) return string.concat(row, ": a closed deal still holds money");
         if (s.reason == SETTLED) {
             // P15 to P17: the seller's share, at most the price.
-            if (s.refundable <= t.price) return "";
+            if (s.refundable >= fee && s.refundable <= fee + t.price) return "";
             return string.concat(row, ": a settlement paid out more than the price");
         }
         uint256 paid;
@@ -218,6 +248,8 @@ library StateOracle {
             paid = st == IHoldbackRules.Stage.Released ? hold : t.fee;
         } else if (s.reason == ACCEPTED_EARLY) {
             paid = t.price; // P13
+        } else if (s.reason == AFTER_REJECT) {
+            paid = hold;
         } else {
             paid = 0; // P12, P14, P19: everything back to the buyer
         }

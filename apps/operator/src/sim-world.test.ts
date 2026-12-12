@@ -390,7 +390,7 @@ describe('operator API: sim batch 1 friction', () => {
     await waitFor(id, ['Released']);
     const late = await call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: nonce(), toSellerBps: 5000});
     expect([late.status, late.body.type]).toEqual([409, 'invalid_state']);
-    expect(late.body.detail).toMatch(/is Released, final since [^;]+; a settlement needs Held, Delivered, FallbackJudging or Escalated/);
+    expect(late.body.detail).toMatch(/is Released, final since [^;]+; a settlement needs Held, Delivered, FallbackJudging, Escalated, or Rejected before the reject's grace period ends/);
     expect((await call('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce: nonce() })).status).toBe(409);
     // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072).
     const decided = await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('buyer-1').address });

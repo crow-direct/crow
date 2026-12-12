@@ -148,7 +148,7 @@ export function checkInvariants(v: LedgerView): Invariant[] {
   const values = Object.values(v.balances);
   const total = values.reduce((a, b) => a + b, 0n);
   const perCommitment = new Map<string, number>();
-  for (const e of v.events) if (e.type.startsWith('settlement.') || e.type === 'commitment.settled') perCommitment.set(e.commitmentId ?? '', (perCommitment.get(e.commitmentId ?? '') ?? 0) + 1);
+  for (const e of v.events) if ((e.type.startsWith('settlement.') && e.type !== 'settlement.reject_held') || e.type === 'commitment.settled') perCommitment.set(e.commitmentId ?? '', (perCommitment.get(e.commitmentId ?? '') ?? 0) + 1);
   const settled = v.escrowOfSettled ? v.escrowOfSettled.settled : v.finalState !== null && SETTLED_STATES.includes(v.finalState);
   const leftInEscrow = v.escrowOfSettled ? v.escrowOfSettled.amount : (v.balances[ESCROW] ?? 0n);
   const released = v.events.find((e) => e.type === (v.releasedByDecision ? 'settlement.released' : 'commitment.settled'));
@@ -180,11 +180,12 @@ function testKey(seed: number, name: string): Hex {
   return keccak256(stringToBytes(`holdback/testkit/v0/${seed}/${name}`));
 }
 
-type TimeoutStep = 'trigger_fallback' | 'trigger_default' | 'apply_default_outcome' | 'expire';
+type TimeoutStep = 'trigger_fallback' | 'trigger_default' | 'trigger_refund' | 'apply_default_outcome' | 'expire';
 
 const TIMEOUTS: Record<TimeoutStep, TimeoutKind> = {
   trigger_fallback: 'fallback',
   trigger_default: 'default',
+  trigger_refund: 'refund',
   apply_default_outcome: 'apply_default',
   expire: 'expire_offer',
 };
@@ -539,6 +540,7 @@ export class StubSettlement {
         return { actor: s.trigger === 'anyone' ? 'anyone' : parties[s.trigger], via: s.via };
       case 'trigger_fallback':
       case 'trigger_default':
+      case 'trigger_refund':
       case 'apply_default_outcome':
       case 'expire':
         return { actor: 'anyone', via: s.via };
@@ -604,9 +606,9 @@ export class StubSettlement {
       case 'deliver':
         return this.deliver(parties.seller, s.via, s.file, s.stubBytes === true, s.attempt ?? 1, s.buyerEnvelope, s.by === 'buyer' ? parties.buyer : undefined);
       case 'early_accept':
-        return this.earlyAccept(parties.buyer, s.via, s.opened);
+        return this.earlyAccept(parties.buyer, s.via, s.opened, s.afterReject);
       case 'mutual_settle':
-        return this.mutualSettle(s.payouts, s.releaseKey, s.via, s.carry, s.names);
+        return this.mutualSettle(s.payouts, s.releaseKey, s.via, s.carry, s.names, s.afterReject);
       case 'advance_clock':
         this.ctx.clock.advanceSeconds(s.seconds);
         return;
@@ -632,6 +634,7 @@ export class StubSettlement {
       }
       case 'trigger_fallback':
       case 'trigger_default':
+      case 'trigger_refund':
       case 'apply_default_outcome':
       case 'expire':
         return this.timeout(s.kind, s.via);
@@ -986,7 +989,7 @@ export class StubSettlement {
     this.decision = decision;
     const next = this.state!;
     this.row(name, decided, 'direct', 'ok');
-    if (next.kind === 'Released' || next.kind === 'Refunded') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
+    if (next.kind === 'Released' || next.kind === 'Refunded' || next.kind === 'Rejected') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
   }
 
   private curable(s: EscrowState, role: 'primary' | 'fallback' | 'appeal', view: JudgmentView): boolean {
@@ -1058,7 +1061,7 @@ export class StubSettlement {
     if (bypassed) this.outages.push({ step: this.stepNo, actor: bypassed, kind: 'timeout' });
     this.receipt(via, kind);
     this.row('anyone', kind, via, 'ok');
-    if (kind === 'apply_default_outcome') this.balanceRows.push({ after: this.label(kind), balances: await this.snapshotBalances() });
+    if (kind === 'apply_default_outcome' || kind === 'trigger_refund') this.balanceRows.push({ after: this.label(kind), balances: await this.snapshotBalances() });
   }
 
   private settle(who: string, via: string): void {
@@ -1081,7 +1084,7 @@ export class StubSettlement {
     this.balanceRows.push({ after: 'reclaim', balances: await this.snapshotBalances() });
   }
 
-  private async earlyAccept(buyer: string, via: string, opened?: string): Promise<void> {
+  private async earlyAccept(buyer: string, via: string, opened?: string, side?: boolean): Promise<void> {
     const c = this.needCommitment(buyer, 'early_accept', via);
     if (!c) return;
     const attempt = this.delivery?.message.attempt ?? 1;
@@ -1092,16 +1095,16 @@ export class StubSettlement {
       named = deliveryHash((await this.signedDelivery(this.scenario.parties.seller, c, opened, false, attempt)).message);
       this.signerOverride = override;
     }
-    const call = opened === undefined ? 'early_accept' : `early_accept (names a second signed delivery, fixtures/${opened}, not the posted one)`;
+    const call = side !== undefined ? `early_accept (signed for ${side ? 'after' : 'before'} a reject)` : opened === undefined ? 'early_accept' : `early_accept (names a second signed delivery, fixtures/${opened}, not the posted one)`;
     const message = await this.sign(buyer, {
       type: 'EarlyAccept',
       commitmentId: c.id,
       buyer: this.address(buyer),
       attempt,
       deliveryHash: named,
-      afterReject: false,
+      afterReject: side ?? c.state.kind === 'Rejected',
       nonce: this.nonceFor(buyer, 'msg'),
-      expiresAt: c.terms.timing.judgeBy,
+      expiresAt: c.state.kind === 'Rejected' ? plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY) : c.terms.timing.judgeBy,
     } as const);
     if (!(await this.submit(buyer, call, via, { kind: 'early_accept', message }))) return;
     this.receipt(via, 'early_accept');
@@ -1109,11 +1112,11 @@ export class StubSettlement {
     this.balanceRows.push({ after: this.label('early_accept'), balances: await this.snapshotBalances() });
   }
 
-  private async mutualSettle(payouts: Record<string, string>, releaseKey: boolean, via: string, carry?: string, names?: string): Promise<void> {
+  private async mutualSettle(payouts: Record<string, string>, releaseKey: boolean, via: string, carry?: string, names?: string, side?: boolean): Promise<void> {
     const { buyer, seller } = this.scenario.parties;
     const c = this.needCommitment(buyer, 'mutual_settle', via);
     if (!c) return;
-    const call = carry === undefined ? 'mutual_settle' : `mutual_settle (carries the unposted delivery of fixtures/${carry}${names ? `, names fixtures/${names}` : ''})`;
+    const call = side !== undefined ? `mutual_settle (signed for ${side ? 'after' : 'before'} a reject)` : carry === undefined ? 'mutual_settle' : `mutual_settle (carries the unposted delivery of fixtures/${carry}${names ? `, names fixtures/${names}` : ''})`;
     if (this.offline.has(seller)) {
       this.outages.push({ step: this.stepNo, actor: seller, kind: 'offline' });
       return this.row(seller, call, via, 'offline (no call)');
@@ -1131,7 +1134,7 @@ export class StubSettlement {
       deliveryHash: named,
       payouts: Object.entries(payouts).map(([name, amount]) => ({ to: this.address(name), amount: this.money(amount) })),
       releaseKey,
-      afterReject: false,
+      afterReject: side ?? c.state.kind === 'Rejected',
       nonce: this.ctx.rng.hex32(),
       expiresAt: plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY),
     };
@@ -1228,7 +1231,7 @@ export class StubSettlement {
       faucetTotal: this.faucetTotal,
       events: this.events(),
       finalState: st?.kind ?? null,
-      releasedByDecision: st?.kind === 'Released' && st.via.kind !== 'early_accept',
+      releasedByDecision: st?.kind === 'Released' && st.via.kind !== 'early_accept' && st.via.kind !== 'accept_after_reject',
       keyForBuyer: !!this.decision?.keyForBuyer,
       settledWithKey: st?.kind === 'Settled' && st.keyReleased,
       replayOk: replay.ok,

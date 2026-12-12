@@ -11,7 +11,7 @@ let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
 const validateExamples = () => (exampleResults ??= validateExamplesFresh(loadSpec()));
 
-const V = 'https://holdback.dev/schemas/v0.25';
+const V = 'https://holdback.dev/schemas/v0.26';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const example = (name: string): any => structuredClone(loadSpec().examples.find((e: { name: string }) => e.name === name).data);
 
@@ -73,9 +73,9 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  it('moves every schema $id to v0.25 and moves the commitment schemaVersion to 0.9', () => {
+  it('moves every schema $id to v0.26 and moves the commitment schemaVersion to 0.9', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.25\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.26\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.9');

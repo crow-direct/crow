@@ -11336,15 +11336,18 @@ var Agent = class Agent {
 	async earlyAccept(terms, delivery) {
 		const opened = await openOwnEnvelope(await this.envelopeMaterial(terms, delivery));
 		const nonce = freshNonce();
+		const id = commitmentIdOf(terms);
+		const afterReject = await this.trusted(`/v1/commitments/${id}`, (x) => x.escrowState === "Rejected");
 		const prepared = await this.call("POST", "/v1/prepare/early-accept", {
-			commitmentId: commitmentIdOf(terms),
+			commitmentId: id,
 			nonce
 		});
 		return this.signAndSubmit(prepared, {
 			kind: "early-accept",
 			terms,
 			nonce,
-			deliveryHash: opened.deliveryHash
+			deliveryHash: opened.deliveryHash,
+			afterReject
 		});
 	}
 	async openDelivery(id) {

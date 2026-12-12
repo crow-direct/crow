@@ -124,7 +124,7 @@ describe('problems an agent can act on (F4)', () => {
   it('says the state and what the call needs on invalid_state, from prepare and from the settlement layer', async () => {
     const id = await held();
     const early = await http('POST', `${api}/v1/prepare/early-accept`, { commitmentId: id, nonce: nonce() });
-    expect([early.status, early.body.state, early.body.needs]).toEqual([409, 'Held', ['Delivered']]);
+    expect([early.status, early.body.state, early.body.needs]).toEqual([409, 'Held', ['Delivered', 'Rejected']]);
     const trigger = await http('POST', `${api}/v1/commitments/${id}/triggers/fallback`, {});
     expect([trigger.status, trigger.body.type, trigger.body.state, trigger.body.needs]).toEqual([409, 'invalid_state', 'Held', ['Delivered']]);
   });

@@ -23,7 +23,16 @@ async function run(): Promise<Fixture> {
     const r = await chain.submit(await s);
     if (!r.ok) throw new Error(`refused: ${r.problem.type}: ${r.problem.detail}`);
   };
+  const ids: Record<string, Hex32> = {};
   const deal = (tag: string) => new Deal(chain, cast, { club, tag, price: tusd('2000000000') });
+  const held = async (tag: string) => {
+    const terms = deal(tag).terms;
+    const d = new Deal(chain, cast, { club, tag, price: tusd('2000000000'), over: { timing: { ...terms.timing, rejectGraceSec: 60 } } });
+    await delivered(d);
+    await ok(d.decide('primary', 'reject'));
+    ids[tag] = d.id;
+    return d;
+  };
   const delivered = async (d: Deal) => {
     await ok(d.offer());
     await ok(d.accept());
@@ -31,7 +40,6 @@ async function run(): Promise<Fixture> {
     await ok(d.deliver());
     chain.advance(5);
   };
-  const ids: Record<string, Hex32> = {};
 
   const released = deal('released');
   await delivered(released);
@@ -52,6 +60,13 @@ async function run(): Promise<Fixture> {
   await delivered(settled);
   await ok(settled.mutual({ payouts: settled.split(1_400_000_000n), releaseKey: true }));
   ids['settled'] = settled.id;
+
+  await ok((await held('grace-accepted')).earlyAccept());
+  const graceSettled = await held('grace-settled');
+  await ok(graceSettled.mutual({ payouts: graceSettled.split(500_000_000n), releaseKey: true }));
+  const graceEnded = await held('grace-ended');
+  chain.advance(60);
+  await ok(graceEnded.trigger('refund'));
 
   const escalated = deal('escalated');
   await delivered(escalated);
@@ -126,7 +141,7 @@ describe('sim:check on an honest run', () => {
     expect(failed(r), JSON.stringify(r.invariants, null, 2)).toEqual([]);
     expect(r.ok).toBe(true);
     const status = Object.fromEntries(r.commitments.map((c) => [c.id, c.status]));
-    for (const k of ['released', 'refunded', 'early', 'settled', 'escalated', 'reclaimed', 'defaulted']) expect(status[f.ids[k]!], k).toBe('final');
+    for (const k of ['released', 'refunded', 'early', 'settled', 'escalated', 'reclaimed', 'defaulted', 'grace-accepted', 'grace-settled', 'grace-ended']) expect(status[f.ids[k]!], k).toBe('final');
     const open = r.commitments.find((c) => c.id === f.ids['open'])!;
     expect(open.status).toBe('open');
     expect(open.explanation).toMatch(/expire-offer/); // a transaction on SimChain only; phase one keeps the operators' clock record
@@ -237,6 +252,23 @@ describe('sim:check catches a violation', () => {
     const r = await check(f, { audit, reads });
     expect(failed(r)).toEqual(expect.arrayContaining(['terminal-or-explained', 'within-terms']));
     expect(r.invariants.find((i) => i.id === 'terminal-or-explained')!.violations.join('\n')).toMatch(/is Refunded but escrow holds 2050000000/);
+  });
+
+  it.each([
+    ['a refund before the grace period after a reject ended', 'grace-ended', 'settlement.refunded', -30, /before|grace/],
+    ['an accept after the grace period after a reject ended', 'grace-accepted', 'settlement.released', 90, /grace/],
+  ] as const)('%s (ADR-0048)', async (_name, deal, type, shift, why) => {
+    const audit = clone(f.audit);
+    const i = audit.log.findIndex((e) => e.type === 'settlement.reject_held' && e.commitmentId === f.ids[deal]);
+    const j = audit.log.findIndex((e) => e.type === type && e.commitmentId === f.ids[deal]);
+    expect(i).toBeGreaterThan(0);
+    expect(j).toBeGreaterThan(i);
+    const at = new Date(Date.parse(audit.log[j]!.at) + shift * 1000).toISOString().replace('.000Z', 'Z');
+    audit.log[j] = { ...audit.log[j]!, at };
+    rehash(audit.log, j);
+    const r = await check(f, { audit });
+    expect(failed(r)).toContain('within-terms');
+    expect(r.invariants.find((x) => x.id === 'within-terms')!.violations.join('\n')).toMatch(why);
   });
 
   it('a default forged on a delivered deal: no fallback, backdated before judgeBy (review H1)', async () => {

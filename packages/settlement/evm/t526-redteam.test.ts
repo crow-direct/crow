@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { deliveryHash, type Hex32 } from '@holdback/core';
 import { decodeFunctionData, encodeFunctionData, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { deliveryView, termsView } from './encode.js';
+import { decisionView, deliveryView, termsView } from './encode.js';
+import { revertData, revertName } from './errors.js';
 import { must, newSettlement } from './gas.js';
 import { ChainSync } from './sync.js';
 import { EvmDeal } from './testing.js';
@@ -91,6 +92,25 @@ describe.skipIf(!ready)('T-526 red team: a carried reject or escalation (G1)', (
       expect((await chain.stage(d.id)).stage).toBe(outcome === 'reject' ? 'Refunded' : 'Escalated');
     }, 120_000);
   }
+
+  it('attack.d85-carried-reject-sent-straight-to-the-contract: the contract refuses it, lands no delivery, and takes it once the delivery is posted', async () => {
+    const { chain, cast, club } = await newSettlement(world);
+    for (const outcome of ['reject', 'escalate'] as const) {
+      const d = new EvmDeal(chain, cast, club, `d85-${outcome}`);
+      for (const sub of [d.offer(), d.accept(), d.agreeAndFund()]) await must(chain, cast, await sub);
+      const a = await d.deliver();
+      const verdict = await d.decide('primary', outcome);
+      if (a.kind !== 'deliver' || verdict.kind !== 'decide') throw new Error('unreachable');
+      const data = encodeFunctionData({ abi: world.abis.rules, functionName: 'decide', args: [termsView(d.terms), decisionView(verdict.message), deliveryView(a.delivery), a.delivery.signature] });
+      const at = Math.floor(Date.parse(chain.now()) / 1000);
+      const refused = await world.simulate({ from: cast.operator.address, to: world.deployment.rules, data }, at).then(() => undefined, (e: unknown) => revertName(world.abis.rules, revertData(e)));
+      expect(refused).toBe('InvalidMessage');
+      expect((await chain.stage(d.id)).stage).toBe('Held');
+      await must(chain, cast, a);
+      await must(chain, cast, verdict);
+      expect((await chain.stage(d.id)).stage).toBe(outcome === 'reject' ? 'Refunded' : 'Escalated');
+    }
+  }, 120_000);
 
   it('attack.t526-decide-send-fails-after-deliver: the book follows the chain and the key answers only the landed decision', async () => {
     const { chain, cast, club } = await newSettlement(world);

@@ -339,7 +339,7 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
   }
   const posted = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then(() => true, () => false)));
   if (!posted.some(Boolean)) say({ posted: id, state: (await relay(agent, '/v1/commitments', body)).escrowState });
-  await waitState(agent, id, ['AcceptedByAdjudicator', 'Held', 'Delivered', 'Judging', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled'], offerEnds);
+  await waitState(agent, id, ['AcceptedByAdjudicator', 'Held', 'Delivered', 'Judging', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'], offerEnds);
   writeJson(join(store, `${r.address}.json`), { ...keyFileOf(store, r.address), commitmentId: id, checked: { terms, offer } });
   signer = await loadKeys(store, r.address);
   say({ funded: id, paid: (await signer.agreeAndFund(id)).total });

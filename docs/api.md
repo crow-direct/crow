@@ -261,11 +261,22 @@ The buyer's money goes to and from the buyer's payment address, and the seller's
 | Released (accepted) | — | the price | the deciding adjudicator keeps the fee | released to the buyer with payment |
 | Refunded (checks or panel reject) | the price back; **the fee is kept** | — | the deciding adjudicator keeps the fee | not released to the buyer |
 | Early accept by the buyer | the fee back (no adjudicator judged) | the price | — | released to the buyer |
+| Rejected with a grace period, then accepted by the buyer (next contract version) | nothing | the price | the deciding adjudicator keeps the fee | released to the buyer with payment |
+| Rejected with a grace period, then settled by agreement (next contract version) | its payout | its payout | the deciding adjudicator keeps the fee | released if `releaseKey` |
+| Rejected with a grace period that ended (trigger `refund`, next contract version) | the price back; **the fee is kept** | — | the deciding adjudicator keeps the fee | not released to the buyer |
 | Reclaimed (nothing delivered by `deliverBy`; trigger `reclaim`) | price and fee back | — | nothing | — |
 | Settled by agreement | its payout; the fee back | its payout | — | released if `releaseKey` |
 | Every adjudicator silent (triggers `fallback`, `default`; on SimChain's full profile also `apply-default`) | price and fee back | nothing | no fee | not released to the buyer |
 
 An operator fee (ADR-0023) is outside this table: it moved to the relaying operator when the hold was funded, and no outcome returns it.
+
+### A grace period after a reject
+
+On the next contract version the terms may hold the price after a reject (ADR-0048). `timing.rejectGraceSec`, 0 to 4294967295 seconds, is how long; `prepare/offer` writes 0 when you leave it out, and then a reject refunds at once. Above 0, a reject pays the adjudicator's fee and moves the deal to `Rejected`: `hold.amount` is the price, and `deadlines.rejectGraceEndsAt` is when the period ends.
+
+- **Before it ends,** the buyer may take the work as it is (`POST /v1/commitments/{id}/accept`, an `EarlyAccept` with `afterReject` true): the seller gets the price and the buyer the key. Or both parties sign a settlement that splits the price (`/settlements`), with `afterReject` true.
+- **From its end,** both are refused, and anyone may call `POST /v1/commitments/{id}/triggers/refund`; the operators also relay it on their own.
+- **A reject ends what was signed before it.** An `EarlyAccept` and a `MutualSettlement` carry a signed `afterReject`: false before any reject, true during the period. Settlement refuses the other one, so the parties sign again after a reject. Prepare fills it in from the deal's state; check it like every other field.
 
 ### Escalation and screen flags
 

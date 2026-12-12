@@ -13,6 +13,7 @@ export interface HeldView {
   escrowState: string;
   held: boolean;
   signsAt: string | null;
+  graceEndsAt?: string;
   reasons: string[];
   moves: string[];
 }
@@ -25,14 +26,16 @@ export async function heldView(agent: Agent, id: string): Promise<HeldView> {
   } catch {
     record = null;
   }
+  if (state.escrowState === 'Rejected' && !state.deadlines?.rejectGraceEndsAt) throw new Refusal('refusing: the operator is behind the chain and does not say when the grace period ends; ask another operator');
+  const graceEndsAt: string | undefined = state.escrowState === 'Rejected' ? String(state.deadlines.rejectGraceEndsAt) : undefined;
   const open = state.escrowState === 'Delivered' || state.escrowState === 'Escalated';
-  const held = open && record?.aggregate?.decision === 'reject';
+  const held = graceEndsAt !== undefined || (open && record?.aggregate?.decision === 'reject');
   const notice = (state.notices ?? []).map(String).find((n: string) => HELD.test(n)) as string | undefined;
-  const moves = !held ? [] : state.escrowState === 'Delivered' ? ['--accept <delivery.json>', '--settle <toSellerBps>'] : ['--settle <toSellerBps>'];
-  return { commitmentId: id, escrowState: state.escrowState, held, signsAt: notice ? HELD.exec(notice)![1]! : null, reasons: held ? (record.aggregate.reasons ?? []).map(String) : [], moves };
+  const moves = !held ? [] : state.escrowState !== 'Escalated' ? ['--accept <delivery.json>', '--settle <toSellerBps>'] : ['--settle <toSellerBps>'];
+  return { commitmentId: id, escrowState: state.escrowState, held, signsAt: notice ? HELD.exec(notice)![1]! : null, ...(graceEndsAt ? { graceEndsAt } : {}), reasons: held && record?.aggregate ? (record.aggregate.reasons ?? []).map(String) : [], moves };
 }
 
-export async function settlementFor(agent: Agent, id: string, toSellerBps: number, expiresAt: string): Promise<J> {
+export async function settlementFor(agent: Agent, id: string, toSellerBps: number, expiresAt: string, afterReject: boolean): Promise<J> {
   if (!Number.isSafeInteger(toSellerBps) || toSellerBps < 0 || toSellerBps > 10_000) throw new Refusal('refusing: toSellerBps is a whole number from 0 to 10000');
   const terms = await agent.readTerms(id as `0x${string}`);
   const events = await agent.call('GET', `/v1/commitments/${id}/events?limit=200`);
@@ -44,7 +47,7 @@ export async function settlementFor(agent: Agent, id: string, toSellerBps: numbe
     { to: terms.sellerPayoutAddress ?? terms.seller, amount: { token: terms.price.token, amount: toSeller.toString() } },
     { to: terms.buyerPaymentAddress ?? terms.buyer, amount: { token: terms.price.token, amount: (price - toSeller).toString() } },
   ].filter((p) => p.amount.amount !== '0');
-  return { type: 'MutualSettlement', commitmentId: id, deliveryHash: String(posted.deliveryHash).toLowerCase(), payouts, releaseKey: toSeller > 0n, ...(terms.schemaVersion === '0.8' ? {} : { afterReject: false }), nonce: freshNonce(), expiresAt };
+  return { type: 'MutualSettlement', commitmentId: id, deliveryHash: String(posted.deliveryHash).toLowerCase(), payouts, releaseKey: toSeller > 0n, ...(terms.schemaVersion === '0.8' ? {} : { afterReject }), nonce: freshNonce(), expiresAt };
 }
 
 export async function deliveryFrom(agent: Agent, adapter: string, id: string): Promise<J> {
@@ -91,7 +94,7 @@ export async function main(args: readonly string[], env: Record<string, string |
     }
     if (!view.held) throw new Refusal(`refusing: no reject is held on ${id_} (it is ${view.escrowState})`);
     if (flag === '--accept') {
-      if (view.escrowState !== 'Delivered') throw new Refusal('refusing: after an escalation the buyer alone cannot accept; settle with the seller instead (--settle)');
+      if (view.escrowState === 'Escalated') throw new Refusal('refusing: after an escalation the buyer alone cannot accept; settle with the seller instead (--settle)');
       const terms = await agent.readTerms(id_ as `0x${string}`);
       if (/^https?:\/\//.test(value!)) {
         const vouched = await deliveryFrom(agent, value!, id_);
@@ -101,7 +104,7 @@ export async function main(args: readonly string[], env: Record<string, string |
         }
         const nonce = freshNonce();
         const prepared = await agent.call('POST', '/v1/prepare/early-accept', { commitmentId: id_, nonce });
-        const state = await agent.signAndSubmit(prepared, { kind: 'early-accept', terms, nonce, deliveryHash: String(posted.deliveryHash).toLowerCase() as `0x${string}` });
+        const state = await agent.signAndSubmit(prepared, { kind: 'early-accept', terms, nonce, deliveryHash: String(posted.deliveryHash).toLowerCase() as `0x${string}`, afterReject: view.graceEndsAt !== undefined });
         console.log(JSON.stringify({ escrowState: state.escrowState, envelopeChecked: false }));
         return 0;
       }
@@ -111,8 +114,8 @@ export async function main(args: readonly string[], env: Record<string, string |
       console.log(JSON.stringify({ escrowState: state.escrowState, envelopeChecked: true }));
       return 0;
     }
-    const expiresAt = view.signsAt ?? (await agent.call('GET', `/v1/commitments/${id_}`)).deadlines?.judgeBy;
-    const m = await settlementFor(agent, id_, Number(value), expiresAt);
+    const expiresAt = view.graceEndsAt ?? view.signsAt ?? (await agent.call('GET', `/v1/commitments/${id_}`)).deadlines?.judgeBy;
+    const m = await settlementFor(agent, id_, Number(value), expiresAt, view.graceEndsAt !== undefined);
     const buyerSignature = await agent.account.signTypedData(typedOf('MutualSettlement', m, agent.domain));
     console.log(JSON.stringify({ ...m, buyerSignature, sellerSignature: null }, null, 2));
     return 0;

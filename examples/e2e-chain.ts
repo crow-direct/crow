@@ -42,7 +42,7 @@ export function assertRoundChain(rpcChainId: number, pinnedChainId: number): voi
 
 const ABIS = JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as Record<'rules' | 'token' | 'escrow' | 'multicall', Abi>;
 
-export const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled'] as const;
+export const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled', 'Rejected'] as const;
 
 const str = (s: string): Hex => keccak256(toBytes(s));
 const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);

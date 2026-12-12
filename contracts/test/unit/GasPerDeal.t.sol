@@ -107,9 +107,10 @@ contract GasPerDealTest is GasBase {
         (H.Terms memory t, bytes32 id) = _fundMeasured();
         (H.Delivery memory d,) = _delivery();
         bytes memory ds = _deliverySig(id, d, SELLER_PK);
+        rules.deliver(t, d, ds);
         H.Decision memory m = _primary(t, id, H.OUTCOME_REJECT);
-        rules.decide(t, m, d, ds);
-        _within("decide(reject): fee-only capture + void", 205_000); // measured 163,936
+        rules.decide(t, m, _noDelivery(), "");
+        _within("decide(reject): fee-only capture + void", 95_000); // measured 68,452
     }
 
     function test_gas_earlyAccept() public {

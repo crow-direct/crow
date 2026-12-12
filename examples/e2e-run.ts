@@ -521,7 +521,7 @@ export async function finish(run: Run, deal: Deal): Promise<void> {
   if (round.chain) r.flows = Object.fromEntries(Object.keys(r.balances.before).map((a) => [a, flowOf(r, a)]));
 }
 
-const HOLDING = ['Agreed', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Defaulted'];
+const HOLDING = ['Agreed', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Defaulted'];
 
 export type DealRef = { id: Hex; chain?: { block?: number } };
 
@@ -562,7 +562,7 @@ export const delta = (r: DealRecord, address: string, field: keyof Holding = 'to
 
 export const SETTLE_WAIT_MS = 15 * 60_000;
 
-export type Timeout = { kind: 'reclaim' | 'fallback' | 'default' | 'apply-default'; deadline?: string; at: number; settleBy: number };
+export type Timeout = { kind: 'reclaim' | 'fallback' | 'default' | 'apply-default' | 'refund'; deadline?: string; at: number; settleBy: number };
 
 export function nextTimeout(state: string, timing: J, deadlines: Record<string, string> = {}): Timeout | null {
   const t = (iso: string) => Date.parse(iso);
@@ -577,6 +577,11 @@ export function nextTimeout(state: string, timing: J, deadlines: Record<string, 
     case 'Escalated': {
       const by = deadlines['appealDecideBy'] ? t(deadlines['appealDecideBy']) : t(timing.fallbackBy) + Number(timing.appealDecideSec) * 1000;
       return { kind: 'default', deadline: 'appealDecideBy', at: by, settleBy: by };
+    }
+    case 'Rejected': {
+      if (!deadlines['rejectGraceEndsAt']) return null;
+      const by = t(deadlines['rejectGraceEndsAt']);
+      return { kind: 'refund', deadline: 'rejectGraceEndsAt', at: by, settleBy: by };
     }
     case 'Defaulted':
       return { kind: 'apply-default', at: 0, settleBy: 0 };

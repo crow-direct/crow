@@ -95,6 +95,7 @@ export type KeyOptions = Options & {
 };
 export type Report =
   | { kind: 'deliverBy-passed'; commitmentId: Hex; deliverBy: string; settlementTime: string }
+  | { kind: 'rejected'; commitmentId: Hex; acceptUntil: string }
   | { kind: 'released'; commitmentId: Hex; finalAt: string | null }
   | { kind: 'refunded'; commitmentId: Hex; reclaimed: boolean; finalAt: string | null }
   | { kind: 'settled'; commitmentId: Hex; payouts: J[]; keyReleased: boolean; finalAt: string | null }
@@ -843,6 +844,8 @@ export class BuyerSigner {
         }
         await report({ kind: 'unconfirmed', commitmentId: id, state, agreeing: agreeing.length, answered: views.length, required });
       }
+      const ends = views.filter((v) => stateOf(v) === 'Rejected').map((v) => String(v.body.deadlines?.rejectGraceEndsAt ?? ''));
+      if (ends.length >= required && ends.length === views.length && ends[0] && new Set(ends).size === 1) await report({ kind: 'rejected', commitmentId: id, acceptUntil: ends[0] });
       const held = views.filter((v) => stateOf(v) === 'Held').map((v) => v.api);
       if (held.length > 0) {
         const times = (await this.#answers(views.map((v) => v.api), '/.well-known/holdback.json')).map((a) => Date.parse(a.body?.settlementTime)).filter(Number.isFinite);

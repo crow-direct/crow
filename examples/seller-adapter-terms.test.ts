@@ -166,7 +166,7 @@ describe('seller adapter: terms set per quote', () => {
     writeFileSync(file, JSON.stringify(own));
     const { running } = await adapter({ template: file });
     const published = await (await fetch(`${running.url}/defaults`)).json();
-    expect(published).toEqual({ version: 1, deliverable: own.deliverable, checks: own.checks, optionalRubric: own.optionalRubric, timing: shipped.timing, rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000 }, fee, scope: shipped.scope, options: RULES.options });
+    expect(published).toEqual({ version: 1, deliverable: own.deliverable, checks: own.checks, optionalRubric: own.optionalRubric, timing: shipped.timing, rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 }, fee, scope: shipped.scope, options: RULES.options });
     const q = await quoteFor(running, reader, SMALL);
     expect(q.status, JSON.stringify(q.body)).toBe(200);
     expect(q.body.fees.adjudication).toEqual(fee);
@@ -199,13 +199,13 @@ describe('seller adapter: terms set per quote', () => {
     const api = { quote: 'http://127.0.0.1:1/q', start: 'http://127.0.0.1:1/s', result: 'http://127.0.0.1:1/{jobId}' };
     const named = join(dir, 'named.json');
     writeFileSync(named, JSON.stringify({ sellerApi: api, timing: { judgeWithinSec: 120, appealDecideSec: 120 } }));
-    expect(loadConfig(named).rubricTiming).toEqual({});
+    expect(loadConfig(named).rubricTiming).toEqual({ rejectGraceSec: 86_400 });
     const half = join(dir, 'half.json');
     writeFileSync(half, JSON.stringify({ sellerApi: api, timing: { judgeWithinSec: 120 } }));
-    expect(loadConfig(half).rubricTiming).toEqual({ appealDecideSec: 87_000 });
+    expect(loadConfig(half).rubricTiming).toEqual({ appealDecideSec: 87_000, rejectGraceSec: 86_400 });
     const silent = join(dir, 'silent.json');
     writeFileSync(silent, JSON.stringify({ sellerApi: api }));
-    expect(loadConfig(silent).rubricTiming).toEqual({ judgeWithinSec: 87_000, appealDecideSec: 87_000 });
+    expect(loadConfig(silent).rubricTiming).toEqual({ judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 });
     const own = join(dir, 'own.json');
     writeFileSync(own, JSON.stringify({ sellerApi: api, timing: { judgeWithinSec: 120 }, rubricTiming: { judgeWithinSec: 3_600 } }));
     expect(loadConfig(own).rubricTiming).toEqual({ judgeWithinSec: 3_600 });

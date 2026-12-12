@@ -221,7 +221,7 @@ describe.skipIf(!ready)(`red team of the operators' own timeouts, on anvil stand
     delete lag.dealOfAt;
     await b.base.release(restarted.drain().relayed);
     await new ChainSync(restarted, cursor).pass();
-    expect({ book: restarted.behindStage(d.id), chain: await restarted.stage(d.id) }).toEqual({ book: { stage: 'FallbackJudging' }, chain: { stage: 'FallbackJudging' } });
+    expect({ book: restarted.behindStage(d.id), chain: { stage: (await restarted.stage(d.id)).stage } }).toEqual({ book: { stage: 'FallbackJudging' }, chain: { stage: 'FallbackJudging' } });
 
     const reports: TimeoutReport[] = [];
     for (let i = 0; i < 6; i++) {
@@ -271,7 +271,7 @@ describe.skipIf(!ready)(`red team of the operators' own timeouts, on anvil stand
     expect(await sync.pass()).toMatchObject({ behind: 1 });
     await jump(4_830);
     await direct(watcher, rules, rulesCall('triggerFallback', [termsView(d.terms)]));
-    expect({ book: s.behindStage(d.id), chain: await s.stage(d.id) }).toEqual({ book: { stage: 'Delivered' }, chain: { stage: 'FallbackJudging' } });
+    expect({ book: s.behindStage(d.id), chain: { stage: (await s.stage(d.id)).stage } }).toEqual({ book: { stage: 'Delivered' }, chain: { stage: 'FallbackJudging' } });
     const r = await pass.run();
     expect({ sent: sent(r), refused: r.refused, stage: (await s.stage(d.id)).stage }).toEqual({ sent: ['default'], refused: [], stage: 'Refunded' });
   }, 120_000);

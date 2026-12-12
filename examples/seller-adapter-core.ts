@@ -90,7 +90,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
     { when: [{ field: 'options.panel', equals: true }], rubric: true },
   ],
   timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 604_800, judgeWithinSec: 120, fallbackWithinSec: 120, appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0 },
-  rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000 },
+  rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 },
   journal: 'seller-adapter.journal.json',
   pollMs: 5000,
   redelivery: { refetchEverySec: 600 },
@@ -1802,6 +1802,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (cached && Date.now() < cached.until) return cached.ok;
     const decide = async (): Promise<boolean> => {
       const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x?.escrowState);
+      if (state === 'Rejected') return true;
       if (state !== 'Delivered') return false;
       if (mode === 'delivered') return true;
       const terms = deal.terms;

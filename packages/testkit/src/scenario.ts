@@ -20,8 +20,8 @@ export type StepBody =
   | { kind: 'settle'; trigger: 'anyone' | 'buyer' | 'seller'; via: Via }
   | { kind: 'reclaim'; by: 'buyer'; via: Via }
   | { kind: 'verify_key_release'; by: 'buyer'; via: Via }
-  | { kind: 'early_accept'; by: 'buyer'; via: Via; signer?: string; opened?: string }
-  | { kind: 'mutual_settle'; via: Via; payouts: Record<string, string>; releaseKey: boolean; signer?: string; carry?: string; names?: string }
+  | { kind: 'early_accept'; by: 'buyer'; via: Via; signer?: string; opened?: string; afterReject?: boolean }
+  | { kind: 'mutual_settle'; via: Via; payouts: Record<string, string>; releaseKey: boolean; signer?: string; carry?: string; names?: string; afterReject?: boolean }
   | { kind: 'offline'; actor: string }
   | { kind: 'operator_refuses'; operator: string }
   | { kind: 'refuses'; actor: string }
@@ -29,6 +29,7 @@ export type StepBody =
   | { kind: 'restart_adjudicators'; screenVersion?: string; registry?: string }
   | { kind: 'trigger_fallback'; via: Via }
   | { kind: 'trigger_default'; via: Via }
+  | { kind: 'trigger_refund'; via: Via }
   | { kind: 'apply_default_outcome'; via: Via }
   | { kind: 'expire'; via: Via };
 
@@ -129,6 +130,7 @@ const STEP_KINDS = [
   'restart_adjudicators',
   'trigger_fallback',
   'trigger_default',
+  'trigger_refund',
   'apply_default_outcome',
   'expire',
   'early_accept',
@@ -187,6 +189,11 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
     if (!operators.includes(op)) fail(`${p}.via`, `operator "${op}" is not in operators [${operators.join(', ')}]`);
     return op;
   };
+  const afterReject = (o: Obj): { afterReject?: boolean } => {
+    if (o.after_reject === undefined) return {};
+    if (typeof o.after_reject !== 'boolean') return fail(`${p}.after_reject`, 'must be true or false');
+    return { afterReject: o.after_reject };
+  };
   const signer = (o: Obj): { signer?: string } => (o.signer === undefined ? {} : { signer: name(o.signer, `${p}.signer`) });
   switch (kind) {
     case 'offer': {
@@ -220,16 +227,16 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
       };
     }
     case 'early_accept': {
-      const o = object(body, p, ['by', 'via', 'signer', 'opened'], ['by']);
+      const o = object(body, p, ['by', 'via', 'signer', 'opened', 'after_reject'], ['by']);
       let opened: string | undefined;
       if (o.opened !== undefined) {
         opened = str(o.opened, `${p}.opened`);
         if (opened.startsWith('/') || opened.split('/').includes('..')) fail(`${p}.opened`, 'must be a path relative to fixtures/ without ".."');
       }
-      return { kind, by: literal(o.by, `${p}.by`, ['buyer'] as const), via: via(o), ...signer(o), ...(opened !== undefined ? { opened } : {}) };
+      return { kind, by: literal(o.by, `${p}.by`, ['buyer'] as const), via: via(o), ...signer(o), ...(opened !== undefined ? { opened } : {}), ...afterReject(o) };
     }
     case 'mutual_settle': {
-      const o = object(body, p, ['via', 'payouts', 'release_key', 'signer', 'carry', 'names'], ['payouts']);
+      const o = object(body, p, ['via', 'payouts', 'release_key', 'signer', 'carry', 'names', 'after_reject'], ['payouts']);
       const payouts = moneyMap(o.payouts, `${p}.payouts`);
       for (const who of Object.keys(payouts)) if (!actors.includes(who)) fail(`${p}.payouts.${who}`, 'not a party, adjudicator or operator of this scenario');
       if (Object.keys(payouts).length === 0) fail(`${p}.payouts`, 'needs at least one payout');
@@ -241,7 +248,7 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
         return { [k]: f };
       };
       if (o.names !== undefined && o.carry === undefined) fail(`${p}.names`, 'names needs carry: it names another delivery than the one carried');
-      return { kind, via: via(o), payouts, releaseKey: o.release_key === true, ...signer(o), ...file('carry'), ...file('names') };
+      return { kind, via: via(o), payouts, releaseKey: o.release_key === true, ...signer(o), ...file('carry'), ...file('names'), ...afterReject(o) };
     }
     case 'advance_clock': {
       const o = object(body, p, ['seconds'], ['seconds']);
@@ -300,6 +307,7 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
     }
     case 'trigger_fallback':
     case 'trigger_default':
+    case 'trigger_refund':
     case 'apply_default_outcome':
     case 'expire': {
       const o = object(body ?? {}, p, ['via']);

@@ -631,13 +631,18 @@ contract RulesHandler is Base {
     }
 
     /// Relays a decision from whichever adjudicator's turn the stage says it is (sometimes with the wrong role, an
-    /// expired message or another key). In Held it carries the delivery. On a decided deal it relays the primary's
-    /// decision, which phase one refuses: a decision is final when written.
+    /// expired message or another key). In Held an accept carries the delivery; a reject or an escalation posts it
+    /// first, and rarely carries it (D85: refused). On a decided deal it relays the primary's decision: refused too.
     function decide(uint256 dealSeed, uint256 callerSeed, uint256 signerSeed, uint256 outcomeSeed) external {
         uint256 v0 = _violations();
         uint256 i = _pickFor(dealSeed, M_OPEN);
         H.Terms memory t = _terms_[i];
         bytes32 id = _ids[i];
+        uint8 outcome = uint8(outcomeSeed % 3);
+        if (
+            outcome != H.OUTCOME_ACCEPT && (outcomeSeed >> 28) % 16 != 15
+                && _dealOf(id).stage == IHoldbackRules.Stage.Held
+        ) _postFirst(t, id);
         IHoldbackRules.Deal memory d = _dealOf(id);
         uint8 role = H.ROLE_PRIMARY;
         uint64 round;
@@ -648,7 +653,6 @@ contract RulesHandler is Base {
             role = H.ROLE_APPEAL;
             round = rules.BEACON().roundAt(d.t1) + 1;
         }
-        uint8 outcome = uint8(outcomeSeed % 3);
         H.Decision memory m =
             role == H.ROLE_PRIMARY ? _decision(role, outcome) : _beaconDecision(id, role, outcome, round);
         // Rare corruptions use the value 15, not 0: the fuzzer favours small values.
@@ -704,6 +708,16 @@ contract RulesHandler is Base {
         _end(ok, v0);
     }
 
+    function _postFirst(H.Terms memory t, bytes32 id) internal {
+        (H.Delivery memory dv,) = _delivery();
+        try rules.deliver(t, dv, _deliverySig(id, dv, SELLER_PK)) {
+            _note(true, "");
+        } catch (bytes memory e) {
+            _note(false, e);
+        }
+        _track(id, IHoldbackRules.Stage.Held);
+    }
+
     /// Drives a funded deal to the fallback (posting the delivery and triggering the takeover if needed) and has the
     /// fallback decide with its key and the judgeBy round, any outcome; the separate actions rarely line up inside
     /// the fallback's window.
@@ -714,13 +728,7 @@ contract RulesHandler is Base {
         bytes32 id = _ids[i];
         IHoldbackRules.Stage before = _dealOf(id).stage;
         if (before == IHoldbackRules.Stage.Held) {
-            (H.Delivery memory dv,) = _delivery();
-            try rules.deliver(t, dv, _deliverySig(id, dv, SELLER_PK)) {
-                _note(true, "");
-            } catch (bytes memory e) {
-                _note(false, e);
-            }
-            _track(id, before); // the delivery's own deadline check, before the warp below
+            _postFirst(t, id); // tracked on its own: the delivery's deadline check, before the warp below
             before = _dealOf(id).stage;
         }
         if (_dealOf(id).stage == IHoldbackRules.Stage.Delivered) {
@@ -823,7 +831,10 @@ contract RulesHandler is Base {
         IHoldbackRules.Stage s = d.stage;
         if (!_isOpen(s) || m.role != role || m.attempt != 1 || m.deliveryHash != expected) return false;
         if (block.timestamp >= m.expiresAt) return false;
-        if (s == IHoldbackRules.Stage.Held && (!sellerSigned || block.timestamp >= t.timing.deliverBy)) return false;
+        if (
+            s == IHoldbackRules.Stage.Held
+                && (!sellerSigned || block.timestamp >= t.timing.deliverBy || m.outcome != H.OUTCOME_ACCEPT)
+        ) return false;
         if (role == H.ROLE_APPEAL) {
             return m.outcome <= H.OUTCOME_REJECT && block.timestamp >= uint256(d.t1) + 1
                 && block.timestamp < uint256(d.t1) + t.timing.appealDecideSec;

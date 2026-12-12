@@ -1,0 +1,33 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 87
+name: attack.seller-swaps-delivery-before-reject
+description: >-
+  A reject shows which judges were drawn. A seller who could still change its delivery at that moment would get a second try against a panel it knows (D85). So a reject never carries the delivery: the delivery is posted first, and from then on the seller cannot replace it, before the reject or after it.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - deliver:            { by: seller, via: op-2, file: data/dataset-cleaning/customers.clean.csv }     # refused: the first one stands
+  - judge:              { adjudicator: bench-a }     # reject, on the first delivery
+  - deliver:            { by: seller, via: op-2, file: data/dataset-cleaning/customers.clean.csv }     # refused: the deal is closed
+expect:
+  terminal: Refunded
+  balances:
+    tidewater-seller: "0"
+    bench-a: "25050000000"
+    escrow: "0"

@@ -86,7 +86,7 @@ contract SignedFieldRefusalsAttackTest is Base {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d,) = _delivery();
         bytes memory dsig = _deliverySig(id, d, SELLER_PK);
-        H.Decision memory m = _decision(H.ROLE_PRIMARY, H.OUTCOME_REJECT);
+        H.Decision memory m = _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT);
         m.beaconSignature = hex"01";
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
@@ -94,8 +94,8 @@ contract SignedFieldRefusalsAttackTest is Base {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held));
         assertEq(rules.deliveryHashOf(id), bytes32(0));
         // The same carried call with empty beacon fields lands the delivery and settles.
-        rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), d, dsig);
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), d, dsig);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
     /// Escalated: an appeal adjudicator that signs only ground-carrying decisions leaves the default open.
@@ -139,11 +139,11 @@ contract SignedFieldRefusalsAttackTest is Base {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
     }
 
-    /// A primary escalation carried from Held with empty beacon fields still escalates (no misclassification).
-    function test_carriedPrimaryEscalation_withEmptyBeaconFields_escalates() public {
+    /// A primary escalation with empty beacon fields escalates (no misclassification).
+    function test_primaryEscalation_withEmptyBeaconFields_escalates() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d,) = _delivery();
-        rules.decide(t, _primary(t, id, H.OUTCOME_ESCALATE), d, _deliverySig(id, d, SELLER_PK));
+        _deliver(t, id);
+        rules.decide(t, _primary(t, id, H.OUTCOME_ESCALATE), _noDelivery(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Escalated));
     }
 

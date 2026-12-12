@@ -10,7 +10,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const SENDER_KEY_VAR = 'TIMEOUT_SENDER_KEY';
 
-export const TIMEOUT_FUNCTIONS = ['reclaim', 'triggerFallback', 'triggerDefault'] as const;
+export const TIMEOUT_FUNCTIONS = ['reclaim', 'triggerFallback', 'triggerDefault', 'triggerRefund'] as const;
 export type TimeoutFunction = (typeof TIMEOUT_FUNCTIONS)[number];
 
 const ABIS = JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as Record<'rules', Abi>;
@@ -170,6 +170,8 @@ export function planTimeout(d: OnChain, timing: Deal['timing'], now: bigint): Pl
       return at('triggerDefault', 'fallbackBy', timing.fallbackBy, `the fallback adjudicator missed fallbackBy: ${refund}`);
     case 'Escalated':
       return at('triggerDefault', `appealDecideBy (escalated at ${iso(d.t1)} + appealDecideSec ${timing.appealDecideSec} s)`, d.t1 + timing.appealDecideSec, `the appeal adjudicator missed its deadline: ${refund}`);
+    case 'Rejected':
+      return at('triggerRefund', `the grace period's end (rejected at ${iso(d.t1)} + rejectGraceSec ${timing.rejectGraceSec} s)`, d.t1 + timing.rejectGraceSec, "an adjudicator rejected the work and nobody accepted or settled: the price goes back to the buyer's payment address");
     case 'Released':
     case 'Refunded':
       return { kind: 'closed', why: `it is ${d.stage}: the decision is final` };

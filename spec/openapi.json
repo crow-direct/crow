@@ -8,7 +8,7 @@
     "license": {
       "name": "Unlicensed prototype; no real money"
     },
-    "x-holdback-schema-version": "0.25"
+    "x-holdback-schema-version": "0.26"
   },
   "externalDocs": {
     "description": "The agent guide's front door: it links the buyer's page, the seller's page and the reference files, which hold one deal over HTTP, every encoding and what to verify before you sign each message",
@@ -1992,7 +1992,8 @@
                 "default",
                 "apply-default",
                 "appeal-expiry",
-                "settle"
+                "settle",
+                "refund"
               ]
             }
           },
@@ -4087,13 +4088,14 @@
               "Disputed",
               "FallbackJudging",
               "Escalated",
+              "Rejected",
               "Released",
               "Refunded",
               "Settled",
               "Defaulted",
               "Expired"
             ],
-            "description": "Where the money is (ADR-0016)"
+            "description": "Where the money is (ADR-0016). Rejected: an adjudicator rejected and its fee is paid; the price stays held until deadlines.rejectGraceEndsAt, while the buyer may accept or both parties may settle, and then goes back to the buyer (ADR-0048). Only a deal whose timing.rejectGraceSec is above 0 enters it"
           },
           "appealState": {
             "enum": [
@@ -4112,7 +4114,7 @@
           },
           "deliveryHash": {
             "$ref": "#/components/schemas/Hex32",
-            "description": "The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging and Escalated, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"
+            "description": "The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging, Escalated and Rejected, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"
           },
           "hold": {
             "type": "object",
@@ -6268,6 +6270,7 @@
               "judgment.decided",
               "fallback.triggered",
               "default.triggered",
+              "settlement.reject_held",
               "appeal.filed",
               "appeal.decided",
               "appeal.expired",
@@ -10256,13 +10259,14 @@
               "Disputed",
               "FallbackJudging",
               "Escalated",
+              "Rejected",
               "Released",
               "Refunded",
               "Settled",
               "Defaulted",
               "Expired"
             ],
-            "description": "Where the money is (ADR-0016)"
+            "description": "Where the money is (ADR-0016). Rejected: an adjudicator rejected and its fee is paid; the price stays held until deadlines.rejectGraceEndsAt, while the buyer may accept or both parties may settle, and then goes back to the buyer (ADR-0048). Only a deal whose timing.rejectGraceSec is above 0 enters it"
           },
           "appealState": {
             "enum": [
@@ -10281,7 +10285,7 @@
           },
           "deliveryHash": {
             "$ref": "#/components/schemas/Hex32",
-            "description": "The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging and Escalated, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"
+            "description": "The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging, Escalated and Rejected, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"
           },
           "hold": {
             "type": "object",
@@ -10434,13 +10438,14 @@
               "Disputed",
               "FallbackJudging",
               "Escalated",
+              "Rejected",
               "Released",
               "Refunded",
               "Settled",
               "Defaulted",
               "Expired"
             ],
-            "description": "Where the money is (ADR-0016)"
+            "description": "Where the money is (ADR-0016). Rejected: an adjudicator rejected and its fee is paid; the price stays held until deadlines.rejectGraceEndsAt, while the buyer may accept or both parties may settle, and then goes back to the buyer (ADR-0048). Only a deal whose timing.rejectGraceSec is above 0 enters it"
           },
           "appealState": {
             "enum": [
@@ -10459,7 +10464,7 @@
           },
           "deliveryHash": {
             "$ref": "#/components/schemas/Hex32",
-            "description": "The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging and Escalated, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"
+            "description": "The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging, Escalated and Rejected, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"
           },
           "hold": {
             "type": "object",

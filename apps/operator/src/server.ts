@@ -72,7 +72,7 @@ import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.25';
+export const SCHEMA_VERSION = '0.26';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -303,13 +303,13 @@ function validateOnly(q: URLSearchParams): boolean {
   return values[0] === 'true';
 }
 
-const SETTLE_STATES = ['Held', 'Delivered', 'FallbackJudging', 'Escalated'];
+const SETTLE_STATES = ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected'];
 export const NEEDS: Partial<Record<Operation['kind'], string[]>> = {
   acceptance: ['Offered'],
   agree: ['AcceptedByAdjudicator'],
   fund: ['Agreed'],
   deliver: ['Held'],
-  early_accept: ['Delivered'],
+  early_accept: ['Delivered', 'Rejected'],
   decide: ['Delivered', 'FallbackJudging', 'Escalated'],
   settle: SETTLE_STATES,
 };
@@ -318,6 +318,7 @@ export const TRIGGER_NEEDS: Record<string, string[]> = {
   reclaim: ['Held'],
   fallback: ['Delivered'],
   default: ['FallbackJudging', 'Escalated'],
+  refund: ['Rejected'],
   apply_default: ['Defaulted'],
   // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the route refuses this trigger.
   appeal_expiry: ['Released', 'Refunded'],

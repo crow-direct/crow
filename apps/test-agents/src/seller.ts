@@ -713,7 +713,7 @@ ${items}
         this.log(`test-seller: deal ${d.n} ${s} before any delivery`);
         return;
       }
-      if (['Delivered', 'FallbackJudging', 'Escalated', 'Defaulted'].includes(s)) {
+      if (['Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Defaulted'].includes(s)) {
         await this.save(d, { status: 'delivered', deliveredAt: settlement, retry: undefined });
         return;
       }

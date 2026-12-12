@@ -1,0 +1,35 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 82
+name: reject-grace-settled-split
+description: >-
+  Bench A rejects the work, and the price stays held for a day (ADR-0048). Both parties sign a settlement that pays the seller a quarter of the price for the work as it is. The split covers the price alone, because Bench A has earned its fee.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000-reject-grace.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # reject: the fee is paid, the price stays held
+  - advance_clock:      { seconds: 3600 }
+  - mutual_settle:      { payouts: { tidewater-seller: "500000000", atlas-buyer: "1500000000" }, release_key: true, via: op-1 }
+expect:
+  terminal: Settled
+  balances:
+    atlas-buyer: "9450000000"
+    tidewater-seller: "500000000"
+    bench-a: "25050000000"
+    escrow: "0"

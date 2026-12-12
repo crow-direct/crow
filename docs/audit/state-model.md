@@ -341,6 +341,9 @@ The reason fixes the stage: `decided` gives Released or Refunded, `accepted_earl
 | P17 | Settled | 1 | settled | none | > 0 | ≠ 0 | `mutualSettle` from FallbackJudging or Escalated |
 | P18 | Held | 1 | open | none | 0 | ≠ 0, the returned delivery | `_returnForCure`, from P03 before `deliverBy`; next contract version only (ADR-0062, crow#982) |
 | P19 | Refunded | 1 | reclaimed | none | 0 | ≠ 0, the returned delivery | `_refundAll`, from `reclaim` in P18; next contract version only |
+| P20, P21, P22 | Rejected | 1 | open | primary (P20), fallback (P21), appeal (P22) | > 0, the reject's time | ≠ 0 | `_firstInstance` (P20, P21) and `_escalationDecision` (P22), on a reject when `rejectGraceSec > 0`; next contract version only (ADR-0048, crow#982) |
+| P23, P24, P25 | Released | 1 | accepted_after_reject | the decider of P20, P21, P22 | > 0, the reject's time | ≠ 0 | `earlyAccept` from Rejected, before the grace period ends; next contract version only |
+| P26, P27, P28 | Settled | 1 | settled | the decider of P20, P21, P22 | > 0, the reject's time | ≠ 0 | `mutualSettle` from Rejected, before the grace period ends; next contract version only |
 
 `seedTag` is zero in P01 and unchanged from funding in every other row.
 
@@ -355,6 +358,9 @@ The reason fixes the stage: `decided` gives Released or Refunded, `accepted_earl
 | P10, P11 | `t1` is the escalation's time, with P05's bound | `_escalationDecision` keeps `t1` |
 | P12 | from P04: the takeover's time, `≥ judgeBy`; from P05: the escalation's time | `_refundAll` keeps `t1` |
 | P17 | the takeover's time or the escalation's time | `mutualSettle` keeps `t1` |
+| P20, P23, P26 | `t1 < judgeBy`, as P07 | the primary's deadline |
+| P21, P24, P27 | `judgeBy ≤ t1 < fallbackBy`, as P09 | the fallback's deadline |
+| P22, P25, P28, and P11 when `rejectGraceSec > 0` | `t1 < max(judgeBy, fallbackBy) + appealDecideSec`: `t1` is the reject's time, not the escalation's | `_escalationDecision` writes `t1` when it enters Rejected |
 
 **The same invariant as a predicate,** for the state oracle (T-341):
 
@@ -389,6 +395,8 @@ The escrow only: phase one has no vault.
 | P12, P14, P19 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
 | P13 | 0 | `P` | `P` to the payout address, `F` back to the payment address (`earlyAccept`) |
 | P15, P16, P17 | 0 | `s` | With `s` the seller's share: `s` to the payout address, `P − s + F` to the payment address (`_payOut`) |
+
+On the next contract version a deal with `rejectGraceSec > 0` adds: P20 to P22 hold `P` (or 0 after the payment address's own reclaim from the escrow's expiry) with `F` refundable, paid to the decider at the reject; P23 to P25 hold 0 with `H` refundable, `P` of it to the payout address; P26 to P28 hold 0 with `F + s` refundable, `s` to the payout address and `P − s` to the payment address. When the period ends with no accept and no settlement, `triggerRefund` writes P07, P09 or P11: the same row as a reject that refunds at once, with `P` to the payment address. A deal with `rejectGraceSec = 0` never stands in P20 to P28.
 
 From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them.
 

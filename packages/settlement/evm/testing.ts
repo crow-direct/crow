@@ -240,7 +240,7 @@ export class EvmDeal {
   }
 
   async earlyAccept(over: { deliveryHash?: Hex32; afterReject?: boolean } = {}): Promise<Submission> {
-    return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? false, nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
+    return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? this.chain.escrowState(this.id)?.kind === 'Rejected', nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
   }
 
   async decide(role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number, over: { deliveryHash?: Hex32; appealGround?: Decision['appealGround'] } = {}): Promise<Submission> {
@@ -269,7 +269,7 @@ export class EvmDeal {
     return { kind: 'decide', message: message as unknown as Decision };
   }
 
-  async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery, afterReject = false): Promise<Submission> {
+  async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery, afterReject = this.chain.escrowState(this.id)?.kind === 'Rejected'): Promise<Submission> {
     const price = BigInt(this.terms.price.amount);
     const payouts = [
       { to: this.terms.sellerPayoutAddress, amount: { token: this.chain.token, amount: toSeller.toString() } as TokenAmount },

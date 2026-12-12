@@ -75,7 +75,7 @@ async function heldDeal(buyerLabel: string, over: Partial<SellerAdapterConfig> =
   const dir = mkdtempSync(join(tmpdir(), 't625-attack-'));
   dirs.push(dir);
   const running = await startSellerAdapter(
-    { ...shipped, port: 0, sellerApi: stub.api, clubId: world.info.clubId, adjudicators: { primary: primary!, fallback: fallback!, appeal: appeal! }, journal: join(dir, 'journal.json'), pollMs: 50, log: () => {}, ...over },
+    { ...shipped, port: 0, sellerApi: stub.api, clubId: world.info.clubId, adjudicators: { primary: primary!, fallback: fallback!, appeal: appeal! }, journal: join(dir, 'journal.json'), pollMs: 50, log: () => {}, rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000 }, ...over },
     { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: [p.url, world.info.operators[1]!].join(',') },
   );
   adapters.push(running);
@@ -190,7 +190,7 @@ describe('attack.share-delivery: who gets the seller\'s signed delivery (T-625)'
     p.o.failPostOnce = /^\/v1\/commitments\/0x[0-9a-f]{64}\/deliver/;
     const s = stub;
     const running = await startSellerAdapter(
-      { ...shipped, port: 0, sellerApi: stub.api, clubId: world.info.clubId, adjudicators: { primary: primary!, fallback: fallback!, appeal: appeal! }, journal: join(dir, 'journal.json'), pollMs: 50, log: (l: string) => { lines.push(l); if (/deliver/.test(l) && p.o.failed.length) s.setReport('ok'); } },
+      { ...shipped, port: 0, sellerApi: stub.api, clubId: world.info.clubId, adjudicators: { primary: primary!, fallback: fallback!, appeal: appeal! }, journal: join(dir, 'journal.json'), pollMs: 50, rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000 }, log: (l: string) => { lines.push(l); if (/deliver/.test(l) && p.o.failed.length) s.setReport('ok'); } },
       { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: [p.url, world.info.operators[1]!].join(',') },
     );
     adapters.push(running);

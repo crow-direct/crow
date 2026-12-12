@@ -25,7 +25,9 @@ async function fresh() {
   return x;
 }
 
-async function rejected() {
+async function rejected(timing: Record<string, number> = { judgeWithinSec: 87_000, appealDecideSec: 87_000 }, gate?: Promise<void>) {
+  const submit = world.chain.submit.bind(world.chain);
+  if (gate) world.chain.submit = async (s, o) => (s.kind === 'decide' && (await gate), submit(s, o));
   const seller = await fresh();
   const buyer = await fresh();
   const a = world.info.adjudicators;
@@ -38,9 +40,9 @@ async function rejected() {
     deliverable: { kind: 'document', description: 'a note', format: 'text/plain' },
     checks: [],
     rubric: { passThreshold: 300, criteria: [{ id: 'ok', description: 'Fine.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] },
-    timing: { judgeWithinSec: 87_000, appealDecideSec: 87_000 },
+    timing,
   });
-  expect(offer.terms.timing.appealDecideSec).toBe(87_000);
+  expect(offer.terms.timing).toMatchObject({ appealDecideSec: timing['appealDecideSec'], rejectGraceSec: timing['rejectGraceSec'] ?? 0 });
   await buyer.agent.waitFor(offer.id, ['AcceptedByAdjudicator']);
   await buyer.agent.agreeAndFund(offer.terms, 100_000_000n);
   const { delivery } = await seller.agent.deliverAndShare(offer.terms, new TextEncoder().encode('a note that says FAIL-ME'));
@@ -84,6 +86,25 @@ describe('examples/held-reject.ts (ADR-0051)', () => {
     writeFileSync(file, JSON.stringify({ ...half, sellerSignature }));
     expect(await main([offer.id, '--submit', file], env(buyer))).toBe(0);
     expect((await buyer.agent.waitFor(offer.id, ['Settled'])).escrowState).toBe('Settled');
+  }, 60_000);
+
+  it('reads the grace period the terms set: the reject is signed at once, the price is held, and the buyer accepts it (ADR-0048)', async () => {
+    let settle = () => {};
+    const { offer, buyer, view, file } = await rejected({ judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 }, new Promise<void>((r) => (settle = r)));
+    expect(view).toMatchObject({ escrowState: 'Delivered', held: true, signsAt: null, moves: ['--accept <delivery.json>', '--settle <toSellerBps>'] });
+    expect(view.graceEndsAt).toBeUndefined();
+    settle();
+    await buyer.agent.waitFor(offer.id, ['Rejected']);
+    expect(await heldView(buyer.agent, offer.id)).toMatchObject({ escrowState: 'Rejected', held: true, signsAt: null, graceEndsAt: expect.stringMatching(/Z$/), moves: ['--accept <delivery.json>', '--settle <toSellerBps>'] });
+    const prepared = await buyer.agent.call('POST', '/v1/prepare/early-accept', { commitmentId: offer.id, nonce: `0x${'7'.repeat(64)}` });
+    expect(prepared.check.join(' ')).toMatch(/stays with the adjudicator that rejected the work/);
+    const early = await buyer.agent.call('POST', `/v1/commitments/${offer.id}/triggers/refund`).then(() => null, (e: Error) => e.message);
+    expect(early).toMatch(/invalid_state/);
+    expect(await main([offer.id, '--accept', file], env(buyer))).toBe(0);
+    const done = await buyer.agent.waitFor(offer.id, ['Released']);
+    expect(done.escrowState).toBe('Released');
+    const events = (await buyer.agent.call('GET', `/v1/commitments/${offer.id}/events?limit=200`)).items as J[];
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['settlement.reject_held', 'settlement.released', 'key.released']));
   }, 60_000);
 
   it('refuses a wrong call before it reads anything', async () => {

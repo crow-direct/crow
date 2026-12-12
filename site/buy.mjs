@@ -2684,15 +2684,18 @@ var init_agent = __esmMin((() => {
 		async earlyAccept(terms, delivery) {
 			const opened = await openOwnEnvelope(await this.envelopeMaterial(terms, delivery));
 			const nonce = freshNonce();
+			const id = commitmentIdOf(terms);
+			const afterReject = await this.trusted(`/v1/commitments/${id}`, (x) => x.escrowState === "Rejected");
 			const prepared = await this.call("POST", "/v1/prepare/early-accept", {
-				commitmentId: commitmentIdOf(terms),
+				commitmentId: id,
 				nonce
 			});
 			return this.signAndSubmit(prepared, {
 				kind: "early-accept",
 				terms,
 				nonce,
-				deliveryHash: opened.deliveryHash
+				deliveryHash: opened.deliveryHash,
+				afterReject
 			});
 		}
 		async openDelivery(id) {
@@ -3426,10 +3429,16 @@ async function view(a, id, o, cache) {
 		amount: p.amount,
 		why: "agreed payout (from the settled event)"
 	}));
+	const heldReject = events.filter((e) => e.type === "settlement.reject_held");
+	if (!fromPayouts && postings.length > 0) postings = [...heldReject.flatMap((e) => Array.isArray(e.payload?.postings) ? e.payload.postings : []).map((x) => ({
+		to: lc(x.to),
+		amount: x.amount,
+		why: x.why ?? null
+	})), ...postings];
 	const noPostings = postings.length === 0 && pin?.chain !== void 0;
 	if (hold && out.length && noPostings) for (const name of ["postings conserve the hold", "postings follow the outcome"]) add(name, null, "the operators' events carry no postings for this outcome; read the token's Transfer logs of the transactions below to check it");
 	else if (hold && out.length && fromPayouts) {
-		add("postings conserve the hold", postings.every((x) => isMoney$1(x.amount) && x.amount.token === hold.token && BigInt(x.amount.amount) > 0n) && price !== null && fee !== null && sum(postings.map((x) => x.amount)) === BigInt(price.amount) && BigInt(price.amount) + BigInt(fee.amount) === BigInt(hold.amount), `the settlement's payouts sum to the price, ${price?.amount} ${hold.token}, and the adjudication fee, ${fee?.amount}, returns to the buyer's payment address less the sitting adjudicator's rulebook share, which the event does not carry: the hold, ${hold.amount} ${hold.token}`);
+		add("postings conserve the hold", postings.every((x) => isMoney$1(x.amount) && x.amount.token === hold.token && BigInt(x.amount.amount) > 0n) && price !== null && fee !== null && sum(postings.map((x) => x.amount)) === BigInt(price.amount) && BigInt(price.amount) + BigInt(fee.amount) === BigInt(hold.amount), `the settlement's payouts sum to the price, ${price?.amount} ${hold.token}, and the adjudication fee, ${fee?.amount}, ${heldReject.length ? "stays with the adjudicator that rejected the work" : "returns to the buyer's payment address less the sitting adjudicator's rulebook share, which the event does not carry"}: the hold, ${hold.amount} ${hold.token}`);
 		const allowed = t ? [t.sellerPayoutAddress ?? t.seller, t.buyerPaymentAddress ?? t.buyer].map(lc) : [];
 		add("postings follow the outcome", t ? postings.every((x) => allowed.includes(x.to)) : null, t ? "settled: every payout goes to the seller's payout address or the buyer's payment address (ADR-0033)" : "the terms were not read");
 		const apart = t ? [[t.buyer, t.buyerPaymentAddress ?? t.buyer], [t.seller, t.sellerPayoutAddress ?? t.seller]].filter(([s, m]) => lc(s) !== lc(m)).map(([s]) => lc(s)) : [];
@@ -4762,6 +4771,12 @@ var init_buyer_signer = __esmMin((() => {
 						required
 					});
 				}
+				const ends = views.filter((v) => stateOf(v) === "Rejected").map((v) => String(v.body.deadlines?.rejectGraceEndsAt ?? ""));
+				if (ends.length >= required && ends.length === views.length && ends[0] && new Set(ends).size === 1) await report({
+					kind: "rejected",
+					commitmentId: id,
+					acceptUntil: ends[0]
+				});
 				const held = views.filter((v) => stateOf(v) === "Held").map((v) => v.api);
 				if (held.length > 0) {
 					const times = (await this.#answers(views.map((v) => v.api), "/.well-known/holdback.json")).map((a) => Date.parse(a.body?.settlementTime)).filter(Number.isFinite);

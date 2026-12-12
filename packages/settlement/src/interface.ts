@@ -21,9 +21,9 @@ import type {
   TransferAuthorization,
 } from '@holdback/core';
 
-export type TimeoutKind = 'expire_offer' | 'reclaim' | 'fallback' | 'default' | 'apply_default' | 'appeal_expiry' | 'settle';
+export type TimeoutKind = 'expire_offer' | 'reclaim' | 'fallback' | 'default' | 'apply_default' | 'appeal_expiry' | 'settle' | 'refund';
 
-export const TIMEOUT_KINDS: readonly TimeoutKind[] = ['expire_offer', 'reclaim', 'fallback', 'default', 'apply_default', 'appeal_expiry', 'settle'];
+export const TIMEOUT_KINDS: readonly TimeoutKind[] = ['expire_offer', 'reclaim', 'fallback', 'default', 'apply_default', 'appeal_expiry', 'settle', 'refund'];
 
 export class NothingSent extends Error {
   constructor(cause: unknown) {

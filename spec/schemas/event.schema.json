@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.25/event.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.26/event.schema.json",
   "title": "Settlement event (hash-chained)",
   "type": "object",
   "required": [
@@ -34,6 +34,7 @@
         "judgment.decided",
         "fallback.triggered",
         "default.triggered",
+        "settlement.reject_held",
         "appeal.filed",
         "appeal.decided",
         "appeal.expired",

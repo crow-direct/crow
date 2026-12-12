@@ -154,6 +154,7 @@ type Kept = 'kept' | 'full' | 'other';
 
 export interface Behind {
   stage: string;
+  t1?: number;
   tx: Hex;
   reason: string;
   waiting?: ChainTx[];
@@ -218,7 +219,7 @@ const signedEnvelope = (k: EncryptedKey): EncryptedKey => ({
   ...(k.unlock ? { unlock: { kind: k.unlock.kind, ...(k.unlock.round !== undefined ? { round: k.unlock.round } : {}) } } : {}),
 });
 
-const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled'] as const;
+const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled', 'Rejected'] as const;
 export { PHASE_ONE_NO_APPEAL };
 const PRE_FUNDING: readonly EscrowStateKind[] = ['Offered', 'AcceptedByAdjudicator', 'Agreed'];
 const chainStageOf = (kind: EscrowStateKind): string => (PRE_FUNDING.includes(kind) || kind === 'Expired' ? 'None' : kind);
@@ -230,14 +231,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const LOG_TYPES: Record<string, Record<string, SettlementEventType>> = {
   agreeAndFund: { JobFunded: 'hold.funded' },
   deliver: { JobSubmitted: 'delivery.submitted' },
-  decide: { JobSubmitted: 'delivery.submitted', Decided: 'judgment.decided', PaymentReleased: 'settlement.released', Refunded: 'settlement.refunded', KeyReleased: 'key.released' },
+  decide: { JobSubmitted: 'delivery.submitted', Decided: 'judgment.decided', RejectHeld: 'settlement.reject_held', PaymentReleased: 'settlement.released', Refunded: 'settlement.refunded', KeyReleased: 'key.released' },
   earlyAccept: { JobSubmitted: 'delivery.submitted', PaymentReleased: 'settlement.released', KeyReleased: 'key.released' },
   mutualSettle: { MutuallySettled: 'commitment.settled', KeyReleased: 'key.released' },
   reclaim: { Refunded: 'settlement.reclaimed' },
   triggerFallback: { FallbackTriggered: 'fallback.triggered' },
   triggerDefault: { Defaulted: 'default.triggered', Refunded: 'settlement.refunded' },
+  triggerRefund: { RejectGraceEnded: 'settlement.refunded' },
 };
-const KEY_PATHS = ['decision', 'early_accept', 'mutual settlement'];
+const KEY_PATHS = ['decision', 'early_accept', 'mutual settlement', 'accept_after_reject'];
 const str = (s: string): Hex32 => keccak256(stringToBytes(s));
 const APPEAL_GROUNDS: readonly AppealGround[] = ['wrong-outcome', 'missing-or-wrong-key', 'policy-or-panel-violation', 'mislabeled-model'];
 const BEACON_SOURCES: readonly RandomnessSource[] = ['sim', 'drand-quicknet', 'prevrandao'];
@@ -246,8 +248,8 @@ const OUTCOMES = ['accept', 'reject', 'escalate', 'cure'] as const;
 const OPEN_GRACE_MS = 3_600_000;
 const RECENT_MS = 86_400_000;
 const POSTED_KEYS_MAX = 16;
-const TIMEOUTS: ReadonlySet<string> = new Set(['reclaim', 'triggerFallback', 'triggerDefault']);
-const RAN: Partial<Record<TimeoutKind, SettlementEventType>> = { expire_offer: 'offer.expired', reclaim: 'settlement.reclaimed', fallback: 'fallback.triggered', default: 'default.triggered' };
+const TIMEOUTS: ReadonlySet<string> = new Set(['reclaim', 'triggerFallback', 'triggerDefault', 'triggerRefund']);
+const RAN: Partial<Record<TimeoutKind, SettlementEventType>> = { expire_offer: 'offer.expired', reclaim: 'settlement.reclaimed', fallback: 'fallback.triggered', default: 'default.triggered', refund: 'settlement.refunded' };
 const LATEST_SECONDS = 253_402_300_799;
 const chainTime = (v: unknown): Timestamp => toTimestamp(Math.min(Number(v), LATEST_SECONDS) * 1000);
 
@@ -273,6 +275,7 @@ export function outPostings(fn: string, id: Hex32, terms: AnyCommitmentTerms, ru
     earlyAccept: 'fee back to the buyer: no adjudicator judged',
     reclaim: 'price + fee back to the buyer: nothing delivered',
     triggerDefault: 'price + fee back to the buyer: default outcome',
+    triggerRefund: 'price back to the buyer: the grace period after the reject ended',
   };
   if (!Object.hasOwn(refund, fn)) return [];
   const parties = [terms.buyer, terms.seller, terms.buyerPaymentAddress, terms.sellerPayoutAddress].map(lc);
@@ -486,9 +489,9 @@ export class EvmSettlement implements Settlement {
     return null;
   }
 
-  async stage(id: Hex32, blockNumber?: bigint): Promise<{ stage: (typeof STAGES)[number] }> {
-    const d = await this.read<{ stage: number }>(this.world.deployment.rules, this.world.abis.rules, 'dealOf', [id], blockNumber);
-    return { stage: STAGES[d.stage]! };
+  async stage(id: Hex32, blockNumber?: bigint): Promise<{ stage: (typeof STAGES)[number]; t1: number }> {
+    const d = await this.read<{ stage: number; t1: number | bigint }>(this.world.deployment.rules, this.world.abis.rules, 'dealOf', [id], blockNumber);
+    return { stage: STAGES[d.stage]!, t1: Number(d.t1) };
   }
 
   private async read<T>(address: Address, abi: Abi, functionName: string, args: unknown[], blockNumber?: bigint): Promise<T> {
@@ -1048,15 +1051,21 @@ export class EvmSettlement implements Settlement {
     }
   }
 
+  private decisionSteps(m: Decision, carry: Delivery | undefined): (at: Timestamp) => EscrowEvent[] {
+    const beacon = m.role === 'primary' || !m.beacon ? null : { round: m.beacon.round, value: m.beacon.value };
+    return (at) => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'decide', at, message: m, beacon }];
+  }
+
   private async decide(book: Book, m: Decision, carry: Delivery | undefined, options: Relay, dryRun: boolean, bare = false): Promise<void> {
     const d = bare ? undefined : (carry ?? book.delivery);
-    const beacon = m.role === 'primary' || !m.beacon ? null : { round: m.beacon.round, value: m.beacon.value };
-    const mirror = (at: Timestamp): EscrowEvent[] => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'decide', at, message: m, beacon }];
+    const mirror = this.decisionSteps(m, carry);
     await this.call(m.commitmentId, 'decide', [termsView(book.state.terms), decisionView(m), d ? deliveryView(d) : NO_DELIVERY, d?.signature ?? '0x'], mirror, options, dryRun, m.adjudicator, { decision: m, ...(carry ? { delivery: carry } : {}) });
   }
 
   private async postThenDecide(book: Book, m: Decision, carry: Delivery, options: Relay, dryRun: boolean): Promise<Hex32> {
-    await this.decide(book, m, carry, options, true);
+    this.decisionSteps(m, carry)(this.now()).reduce((st, e) => this.stepped(st, e), book.state);
+    await this.check(m, m.adjudicator, 'Decision', this.signerCheck());
+    await this.deliver(book, carry, options, true);
     if (dryRun) return m.commitmentId;
     const n = options.note;
     const own: Relay = n ? { ...options, note: { commitmentId: n.commitmentId, call: '', via: n.via, submission: { kind: 'deliver', delivery: carry } } } : options;
@@ -1287,7 +1296,7 @@ export class EvmSettlement implements Settlement {
   private async timeout(id: Hex32, timeout: TimeoutKind, options: Relay, dryRun: boolean): Promise<Hex32> {
     const book = this.bookOf(id);
     const ran = RAN[timeout];
-    if (ran && !book.behind && this.log_.some((e) => e.commitmentId === id && e.type === ran)) return id;
+    if (ran && !book.behind && this.log_.some((e) => e.commitmentId === id && e.type === ran && (timeout !== 'refund' || e.payload['via'] === 'reject_grace_ended'))) return id;
     const t = termsView(book.state.terms);
     switch (timeout) {
       case 'expire_offer': {
@@ -1318,6 +1327,9 @@ export class EvmSettlement implements Settlement {
         return id;
       case 'default':
         await this.call(id, 'triggerDefault', [t], (at) => [{ type: 'trigger_default', at }, { type: 'apply_default_outcome', at }], options, dryRun, 'anyone');
+        return id;
+      case 'refund':
+        await this.call(id, 'triggerRefund', [t], (at) => [{ type: 'trigger_refund', at }], options, dryRun, 'anyone');
         return id;
       case 'apply_default': {
         const s = book.state;
@@ -1506,9 +1518,11 @@ export class EvmSettlement implements Settlement {
       case 'judgment.decided':
         return c.decision ? decidedBy(c.decision) : {};
       case 'settlement.released':
-        return c.decision ? {} : { via: 'early_accept' };
+        return c.decision ? {} : { via: before.kind === 'Rejected' ? 'accept_after_reject' : 'early_accept' };
+      case 'settlement.reject_held':
+        return after.kind === 'Rejected' ? { until: after.graceEndsAt } : {};
       case 'settlement.refunded':
-        return c.decision ? {} : { via: 'default_outcome', from: before.kind };
+        return c.decision ? {} : before.kind === 'Rejected' ? { via: 'reject_grace_ended' } : { via: 'default_outcome', from: before.kind };
       case 'commitment.settled':
         return after.kind === 'Settled' ? { payouts: after.payouts, keyReleased: after.keyReleased } : {};
       case 'offer.expired':
@@ -1591,6 +1605,7 @@ export class EvmSettlement implements Settlement {
       const t = s.terms.timing;
       const deadlines = PRE_FUNDING.includes(s.kind) ? [Math.min(Date.parse(t.offerExpiresAt), Date.parse(t.fundBy))] : [t.deliverBy, t.judgeBy, t.fallbackBy].map(Date.parse);
       if (s.kind === 'Escalated') deadlines.push(Date.parse(s.escalation.appealDecideBy));
+      if (s.kind === 'Rejected') deadlines.push(Date.parse(s.graceEndsAt));
       if (now >= Math.max(...deadlines) + OPEN_GRACE_MS) continue;
       const quiet = now - Date.parse(b.updatedAt);
       const recent = PRE_FUNDING.includes(s.kind) ? quiet < OPEN_GRACE_MS : deadlines.some((d) => Math.abs(now - d) < OPEN_GRACE_MS) || quiet < RECENT_MS || !!b.posted?.confirmed;
@@ -1946,6 +1961,11 @@ export class EvmSettlement implements Settlement {
         out.push({ fn: 'triggerDefault', steps: (at) => [{ type: 'trigger_default', at }, { type: 'apply_default_outcome', at }], logs: [l, ...refunded] });
         i += refunded.length;
         kind = 'Refunded';
+      } else if (kind === 'Rejected' && l.eventName === 'RejectGraceEnded') {
+        const refunded = next?.eventName === 'Refunded' ? [next] : [];
+        out.push({ fn: 'triggerRefund', steps: (at) => [{ type: 'trigger_refund', at }], logs: [l, ...refunded] });
+        i += refunded.length;
+        kind = 'Refunded';
       } else if (kind === 'Held' && (l.eventName === 'JobExpired' || (l.eventName === 'Refunded' && next?.eventName === 'JobExpired'))) {
         const pair = l.eventName === 'Refunded' ? [l, next!] : [l];
         out.push({ fn: 'reclaim', steps: (at) => [{ type: 'reclaim', at }], logs: pair });
@@ -1993,6 +2013,8 @@ export class EvmSettlement implements Settlement {
         return has('FallbackTriggered') ? null : 'no FallbackTriggered';
       case 'triggerDefault':
         return has('Defaulted') ? null : 'no Defaulted';
+      case 'triggerRefund':
+        return has('RejectGraceEnded') ? null : 'no RejectGraceEnded';
       default:
         return `this node does not check ${r.fn} against logs`;
     }
@@ -2049,9 +2071,9 @@ export class EvmSettlement implements Settlement {
     this.dirty.add(id);
   }
 
-  private fallBehind(id: Hex32, book: Book, tx: Pick<ChainTx, 'hash'> & Partial<ChainTx>, stage: { stage: string } | undefined, reason: string, waiting?: ChainTx[]): 'behind' {
+  private fallBehind(id: Hex32, book: Book, tx: Pick<ChainTx, 'hash'> & Partial<ChainTx>, stage: { stage: string; t1?: number } | undefined, reason: string, waiting?: ChainTx[]): 'behind' {
     const seen = book.behind?.finalSeenAt;
-    book.behind = { stage: stage?.stage ?? 'unknown', tx: tx.hash, reason, ...(waiting ? { waiting } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
+    book.behind = { stage: stage?.stage ?? 'unknown', ...(stage?.t1 ? { t1: stage.t1 } : {}), tx: tx.hash, reason, ...(waiting ? { waiting } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
     this.seenFinal(book.behind);
     if (!waiting) delete book.posted;
     this.dirty.add(id);
@@ -2191,6 +2213,8 @@ export class EvmSettlement implements Settlement {
         return { fn: call.fn, steps: (at) => [{ type: 'trigger_fallback', at }], actor: 'anyone', ctx: {}, signed: yes };
       case 'triggerDefault':
         return { fn: call.fn, steps: (at) => [{ type: 'trigger_default', at }, { type: 'apply_default_outcome', at }], actor: 'anyone', ctx: {}, signed: yes };
+      case 'triggerRefund':
+        return { fn: call.fn, steps: (at) => [{ type: 'trigger_refund', at }], actor: 'anyone', ctx: {}, signed: yes };
       default:
         return { fail: `transaction ${tx.hash} called ${call.fn}, which this node does not rebuild.` };
     }
@@ -2404,6 +2428,7 @@ export class EvmSettlement implements Settlement {
     const deadlines: Record<string, Timestamp> = { offerExpiresAt: t.offerExpiresAt, fundBy: t.fundBy, deliverBy: t.deliverBy, judgeBy: t.judgeBy, fallbackBy: t.fallbackBy };
     const appealState: CommitmentStateView['appealState'] = 'none';
     if (s.kind === 'Escalated') deadlines['appealDecideBy'] = s.escalation.appealDecideBy;
+    if (s.kind === 'Rejected') deadlines['rejectGraceEndsAt'] = s.graceEndsAt;
     const hold = 'hold' in s ? { hold: { amount: s.hold.amount, railRef: `evm:${this.world.chainId}:${lc(this.world.deployment.rules)}:${id}` } } : {};
     const attempt = 'delivery' in s ? s.delivery.attempt : s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? 1 : 0;
     const amount = async (a: Address): Promise<TokenAmount> => ({ token: this.token, amount: (await this.tokenBalance(a)).toString() as TokenAmount['amount'] });
@@ -2434,6 +2459,10 @@ export class EvmSettlement implements Settlement {
     const behind = rec.behind;
     if (behind && behind.stage !== 'None' && (STAGES as readonly string[]).includes(behind.stage)) {
       view.escrowState = behind.stage as EscrowStateKind;
+      if (behind.stage === 'Rejected' && s.kind !== 'Rejected') {
+        if (behind.t1) deadlines['rejectGraceEndsAt'] = toTimestamp((behind.t1 + t.rejectGraceSec) * 1000);
+        if (view.hold) view.hold = { ...view.hold, amount: s.terms.price };
+      }
     }
     return view;
   }

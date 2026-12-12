@@ -1,7 +1,7 @@
 import { toTimestamp, type DecisionOutcome, type Timestamp } from '@holdback/core';
 
 export interface HoldTask {
-  commitment: { timing: { deliverBy: Timestamp; judgeBy: Timestamp; appealDecideSec: number }; acceptance?: { rubric?: { criteria?: readonly unknown[] } } };
+  commitment: { timing: { deliverBy: Timestamp; judgeBy: Timestamp; appealDecideSec: number; rejectGraceSec?: number }; acceptance?: { rubric?: { criteria?: readonly unknown[] } } };
   role: 'primary' | 'fallback' | 'appeal';
   deadline: Timestamp;
   firstOutcome?: 'accept' | 'reject';
@@ -20,6 +20,7 @@ const seconds = (ts: Timestamp): number => Math.floor(Date.parse(ts) / 1000);
 export function holdUntil(task: HoldTask, outcome: DecisionOutcome | null, decidedAt: Timestamp): Timestamp | null {
   if (outcome !== 'reject' || !hasRubric(task.commitment)) return null;
   const t = task.commitment.timing;
+  if ((t.rejectGraceSec ?? 0) > 0) return null;
   let window: number;
   let deadline = seconds(task.deadline);
   if (task.role === 'primary') {

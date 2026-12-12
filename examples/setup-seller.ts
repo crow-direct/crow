@@ -18,7 +18,7 @@ export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const FILES = { state: 'crow.json', lock: 'crow.lock', ignore: '.gitignore', keys: 'keys', key: join('keys', 'signing.key'), configuration: 'adapter.json', template: 'template.json', journal: 'journal.json', marker: 'first-deal.started', sampleTerms: join('sample', 'terms.json'), sampleResult: join('sample', 'result.csv'), sampleCut: join('sample', 'result-with-a-column-removed.csv'), deals: 'deals' };
 export const CARD_FILE = 'agent.json';
 export const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
-export const RUBRIC_TIMING = { judgeWithinSec: 87_000, appealDecideSec: 87_000 };
+export const RUBRIC_TIMING = { judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 };
 const ZERO_ADDRESS = `0x${'0'.repeat(40)}`;
 
 export interface Call {
