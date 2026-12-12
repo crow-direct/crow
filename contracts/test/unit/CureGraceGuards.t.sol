@@ -29,6 +29,24 @@ contract CureGraceGuardsTest is CureBase {
         (m.buyerSignature, m.sellerSignature) = (_sign(BUYER_PK, h), _sign(SELLER_PK, h));
     }
 
+    function test_theBuyersAccept_isRefusedAfterATakeoverAndAfterAnEscalation() public {
+        for (uint256 i; i < 2; i++) {
+            (H.Terms memory t, bytes32 id) = _deal(0);
+            (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
+            H.EarlyAccept memory e = _accept(id, hx.delivery(id, d), false, type(uint64).max);
+            if (i == 0) {
+                _escalate(t, id);
+            } else {
+                vm.warp(t.timing.judgeBy);
+                rules.triggerFallback(t);
+            }
+            IHoldbackRules.Stage now_ = i == 0 ? IHoldbackRules.Stage.Escalated : IHoldbackRules.Stage.FallbackJudging;
+            assertEq(uint8(_stage(id)), uint8(now_));
+            vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, now_));
+            rules.earlyAccept(t, e, d, "", k);
+        }
+    }
+
     function test_aGraceOfOneSecondHoldsThePrice() public {
         (H.Terms memory t, bytes32 id) = _deal(1);
         _deliver(t, id);
