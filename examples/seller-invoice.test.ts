@@ -40,7 +40,7 @@ async function funded(price: string, description = `customers, deal ${++n}`) {
     disclosure: 'public',
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
-    price: { token: 'tUSD', amount: price }, deliverable: { kind: 'dataset', description, format: 'text/csv' }, checks: CHECKS,
+    price: { token: 'tUSD', amount: price }, deliverable: { kind: 'dataset', description, format: 'text/csv' }, checks: CHECKS, cureCap: 0,
     timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 120 },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);

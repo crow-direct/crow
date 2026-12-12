@@ -44,6 +44,7 @@ export interface SimInfo {
 
 export interface SimWorldOptions {
   profile?: 'full' | 'phase_one';
+  appliesCure?: boolean;
   host?: string;
   port?: number;
   operatorPorts?: readonly number[];
@@ -120,7 +121,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     mandates.push(await mandateFor({ name: p.label, key: p.privateKey, address: p.address }, a.address, club.id, wideScope(['buyer', 'seller'], expires), start));
   }
   const genesis: Genesis = {
-    appliesCure: true,
+    appliesCure: options.appliesCure ?? true,
     start,
     simSeed: canonicalKeccak({ sim: 'holdback/sim-world/v1', start }),
     chainId: SIM_CHAIN_ID,

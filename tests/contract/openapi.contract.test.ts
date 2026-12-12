@@ -225,6 +225,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
         { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] },
         { id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 },
       ],
+      cureCap: 0,
       ...extraFields,
     });
     const held = async (extraFields: J = {}) => {

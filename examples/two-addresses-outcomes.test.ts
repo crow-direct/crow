@@ -29,7 +29,7 @@ async function fundedApart(): Promise<{ id: Hex; terms: J }> {
   const offer = await seller.offerDirect({
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, paymentAddress: payer.address },
     adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: PRICE }, deliverable: { kind: 'dataset', description: `rows, deal ${++deals}`, format: 'text/csv' },
-    checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['a'] }], timing: TIMING,
+    checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['a'] }], cureCap: 0, timing: TIMING,
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   const { prepared, intent, slots } = await buyer.prepareAgreeAndFund(offer.terms, 100_000_000n, { paymentAddress: payer.address });
@@ -108,7 +108,7 @@ describe('the payment address funds the hold and receives every refund; the sign
       seller.offerDirect({
         template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, paymentAddress: payer.address },
         adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: PRICE }, deliverable: { kind: 'dataset', description: `rows, deal ${++deals}`, format: 'text/csv' },
-        checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['a'] }], timing: TIMING,
+        checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['a'] }], cureCap: 0, timing: TIMING,
       });
     const a = await offer(), b = await offer();
     await buyer.waitFor(a.id, ['AcceptedByAdjudicator']);

@@ -30,7 +30,7 @@ async function held(tag: string, o: { level?: 'private' | 'judgment'; timing?: J
   const { buyer, seller } = await privatePair(buyerLT, sellerLT, clubId, PRICE);
   const offer = await seller.offerPrivate({
     clubId, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey }, adjudicators, price: PRICE,
-    deliverable: m.deliverable, acceptance: m.acceptance, level: o.level ?? 'private', ...(o.timing ? { timing: o.timing } : {}),
+    deliverable: m.deliverable, acceptance: { ...m.acceptance, cureCap: 0 }, level: o.level ?? 'private', ...(o.timing ? { timing: o.timing } : {}),
   });
   const reads = everyRead({ commitmentId: offer.id, buyer: buyer.address, seller: seller.address, adjudicator: adjudicators.primary, clubId });
   return { ...m, id: offer.id, terms: offer.terms, buyer, seller, reads };

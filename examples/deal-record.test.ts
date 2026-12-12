@@ -54,7 +54,7 @@ async function deal(work: string | null): Promise<Deal> {
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
-    price: PRICE, deliverable: { kind: 'dataset', description: `customers, deal ${++n}`, format: 'text/csv' }, checks: CHECKS,
+    price: PRICE, deliverable: { kind: 'dataset', description: `customers, deal ${++n}`, format: 'text/csv' }, checks: CHECKS, cureCap: 0,
     timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
@@ -363,7 +363,7 @@ describe('deal-record.ts names who was paid after an early accept and a default 
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
-      price: PRICE, deliverable: { kind: 'dataset', description: `customers, deal ${++n}`, format: 'text/csv' }, checks: CHECKS, timing: TIMING,
+      price: PRICE, deliverable: { kind: 'dataset', description: `customers, deal ${++n}`, format: 'text/csv' }, checks: CHECKS, cureCap: 0, timing: TIMING,
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
     await buyer.agreeAndFund(offer.terms, 10n ** 12n);

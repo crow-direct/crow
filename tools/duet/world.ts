@@ -89,7 +89,7 @@ export async function startWorld(o: WorldOptions): Promise<World> {
   let local = false;
   if (!operators) {
     const { startSimWorld } = await import('../../apps/operator/dist/index.js');
-    const sim = await startSimWorld({ profile: 'phase_one', publishSecrets: false, port: 0, operatorPorts: [0, 0], onError: (e: Error) => o.rec.add('runner', 'world.error', { error: e.message }) });
+    const sim = await startSimWorld({ profile: 'phase_one', appliesCure: false, publishSecrets: false, port: 0, operatorPorts: [0, 0], onError: (e: Error) => o.rec.add('runner', 'world.error', { error: e.message }) });
     if (sim.keySecret) o.onSecret(sim.keySecret);
     for (const a of sim.info.accounts) { o.onSecret(a.privateKey); o.onSecret(a.encryptionSecretKey); }
     operators = [...sim.info.operators];
