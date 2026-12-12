@@ -136,7 +136,7 @@ describe.runIf(ready)('the local check against DrandQuicknetBeacon on anvil (red
         s.close(() => resolve(p));
       });
     });
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--silent'], { stdio: 'ignore' });
+    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent'], { stdio: 'ignore' });
     const transport = http(`http://127.0.0.1:${port}`);
     const pub = createPublicClient({ chain: foundry, transport });
     for (let i = 0; ; i++) {
