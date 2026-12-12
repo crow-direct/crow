@@ -153,7 +153,7 @@ export const messageTypes = {
     stamp('validBefore'),
     ...expiring,
   ],
-  EarlyAccept: [field('commitmentId', 'bytes32'), field('buyer', 'address'), field('attempt', 'uint8'), field('deliveryHash', 'bytes32'), ...expiring],
+  EarlyAccept: [field('commitmentId', 'bytes32'), field('buyer', 'address'), field('attempt', 'uint8'), field('deliveryHash', 'bytes32'), field('afterReject', 'bool'), ...expiring],
   Decision: [
     field('commitmentId', 'bytes32'),
     field('attempt', 'uint8'),
@@ -207,6 +207,7 @@ export const messageTypes = {
     field('deliveryHash', 'bytes32'),
     field('payouts', 'Payout[]'),
     field('releaseKey', 'bool'),
+    field('afterReject', 'bool'),
     ...expiring,
   ],
   Publish: [field('commitmentId', 'bytes32'), field('level', 'string'), ...expiring],
@@ -418,7 +419,7 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         ...expiry(m),
       };
     case 'EarlyAccept':
-      return { commitmentId: m.commitmentId, buyer: m.buyer, attempt: m.attempt, deliveryHash: m.deliveryHash, ...expiry(m) };
+      return { commitmentId: m.commitmentId, buyer: m.buyer, attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, ...expiry(m) };
     case 'Decision':
       return {
         commitmentId: m.commitmentId,
@@ -494,6 +495,7 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         deliveryHash: m.deliveryHash ?? ZERO32,
         payouts: m.payouts.map((p) => ({ to: p.to, amount: amount(p.amount) })),
         releaseKey: m.releaseKey,
+        afterReject: m.afterReject,
         ...expiry(m),
       };
     case 'Deletion':

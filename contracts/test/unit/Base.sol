@@ -393,6 +393,7 @@ abstract contract Base is Test, DeployPermit2 {
         m = H.EarlyAccept({
             attempt: 1,
             deliveryHash: _namedDelivery(id),
+afterReject: rules.dealOf(id).stage == IHoldbackRules.Stage.Rejected,
             nonce: keccak256("early"),
             expiresAt: type(uint64).max,
             signature: ""

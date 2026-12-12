@@ -176,8 +176,14 @@ contract GraceHandler is GraceBase {
         bool inGrace = _inGrace(t, id);
         (H.Delivery memory d, H.KeyProof memory k) = _redelivery(_delivered[id] - 1);
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+        bool otherSide = callerSeed % 5 == 0;
+        if (otherSide) {
+            e.afterReject = !e.afterReject;
+            e.signature = _sign(BUYER_PK, hx.early(id, t.buyer, e));
+        }
         vm.prank(_fuzzed(callerSeed));
         try rules.earlyAccept(t, e, d, "", k) {
+            if (otherSide) _flag("an accept landed on the other side of a reject");
             toSellerExpected += t.price;
             if (rejected) {
                 acceptedAfter++;
@@ -187,7 +193,7 @@ contract GraceHandler is GraceBase {
                 _closed(id, 2, 0);
             }
         } catch {
-            if (inGrace && !buyerReclaimed[id]) _flag("an accept in the grace period was refused");
+            if (inGrace && !otherSide && !buyerReclaimed[id]) _flag("an accept in the grace period was refused");
             revert Refused();
         }
     }
@@ -198,7 +204,15 @@ contract GraceHandler is GraceBase {
         bool inGrace = _inGrace(t, id);
         uint256 share = shareSeed % (t.price + 1);
         H.Mutual memory m = _settlement(t, id, share);
+        bool otherSide = dealSeed % 5 == 0;
+        if (otherSide) {
+            m.afterReject = !m.afterReject;
+            bytes32 h = hx.mutual(id, t.token, m);
+            m.buyerSignature = _sign(BUYER_PK, h);
+            m.sellerSignature = _sign(SELLER_PK, h);
+        }
         try rules.mutualSettle(t, m, _noDelivery(), _noProof()) {
+            if (otherSide) _flag("a settlement landed on the other side of a reject");
             toSellerExpected += share;
             if (rejected) {
                 settledAfter++;
@@ -206,7 +220,7 @@ contract GraceHandler is GraceBase {
             }
             _closed(id, 3, rejected ? closedDecider[id] : 0);
         } catch {
-            if (inGrace && !buyerReclaimed[id]) _flag("a settlement in the grace period was refused");
+            if (inGrace && !otherSide && !buyerReclaimed[id]) _flag("a settlement in the grace period was refused");
             revert Refused();
         }
     }

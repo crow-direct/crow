@@ -61,7 +61,7 @@ describe("planSettlement: only the round's own open deal, and exactly the messag
 
   it('pays the price back to the buyer by default, naming the delivery dealOf holds, with no key released', () => {
     const p = planSettlement(base);
-    expect(p.message).toEqual({ type: 'MutualSettlement', commitmentId: id, deliveryHash: POSTED, payouts: [{ to: buyer, amount: { token: ASSET, amount: '25000000' } }], releaseKey: false, nonce: base.nonce, expiresAt: base.expiresAt });
+    expect(p.message).toEqual({ type: 'MutualSettlement', commitmentId: id, deliveryHash: POSTED, payouts: [{ to: buyer, amount: { token: ASSET, amount: '25000000' } }], releaseKey: false, afterReject: false, nonce: base.nonce, expiresAt: base.expiresAt });
     expect([p.toBuyer, p.toSeller]).toEqual([26_000_000n, 0n]);
   });
 

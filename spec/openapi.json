@@ -7685,6 +7685,7 @@
           "buyer",
           "attempt",
           "deliveryHash",
+          "afterReject",
           "nonce",
           "expiresAt",
           "signature"
@@ -7706,6 +7707,10 @@
           "deliveryHash": {
             "$ref": "#/components/schemas/Hex32",
             "description": "EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"
+          },
+          "afterReject": {
+            "type": "boolean",
+            "description": "False for an accept before any decision; true for one that overrides a reject during its grace period. Settlement refuses the message in the other case, so a reject ends every accept signed before it (D140, ADR-0048)"
           },
           "nonce": {
             "$ref": "#/components/schemas/Hex32"
@@ -8106,6 +8111,7 @@
           "deliveryHash",
           "payouts",
           "releaseKey",
+          "afterReject",
           "nonce",
           "expiresAt",
           "buyerSignature",
@@ -8136,6 +8142,10 @@
           "releaseKey": {
             "type": "boolean",
             "description": "Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"
+          },
+          "afterReject": {
+            "type": "boolean",
+            "description": "False for a settlement before any reject; true for one that splits the price a reject holds during its grace period. Settlement refuses the message in the other case, so a reject ends every settlement signed before it (D140, ADR-0048)"
           },
           "nonce": {
             "$ref": "#/components/schemas/Hex32"
@@ -12277,6 +12287,7 @@
           "deliveryHash",
           "payouts",
           "releaseKey",
+          "afterReject",
           "nonce",
           "expiresAt",
           "buyerSignature",
@@ -12307,6 +12318,10 @@
           "releaseKey": {
             "type": "boolean",
             "description": "Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"
+          },
+          "afterReject": {
+            "type": "boolean",
+            "description": "False for a settlement before any reject; true for one that splits the price a reject holds during its grace period. Settlement refuses the message in the other case, so a reject ends every settlement signed before it (D140, ADR-0048)"
           },
           "nonce": {
             "$ref": "#/components/schemas/Hex32"

@@ -86,7 +86,7 @@ describe('examples/held-reject.ts on Sepolia (N266)', () => {
     expect(await main([offer.id, '--accept', adapter], env)).toBe(0);
     expect(submitted).toHaveLength(1);
     const body = submitted[0]!;
-    const message = { commitmentId: offer.id, buyer: buyer.agent.address, attempt: 1, deliveryHash: body.deliveryHash, nonce: body.nonce, expiresAt: body.expiresAt };
+    const message = { commitmentId: offer.id, buyer: buyer.agent.address, attempt: 1, deliveryHash: body.deliveryHash, afterReject: body.afterReject, nonce: body.nonce, expiresAt: body.expiresAt };
     const signer = await recoverTypedDataAddress({ ...typedOf('EarlyAccept', message, sepolia), signature: body.signature as Hex });
     expect(signer.toLowerCase()).toBe(buyer.agent.address);
   }, 60_000);

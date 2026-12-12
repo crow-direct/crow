@@ -117,10 +117,28 @@ describe.skipIf(!ready)('the grace period after a reject on the EVM adapter (ADR
     expect(r.chain.log().at(-1)).toMatchObject({ type: 'settlement.refunded', payload: { via: 'reject_grace_ended' } });
   }, 120_000);
 
+  it('a split and an accept signed before the reject are refused by the node and by the contract; the buyer gets the price back (D140)', async () => {
+    const x = await delivered('grace-stale');
+    const split = (await x.d.mutual(500_000_000n, true)) as { message: MutualSettlement };
+    const accept = (await x.d.earlyAccept()) as { message: EarlyAccept };
+    await must(x.chain, x.cast, x.d.decide('primary', 'reject'));
+    for (const stale of [split, accept]) {
+      const r = await x.chain.submit(stale as never, { sender: x.cast.seller.key });
+      expect(r.ok ? 'ok' : [r.problem.type, r.problem.detail]).toEqual(['invalid_terms', expect.stringContaining('InvalidMessage')]);
+    }
+    const proof = keyProof(x.d.delivery!, x.d.terms.buyer)!;
+    for (const [fn, args] of [
+      ['mutualSettle', [termsView(x.d.terms), mutualView(split.message), deliveryView(x.d.delivery!), proof]],
+      ['earlyAccept', [termsView(x.d.terms), earlyAcceptView(accept.message), deliveryView(x.d.delivery!), x.d.delivery!.signature, proof]],
+    ] as const) await expect(direct(x, fn, args as never), fn).rejects.toThrow();
+    expect((await x.chain.stage(x.d.id)).stage).toBe('Rejected');
+    expect(await x.chain.tokenBalance(x.cast.seller.address, true)).toBe(0n);
+  }, 60_000);
+
   it('a reject and the buyer accept in one batch leave no node showing Rejected after the chain released (red team, finding 1)', async () => {
     const x = await delivered('grace-batch');
     const reject = (await x.d.decide('primary', 'reject')) as { message: Decision };
-    const ea = (await x.d.earlyAccept()) as { message: EarlyAccept };
+    const ea = (await x.d.earlyAccept({ afterReject: true })) as { message: EarlyAccept };
     const call = (functionName: string, args: unknown[]) => encodeFunctionData({ abi: world.abis.rules, functionName, args });
     const calls = [
       call('decide', [termsView(x.d.terms), decisionView(reject.message), NO_DELIVERY, '0x']),

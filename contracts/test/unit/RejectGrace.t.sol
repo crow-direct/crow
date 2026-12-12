@@ -33,6 +33,7 @@ abstract contract GraceBase is CureBase {
     function _settlement(H.Terms memory t, bytes32 id, uint256 toSeller) internal view returns (H.Mutual memory m) {
         m.deliveryHash = rules.deliveryHashOf(id);
         m.hasDelivery = m.deliveryHash != bytes32(0);
+        m.afterReject = _stage(id) == IHoldbackRules.Stage.Rejected;
         bool split = toSeller > 0 && toSeller < t.price;
         m.payouts = new H.Payout[](split ? 2 : 1);
         m.payouts[0] =
@@ -168,6 +169,44 @@ contract RejectGraceTest is GraceBase {
             assertEq(usdc.balanceOf(_who(role)), FEE, "the decider keeps its fee");
             assertEq(_held(t), 0);
         }
+    }
+
+    function test_aRejectEndsEverySettlementAndAcceptSignedBeforeIt() public {
+        for (uint256 i; i < 3; i++) {
+            setUp();
+            (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
+            (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+            H.Mutual memory half = _settlement(t, id, PRICE / 2);
+            H.EarlyAccept memory early = _early(t, id, BUYER_PK);
+            uint256 sellerBefore = usdc.balanceOf(seller);
+            uint256 buyerBefore = usdc.balanceOf(buyer);
+            _rejectAs(ROLES[i], t, id);
+
+            vm.prank(seller);
+            vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+            rules.mutualSettle(t, half, _noDelivery(), _noProof());
+            vm.prank(seller);
+            vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+            rules.earlyAccept(t, early, d, "", k);
+
+            vm.warp(uint256(_word(id).t1) + GRACE);
+            rules.triggerRefund(t);
+            assertEq(usdc.balanceOf(seller), sellerBefore);
+            assertEq(usdc.balanceOf(buyer), buyerBefore + PRICE);
+        }
+    }
+
+    function test_aMessageForAfterAReject_waitsForTheReject() public {
+        (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
+        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+        e.afterReject = true;
+        e.signature = _sign(BUYER_PK, hx.early(id, buyer, e));
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.earlyAccept(t, e, d, "", k);
+        _reject(t, id);
+        rules.earlyAccept(t, e, d, "", k);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
     function test_mutualSettle_duringTheGrace_splitsThePriceAlone() public {
@@ -451,21 +490,5 @@ contract RejectGraceTest is GraceBase {
         rules.earlyAccept(t, forFirst, first, "", k);
         rules.earlyAccept(t, _early(t, id, BUYER_PK), second, "", k);
         assertEq(uint8(_word(id).reason), uint8(IHoldbackRules.Reason.AcceptedAfterReject));
-    }
-
-    function test_earlyAcceptSignedBeforeTheReject_stillAppliesAfterIt_untilItsOwnExpiry() public {
-        (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
-        H.EarlyAccept memory e = _early(t, id, BUYER_PK);
-        e.expiresAt = uint64(block.timestamp + 1 hours);
-        e.signature = _sign(BUYER_PK, hx.early(id, t.buyer, e));
-        _reject(t, id);
-        uint256 snap = vm.snapshotState();
-        rules.earlyAccept(t, e, d, "", k);
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
-        vm.revertToState(snap);
-        vm.warp(e.expiresAt);
-        vm.expectRevert(IHoldbackRules.MessageExpired.selector);
-        rules.earlyAccept(t, e, d, "", k);
     }
 }

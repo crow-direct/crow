@@ -292,8 +292,10 @@ export class Agent {
   async earlyAccept(terms: J, delivery: J): Promise<J> {
     const opened = await openOwnEnvelope(await this.envelopeMaterial(terms, delivery));
     const nonce = freshNonce();
-    const prepared = await this.call('POST', '/v1/prepare/early-accept', { commitmentId: commitmentIdOf(terms), nonce });
-    return this.signAndSubmit(prepared, { kind: 'early-accept', terms, nonce, deliveryHash: opened.deliveryHash });
+    const id = commitmentIdOf(terms);
+    const afterReject = await this.trusted(`/v1/commitments/${id}`, (x) => x.escrowState === 'Rejected');
+    const prepared = await this.call('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce });
+    return this.signAndSubmit(prepared, { kind: 'early-accept', terms, nonce, deliveryHash: opened.deliveryHash, afterReject });
   }
   async openDelivery(id: Hex): Promise<string> {
     const { items } = await this.call('GET', `/v1/commitments/${id}/key?recipient=${this.address}`);

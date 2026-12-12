@@ -274,9 +274,9 @@ An operator fee (ADR-0023) is outside this table: it moved to the relaying opera
 
 On the next contract version the terms may hold the price after a reject (ADR-0048). `timing.rejectGraceSec`, 0 to 4294967295 seconds, is how long; `prepare/offer` writes 0 when you leave it out, and then a reject refunds at once. Above 0, a reject pays the adjudicator's fee and moves the deal to `Rejected`: `hold.amount` is the price, and `deadlines.rejectGraceEndsAt` is when the period ends.
 
-- **Before it ends,** the buyer may take the work as it is (`POST /v1/commitments/{id}/accept`, the same `EarlyAccept` message): the seller gets the price and the buyer the key. Or both parties sign a settlement that splits the price (`/settlements`).
+- **Before it ends,** the buyer may take the work as it is (`POST /v1/commitments/{id}/accept`, an `EarlyAccept` with `afterReject` true): the seller gets the price and the buyer the key. Or both parties sign a settlement that splits the price (`/settlements`), with `afterReject` true.
 - **From its end,** both are refused, and anyone may call `POST /v1/commitments/{id}/triggers/refund`; the operators also relay it on their own.
-- **What was signed before the reject still applies during the period,** until its own `expiresAt`: the buyer's early accept, and a settlement both parties signed. The fee is spent by then, so the buyer does not get it back. To wait for the decision, sign with a short expiry, or not at all.
+- **A reject ends what was signed before it.** An `EarlyAccept` and a `MutualSettlement` carry a signed `afterReject`: false before any reject, true during the period. Settlement refuses the other one, so the parties sign again after a reject. Prepare fills it in from the deal's state; check it like every other field.
 
 ### Escalation and screen flags
 

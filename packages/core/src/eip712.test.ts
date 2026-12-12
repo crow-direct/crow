@@ -151,6 +151,7 @@ describe('message signatures', () => {
     expect(await verifyMutualSettlement(domain, { ...both, sellerSignature: buyerSignature }, buyer, seller)).toBe(false);
     expect(await verifyMutualSettlement(domain, { ...both, payouts: [{ ...both.payouts[0]!, to: seller }, ...both.payouts.slice(1)] }, buyer, seller)).toBe(false);
     expect(await verifyMutualSettlement(domain, { ...both, releaseKey: !both.releaseKey }, buyer, seller)).toBe(false);
+    expect(await verifyMutualSettlement(domain, { ...both, afterReject: !both.afterReject }, buyer, seller)).toBe(false);
   });
 
   it('verifies a Publish only when buyer and seller both signed it', async () => {
@@ -189,7 +190,7 @@ describe('message signatures', () => {
   const others: UnsignedMessage[] = [
     { type: 'Offer', commitmentId: id, seller, nonce, expiresAt },
     { type: 'Agree', commitmentId: id, buyer: commitment.buyer, nonce, expiresAt },
-    { type: 'EarlyAccept', commitmentId: id, buyer: commitment.buyer, attempt: 1, deliveryHash: nonce, nonce, expiresAt },
+    { type: 'EarlyAccept', commitmentId: id, buyer: commitment.buyer, attempt: 1, deliveryHash: nonce, afterReject: false, nonce, expiresAt },
     { type: 'AgentRevocation', agent: seller, principal: commitment.buyer, nonce, expiresAt },
     { type: 'MemberRevocation', clubId: 'data-services-v1', member: seller, operator: commitment.buyer, nonce, expiresAt },
     {

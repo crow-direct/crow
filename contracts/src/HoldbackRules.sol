@@ -389,6 +389,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         bool rejected = s == Stage.Rejected;
         if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();
+        if (m.afterReject != rejected) revert InvalidMessage();
         _requireSigned(t.buyer, H.earlyAcceptHash(id, t.buyer, m), m.signature);
         bytes32 dh = H.deliveryHash(id, dv);
         if (s == Stage.Held && dh != deliveryHashOf[id]) {
@@ -426,6 +427,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         }
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();
+        if (m.afterReject != rejected) revert InvalidMessage();
         if (!m.hasDelivery && (m.releaseKey || m.deliveryHash != bytes32(0) || s != Stage.Held)) {
             revert InvalidMessage();
         }

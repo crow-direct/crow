@@ -1,6 +1,6 @@
 import { holdbackDomain, type AnyCommitment, type Hex32, type TokenAmount } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
-import { prepare, PrepareError, type PrepareContext } from './prepare.js';
+import { prepare, PrepareError, type PrepareContext, type Prepared } from './prepare.js';
 
 const id = `0x${'ab'.repeat(32)}` as Hex32;
 const buyer = '0x00000000000000000000000000000000000000b1';
@@ -58,15 +58,18 @@ describe('prepare in the grace period after a reject (ADR-0048, crow#982)', () =
   const deal = { ...commitment, adjudication: { fee: amt('100000') }, timing: { rejectGraceSec: 600 } } as unknown as AnyCommitment;
   const ask = async (kind: 'early-accept' | 'settlement', escrowState: string, deadlines: Record<string, string>) => {
     const c = { ...ctx(true), commitment: async () => deal, delivery: async () => ({ deliveryHash: `0x${'06'.repeat(32)}`, attempt: 1 }), state: async () => ({ commitmentId: id, escrowState, deadlines }) } as unknown as PrepareContext;
-    return (await prepare(kind, c, { commitmentId: id, nonce: `0x${'01'.repeat(32)}`, ...(kind === 'settlement' ? { toSellerBps: 5000 } : {}) })).check.join('\n');
+    return (await prepare(kind, c, { commitmentId: id, nonce: `0x${'01'.repeat(32)}`, ...(kind === 'settlement' ? { toSellerBps: 5000 } : {}) })) as Prepared;
   };
 
   it.each(['early-accept', 'settlement'] as const)('%s: says the fee stays paid and when the period ends, never that the fee comes back', async (kind) => {
-    const text = await ask(kind, 'Rejected', { rejectGraceEndsAt: '2026-11-12T00:10:00Z' });
+    const held = await ask(kind, 'Rejected', { rejectGraceEndsAt: '2026-11-12T00:10:00Z' });
+    const before = await ask(kind, 'Delivered', {});
+    expect([held.submit.body['afterReject'], before.submit.body['afterReject']]).toEqual([true, false]);
+    const text = held.check.join('\n');
     expect(text).toMatch(/stays with the adjudicator that rejected the work/);
     expect(text).toContain('2026-11-12T00:10:00Z');
     expect(text).not.toMatch(/returns to/);
-    expect(await ask(kind, 'Delivered', {})).toMatch(/returns to .* unless an adjudicator rejects the work first/);
+    expect(before.check.join('\n')).toMatch(/returns to .* unless an adjudicator rejects the work first/);
   });
 
   it.each(['early-accept', 'settlement'] as const)('%s: an operator behind the chain that does not know the end prepares nothing', async (kind) => {

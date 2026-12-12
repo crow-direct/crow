@@ -202,6 +202,23 @@ contract CureTest is CureBase {
         }
     }
 
+    function test_aMessageForAfterAReject_isRefusedWhileNoRejectHoldsThePrice() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+        e.afterReject = true;
+        e.signature = _sign(BUYER_PK, hx.early(id, buyer, e));
+        H.Mutual memory m = _lateSettlement(t, id, hx.delivery(id, d), true);
+        m.afterReject = true;
+        bytes32 h = hx.mutual(id, t.token, m);
+        m.buyerSignature = _sign(BUYER_PK, h);
+        m.sellerSignature = _sign(SELLER_PK, h);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.earlyAccept(t, e, d, "", k);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.mutualSettle(t, m, d, k);
+    }
+
     function test_earlyAccept_carryingThePostedDelivery_mustAlsoNameIt() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);

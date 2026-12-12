@@ -8,7 +8,7 @@ import { commitmentId, deliveryHash, holdbackDomain, messageDigest, termsOf } fr
 import type { TokenAmount } from './money/index.js';
 import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
-import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, HOLD_TOO_LARGE_PROBLEM, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
+import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, ENDED_BY_REJECT, HOLD_TOO_LARGE_PROBLEM, REJECT_FIRST, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
 import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope, Timestamp } from './types.js';
 
 function load(file: string): unknown {
@@ -165,7 +165,7 @@ const ev = {
   earlyAccept: (at = T.decide, by: Hex = buyer, over: Partial<EarlyAccept> = {}): EscrowEvent => ({
     type: 'early_accept',
     at,
-    message: { type: 'EarlyAccept', commitmentId: id, buyer: by, attempt: 1, deliveryHash: DH, nonce: ZERO32, expiresAt: far, signature: SIG, ...over },
+    message: { type: 'EarlyAccept', commitmentId: id, buyer: by, attempt: 1, deliveryHash: DH, afterReject: false, nonce: ZERO32, expiresAt: far, signature: SIG, ...over },
   }),
   decide: (role: Decision['role'], outcome: Decision['outcome'], at: string, over: Partial<Decision> = {}): EscrowEvent => ({
     type: 'decide',
@@ -181,6 +181,7 @@ const ev = {
       deliveryHash: null,
       payouts: split('1400000000', '600000000'),
       releaseKey: false,
+      afterReject: false,
       nonce: ZERO32,
       expiresAt: far,
       buyerSignature: SIG,
@@ -1393,7 +1394,8 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
   };
   const endOf = (s: EscrowState) => (s.kind === 'Rejected' ? s.graceEndsAt : '');
   const minus = (ts: string, sec: number) => new Date(Date.parse(ts) - sec * 1000).toISOString();
-  const pay = (over: Partial<MutualSettlement> = {}) => ({ deliveryHash: DH, ...over });
+  const pay = (over: Partial<MutualSettlement> = {}) => ({ deliveryHash: DH, afterReject: true, ...over });
+  const accept = (at: string, by: Hex = buyer, over: Partial<EarlyAccept> = {}) => ev.earlyAccept(at, by, { afterReject: true, ...over });
 
   it('a reject holds the price, and the fee leaves the hold', () => {
     const s = rejectedState();
@@ -1409,15 +1411,15 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
   it.each(Object.keys(rejectFrom) as Array<keyof typeof rejectFrom>)('a reject by the %s adjudicator: accept and settle until the second before the end, refund from it', (role) => {
     const s = rejectFrom[role]();
     const close = endOf(s);
-    const accept = stepF(s, ev.earlyAccept(minus(close, 1)));
-    expect(accept.ok && accept.value).toMatchObject({ kind: 'Released', via: { kind: 'accept_after_reject', reject: { decision: { role, outcome: 'reject' } } } });
-    if (accept.ok) expect(postedDeliveryHash(accept.value)).toBe(DH);
+    const taken = stepF(s, accept(minus(close, 1)));
+    expect(taken.ok && taken.value).toMatchObject({ kind: 'Released', via: { kind: 'accept_after_reject', reject: { decision: { role, outcome: 'reject' } } } });
+    if (taken.ok) expect(postedDeliveryHash(taken.value)).toBe(DH);
     const settle = stepF(s, ev.mutual(minus(close, 1), pay()));
     expect(settle.ok && settle.value).toMatchObject({ kind: 'Settled', from: 'Rejected' });
     const refund = stepF(s, ev.at('trigger_refund', close));
     expect(refund.ok && refund.value).toMatchObject({ kind: 'Refunded', settledAt: close, via: { decision: { role, outcome: 'reject' } } });
     for (const [e, type] of [
-      [ev.earlyAccept(close), 'deadline_passed'],
+      [accept(close), 'deadline_passed'],
       [ev.mutual(close, pay()), 'deadline_passed'],
       [ev.at('trigger_refund', minus(close, 1)), 'invalid_state'],
     ] as const) {
@@ -1444,9 +1446,9 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
   it('refuses an accept by another signer, for another delivery, or that expired on its own', () => {
     const s = rejectedState();
     for (const [e, type] of [
-      [ev.earlyAccept(lastSecond, seller), 'invalid_signature'],
-      [ev.earlyAccept(lastSecond, buyer, { deliveryHash: OTHER_DH }), 'invalid_terms'],
-      [ev.earlyAccept(lastSecond, buyer, { expiresAt: lastSecond }), 'deadline_passed'],
+      [accept(lastSecond, seller), 'invalid_signature'],
+      [accept(lastSecond, buyer, { deliveryHash: OTHER_DH }), 'invalid_terms'],
+      [accept(lastSecond, buyer, { expiresAt: lastSecond }), 'deadline_passed'],
       [ev.mutual(lastSecond, pay({ deliveryHash: OTHER_DH })), 'invalid_terms'],
       [ev.mutual(lastSecond, pay({ payouts: split('2050000000', '0') })), 'invalid_terms'],
     ] as const) {
@@ -1454,6 +1456,23 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
       expect(!r.ok && r.error.type).toBe(type);
     }
     expect(endOf(s)).toBe(end);
+  });
+
+  it.each(Object.keys(rejectFrom) as Array<keyof typeof rejectFrom>)('a reject by the %s adjudicator ends every accept and settlement signed before it (D140)', (role) => {
+    const s = rejectFrom[role]();
+    const at = minus(endOf(s), 1);
+    for (const e of [ev.earlyAccept(at), ev.mutual(at, { deliveryHash: DH })]) {
+      const r = stepF(s, e);
+      expect(!r.ok && r.error.detail, e.type).toBe(ENDED_BY_REJECT);
+    }
+  });
+
+  it('a message for after a reject is refused while no reject holds the price (D140)', () => {
+    const s = graced(run(toDelivered));
+    for (const e of [accept(T.decide), ev.mutual(T.decide, pay())]) {
+      const r = stepF(s, e);
+      expect(!r.ok && r.error.detail, e.type).toBe(REJECT_FIRST);
+    }
   });
 
   it('an accept is never delayed', () => {

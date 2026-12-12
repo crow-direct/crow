@@ -1102,6 +1102,7 @@ export class StubSettlement {
       buyer: this.address(buyer),
       attempt,
       deliveryHash: named,
+      afterReject: c.state.kind === 'Rejected',
       nonce: this.nonceFor(buyer, 'msg'),
       expiresAt: c.state.kind === 'Rejected' ? plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY) : c.terms.timing.judgeBy,
     } as const);
@@ -1133,6 +1134,7 @@ export class StubSettlement {
       deliveryHash: named,
       payouts: Object.entries(payouts).map(([name, amount]) => ({ to: this.address(name), amount: this.money(amount) })),
       releaseKey,
+      afterReject: c.state.kind === 'Rejected',
       nonce: this.ctx.rng.hex32(),
       expiresAt: plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY),
     };

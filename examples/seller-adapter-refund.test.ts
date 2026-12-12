@@ -130,7 +130,7 @@ describe('POST /deals/<id>/refund (T-503)', () => {
     expect(a).toMatchObject({ commitmentId: id, submit: `/v1/commitments/${id}/settlements`, replayed: false, expiresAt: s.expiresAt });
     expect(s).toMatchObject({ type: 'MutualSettlement', commitmentId: id, deliveryHash: null, releaseKey: false, buyerSignature: null });
     expect(s.payouts).toEqual([{ to: terms.buyerPaymentAddress.toLowerCase(), amount: terms.price }]);
-    const message = { type: s.type, commitmentId: s.commitmentId, deliveryHash: s.deliveryHash, payouts: s.payouts, releaseKey: s.releaseKey, nonce: s.nonce, expiresAt: s.expiresAt };
+    const message = { type: s.type, commitmentId: s.commitmentId, deliveryHash: s.deliveryHash, payouts: s.payouts, releaseKey: s.releaseKey, afterReject: s.afterReject, nonce: s.nonce, expiresAt: s.expiresAt };
     const by = await recoverTypedDataAddress({ ...typedOf('MutualSettlement', message, buyer.domain), signature: s.sellerSignature });
     expect(isAddressEqual(by, terms.seller)).toBe(true);
     const hours = (Date.parse(s.expiresAt) - Date.now()) / 3_600_000;

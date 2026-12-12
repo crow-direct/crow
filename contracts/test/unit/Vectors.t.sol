@@ -176,11 +176,12 @@ contract VectorsTest is Test {
         H.EarlyAccept memory e = H.EarlyAccept({
             attempt: 1,
             deliveryHash: DELIVERY,
+afterReject: false,
             nonce: bytes32(uint256(0x22) * (type(uint256).max / 0xff)),
             expiresAt: 1_793_527_200,
             signature: ""
         });
-        assertEq(_digest(hx.early(ID, b, e)), 0x3f69bc7d80b0cbd233a5dcbce499934eddb3a03f194b2408bfe63fc19860beb4);
+        assertEq(_digest(hx.early(ID, b, e)), 0xe8371cf7b7b4f207d17749e226dff7f9ba85233be59b7d237b188124fe69056f);
     }
 
     function test_mutual_matchesCore() public view {
@@ -193,7 +194,7 @@ contract VectorsTest is Test {
         m.releaseKey = true;
         m.nonce = 0x5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d;
         m.expiresAt = 1_793_527_320;
-        assertEq(_digest(hx.mutual(ID, TOKEN, m)), 0xb65dd39bf96441eac75af804e2c6f4630bf0aec8e08fc10bc1689173de9df6eb);
+        assertEq(_digest(hx.mutual(ID, TOKEN, m)), 0x1f4812fbf34b882fd1ec37f946404d7dca1f5c217734da382106a72616de19a6);
     }
 
     // The Appeal vector left with the contract's appealHash (T-346, ADR-0031 §8): phase one hashes no Appeal.

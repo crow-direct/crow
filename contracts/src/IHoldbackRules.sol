@@ -258,7 +258,7 @@ interface IHoldbackRules {
     ///         (ADR-0012).
     /// @param id The commitment ID.
     /// @param recipient The buyer.
-    /// @param path `KEY_DECISION`, `KEY_EARLY_ACCEPT` or `KEY_MUTUAL`: which call released it.
+    /// @param path `KEY_DECISION`, `KEY_EARLY_ACCEPT`, `KEY_MUTUAL` or `KEY_AFTER_REJECT`: which call released it.
     /// @param scheme The key's sealing scheme.
     /// @param ciphertext The key, sealed to the buyer's encryption key.
     event KeyReleased(bytes32 indexed id, address indexed recipient, uint8 path, string scheme, string ciphertext);
@@ -372,7 +372,7 @@ interface IHoldbackRules {
     /// @notice CPP's ERC-3009 payment collector, the one way a phase-one deal funds (ADR-0031 §3). Fixed at deploy.
     function ERC3009_COLLECTOR() external view returns (address);
 
-    /// @notice Seconds added to the bound on every decision's time (`fallbackBy + appealDecideSec`) to give the
+    /// @notice Seconds added to the bound on every decision's time (`fallbackBy + appealDecideSec`) and `rejectGraceSec` to give the
     ///         escrow's expiry, from which the escrow refuses captures and the buyer's payment address may reclaim the
     ///         hold on the escrow directly (ADR-0003). Fixed at deploy; the constructor takes any value.
     function EXPIRY_MARGIN() external view returns (uint64);
@@ -481,7 +481,8 @@ interface IHoldbackRules {
     ///      adjudicator's from the first published after `t1 + BEACON_MARGIN`.
     ///      Refuses with
     ///      - `MessageExpired` at or after the decision's `expiresAt`;
-    ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`, `BadSignature`);
+    ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`,
+    ///        `DeliveryReturned`, `BadSignature`);
     ///      - `WrongStage` in None or a closed stage, where no adjudicator has a turn;
     ///      - `InvalidMessage` when the role is not the one whose turn it is, the attempt or the delivery hash is not
     ///        the posted one's, the outcome is not one the role may decide (the appeal adjudicator cannot escalate; only
@@ -493,7 +494,8 @@ interface IHoldbackRules {
     ///      - `BadSeed` when the seed is wrong (see the error), and the beacon's own error when its proof fails;
     ///      - `BadSignature` when the adjudicator's signature fails.
     ///      Emits `JobSubmitted` (in Held, and `Redelivered` after a return) and `Decided`; then, on an accept,
-    ///      `JobCompleted`, `PaymentReleased` and `KeyReleased`; on a reject, `JobRejected` and `Refunded`; on either,
+    ///      `JobCompleted`, `PaymentReleased` and `KeyReleased`; on a reject, `JobRejected` and `Refunded`, or
+    ///      `RejectHeld` in place of `Refunded` when the terms set a grace period; on either,
     ///      `FeePaid` when the fee is above zero; on a cure, `ReturnedForCure`.
     /// @param t The deal's settlement view.
     /// @param m The signed decision.
@@ -506,9 +508,8 @@ interface IHoldbackRules {
     ///         buyer's payment address (no adjudicator judged), and the buyer's envelope from the delivery the buyer
     ///         named, in one transaction (ADR-0012, ADR-0029). Stage Held, Delivered or Rejected → Released.
     ///         In Rejected, before the grace period ends, it pays the price alone: the decider keeps the fee it earned, and
-    ///         the deal closes as `AcceptedAfterReject` (ADR-0048). The message is the same in every stage, so an early
-    ///         accept signed before a reject still applies after it until its own `expiresAt`: a buyer that wants the
-    ///         adjudicator's answer first signs a short one.
+    ///         the deal closes as `AcceptedAfterReject` (ADR-0048). The message's `afterReject` says which of the two
+    ///         it is for, so a reject ends every early accept signed before it (D140).
     /// @dev In Held the call carries the delivery, seller-signed, before `deliverBy`; in Delivered it carries the
     ///      posted one, whose signature was checked when it landed. In Held after a return for cure, it may carry
     ///      the returned delivery, which is still the posted one, at any time until the deal closes (ADR-0062 §7);
@@ -517,15 +518,17 @@ interface IHoldbackRules {
     ///      - `DeadlinePassed` in Rejected from the grace period's end;
     ///      - `MessageExpired` at or after the message's `expiresAt`;
     ///      - `BadSignature` when the buyer's signature fails;
-    ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`, `BadSignature`);
-    ///      - `InvalidMessage` when the message's attempt or delivery hash is not the carried delivery's, or the
-    ///        carried delivery is not the posted one;
+    ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`,
+    ///        `DeliveryReturned`, `BadSignature`);
+    ///      - `InvalidMessage` when `afterReject` is true outside Rejected or false in it, when the message's attempt or
+    ///        delivery hash is not the carried delivery's, or when the carried delivery is not the posted one;
     ///      - `BadKeyProof` when the key proof fails;
     ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the price is above 0: the call has
     ///        no deadline of its own, but the escrow refuses the capture;
     ///      - the escrow's `ZeroAuthorization` when the price is 0, the fee is above 0 and the payment address has
     ///        already reclaimed the hold after the escrow's expiry: the escrow refuses the void of the fee.
-    ///      Emits `JobSubmitted` (in Held), `JobCompleted`, `PaymentReleased`, `Refunded` (when the fee is above zero)
+    ///      Emits `JobSubmitted` (in Held, and `Redelivered` after a return), `JobCompleted`, `PaymentReleased`,
+    ///      `Refunded` (when the fee is above zero, outside Rejected)
     ///      and `KeyReleased`.
     /// @param t The deal's settlement view.
     /// @param m The buyer's signed early accept.
@@ -544,12 +547,14 @@ interface IHoldbackRules {
     ///         split the price between the seller's payout address and the buyer's payment address, and the whole fee
     ///         goes back to the payment address. With `releaseKey`, the buyer's envelope from the named delivery is
     ///         released in the same transaction. Stage Held, Delivered, FallbackJudging, Escalated or
-    ///         Rejected → Settled. In Rejected, before the grace period ends, the fee stays with the decider.
+    ///         Rejected → Settled. In Rejected, before the grace period ends, the fee stays with the decider. The
+    ///         settlement's `afterReject` says which it is for, so a reject ends every one signed before it (D140).
     /// @dev A payout names the payout address or the payment address only. When the two are the same address, every
     ///      payout counts as the seller's share. Refuses with
     ///      - `WrongStage` in None or a closed stage;
     ///      - `DeadlinePassed` in Rejected from the grace period's end;
     ///      - `MessageExpired` at or after the settlement's `expiresAt`;
+    ///      - `InvalidMessage` when `afterReject` is true outside Rejected or false in it;
     ///      - `InvalidMessage` when a settlement without a delivery releases the key, names a delivery hash or comes
     ///        after a delivery; when, after a delivery, it names another delivery than the posted one, in Held after a
     ///        return for cure too, so a return never revives a settlement a delivery had ended, with one exception:

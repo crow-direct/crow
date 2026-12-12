@@ -239,8 +239,8 @@ export class EvmDeal {
     return over ?? (this.delivery ? deliveryHash(this.delivery) : `0x${'00'.repeat(32)}`);
   }
 
-  async earlyAccept(over: { deliveryHash?: Hex32 } = {}): Promise<Submission> {
-    return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
+  async earlyAccept(over: { deliveryHash?: Hex32; afterReject?: boolean } = {}): Promise<Submission> {
+    return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? this.chain.escrowState(this.id)?.kind === 'Rejected', nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
   }
 
   async decide(role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number, over: { deliveryHash?: Hex32; appealGround?: Decision['appealGround'] } = {}): Promise<Submission> {
@@ -269,13 +269,13 @@ export class EvmDeal {
     return { kind: 'decide', message: message as unknown as Decision };
   }
 
-  async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery): Promise<Submission> {
+  async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery, afterReject = this.chain.escrowState(this.id)?.kind === 'Rejected'): Promise<Submission> {
     const price = BigInt(this.terms.price.amount);
     const payouts = [
       { to: this.terms.sellerPayoutAddress, amount: { token: this.chain.token, amount: toSeller.toString() } as TokenAmount },
       { to: this.terms.buyerPaymentAddress, amount: { token: this.chain.token, amount: (price - toSeller).toString() } as TokenAmount },
     ].filter((p) => p.amount.amount !== '0');
-    const body = { type: 'MutualSettlement' as const, commitmentId: this.id, deliveryHash: this.delivery ? deliveryHash(this.delivery) : null, payouts, releaseKey, nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) };
+    const body = { type: 'MutualSettlement' as const, commitmentId: this.id, deliveryHash: this.delivery ? deliveryHash(this.delivery) : null, payouts, releaseKey, afterReject, nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) };
     const buyerSignature = await signMessage(this.cast.buyer.key, this.chain.domain, body);
     const sellerSignature = await signMessage(this.cast.seller.key, this.chain.domain, body);
     return { kind: 'mutual_settle', message: { ...body, buyerSignature, sellerSignature }, ...(carry ? { delivery: carry } : {}) };

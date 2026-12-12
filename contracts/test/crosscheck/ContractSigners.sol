@@ -140,6 +140,7 @@ abstract contract SignerBase is Base {
         m = H.EarlyAccept({
             attempt: 1,
             deliveryHash: hx.delivery(id, d),
+            afterReject: false,
             nonce: keccak256("early"),
             expiresAt: type(uint64).max,
             signature: ""
@@ -165,6 +166,7 @@ abstract contract SignerBase is Base {
             deliveryHash: dh,
             payouts: payouts,
             releaseKey: dh != bytes32(0),
+            afterReject: false,
             nonce: keccak256("mutual"),
             expiresAt: type(uint64).max,
             buyerSignature: "",
