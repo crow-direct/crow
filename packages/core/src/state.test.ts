@@ -1385,11 +1385,15 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     }
   });
 
-  it('lets the buyer accept the returned delivery in Held, before and after deliverBy', () => {
-    for (const at of [redeliverAt, T.decide]) {
-      const r = stepC(returned(), ev.earlyAccept(at));
-      expect(r.ok && r.value.kind).toBe('Released');
-    }
+  it('lets the buyer accept the returned delivery in Held until deliverBy, and never in a second that takes the reclaim (D142)', () => {
+    const lastSecond = new Date(Date.parse(T.deliverBy) - 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
+    const kinds = (at: Timestamp) => [ev.earlyAccept(at), ev.at('reclaim', at)].map((e) => {
+      const r = stepC(returned(), e);
+      return r.ok ? r.value.kind : r.error.type;
+    });
+    expect(kinds(redeliverAt)).toEqual(['Released', 'invalid_state']);
+    expect(kinds(lastSecond)).toEqual(['Released', 'invalid_state']);
+    expect(kinds(T.deliverBy)).toEqual(['deadline_passed', 'Refunded']);
   });
 
   it('ends a returned deal that is not delivered again by the reclaim from deliverBy, and lets both parties settle it', () => {

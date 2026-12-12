@@ -519,13 +519,14 @@ interface IHoldbackRules {
     ///         it is for, so a reject ends every early accept signed before it (D140).
     /// @dev In Held the call carries the delivery, seller-signed, before `deliverBy`; in Delivered it carries the
     ///      posted one, whose signature was checked when it landed. In Held after a return for cure, it may carry
-    ///      the returned delivery, which is still the posted one, at any time until the deal closes (ADR-0062 §7);
-    ///      any other delivery it carries lands as a cure first. Refuses with
+    ///      the returned delivery, which is still the posted one, also before `deliverBy`: from then on anyone may
+    ///      reclaim, and an accept that loses to a reclaim has shown the buyer the key (ADR-0062 §7, D142); any
+    ///      other delivery it carries lands as a cure first. Refuses with
     ///      - `WrongStage` outside Held, Delivered and Rejected;
-    ///      - `DeadlinePassed` in Rejected from the grace period's end;
+    ///      - `DeadlinePassed` in Held from `deliverBy`, and in Rejected from the grace period's end;
     ///      - `MessageExpired` at or after the message's `expiresAt`;
     ///      - `BadSignature` when the buyer's signature fails;
-    ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`,
+    ///      - in Held, the checks `deliver` makes on the delivery (`InvalidMessage`,
     ///        `DeliveryReturned`, `BadSignature`);
     ///      - `InvalidMessage` when `afterReject` is true outside Rejected or false in it, when the message's attempt or
     ///        delivery hash is not the carried delivery's, or when the carried delivery is not the posted one;

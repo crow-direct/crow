@@ -398,7 +398,10 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (s != Stage.Held && s != Stage.Delivered && s != Stage.Rejected) revert WrongStage(s);
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         bool rejected = s == Stage.Rejected;
-        if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();
+        // From deliverBy a Held deal can be reclaimed, and the accept's calldata shows the key: never both (D142).
+        if (s != Stage.Delivered && block.timestamp >= (rejected ? _graceEnd(t, d.t1) : t.timing.deliverBy)) {
+            revert DeadlinePassed();
+        }
         if (m.afterReject != rejected) revert InvalidMessage();
         _requireSigned(t.buyer, H.earlyAcceptHash(id, t.buyer, m), m.signature);
         bytes32 dh = H.deliveryHash(id, dv);

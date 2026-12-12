@@ -355,20 +355,22 @@ contract CureTest is CureBase {
         rules.deliver(t, d2, sig);
     }
 
-    function test_buyerAcceptsTheReturnedDelivery_inHeld_beforeAndAfterDeliverBy() public {
-        for (uint256 late; late < 2; late++) {
-            (H.Terms memory t, bytes32 id) = _funded();
-            (, H.SealedKey memory k) = _deliver(t, id);
-            _applyPrimaryCure(t, id);
-            if (late == 1) vm.warp(t.timing.deliverBy);
-            uint256 s0 = usdc.balanceOf(seller);
-            (H.Delivery memory d,) = _delivery();
-            vm.expectEmit(address(rules));
-            emit IHoldbackRules.KeyReleased(id, buyer, rules.KEY_EARLY_ACCEPT(), k.scheme, k.ciphertext);
-            rules.earlyAccept(t, _early(t, id, BUYER_PK), d, "", k);
-            assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
-            assertEq(usdc.balanceOf(seller), s0 + PRICE);
-        }
+    function test_buyerAcceptsTheReturnedDelivery_inHeld_untilDeliverBy() public {
+        (H.Terms memory t, bytes32 id) = _funded();
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
+        _applyPrimaryCure(t, id);
+        vm.warp(t.timing.deliverBy);
+        H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+        vm.expectRevert(IHoldbackRules.DeadlinePassed.selector);
+        rules.earlyAccept(t, e, d, "", k);
+        vm.warp(t.timing.deliverBy - 1);
+        uint256 s0 = usdc.balanceOf(seller);
+        uint8 path = rules.KEY_EARLY_ACCEPT();
+        vm.expectEmit(address(rules));
+        emit IHoldbackRules.KeyReleased(id, buyer, path, k.scheme, k.ciphertext);
+        rules.earlyAccept(t, e, d, "", k);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
+        assertEq(usdc.balanceOf(seller), s0 + PRICE);
     }
 
     function test_mutualSettle_inHeldAfterAReturn_mayNameTheReturnedDelivery() public {

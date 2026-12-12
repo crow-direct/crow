@@ -550,6 +550,8 @@ const tooEarly = (deadline: Timestamp): R => fail('invalid_state', `deadline ${d
 export const REJECT_FIRST = 'afterReject is true, and no reject holds the price: sign a message for after a reject only once the deal is Rejected (ADR-0048)';
 export const ENDED_BY_REJECT = 'afterReject is false, and an adjudicator has rejected the work: the reject ended every accept and settlement signed before it, so sign a new one with afterReject true (ADR-0048)';
 
+export const RETURNED_ACCEPT_LATE = 'deliverBy has passed on a delivery that was returned for cure, so the buyer alone can no longer accept it: anyone may reclaim the hold now, and the accept would show the key to a buyer who could then take the refund too. If both still want the deal, sign a settlement that names the delivery (hold.md 7.2 and 7.6, D142)';
+
 function sideOfReject(s: EscrowState, m: { afterReject: boolean }): R<true> {
   return m.afterReject === (s.kind === 'Rejected') ? ok(true) : fail('invalid_terms', m.afterReject ? REJECT_FIRST : ENDED_BY_REJECT);
 }
@@ -593,6 +595,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       break;
     case 'Held':
       if (e.type === 'deliver') return deliver(s, e);
+      if (e.type === 'early_accept' && s.returned && !before(e.at, s.terms.timing.deliverBy)) return fail('deadline_passed', RETURNED_ACCEPT_LATE);
       if (e.type === 'early_accept' && s.returned) return earlyAcceptOf(s, s.returned, e.message, e.at, e.released);
       if (e.type === 'reclaim') {
         if (!reached(e.at, s.terms.timing.deliverBy)) return tooEarly(s.terms.timing.deliverBy);
