@@ -76,8 +76,20 @@ contract HandlerSmokeTest is Test {
         assertEq(h.closings(h.dealId(0)), 1);
     }
 
-    function test_decide_carriesDelivery() public {
+    function test_decide_anAcceptCarriesTheDelivery() public {
         _funded();
+        h.decide(PICK, 0, 0, H.OUTCOME_ACCEPT);
+        assertEq(uint8(_stage()), uint8(IHoldbackRules.Stage.Released));
+        _closedAs(IHoldbackRules.Reason.Decided, IHoldbackRules.Decider.Primary);
+        assertEq(h.closedBy(h.dealId(0)), h.R_DECIDED());
+    }
+
+    function test_decide_aRejectPostsTheDeliveryFirst() public {
+        _funded();
+        vm.expectRevert(RulesHandler.Refused.selector);
+        h.decide(PICK, 0, 0, uint256(H.OUTCOME_REJECT) + (uint256(15) << 28));
+        assertEq(uint8(_stage()), uint8(IHoldbackRules.Stage.Held));
+        assertEq(h.decideRefused(), 0);
         h.decide(PICK, 0, 0, H.OUTCOME_REJECT);
         assertEq(uint8(_stage()), uint8(IHoldbackRules.Stage.Refunded));
         _closedAs(IHoldbackRules.Reason.Decided, IHoldbackRules.Decider.Primary);
@@ -190,7 +202,7 @@ contract HandlerSmokeTest is Test {
 
     function test_deliveryCounter_decisionCarriesTheDelivery() public {
         _funded();
-        h.decide(PICK, 0, 0, H.OUTCOME_REJECT);
+        h.decide(PICK, 0, 0, H.OUTCOME_ACCEPT);
         _deliveredOnce();
     }
 
@@ -223,7 +235,7 @@ contract HandlerSmokeTest is Test {
 
     function test_decisionCounter_everyRole() public {
         _funded();
-        h.decide(PICK, 0, 0, H.OUTCOME_ESCALATE); // the primary, carrying the delivery
+        h.decide(PICK, 0, 0, H.OUTCOME_ESCALATE); // the primary, once the delivery is posted
         _warpTo(block.timestamp + 1); // the escalation's beacon round is public from t1 + 1
         h.decide(PICK, 0, 0, H.OUTCOME_ACCEPT); // the appeal adjudicator
         assertEq(h.decisions(), 2);

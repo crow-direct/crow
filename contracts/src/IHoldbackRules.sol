@@ -26,8 +26,9 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         again until `deliverBy`. Only the primary may cure, and only in Delivered: an escalation publishes the
 ///         primary's seed and fixes the appeal adjudicator's beacon round, so a delivery returned from Escalated
 ///         would be redelivered against a panel the seller can already compute (crow#982 red team). Every open stage closes into Released,
-///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement or a reclaim, and a
-///         decision that carries the delivery moves a Held deal through Delivered in the same call. The closed stages
+///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement or a reclaim, and an
+///         accept or a cure that carries the delivery moves a Held deal through Delivered in the same call. A reject or
+///         an escalation may not carry it: its seed is public once sent, so the delivery lands first. The closed stages
 ///         are final: no call changes a deal after it reaches one of them.
 ///
 ///         **The deciders.** The primary adjudicator decides in Delivered; the fallback adjudicator in FallbackJudging;
@@ -475,14 +476,15 @@ interface IHoldbackRules {
     ///         stage → Held, `curesOf` plus 1, no money moved, no fee, no seed (ADR-0062). The fallback and the appeal
     ///         adjudicator cannot cure: in Escalated a defect rejects. The seller may deliver again with the same attempt
     ///         until `deliverBy`; the same panel, still secret, judges whichever delivery reaches it.
-    /// @dev In Held the call must carry the delivery the decision judged, seller-signed, before `deliverBy`; the
-    ///      deal moves to Delivered first. Outside Held `dv` and `sellerSignature` are ignored. The fallback's seed
+    /// @dev In Held the call must be an accept or a cure and carry the delivery it is about, seller-signed, before
+    ///      `deliverBy`; the deal moves to Delivered first. A reject or an escalation needs the delivery posted by
+    ///      `deliver`. Outside Held `dv` and `sellerSignature` are ignored. The fallback's seed
     ///      comes from the first beacon round published after `judgeBy − 1 + BEACON_MARGIN`; the appeal
     ///      adjudicator's from the first published after `t1 + BEACON_MARGIN`.
     ///      Refuses with
     ///      - `MessageExpired` at or after the decision's `expiresAt`;
     ///      - in Held, the checks `deliver` makes on the delivery (`DeadlinePassed`, `InvalidMessage`,
-    ///        `DeliveryReturned`, `BadSignature`);
+    ///        `DeliveryReturned`, `BadSignature`), then `InvalidMessage` for an outcome other than accept or cure;
     ///      - `WrongStage` in None or a closed stage, where no adjudicator has a turn;
     ///      - `InvalidMessage` when the role is not the one whose turn it is, the attempt or the delivery hash is not
     ///        the posted one's, the outcome is not one the role may decide (the appeal adjudicator cannot escalate; only

@@ -231,6 +231,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         if (d.stage == Stage.Held) {
             _acceptDelivery(id, t, dv, sellerSignature);
+            if (m.outcome != H.OUTCOME_ACCEPT && m.outcome != H.OUTCOME_CURE) revert InvalidMessage();
             (d.stage, d.attempt) = (Stage.Delivered, dv.attempt);
         }
 

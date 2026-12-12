@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
+import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
+import {RulesHandler} from "../handlers/RulesHandler.sol";
 import {Field, Obs} from "./Observation.sol";
 
 /// @title The side-by-side harness's allow-list (T-341, refinement gate VG-1)
@@ -19,8 +22,8 @@ import {Field, Obs} from "./Observation.sol";
 ///        `test_sideBySide_reachesEveryRow` fails when more than a quarter of its seeds diverge, so an entry cannot
 ///        quietly switch the gate off.
 ///
-///      T-384, R9 pull request 1 (the interface layout, ONLY_ATTEMPT, the explicit outcome check, the renames): no
-///      entry. Every change in it is a rename or an equivalent check, so it must show no difference.
+///      D85: a reject or an escalation that carries the delivery lands on the old side, and the new side refuses it
+///      with `InvalidMessage`. Where the old side refuses it too, only the reason differs.
 library AllowList {
     struct Verdict {
         string change; // the change that allows the difference; "" when none does
@@ -30,7 +33,7 @@ library AllowList {
     /// The verdict for field `f` differing between `o` (old) and `n` (new) at step `step`. `served` and `funded` are
     /// the new side's token and the token of the step's `agreeAndFund` terms; `unrepresentable` says whether that
     /// call's terms were in order and carried a value core cannot represent (`RulesHandler.fundUnrepresentable`). No
-    /// entry reads them now; they stay for the next change that needs one.
+    /// entry reads those three now; they stay for the next change that needs one.
     function allowed(
         Field f,
         uint256 step,
@@ -40,6 +43,26 @@ library AllowList {
         address funded,
         bool unrepresentable
     ) internal pure returns (Verdict memory v) {
-        (f, step, o, n, served, funded, unrepresentable);
+        (step, served, funded, unrepresentable);
+        if (f == Field.Call || f == Field.Surface || f == Field.Clock || !_refusesACarriedDecision(o, n)) return v;
+        (bool was,) = abi.decode(o.calls[0], (bool, bytes));
+        if (was) return _landedARejectOrAnEscalation(o) ? Verdict("D85", true) : v;
+        if (f == Field.Calls && keccak256(o.words) == keccak256(n.words)) return Verdict("D85", false);
+    }
+
+    function _landedARejectOrAnEscalation(Obs memory o) private pure returns (bool) {
+        for (uint256 i; i < o.events.length; i++) {
+            (, bytes32[] memory topics, bytes memory data) = abi.decode(o.events[i], (address, bytes32[], bytes));
+            if (topics[0] != IHoldbackRules.Decided.selector) continue;
+            (, uint8 outcome,,) = abi.decode(data, (uint8, uint8, bytes32, bytes32));
+            return outcome == H.OUTCOME_REJECT || outcome == H.OUTCOME_ESCALATE;
+        }
+        return false;
+    }
+
+    function _refusesACarriedDecision(Obs memory o, Obs memory n) private pure returns (bool) {
+        if (n.action != RulesHandler.decide.selector || o.calls.length != 1 || n.calls.length != 1) return false;
+        (bool landed, bytes memory why) = abi.decode(n.calls[0], (bool, bytes));
+        return !landed && keccak256(why) == keccak256(abi.encodeWithSelector(IHoldbackRules.InvalidMessage.selector));
     }
 }

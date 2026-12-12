@@ -484,14 +484,15 @@ contract RejectGraceTest is GraceBase {
         }
     }
 
-    function test_rejectCarryingTheDeliveryFromHeld_holdsToo() public {
+    function test_rejectCarryingTheDeliveryFromHeld_isRefusedWithAGracePeriodToo() public {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
         (H.Delivery memory d,) = _delivery();
-        rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), d, _deliverySig(id, d, SELLER_PK));
-        _assertWord(
-            id, IHoldbackRules.Stage.Rejected, IHoldbackRules.Reason.Open, IHoldbackRules.Decider.Primary, "carried"
-        );
-        assertEq(_held(t), PRICE);
+        H.Decision memory m = _primary(t, id, H.OUTCOME_REJECT);
+        bytes memory sig = _deliverySig(id, d, SELLER_PK);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.decide(t, m, d, sig);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held));
+        assertEq(_held(t), PRICE + FEE);
     }
 
     function test_cureThenReject_holdsTheRedelivery_andTheReturnedOneCannotBeAccepted() public {

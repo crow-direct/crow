@@ -1051,15 +1051,21 @@ export class EvmSettlement implements Settlement {
     }
   }
 
+  private decisionSteps(m: Decision, carry: Delivery | undefined): (at: Timestamp) => EscrowEvent[] {
+    const beacon = m.role === 'primary' || !m.beacon ? null : { round: m.beacon.round, value: m.beacon.value };
+    return (at) => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'decide', at, message: m, beacon }];
+  }
+
   private async decide(book: Book, m: Decision, carry: Delivery | undefined, options: Relay, dryRun: boolean, bare = false): Promise<void> {
     const d = bare ? undefined : (carry ?? book.delivery);
-    const beacon = m.role === 'primary' || !m.beacon ? null : { round: m.beacon.round, value: m.beacon.value };
-    const mirror = (at: Timestamp): EscrowEvent[] => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'decide', at, message: m, beacon }];
+    const mirror = this.decisionSteps(m, carry);
     await this.call(m.commitmentId, 'decide', [termsView(book.state.terms), decisionView(m), d ? deliveryView(d) : NO_DELIVERY, d?.signature ?? '0x'], mirror, options, dryRun, m.adjudicator, { decision: m, ...(carry ? { delivery: carry } : {}) });
   }
 
   private async postThenDecide(book: Book, m: Decision, carry: Delivery, options: Relay, dryRun: boolean): Promise<Hex32> {
-    await this.decide(book, m, carry, options, true);
+    this.decisionSteps(m, carry)(this.now()).reduce((st, e) => this.stepped(st, e), book.state);
+    await this.check(m, m.adjudicator, 'Decision', this.signerCheck());
+    await this.deliver(book, carry, options, true);
     if (dryRun) return m.commitmentId;
     const n = options.note;
     const own: Relay = n ? { ...options, note: { commitmentId: n.commitmentId, call: '', via: n.via, submission: { kind: 'deliver', delivery: carry } } } : options;

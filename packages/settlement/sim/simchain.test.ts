@@ -776,6 +776,21 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
     expect((await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).length).toBe(1);
   });
 
+  it('a reject or an escalation of a delivery nobody posted is refused; once posted, the seller cannot replace it (D85)', async () => {
+    for (const outcome of ['reject', 'escalate'] as const) {
+      const w = await world({ phaseOne: true });
+      for (const sub of [w.deal.offer(), w.deal.accept(), w.deal.agreeAndFund()]) await w.ok(sub);
+      const delivery = await w.deal.deliver();
+      const decision = await w.deal.decide('primary', outcome);
+      expect(await w.refused(Promise.resolve(decision))).toBe('invalid_state');
+      expect(w.chain.escrowState(w.deal.id)?.kind).toBe('Held');
+      await w.ok(Promise.resolve(delivery));
+      w.chain.advance(1);
+      expect(await w.refused(w.deal.deliver())).toBe('invalid_state');
+      expect((await w.ok(Promise.resolve(decision))).state.escrowState).toBe(outcome === 'reject' ? 'Refunded' : 'Escalated');
+    }
+  });
+
   it('a split and an accept work only on the side of the reject they were signed for, even when the reject lands just ahead at the same second (D140)', async () => {
     const w0 = await world();
     const deal = new Deal(w0.chain, w0.cast, { club: w0.club, over: { timing: { ...w0.deal.terms.timing, rejectGraceSec: 600 } } });
