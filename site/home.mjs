@@ -32,7 +32,7 @@ export const homeMain = ({ base, live }) => `<main class="page" id="main">
 <h1>${HEADLINE.map((l) => `<span>${esc(l)}</span>`).join(' ')}</h1>
 <p class="lede">${esc(LEDE)}</p>
 <form class="signup" id="join-form" method="dialog" novalidate data-join>
-<input class="ck-field" id="join-email" type="email" autocomplete="email" spellcheck="false" placeholder="you@company.com" aria-label="Work email">
+<input class="ck-field" id="join-email" type="email" autocomplete="email" spellcheck="false" placeholder="Contact our team" aria-label="Work email">
 <button class="go" type="submit" aria-label="Contact Crow" aria-haspopup="dialog">${ARROW}</button>
 </form>
 </section>

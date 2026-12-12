@@ -382,7 +382,7 @@ ol.run{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap
 .step.reveal{animation:arrive .8s var(--arrive) both}
 @keyframes arrive{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .bubble{border-radius:18px;padding:9px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.4}.bubble p{margin:0}
-.buyer .bubble{background:var(--demo-bubble);color:var(--ink);border-bottom-left-radius:6px}
+.buyer .bubble{background:var(--band);color:var(--ink);border-bottom-left-radius:6px}
 .seller .bubble{background:var(--page);color:var(--ink);border:1px solid var(--line);border-bottom-right-radius:6px}
 .typing .bubble{display:flex;gap:4px;padding:12px 14px}
 .typing .bubble i{width:7px;height:7px;border-radius:999px;background:var(--ink-3);opacity:.5;animation:blink 1.2s infinite}
