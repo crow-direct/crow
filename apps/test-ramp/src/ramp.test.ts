@@ -14,6 +14,8 @@ import { friendly } from './messages.ts';
 import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, showCode } from './codes.ts';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { cleanLabel, defaultLabel } from './labels.ts';
+import { HOME_PAGE } from './home-page.ts';
+import { homeAt } from './pages.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { health } from './app.ts';
 
@@ -43,6 +45,15 @@ describe('passkey names', () => {
     expect(script).toContain(`const cleanLabel=${cleanLabel.toString()};\nconst defaultLabel=${defaultLabel.toString()};\n`);
     expect(script).toContain('name:label,displayName:label');
     expect(script).toContain("defaultLabel('Crow owner',new Date())");
+  });
+
+  it('draws both pages without a file the content security policy blocks, and fills in the origin', () => {
+    const home = homeAt({ home: HOME_PAGE, request: REQUEST_PAGE }, 'https://approve.crow.direct');
+    expect(home).toContain('Read https://approve.crow.direct/agents.txt and set up');
+    for (const page of [home, REQUEST_PAGE]) {
+      expect(page).not.toMatch(/<(?:img|link)\b|\ssrc=|@font-face|@import|\{\{/);
+      expect(page).not.toMatch(/class="[^"]*\bck-(?:mark|word)\b/);
+    }
   });
 });
 

@@ -8,9 +8,8 @@ import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault, type Pending } from './owner.ts';
 import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
-import { homePage } from './home-page.ts';
 import { cleanLabel } from './labels.ts';
-import { REQUEST_PAGE } from './request-page.ts';
+import { homeAt, type Pages } from './pages.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
 import { checkLink, checkRequest, knownSellers } from './request.ts';
 import { FundGate, gateCheckout, UNSIGNED_FUND } from './fund-gate.ts';
@@ -20,6 +19,7 @@ import { b64urlToBytes } from './webauthn.ts';
 export type Env = Readonly<Record<string, string | undefined>>;
 
 export interface AppInput {
+  pages: Pages;
   env: Env;
   store: Store;
   vaultIndex: { initial: Address[]; save(vaults: Address[]): void };
@@ -257,7 +257,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
       if (routed) return routed;
       if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin, vaultBuySha));
       if (req.method === 'GET' && path === '/r' && url.search === '') return Response.redirect(`${origin}/`, 302);
-      if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(REQUEST_PAGE);
+      if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(input.pages.request);
       if (req.method === 'POST' && path === '/requests') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const query = str(input['query'], 'query');
@@ -381,7 +381,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const b = await owner.budget(vault, BigInt(st[2]!));
         return send(200, { balance: baseUnitsToUsd(await owner.balance(vault)), total: baseUnitsToUsd(b.total), spent: baseUnitsToUsd(b.spent), left: baseUnitsToUsd(b.total - b.spent), percentLeft: b.total === 0n ? 0 : Number(((b.total - b.spent) * 100n) / b.total), paused: b.paused, closed: b.closed });
       }
-      if (req.method === 'GET' && path === '/') return html(homePage(origin));
+      if (req.method === 'GET' && path === '/') return html(homeAt(input.pages, origin));
       if (req.method === 'GET' && (path === '/funded' || path === '/demo')) return Response.redirect(`${origin}/`, 302);
       if (req.method === 'POST' && path === '/checkout') {
         const input = JSON.parse(await req.text()) as Record<string, unknown> & { vault: unknown; usd: unknown; back?: unknown; code?: unknown };

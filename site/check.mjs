@@ -327,7 +327,7 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
 for (const [p, text] of guides) for (const { line, char } of nonAscii(text)) expect(false, `site/${p} line ${line} holds ${char}: write the guides in ASCII ("Crow", "...", "x", "-")`);
 for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length) for (const { line, char } of nonAscii(text)) expect(false, `the published ${p} line ${line} holds ${char}: a filled value is not ASCII`);
 
-const KIT_READERS = ['build.mjs', 'footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-layout.css', 'home.js', 'trust.mjs', 'design.mjs', '../tools/duet/replay.ts', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const KIT_READERS = ['build.mjs', 'footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-layout.css', 'home.js', 'trust.mjs', 'design.mjs', '../tools/duet/replay.ts', '../apps/test-ramp/src/page-kit.ts', '../apps/test-ramp/src/home-page.ts', '../apps/test-ramp/src/request-page.ts', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
 const KIT_ALLOWED = new Map([['brand/icons.mjs', 'the favicon\'s plain white square (#ffffff, Rafa 2026-11-14, T-428): the icon sits on a browser\'s tab bar, not on a page, so no page token applies; the crow is --ink']]);
 const COLOUR = /(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g;
 const FONT_STACK = /-apple-system|BlinkMacSystemFont|Helvetica|Arial|Garamond|\bMenlo\b|\bsans-serif\b|\bmonospace\b|"SF (?:Pro|Mono)/g;
