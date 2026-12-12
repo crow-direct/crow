@@ -1,0 +1,40 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 66
+name: neutrality.cure-operator-refuses
+description: >-
+  op-1 refuses to relay anything after the cure. Tidewater submits its fixed delivery straight to the settlement layer, Bench A accepts it, and the buyer reads the key through op-2.
+fails: op-1
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cure: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure
+  - operator_refuses:   { operator: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv }   # refused by op-1
+  - deliver:            { by: seller, file: data/dataset-cleaning/customers.clean.csv }              # direct submit
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }
+  - verify_key_release: { by: buyer, via: op-2 }
+expect:
+  terminal: Released
+  balances:
+    tidewater-seller: "2000000000"
+    bench-a: "25050000000"
+    escrow: "0"

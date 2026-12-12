@@ -145,6 +145,7 @@ export function renderMember(m: PanelMemberView): string {
 
 export function seedSourceText(p: JudgmentView['panel']): string {
   if (p.seedSource === 'commit-reveal') {
+    if (p.seedMatches === null) return `seed source: commit-reveal (commitment ${p.seedCommitment === null ? 'none' : short(p.seedCommitment)}, no seed revealed)`;
     return `seed source: commit-reveal (commitment ${p.seedCommitment === null ? 'none' : short(p.seedCommitment)}, seed ${short(p.seed)}, recomputed: ${p.seedMatches ? 'match' : 'MISMATCH'})`;
   }
   return p.beaconRound === null ? `seed source: beacon, round not yet published (seed ${short(p.seed)})` : `seed source: beacon round ${p.beaconRound} (seed ${short(p.seed)})`;

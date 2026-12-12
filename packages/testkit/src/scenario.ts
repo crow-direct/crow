@@ -57,6 +57,7 @@ export interface Scenario {
   outside: string[];
   adjudicators: { primary: string; fallback: string; appeal: string };
   lacksCheckKinds?: Record<string, string[]>;
+  cure?: boolean;
   build?: { screenVersion?: string; promptTemplateHash?: Hex32; appealPromptTemplateHash?: Hex32; aggregationVersion?: string };
   operators: string[];
   faucet: Record<string, string>;
@@ -328,7 +329,7 @@ function parseExpect(raw: unknown, shorthand: unknown): ScenarioExpect {
   return out;
 }
 
-const TOP = ['name', 'description', 'club', 'terms', 'parties', 'fails', 'outside', 'adjudicators', 'lacks_check_kinds', 'build', 'operators', 'faucet', 'steps', 'expect', 'expect_terminal'] as const;
+const TOP = ['name', 'description', 'club', 'terms', 'parties', 'fails', 'outside', 'adjudicators', 'lacks_check_kinds', 'cure', 'build', 'operators', 'faucet', 'steps', 'expect', 'expect_terminal'] as const;
 
 export function parseScenario(source: string, fileName: string): Scenario {
   const pragmas = parsePragmas(source);
@@ -409,6 +410,10 @@ export function parseScenario(source: string, fileName: string): Scenario {
     }
     if ((build.promptTemplateHash === undefined) !== (build.appealPromptTemplateHash === undefined)) fail('build', 'prompt_template and appeal_prompt_template name one template pair: give both or neither');
     scenario.build = build;
+  }
+  if (top.cure !== undefined) {
+    if (typeof top.cure !== 'boolean') fail('cure', 'must be true or false: whether the settlement applies cure (ADR-0062, hold.md 14)');
+    scenario.cure = top.cure;
   }
   if (top.description !== undefined) scenario.description = str(top.description, 'description');
   if (top.club !== undefined) scenario.club = str(top.club, 'club');
