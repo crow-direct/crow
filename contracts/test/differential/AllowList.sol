@@ -22,8 +22,8 @@ import {Field, Obs} from "./Observation.sol";
 ///        `test_sideBySide_reachesEveryRow` fails when more than a quarter of its seeds diverge, so an entry cannot
 ///        quietly switch the gate off.
 ///
-///      D85: a reject or an escalation that carries the delivery lands on the old side, and the new side refuses it
-///      with `InvalidMessage`. Where the old side refuses it too, only the reason differs.
+///      D85: a reject or an escalation that carries the delivery, landed or refused before, now `InvalidMessage`.
+///      D142: a badly signed accept in Held from `deliverBy`, refused by `BadSignature`, now by `DeadlinePassed`.
 library AllowList {
     struct Verdict {
         string change; // the change that allows the difference; "" when none does
@@ -44,10 +44,23 @@ library AllowList {
         bool unrepresentable
     ) internal pure returns (Verdict memory v) {
         (step, served, funded, unrepresentable);
+        if (f == Field.Calls && _refusesALateAcceptSooner(o, n)) return Verdict("D142", false);
         if (f == Field.Call || f == Field.Surface || f == Field.Clock || !_refusesACarriedDecision(o, n)) return v;
         (bool was,) = abi.decode(o.calls[0], (bool, bytes));
         if (was) return _landedARejectOrAnEscalation(o) ? Verdict("D85", true) : v;
         if (f == Field.Calls && keccak256(o.words) == keccak256(n.words)) return Verdict("D85", false);
+    }
+
+    function _refusesALateAcceptSooner(Obs memory o, Obs memory n) private pure returns (bool) {
+        return n.action == RulesHandler.earlyAccept.selector && keccak256(o.words) == keccak256(n.words)
+            && _refusedOnly(o, IHoldbackRules.BadSignature.selector)
+            && _refusedOnly(n, IHoldbackRules.DeadlinePassed.selector);
+    }
+
+    function _refusedOnly(Obs memory o, bytes4 reason) private pure returns (bool) {
+        if (o.calls.length != 1) return false;
+        (bool landed, bytes memory why) = abi.decode(o.calls[0], (bool, bytes));
+        return !landed && keccak256(why) == keccak256(abi.encodeWithSelector(reason));
     }
 
     function _landedARejectOrAnEscalation(Obs memory o) private pure returns (bool) {
@@ -61,8 +74,7 @@ library AllowList {
     }
 
     function _refusesACarriedDecision(Obs memory o, Obs memory n) private pure returns (bool) {
-        if (n.action != RulesHandler.decide.selector || o.calls.length != 1 || n.calls.length != 1) return false;
-        (bool landed, bytes memory why) = abi.decode(n.calls[0], (bool, bytes));
-        return !landed && keccak256(why) == keccak256(abi.encodeWithSelector(IHoldbackRules.InvalidMessage.selector));
+        return n.action == RulesHandler.decide.selector && o.calls.length == 1
+            && _refusedOnly(n, IHoldbackRules.InvalidMessage.selector);
     }
 }
