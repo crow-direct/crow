@@ -70,7 +70,7 @@ export interface JudgmentView {
   adjudicator: string;
   role: Role;
   attempt: number;
-  intake: { plaintextSha256: Sha256; mime: string; bytes: number; source: string; hashVerified: boolean; normalized: boolean; refused?: IntakeErrorCode };
+  intake: { plaintextSha256: Sha256; mime: string; bytes: number; source: string; hashVerified: boolean; normalized: boolean; refused?: IntakeErrorCode | 'buyer_key_mismatch' };
   checks: CheckView[];
   screen: { flagged: boolean; signals: Array<{ kind: string; detail?: string }> };
   panel: {
@@ -102,6 +102,7 @@ export interface RunJudgmentInput {
   commitmentId: Hex32;
   delivery: Delivery;
   plaintext: Uint8Array;
+  keyFault?: boolean;
   source: string;
   seed: Hex32;
   seedCommitment: Hex32 | null;
@@ -163,15 +164,16 @@ export async function runJudgment(input: RunJudgmentInput, judges: JudgeProvider
   };
   const intakeView = { plaintextSha256: input.delivery.plaintextSha256, mime: input.delivery.plaintextMime, bytes: input.plaintext.length, source: input.source };
 
-  if (!intaken.ok) {
-    if (!SELLER_FAULTS.includes(intaken.error.code)) return err(problem('invalid_state', `intake: ${intaken.error.code}`));
+  if (!intaken.ok || input.keyFault) {
+    const refused = intaken.ok ? ('buyer_key_mismatch' as const) : intaken.error.code;
+    if (refused !== 'buyer_key_mismatch' && !SELLER_FAULTS.includes(refused)) return err(problem('invalid_state', `intake: ${refused}`));
     const view: JudgmentView = {
       ...base,
-      intake: { ...intakeView, hashVerified: false, normalized: false, refused: intaken.error.code },
+      intake: { ...intakeView, hashVerified: intaken.ok, normalized: false, refused },
       checks: [],
       screen: { flagged: false, signals: [] },
       panel: { ...panelBase, ran: false, members: [] },
-      aggregate: { decision: 'reject', weightedScore: null, reasons: [`intake refused the delivery: ${intaken.error.code}`] },
+      aggregate: { decision: 'reject', weightedScore: null, reasons: [`intake refused the delivery: ${refused}`] },
       outcome: 'reject',
     };
     return ok(view);

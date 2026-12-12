@@ -1,3 +1,4 @@
+import { NO_SEALED_KEY } from '@holdback/core';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -26,6 +27,8 @@ async function judged(csv: string): Promise<JudgmentView> {
     plaintextSha256: sha,
     plaintextMime: 'text/csv',
     encryptedKeys: [],
+    buyerSealedKeyHash: NO_SEALED_KEY,
+    proofs: [],
     submittedAt: '2026-10-31T00:00:00Z',
     signature: `0x${'00'.repeat(65)}`,
   };

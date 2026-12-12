@@ -14,7 +14,7 @@ export type StepBody =
   | { kind: 'adjudicator_accept'; via: Via }
   | { kind: 'agree_and_fund'; by: 'buyer'; via: Via; signer?: string }
   | { kind: 'fund'; by: 'buyer'; via: Via; signer?: string }
-  | { kind: 'deliver'; by: 'seller' | 'buyer'; via: Via; file: string; signer?: string; stubBytes?: true; attempt?: number; buyerEnvelope?: 'wrong_key' | 'none' }
+  | { kind: 'deliver'; by: 'seller' | 'buyer'; via: Via; file: string; signer?: string; stubBytes?: true; attempt?: number; buyerEnvelope?: BuyerEnvelope }
   | { kind: 'advance_clock'; seconds: number }
   | { kind: 'judge'; adjudicator: string }
   | { kind: 'settle'; trigger: 'anyone' | 'buyer' | 'seller'; via: Via }
@@ -33,7 +33,10 @@ export type StepBody =
   | { kind: 'apply_default_outcome'; via: Via }
   | { kind: 'expire'; via: Via };
 
-export const TAMPERS = ['reuse_nonce', 'wrong_seed', 'wrong_seed_commitment', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_commitment_id', 'wrong_attempt', 'buyer_key'] as const;
+export const BUYER_ENVELOPES = ['wrong_key', 'two_keys', 'another_deal', 'none'] as const;
+export type BuyerEnvelope = (typeof BUYER_ENVELOPES)[number];
+
+export const TAMPERS = ['reuse_nonce', 'wrong_seed', 'wrong_seed_commitment', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_commitment_id', 'wrong_attempt', 'buyer_key', 'other_key'] as const;
 export type Tamper = (typeof TAMPERS)[number];
 
 const TAMPERABLE: Record<string, readonly Tamper[]> = {
@@ -41,7 +44,7 @@ const TAMPERABLE: Record<string, readonly Tamper[]> = {
   adjudicator_accept: ['reuse_nonce', 'wrong_seed_commitment', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_commitment_id'],
   agree_and_fund: ['reuse_nonce'],
   early_accept: ['reuse_nonce'],
-  judge: ['reuse_nonce', 'wrong_seed', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_attempt', 'buyer_key'],
+  judge: ['reuse_nonce', 'wrong_seed', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_attempt', 'buyer_key', 'other_key'],
 };
 
 export type Step = StepBody & { commitment?: number; tamper?: Tamper[] };
@@ -223,7 +226,7 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
         ...signer(o),
         ...(o.stub_bytes === true ? { stubBytes: true as const } : {}),
         ...(o.attempt !== undefined ? { attempt: positiveInt(o.attempt, `${p}.attempt`) } : {}),
-        ...(o.buyer_envelope !== undefined ? { buyerEnvelope: literal(o.buyer_envelope, `${p}.buyer_envelope`, ['wrong_key', 'none'] as const) } : {}),
+        ...(o.buyer_envelope !== undefined ? { buyerEnvelope: literal(o.buyer_envelope, `${p}.buyer_envelope`, BUYER_ENVELOPES) } : {}),
       };
     }
     case 'early_accept': {

@@ -1,0 +1,38 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 4601
+name: attack.seller-commits-wrong-key
+description: >-
+  Tidewater delivers the agreed file, but commits a key for the buyer that does not open it (ADR-0046). Bench A opens the work, computes the buyer's key itself and finds another one. It returns the delivery for cure; Tidewater sends the same wrong key again, the cure cap of 1 is reached, and Bench A rejects. Nobody pays for work they cannot open.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000-cure-cap-1.yaml
+cure: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv, buyer_envelope: wrong_key }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure: buyer_key_mismatch
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv, buyer_envelope: wrong_key }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # at the cap: reject
+expect:
+  terminal: Refunded
+  balances:
+    atlas-buyer: "9950000000"
+    tidewater-seller: "0"
+    bench-a: "25050000000"
+    bench-b: "25000000000"
+    escrow: "0"

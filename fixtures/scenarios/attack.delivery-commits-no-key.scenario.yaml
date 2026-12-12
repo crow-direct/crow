@@ -1,0 +1,36 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 4604
+name: attack.delivery-commits-no-key
+description: >-
+  The terms say on_decision_and_key, and Tidewater delivers with no key for the buyer. The deal never falls back to the older rule, where the adjudicator made the key: the buyer's early accept is refused, and Bench A rejects (ADR-0046).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv, buyer_envelope: none }
+  - early_accept:       { by: buyer, via: op-1 }   # refused: no key to release
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }
+expect:
+  problem: { type: invalid_terms, step: 5 }
+  terminal: Refunded
+  balances:
+    atlas-buyer: "9950000000"
+    tidewater-seller: "0"
+    bench-a: "25050000000"
+    bench-b: "25000000000"
+    escrow: "0"

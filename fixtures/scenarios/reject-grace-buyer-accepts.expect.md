@@ -15,7 +15,7 @@ The terms hold the price for a day after a reject (rejectGraceSec 86400, ADR-004
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x09C1…eE28 |
 | Seller | tidewater-seller 0x81D7…cb20 |
-| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x94e7…a43d · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x5ecf…b988 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x767b…45D1 · fallback bench-b 0x4F12…71cC · appeal bench-c 0x28c1…f64D |
 | Operators | op-1 · op-2 |
 
@@ -53,7 +53,7 @@ The terms hold the price for a day after a reject (rejectGraceSec 86400, ADR-004
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x30f1…91b4. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0xa54c…57e6. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

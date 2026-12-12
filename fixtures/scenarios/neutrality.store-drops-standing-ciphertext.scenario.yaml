@@ -10,7 +10,7 @@ description: >-
   miss its deadline.
 fails: bench-b
 club: fixtures/clubs/data-services-v1.yaml
-terms: fixtures/terms/clean-customers-2000.yaml
+terms: fixtures/terms/clean-customers-2000-standing.yaml
 parties:
   buyer: atlas-buyer
   seller: tidewater-seller

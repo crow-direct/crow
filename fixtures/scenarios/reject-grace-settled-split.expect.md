@@ -15,7 +15,7 @@ Bench A rejects the work, and the price stays held for a day (ADR-0048). Both pa
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x62bC…53D4 |
 | Seller | tidewater-seller 0x436D…9990 |
-| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x69b2…2feb · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0xeb9c…7758 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x1131…58db · fallback bench-b 0x4fC3…526F · appeal bench-c 0x88D9…f02e |
 | Operators | op-1 · op-2 |
 
@@ -53,7 +53,7 @@ Bench A rejects the work, and the price stays held for a day (ADR-0048). Both pa
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x3061…d8b1. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x18c3…6539. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

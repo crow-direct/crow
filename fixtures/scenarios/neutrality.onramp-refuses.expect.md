@@ -15,7 +15,7 @@ T-558. Atlas pays from its own payment address, atlas-wallet, which holds $1,000
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xB3e2…3344 |
 | Seller | tidewater-seller 0x6397…8Bc5 |
-| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0x11b2…80ec · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0xfffc…986c · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xB4Bc…C598 · fallback bench-b 0xbddB…b64e · appeal bench-c 0x22BA…5871 |
 | Operators | op-1 · op-2 |
 
@@ -66,7 +66,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0xc2c7…c0c1. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x3845…88f1. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 4 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0004–rcpt-0004). The runner labels them without signing; the operator API signs real receipts.
 

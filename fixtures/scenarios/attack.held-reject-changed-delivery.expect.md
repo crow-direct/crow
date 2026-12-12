@@ -15,7 +15,7 @@ ADR-0051 (T-619), ADR-0029. Bench A holds its reject of the posted row-drop CSV.
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x9F3C…aE57 |
 | Seller | tidewater-seller 0x18C0…513E |
-| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xe4c2…aac1 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0x0708…149f · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xfcFd…Ff0a · fallback bench-b 0x05A8…842B · appeal bench-c 0x5Ce1…718f |
 | Operators | op-1 · op-2 |
 
@@ -35,7 +35,7 @@ ADR-0051 (T-619), ADR-0029. Bench A holds its reject of the posted row-drop CSV.
 
 Refusals:
 
-- Step 7 early_accept (names a second signed delivery, fixtures/data/dataset-cleaning/customers.clean.csv, not the posted one): invalid_terms: the message names delivery 0xe8c128d8308112358484a5f68c0a06ecbc3a02eb1305c656928c67409779ad95, not the posted delivery 0x3278e5152684b102366c003a68485fc108e31fa4b5e985b2f7a90d88ac57775f
+- Step 7 early_accept (names a second signed delivery, fixtures/data/dataset-cleaning/customers.clean.csv, not the posted one): invalid_terms: the message names delivery 0x3c9a310078d0cf0d041c75d13b2898ec3094a2113697cabb4ca03afdb09f6a5b, not the posted delivery 0xb76a9898b0388c2cb464539d47a2e693e565d1911ed6b48ede47861c8f3da62b
 
 ## Balances (tUSD)
 
@@ -58,7 +58,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x3d7a…d95e. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x203c…d5f6. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

@@ -1,4 +1,4 @@
-import { canonicalKeccak, type Address, type CommitmentTerms, type Delivery, type Hex32, type JudgeVerdict, type Sha256 } from '@holdback/core';
+import { NO_SEALED_KEY, canonicalKeccak, type Address, type CommitmentTerms, type Delivery, type Hex32, type JudgeVerdict, type Sha256 } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { KEPT, loadRegistry, TEMPLATE_PAIR_3, type KeptTable, type LoadedRegistry, type PolicyVersions } from '@holdback/judgment';
 import { runnerPolicy } from './judges-config.js';
@@ -136,6 +136,8 @@ export async function replay(versions: PolicyVersions, path: ReadPath, kept?: Ke
     plaintextSha256: sha256(plaintext) as Sha256,
     plaintextMime: mime,
     encryptedKeys: [{ recipient: addr, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'AA' }],
+    buyerSealedKeyHash: NO_SEALED_KEY,
+    proofs: [],
     submittedAt: '2026-11-12T00:00:00Z',
     signature: `0x${'00'.repeat(65)}`,
   };

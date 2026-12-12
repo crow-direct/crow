@@ -80,9 +80,12 @@ const defaultDifference = (step: number, from: 'FallbackJudging' | 'Escalated'):
 });
 
 export const LOCAL_KNOWN_DIFFERENCES: Readonly<Record<string, { reason: string; diff: readonly string[] }>> = {
+  'attack.decider-accepts-with-other-key': defaultDifference(12, 'FallbackJudging'),
+  'attack.on-decision-keeps-the-committed-key': defaultDifference(12, 'FallbackJudging'),
   'neutrality.adjudicator-and-fallback-offline': defaultDifference(12, 'FallbackJudging'),
   'neutrality.appeal-adjudicator-offline-after-escalation': defaultDifference(10, 'Escalated'),
   'neutrality.fallback-lacks-check-kind': defaultDifference(11, 'FallbackJudging'),
+  'neutrality.key-check-both-offline': defaultDifference(11, 'FallbackJudging'),
   'neutrality.store-drops-standing-ciphertext': defaultDifference(12, 'FallbackJudging'),
   'neutrality.store-withholds-delivery': defaultDifference(11, 'FallbackJudging'),
   'neutrality.store-withholds-reference': defaultDifference(10, 'FallbackJudging'),

@@ -1,0 +1,39 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 4610
+name: neutrality.key-check-seller-offline
+description: >-
+  Bench A returns a delivery for its wrong key, and Tidewater never comes back. From deliverBy anyone may reclaim, and the buyer gets the whole hold (ADR-0046).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cure: true
+fails: tidewater-seller
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv, buyer_envelope: wrong_key }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure: buyer_key_mismatch
+  - offline:            { actor: tidewater-seller }
+  - advance_clock:      { seconds: 172800 }        # past deliverBy
+  - reclaim:            { by: buyer, via: op-2 }
+expect:
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    bench-b: "25000000000"
+    escrow: "0"
