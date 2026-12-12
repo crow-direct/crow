@@ -504,6 +504,13 @@ contract RejectGraceTest is GraceBase {
         _reject(t, id);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.earlyAccept(t, forFirst, first, "", k);
+        H.EarlyAccept memory now_ = _early(t, id, BUYER_PK);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.earlyAccept(t, now_, first, "", k);
+        now_.deliveryHash = hx.delivery(id, first);
+        now_.signature = _sign(BUYER_PK, hx.early(id, buyer, now_));
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.earlyAccept(t, now_, first, "", k);
         rules.earlyAccept(t, _early(t, id, BUYER_PK), second, "", k);
         assertEq(uint8(_word(id).reason), uint8(IHoldbackRules.Reason.AcceptedAfterReject));
     }

@@ -218,7 +218,7 @@ interface IHoldbackRules {
     /// @param id The commitment ID.
     /// @param adjudicator The adjudicator whose turn it was and who signed.
     /// @param role `H.ROLE_PRIMARY`, `H.ROLE_FALLBACK` or `H.ROLE_APPEAL`.
-    /// @param outcome `H.OUTCOME_ACCEPT`, `H.OUTCOME_REJECT` or `H.OUTCOME_ESCALATE`.
+    /// @param outcome `H.OUTCOME_ACCEPT`, `H.OUTCOME_REJECT`, `H.OUTCOME_ESCALATE` or `H.OUTCOME_CURE`.
     /// @param judgmentRecordHash The hash of the adjudicator's judgment record, kept off chain.
     /// @param seed The panel seed: the preimage of the primary's seed commitment, or the beacon-derived seed of the
     ///        fallback or the appeal adjudicator.
@@ -300,8 +300,9 @@ interface IHoldbackRules {
     ///         without code, ERC-1271 for an address with code (Solady's SignatureCheckerLib).
     error BadSignature();
 
-    /// @notice The step's deadline has passed: funding at or after `offerExpiresAt` or `fundBy`, a delivery at or
-    ///         after `deliverBy`, or a decision at or after its role's deadline.
+    /// @notice The step's deadline has passed: funding at or after `offerExpiresAt` or `fundBy`, a delivery or a
+    ///         cure at or after `deliverBy`, a decision at or after its role's deadline, or an accept or a settlement
+    ///         at or after the end of the grace period.
     error DeadlinePassed();
 
     /// @notice A timeout was called before its deadline.
@@ -321,7 +322,7 @@ interface IHoldbackRules {
     ///         (another delivery, attempt, role, outcome or payout address). Each function lists its cases.
     error InvalidMessage();
 
-    /// @notice The key is not the one the delivery commits to the buyer (`buyerSealedKeyHash`), or the delivery in the
+    /// @notice The key is empty, or not the one the delivery commits to the buyer (`buyerSealedKeyHash`), or the delivery in the
     ///         call is not the one the message names.
     error BadKeyProof();
 
@@ -431,7 +432,7 @@ interface IHoldbackRules {
     ///      - `InvalidMessage` when the acceptance reserves a bond (`bondReserved` not 0), the terms name another
     ///        token than `TOKEN`, the five deadlines are not strictly increasing, `maxSubmissions` is not 1,
     ///        `appealDecideSec` is 0, `appealWindowSec` is not 0, or a dispute field (`disputeBy`, `disputeJudgeSec`,
-    ///        `disputeFallbackSec`) is not 0;
+    ///        `disputeFallbackSec`) is not 0, or `releaseHash` is neither release rule;
     ///      - `BadSignature` when the seller's, the primary's or the buyer's signature fails;
     ///      - `Unrepresentable` when a value is unrepresentable (see the error);
     ///      - the escrow's `ZeroAmount` when price + fee is 0, and the escrow's and the collector's own errors when

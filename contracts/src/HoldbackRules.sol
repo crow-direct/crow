@@ -609,15 +609,14 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @dev Verifies the seller-signed delivery for attempt 1 (maxSubmissions is 1; a cure keeps its attempt), never a
     ///      returned one, before deliverBy, whichever call lands it (deliver, or a decision or early accept that carries
-    ///      it); otherwise it races the reclaim. Stores and returns its hash (ADR-0029). It does not touch the deal's
+    ///      it); otherwise it races the reclaim. Stores its hash (ADR-0029). It does not touch the deal's
     ///      word: each caller sets the attempt in its own write (RF-2, T-375).
     function _acceptDelivery(bytes32 id, H.Terms calldata t, H.Delivery calldata dv, bytes calldata sellerSignature)
         internal
-        returns (bytes32 dh)
     {
         if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();
         if (dv.attempt != ONLY_ATTEMPT) revert InvalidMessage();
-        dh = H.deliveryHash(id, dv);
+        bytes32 dh = H.deliveryHash(id, dv);
         if (returnedOf[id][dh]) revert DeliveryReturned();
         _requireSigned(t.seller, dh, sellerSignature);
         bytes32 replaced = deliveryHashOf[id];
@@ -626,12 +625,14 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (replaced != bytes32(0)) emit Redelivered(id, t.seller, dh, replaced);
     }
 
-    /// @dev Requires the key to be the one the seller committed for the buyer in `dv`. Reverts `BadKeyProof`.
+    /// @dev Requires a key, and the one the seller committed for the buyer in `dv`. Reverts `BadKeyProof`.
     function _requireCommittedKey(address buyer, H.Delivery calldata dv, string calldata scheme, string calldata sealedKey)
         internal
         pure
     {
-        if (H.sealedKeyHash(buyer, scheme, sealedKey) != dv.buyerSealedKeyHash) revert BadKeyProof();
+        if (bytes(sealedKey).length == 0 || H.sealedKeyHash(buyer, scheme, sealedKey) != dv.buyerSealedKeyHash) {
+            revert BadKeyProof();
+        }
     }
 
     /// @dev Captures `amount` of the hold: `fee` of it to `feeReceiver`, the rest to the payment's receiver, the
