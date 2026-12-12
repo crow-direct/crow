@@ -1414,6 +1414,7 @@ function checkPaymentFile(file, terms, o) {
 }
 async function sealForBuyer(key, t) {
 	const pk = new Uint8Array(Buffer.from(t.buyerEncryptionPublicKey, "base64url"));
+	if (pk.length !== 32 || nacl.scalarMult((/* @__PURE__ */ new Uint8Array(32)).fill(1), pk).every((b) => b === 0)) throw new Refusal("refusing to seal: the buyer's encryption key is not a usable x25519 key, and anyone could open a key sealed to it");
 	const material = await crypto.subtle.importKey("raw", new Uint8Array(key), "HKDF", false, ["deriveBits"]);
 	const info = new Uint8Array([
 		...new TextEncoder().encode("holdback/derived-seal/1"),
@@ -1743,7 +1744,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, without, PAST_TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf, afterRejectOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, sealedKeyHashOf, committedKeyHash, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
+var PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, without, PAST_TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf, afterRejectOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, sealedKeyHashOf, committedKeyHash, latestDelivery, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
 	init_terms_schema();
@@ -2234,6 +2235,7 @@ var init_verify = __esmMin((() => {
 		const mine = keys.find((k) => String(k.recipient).toLowerCase() === String(t.buyer).toLowerCase());
 		return mine ? sealedKeyHashOf(t.buyer, mine) : `0x${"0".repeat(64)}`;
 	};
+	latestDelivery = (items) => (Array.isArray(items) ? items : []).filter((e) => e?.type === "delivery.submitted").reduce((a, e) => a === null || Number(e.seq) > Number(a.seq) ? e : a, null)?.payload ?? null;
 	deliveryHashOf = (d) => hashStruct({
 		types: typesOf("Delivery", d),
 		primaryType: "Delivery",
@@ -2726,7 +2728,7 @@ var init_agent = __esmMin((() => {
 		}
 		async envelopeMaterial(terms, delivery) {
 			const id = commitmentIdOf(terms);
-			const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e) => e.type === "delivery.submitted").at(-1)?.payload ?? null);
+			const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items));
 			if (!recorded) throw new Error(`no delivery recorded for ${id} yet`);
 			const res = await fetch(recorded.ciphertext.uri);
 			if (!res.ok) throw new Error(`could not fetch the ciphertext at ${recorded.ciphertext.uri}`);
@@ -2761,7 +2763,9 @@ var init_agent = __esmMin((() => {
 			const env = Buffer.from(items[0].ciphertext, "base64url");
 			const key = nacl.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), this.encryptionSecretKey);
 			if (!key) throw new Error("envelope did not open with this agent key");
-			const d = (await this.call("GET", `/v1/commitments/${id}/events?limit=200`)).items.find((e) => e.type === "delivery.submitted").payload;
+			const events = (await this.call("GET", `/v1/commitments/${id}/events?limit=200`)).items;
+			const d = latestDelivery(events);
+			if (!d) throw new Error("no delivery is recorded for this deal");
 			const ct = new Uint8Array(await (await fetch(d.ciphertext.uri)).arrayBuffer());
 			const aes = await crypto.subtle.importKey("raw", bytes(key), "AES-GCM", false, ["decrypt"]);
 			const plain = new Uint8Array(await crypto.subtle.decrypt({
@@ -2885,6 +2889,24 @@ var init_agent = __esmMin((() => {
 				if (!/: unauthorized: /.test(e.message)) throw e;
 				return this.readPrivate(at, id, api);
 			});
+		}
+		async signedRecords(id, terms, deliveryHash) {
+			const a = terms.adjudication;
+			const named = {
+				primary: a.adjudicator,
+				fallback: a.fallbackAdjudicator,
+				appeal: a.appealAdjudicator
+			};
+			const served = await Promise.all(this.sources().map((api) => this.readJudgment(id, api).catch(() => null)));
+			return (await Promise.all(served.map(async (r) => {
+				if (!r || typeof r !== "object" || !named[r.role] || String(r.commitmentId).toLowerCase() !== id.toLowerCase() || String(r.deliveryHash).toLowerCase() !== deliveryHash.toLowerCase()) return null;
+				const { recordHash, signature, recordUri: _uri, ...body } = r;
+				if (jcsHash(body) !== String(recordHash).toLowerCase()) return null;
+				return (await recoverMessageAddress({
+					message: { raw: recordHash },
+					signature
+				}).catch(() => "")).toLowerCase() === String(named[r.role]).toLowerCase() ? r : null;
+			}))).filter((r) => r !== null);
 		}
 		async signPublish(m) {
 			return this.account.signTypedData(typedOf("Publish", {
@@ -4034,6 +4056,7 @@ var init_buyer_signer = __esmMin((() => {
 		["maxSubmissions", (o) => o.maxSubmissions],
 		["adjudicators", (o) => o.adjudicators],
 		["settlement.mode", (o) => o.settlement?.mode],
+		["settlement.release", (o) => o.settlement?.release ?? null],
 		["disclosure.level", (o) => o.disclosure?.level],
 		["clubId", (o) => o.clubId],
 		["rulebookHash", (o) => o.rulebookHash],
@@ -4051,6 +4074,7 @@ var init_buyer_signer = __esmMin((() => {
 	];
 	SIGNED_FIELDS = OFFER_FIELDS.filter(([f]) => [
 		"settlement.mode",
+		"settlement.release",
 		"disclosure.level",
 		"clubId",
 		"rulebookHash",
@@ -4063,6 +4087,7 @@ var init_buyer_signer = __esmMin((() => {
 	defaultOperators = () => (process.env["HOLDBACK_OPERATORS"] || "https://api.crow.direct,https://api2.crow.direct").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
 	EXPECT_KEYS = [
 		"settlementMode",
+		"release",
 		"clubId",
 		"rulebookHash",
 		"policyId",
@@ -4406,7 +4431,10 @@ var init_buyer_signer = __esmMin((() => {
 					fallback: a.fallbackAdjudicator,
 					appeal: a.appealAdjudicator
 				},
-				settlement: { mode: terms.settlement?.mode },
+				settlement: {
+					mode: terms.settlement?.mode,
+					...terms.schemaVersion === "0.8" ? {} : { release: terms.settlement?.release }
+				},
 				disclosure: { level: terms.disclosure?.level },
 				clubId: terms.clubId,
 				rulebookHash: terms.rulebookHash,
@@ -4443,6 +4471,8 @@ var init_buyer_signer = __esmMin((() => {
 			const mode = offer.settlement.mode;
 			if (e.settlementMode !== void 0) mine("settlement.mode", mode, "settlementMode");
 			else if (!found.modes.includes(mode)) refuse(`settlement.mode is ${shown(mode ?? null)}, not a mode every operator lists (${shown(found.modes)}): set expect.settlementMode to sign another`);
+			if (e.release !== void 0) mine("settlement.release", offer.settlement.release, "release");
+			else if (offer.schemaVersion !== "0.8" && offer.settlement.release !== "on_decision_and_key") refuse(`settlement.release is ${shown(offer.settlement.release ?? null)}, not on_decision_and_key: the seller commits no key for you, the adjudicator that accepts makes it, and a wrong one still pays. That rule is for a standing offer of one finished file; ask for on_decision_and_key, or set expect.release to sign this one`);
 			if (e.clubId !== void 0) mine("clubId", offer.clubId, "clubId");
 			else if (found.clubId === null) refuse(`clubId is ${shown(offer.clubId ?? null)}, and the operators name no demo club: set expect.clubId to the club you expect`);
 			else differs("clubId", offer.clubId, found.clubId, `the demo club every operator names (${shown(found.clubId)}): set expect.clubId to sign another`);
@@ -4933,7 +4963,7 @@ var init_buyer_signer = __esmMin((() => {
 				}
 			}
 			if (done.outcome === "Released" || done.outcome === "Settled" && done.settlement?.keyReleased && posted) {
-				const recorded = events.find((e) => e.delivery)?.delivery;
+				const recorded = events.findLast((e) => e.delivery)?.delivery;
 				if (typeof recorded?.uri !== "string" || !sources.some((op) => new URL(op).origin === new URL(recorded.uri).origin)) throw new Error(`the operators record the delivery at ${shown(recorded?.uri)}, not on an operator`);
 				const up = (await this.#answers(sources, path)).map((a) => a.api);
 				work = await new Agent([...up, ...sources.filter((op) => !up.includes(op))], this.#saved.privateKey, agent.encryptionSecretKey, pin.domain, pin.chain).openDelivery(id);

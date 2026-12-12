@@ -124,6 +124,7 @@ export function checkTerms(id: string, t: J, c: Context): Broken | null {
   const odd = checks.find((x: J) => !x || typeof x !== 'object' || !types.includes(x.type));
   if (odd !== undefined) return no('accepts.checks.types', `check ${JSON.stringify(odd?.id ?? null)} has type ${JSON.stringify(odd?.type ?? null)}; this buyer accepts only ${types.join(', ')}`);
   if (checks.filter((x: J) => x.required === true).length < CHECKS_RULE.requiredAtLeast) return no('accepts.checks.requiredAtLeast', `no check is required; this buyer needs at least ${CHECKS_RULE.requiredAtLeast} with "required": true`);
+  if (t.settlement?.release !== 'on_decision_and_key') return no('settlement.release', `the offer's release rule is ${JSON.stringify(t.settlement?.release ?? null)}; this buyer takes only "on_decision_and_key", where a payment releases only the key the seller commits`);
   if (t.remedy?.onReject !== 'full_refund') return no('accepts.remedy', `the offer's remedy is ${JSON.stringify(t.remedy?.onReject ?? null)}; this buyer takes only "full_refund"`);
   const tm = t.timing ?? {};
   const at = (k: string) => Date.parse(tm[k]);

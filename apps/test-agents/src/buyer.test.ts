@@ -223,6 +223,7 @@ describe("Crow's test buyer", () => {
     expect(checkTerms(id, terms, ctx)).toBeNull();
     const check = (t: J) => checkTerms(commitmentIdOf(t), t, ctx)?.rule;
     expect(checkTerms(id, { ...terms, price: { ...terms.price, amount: '1' } }, ctx)?.rule).toBe('commitmentId');
+    expect(check({ ...terms, settlement: { ...terms.settlement, release: 'on_decision' } })).toBe('settlement.release');
     expect(check({ ...terms, acceptance: { ...terms.acceptance, deterministicChecks: [{ id: 'x', type: 'run_script', required: true, script: 'rm -rf /' }] } })).toBe('accepts.checks.types');
     expect(check({ ...terms, acceptance: { ...terms.acceptance, deterministicChecks: [] } })).toBe('accepts.checks.min');
     expect(check({ ...terms, buyerPaymentAddress: `0x${'a1'.repeat(20)}` })).toBe('buyerPaymentAddress');

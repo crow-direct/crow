@@ -1,7 +1,8 @@
 import nacl from 'tweetnacl';
-import { recoverTypedDataAddress, type Hex } from 'viem';
+import { recoverMessageAddress, recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
+  latestDelivery,
   sealForBuyer,
   bodiesProblem,
   commitmentIdOf,
@@ -285,7 +286,7 @@ export class Agent {
   }
   async envelopeMaterial(terms: J, delivery: J): Promise<EnvelopeMaterial> {
     const id = commitmentIdOf(terms);
-    const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e: J) => e.type === 'delivery.submitted').at(-1)?.payload ?? null);
+    const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items));
     if (!recorded) throw new Error(`no delivery recorded for ${id} yet`);
     const res = await fetch(recorded.ciphertext.uri);
     if (!res.ok) throw new Error(`could not fetch the ciphertext at ${recorded.ciphertext.uri}`);
@@ -306,7 +307,8 @@ export class Agent {
     const key = nacl.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), this.encryptionSecretKey);
     if (!key) throw new Error('envelope did not open with this agent key');
     const events = (await this.call('GET', `/v1/commitments/${id}/events?limit=200`)).items;
-    const d = events.find((e: { type: string }) => e.type === 'delivery.submitted').payload;
+    const d = latestDelivery(events);
+    if (!d) throw new Error('no delivery is recorded for this deal');
     const ct = new Uint8Array(await (await fetch(d.ciphertext.uri)).arrayBuffer());
     const aes = await crypto.subtle.importKey('raw', bytes(key), 'AES-GCM', false, ['decrypt']);
     const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ct.slice(0, 12) }, aes, ct.slice(12)));
@@ -393,6 +395,20 @@ export class Agent {
       if (!/: unauthorized: /.test((e as Error).message)) throw e;
       return this.readPrivate(at, id, api);
     });
+  }
+
+  async signedRecords(id: Hex, terms: J, deliveryHash: string): Promise<J[]> {
+    const a = terms.adjudication;
+    const named: Record<string, string> = { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator };
+    const served = await Promise.all(this.sources().map((api) => this.readJudgment(id, api).catch(() => null)));
+    const kept = await Promise.all(served.map(async (r: J) => {
+      if (!r || typeof r !== 'object' || !named[r.role] || String(r.commitmentId).toLowerCase() !== id.toLowerCase() || String(r.deliveryHash).toLowerCase() !== deliveryHash.toLowerCase()) return null;
+      const { recordHash, signature, recordUri: _uri, ...body } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (jcsHash(body) !== String(recordHash).toLowerCase()) return null;
+      const by = await recoverMessageAddress({ message: { raw: recordHash as Hex }, signature }).catch(() => '');
+      return by.toLowerCase() === String(named[r.role]).toLowerCase() ? r : null;
+    }));
+    return kept.filter((r) => r !== null);
   }
 
   async signPublish(m: { commitmentId: Hex; level: 'judgment' | 'public'; nonce: Hex; expiresAt: string }): Promise<Hex> {

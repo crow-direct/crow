@@ -484,8 +484,12 @@ const committedKeyHash = (t: J, keys: J[]): Hex => {
   return mine ? sealedKeyHashOf(t.buyer, mine) : `0x${'0'.repeat(64)}`;
 };
 
+export const latestDelivery = (items: J[]): J | null =>
+  (Array.isArray(items) ? items : []).filter((e) => e?.type === 'delivery.submitted').reduce((a: J, e: J) => (a === null || Number(e.seq) > Number(a.seq) ? e : a), null)?.payload ?? null;
+
 export async function sealForBuyer(key: Uint8Array, t: J): Promise<J> {
   const pk = new Uint8Array(Buffer.from(t.buyerEncryptionPublicKey, 'base64url'));
+  if (pk.length !== 32 || nacl.scalarMult(new Uint8Array(32).fill(1), pk).every((b) => b === 0)) throw new Refusal("refusing to seal: the buyer's encryption key is not a usable x25519 key, and anyone could open a key sealed to it");
   const material = await crypto.subtle.importKey('raw', new Uint8Array(key), 'HKDF', false, ['deriveBits']);
   const info = new Uint8Array([...new TextEncoder().encode('holdback/derived-seal/1'), 0, ...hexBytes(t.buyer), ...pk]);
   const okm = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: hexBytes(commitmentIdOf(t)), info }, material, 448));

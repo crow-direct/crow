@@ -26,7 +26,7 @@ export type Offer = {
   windows: Record<Window, number>;
   maxSubmissions: number;
   adjudicators: { primary: string; fallback: string; appeal: string };
-  settlement: { mode: string };
+  settlement: { mode: string; release?: string };
   disclosure: { level: string };
   clubId: string;
   rulebookHash: Hex;
@@ -55,6 +55,7 @@ export type Approved = Pick<Offer, 'price' | 'deliverable' | 'checks' | 'deadlin
 };
 export type Expect = {
   settlementMode?: string;
+  release?: string;
   clubId?: string;
   rulebookHash?: string;
   policyId?: string;
@@ -270,17 +271,17 @@ const OFFER_FIELDS: Array<[string, (o: Offer) => J]> = [
   ['fees.adjudication', (o) => o.fees.adjudication], ['fees.operator', (o) => o.fees.operator], ['fees.total', (o) => o.fees.total],
   ['deliverable', (o) => o.deliverable], ['checks', (o) => o.checks], ['rubric', (o) => o.rubric], ['cureCap', (o) => o.cureCap ?? null], ['deadlines', (o) => o.deadlines],
   ['windows', (o) => o.windows], ['maxSubmissions', (o) => o.maxSubmissions], ['adjudicators', (o) => o.adjudicators],
-  ['settlement.mode', (o) => o.settlement?.mode], ['disclosure.level', (o) => o.disclosure?.level], ['clubId', (o) => o.clubId], ['rulebookHash', (o) => o.rulebookHash],
+  ['settlement.mode', (o) => o.settlement?.mode], ['settlement.release', (o) => o.settlement?.release ?? null], ['disclosure.level', (o) => o.disclosure?.level], ['clubId', (o) => o.clubId], ['rulebookHash', (o) => o.rulebookHash],
   ['policyId', (o) => o.policyId], ['policyHash', (o) => o.policyHash], ['registryHash', (o) => o.registryHash],
   ['buyerPaymentAddress', (o) => o.buyerPaymentAddress], ['sellerPayoutAddress', (o) => o.sellerPayoutAddress],
   ['schemaVersion', (o) => o.schemaVersion], ['token', (o) => o.token], ['remedy.onReject', (o) => o.remedy?.onReject], ['nonce', (o) => o.nonce], ['createdAt', (o) => o.createdAt],
   ['differences', (o) => o.differences ?? null],
 ];
-const SIGNED_FIELDS = OFFER_FIELDS.filter(([f]) => ['settlement.mode', 'disclosure.level', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'maxSubmissions'].includes(f));
+const SIGNED_FIELDS = OFFER_FIELDS.filter(([f]) => ['settlement.mode', 'settlement.release', 'disclosure.level', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'maxSubmissions'].includes(f));
 const sha256 = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
 const defaultOperators = () => (process.env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 
-const EXPECT_KEYS = ['settlementMode', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'disclosure'];
+const EXPECT_KEYS = ['settlementMode', 'release', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'disclosure'];
 function expectOf(e: unknown): Expect {
   if (e === undefined) return {};
   if (!isRecord(e)) throw new Error(`expect is not an object of ${EXPECT_KEYS.join(', ')}`);
@@ -564,7 +565,7 @@ export class BuyerSigner {
       fees: { adjudication, operator: { token: price.token, amount: operator.toString() }, total: { token: price.token, amount: (BigInt(price.amount) + BigInt(adjudication.amount) + operator).toString() } },
       deliverable: bodies.deliverable, checks: bodies.acceptance.deterministicChecks, rubric: bodies.acceptance.rubric, ...(bodies.acceptance.cureCap === undefined ? {} : { cureCap: bodies.acceptance.cureCap }), deadlines: terms.timing, windows, maxSubmissions: t.maxSubmissions,
       adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator },
-      settlement: { mode: terms.settlement?.mode }, disclosure: { level: terms.disclosure?.level }, clubId: terms.clubId, rulebookHash: terms.rulebookHash,
+      settlement: { mode: terms.settlement?.mode, ...(terms.schemaVersion === '0.8' ? {} : { release: terms.settlement?.release }) }, disclosure: { level: terms.disclosure?.level }, clubId: terms.clubId, rulebookHash: terms.rulebookHash,
       policyId: a.policyId, policyHash: a.policyHash, registryHash: a.registryHash,
       buyerPaymentAddress: String(terms.buyerPaymentAddress).toLowerCase(), sellerPayoutAddress: String(terms.sellerPayoutAddress).toLowerCase(),
       schemaVersion: terms.schemaVersion, remedy: { onReject: terms.remedy?.onReject }, nonce: String(terms.nonce).toLowerCase() as Hex, createdAt: terms.createdAt,
@@ -588,6 +589,9 @@ export class BuyerSigner {
     const mode = offer.settlement.mode;
     if (e.settlementMode !== undefined) mine('settlement.mode', mode, 'settlementMode');
     else if (!found.modes.includes(mode)) refuse(`settlement.mode is ${shown(mode ?? null)}, not a mode every operator lists (${shown(found.modes)}): set expect.settlementMode to sign another`);
+
+    if (e.release !== undefined) mine('settlement.release', offer.settlement.release, 'release');
+    else if (offer.schemaVersion !== '0.8' && offer.settlement.release !== 'on_decision_and_key') refuse(`settlement.release is ${shown(offer.settlement.release ?? null)}, not on_decision_and_key: the seller commits no key for you, the adjudicator that accepts makes it, and a wrong one still pays. That rule is for a standing offer of one finished file; ask for on_decision_and_key, or set expect.release to sign this one`);
 
     if (e.clubId !== undefined) mine('clubId', offer.clubId, 'clubId');
     else if (found.clubId === null) refuse(`clubId is ${shown(offer.clubId ?? null)}, and the operators name no demo club: set expect.clubId to the club you expect`);
@@ -919,7 +923,7 @@ export class BuyerSigner {
       }
     }
     if (done.outcome === 'Released' || (done.outcome === 'Settled' && done.settlement?.keyReleased && posted)) {
-      const recorded = events.find((e) => e.delivery)?.delivery;
+      const recorded = events.findLast((e) => e.delivery)?.delivery;
       if (typeof recorded?.uri !== 'string' || !sources.some((op) => new URL(op).origin === new URL(recorded.uri).origin)) throw new Error(`the operators record the delivery at ${shown(recorded?.uri)}, not on an operator`);
       const up = (await this.#answers(sources, path)).map((a) => a.api);
       const opener = new Agent([...up, ...sources.filter((op) => !up.includes(op))], this.#saved.privateKey, agent.encryptionSecretKey, pin.domain, pin.chain);

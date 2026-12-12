@@ -8622,6 +8622,14 @@ function encodeField({ types, name, type, value }) {
 	return [{ type }, value];
 }
 
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/utils/signature/recoverMessageAddress.js
+async function recoverMessageAddress({ message, signature }) {
+	return recoverAddress({
+		hash: hashMessage(message),
+		signature
+	});
+}
+
 // node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/utils/signature/recoverTypedDataAddress.js
 async function recoverTypedDataAddress(parameters) {
 	const { domain, message, primaryType, signature, types } = parameters;
@@ -10535,8 +10543,10 @@ const committedKeyHash = (t, keys) => {
 	const mine = keys.find((k) => String(k.recipient).toLowerCase() === String(t.buyer).toLowerCase());
 	return mine ? sealedKeyHashOf(t.buyer, mine) : `0x${"0".repeat(64)}`;
 };
+const latestDelivery = (items) => (Array.isArray(items) ? items : []).filter((e) => e?.type === "delivery.submitted").reduce((a, e) => a === null || Number(e.seq) > Number(a.seq) ? e : a, null)?.payload ?? null;
 async function sealForBuyer(key, t) {
 	const pk = new Uint8Array(Buffer.from(t.buyerEncryptionPublicKey, "base64url"));
+	if (pk.length !== 32 || import_nacl_fast.default.scalarMult((/* @__PURE__ */ new Uint8Array(32)).fill(1), pk).every((b) => b === 0)) throw new Refusal("refusing to seal: the buyer's encryption key is not a usable x25519 key, and anyone could open a key sealed to it");
 	const material = await crypto.subtle.importKey("raw", new Uint8Array(key), "HKDF", false, ["deriveBits"]);
 	const info = new Uint8Array([
 		...new TextEncoder().encode("holdback/derived-seal/1"),
@@ -11367,7 +11377,7 @@ var Agent = class Agent {
 	}
 	async envelopeMaterial(terms, delivery) {
 		const id = commitmentIdOf(terms);
-		const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e) => e.type === "delivery.submitted").at(-1)?.payload ?? null);
+		const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items));
 		if (!recorded) throw new Error(`no delivery recorded for ${id} yet`);
 		const res = await fetch(recorded.ciphertext.uri);
 		if (!res.ok) throw new Error(`could not fetch the ciphertext at ${recorded.ciphertext.uri}`);
@@ -11402,7 +11412,9 @@ var Agent = class Agent {
 		const env = Buffer.from(items[0].ciphertext, "base64url");
 		const key = import_nacl_fast.default.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), this.encryptionSecretKey);
 		if (!key) throw new Error("envelope did not open with this agent key");
-		const d = (await this.call("GET", `/v1/commitments/${id}/events?limit=200`)).items.find((e) => e.type === "delivery.submitted").payload;
+		const events = (await this.call("GET", `/v1/commitments/${id}/events?limit=200`)).items;
+		const d = latestDelivery(events);
+		if (!d) throw new Error("no delivery is recorded for this deal");
 		const ct = new Uint8Array(await (await fetch(d.ciphertext.uri)).arrayBuffer());
 		const aes = await crypto.subtle.importKey("raw", bytes(key), "AES-GCM", false, ["decrypt"]);
 		const plain = new Uint8Array(await crypto.subtle.decrypt({
@@ -11526,6 +11538,24 @@ var Agent = class Agent {
 			if (!/: unauthorized: /.test(e.message)) throw e;
 			return this.readPrivate(at, id, api);
 		});
+	}
+	async signedRecords(id, terms, deliveryHash) {
+		const a = terms.adjudication;
+		const named = {
+			primary: a.adjudicator,
+			fallback: a.fallbackAdjudicator,
+			appeal: a.appealAdjudicator
+		};
+		const served = await Promise.all(this.sources().map((api) => this.readJudgment(id, api).catch(() => null)));
+		return (await Promise.all(served.map(async (r) => {
+			if (!r || typeof r !== "object" || !named[r.role] || String(r.commitmentId).toLowerCase() !== id.toLowerCase() || String(r.deliveryHash).toLowerCase() !== deliveryHash.toLowerCase()) return null;
+			const { recordHash, signature, recordUri: _uri, ...body } = r;
+			if (jcsHash(body) !== String(recordHash).toLowerCase()) return null;
+			return (await recoverMessageAddress({
+				message: { raw: recordHash },
+				signature
+			}).catch(() => "")).toLowerCase() === String(named[r.role]).toLowerCase() ? r : null;
+		}))).filter((r) => r !== null);
 	}
 	async signPublish(m) {
 		return this.account.signTypedData(typedOf("Publish", {

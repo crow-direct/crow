@@ -402,7 +402,7 @@ describe('examples/audit-deal.ts rehearses the pilot\'s cases (T-355)', () => {
     for (const f of ['rulebookHash', 'policyHash', 'registryHash']) expect(r.shown.signed[f]).toMatch(/^0x[0-9a-f]{64}$/);
     expect(r.shown.signed.policyId).toEqual(expect.any(String));
     expect(r.shown.differences).toEqual([{ field: 'deadlines.deliverWithinSec', old: 604_800, new: DELIVERY_WINDOW_SEC }]);
-    expect(out).toContain('Shown before approval: settlement.mode guaranteed_on_decision, disclosure.level public, clubId ');
+    expect(out).toContain('Shown before approval: settlement.mode guaranteed_on_decision, settlement.release on_decision_and_key, disclosure.level public, clubId ');
     expect(out).toContain('Differences from the seller\'s defaults: deadlines.deliverWithinSec 604800 -> 345600.');
 
     expect(r.record).toBe(join(r.dir, 'deal-record.json'));

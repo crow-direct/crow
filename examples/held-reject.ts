@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
 import { isMain } from './entry.ts';
 import { pinnedAgent } from './pinned-agent.ts';
-import { freshNonce, Refusal, typedOf } from './verify.ts';
+import { freshNonce, latestDelivery, Refusal, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const ID = /^0x[0-9a-fA-F]{64}$/;
@@ -15,35 +15,35 @@ export interface HeldView {
   signsAt: string | null;
   graceEndsAt?: string;
   reasons: string[];
-  keyFailed: boolean;
+  keyFailed: boolean | null;
   moves: string[];
 }
 
-export const KEY_FAILED = 'the adjudicator rejected this work because the key the seller committed does not open it. Paying now releases that same key';
+export const KEY_FAILED = 'the adjudicator rejected this work because the key the seller committed to you failed its check, so it may not open the work. Paying now releases that same key';
+export const REASON_UNKNOWN = 'no operator serves a judgment record that the adjudicator signed for this delivery, so this tool cannot say why it was rejected. If the key failed, paying now releases a key that may not open the work';
+const KEY_REASON = 'intake refused the delivery: buyer_key_mismatch';
 
 export async function heldView(agent: Agent, id: string): Promise<HeldView> {
   const state = await agent.call('GET', `/v1/commitments/${id}`);
-  let record: J = null;
-  try {
-    record = await agent.readJudgment(id as `0x${string}`);
-  } catch {
-    record = null;
-  }
+  const judged = ['Rejected', 'Delivered', 'Escalated'].includes(state.escrowState);
+  const posted = judged ? await agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items)) : null;
+  const records: J[] = posted ? await agent.signedRecords(id as `0x${string}`, await agent.readTerms(id as `0x${string}`), String(posted.deliveryHash)) : [];
+  const rejects = records.filter((r) => r.aggregate?.decision === 'reject');
   if (state.escrowState === 'Rejected' && !state.deadlines?.rejectGraceEndsAt) throw new Refusal('refusing: the operator is behind the chain and does not say when the grace period ends; ask another operator');
   const graceEndsAt: string | undefined = state.escrowState === 'Rejected' ? String(state.deadlines.rejectGraceEndsAt) : undefined;
   const open = state.escrowState === 'Delivered' || state.escrowState === 'Escalated';
-  const held = graceEndsAt !== undefined || (open && record?.aggregate?.decision === 'reject');
+  const held = graceEndsAt !== undefined || (open && rejects.length > 0);
   const notice = (state.notices ?? []).map(String).find((n: string) => HELD.test(n)) as string | undefined;
-  const reasons: string[] = held && record?.aggregate ? (record.aggregate.reasons ?? []).map(String) : [];
+  const reasons: string[] = held ? [...new Set(rejects.flatMap((r) => (r.aggregate.reasons ?? []).map(String)))] as string[] : [];
+  const keyFailed = !held ? false : rejects.length === 0 ? null : reasons.includes(KEY_REASON);
   const moves = !held ? [] : state.escrowState !== 'Escalated' ? ['--accept <delivery.json>', '--settle <toSellerBps>'] : ['--settle <toSellerBps>'];
-  return { commitmentId: id, escrowState: state.escrowState, held, signsAt: notice ? HELD.exec(notice)![1]! : null, ...(graceEndsAt ? { graceEndsAt } : {}), reasons, keyFailed: reasons.some((r) => r.includes('buyer_key_mismatch')), moves };
+  return { commitmentId: id, escrowState: state.escrowState, held, signsAt: notice ? HELD.exec(notice)![1]! : null, ...(graceEndsAt ? { graceEndsAt } : {}), reasons, keyFailed, moves };
 }
 
 export async function settlementFor(agent: Agent, id: string, toSellerBps: number, expiresAt: string, afterReject: boolean): Promise<J> {
   if (!Number.isSafeInteger(toSellerBps) || toSellerBps < 0 || toSellerBps > 10_000) throw new Refusal('refusing: toSellerBps is a whole number from 0 to 10000');
   const terms = await agent.readTerms(id as `0x${string}`);
-  const events = await agent.call('GET', `/v1/commitments/${id}/events?limit=200`);
-  const posted = events.items.filter((e: J) => e.type === 'delivery.submitted').at(-1)?.payload;
+  const posted = await agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items));
   if (!posted?.deliveryHash) throw new Refusal(`refusing: no delivery is posted on ${id}`);
   const price = BigInt(terms.price.amount);
   const toSeller = (price * BigInt(toSellerBps)) / 10_000n;
@@ -101,9 +101,9 @@ export async function main(args: readonly string[], env: Record<string, string |
       if (view.escrowState === 'Escalated') throw new Refusal('refusing: after an escalation the buyer alone cannot accept; settle with the seller instead (--settle)');
       const terms = await agent.readTerms(id_ as `0x${string}`);
       if (/^https?:\/\//.test(value!)) {
-        if (view.keyFailed) throw new Refusal(`refusing: ${KEY_FAILED}. To check it yourself, open your own envelope (--accept <delivery.json>)`);
+        if (view.keyFailed !== false) throw new Refusal(`refusing: ${view.keyFailed === null ? REASON_UNKNOWN : KEY_FAILED}. To check it yourself, open your own envelope (--accept <delivery.json>)`);
         const vouched = await deliveryFrom(agent, value!, id_);
-        const posted = await agent.trusted(`/v1/commitments/${id_}/events?limit=200`, (x) => x.items.filter((e: J) => e.type === 'delivery.submitted').at(-1)?.payload ?? null);
+        const posted = await agent.trusted(`/v1/commitments/${id_}/events?limit=200`, (x) => latestDelivery(x.items));
         if (!posted || String(posted.deliveryHash).toLowerCase() !== String(vouched.deliveryHash).toLowerCase() || Number(posted.attempt) !== Number(vouched.attempt)) {
           throw new Refusal('refusing: the delivery hash the seller\'s adapter names is not the one both operators posted');
         }
@@ -121,7 +121,7 @@ export async function main(args: readonly string[], env: Record<string, string |
     }
     const expiresAt = view.graceEndsAt ?? view.signsAt ?? (await agent.call('GET', `/v1/commitments/${id_}`)).deadlines?.judgeBy;
     const m = await settlementFor(agent, id_, Number(value), expiresAt, view.graceEndsAt !== undefined);
-    if (view.keyFailed && m.releaseKey) console.error(`warning: ${KEY_FAILED}. Sign only if you already hold the work, or the seller gave you its key another way.`);
+    if (view.keyFailed !== false && m.releaseKey) console.error(`warning: ${view.keyFailed === null ? REASON_UNKNOWN : KEY_FAILED}. Sign only if you already hold the work, or the seller gave you its key another way.`);
     const buyerSignature = await agent.account.signTypedData(typedOf('MutualSettlement', m, agent.domain));
     console.log(JSON.stringify({ ...m, buyerSignature, sellerSignature: null }, null, 2));
     return 0;

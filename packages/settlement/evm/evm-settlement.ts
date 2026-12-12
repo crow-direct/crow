@@ -1828,7 +1828,7 @@ export class EvmSettlement implements Settlement {
       }
       return 'applied';
     }
-    const rulesLogs = logs.filter((l) => lc(l.address) === lc(this.world.deployment.rules));
+    const rulesLogs = logs.filter((l) => lc(l.address) === lc(this.world.deployment.rules) && l.eventName !== 'Redelivered');
     if (rulesLogs.length === 1 && rulesLogs[0]!.eventName === 'JobSubmitted' && book.state.kind === 'Held') {
       const landed = rulesLogs[0]!.args['deliverable'] as Hex32;
       const d = [known, book.carried, book.delivery, postedOf(book)].find((x): x is Delivery => !!x && deliveryHash(x) === landed);

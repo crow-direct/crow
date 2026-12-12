@@ -248,7 +248,7 @@ describe('buyer-signer.ts', () => {
   });
 
   it('a buyer expectation that is not a setting stops makeKeys, naming it', async () => {
-    await expect(makeKeys(store(), { operators: demo.urls, expect: { clubID: 'acme' } as J })).rejects.toThrow(/^expect\."clubID" is not a setting: the settings are settlementMode, clubId, /);
+    await expect(makeKeys(store(), { operators: demo.urls, expect: { clubID: 'acme' } as J })).rejects.toThrow(/^expect\."clubID" is not a setting: the settings are settlementMode, release, clubId, /);
     await expect(makeKeys(store(), { operators: demo.urls, expect: { clubId: 7 } as J })).rejects.toThrow(/^expect\.clubId is not a string/);
     await expect(makeKeys(store(), { operators: demo.urls, expect: 'acme' as J })).rejects.toThrow(/^expect is not an object/);
   });

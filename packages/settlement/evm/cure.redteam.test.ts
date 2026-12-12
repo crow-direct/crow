@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { signMessage, ZERO_SEED, type Decision, type UnsignedMessage } from '@holdback/core';
+import { signMessage, ZERO_SEED, type Decision, type Delivery, type UnsignedMessage } from '@holdback/core';
 import { encodeFunctionData, keccak256, stringToBytes } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decisionView, deliveryView, earlyAcceptView, releasedKey, mutualView, NO_DELIVERY, termsView } from './encode.js';
@@ -60,6 +60,28 @@ describe.skipIf(!ready)('red team of cure on the EVM adapter (ADR-0062, crow#982
     const re = await c2.trigger(d2.id, 'reclaim', { via: 'op-1', sender: k2.operator.key });
     expect(re.ok).toBe(true);
     expect({ chain: (await c2.stage(d2.id)).stage, book: c2.escrowState(d2.id)?.kind }).toEqual({ chain: 'Refunded', book: 'Refunded' });
+  }, 60_000);
+
+  it.each([false, true])('neutrality.redelivery-through-another-operator: a node that did not relay the delivery takes the seller\'s copy and judges it (after a cure: %s)', async (cured) => {
+    const { chain, cast, club } = await newSettlement(world);
+    const d = new EvmDeal(chain, cast, club, `redelivery-elsewhere-${cured}`);
+    for (const s of [d.offer(), d.accept(), d.agreeAndFund()]) await must(chain, cast, s);
+    if (cured) {
+      await must(chain, cast, d.deliver());
+      await must(chain, cast, d.decide('primary', 'cure'));
+      chain.advance(5);
+    }
+    const fresh = (await d.deliver()) as { delivery: Delivery };
+    const data = encodeFunctionData({ abi: world.abis.rules, functionName: 'deliver', args: [termsView(d.terms), deliveryView(fresh.delivery), fresh.delivery.signature] });
+    expect((await world.send({ key: cast.stranger.key, to: world.deployment.rules, data }, at(chain.now()))).status).toBe('success');
+    chain.advance(2);
+    await chain.resync(d.id);
+    expect(chain.behindStage(d.id)).toEqual({ stage: 'Delivered' });
+    const copy = await chain.submit(fresh as never, { via: 'op-2', sender: cast.operator.key });
+    expect(copy.ok, JSON.stringify(copy)).toBe(true);
+    expect({ behind: chain.behindStage(d.id), book: chain.escrowState(d.id)?.kind }).toEqual({ behind: null, book: 'Delivered' });
+    await must(chain, cast, d.decide('primary', 'accept'));
+    expect((await chain.stage(d.id)).stage).toBe('Released');
   }, 60_000);
 
   it('attack.cure-revives-settlement: after a return, a settlement signed before the delivery is refused by the node and the contract; one on the returned delivery settles with its key', async () => {
