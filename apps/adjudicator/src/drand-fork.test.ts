@@ -106,7 +106,7 @@ describe.skipIf(!forkReady)(`drand quicknet decisions on a Sepolia fork (T-217)$
     });
     const head = (await rpcCall(forkRpc!, 'eth_blockNumber', [])) as string;
     const pinned = BigInt(head) - FORK_BEHIND;
-    anvil = spawn('anvil', ['--fork-url', forkRpc!, '--fork-block-number', String(pinned), '--hardfork', 'prague', '--host', '127.0.0.1', '--port', String(port), '--block-time', '1', '--silent'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    anvil = spawn('anvil', ['--fork-url', forkRpc!, '--fork-block-number', String(pinned), '--hardfork', 'prague', '--prune-history', '100', '--host', '127.0.0.1', '--port', String(port), '--block-time', '1', '--silent'], { stdio: ['ignore', 'ignore', 'pipe'] });
     let anvilError = '';
     anvil.stderr?.on('data', (d) => (anvilError += String(d)));
     rpc = `http://127.0.0.1:${port}`;

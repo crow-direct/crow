@@ -73,7 +73,7 @@ export const mutualSettleArgs = (terms: J, m: SettlementMessage & { buyerSignatu
   {
     hasDelivery: m.deliveryHash !== null, deliveryHash: m.deliveryHash ?? ZERO32,
     payouts: m.payouts.map((p) => ({ to: getAddress(p.to), amount: BigInt(p.amount.amount) })),
-    releaseKey: m.releaseKey, nonce: m.nonce, expiresAt: secs(m.expiresAt), buyerSignature: m.buyerSignature, sellerSignature: m.sellerSignature,
+    releaseKey: m.releaseKey, afterReject: m.afterReject ?? false, nonce: m.nonce, expiresAt: secs(m.expiresAt), buyerSignature: m.buyerSignature, sellerSignature: m.sellerSignature,
   },
   NO_DELIVERY,
   NO_KEY,
