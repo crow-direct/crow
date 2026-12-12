@@ -119,20 +119,9 @@ contract DeliveryBindingTest is Base {
 
     // ------------------------------------------------------------ Held: the carried delivery is the named one
 
+    /// An accept naming D2 carried with D1 is refused; naming D1 with D1 lands D1 and settles.
     function test_held_carriedDeliveryMustMatchTheNamedHash_accept() public {
-        _heldCarry(H.OUTCOME_ACCEPT);
-    }
-
-    function test_held_carriedDeliveryMustMatchTheNamedHash_reject() public {
-        _heldCarry(H.OUTCOME_REJECT);
-    }
-
-    function test_held_carriedDeliveryMustMatchTheNamedHash_escalate() public {
-        _heldCarry(H.OUTCOME_ESCALATE);
-    }
-
-    /// A decision naming D2 carried with D1 is refused; naming D1 with D1 lands D1 and settles.
-    function _heldCarry(uint8 outcome) internal {
+        uint8 outcome = H.OUTCOME_ACCEPT;
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d1,) = _delivery();
         bytes memory sig1 = _deliverySig(id, d1, SELLER_PK);

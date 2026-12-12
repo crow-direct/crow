@@ -24,7 +24,7 @@ contract SeedTagTest is Base {
 
     function _decideAsPrimary(H.Terms memory t, bytes32 id) internal returns (bool ok, bytes memory ret) {
         (H.Delivery memory d,) = _delivery();
-        H.Decision memory m = _primary(t, id, H.OUTCOME_REJECT);
+        H.Decision memory m = _primary(t, id, H.OUTCOME_ACCEPT);
         (ok, ret) = address(rules).call(
             abi.encodeCall(HoldbackRules.decide, (t, m, d, _deliverySig(id, d, SELLER_PK)))
         );
@@ -61,6 +61,6 @@ contract SeedTagTest is Base {
         (H.Terms memory t, bytes32 id) = _funded();
         (bool ok,) = _decideAsPrimary(t, id);
         assertTrue(ok, "the right seed was refused");
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 }

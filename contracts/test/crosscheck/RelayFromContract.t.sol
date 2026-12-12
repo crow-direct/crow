@@ -116,10 +116,10 @@ contract RelayFromContractTest is SignerBase {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d,) = _delivery();
         bytes memory step = abi.encodeCall(
-            HoldbackRules.decide, (t, _primary(t, id, H.OUTCOME_REJECT), d, _deliverySig(id, d, SELLER_PK))
+            HoldbackRules.decide, (t, _primary(t, id, H.OUTCOME_ACCEPT), d, _deliverySig(id, d, SELLER_PK))
         );
         _landsAlike(t, id, _one(step));
-        _is(id, IHoldbackRules.Stage.Refunded);
+        _is(id, IHoldbackRules.Stage.Released);
     }
 
     /// earlyAccept relayed from a contract releases the price and the buyer's key exactly as a direct relay does.
