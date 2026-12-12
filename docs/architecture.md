@@ -409,6 +409,7 @@ The repository map in [`README.md`](../README.md) lists each path and what it ho
 - **SimChain:** the in-process simulation of the settlement rules.
 - **Rail:** where custody happens. **On-ramp / off-ramp:** fiat conversion before the hold / after release.
 - **Receipt:** an operator-signed record of an accepted message or a settlement event.
+- **Signed verdict:** an adjudicator's signed decision on work under terms both sides signed, with nothing held (ADR-0074). A service beside the protocol, not a step in a deal.
 - **Mutual settlement:** a message buyer and seller both sign that ends a funded, undecided commitment at any split of the price between the buyer's payment address and the seller's payout address (on SimChain's full profile, to any address the rulebook allows), with or without releasing the content key to the buyer (ADR-0019, D23, ADR-0033).
 - **Skeleton:** the public part of a commitment: IDs and hashes, payout addresses, token and amounts, deadlines, adjudicators, mode, outcomes and money movements. Anyone can act on it (ADR-0020).
 - **Disclosure level:** a signed term, `private`, `judgment` or `public`, that sets which parts of the body are public. A rulebook sets the minimum; a co-signed `Publish` can raise it.
