@@ -2,7 +2,7 @@
    2026-11-13). Named by role; site/check.mjs fails the build when a page writes
    its own. */
 :root { color-scheme: light;
-  /* the Hasenheide palette (Rafa, 2026-11-13), cut to one warm grey family on 2026-12-11: every background has the text
+  /* one warm grey family (Rafa, 2026-12-11): every background has the text
      that sits on it, at 4.5 to 1 or more */
   --page: #fdfcf9; --card: #ffffff; --band: #f3efe7; --ink: #2a2a2c; --ink-2: #5d5d60; --ink-3: #6b6964;
   --hair: #e3ddd1; --line: #cfc8ba; --edge: #a9a294; --wire: #cfc9bd; --groove: #ece6da;
@@ -11,9 +11,9 @@
   /* the one action a view asks for, and the focus ring: black (Rafa, 2026-12-11) */
   --accent: var(--ink); --accent-hover: #47474a; --accent-press: #151516; --accent-ink: var(--page);
   --focus-glow: rgba(42, 42, 44, .12); --scrim: rgba(42, 42, 44, .34); --lift: 0 24px 64px -16px rgba(42, 42, 44, .22); --lift-sheet: 0 -12px 40px rgba(42, 42, 44, .12);
-  /* a card that floats over the page: six faint warm layers, and no line around it (Rafa, 2026-12-11) */
   /* over a photograph: marks and their shadow, the shade at the photo's foot, and a panel's lift */
   --on-photo: #ffffff; --photo-ink-shadow: rgba(0, 0, 0, .45); --photo-shade: rgba(30, 26, 20, .18); --photo-lift: 0 1px 2px rgba(30, 24, 14, .12), 0 12px 32px -6px rgba(30, 24, 14, .28);
+  /* a card that floats over the page: six faint warm layers, and no line around it (Rafa, 2026-12-11) */
   --float: 0 0 2px rgba(60, 48, 28, .07), 0 1px 2px rgba(60, 48, 28, .04), 0 4px 8px -1px rgba(60, 48, 28, .04), 0 12px 24px -4px rgba(60, 48, 28, .05), 0 32px 56px -12px rgba(60, 48, 28, .08), 0 64px 96px -32px rgba(60, 48, 28, .08);
   /* one seasonal accent at a time, by the date in Berlin (Mar 1, Jun 1, Sep 1, Dec 1); a small pill, a thin rule, a
      labelled chart series or the season's drawing; never body text, a large area or a state */
@@ -32,9 +32,4 @@
   --hairline: 1px;
   --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-move: cubic-bezier(.77, 0, .175, 1); --ease-sheet: cubic-bezier(.32, .72, 0, 1);
   --time-hover: 150ms; --time-press: 160ms; --time-enter: 220ms; --time-sheet: 400ms;
-  --width: 1240px; --gutter: 20px;
-  /* Kept for one page's current look until Rafa picks (T-402): the demo page's buyer bubble, and the problem pages,
-     which still wear the earlier paper look. */
-  --demo-bubble: #f0f0f2;
-  --problems-page: #faf7f0; --problems-ink: #2f2d2a; --problems-ink-2: #57534c; --problems-link: #8a6237;
-  --problems-serif: "EB Garamond", Garamond, "Times New Roman", serif; }
+  --width: 1240px; --gutter: 20px; }
