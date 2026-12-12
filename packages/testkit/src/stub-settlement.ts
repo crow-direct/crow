@@ -606,9 +606,9 @@ export class StubSettlement {
       case 'deliver':
         return this.deliver(parties.seller, s.via, s.file, s.stubBytes === true, s.attempt ?? 1, s.buyerEnvelope, s.by === 'buyer' ? parties.buyer : undefined);
       case 'early_accept':
-        return this.earlyAccept(parties.buyer, s.via, s.opened);
+        return this.earlyAccept(parties.buyer, s.via, s.opened, s.afterReject);
       case 'mutual_settle':
-        return this.mutualSettle(s.payouts, s.releaseKey, s.via, s.carry, s.names);
+        return this.mutualSettle(s.payouts, s.releaseKey, s.via, s.carry, s.names, s.afterReject);
       case 'advance_clock':
         this.ctx.clock.advanceSeconds(s.seconds);
         return;
@@ -1084,7 +1084,7 @@ export class StubSettlement {
     this.balanceRows.push({ after: 'reclaim', balances: await this.snapshotBalances() });
   }
 
-  private async earlyAccept(buyer: string, via: string, opened?: string): Promise<void> {
+  private async earlyAccept(buyer: string, via: string, opened?: string, side?: boolean): Promise<void> {
     const c = this.needCommitment(buyer, 'early_accept', via);
     if (!c) return;
     const attempt = this.delivery?.message.attempt ?? 1;
@@ -1095,14 +1095,14 @@ export class StubSettlement {
       named = deliveryHash((await this.signedDelivery(this.scenario.parties.seller, c, opened, false, attempt)).message);
       this.signerOverride = override;
     }
-    const call = opened === undefined ? 'early_accept' : `early_accept (names a second signed delivery, fixtures/${opened}, not the posted one)`;
+    const call = side !== undefined ? `early_accept (signed for ${side ? 'after' : 'before'} a reject)` : opened === undefined ? 'early_accept' : `early_accept (names a second signed delivery, fixtures/${opened}, not the posted one)`;
     const message = await this.sign(buyer, {
       type: 'EarlyAccept',
       commitmentId: c.id,
       buyer: this.address(buyer),
       attempt,
       deliveryHash: named,
-      afterReject: c.state.kind === 'Rejected',
+      afterReject: side ?? c.state.kind === 'Rejected',
       nonce: this.nonceFor(buyer, 'msg'),
       expiresAt: c.state.kind === 'Rejected' ? plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY) : c.terms.timing.judgeBy,
     } as const);
@@ -1112,11 +1112,11 @@ export class StubSettlement {
     this.balanceRows.push({ after: this.label('early_accept'), balances: await this.snapshotBalances() });
   }
 
-  private async mutualSettle(payouts: Record<string, string>, releaseKey: boolean, via: string, carry?: string, names?: string): Promise<void> {
+  private async mutualSettle(payouts: Record<string, string>, releaseKey: boolean, via: string, carry?: string, names?: string, side?: boolean): Promise<void> {
     const { buyer, seller } = this.scenario.parties;
     const c = this.needCommitment(buyer, 'mutual_settle', via);
     if (!c) return;
-    const call = carry === undefined ? 'mutual_settle' : `mutual_settle (carries the unposted delivery of fixtures/${carry}${names ? `, names fixtures/${names}` : ''})`;
+    const call = side !== undefined ? `mutual_settle (signed for ${side ? 'after' : 'before'} a reject)` : carry === undefined ? 'mutual_settle' : `mutual_settle (carries the unposted delivery of fixtures/${carry}${names ? `, names fixtures/${names}` : ''})`;
     if (this.offline.has(seller)) {
       this.outages.push({ step: this.stepNo, actor: seller, kind: 'offline' });
       return this.row(seller, call, via, 'offline (no call)');
@@ -1134,7 +1134,7 @@ export class StubSettlement {
       deliveryHash: named,
       payouts: Object.entries(payouts).map(([name, amount]) => ({ to: this.address(name), amount: this.money(amount) })),
       releaseKey,
-      afterReject: c.state.kind === 'Rejected',
+      afterReject: side ?? c.state.kind === 'Rejected',
       nonce: this.ctx.rng.hex32(),
       expiresAt: plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY),
     };

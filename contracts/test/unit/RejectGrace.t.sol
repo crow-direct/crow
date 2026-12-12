@@ -196,6 +196,21 @@ contract RejectGraceTest is GraceBase {
         }
     }
 
+    function test_aRejectJustAheadOfTheBuyersAccept_inTheSameBlock_endsTheAccept() public {
+        (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
+        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        H.EarlyAccept memory sent = _early(t, id, BUYER_PK);
+        uint256 sellerBefore = usdc.balanceOf(seller);
+        uint256 at = block.number;
+        _reject(t, id);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.earlyAccept(t, sent, d, "", k);
+        assertEq(block.number, at);
+        assertEq(usdc.balanceOf(seller), sellerBefore);
+        rules.earlyAccept(t, _early(t, id, BUYER_PK), d, "", k);
+        assertEq(usdc.balanceOf(seller), sellerBefore + PRICE);
+    }
+
     function test_aMessageForAfterAReject_waitsForTheReject() public {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace(GRACE);
         (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);

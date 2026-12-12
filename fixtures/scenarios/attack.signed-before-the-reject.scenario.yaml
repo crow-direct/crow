@@ -1,0 +1,39 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 86
+name: attack.signed-before-the-reject
+description: >-
+  While the work is judged, the seller holds a split and an accept the buyer signed. After the reject it submits both, to take a price that is due back to the buyer (D140). Settlement refuses them, because a reject ends what was signed before it. Nor does a message signed for after a reject work before one. Then both parties sign a fresh split, and it settles.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000-reject-grace.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - early_accept:       { by: buyer, via: op-1, after_reject: true }     # refused: no reject holds the price
+  - mutual_settle:      { payouts: { tidewater-seller: "1000000000", atlas-buyer: "1000000000" }, release_key: true, via: op-1, after_reject: true }     # refused
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # reject: the fee is paid, the price stays held
+  - early_accept:       { by: buyer, via: op-1, after_reject: false }     # refused: the reject landed just ahead
+  - mutual_settle:      { payouts: { tidewater-seller: "1000000000", atlas-buyer: "1000000000" }, release_key: true, via: op-1, after_reject: false }     # refused
+  - advance_clock:      { seconds: 3600 }
+  - mutual_settle:      { payouts: { tidewater-seller: "500000000", atlas-buyer: "1500000000" }, release_key: true, via: op-1 }     # a fresh split
+expect:
+  terminal: Settled
+  balances:
+    atlas-buyer: "9450000000"
+    tidewater-seller: "500000000"
+    bench-a: "25050000000"
+    escrow: "0"

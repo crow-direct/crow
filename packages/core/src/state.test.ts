@@ -1467,6 +1467,10 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
     }
   });
 
+  it('the same bytes delivered as another attempt hash differently, so no message carries over to it (D140)', () => {
+    expect(deliveryHash(delivery({ attempt: 2 }))).not.toBe(deliveryHash(delivery({ attempt: 1 })));
+  });
+
   it('a message for after a reject is refused while no reject holds the price (D140)', () => {
     const s = graced(run(toDelivered));
     for (const e of [accept(T.decide), ev.mutual(T.decide, pay())]) {

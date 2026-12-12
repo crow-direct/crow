@@ -776,6 +776,24 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
     expect((await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).length).toBe(1);
   });
 
+  it('a split and an accept work only on the side of the reject they were signed for, even when the reject lands just ahead at the same second (D140)', async () => {
+    const w0 = await world();
+    const deal = new Deal(w0.chain, w0.cast, { club: w0.club, over: { timing: { ...w0.deal.terms.timing, rejectGraceSec: 600 } } });
+    const w: World = { ...w0, deal };
+    await delivered(w);
+    const half = { payouts: [{ to: w.cast.seller.address, amount: tusd(PRICE / 2n) }, { to: w.cast.buyer.address, amount: tusd(PRICE / 2n) }], releaseKey: true };
+    const before = [await deal.mutual(half), await deal.earlyAccept()];
+    for (const early of [deal.mutual({ ...half, afterReject: true }), deal.earlyAccept({ afterReject: true })]) expect(await w.refused(early)).toBe('invalid_terms');
+    const now = w.chain.now();
+    await w.ok(deal.decide('primary', 'reject'));
+    for (const stale of before) expect(await w.refused(Promise.resolve(stale))).toBe('invalid_terms');
+    expect(w.chain.now()).toBe(now);
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n);
+    expect((await w.ok(deal.mutual(half))).state.escrowState).toBe('Settled');
+    const { w: v } = await rejected();
+    expect((await v.ok(v.deal.earlyAccept())).state.escrowState).toBe('Released');
+  });
+
   it('the refund returns the price alone from the end, anyone may send it, and the replay reaches the same state', async () => {
     const { w } = await rejected({ phaseOne: true });
     w.chain.advance(599);
