@@ -94,6 +94,10 @@ Each is stated in full in [`scope.md`](scope.md), "Trust assumptions and privile
 - **drand** supplies the panel seeds for the fallback and an escalation; biasing a round needs a colluding threshold of drand nodes.
 - **Commerce Payments** is relied on unchanged. Its published audits are listed in [`docs/reviews/2026-11-03-public-audit-crosscheck.md`](../reviews/2026-11-03-public-audit-crosscheck.md).
 
+## The next contracts
+
+The next version (domain 0.9: the return for cure and the grace period after a reject) is not deployed. Another model reviewed it on 2026-12-11 and 2026-12-12: [`docs/reviews/2026-12-12-next-contracts-gemini-review.md`](../reviews/2026-12-12-next-contracts-gemini-review.md). Its accepted limits are in [`known-issues.md`](known-issues.md), section 2.2a. The other pages here describe the deployed version.
+
 ## Glossary
 
 The full glossary is in [`docs/architecture.md`](../architecture.md), "Glossary". The words the contracts use:

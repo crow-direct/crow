@@ -72,6 +72,20 @@ Both rows come from ADR-0031's red team, which priced the cut SC-7 (no party app
 | R11 I-5 | The funding's safety against a front-run rests on the token keeping ERC-3009's payee rule | second-family review I-5; `scope.md`, the trust assumption on the token | info | accepted: a trust assumption on the token (TA-16) | The deployed token and native USDC keep the payee rule |
 | R11 I-6 | After an escalation's decision, `t1` stays the escalation's time, and a bad beacon proof reverts with the beacon's own error, not `BadSeed` | second-family review I-6 | info | accepted, by design; stated in the state model | None needed |
 
+### 2.2a Limits of the next contracts (domain 0.9, not deployed)
+
+From the review by another model, [`docs/reviews/2026-12-12-next-contracts-gemini-review.md`](../reviews/2026-12-12-next-contracts-gemini-review.md), section 4. Each was read against the code and accepted.
+
+| ID | Issue | Severity | What bounds the loss |
+| --- | --- | --- | --- |
+| NV-1 | A seller can post a key list too long to check in one call, which blocks the buyer's accept and a settlement that releases the key | low | It blocks only payments to that seller; every refund and every decision still works |
+| NV-2 | From `deliverBy` after a return for cure, a settlement both parties signed for a delivery that was never posted can land | low | It pays only for the delivery both named, releases its key, and ends at its own `expiresAt` |
+| NV-3 | A primary can return a delivery one second before `deliverBy`, which leaves the seller no time to deliver again and skips the grace period | low | It is the primary's own decision, signed and attributable, and earns no fee; the buyer can still accept the returned delivery until the reclaim lands (ADR-0062) |
+| NV-4 | `t1` is overwritten when the appeal adjudicator rejects with a grace period | info | No rule reads the escalation's time after that; the events carry it |
+| NV-5 | A settlement may say it names a delivery and give a zero hash, and the attempt of late work is not checked | info | Both parties sign it; the payouts are checked as always |
+| NV-6 | A standing offer may name address zero or the rules contract as its payout address | info | The seller signs its own payout address, and only the seller loses |
+| NV-7 | During a decision that carries the delivery, a contract adjudicator's signature check reads a posted hash beside stage Held | info | Nothing is written from that read |
+
 ### 2.3 Residual control points
 
 Source: [`docs/neutrality.md`](../neutrality.md), "Residual control points". The source rates none of them and accepts all of them for the prototype. R-13 is in part 3: it is about the operators' code.
