@@ -163,7 +163,7 @@ describe('operator API: prepare, sign, submit', () => {
 
   it('refunds the price but not the fee when the checks fail', async () => {
     const before = BigInt((await call('GET', `/v1/balances/${acct('buyer-2').address}`)).body.amount);
-    const id = await heldDeal('buyer-2', 'seller-2');
+    const id = await heldDeal('buyer-2', 'seller-2', undefined, { cureCap: 0 });
     await deliver(id, 'seller-2', 'id,email\n');
     const s = await waitFor(id, ['Released', 'Refunded']);
     expect(s).toMatchObject({ escrowState: 'Refunded', appealState: 'none', finalAt: (s as Record<string, unknown>)['settledAt'] });
@@ -359,7 +359,7 @@ describe('operator API: sim batch 1 friction', () => {
     const section = doc.slice(doc.indexOf('#### Writing checks that resist'));
     const docChecks = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(section)![1]!) as DeterministicCheck[];
     const run = async (csv: string) => {
-      const input = { ...offerInput('buyer-1', 'seller-1'), checks: docChecks };
+      const input = { ...offerInput('buyer-1', 'seller-1'), checks: docChecks, cureCap: 0 };
       const offer = (await call<Prepared>('POST', '/v1/prepare/offer', input)).body;
       expect((await submit(await sign(offer, 'seller-1'))).body.escrowState).toBe('Offered');
       await waitFor(offer.commitmentId, ['AcceptedByAdjudicator']);

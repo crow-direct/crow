@@ -12474,7 +12474,8 @@ await run(async () => {
 		},
 		deliverable: sale.deliverable,
 		checks: sale.checks,
-		timing: TIMING
+		timing: TIMING,
+		...OUTCOME === "refund" ? { cureCap: 0 } : {}
 	});
 	say(`${short(id)} offered: ${sale.says} for ${w.tusd(sale.price)}, checks ${sale.checks.map((c) => plain(c.id, 40)).join(", ")}`);
 	at("post");

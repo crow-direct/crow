@@ -67,6 +67,7 @@ const request = (over: J = {}) => ({
   price: { token: 'tUSD', amount: '25000000' },
   deliverable: { kind: 'dataset', description: `rows, deal ${++deals}`, format: 'text/csv' },
   checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['a'] }],
+  cureCap: 0,
   ...over,
 });
 const ints = (types: J, type: string, v: J): J =>

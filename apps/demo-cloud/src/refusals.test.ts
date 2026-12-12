@@ -80,7 +80,7 @@ describe("the demo world's state read and refusals (T-372)", () => {
     expect(await notices(buyer, offer.id)).not.toMatch(/cannot judge/i);
   });
 
-  it('returns the delivery for cure, a notice and not a verdict, when the seller signed a delivery whose envelope for the primary does not open', async () => {
+  it('returns the delivery for cure, and says so, when the seller signed a delivery whose envelope for the primary does not open', async () => {
     const { world, urls, logged } = await serve(new MemoryStorage());
     const [seller, buyer] = [agent(urls), agent(urls)];
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -99,11 +99,12 @@ describe("the demo world's state read and refusals (T-372)", () => {
     await world.work();
     await world.work();
     const said = await notices(buyer, offer.id);
-    expect(said).toBe(`The primary adjudicator returned the delivery for cure, a notice and not a verdict: the delivery has a defect (envelope: key_unwrap_failed), which this adjudicator treats as a mistake, not a verdict. A posted delivery cannot be replaced until settlement applies cure (ADR-0062), so the seller cannot fix this one yet. It signs no decision before deliverBy ${offer.terms.timing.deliverBy} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4).`);
-    expect((await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`)).aggregate.decision).toBe('cure');
+    expect(said).toBe(`The primary adjudicator returned the delivery for cure: it found a defect, which is a mistake and not a verdict. Its signed record at GET /v1/commitments/${offer.id}/judgment names the defect. The seller may fix it and deliver again until ${offer.terms.timing.deliverBy}; the price stays held. From then on, anyone may reclaim it for the buyer.`);
+    const record = await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`);
+    expect(record.aggregate).toMatchObject({ decision: 'cure', reasons: [expect.stringContaining('key_unwrap_failed'), expect.stringContaining('defect envelope')] });
     expect(await notices(seller, offer.id)).toBe(said);
-    expect((await buyer.call('GET', `/v1/commitments/${offer.id}`)).escrowState).toBe('Delivered');
-    expect(logged.filter((l) => l.includes(offer.id) && l.includes('returned') && l.includes('for cure'))).toHaveLength(1);
+    expect((await buyer.call('GET', `/v1/commitments/${offer.id}`)).escrowState).toBe('Held');
+    expect(logged.join('\n')).not.toContain('a@example.com');
   });
 
   it('clears a decline the primary reverses: a reference uploaded after the offer, then the offer is accepted and reads accepted, not declined', async () => {

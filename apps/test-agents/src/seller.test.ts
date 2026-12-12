@@ -174,7 +174,7 @@ describe("Crow's test seller", () => {
     const buyer = await freshBuyer();
     const { token } = await propose(s, buyer, proposalFor(buyer, { test: { outcome: 'refund' } }));
     const offered = await statusUntil(s, token, (x) => x.status === 'offered');
-    await checkAndFund(buyer, offered.commitmentId, offered.seller);
+    await checkAndFund(buyer, offered.commitmentId, offered.seller, { price: PRICE_UNITS, acceptance: { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 }, cureCap: 0 } });
     const done = await statusUntil(s, token, (x) => x.deal === 'refunded', 30_000);
     expect(done.status).toBe('refunded');
     expect(done.outcome).toBe('refund');

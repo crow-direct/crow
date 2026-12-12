@@ -142,7 +142,7 @@ describe('buyer-signer.ts follows a funded deal to its outcome (T-325)', () => {
   }, 60_000);
 
   it('reports a held reject once, with the time until which the buyer may accept, then the refund (ADR-0048)', async () => {
-    const d = await funded(world, 'name\nnot the agreed columns\n', [...world.info.operators], 600);
+    const d = await funded(world, 'name\nnot the agreed columns\n', [...world.info.operators], 600, { cureCap: 0 });
     const reports: Report[] = [];
     const watching = d.signer.watch(d.id, { onReport: (r) => void reports.push(r), pollMs: POLL_MS });
     await d.seller.waitFor(d.id, ['Rejected']);
@@ -217,17 +217,12 @@ describe('buyer-signer.ts follows a funded deal to its outcome (T-325)', () => {
   }, 60_000);
 
   it('opens the redelivery after a return for cure, not the delivery that was returned', async () => {
-    (world.chain as J).genesis.appliesCure = true;
-    try {
-      const d = await funded(world, BAD, undefined, 0, { timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 3600 } });
-      const cured = async () => ((await (await realFetch(`${world.info.operators[0]}/v1/commitments/${d.id}/events?limit=200`)).json()) as J).items.some((e: J) => e.type === 'judgment.decided' && e.payload?.outcome === 'cure');
-      for (let i = 0; i < 100 && !(await cured()); i++) await new Promise((r) => setTimeout(r, 100));
-      await d.seller.deliver(d.terms, new TextEncoder().encode(GOOD));
-      const done = await d.signer.openDelivery(d.id, { pollMs: POLL_MS });
-      expect(done).toMatchObject({ outcome: 'Released', work: GOOD });
-    } finally {
-      (world.chain as J).genesis.appliesCure = false;
-    }
+    const d = await funded(world, BAD, undefined, 0, { timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 3600 } });
+    const cured = async () => ((await (await realFetch(`${world.info.operators[0]}/v1/commitments/${d.id}/events?limit=200`)).json()) as J).items.some((e: J) => e.type === 'judgment.decided' && e.payload?.outcome === 'cure');
+    for (let i = 0; i < 100 && !(await cured()); i++) await new Promise((r) => setTimeout(r, 100));
+    await d.seller.deliver(d.terms, new TextEncoder().encode(GOOD));
+    const done = await d.signer.openDelivery(d.id, { pollMs: POLL_MS });
+    expect(done).toMatchObject({ outcome: 'Released', work: GOOD });
   }, 60_000);
 
   it('reports a release, sends no reclaim, and openDelivery then opens the work without a second report', async () => {
@@ -246,7 +241,7 @@ describe('buyer-signer.ts follows a funded deal to its outcome (T-325)', () => {
   }, 60_000);
 
   it('reports a refund the adjudicator decided, and sends no reclaim', async () => {
-    const d = await funded(world, BAD);
+    const d = await funded(world, BAD, undefined, 0, { cureCap: 0 });
     const sent = reclaims.length;
     const reports: Report[] = [];
     const done = await d.signer.openDelivery(d.id, { onReport: (r) => void reports.push(r), pollMs: POLL_MS });

@@ -95,6 +95,7 @@ describe('two addresses on the local world (ADR-0033)', () => {
       price: { token: 'tUSD', amount: PRICE.toString() },
       deliverable: { kind: 'dataset', description: 'Two customers.', format: 'text/csv' },
       checks,
+      cureCap: 0,
     });
     expect(offer.status).toBe(200);
     const terms = offer.body.submit.body as Record<string, string>;

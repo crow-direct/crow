@@ -67,7 +67,7 @@ async function serveSeller(operators: string[]): Promise<Seller> {
       const paymentAddress = o.payment ? o.payment(body) : body.buyerPaymentAddress;
       const offer = await agent.offerDirect({
         template: 'checks-only', clubId: found.clubId, seller: agent.address, buyer: { address: body.buyer, encryptionPublicKey: body.buyerEncryptionPublicKey, ...(paymentAddress ? { paymentAddress } : {}) },
-        ...(o.payout ? { sellerPayoutAddress: o.payout } : {}), adjudicators, price: o.price ?? PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING,
+        ...(o.payout ? { sellerPayoutAddress: o.payout } : {}), adjudicators, price: o.price ?? PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING, ...(o.work ? { cureCap: 0 } : {}),
       });
       void deliverWhenHeld(offer.id, offer.terms, o.work ?? CSV).catch(() => undefined);
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ commitmentId: offer.id, price: offer.terms.price, fees: null, expiresAt: offer.terms.timing.offerExpiresAt }));
