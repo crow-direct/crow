@@ -130,7 +130,7 @@ const tupleOf = (n: Normalized) => {
     deliverableHash: n.deliverableHash, acceptanceHash: n.acceptanceHash, token: getAddress(t.price.token), price: BigInt(t.price.amount),
     adjudicator: getAddress(t.adjudication.adjudicator), fallbackAdjudicator: getAddress(t.adjudication.fallbackAdjudicator), appealAdjudicator: getAddress(t.adjudication.appealAdjudicator),
     policyIdHash: str(t.adjudication.policyId), fee: BigInt(t.adjudication.fee.amount), registryHash: t.adjudication.registryHash as Hex, policyHash: t.adjudication.policyHash as Hex,
-    timing: n.timing,
+    timing: n.timing, releaseHash: str(t.settlement.release),
     remedyHash: hashStruct({ types: TYPES, primaryType: 'Remedy', data: t.remedy }), disclosureHash: hashStruct({ types: TYPES, primaryType: 'Disclosure', data: t.disclosure }),
     buyerKeyHash: str(t.buyerEncryptionPublicKey), nonce: t.nonce as Hex, createdAt: n.createdAt,
   };

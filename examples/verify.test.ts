@@ -368,7 +368,7 @@ describe('the holder of a payment address checks the funding file alone, from th
     price: { token: at(0x70), amount: '25000000' },
     adjudication: { adjudicator: at(0xd1), fallbackAdjudicator: at(0xd2), appealAdjudicator: at(0xd3), policyId: 'p', fee: { token: at(0x70), amount: '1000000' }, registryHash: `0x${'22'.repeat(32)}`, policyHash: `0x${'33'.repeat(32)}` },
     timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-13T10:00:00Z', judgeBy: '2026-11-13T10:05:00Z', fallbackBy: '2026-11-13T10:10:00Z', appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
-    settlement: { mode: 'guaranteed_on_decision', token: at(0x70) }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' }, buyerEncryptionPublicKey: 'k', nonce: `0x${'44'.repeat(32)}`, createdAt: '2026-11-12T10:00:00Z',
+    settlement: { mode: 'guaranteed_on_decision', token: at(0x70), release: 'on_decision_and_key' }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' }, buyerEncryptionPublicKey: 'k', nonce: `0x${'44'.repeat(32)}`, createdAt: '2026-11-12T10:00:00Z',
   };
   const fileFor = (t: J, c: ChainPin) => typedDataFile({
     domain: c.tokenDomain, types: { ReceiveWithAuthorization: ERC3009_TYPES.ReceiveWithAuthorization }, primaryType: 'ReceiveWithAuthorization',

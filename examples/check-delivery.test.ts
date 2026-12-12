@@ -1,3 +1,4 @@
+import { NO_SEALED_KEY } from '@holdback/core';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,8 @@ async function adjudicate(termsPath: string, filePath: string, store: ReadonlyMa
       plaintextSha256: sha256(plaintext),
       plaintextMime: terms.deliverable.format,
       encryptedKeys: [{ recipient: ADJUDICATOR, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'AA' }],
+      buyerSealedKeyHash: NO_SEALED_KEY,
+      proofs: [],
       submittedAt: '2026-11-11T10:00:00Z',
       signature: `0x${'22'.repeat(65)}`,
     },

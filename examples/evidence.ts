@@ -41,22 +41,22 @@ const TIMING_TS: Record<SignedVersion, string> = {
   '0.8': 'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)',
   '0.9': 'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)',
 };
-const SETTLEMENT_T = 'Settlement(string mode,string token)';
+const SETTLEMENT_TS: Record<SignedVersion, string> = { '0.8': 'Settlement(string mode,string token)', '0.9': 'Settlement(string mode,string token,string release)' };
 const CIPHERTEXT_T = 'Ciphertext(string uri,string sha256,uint64 bytes,string cipher)';
 const TH = {
   tokenAmount: k(TOKEN_AMOUNT_T),
   adjudication: k(ADJUDICATION_T + TOKEN_AMOUNT_T),
-  settlement: k(SETTLEMENT_T),
   acceptance: k(`AdjudicatorAcceptance(bytes32 commitmentId,address adjudicator,bytes32 seedCommitment,bytes32 policyHash,bytes32 registryHash,TokenAmount fee,TokenAmount bondReserved,bytes32 nonce,uint64 expiresAt)${TOKEN_AMOUNT_T}`),
   agree: k('Agree(bytes32 commitmentId,address buyer,bytes32 nonce,uint64 expiresAt)'),
   ciphertext: k(CIPHERTEXT_T),
-  delivery: k(`Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)${CIPHERTEXT_T}${ENCRYPTED_KEY_T}${KEY_UNLOCK_T}`),
+  delivery: k(`Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,bytes32 buyerSealedKeyHash,bytes[] proofs,uint64 submittedAt)${CIPHERTEXT_T}${ENCRYPTED_KEY_T}${KEY_UNLOCK_T}`),
+  pastDelivery: k(`Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)${CIPHERTEXT_T}${ENCRYPTED_KEY_T}${KEY_UNLOCK_T}`),
   sealedKey: k('SealedKey(string scheme,string ciphertext)'),
   beacon: k('Beacon(string source,uint64 round,bytes32 value,bytes signature)'),
   decision: k(`Decision(bytes32 commitmentId,uint8 attempt,bytes32 deliveryHash,address adjudicator,string role,string outcome,bytes32 seed,bytes32 policyHash,bytes32 registryHash,bytes32 judgmentRecordHash,SealedKey keyForBuyer,string appealGround,Beacon beacon,EncryptedKey[] encryptedKeys,bytes32 nonce,uint64 expiresAt)Beacon(string source,uint64 round,bytes32 value,bytes signature)${ENCRYPTED_KEY_T}${KEY_UNLOCK_T}SealedKey(string scheme,string ciphertext)`),
   domain: k('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
 };
-const termsType = (v: SignedVersion) => k(`CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)${ADJUDICATION_T}Disclosure(string level)Remedy(string onReject)${SETTLEMENT_T}${TIMING_TS[v]}${TOKEN_AMOUNT_T}`);
+const termsType = (v: SignedVersion) => k(`CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)${ADJUDICATION_T}Disclosure(string level)Remedy(string onReject)${SETTLEMENT_TS[v]}${TIMING_TS[v]}${TOKEN_AMOUNT_T}`);
 const ROLES = ['primary', 'fallback', 'appeal'] as const;
 const OUTCOMES = ['accept', 'reject', 'escalate', 'cure'] as const;
 
@@ -67,7 +67,7 @@ export function commitmentIdOfView(t: J, v: SignedVersion = '0.9'): Hex {
   const grace = v === '0.8' ? [] : [m.rejectGraceSec];
   const timing = H(`bytes32, uint64, uint64, uint64, uint64, uint64, uint64, uint64, ${v === '0.8' ? '' : 'uint64, '}uint8, uint64, uint64, uint64`, [k(TIMING_TS[v]), m.offerExpiresAt, m.fundBy, m.deliverBy, m.judgeBy, m.fallbackBy, m.appealWindowSec, m.appealDecideSec, ...grace, m.maxSubmissions, m.disputeBy, m.disputeJudgeSec, m.disputeFallbackSec]);
   const adjudication = H('bytes32, address, address, address, bytes32, bytes32, bytes32, bytes32', [TH.adjudication, t.adjudicator, t.fallbackAdjudicator, t.appealAdjudicator, t.policyIdHash, amount(t.fee), t.registryHash, t.policyHash]);
-  const settlement = H('bytes32, bytes32, bytes32', [TH.settlement, k('guaranteed_on_decision'), token]);
+  const settlement = v === '0.8' ? H('bytes32, bytes32, bytes32', [k(SETTLEMENT_TS[v]), k('guaranteed_on_decision'), token]) : H('bytes32, bytes32, bytes32, bytes32', [k(SETTLEMENT_TS[v]), k('guaranteed_on_decision'), token, t.releaseHash]);
   return H('bytes32, bytes32, bytes32, bytes32, address, address, address, address, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, uint64', [
     termsType(v), t.schemaVersionHash, t.clubIdHash, t.rulebookHash, t.buyer, t.seller, t.buyerPaymentAddress, t.sellerPayoutAddress, t.deliverableHash, t.acceptanceHash, amount(t.price),
     adjudication, timing, settlement, t.remedyHash, t.disclosureHash, t.buyerKeyHash, t.nonce, t.createdAt,
@@ -80,7 +80,9 @@ const acceptanceHashOf = (id: Hex, t: J, a: J): Hex => {
 };
 const agreeHashOf = (id: Hex, buyer: string, a: J): Hex => H('bytes32, bytes32, address, bytes32, uint64', [TH.agree, id, buyer, a.nonce, a.expiresAt]);
 export const deliveryHashOfView = (id: Hex, d: J): Hex =>
-  H('bytes32, bytes32, uint8, bytes32, bytes32, bytes32, bytes32, uint64', [TH.delivery, id, d.attempt, d.ciphertextHash, d.plaintextSha256Hash, d.plaintextMimeHash, d.encryptedKeysHash, d.submittedAt]);
+  d.buyerSealedKeyHash === undefined
+    ? H('bytes32, bytes32, uint8, bytes32, bytes32, bytes32, bytes32, uint64', [TH.pastDelivery, id, d.attempt, d.ciphertextHash, d.plaintextSha256Hash, d.plaintextMimeHash, d.encryptedKeysHash, d.submittedAt])
+    : H('bytes32, bytes32, uint8, bytes32, bytes32, bytes32, bytes32, bytes32, bytes32, uint64', [TH.delivery, id, d.attempt, d.ciphertextHash, d.plaintextSha256Hash, d.plaintextMimeHash, d.encryptedKeysHash, d.buyerSealedKeyHash, d.proofsHash, d.submittedAt]);
 const decisionHashOf = (id: Hex, adjudicator: string, t: J, m: J): Hex => {
   const sealed = H('bytes32, bytes32, bytes32', [TH.sealedKey, k(m.keyScheme), k(m.keyCiphertext)]);
   const beacon = H('bytes32, bytes32, uint64, bytes32, bytes32', [TH.beacon, m.beaconSourceHash, m.beaconRound, m.beaconValue, keccak256(m.beaconSignature)]);
@@ -153,7 +155,7 @@ const termsShape = (v: SignedVersion): Shape => ({
   schemaVersion: 1, clubId: 1, rulebookHash: 1, buyer: 1, seller: 1, buyerPaymentAddress: 1, sellerPayoutAddress: 1, deliverable: 'hashed', acceptance: 'hashed', price: AMOUNT,
   adjudication: { adjudicator: 1, fallbackAdjudicator: 1, appealAdjudicator: 1, policyId: 1, fee: AMOUNT, registryHash: 1, policyHash: 1 },
   timing: { offerExpiresAt: 1, fundBy: 1, deliverBy: 1, judgeBy: 1, fallbackBy: 1, appealWindowSec: 1, appealDecideSec: 1, ...(v === '0.8' ? {} : { rejectGraceSec: 1 as const }), maxSubmissions: 1 },
-  settlement: { mode: 1, token: 1 }, remedy: { onReject: 1 }, disclosure: { level: 1 }, buyerEncryptionPublicKey: 1, nonce: 1, createdAt: 1, id: 1, signatures: { seller: 1 },
+  settlement: { mode: 1, token: 1, ...(v === '0.8' ? {} : { release: 1 as const }) }, remedy: { onReject: 1 }, disclosure: { level: 1 }, buyerEncryptionPublicKey: 1, nonce: 1, createdAt: 1, id: 1, signatures: { seller: 1 },
 });
 const prunedShape = (v: SignedVersion): Shape => ({ ...Object.fromEntries(Object.entries(termsShape(v) as { [key: string]: Shape }).filter(([k]) => k !== 'deliverable' && k !== 'acceptance')), prunedTerms: { deliverableHash: 1, acceptanceHash: 1 } });
 const exact = (v: J, s: Shape): boolean =>

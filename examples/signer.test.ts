@@ -432,7 +432,8 @@ describe('the review and red team of PR 555: each finding, as an attack that now
     const { c, s } = await signer();
     const t = () => termsFor(c), base = Math.floor(Date.now() / 1000) * 1000;
     const cases: Array<[string, J, string]> = [
-      ['settlement.mode', { ...t(), settlement: { mode: 'optimistic', token: 'tUSD' } }, 'B6'],
+      ['settlement.mode', { ...t(), settlement: { mode: 'optimistic', token: 'tUSD', release: 'on_decision_and_key' } }, 'B6'],
+      ['settlement.release', { ...t(), settlement: { mode: 'guaranteed_on_decision', token: 'tUSD', release: 'on_decision' } }, 'B6'],
       ['remedy.onReject', { ...t(), remedy: { onReject: 'partial_refund' } }, 'B6'],
       ['disclosure.level', { ...t(), disclosure: { level: 'private' } }, 'B6'],
       ['timing.appealWindowSec', termsFor(c, { timing: { appealWindowSec: 60 } }), 'B6'],
@@ -443,7 +444,7 @@ describe('the review and red team of PR 555: each finding, as an attack that now
       ['fallbackBy', termsFor(c, { createdAt: base, timing: { fallbackBy: iso(base + 3_660_000 + 3_601_000) } }), 'B8'],
       ['judgeBy before deliverBy', termsFor(c, { createdAt: base, timing: { judgeBy: iso(base + 3_599_000) } }), 'B8'],
       ['offerExpiresAt after fundBy', termsFor(c, { createdAt: base, timing: { offerExpiresAt: iso(base + 300_000), fundBy: iso(base + 200_000) } }), 'B8'],
-      ['settlement.token', { ...t(), settlement: { mode: 'guaranteed_on_decision', token: 'TUSD' } }, 'B12'],
+      ['settlement.token', { ...t(), settlement: { mode: 'guaranteed_on_decision', token: 'TUSD', release: 'on_decision_and_key' } }, 'B12'],
       ['adjudication.fee.token', termsFor(c, { adjudication: { fee: { token: 'TUSD', amount: c.reviewers.fee } } }), 'B12'],
       ['price.token in other case', termsFor(c, { token: 'TUSD' }), 'B12'],
       ['price.token as a list', { ...t(), price: { token: ['tUSD'], amount: '9000000' } }, 'request'],

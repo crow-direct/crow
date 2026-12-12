@@ -41,7 +41,7 @@ const TERMS: J = {
     policyHash: `0x${'33'.repeat(32)}`,
   },
   timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-12T11:00:00Z', judgeBy: '2026-11-12T11:10:00Z', fallbackBy: '2026-11-12T11:20:00Z', appealWindowSec: 0, appealDecideSec: 600, rejectGraceSec: 0, maxSubmissions: 1 },
-  settlement: { mode: 'guaranteed_on_decision', token: ASSET },
+  settlement: { mode: 'guaranteed_on_decision', token: ASSET, release: 'on_decision_and_key' },
   remedy: { onReject: 'full_refund' },
   disclosure: { level: 'public' },
   buyerEncryptionPublicKey: 'buyer-x25519-public-key',

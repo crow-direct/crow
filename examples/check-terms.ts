@@ -8,7 +8,7 @@ import { checkRefusal } from './refused-checks.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface Warning {
-  kind: 'placeholder' | 'pattern' | 'check' | 'price' | 'size';
+  kind: 'placeholder' | 'pattern' | 'check' | 'price' | 'size' | 'release';
   path: string;
   found: string;
   why: string;
@@ -160,6 +160,10 @@ export function checkTerms(doc: J): Warning[] {
   placeholders(doc, isTemplate, rest);
   for (const [body, prefix] of [[doc, ''], [doc?.terms, 'terms.'], [doc?.submit?.body, 'submit.body.']] as const) {
     if (!isRecord(body)) continue;
+    if ((body.settlement?.release ?? body.release) === 'on_decision') {
+      const path = body.settlement?.release === undefined ? `${prefix}release` : `${prefix}settlement.release`;
+      rest.push({ kind: 'release', path, found: 'on_decision, the rule that lets a delivery commit no key for the buyer', why: 'an adjudicator that accepts then makes the key, and nothing on chain checks it. It is for one file sold to many buyers; for work made for one buyer use on_decision_and_key, the default' });
+    }
     if (body.price !== undefined) money(body.price, `${prefix}price`, prices);
     if (body.fee !== undefined) money(body.fee, `${prefix}fee`, prices);
     if (body.adjudication?.fee !== undefined) money(body.adjudication.fee, `${prefix}adjudication.fee`, prices);

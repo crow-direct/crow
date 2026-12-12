@@ -88,7 +88,7 @@ describe('ref/standing.txt against the code (T-605)', () => {
     expect(page).toContain(`a kind 2 blob of ${size(blob)} bytes`);
     expect(stated('a kind 2 blob of', at)).toBe(keccak256(blob));
     const d = standingDeliveryFor(withDelivery, commitmentId(takeTerms(withDelivery, fill, ex.seller)))!;
-    expect(Object.keys(d).sort()).toEqual(['attempt', 'ciphertext', 'commitmentId', 'encryptedKeys', 'plaintextMime', 'plaintextSha256', 'submittedAt']);
+    expect(Object.keys(d).sort()).toEqual(['attempt', 'buyerSealedKeyHash', 'ciphertext', 'commitmentId', 'encryptedKeys', 'plaintextMime', 'plaintextSha256', 'proofs', 'submittedAt']);
     expect(deliveryHash({ ...d, signature: '0x00' } as never)).toMatch(/^0x[0-9a-f]{64}$/);
   });
 });

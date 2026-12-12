@@ -253,7 +253,8 @@ Resubmission after a reject is not supported in Phase 1 (`maxSubmissions = 1`): 
    - Core and the operators require envelopes for the three adjudicators and accept a delivery without one for the buyer (ADR-0040 section 2). A seller's standing offer leaves the buyer's envelope out, so that one delivery of a finished file serves every buyer who takes the offer.
    - Without the buyer's envelope, the buyer gets `K` only with an adjudicator's accept (step 4). Core refuses an early accept and a settlement that releases the key on such a delivery, with the reason, so SimChain refuses them. On a chain the rules contract's simulation reverts both (`BadKeyProof`) before the operator sends anything. A settlement that keeps the key stays open.
 6. On reject, `K` is never released to the buyer.
-7. The settlement layer cannot check that the released `K` decrypts the committed plaintext. No appeal can carry `K`: the buyer holds the signed decision and the judgment record as its evidence (D26).
+7. In the next contract version the seller's signed delivery commits the buyer's sealed `K` by its hash, and settlement releases no other (ADR-0046). The adjudicator recomputes it from the `K` that opened the work before it accepts. A standing delivery commits none, under terms that say `release` `on_decision`.
+8. The settlement layer cannot check that the released `K` decrypts the committed plaintext. No appeal can carry `K`: the buyer holds the signed decision and the judgment record as its evidence (D26).
 
 In `settle_after_window`, capture would happen after the decision, and a key published at the decision would be readable at once. That mode needs its own key-release design before Phase 4.
 

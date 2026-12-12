@@ -115,6 +115,8 @@ function writeCard(state: State, records: StandingRecord[], dropped: string[] = 
   return file;
 }
 
+const ON_DECISION = 'on_decision: one finished file serves every buyer, so it commits no key to any of them. The adjudicator that accepts makes each buyer\'s key, and nothing on chain checks it. A buyer that wants a committed key asks for work made for it.';
+
 function previewLine(c: Call, seller: Address, holding: string, file: boolean): Record<string, unknown> {
   return {
     step: 'preview',
@@ -246,11 +248,13 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
   const shownTemplate = keep?.template ?? templateFrom(terms, { rules, expiresAt, offerId });
   const hashOf = (id: string, t: StandingOffer, sha: string | undefined) => keccak256(stringToBytes(jcs({ chainId, rules, seller, key: keyAddress, offerId: id, expiresAt: t.expiresAt, terms: t.terms, file: sha ?? null })));
   const shownHash = hashOf(offerId, shownTemplate, keep ? keep.template.delivery?.plaintextSha256 : fileSha);
+  const finished = keep ? keep.template.delivery !== undefined : !!file;
+  const shown = exampleOf(shownTemplate, seller, createdAt).terms;
   const expect = c.flags.get('--expect');
   if (preview || (!keep && expect === undefined)) {
     const approve = ['--offer-id', offerId, '--expires', shownTemplate.expiresAt, '--expect', shownHash, ...(c.flags.has('--replace') ? ['--replace'] : [])].join(' ');
     if (!keep) keepShown(c.folder, { hash: shownHash, offerId, expiresAt: shownTemplate.expiresAt, replace: c.flags.has('--replace') });
-    c.say({ ...previewLine(c, seller, holding, !keep && !!file), offerId, seller, key: keyAddress, expiresAt: shownTemplate.expiresAt, ...(keep ? { kept: templateHash(keep.template), ...driftAdvice } : { approve, next: `Show the person the example: every take is these terms with the buyer's own fields, binding until ${shownTemplate.expiresAt}. On their yes, run publish again with: ${approve}` }), ...(file ? { file: { path: ready, bytes: file.bytes!.length } } : { delivery: 'work done after funding: deliver delivers each take' }), example: exampleOf(shownTemplate, seller, createdAt).terms, sent: 'nothing: nothing is signed or sent before the person approves the example.' });
+    c.say({ ...previewLine(c, seller, holding, !keep && !!file), offerId, seller, key: keyAddress, expiresAt: shownTemplate.expiresAt, ...(keep ? { kept: templateHash(keep.template), ...driftAdvice } : { approve, next: `Show the person the example: every take is these terms with the buyer's own fields, binding until ${shownTemplate.expiresAt}. On their yes, run publish again with: ${approve}` }), ...(file ? { file: { path: ready, bytes: file.bytes!.length } } : { delivery: 'work done after funding: deliver delivers each take' }), example: finished ? { ...shown, settlement: { ...shown.settlement, release: 'on_decision' } } : shown, ...(finished ? { release: ON_DECISION } : {}), sent: 'nothing: nothing is signed or sent before the person approves the example.' });
     return preview ? 0 : 3;
   }
   if (expect !== undefined && expect !== shownHash) {

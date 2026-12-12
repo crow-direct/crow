@@ -24,7 +24,7 @@ const RULES = A('7'), TOKEN = A('a');
 const pin: Pin = pinOf({ chainId: 31337, fromBlock: 0, token: { address: TOKEN, name: 'Test USDC', version: '2', symbol: 'tUSDC', decimals: 6 }, escrow: A('8'), erc3009Collector: A('9'), multicall: A('c'), rules: RULES, beacon: A('d'), expiryMarginSec: 86_400 } as J);
 const example = JSON.parse(readFileSync(join(root, 'spec/examples/commitment.example.json'), 'utf8'));
 const { id: _id, signatures: _s, adjudicatorAcceptance: _a, ...exampleTerms } = example; // eslint-disable-line @typescript-eslint/no-unused-vars
-const baseTerms = { ...exampleTerms, price: { ...example.price, token: TOKEN }, adjudication: { ...example.adjudication, fee: { ...example.adjudication.fee, token: TOKEN } }, settlement: { mode: 'guaranteed_on_decision', token: TOKEN } } as CommitmentTerms;
+const baseTerms = { ...exampleTerms, price: { ...example.price, token: TOKEN }, adjudication: { ...example.adjudication, fee: { ...example.adjudication.fee, token: TOKEN } }, settlement: { mode: 'guaranteed_on_decision', token: TOKEN, release: 'on_decision_and_key' } } as CommitmentTerms;
 
 const key = privateKeyToAccount('0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d');
 async function entry(o: { salt?: Hex32; signer?: typeof key; offerId?: string; rules?: Address } = {}): Promise<StandingEntry> {

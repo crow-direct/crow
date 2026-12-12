@@ -32,7 +32,7 @@ const termsOf = (buyer: string, seller: string, nonce = `0x${'44'.repeat(32)}`) 
   price: { token: ASSET, amount: '25000000' },
   adjudication: { adjudicator: DEMO_PRIMARY, fallbackAdjudicator: '0x0000000000000000000000000000000000000b0b', appealAdjudicator: '0x0000000000000000000000000000000000000c0c', policyId: 'demo-policy', fee: { token: ASSET, amount: '1000000' }, registryHash: `0x${'22'.repeat(32)}`, policyHash: `0x${'33'.repeat(32)}` },
   timing: { offerExpiresAt: '2026-11-06T07:41:41Z', fundBy: '2026-11-06T07:56:41Z', deliverBy: '2026-11-07T07:26:41Z', judgeBy: '2026-11-07T07:27:41Z', fallbackBy: '2026-11-07T07:28:41Z', appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: 0, maxSubmissions: 1 },
-  settlement: { mode: 'guaranteed_on_decision', token: ASSET }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
+  settlement: { mode: 'guaranteed_on_decision', token: ASSET, release: 'on_decision_and_key' }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
   buyerEncryptionPublicKey: 'A'.repeat(43), nonce, createdAt: '2026-11-06T07:26:41Z',
 });
 

@@ -1,7 +1,7 @@
 import { concat, keccak256, recoverTypedDataAddress, stringToHex, type Hex } from 'viem';
 import type { Agent } from './agent.ts';
 import { reason, retry, short, type Run } from './e2e-run.ts';
-import { commitmentIdOf, jcs, jcsHash, openEnvelopeKey, sealKeyTo, TYPES, type Domain } from './verify.ts';
+import { commitmentIdOf, jcs, jcsHash, openEnvelopeKey, sealForBuyer, TYPES, type Domain } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -155,7 +155,7 @@ export class RoundAdjudicator {
     let keyForBuyer: J;
     if (outcome === 'accept') {
       const { items } = await retry(() => this.agent.call('GET', `/v1/commitments/${id}/key?recipient=${this.address}`));
-      const sealed = sealKeyTo(openEnvelopeKey(items, this.address, this.agent.encryptionSecretKey), terms.buyer, terms.buyerEncryptionPublicKey);
+      const sealed = await sealForBuyer(openEnvelopeKey(items, this.address, this.agent.encryptionSecretKey), terms);
       keyForBuyer = { scheme: sealed.scheme, ciphertext: sealed.ciphertext };
     }
     const a = terms.adjudication;

@@ -74,6 +74,7 @@ export function termsTuple(t: J) {
       appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), rejectGraceSec: BigInt(t.timing.rejectGraceSec), maxSubmissions: Number(t.timing.maxSubmissions),
       disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n,
     },
+    releaseHash: str(t.settlement.release),
     remedyHash: hashStruct({ types: TYPES, primaryType: 'Remedy', data: t.remedy }),
     disclosureHash: hashStruct({ types: TYPES, primaryType: 'Disclosure', data: t.disclosure }),
     buyerKeyHash: str(t.buyerEncryptionPublicKey),

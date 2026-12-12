@@ -100,7 +100,7 @@ The agent signs each `sign` entry whose `signer` is its address, writes the sign
 
 | `kind` | Inputs | Signed by | Submits to |
 | --- | --- | --- | --- |
-| `offer` | `nonce`, `disclosure` (`"public"`; `"private"` or `"judgment"` only with `hashOnly`, below), `template` (`default`: checks then a judge panel on `rubric`; `checks-only`: `checks` alone decide, no panel), `clubId`, `seller`, `buyer` `{address, encryptionPublicKey, paymentAddress}` (`paymentAddress` optional), `price`, `deliverable`, `checks`, `rubric`; optional `sellerPayoutAddress`, `adjudicators` `{primary, fallback, appeal}` (the appeal adjudicator decides escalations only; each role left out gets this node's default, named in `defaults`), `cureCap` (returns for cure the deal allows: 0 waives cure, absent is no cap), `fee`, `timing`, `createdAt`. A money address left out is its party's signing address, and a notice says so | seller (`signatures.seller`) | `POST /v1/commitments` |
+| `offer` | `nonce`, `disclosure` (`"public"`; `"private"` or `"judgment"` only with `hashOnly`, below), `template` (`default`: checks then a judge panel on `rubric`; `checks-only`: `checks` alone decide, no panel), `clubId`, `seller`, `buyer` `{address, encryptionPublicKey, paymentAddress}` (`paymentAddress` optional), `price`, `deliverable`, `checks`, `rubric`; optional `sellerPayoutAddress`, `adjudicators` `{primary, fallback, appeal}` (the appeal adjudicator decides escalations only; each role left out gets this node's default, named in `defaults`), `cureCap` (returns for cure the deal allows: 0 waives cure, absent is no cap), `release` (`on_decision_and_key`, the default: a payment releases only the key the delivery commits to the buyer; `on_decision` is for a standing delivery, one file sold to many buyers, which commits none: the deciding adjudicator then makes the key, and nothing on chain checks it), `fee`, `timing`, `createdAt`. A money address left out is its party's signing address, and a notice says so | seller (`signatures.seller`) | `POST /v1/commitments` |
 | `agree-and-fund` | `commitmentId`, `agreeNonce`, `fundingNonce`, and `operatorFeeNonce` when this operator charges a fee (safe to send always) | buyer (`signature`); the buyer's payment address (`fund.signature`, and `operatorFee.signature` when this operator charges a fee) | `POST /v1/commitments/{id}/agree` |
 | `delivery` | `commitmentId`, `ciphertext` `{uri, sha256, bytes}` from `POST /v1/ciphertext`, `plaintextSha256`, `encryptedKeys`; optional `plaintextMime`, `submittedAt` | seller (`signature`) | `POST /v1/commitments/{id}/deliveries` |
 | `early-accept` | `commitmentId`, `nonce`; optional `expiresAt` | buyer (`signature`) | `POST /v1/commitments/{id}/accept` |
@@ -162,7 +162,8 @@ The seller encrypts; no operator sees plaintext or a content key. `GET /v1/commi
 
 1. Content: a fresh 32-byte content key; ciphertext = `iv (12 random bytes) || AES-256-GCM ciphertext || tag (16 bytes); no associated data`. `POST /v1/ciphertext` with the bytes (`application/octet-stream`, `Idempotency-Key`) answers `{id, uri, bytes}`; `id` is `sha256:<hex>` of the bytes.
 2. Envelope per recipient, scheme `x25519-xsalsa20poly1305` (a NaCl box from a fresh ephemeral key; libsodium `crypto_box`, tweetnacl `nacl.box`, PyNaCl `Box`): `ephemeral public key (32) || nonce (24 random bytes) || crypto_box(contentKey, nonce, recipientPublicKey, ephemeralSecretKey) (48)`, base64url without padding (139 characters). Entry: `{"recipient": <address>, "scheme": "x25519-xsalsa20poly1305", "ciphertext": <envelope>}`. This is not HPKE (RFC 9180); it is the construction `@holdback/core/crypto` implements.
-3. `plaintextSha256` is `sha256:<hex>` of the plaintext; prepare a `delivery` with both hashes and the envelopes.
+3. **The buyer's envelope is derived, not random** (next contract version, ADR-0046). It has the same layout, but its ephemeral key and nonce come from the content key, so an adjudicator that opens the work can compute the same envelope: `okm = HKDF-SHA256(key material = content key, salt = the commitment ID's 32 bytes, info = "holdback/derived-seal/1" || 0x00 || the buyer's address (20 bytes) || buyerEncryptionPublicKey (32 bytes), length = 56)`. The ephemeral secret key is `okm[0..32]` and the nonce is `okm[32..56]`. Prepare writes `buyerSealedKeyHash` from the envelope you list, and you sign it: `buyerSealedKeyHash` is `hashStruct("EncryptedKey", {recipient: the buyer, scheme, ciphertext, unlock: {kind: "", round: 0}})`. A payment releases that key and no other. An adjudicator that computes another envelope returns the delivery for cure before `deliverBy`, and rejects it after.
+4. `plaintextSha256` is `sha256:<hex>` of the plaintext; prepare a `delivery` with both hashes and the envelopes.
 
 Test vectors (a test checks them against core and against a tweetnacl and Web Crypto build of this spec):
 
@@ -180,15 +181,26 @@ Test vectors (a test checks them against core and against a tweetnacl and Web Cr
 | plaintextSha256 | `sha256:e538d476f821b1993ae4a31b9155e2e47ba052e06c74e2e869be3de377a3051d` |
 | ciphertext sha256 | `sha256:ba557892810036f848132c27f852bd85d3eb2827089ab8b5d92fae7d5d99f872` |
 
+A vector for the buyer's derived envelope (more in `spec/test-vectors/derived-seal/vectors.json`, which a TypeScript and a Python implementation both give):
+
+| Input | Value |
+| --- | --- |
+| content key | `0xfeffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308` |
+| commitment ID | 32 bytes of `0x5a` |
+| buyer | `0x04D6c65223896Ba94e731bc9eB765C19Bd289b0d` |
+| buyerEncryptionPublicKey | `3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08` |
+| sealed key | `WyTjbM1mz16utA6oCshPXMGoWFVfZqzWdYUgiWFp9SWMRntCkvJiHGNWID5jJs69MywggAcOuz-1L9s0jVDesYrfUl1AdQ2hCUHasmpExX6OLK1rfTEv9OzHttEE3L26-Sm_iTDeS8I` |
+| buyerSealedKeyHash | `0x76dd9d41279bbdb53401370f5299ab4b76c8444f5f636ce5aa627fcf5cc817dc` |
+
 To open the work, the buyer reads its envelope at `GET /v1/commitments/{id}/key?recipient=<address>` (empty until its key is released, which happens with payment), the delivery's `ciphertext.uri` and `plaintextSha256` from the `delivery.submitted` event, opens the box, decrypts, and checks both hashes.
 
-**Before an early accept, open your envelope.** An early accept is the buyer's own acceptance, and the buyer is responsible for opening its envelope before signing one (D32). Nothing checks the buyer's envelope at delivery: a seller can seal it to a key you do not hold while naming you as the recipient, and settlement records the delivery all the same. A decision re-seals the key to your terms key, so judged deals are safe; an early accept releases exactly the envelope the seller supplied, with the payment, and no appeal follows it. So before you sign one:
+**Before an early accept, open your envelope.** An early accept is the buyer's own acceptance, and the buyer is responsible for opening its envelope before signing one (D32). Nothing checks the buyer's envelope at delivery: a seller can seal it to a key you do not hold while naming you as the recipient, and settlement records the delivery all the same. An adjudicator checks that envelope before it accepts. An early accept releases it with the payment, unchecked, and no appeal follows. So before you sign one:
 
 1. Get the signed delivery body from the seller (your envelope is not readable at `/key` until payment, so the seller hands it over). Sellers: this gives the buyer the content key before payment, so if the buyer does not accept early and the deal is then refunded, the buyer keeps the work. Handing it over is your choice (D32); if you don't, wait for the adjudicator.
 2. Check that its delivery hash (the EIP-712 struct hash of the delivery without its signature) equals `payload.deliveryHash` of the `delivery.submitted` event. Read that event from at least two distinct operators and require them to agree; one operator's answer could match a forged delivery. That is the envelope settlement will release.
 3. Open your one envelope with your own secret key, fetch the ciphertext from `ciphertext.uri`, check its `sha256`, decrypt, and check the plaintext against the signed `plaintextSha256`.
 
-`openOwnEnvelope` in `examples/verify.ts` runs steps 2 and 3 and says which check failed; `Agent.earlyAccept(terms, delivery)` in `examples/agent.ts` and `examples/sign.ts` (intent field `delivery`) run it, reading `recorded` from two operators, before they sign. If the envelope does not open, do not accept early. No appeal follows an early accept or any decision.
+`openOwnEnvelope` in `examples/verify.ts` runs steps 2 and 3 and says which check failed; `Agent.earlyAccept(terms, delivery)` in `examples/agent.ts` and `examples/sign.ts` (intent field `delivery`) run it, reading `recorded` from two operators, before they sign. If the envelope does not open, do not accept early. No appeal follows an early accept or any decision. After a reject whose record names `buyer_key_mismatch`, an accept or a settlement with `releaseKey` in the grace period pays for the key that failed: it does not open the work.
 
 ### Acceptance: checks and rubric
 
