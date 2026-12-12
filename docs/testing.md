@@ -129,7 +129,7 @@ An adversarial run only tests the protocol if no party can sign as another. A ru
 | `typecheck, lint, spec, snap` | `pnpm typecheck`, `pnpm lint`, `pnpm validate:spec`, `pnpm snap` |
 | `docs tests` | Only on a pull request that changes nothing but `docs/` and root Markdown files: the test files the job names (T-521). It stands in for the static job, the test shards and the contracts, anvil and formal jobs; `check` and `gitleaks` still run |
 | `test (i/4)` | `pnpm build`, then `pnpm test --shard=i/4`, four shards. The test, anvil and docs-tests jobs restore the TypeScript build output that the latest `main` push saved, so `tsc -b` rebuilds only what changed; the static job always builds from clean |
-| `contracts (forge test)` | `forge test` in `contracts/` (T-203) |
+| `contracts (forge test, unit)`, `(…, differential)` and `(…, the rest)` | `forge test` in `contracts/` (T-203), in three parts that run at once: `test/unit/`, `test/differential/`, and every other test path. Together they run every test once |
 | `anvil tests, settlement` and `anvil tests, world` | The vitest suites that need anvil, in two legs whose files the job lists; any skipped test fails the job (T-205, T-035, T-313) |
 | `formal (TLC)` | `formal/check.sh`, only when `formal/` or `ci.yml` changed: on pull requests `safety` (the `safety-*` configs of `formal/phase-one/` and `formal/full/`, with the reach witnesses in `formal/reach.list`) and `broken/`; on pushes to `main` every config, liveness included (T-204) |
 | `check` | Fails unless every job the changed files call for succeeded. |

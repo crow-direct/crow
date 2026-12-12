@@ -287,8 +287,8 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
       },
       whatIf: {
         formalOnItsInputs: whatIfSkip(/^formal \(TLC\)$/, FORMAL_INPUTS),
-        contractsOnItsInputs: whatIfSkip(/^contracts \(forge test\)$/, CONTRACTS_INPUTS),
-        docsOnlySkipsChainAndFormal: whatIfSkip(/^(formal \(TLC\)|contracts \(forge test\)|anvil tests, )/, null, (r) => r.kind === 'docs' || r.kind === 'tasks'),
+        contractsOnItsInputs: whatIfSkip(/^contracts \(forge test(, [^)]+)?\)$/, CONTRACTS_INPUTS),
+        docsOnlySkipsChainAndFormal: whatIfSkip(/^(formal \(TLC\)|contracts \(forge test|anvil tests, )/, null, (r) => r.kind === 'docs' || r.kind === 'tasks'),
       },
     },
     pullRequests: {
