@@ -164,8 +164,8 @@ library HoldbackTypes {
     }
 
     /// @notice A MutualSettlement the buyer and the seller both sign.
-    /// @dev `hasDelivery`, `deliveryHash`: the delivery it settles, which after a delivery must be the posted one; a
-    ///      settlement without a delivery applies only in Held. `payouts`: must add up to the price. `releaseKey`:
+    /// @dev `hasDelivery`, `deliveryHash`: the delivery it settles, which after a delivery must be the posted one, or
+    ///      late work after a return; one without a delivery applies only in Held. `payouts`: add up to the price. `releaseKey`:
     ///      releases the buyer's envelope from the named delivery. `expiresAt`: it applies only before it. `nonce`:
     ///      signed only.
     struct Mutual {

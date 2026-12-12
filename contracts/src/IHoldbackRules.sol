@@ -66,8 +66,8 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///           when `rejectGraceSec` is 0, else when the grace period ends (`triggerRefund`), unless the buyer accepted
 ///           (the price to the payout address) or both parties settled (the price split; the fee stays paid).
 ///         - Early accept: the price to the payout address, the fee back to the payment address.
-///         - Mutual settlement: the seller's share to the payout address, the rest and the whole fee back to the
-///           payment address.
+///         - Mutual settlement: the seller's share to the payout address, the rest back to the payment address, and
+///           the whole fee too unless a reject already paid it.
 ///         - Reclaim and default: price + fee back to the payment address.
 ///         No address other than these two and the deciding adjudicator receives funds. The buyer's sealed content key
 ///         is emitted (`KeyReleased`) only with an accept or an early accept, which pay the seller, or in a mutual
@@ -77,7 +77,7 @@ interface IHoldbackRules {
 
     /// @notice Where a deal stands. Stages move forward, in this order, with one exception: a cure returns Delivered
     ///         to Held before `deliverBy`. A closed stage never changes.
-    /// @dev `None`: not funded (nothing stored). `Held`: funded, nothing delivered on chain. `Delivered`: the
+    /// @dev `None`: not funded (nothing stored). `Held`: funded, with no delivery to judge. `Delivered`: the
     ///      delivery landed; the primary's turn. `FallbackJudging`: the primary missed `judgeBy` and someone
     ///      triggered the fallback; the fallback's turn. `Escalated`: the primary or the fallback escalated; the appeal
     ///      adjudicator's turn. `Released`: closed, the seller paid. `Refunded`: closed, the price back to the
@@ -179,7 +179,7 @@ interface IHoldbackRules {
     /// @param reason The decision's judgment record hash.
     event JobRejected(bytes32 indexed jobId, address indexed rejector, bytes32 reason);
 
-    /// @notice `reclaim` closed an undelivered deal.
+    /// @notice `reclaim` closed a deal with no delivery, or whose last one was returned for cure.
     /// @param jobId The commitment ID.
     event JobExpired(bytes32 indexed jobId);
 
@@ -221,7 +221,7 @@ interface IHoldbackRules {
     /// @param outcome `H.OUTCOME_ACCEPT`, `H.OUTCOME_REJECT`, `H.OUTCOME_ESCALATE` or `H.OUTCOME_CURE`.
     /// @param judgmentRecordHash The hash of the adjudicator's judgment record, kept off chain.
     /// @param seed The panel seed: the preimage of the primary's seed commitment, or the beacon-derived seed of the
-    ///        fallback or the appeal adjudicator.
+    ///        fallback or the appeal adjudicator; zero on a cure.
     event Decided(
         bytes32 indexed id,
         address indexed adjudicator,
@@ -364,7 +364,7 @@ interface IHoldbackRules {
     function KEY_AFTER_REJECT() external view returns (uint8);
 
     /// @notice The fee share, in basis points, a mutual settlement pays the sitting adjudicator: 0. A settlement
-    ///         returns the whole fee to the buyer's payment address.
+    ///         returns the whole fee to the buyer's payment address, unless a reject already paid it.
     function MUTUAL_FEE_SHARE_BPS() external view returns (uint256);
 
     /// @notice The Commerce Payments AuthCaptureEscrow that holds every deal's funds, with this contract as
@@ -531,8 +531,8 @@ interface IHoldbackRules {
     ///      - `InvalidMessage` when `afterReject` is true outside Rejected or false in it, when the message's attempt or
     ///        delivery hash is not the carried delivery's, or when the carried delivery is not the posted one;
     ///      - `BadKeyProof` when `k` is not the key the delivery commits;
-    ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the price is above 0: the call has
-    ///        no deadline of its own, but the escrow refuses the capture;
+    ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the price is above 0: in
+    ///        Delivered the call has no deadline of its own, but the escrow refuses the capture;
     ///      - the escrow's `ZeroAuthorization` when the price is 0, the fee is above 0 and the payment address has
     ///        already reclaimed the hold after the escrow's expiry: the escrow refuses the void of the fee.
     ///      Emits `JobSubmitted` (in Held, and `Redelivered` after a return), `JobCompleted`, `PaymentReleased`,
@@ -541,7 +541,7 @@ interface IHoldbackRules {
     /// @param t The deal's settlement view.
     /// @param m The buyer's signed early accept.
     /// @param dv The delivery the buyer opened.
-    /// @param sellerSignature The seller's signature over `dv`, when the deal is in Held; ignored otherwise.
+    /// @param sellerSignature The seller's signature over `dv`, in Held when `dv` is not yet posted; ignored otherwise.
     /// @param k The content key sealed to the buyer, as the delivery commits it.
     function earlyAccept(
         H.Terms calldata t,
@@ -571,8 +571,8 @@ interface IHoldbackRules {
     ///      - `BadSignature` when the buyer's or the seller's signature fails;
     ///      - `BadKeyProof`, with `releaseKey`, when `dv` is not the named delivery or `k` is not the key it commits;
     ///      - the escrow's `AfterAuthorizationExpiry` from the escrow's expiry when the seller's share is above 0, and
-    ///        its `ZeroAuthorization` when the payment address has already reclaimed the hold: the call has no
-    ///        deadline of its own.
+    ///        its `ZeroAuthorization` when the payment address has already reclaimed the hold: outside
+    ///        Rejected the call has no deadline of its own.
     ///      Emits `PaymentReleased` (when the seller's share is above zero), `Refunded` (when anything is returned),
     ///      `MutuallySettled`, and `KeyReleased` with `releaseKey`.
     /// @param t The deal's settlement view.

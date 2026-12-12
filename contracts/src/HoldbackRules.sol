@@ -34,7 +34,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @inheritdoc IHoldbackRules
     /// @dev The rulebook's `adjudicatorFeeShareAfterDeliveryBps` is not on chain, so its default of 0 applies. No code
-    ///      here reads the constant: `_payOut` returns the whole fee. `Postings.fuzz.t.sol` fails if it leaves 0.
+    ///      here reads the constant: `_payOut` returns any fee still held. `Postings.fuzz.t.sol` fails if it leaves 0.
     uint256 public constant MUTUAL_FEE_SHARE_BPS = 0;
 
     /// @dev 9999-12-31T23:59:59-23:59 in unix seconds: the last instant an RFC 3339 timestamp can state (a four-digit
@@ -224,7 +224,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @inheritdoc IHoldbackRules
     /// @dev RF-2 (T-375): the deal's word is read once, here, into `d`, and every path writes it once, in
-    ///      `_firstInstance` or `_escalationDecision`, before any token moves. No helper reads or writes the word in
+    ///      `_firstInstance`, `_escalationDecision` or `_returnForCure`, before any token moves. No helper touches it in
     ///      between: `_acceptDelivery` stores only the delivery's hash, and the attempt travels in `d`.
     function decide(H.Terms calldata t, H.Decision calldata m, H.Delivery calldata dv, bytes calldata sellerSignature)
         external
@@ -361,8 +361,8 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     }
 
     /// @dev guaranteed_on_decision: the money moves at the decision. Accept: price to the seller's payout address and
-    ///      the fee to the decider. Reject: a fee-only capture to the decider, then void returns the price to the buyer's
-    ///      payment address (ADR-0003, ADR-0033).
+    ///      the fee to the decider. Reject: a fee-only capture to the decider; then, with no grace period, void returns
+    ///      the price to the buyer's payment address (ADR-0003, ADR-0033, ADR-0048).
     function _settleDecision(bytes32 id, H.Terms calldata t, address adjudicator, H.Decision calldata m) internal {
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
         if (m.outcome == H.OUTCOME_ACCEPT) {
@@ -487,8 +487,8 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             _capture(pi, toSeller, 0, address(0));
             emit PaymentReleased(id, t.seller, toSeller);
         }
-        // Everything still held (the buyer's payouts and the whole fee, MUTUAL_FEE_SHARE_BPS being 0) goes back to
-        // the buyer's payment address.
+        // Everything still held (the buyer's payouts, and the whole fee unless a reject paid it) goes back to the
+        // buyer's payment address. MUTUAL_FEE_SHARE_BPS is 0.
         uint256 rest = (feePaid ? t.price : pi.maxAmount) - toSeller;
         if (rest > 0) {
             _void(pi);
