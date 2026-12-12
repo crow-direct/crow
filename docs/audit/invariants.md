@@ -107,6 +107,8 @@ The contract refuses at funding terms whose deadlines are not strictly ordered `
 | `SignersHoldNothing` | invariant | both | A signing address apart from its money address holds nothing | `invariant_signingAddressesMoveNoMoney` |
 | `OfferEnds` | liveness | full; SimChain only | Every offer ends, expired or paid out | none: not in phase one |
 
+On `contracts-next` the model also has the return for cure and the grace period after a reject, with four more properties: `DeliveryFitsStage`, `GraceOnlyByTerms`, `RejectStands` and `MessageFits` (`formal/README.md`, "Properties"). The deployed contracts have neither; a deal with no grace period and no cure is the machine described here.
+
 `formal/README.md` lists each planted fault with the property it must fail ("Configs") and maps each phase-one action and variable to a contract line ("Model to code: phase one"), and the full profile to SimChain ("Model to code: full profile"). Its citations are pinned at the lane's commit `74fa299`, before the freeze, and are not yet pinned at the tag `contracts-phase-one-1`. Not in phase one: the model's `Expire` and `ApplyDefault` steps, which the phase-one profile disables.
 
 ### Where the model and the contract differ
@@ -115,12 +117,11 @@ An auditor comparing the phase-one profile with the contract will find these [do
 
 | The phase-one profile | The contract |
 | --- | --- |
-| Treats a signature as "the named actor took the step": no message expiry, no replay | Checks EIP-712 signatures and every message's expiry |
-| Has no delivery hash | Every decision, early accept and settlement after a delivery names the posted one |
+| Treats a signature as "the named actor took the step", except an early accept or a settlement signed ahead: no message expiry, no replay | Checks EIP-712 signatures and every message's expiry |
+| Knows whether a message names the posted delivery, not its hash | Every decision, early accept and settlement after a delivery names the posted one |
 | Has no `attempt`, `t1` or posted delivery hash | Stores all three in the word and `deliveryHashOf` |
 | Has no beacon round or margin | Fixes each panel's round with `BEACON_MARGIN` (`BeaconMargin.t.sol`) |
 | Uses fixed amounts | Takes other branches for a zero price or fee (`ZeroPrice.t.sol`) |
-| Does not record the split the parties signed | Pays the signed split (`_payOut`) |
 | Never lets an address coincide with an adjudicator | Allows it |
 | Has no contract signer that changes its answer | Calls ERC-1271 signers in every check |
 | Makes the offer, the acceptance and the agreement three steps | Checks all three in one call (`agreeAndFund`) |
