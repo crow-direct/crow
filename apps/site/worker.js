@@ -5,7 +5,7 @@ import { inlineHashes, isPage, secured } from './headers.js';
 const CANONICAL = 'https://crow.direct';
 const SECURITY_TXT = '/.well-known/security.txt';
 const FORWARDED = new Set(['escrow.stream', 'www.escrow.stream']);
-export const RETIRED = new Map([['/demo', '/'], ['/visualdemo', '/']]);
+export const RETIRED = new Map([['/demo', '/'], ['/visualdemo', '/'], ['/crow.png', '/crow-mark.svg'], ['/crow-2x.webp', '/crow-mark.svg'], ['/favicon.png', '/icon-192.png']]);
 export function retiredTarget(pathname) {
   for (const [from, to] of RETIRED) if (pathname === from || pathname.startsWith(`${from}/`) || pathname === `${from}.html`) return to;
   return null;

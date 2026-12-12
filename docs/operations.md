@@ -31,6 +31,10 @@ All on Rafa's Cloudflare account (its ID is the 1Password item that `config/secr
 | `JUDGED_DEALS_PER_PAIR_PER_DAY` | 3 | Deals that can need a panel that Crow's adjudicators take per seller and buyer pair a day, while live judges run |
 | `FUNDED_DEALS_PER_CLIENT_PER_DAY` | 100 | Deals the relayer funds per client per node a day |
 | `FUNDED_DEALS_PER_DAY` | 200 | Deals the relayer funds a day across every client and both nodes |
+| `LIVE_VERDICT_CALLS_PER_DAY` | 30 | Live judge calls a UTC day for signed verdicts (ADR-0074), counted apart from `LIVE_JUDGE_CALLS_PER_DAY`. `0` stops them; funded deals go on |
+| `VERDICTS_PER_CLIENT_PER_DAY` | 12 | New signed-verdict messages per client a day, across both nodes. New terms and new work each count as one |
+| `VERDICT_WORK_PER_CLIENT_PER_DAY` | 4 | Pieces of work judged for signed verdicts per client a day, across both nodes, so one client cannot use every call in `LIVE_VERDICT_CALLS_PER_DAY` |
+| `VERDICTS_PER_DAY` | 200 | The same across every client and both nodes |
 
 A client is an IPv4 address or an IPv6 /64. The faucet's per-client count (50 grants an hour) is kept in the World's storage, so a restart no longer resets it. The sign-up Worker allows 5 writes per 60 s per client (binding `SIGNUP_LIMIT` in `apps/early-access/wrangler.jsonc`). The operators and the sign-up Worker answer on their custom hostnames only (`workers_dev: false`).
 

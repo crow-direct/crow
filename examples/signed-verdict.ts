@@ -157,7 +157,7 @@ export function judgeLists(dir = new URL('../config/', import.meta.url.includes(
   });
 }
 
-export { checkDraw } from '@holdback/judgment';
+export { checkDraw, OUTSIDE_FACTS_ADVICE, outsideFacts } from '@holdback/judgment';
 export { parseSignedVerdict, verdictOutcomeOf, verdictTermsId, verifySignedVerdict } from '@holdback/core';
 export { sha256 } from '@holdback/core/crypto';
 export type { AcceptanceSpec, SignedVerdictFile, VerdictTerms } from '@holdback/core';
