@@ -71,13 +71,13 @@ contract BeaconMarginTest is Base {
         // The round at judgeBy, the parent's rule: refused.
         H.Decision memory old = _fallbackDecision(t, id, H.OUTCOME_ACCEPT, uint64(t.timing.judgeBy));
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, old, _noDelivery(), "");
+        rules.decide(t, old, _posted(), "");
         // The margin round, before the clock reaches it: the beacon has no value yet.
         H.Decision memory m = _fallbackDecision(t, id, H.OUTCOME_ACCEPT, round);
         vm.expectRevert(SimBeacon.RoundUnavailable.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.warp(round);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -108,8 +108,8 @@ contract BeaconMarginTest is Base {
         vm.warp(at + M + 1);
         H.Decision memory old = _appealDecision(t, id, H.OUTCOME_ACCEPT, uint64(t.timing.judgeBy) + M + 1);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, old, _noDelivery(), "");
-        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, at + M + 1), _noDelivery(), "");
+        rules.decide(t, old, _posted(), "");
+        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, at + M + 1), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 

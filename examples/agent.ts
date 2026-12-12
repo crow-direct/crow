@@ -2,6 +2,7 @@ import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
+  sealForBuyer,
   bodiesProblem,
   commitmentIdOf,
   configuredDomain,
@@ -271,12 +272,13 @@ export class Agent {
     const ciphertext = new Uint8Array([...iv, ...new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, bytes(plaintext)))]);
     const stored = await this.call('POST', '/v1/ciphertext', ciphertext);
     if (stored.id !== (await sha(ciphertext))) throw new Error('the store answered another hash');
-    const encryptedKeys = recipients.map((r) => {
+    const encryptedKeys: J[] = recipients.slice(0, 3).map((r) => {
       const eph = nacl.box.keyPair();
       const nonce = nacl.randomBytes(24);
       const box = nacl.box(key, nonce, Buffer.from(r.encryptionPublicKey, 'base64url'), eph.secretKey);
       return { recipient: r.address, scheme: 'x25519-xsalsa20poly1305', ciphertext: b64(new Uint8Array([...eph.publicKey, ...nonce, ...box])) };
     });
+    encryptedKeys.push(await sealForBuyer(key, terms));
     const intent: Intent = { kind: 'delivery', terms, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: ciphertext.length }, plaintextSha256: await sha(plaintext), encryptedKeys };
     const prepared = await this.call('POST', '/v1/prepare/delivery', { commitmentId: id, ciphertext: intent.ciphertext, plaintextSha256: intent.plaintextSha256, plaintextMime: terms.deliverable.format, encryptedKeys });
     return { prepared, intent };

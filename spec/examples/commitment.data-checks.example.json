@@ -1,6 +1,6 @@
 {
   "schemaVersion": "0.9",
-  "id": "0x8841cbb0755727ab34c50b19562abc1afde995f3bc91e9243fb8ad4483255305",
+  "id": "0xf2b43fc8069520f670e754244241cd0c7050348f6dc7b0ac0d86086a5ca61c55",
   "clubId": "data-services-v1",
   "rulebookHash": "0xd9bc9c4961c67a80c4a1100bc5cb3345a70881b42725f7f84611d6a240f5492d",
   "buyer": "0x04d6c65223896ba94e731bc9eb765c19bd289b0d",
@@ -99,7 +99,8 @@
   },
   "settlement": {
     "mode": "guaranteed_on_decision",
-    "token": "tUSD"
+    "token": "tUSD",
+    "release": "on_decision_and_key"
   },
   "remedy": {
     "onReject": "full_refund"

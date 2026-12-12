@@ -139,7 +139,7 @@
       "examples": [
         {
           "chainId": 31337,
-          "seller": "0xecfd1345b29134121f3a00b2c2c5dd00e039aec9",
+          "seller": "0xa76a1318ab618580bae8532b57a0605a024a222c",
           "key": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
           "salt": "0x0000000000000000000000000000000000000000000000000000000000000000",
           "template": {
@@ -167,7 +167,7 @@
               "timing": { "offerExpiresAt": 900, "fundBy": 1800, "deliverBy": 172800, "judgeBy": 172920, "fallbackBy": 173040, "appealWindowSec": 0, "appealDecideSec": 300, "rejectGraceSec": 0, "maxSubmissions": 1 }
             }
           },
-          "signature": "0x18a6daf407d876fd145a7c390677bcb7cf8db17f18cfe7d090e770c419b282710716f57a621943ea370a1975d6975444162c2d7c46d4f29ece46b78eba74f1841c"
+          "signature": "0x03390bb23e020f6c71e4568201dce96b9987796b3b195b6e54e33f2ee5c64a244f9be93644f3dcc4348eaebc16b5fc0ca6eb94aa21425e46a3b191f99e935ca11b"
         }
       ]
     },

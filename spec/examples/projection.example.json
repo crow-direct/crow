@@ -31,7 +31,8 @@
   },
   "settlement": {
     "mode": "guaranteed_on_decision",
-    "token": "tUSD"
+    "token": "tUSD",
+    "release": "on_decision_and_key"
   },
   "hashes": {
     "deliverableHash": "0x8c1f3a5b7d9e1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a",

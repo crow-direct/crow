@@ -51,7 +51,7 @@ contract DecideTest is Base {
         vm.expectEmit(true, true, false, true, address(rules));
         emit KeyReleased(id, buyer, 0, KEY_SCHEME, KEY_CT);
         vm.prank(relayer);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(usdc.balanceOf(seller), s0 + PRICE);
         assertEq(usdc.balanceOf(adjudicator), FEE);
         assertEq(_held(t), 0);
@@ -92,7 +92,7 @@ contract DecideTest is Base {
         _deliver(t, id);
         H.Decision memory m = _signDecision(t, id, _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT), adjudicator, OTHER_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_refuses_seedNotThePrimaryCommitment() public {
@@ -102,7 +102,7 @@ contract DecideTest is Base {
         m.seed = keccak256("a seed chosen after reading the work");
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_refuses_afterJudgeBy() public {
@@ -111,7 +111,7 @@ contract DecideTest is Base {
         H.Decision memory m = _primary(t, id, H.OUTCOME_ACCEPT);
         vm.warp(t.timing.judgeBy);
         vm.expectRevert(IHoldbackRules.DeadlinePassed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_refuses_acceptWithoutTheBuyersKey() public {
@@ -121,17 +121,17 @@ contract DecideTest is Base {
         m.keyScheme = "";
         m.keyCiphertext = "";
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
-        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_refuses_secondSettle() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
         H.Decision memory m = _primary(t, id, H.OUTCOME_ACCEPT);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Released));
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         H.Decision memory r = _primary(t, id, H.OUTCOME_REJECT);
         vm.expectRevert(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Released));
         rules.decide(t, r, _noDelivery(), "");
@@ -144,7 +144,7 @@ contract DecideTest is Base {
         m.expiresAt = uint64(block.timestamp);
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.MessageExpired.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     // ------------------------------------------------------------ fallback and escalation
@@ -161,7 +161,7 @@ contract DecideTest is Base {
         (H.Terms memory t, bytes32 id) = _toFallback();
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, t.timing.judgeBy);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(usdc.balanceOf(fallbackAdj), FEE, "the fee goes to the adjudicator whose decision settles");
     }
 
@@ -194,7 +194,7 @@ contract DecideTest is Base {
         m.seed = keccak256("shopped panel");
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_fallback_refusesAnotherRound() public {
@@ -202,14 +202,14 @@ contract DecideTest is Base {
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, t.timing.judgeBy + 3);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_fallback_refusesThePrimaryAfterTakeover() public {
         (H.Terms memory t, bytes32 id) = _toFallback();
         H.Decision memory m = _primary(t, id, H.OUTCOME_ACCEPT);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function _escalated() internal returns (H.Terms memory t, bytes32 id, uint64 escalatedAt) {
@@ -239,7 +239,7 @@ contract DecideTest is Base {
         H.Decision memory m = _beaconDecision(id, H.ROLE_APPEAL, H.OUTCOME_ACCEPT, at + 1);
         m = _signDecision(t, id, m, appealAdj, ADJ_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_escalated_appealAdjudicatorCannotEscalate() public {

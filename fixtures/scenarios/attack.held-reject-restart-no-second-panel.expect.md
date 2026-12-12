@@ -15,7 +15,7 @@ ADR-0051 (T-619). Bench A judges and holds a reject, then the adjudicators resta
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x60A8…3fb6 |
 | Seller | tidewater-seller 0xa0B7…3De8 |
-| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xd42a…f021 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xfb45…a062 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x95Da…1b93 · fallback bench-b 0xc05A…7549 · appeal bench-c 0xD834…5aA5 |
 | Operators | op-1 · op-2 |
 
@@ -61,7 +61,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x7856…778a. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x0ad8…a6f3. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

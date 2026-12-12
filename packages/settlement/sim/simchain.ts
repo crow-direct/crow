@@ -14,6 +14,7 @@ import {
   offer,
   postedDeliveryHash,
   problem,
+  committedKeyOf,
   splitBps,
   step,
   takesLateWork,
@@ -687,7 +688,9 @@ export class SimChain implements Settlement {
         const d = s.delivery;
         const rec = this.recOf(tx, d.commitmentId);
         const next = this.stepped(rec.state, { type: 'deliver', at, delivery: d });
-        tx.setRec(d.commitmentId, { ...rec, state: next, held: d.encryptedKeys.map(signedEnvelope) });
+        const { buyer } = next.terms;
+        const committed = committedKeyOf(d, buyer);
+        tx.setRec(d.commitmentId, { ...rec, state: next, held: d.encryptedKeys.filter((k) => lc(k.recipient) !== lc(buyer) || k === committed).map(signedEnvelope) });
         const primary = next.terms.adjudication.adjudicator;
         tx.emit('delivery.submitted', d.commitmentId, next.terms.seller, {
           attempt: d.attempt,
@@ -852,7 +855,7 @@ export class SimChain implements Settlement {
     }
     tx.emit('commitment.settled', id, 'anyone', { payouts: next.payouts, keyReleased: next.keyReleased });
     if (next.keyReleased && late) {
-      const env = late.encryptedKeys.find((k) => lc(k.recipient) === lc(buyer))!;
+      const env = committedKeyOf(late, buyer)!;
       this.releaseKey(tx, id, signedEnvelope(env), 'anyone', 'mutual settlement');
     } else if (next.keyReleased) this.releaseHeld(tx, id, buyer, 'anyone', 'mutual settlement');
     return id;

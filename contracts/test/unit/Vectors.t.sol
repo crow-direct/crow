@@ -51,6 +51,7 @@ contract VectorsTest is Test {
                 disputeJudgeSec: 0,
                 disputeFallbackSec: 0
             }),
+            releaseHash: H.RELEASE_ON_DECISION_AND_KEY,
             remedyHash: 0xb3099e0ca3d62f5d64e5cdc2fefbfb1b1bacb5df470701ef7a01712767aec0fc,
             disclosureHash: 0x1f713daff8965bac6742f665b7e755122adde9106c49510690e558c219af8fb9,
             buyerKeyHash: 0xb08985bc1a36214c9bbdf466c2c71f95c8faa37b97430a0e19f820121cbe6f29,
@@ -59,9 +60,9 @@ contract VectorsTest is Test {
         });
     }
 
-    bytes32 internal constant ID = 0xb9da094d04d7bca3c0ecd3af9baa7215c4e45bae19ac48c0ee0acfaa90248e83;
+    bytes32 internal constant ID = 0x72f95bf16a42c78adc8061718cb9b46106a0ab65c0956cd2a490071656b4def5;
     /// The delivery example's struct hash under ID: what a Decision and an EarlyAccept name (ADR-0029).
-    bytes32 internal constant DELIVERY = 0x5b41a2b8b3205328b6d5537226291374ea64edd603bfa8935d759f72b3ff6d11;
+    bytes32 internal constant DELIVERY = 0x5abade65e38b7022a9322735941130c7c5f612a5cc5ffb21dbe5e5c7e2533c70;
 
     function _digest(bytes32 structHash) internal pure returns (bytes32) {
         bytes32 domain = keccak256(
@@ -90,7 +91,7 @@ contract VectorsTest is Test {
         vm.etch(address(0xBE), address(new SimBeacon(bytes32(0))).code);
         bytes memory args = abi.encode(address(0xE5), address(0xC0), uint64(0), address(0xBE), TOKEN, uint64(0));
         deployCodeTo("HoldbackRules.sol:HoldbackRules", args, VERIFYING);
-        bytes32 core = 0xe6f541013d2bb7d9b23ce170e0a68ecd9b92b397ab4f9a16b058fb5667edde7d;
+        bytes32 core = 0x34cd71e191d72b70b19647d0d69b26d05ca65ca21e0d9e37bf50383fcad53862;
         assertEq(HoldbackRules(VERIFYING).typedDataHash(ID), core);
         assertEq(_digest(ID), core);
     }
@@ -105,25 +106,21 @@ contract VectorsTest is Test {
                 abi.encodePacked(
                     bytes32(0xf33423a18f410bdbcfdb49aef9eba54b303e50136ab9fbb1bea530921a5c902a),
                     bytes32(0xe00649bdb073ee0d5c607ff0a8d900755537a66257925b58b9c6799e1f0e6e1f),
-                    bytes32(0x91c107b44c911caeebe8a80b37bd583866389fa9d1d499d4da8cf3301c03cb14)
+                    bytes32(0x91c107b44c911caeebe8a80b37bd583866389fa9d1d499d4da8cf3301c03cb14),
+                    bytes32(0x76dd9d41279bbdb53401370f5299ab4b76c8444f5f636ce5aa627fcf5cc817dc)
                 )
             ),
+            buyerSealedKeyHash: 0x76dd9d41279bbdb53401370f5299ab4b76c8444f5f636ce5aa627fcf5cc817dc,
+            proofsHash: keccak256(""),
             submittedAt: 1_793_463_600
         });
         assertEq(hx.delivery(ID, d), DELIVERY);
     }
 
     function test_encryptedKey_matchesCore() public view {
-        H.KeyProof memory k;
+        H.SealedKey memory k;
         k.scheme = "x25519-xsalsa20poly1305";
-        k.ciphertext = "13Acae29634ec37a28a379a7876a56f9f1Af4d814d6";
-        k.unlockKindHash = keccak256("none");
-        assertEq(
-            hx.key(0x5d10FecaB9242E66cb134b77309a3566eD75e3dd, k),
-            0xf33423a18f410bdbcfdb49aef9eba54b303e50136ab9fbb1bea530921a5c902a
-        );
         k.ciphertext = "eb14aaA72f1a3daA2a6e2b4247775812a6a3a3e4f4d";
-        k.unlockKindHash = keccak256(""); // absent unlock
         assertEq(
             hx.key(0xf9E6283D068Ff7016653Ab6d36A7fab0294F4B8A, k),
             0xe00649bdb073ee0d5c607ff0a8d900755537a66257925b58b9c6799e1f0e6e1f
@@ -148,7 +145,7 @@ contract VectorsTest is Test {
         H.Terms memory t = _terms();
         assertEq(
             _digest(hx.decision(ID, t.adjudicator, t, m)),
-            0x311e27db80c9fa930872c6d7d0de9f1e9ebd0784a426399e9a7acf6db9c7d779
+            0xae8d793a32384ceddceb916c3fb3e84aecf6603c1b4ed817e123d13e34b5f893
         );
     }
 
@@ -161,7 +158,7 @@ contract VectorsTest is Test {
             signature: ""
         });
         assertEq(
-            _digest(hx.acceptance(ID, _terms(), a)), 0xc7cd11c9c7cd41c931b26d0b09d39d873ad69f551696a49a213d6989b71f6a54
+            _digest(hx.acceptance(ID, _terms(), a)), 0x4ac6dda420614634bddac017b2ac6843897d39098131c87ae879cb5556f3329f
         );
     }
 
@@ -172,7 +169,7 @@ contract VectorsTest is Test {
             expiresAt: 1_793_355_300,
             signature: ""
         });
-        assertEq(_digest(hx.agree(ID, b, g)), 0x5771dda238da5b0ccb295eac4c1d89618e7e32954d4b7ec9bb6c6a3b52239429);
+        assertEq(_digest(hx.agree(ID, b, g)), 0xdc29159efe8a183cf7ed8400c6bee88e421d1a471cafe5b16d6c2c29956908dc);
         H.EarlyAccept memory e = H.EarlyAccept({
             attempt: 1,
             deliveryHash: DELIVERY,
@@ -181,7 +178,7 @@ afterReject: false,
             expiresAt: 1_793_527_200,
             signature: ""
         });
-        assertEq(_digest(hx.early(ID, b, e)), 0xe8371cf7b7b4f207d17749e226dff7f9ba85233be59b7d237b188124fe69056f);
+        assertEq(_digest(hx.early(ID, b, e)), 0x9ee704570be4ac63225c20bdb695b99619393966b7db747ccf8c8de21c12a9ec);
     }
 
     function test_mutual_matchesCore() public view {
@@ -194,16 +191,16 @@ afterReject: false,
         m.releaseKey = true;
         m.nonce = 0x5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d;
         m.expiresAt = 1_793_527_320;
-        assertEq(_digest(hx.mutual(ID, TOKEN, m)), 0x1f4812fbf34b882fd1ec37f946404d7dca1f5c217734da382106a72616de19a6);
+        assertEq(_digest(hx.mutual(ID, TOKEN, m)), 0xa7dfd6f617476f2805cfd912310edcf308318ed1d900a87a4292b26a25f035a8);
     }
 
     // The Appeal vector left with the contract's appealHash (T-346, ADR-0031 §8): phase one hashes no Appeal.
-    // packages/core and spec/ keep theirs, digest 0xa5d136984b932e782622a966636c5db86d6e27f5216e544adb742a615bd1bc97.
+    // packages/core and spec/ keep theirs, digest 0xd7a93d36d13d8b1bb2bcbbab056e534558ebc43d92325d6edf6b3aa6d9a67ea6.
 
     function test_panelSeed_matchesCore() public view {
         assertEq(
             hx.panelSeed(ID, H.ROLE_FALLBACK, 1, bytes32(uint256(0x33) * (type(uint256).max / 0xff))),
-            0x0e0307007d8c5dccc8aaa5448e932d5da39d5e27e10261bc6918de4ec6ebda9a
+            0xe04c4e0fd2d24e325a89b0d6729af57c42e14f491ef6a14ed1b6cb326c19bdaf
         );
     }
 }

@@ -267,7 +267,8 @@ async function show(cardUrl: string, offerId: string, store: string, budget: str
   const { terms, id } = takeOf(entry, fill);
   if (!(now < Date.parse(terms.timing.offerExpiresAt))) refuse(`the take's offer expires at ${terms.timing.offerExpiresAt}, already past: the template's offer window is shorter than ${BLOCK_BACK_SEC} s`);
   const offer = await offerOf(entry, terms, id, agent, pin);
-  const notices = [...moneyAddressWarnings('payout', offer.sellerPayoutAddress, pin, offer.adjudicators), ...(await adjudicatorNotices(entry, agent))];
+  const keyNotice = terms.settlement.release === 'on_decision' ? ['The seller commits no key for you (release on_decision): one finished file serves every buyer. The adjudicator that accepts makes your key, and nothing on chain checks it. If that key is wrong, the seller is still paid.'] : [];
+  const notices = [...keyNotice, ...moneyAddressWarnings('payout', offer.sellerPayoutAddress, pin, offer.adjudicators), ...(await adjudicatorNotices(entry, agent))];
   for (const w of notices) console.error(printable(w));
   const approve = [...['HOLDBACK_OPERATORS', 'HOLDBACK_DEPLOYMENT'].filter((k) => process.env[k]).map((k) => `${k}=${sh(process.env[k]!)}`), command('take', import.meta.url), 'approve', sh(store), id, budget].join(' ');
   const shownOffer = {

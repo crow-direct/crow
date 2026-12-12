@@ -24,6 +24,8 @@ export function deliveryTuple(d: J) {
     plaintextSha256Hash: str(d.plaintextSha256),
     plaintextMimeHash: str(d.plaintextMime),
     encryptedKeysHash: keccak256(d.encryptedKeys.length ? concat(d.encryptedKeys.map(keyHash)) : '0x'),
+    buyerSealedKeyHash: d.buyerSealedKeyHash,
+    proofsHash: keccak256(d.proofs.length ? concat(d.proofs.map((p: Hex) => keccak256(p))) : '0x'),
     submittedAt: secs(d.submittedAt),
   };
 }

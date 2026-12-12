@@ -74,6 +74,13 @@ describe('check-terms', () => {
     expect(checkTerms(clean())).toEqual([]);
   });
 
+  it('says what on_decision gives up, and is silent on the default', () => {
+    const of = (release: string) => checkTerms({ ...clean(), settlement: { mode: 'guaranteed_on_decision', token: 'tUSD', release } });
+    expect(of('on_decision').map((w) => [w.kind, w.path])).toEqual([['release', 'settlement.release']]);
+    expect(of('on_decision_and_key')).toEqual([]);
+    expect(checkTerms({ release: 'on_decision' }).map((w) => w.path)).toEqual(['release']);
+  });
+
   it('finds the shipped templates by their shape', () => {
     expect(shippedTemplates()).toEqual(expect.arrayContaining(['examples/seller-adapter.template.json', 'apps/hosted-sellers/example/seller/template.json']));
   });

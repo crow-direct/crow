@@ -155,7 +155,7 @@ export function renderJudgment(j: JudgmentView): string[] {
   const p = j.panel;
   const a = j.aggregate;
   const intake = j.intake.refused
-    ? `refused (${j.intake.refused})`
+    ? `refused (${j.intake.refused})${j.intake.hashVerified ? ' · hash verified ✓' : ''}`
     : `hash verified ${mark(j.intake.hashVerified)}${j.intake.normalized ? ' · normalized' : ''}`;
   const checks = j.checks.length
     ? j.checks.map((ch) => `${ch.id}${ch.required ? '' : ' (optional)'} ${mark(ch.passed)}${!ch.passed && ch.detail ? ` (${mdText(ch.detail)})` : ''}`).join(' · ')

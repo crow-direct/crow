@@ -81,7 +81,7 @@ contract RelayFromContractTest is SignerBase {
     }
 
     function _acceptCall(H.Terms memory t, bytes32 id) internal view returns (bytes memory) {
-        return abi.encodeCall(HoldbackRules.decide, (t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), bytes("")));
+        return abi.encodeCall(HoldbackRules.decide, (t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), bytes("")));
     }
 
     // ------------------------------------------------------------ one entry point at a time
@@ -125,7 +125,7 @@ contract RelayFromContractTest is SignerBase {
     /// earlyAccept relayed from a contract releases the price and the buyer's key exactly as a direct relay does.
     function test_relay_earlyAccept() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         bytes memory step = abi.encodeCall(HoldbackRules.earlyAccept, (t, _early(t, id, BUYER_PK), d, bytes(""), k));
         _landsAlike(t, id, _one(step));
         _is(id, IHoldbackRules.Stage.Released);
@@ -134,7 +134,7 @@ contract RelayFromContractTest is SignerBase {
     /// mutualSettle relayed from a contract pays out the signed split exactly as a direct relay does.
     function test_relay_mutualSettle() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.Mutual memory mu = _mutualFor(t, id, BUYER_PK, SELLER_PK, 18_000_000);
         _landsAlike(t, id, _one(abi.encodeCall(HoldbackRules.mutualSettle, (t, mu, d, k))));
         _is(id, IHoldbackRules.Stage.Settled);
@@ -229,7 +229,7 @@ contract RelayFromContractTest is SignerBase {
         H.Decision memory other = _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT);
         other.attempt = 2;
         other = _signDecision(t, id, other, adjudicator, ADJ_PK);
-        steps[1] = abi.encodeCall(HoldbackRules.decide, (t, other, _noDelivery(), bytes("")));
+        steps[1] = abi.encodeCall(HoldbackRules.decide, (t, other, _posted(), bytes("")));
         bytes32 before = _state(t, id, address(relay));
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         relay.relayAll(address(rules), steps);

@@ -27,7 +27,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
         _is(id, IHoldbackRules.Stage.Held);
 
         w.setMode(WRONG_MAGIC);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliveryFor(t.buyer);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliveryFor(t.buyer);
         bytes memory sig = _deliverySig(id, d, SW_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
         rules.deliver(t, d, sig);
@@ -59,7 +59,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
         t.seller = address(w);
         t.sellerPayoutAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BUYER_PK, SW_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SW_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SW_PK);
         H.Mutual memory mu = _mutualFor(t, id, BUYER_PK, SW_PK, 10_000_000);
 
         w.setMode(REVERTS);
@@ -67,7 +67,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
         rules.mutualSettle(t, mu, d, k);
 
         uint256 walletBefore = usdc.balanceOf(address(w));
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), d, "");
         _is(id, IHoldbackRules.Stage.Released);
         assertEq(usdc.balanceOf(address(w)) - walletBefore, PRICE, "being paid needs no signature");
         assertEq(usdc.balanceOf(adjudicator), FEE);
@@ -82,7 +82,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
         t.seller = address(w);
         t.sellerPayoutAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BUYER_PK, SW_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SW_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SW_PK);
         H.Mutual memory mu = _mutualFor(t, id, BUYER_PK, SW_PK, 10_000_000);
 
         w.setMode(EMPTY);
@@ -106,7 +106,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
         t.buyer = address(w);
         t.buyerPaymentAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BW_PK, SELLER_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SELLER_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SELLER_PK);
 
         H.EarlyAccept memory early = _earlyFor(t, id, d, BW_PK);
         w.setMode(WRONG_MAGIC);
@@ -136,7 +136,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
 
         w.setMode(WRONG_MAGIC);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.expectRevert(IHoldbackRules.TooEarly.selector);
         rules.triggerFallback(t);
 
@@ -145,7 +145,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
         _is(id, IHoldbackRules.Stage.FallbackJudging);
         uint256 walletBefore = usdc.balanceOf(address(w));
         uint256 sellerBefore = usdc.balanceOf(seller);
-        rules.decide(t, _fallbackDecision(t, id, H.OUTCOME_ACCEPT, fallbackAdj, FB_PK), _noDelivery(), "");
+        rules.decide(t, _fallbackDecision(t, id, H.OUTCOME_ACCEPT, fallbackAdj, FB_PK), _posted(), "");
         _is(id, IHoldbackRules.Stage.Released);
         assertEq(usdc.balanceOf(seller) - sellerBefore, PRICE);
         assertEq(usdc.balanceOf(fallbackAdj), FEE, "the fallback is paid the fee");
@@ -168,13 +168,13 @@ contract Erc1271ChangingAnswerTest is SignerBase {
             _signDecision(t, id, _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT), address(pw), AW_PK);
         pw.setMode(REVERTS);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, pm, _noDelivery(), "");
+        rules.decide(t, pm, _posted(), "");
         vm.warp(t.timing.judgeBy);
         rules.triggerFallback(t);
         fw.setMode(EMPTY);
         H.Decision memory fm = _fallbackDecision(t, id, H.OUTCOME_ACCEPT, address(fw), FW_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, fm, _noDelivery(), "");
+        rules.decide(t, fm, _posted(), "");
 
         vm.expectRevert(IHoldbackRules.TooEarly.selector);
         rules.triggerDefault(t);
@@ -202,7 +202,7 @@ contract Erc1271ChangingAnswerTest is SignerBase {
 
         w.setMode(WRONG_MAGIC);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.expectRevert(IHoldbackRules.TooEarly.selector);
         rules.triggerDefault(t);
         vm.warp(at + t.timing.appealDecideSec);

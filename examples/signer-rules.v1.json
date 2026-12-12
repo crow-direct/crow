@@ -28,6 +28,7 @@
     "terms": {
       "schemaVersion": "0.9",
       "settlementMode": "guaranteed_on_decision",
+      "release": "on_decision_and_key",
       "onReject": "full_refund",
       "disclosure": "public",
       "maxSubmissions": 1,
@@ -74,6 +75,7 @@
     "terms": {
       "schemaVersion": "0.9",
       "settlementMode": "guaranteed_on_decision",
+      "release": "on_decision_and_key",
       "onReject": "full_refund",
       "disclosure": "public",
       "maxSubmissions": 1,

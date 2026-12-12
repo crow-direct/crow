@@ -8,7 +8,7 @@ import {GraceBase} from "../unit/RejectGrace.t.sol";
 contract RejectGraceFuzzTest is GraceBase {
     function testFuzz_acceptSettleAndRefund_splitTimeAtTheGraceEnd(uint32 rawGrace, uint256 rawAt) public {
         uint64 grace = uint64(bound(rawGrace, 1, type(uint32).max));
-        (H.Terms memory t, bytes32 id, H.Delivery memory d, H.KeyProof memory k) = _rejected(grace);
+        (H.Terms memory t, bytes32 id, H.Delivery memory d, H.SealedKey memory k) = _rejected(grace);
         uint256 end = block.timestamp + grace;
         uint256 at = bound(rawAt, block.timestamp, end + 1 hours);
         if (rawAt % 4 == 0) at = end;
@@ -40,7 +40,7 @@ contract RejectGraceFuzzTest is GraceBase {
         uint256 buyerStart = usdc.balanceOf(buyer);
         uint256 sellerStart = usdc.balanceOf(seller);
         bytes32 id = _fund(t);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         _reject(t, id);
         uint256 toSeller;
         if (way % 3 == 0) {

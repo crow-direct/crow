@@ -412,7 +412,7 @@ contract HoldbackRules is EIP712 {
         H.EarlyAccept calldata m,
         H.Delivery calldata dv,
         bytes calldata sellerSignature,
-        H.KeyProof calldata k
+        H.SealedKey calldata k
     ) external {
         bytes32 id = H.commitmentId(t);
         Deal storage d = _deals[id];
@@ -424,7 +424,7 @@ contract HoldbackRules is EIP712 {
         if (s == Stage.Held) d.attempt = dv.attempt;
         // The buyer names the delivery it opened; the carried delivery must be it and the posted one (ADR-0029).
         if (m.attempt != dv.attempt || m.deliveryHash != dh || dh != deliveryHashOf[id]) revert InvalidMessage();
-        _requireKeyProof(t.buyer, dv.encryptedKeysHash, k);
+        _requireKeyProof(t.buyer, dv.buyerSealedKeyHash, k);
 
         (d.stage, d.reason) = (Stage.Released, Reason.AcceptedEarly);
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
@@ -442,7 +442,7 @@ contract HoldbackRules is EIP712 {
     ///         price between the buyer and the seller (D23's payouts to other addresses are deferred past phase one,
     ///         ADR-0031 §4); the fee goes back to the buyer (fee share 0 bps). With `releaseKey`, the buyer's
     ///         envelope from the named delivery is released in the same transaction.
-    function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.KeyProof calldata k)
+    function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.SealedKey calldata k)
         external
     {
         bytes32 id = H.commitmentId(t);
@@ -463,7 +463,7 @@ contract HoldbackRules is EIP712 {
         _requireSigned(t.seller, structHash, m.sellerSignature);
         if (m.releaseKey) {
             if (H.deliveryHash(id, dv) != m.deliveryHash) revert BadKeyProof();
-            _requireKeyProof(t.buyer, dv.encryptedKeysHash, k);
+            _requireKeyProof(t.buyer, dv.buyerSealedKeyHash, k);
         }
 
         (d.stage, d.reason) = (Stage.Settled, Reason.Settled);
@@ -615,11 +615,8 @@ contract HoldbackRules is EIP712 {
         emit JobSubmitted(id, t.seller, dh);
     }
 
-    function _requireKeyProof(address recipient, bytes32 keysHash, H.KeyProof calldata k) internal pure {
-        if (k.index >= k.keyHashes.length || k.keyHashes[k.index] != H.encryptedKeyHash(recipient, k)) {
-            revert BadKeyProof();
-        }
-        if (keccak256(abi.encodePacked(k.keyHashes)) != keysHash) revert BadKeyProof();
+    function _requireKeyProof(address recipient, bytes32 committed, H.SealedKey calldata k) internal pure {
+        if (H.encryptedKeyHash(recipient, k) != committed) revert BadKeyProof();
     }
 
     function _capture(AuthCaptureEscrow.PaymentInfo memory pi, uint256 amount, uint256 fee, address feeReceiver)

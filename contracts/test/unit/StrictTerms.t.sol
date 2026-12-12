@@ -159,7 +159,7 @@ contract StrictTermsTest is Base {
         _funds(t);
         bytes32 id = hx.id(t);
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(rules.dealOf(id).stage), uint8(IHoldbackRules.Stage.Released));
     }
 

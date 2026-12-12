@@ -9,7 +9,7 @@ description: >-
   Atlas opens the file. The deal settles by its terms with the seller offline from setup on.
 fails: tidewater-seller
 club: fixtures/clubs/data-services-v1.yaml
-terms: fixtures/terms/clean-customers-2000.yaml
+terms: fixtures/terms/clean-customers-2000-standing.yaml
 parties:
   buyer: atlas-buyer
   seller: tidewater-seller

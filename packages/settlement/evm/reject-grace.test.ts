@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Decision, EarlyAccept, MutualSettlement } from '@holdback/core';
 import { encodeFunctionData } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decisionView, deliveryView, earlyAcceptView, keyProof, mutualView, NO_DELIVERY, termsView } from './encode.js';
+import { decisionView, deliveryView, earlyAcceptView, releasedKey, mutualView, NO_DELIVERY, termsView } from './encode.js';
 import { must, newSettlement } from './gas.js';
 import { EvmDeal } from './testing.js';
 import { OperatorTimeouts } from './timeouts.js';
@@ -100,12 +100,12 @@ describe.skipIf(!ready)('the grace period after a reject on the EVM adapter (ADR
     expect((await direct(a, 'decide', [termsView(a.d.terms), decisionView(reject.message), NO_DELIVERY, '0x'])).status).toBe('success');
     await closed(a, 'Rejected');
     const ea = (await a.d.earlyAccept()) as { message: EarlyAccept };
-    expect((await direct(a, 'earlyAccept', [termsView(a.d.terms), earlyAcceptView(ea.message), deliveryView(a.d.delivery!), a.d.delivery!.signature, keyProof(a.d.delivery!, a.d.terms.buyer)!])).status).toBe('success');
+    expect((await direct(a, 'earlyAccept', [termsView(a.d.terms), earlyAcceptView(ea.message), deliveryView(a.d.delivery!), a.d.delivery!.signature, releasedKey(a.d.delivery!, a.d.terms.buyer)!])).status).toBe('success');
     await closed(a, 'Released');
 
     const s = await rejected('grace-sync-settle');
     const m = (await s.d.mutual(500_000_000n, true)) as { message: MutualSettlement };
-    expect((await direct(s, 'mutualSettle', [termsView(s.d.terms), mutualView(m.message), deliveryView(s.d.delivery!), keyProof(s.d.delivery!, s.d.terms.buyer)!])).status).toBe('success');
+    expect((await direct(s, 'mutualSettle', [termsView(s.d.terms), mutualView(m.message), deliveryView(s.d.delivery!), releasedKey(s.d.delivery!, s.d.terms.buyer)!])).status).toBe('success');
     await closed(s, 'Settled');
     expect(await s.chain.tokenBalance(s.cast.seller.address)).toBe(500_000_000n);
     expect(await s.chain.tokenBalance(s.cast.primary.address)).toBe(FEE);
@@ -126,7 +126,7 @@ describe.skipIf(!ready)('the grace period after a reject on the EVM adapter (ADR
       const r = await x.chain.submit(stale as never, { sender: x.cast.seller.key });
       expect(r.ok ? 'ok' : [r.problem.type, r.problem.detail]).toEqual(['invalid_terms', expect.stringContaining('InvalidMessage')]);
     }
-    const proof = keyProof(x.d.delivery!, x.d.terms.buyer)!;
+    const proof = releasedKey(x.d.delivery!, x.d.terms.buyer)!;
     for (const [fn, args] of [
       ['mutualSettle', [termsView(x.d.terms), mutualView(split.message), deliveryView(x.d.delivery!), proof]],
       ['earlyAccept', [termsView(x.d.terms), earlyAcceptView(accept.message), deliveryView(x.d.delivery!), x.d.delivery!.signature, proof]],
@@ -142,7 +142,7 @@ describe.skipIf(!ready)('the grace period after a reject on the EVM adapter (ADR
     const call = (functionName: string, args: unknown[]) => encodeFunctionData({ abi: world.abis.rules, functionName, args });
     const calls = [
       call('decide', [termsView(x.d.terms), decisionView(reject.message), NO_DELIVERY, '0x']),
-      call('earlyAccept', [termsView(x.d.terms), earlyAcceptView(ea.message), deliveryView(x.d.delivery!), x.d.delivery!.signature, keyProof(x.d.delivery!, x.d.terms.buyer)!]),
+      call('earlyAccept', [termsView(x.d.terms), earlyAcceptView(ea.message), deliveryView(x.d.delivery!), x.d.delivery!.signature, releasedKey(x.d.delivery!, x.d.terms.buyer)!]),
     ];
     const data = encodeFunctionData({ abi: world.abis.multicall, functionName: 'aggregate3', args: [calls.map((callData) => ({ target: world.deployment.rules, callData, allowFailure: true }))] });
     expect((await world.send({ key: x.cast.stranger.key, to: world.deployment.multicall, data }, at(x.chain.now()))).status).toBe('success');

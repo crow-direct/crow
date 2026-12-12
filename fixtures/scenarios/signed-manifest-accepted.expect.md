@@ -15,7 +15,7 @@ ADR-0045. Tidewater delivers one recorded run as a JSON document: a manifest, th
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xA2A4…9Cd6 |
 | Seller | tidewater-seller 0x9C44…65Ba |
-| Terms | fixtures/terms/signed-manifest.yaml (loaded) · commitment 0xbadf…eb30 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/signed-manifest.yaml (loaded) · commitment 0xc5e4…4b1e · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xC1bC…a11A · fallback bench-b 0x6Eec…1bb5 · appeal bench-c 0x3Ee5…246E |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ ADR-0045. Tidewater delivers one recorded run as a JSON document: a manifest, th
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0x45cb…7d3d. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x22b4…f3a7. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0006–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 

@@ -15,7 +15,7 @@ The buyer capped returns at 1 in the acceptance body (cureCap, ADR-0062 decision
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x9C8e…472B |
 | Seller | tidewater-seller 0x721d…30d6 |
-| Terms | fixtures/terms/clean-customers-2000-cure-cap-1.yaml (loaded) · commitment 0xeef4…4270 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-cure-cap-1.yaml (loaded) · commitment 0xc23b…ae3b · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x6b62…5703 · fallback bench-b 0xbFb8…225E · appeal bench-c 0x4Dcc…F81B |
 | Operators | op-1 · op-2 |
 
@@ -62,7 +62,7 @@ The buyer capped returns at 1 in the acceptance body (cureCap, ADR-0062 decision
 
 ## Receipts and log
 
-- Events 0–10. Chain head 0x098b…8ae0. Replay of 8 SimChain submissions from genesis matches the settlement state.
+- Events 0–10. Chain head 0x4b48…27a2. Replay of 8 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

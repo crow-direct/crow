@@ -44,7 +44,7 @@ contract MutationGapsTest is Base {
     /// M139: an early accept at its expiresAt does not settle.
     function test_earlyAccept_refusesAnExpiredMessage() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         m.expiresAt = uint64(block.timestamp);
         m.signature = _sign(BUYER_PK, hx.early(id, t.buyer, m));
@@ -57,7 +57,7 @@ contract MutationGapsTest is Base {
     function test_mutualSettle_refusesAnExpiredMessage() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Mutual memory m = _mutual(t, id, _toBuyer(t), false, false, bytes32(0), uint64(block.timestamp));
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.MessageExpired.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
@@ -68,7 +68,7 @@ contract MutationGapsTest is Base {
     function test_mutualSettle_noDelivery_refusesAKeyRelease() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Mutual memory m = _mutual(t, id, _toBuyer(t), false, true, bytes32(0), type(uint64).max);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
@@ -77,7 +77,7 @@ contract MutationGapsTest is Base {
     function test_mutualSettle_noDelivery_refusesADeliveryHash() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Mutual memory m = _mutual(t, id, _toBuyer(t), false, false, keccak256("a delivery"), type(uint64).max);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
@@ -85,7 +85,7 @@ contract MutationGapsTest is Base {
     /// M088: the released key must come from the delivery the settlement names.
     function test_mutualSettle_refusesAKeyFromAnotherDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.Mutual memory m = _mutual(t, id, _toBuyer(t), true, true, hx.delivery(id, d), type(uint64).max);
         H.Delivery memory other = H.Delivery({
             attempt: d.attempt,
@@ -93,6 +93,8 @@ contract MutationGapsTest is Base {
             plaintextSha256Hash: d.plaintextSha256Hash,
             plaintextMimeHash: d.plaintextMimeHash,
             encryptedKeysHash: d.encryptedKeysHash,
+            buyerSealedKeyHash: d.buyerSealedKeyHash,
+            proofsHash: d.proofsHash,
             submittedAt: d.submittedAt
         });
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
@@ -103,13 +105,15 @@ contract MutationGapsTest is Base {
     /// signed by the buyer (ADR-0029: the key travels with the posted delivery).
     function test_earlyAccept_afterDelivery_refusesAnotherDeliveryThanThePostedOne() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory posted, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory posted, H.SealedKey memory k) = _deliver(t, id);
         H.Delivery memory other = H.Delivery({
             attempt: posted.attempt,
             ciphertextHash: keccak256("another ciphertext"),
             plaintextSha256Hash: posted.plaintextSha256Hash,
             plaintextMimeHash: posted.plaintextMimeHash,
             encryptedKeysHash: posted.encryptedKeysHash,
+            buyerSealedKeyHash: posted.buyerSealedKeyHash,
+            proofsHash: posted.proofsHash,
             submittedAt: posted.submittedAt
         });
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
@@ -132,27 +136,16 @@ contract MutationGapsTest is Base {
 
     // ------------------------------------------------------------ the key proof and the first decision
 
-    /// M134: the proof's key list must be the delivery's: the buyer's own entry matching is not enough.
-    function test_earlyAccept_refusesAKeyListThatIsNotTheDeliverys() public {
+    /// M134: the released key must be the one the delivery commits, its scheme and its text alike.
+    function test_earlyAccept_refusesAKeyTheDeliveryDoesNotCommit() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         bytes memory dsig = _deliverySig(id, d, SELLER_PK);
-        k.keyHashes[0] = keccak256("an envelope the delivery does not list");
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
-        rules.earlyAccept(t, m, d, dsig, k);
-    }
-
-    /// M132: a key proof whose index is past the end of its key list is refused with BadKeyProof, not by the array
-    /// bound's panic (the R10 run at c629d06 found no test that sent one).
-    function test_earlyAccept_refusesAKeyIndexPastTheList() public {
-        (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
-        H.EarlyAccept memory m = _early(t, id, BUYER_PK);
-        bytes memory dsig = _deliverySig(id, d, SELLER_PK);
-        k.index = k.keyHashes.length;
+        rules.earlyAccept(t, m, d, dsig, H.SealedKey({scheme: k.scheme, ciphertext: "another text"}));
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
-        rules.earlyAccept(t, m, d, dsig, k);
+        rules.earlyAccept(t, m, d, dsig, H.SealedKey({scheme: "another scheme", ciphertext: k.ciphertext}));
     }
 
     /// M047: a first-instance decision carries no appeal ground.
@@ -163,7 +156,7 @@ contract MutationGapsTest is Base {
         m.appealGroundHash = keccak256("ground");
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     // ------------------------------------------------------------ builders

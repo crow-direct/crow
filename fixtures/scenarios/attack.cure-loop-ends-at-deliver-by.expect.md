@@ -15,7 +15,7 @@ A seller that keeps delivering broken work cannot stall the deal. Each return ne
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x14A3…E902 |
 | Seller | tidewater-seller 0x8CC3…0258 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xb4f2…eac1 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xd7b6…133e · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x9F14…0023 · fallback bench-b 0xbd6B…92ac · appeal bench-c 0xF442…5bef |
 | Operators | op-1 · op-2 |
 
@@ -78,7 +78,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–13. Chain head 0x5fb2…9204. Replay of 11 SimChain submissions from genesis matches the settlement state.
+- Events 0–13. Chain head 0x5e31…15f1. Replay of 11 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 7 (rcpt-0001–rcpt-0007). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0008–rcpt-0008). The runner labels them without signing; the operator API signs real receipts.
 

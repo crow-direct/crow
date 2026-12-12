@@ -16,6 +16,7 @@ import type {
   SealedCommitmentTerms,
   Delivery,
   EncryptedKey,
+  SealedKey,
   Hex32,
   Mandate,
   CoSignedMessage,
@@ -78,7 +79,7 @@ const structs = {
     field('disputeJudgeSec', 'uint64'),
     field('disputeFallbackSec', 'uint64'),
   ],
-  Settlement: [field('mode', 'string'), field('token', 'string')],
+  Settlement: [field('mode', 'string'), field('token', 'string'), field('release', 'string')],
   Remedy: [field('onReject', 'string')],
   SealedKey: [field('scheme', 'string'), field('ciphertext', 'string')],
   Beacon: [field('source', 'string'), field('round', 'uint64'), field('value', 'bytes32'), field('signature', 'bytes')],
@@ -191,6 +192,8 @@ export const messageTypes = {
     field('plaintextSha256', 'string'),
     field('plaintextMime', 'string'),
     field('encryptedKeys', 'EncryptedKey[]'),
+    field('buyerSealedKeyHash', 'bytes32'),
+    field('proofs', 'bytes[]'),
     stamp('submittedAt'),
   ],
   Appeal: [
@@ -512,6 +515,8 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         plaintextSha256: m.plaintextSha256,
         plaintextMime: m.plaintextMime,
         encryptedKeys: m.encryptedKeys.map(key),
+        buyerSealedKeyHash: m.buyerSealedKeyHash,
+        proofs: m.proofs,
         submittedAt: seconds(m.submittedAt),
       };
     case 'Appeal':
@@ -539,6 +544,16 @@ export function deliveryHash(d: Delivery): Hex32 {
   const unsigned: Omit<Delivery, 'signature'> & { signature?: unknown } = { ...d };
   delete unsigned.signature;
   return hashStruct({ primaryType: 'Delivery', types: eip712Types, data: encodeMessage({ ...unsigned, type: 'Delivery' }) });
+}
+
+export const NO_SEALED_KEY: Hex32 = `0x${'00'.repeat(32)}`;
+
+export function sealedKeyHash(recipient: Address, sealed: SealedKey): Hex32 {
+  return hashStruct({ primaryType: 'EncryptedKey', types: eip712Types, data: key({ recipient, scheme: sealed.scheme, ciphertext: sealed.ciphertext }) });
+}
+
+export function committedKeyOf(d: Pick<Delivery, 'encryptedKeys' | 'buyerSealedKeyHash'>, buyer: Address): EncryptedKey | undefined {
+  return d.encryptedKeys.find((k) => k.recipient.toLowerCase() === buyer.toLowerCase() && !k.unlock && sealedKeyHash(buyer, k) === d.buyerSealedKeyHash.toLowerCase());
 }
 
 export function registeredBody(record: AdjudicatorRegistration | Omit<RegisteredAdjudicator, 'registration'>): Record<string, unknown> {

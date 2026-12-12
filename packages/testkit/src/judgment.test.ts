@@ -1,3 +1,4 @@
+import { NO_SEALED_KEY } from '@holdback/core';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +27,8 @@ function input(file: string, over: Partial<RunJudgmentInput> = {}): RunJudgmentI
     plaintextSha256: sha(plaintext),
     plaintextMime: 'text/csv',
     encryptedKeys: [{ recipient: addr('a'), scheme: 'x25519-xsalsa20poly1305', ciphertext: 'AA' }],
+    buyerSealedKeyHash: NO_SEALED_KEY,
+    proofs: [],
     submittedAt: '2026-10-31T00:00:00Z',
     signature: `0x${'00'.repeat(65)}`,
   };

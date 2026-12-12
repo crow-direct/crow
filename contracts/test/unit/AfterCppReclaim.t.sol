@@ -103,7 +103,7 @@ contract AfterCppReclaimTest is Base {
     /// close the deal instead.
     function test_otherPathsRevert_timeoutsClose() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory dv, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory dv, H.SealedKey memory k) = _deliver(t, id);
         vm.warp(_expiry(t));
         _cppReclaim(t);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
@@ -162,7 +162,7 @@ contract AfterCppReclaimTest is Base {
         bytes32 h = hx.mutual(id, t.token, m);
         m.buyerSignature = _sign(BUYER_PK, h);
         m.sellerSignature = _sign(SELLER_PK, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(abi.encodeWithSelector(AuthCaptureEscrow.ZeroAuthorization.selector, escrow.getHash(pi)));
         rules.mutualSettle(t, m, d, none);
 

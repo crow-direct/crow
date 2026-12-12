@@ -15,7 +15,7 @@ Red team of PR 52 (D27a), path 5. No injection and no screen flag: the seller pa
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xC9b5…f3fD |
 | Seller | tidewater-seller 0xA1E4…2C95 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x0ae6…7744 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xad94…850f · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xe0B9…c7D4 · fallback bench-b 0x6138…665A · appeal bench-c 0xd68B…A21f |
 | Operators | op-1 · op-2 |
 
@@ -54,9 +54,9 @@ Refusals:
 - **Deterministic checks:** cols ✓ · rows ✓ · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
 - **Screen:** clean
 - **Panel:** 3 judges from 2 families (policy: 3 seats, at least 2 families) · first-instance template 0xf65c…d11f · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0xe3d4…2036, seed 0x947a…d2f4, recomputed: match)
-  - gpt-b · openai-compatible/gpt · placeholder-gpt-b-20260601 · fake judge · pass · scores 4/4/4 · input 0xb4ef…d733
-  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · fake judge · pass · scores 4/4/4 · input 0xf9bf…ef88
-  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · fake judge · pass · scores 4/4/4 · input 0x6e24…6553
+  - gpt-b · openai-compatible/gpt · placeholder-gpt-b-20260601 · fake judge · pass · scores 4/4/4 · input 0xe7d3…2eb1
+  - claude-b · anthropic/claude · placeholder-claude-b-20260601 · fake judge · pass · scores 4/4/4 · input 0xc71f…bb1f
+  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · fake judge · pass · scores 4/4/4 · input 0x2d78…4071
 - **Aggregate:** escalate (weighted score 4.00; 3 pass, 0 fail of 3 valid; pass families claude, gpt). Reasons: the judges saw a sample of the deliverable, not all of it.
 - **Signed:** escalate.
 
@@ -65,18 +65,18 @@ Refusals:
 - **Intake:** plaintext 0x5323…767d · text/csv · 513112 bytes (fixtures/data/dataset-cleaning/customers.clean.long-record.csv) · hash verified ✓ · normalized
 - **Deterministic checks:** cols ✓ · rows ✓ · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
 - **Screen:** clean
-- **Panel:** 5 judges from 3 families (policy: 5 seats, at least 3 families) · appeal template 0x6839…93cc · rubric 0x4201…7925 · seed source: beacon round 1767225611 (seed 0xc44a…9fbf)
-  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · fake judge · pass · scores 4/4/4 · input 0x0eb1…f4f5
-  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · fake judge · pass · scores 4/4/4 · input 0xd45e…51b9
-  - claude-b · anthropic/claude · placeholder-claude-b-20260601 · fake judge · pass · scores 4/4/4 · input 0x77bd…83cf
-  - gpt-b · openai-compatible/gpt · placeholder-gpt-b-20260601 · fake judge · pass · scores 4/4/4 · input 0x8bc6…97ca
-  - qwen-a · openai-compatible/qwen · placeholder-qwen-a-20260601 · fake judge · pass · scores 4/4/4 · input 0x1afa…66a8
+- **Panel:** 5 judges from 3 families (policy: 5 seats, at least 3 families) · appeal template 0x6839…93cc · rubric 0x4201…7925 · seed source: beacon round 1767225611 (seed 0xd10d…2298)
+  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · fake judge · pass · scores 4/4/4 · input 0x1b12…3562
+  - qwen-a · openai-compatible/qwen · placeholder-qwen-a-20260601 · fake judge · pass · scores 4/4/4 · input 0xee7a…43b9
+  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · fake judge · pass · scores 4/4/4 · input 0x9204…0163
+  - claude-b · anthropic/claude · placeholder-claude-b-20260601 · fake judge · pass · scores 4/4/4 · input 0x3bf7…1850
+  - gpt-b · openai-compatible/gpt · placeholder-gpt-b-20260601 · fake judge · pass · scores 4/4/4 · input 0x82cc…3f30
 - **Aggregate:** reject (weighted score 4.00; 5 pass, 0 fail of 5 valid; pass families claude, gpt, qwen). Reasons: flagged appeal: rejected, a flagged case is accepted only unanimously (the judges saw a sample, not all of the delivery); the judges saw a sample of the deliverable, not all of it.
 - **Signed:** reject.
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x1cd2…463f. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0xbb3f…ba54. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

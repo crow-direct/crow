@@ -15,7 +15,7 @@ Operator op-1 refuses to relay during the grace period after a reject (ADR-0048)
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xc40c…8B95 |
 | Seller | tidewater-seller 0x6Ccc…F6Ae |
-| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x649e…06ae · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x80bf…7db4 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xDF60…0Ed8 · fallback bench-b 0xB373…97c0 · appeal bench-c 0x4A16…6541 |
 | Operators | op-1 · op-2 |
 
@@ -59,7 +59,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x1c69…0bff. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x2675…0996. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0006–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 

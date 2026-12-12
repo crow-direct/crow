@@ -15,7 +15,7 @@ A reject shows which judges were drawn. A seller who could still change its deli
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x6254…4661 |
 | Seller | tidewater-seller 0xb9F5…d469 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xb433…cef3 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xe6c9…d979 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xa91C…AcBe · fallback bench-b 0xD948…da0b · appeal bench-c 0x9c46…BcD8 |
 | Operators | op-1 · op-2 |
 
@@ -58,7 +58,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xb112…3d95. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x1b13…400c. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

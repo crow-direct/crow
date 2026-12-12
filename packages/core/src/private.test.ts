@@ -70,7 +70,7 @@ function terms(): CommitmentTerms {
       appealDecideSec: 300, rejectGraceSec: 0,
       maxSubmissions: 1,
     },
-    settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
+    settlement: { mode: 'guaranteed_on_decision', token: 'tUSD', release: 'on_decision_and_key' },
     remedy: { onReject: 'full_refund' },
     disclosure: { level: 'private' },
     buyerEncryptionPublicKey: encodePublicKey(buyerEnc.publicKey),

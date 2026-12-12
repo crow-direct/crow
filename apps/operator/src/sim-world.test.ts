@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { APPEAL_WINDOW_PROBLEM, deliveryHash, holdbackDomain, PHASE_ONE_NO_APPEAL, termsDigest, type CommitmentTerms, type Delivery, type DeterministicCheck, type Hex32, type MutualSettlement } from '@holdback/core';
-import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { seal } from '@holdback/core/crypto';
 import { hashTypedData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { envelopesOf } from './_envelopes.js';
 import { testAccount } from './accounts.js';
 import type { Prepared } from './prepare.js';
 import { SIM_MAX_CIPHERTEXT_BYTES, startSimWorld, type SimInfo, type SimWorld } from './sim-world.js';
@@ -91,7 +92,7 @@ async function deliver(id: Hex32, seller: string, text: string) {
   const sealed = await seal(new TextEncoder().encode(text));
   const stored = (await call('POST', '/v1/ciphertext', sealed.ciphertext)).body;
   const { recipients } = (await call('GET', `/v1/commitments/${id}/recipients`)).body;
-  const encryptedKeys = wrapKeyForRecipients(sealed.key, recipients.map((r: { address: string; encryptionPublicKey: string }) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })));
+  const encryptedKeys = envelopesOf(sealed.key, id, recipients);
   const p = (await call<Prepared>('POST', '/v1/prepare/delivery', { commitmentId: id, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: stored.bytes }, plaintextSha256: sealed.plaintextSha256, encryptedKeys })).body;
   return submit(await sign(p, seller));
 }
@@ -223,7 +224,7 @@ describe('operator API: prepare, sign, submit', () => {
     const sealed = await seal(new TextEncoder().encode(CSV));
     const stored = (await call('POST', '/v1/ciphertext', sealed.ciphertext)).body;
     const { recipients } = (await call('GET', `/v1/commitments/${id}/recipients`)).body;
-    const encryptedKeys = wrapKeyForRecipients(sealed.key, recipients.map((r: { address: string; encryptionPublicKey: string }) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })));
+    const encryptedKeys = envelopesOf(sealed.key, id, recipients);
     const pd = (await call<Prepared>('POST', '/v1/prepare/delivery', { commitmentId: id, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: stored.bytes }, plaintextSha256: sealed.plaintextSha256, encryptedKeys })).body;
     return (await sign(pd, seller)).submit.body as unknown as Delivery;
   }

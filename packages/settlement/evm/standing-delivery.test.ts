@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { signMessage, step, type Delivery, type EscrowEvent } from '@holdback/core';
+import { NO_SEALED_KEY, signMessage, step, type Delivery, type EscrowEvent } from '@holdback/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Submission } from '../src/interface.js';
 import type { EvmSettlement } from './evm-settlement.js';
@@ -10,7 +10,7 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && existsSync(join(root, 'contracts', 'out', 'HoldbackRules.sol', 'HoldbackRules.json'));
-const NO_KEY = /no envelope for the buyer .* comes only with an adjudicator's accept/;
+const NO_KEY = /commits no key for the buyer .* comes only with an adjudicator's accept/;
 
 async function standing(chain: EvmSettlement, cast: EvmCast, d: EvmDeal): Promise<Delivery> {
   const { adjudication } = d.terms;
@@ -21,6 +21,8 @@ async function standing(chain: EvmSettlement, cast: EvmCast, d: EvmDeal): Promis
     plaintextSha256: `sha256:${'d'.repeat(64)}`,
     plaintextMime: 'text/csv',
     encryptedKeys: [adjudication.adjudicator, adjudication.fallbackAdjudicator, adjudication.appealAdjudicator].map((r) => d.envelope(r)),
+    buyerSealedKeyHash: NO_SEALED_KEY,
+    proofs: [],
     submittedAt: chain.now(),
   };
   const signature = await signMessage(cast.seller.key, chain.domain, { ...body, type: 'Delivery' as const });
@@ -29,7 +31,7 @@ async function standing(chain: EvmSettlement, cast: EvmCast, d: EvmDeal): Promis
 }
 
 async function funded(chain: EvmSettlement, cast: EvmCast, club: Awaited<ReturnType<typeof newSettlement>>['club'], tag: string): Promise<EvmDeal> {
-  const d = new EvmDeal(chain, cast, club, tag);
+  const d = new EvmDeal(chain, cast, club, tag, 2_000_000_000n, 50_000_000n, undefined, { settlement: { mode: 'guaranteed_on_decision', token: chain.token, release: 'on_decision' } });
   await must(chain, cast, d.offer());
   await must(chain, cast, d.accept());
   await must(chain, cast, d.agreeAndFund());
@@ -79,10 +81,10 @@ describe.skipIf(!ready)(`a standing delivery on anvil (T-550)${ready ? '' : ' (S
     expect(e.ok ? 'ok' : e.problem.detail).toMatch(NO_KEY);
 
     const release = await d.mutual(BigInt(d.terms.price.amount), true);
-    expect(coreSays(chain, d, release)).toMatch(/no envelope for the buyer .* a settlement that releases the key/);
+    expect(coreSays(chain, d, release)).toMatch(/commits no key for the buyer .* a settlement that releases the key/);
     const m = await chain.submit(release, { via: 'op-1', sender: cast.operator.key });
     expect(m.ok ? 'ok' : m.problem.type).toBe('invalid_terms');
-    expect(m.ok ? 'ok' : m.problem.detail).toMatch(/no envelope for the buyer .* a settlement that releases the key/);
+    expect(m.ok ? 'ok' : m.problem.detail).toMatch(/commits no key for the buyer .* a settlement that releases the key/);
 
     expect((await chain.stage(d.id)).stage).toBe('Delivered');
     expect(await chain.keysFor(d.id, cast.buyer.address)).toEqual([]);

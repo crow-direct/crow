@@ -1,15 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
 import nacl from 'tweetnacl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NO_SEALED_KEY, committedKeyOf, sealedKeyHash } from '../eip712.js';
 import type { Address } from '../types.js';
 import {
   ContentKey,
   CryptoError,
+  buyerKeyProblem,
   ENVELOPE_SCHEME,
   decodePublicKey,
   encodePublicKey,
   encryptionKeyPairFromSecretKey,
   generateEncryptionKeyPair,
+  keysForDelivery,
+  sealForBuyer,
   unwrapKey,
   unwrapKeyFor,
   wrapKey,
@@ -258,5 +263,66 @@ describe('no logging in envelopes', () => {
     codeOf(() => unwrapKey({ scheme: 'x25519-xsalsa20poly1305', ciphertext: 'AAAA' }, BOB_SK));
     codeOf(() => wrapKey(ContentKey.fromBytes(CONTENT_KEY), new Uint8Array(32), { random: counter(3) }));
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('the key sealed to the buyer is a function of the deal and the content key (ADR-0046)', () => {
+  const key = () => ContentKey.fromBytes(CONTENT_KEY);
+  const deal = { id: `0x${'5a'.repeat(32)}` as const, buyer: '0x04D6c65223896Ba94e731bc9eB765C19Bd289b0d' as Address, buyerEncryptionPublicKey: encodePublicKey(BOB_PK), settlement: { release: 'on_decision_and_key' as const } };
+  const adjudicators = [{ recipient: '0x5d10FecaB9242E66cb134b77309a3566eD75e3dd' as Address, publicKey: ALICE_PK }];
+
+  it('anyone who holds the content key gets the same sealed key, and the buyer opens it', () => {
+    const a = sealForBuyer(key(), deal);
+    expect(sealForBuyer(ContentKey.fromBytes(CONTENT_KEY), { ...deal, buyer: deal.buyer.toLowerCase() as Address })).toEqual(a);
+    expect(a.ciphertext).toHaveLength(139);
+    expect(toHex(unwrapKey(a, BOB_SK).exportBytes())).toBe(toHex(CONTENT_KEY));
+  });
+
+  it('matches the published vectors, which a second implementation in Python made', () => {
+    const { vectors } = JSON.parse(readFileSync(new URL('../../../../spec/test-vectors/derived-seal/vectors.json', import.meta.url), 'utf8')) as { vectors: Array<Record<'content' | 'commitment' | 'buyer' | 'sealedHash', `0x${string}`> & Record<'buyerX25519' | 'sealed', string>> };
+    expect(vectors).toHaveLength(2);
+    for (const v of vectors) {
+      const sealed = sealForBuyer(ContentKey.fromBytes(hex(v.content.slice(2))), { id: v.commitment, buyer: v.buyer, buyerEncryptionPublicKey: v.buyerX25519 });
+      expect(sealed).toEqual({ scheme: ENVELOPE_SCHEME, ciphertext: v.sealed });
+      expect(sealedKeyHash(v.buyer, sealed)).toBe(v.sealedHash);
+    }
+  });
+
+  it('another content key, deal, buyer address or buyer key gives another sealed key', () => {
+    const base = sealForBuyer(key(), deal).ciphertext;
+    const others = [
+      sealForBuyer(ContentKey.fromBytes(new Uint8Array(32).fill(7)), deal),
+      sealForBuyer(key(), { ...deal, id: `0x${'5b'.repeat(32)}` }),
+      sealForBuyer(key(), { ...deal, buyer: adjudicators[0]!.recipient }),
+      sealForBuyer(key(), { ...deal, buyerEncryptionPublicKey: ALICE_PK }),
+    ].map((k) => k.ciphertext);
+    expect(new Set([base, ...others]).size).toBe(5);
+  });
+
+  it('refuses a buyer key on a low-order point, which would give the content key away', () => {
+    expect(codeOf(() => sealForBuyer(key(), { ...deal, buyerEncryptionPublicKey: new Uint8Array(32) }))).toBe('invalid_public_key');
+    expect(codeOf(() => sealForBuyer(key(), { ...deal, id: '0x5a' }))).toBe('invalid_key');
+  });
+
+  it('a delivery made for the deal commits the key it lists, and passes the check', () => {
+    const d = keysForDelivery(key(), deal, adjudicators);
+    expect(d.encryptedKeys.map((k) => k.recipient)).toEqual([adjudicators[0]!.recipient, deal.buyer]);
+    expect(committedKeyOf(d, deal.buyer)).toMatchObject(sealForBuyer(key(), deal));
+    expect([d.proofs, buyerKeyProblem(key(), deal, d)]).toEqual([[], undefined]);
+  });
+
+  it('names what is wrong with the key', () => {
+    const d = keysForDelivery(key(), deal, adjudicators);
+    const other = wrapKey(ContentKey.fromBytes(new Uint8Array(32).fill(7)), BOB_PK);
+    const fresh = wrapKey(key(), BOB_PK);
+    const mine = d.encryptedKeys.at(-1)!;
+    expect(buyerKeyProblem(key(), deal, { ...d, buyerSealedKeyHash: NO_SEALED_KEY })).toMatch(/commits no key/);
+    const standing = { ...deal, settlement: { release: 'on_decision' as const } };
+    expect(buyerKeyProblem(key(), standing, { ...d, buyerSealedKeyHash: NO_SEALED_KEY })).toBeUndefined();
+    expect(buyerKeyProblem(key(), standing, { ...d, buyerSealedKeyHash: sealedKeyHash(deal.buyer, other) })).toMatch(/is not the work's content key/);
+    for (const k of [other, fresh]) expect(buyerKeyProblem(key(), deal, { encryptedKeys: [{ recipient: deal.buyer, ...k }], buyerSealedKeyHash: sealedKeyHash(deal.buyer, k) })).toMatch(/is not the work's content key/);
+    expect(buyerKeyProblem(key(), deal, { ...d, encryptedKeys: [...d.encryptedKeys, mine] })).toMatch(/more than one key/);
+    expect(buyerKeyProblem(key(), deal, { ...d, encryptedKeys: [{ ...mine, ...other }] })).toMatch(/not the one it commits/);
+    expect(buyerKeyProblem(key(), deal, { ...d, encryptedKeys: [] })).toBeUndefined();
   });
 });

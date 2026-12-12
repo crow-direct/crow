@@ -26,7 +26,7 @@ contract Erc1271SettlementTest is SignerBase {
         t.buyer = address(w);
         t.buyerPaymentAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BW_PK, SELLER_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SELLER_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SELLER_PK);
         H.EarlyAccept memory m = _earlyFor(t, id, d, BW_PK);
 
         uint8[3] memory modes = _wrongModes();
@@ -61,7 +61,7 @@ contract Erc1271SettlementTest is SignerBase {
         t.buyer = address(w);
         t.buyerPaymentAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BW_PK, SELLER_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliveryFor(t.buyer);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliveryFor(t.buyer);
         bytes memory sellerSig = _deliverySig(id, d, SELLER_PK);
         H.EarlyAccept memory m = _earlyFor(t, id, d, BW_PK);
 
@@ -95,7 +95,7 @@ contract Erc1271SettlementTest is SignerBase {
         t.buyer = address(w);
         t.buyerPaymentAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BW_PK, SELLER_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SELLER_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SELLER_PK);
         uint256 toSeller = 20_000_000;
         H.Mutual memory mu = _mutualFor(t, id, BW_PK, SELLER_PK, toSeller);
 
@@ -129,7 +129,7 @@ contract Erc1271SettlementTest is SignerBase {
         t.seller = address(w);
         t.sellerPayoutAddress = address(w); // ADR-0033: the wallet also holds the money
         bytes32 id = _fundAs(t, BUYER_PK, SW_PK, ADJ_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliverAs(t, id, SW_PK);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliverAs(t, id, SW_PK);
         uint256 toSeller = 13_000_000;
         H.Mutual memory mu = _mutualFor(t, id, BUYER_PK, SW_PK, toSeller);
 
@@ -166,7 +166,7 @@ contract Erc1271SettlementTest is SignerBase {
         bytes32 id = _fundAs(t, BW_PK, SW_PK, ADJ_PK);
         H.Mutual memory mu = _mutualFor(t, id, BW_PK, SW_PK, 5_000_000);
         H.Delivery memory none;
-        H.KeyProof memory noKey;
+        H.SealedKey memory noKey;
 
         bw.setMode(WRONG_MAGIC);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
@@ -206,19 +206,19 @@ contract Erc1271SettlementTest is SignerBase {
         for (uint256 i; i < modes.length; i++) {
             w.setMode(modes[i]);
             vm.expectRevert(IHoldbackRules.BadSignature.selector);
-            rules.decide(t, m, _noDelivery(), "");
+            rules.decide(t, m, _posted(), "");
         }
         w.setMode(HONEST);
         H.Decision memory forged = _appealDecision(t, id, H.OUTCOME_ACCEPT, at, address(w), OTHER_PK);
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, forged, _noDelivery(), "");
+        rules.decide(t, forged, _posted(), "");
         _is(id, IHoldbackRules.Stage.Escalated);
         assertEq(_held(t), PRICE + FEE);
 
         uint256 walletBefore = usdc.balanceOf(address(w));
         uint256 sellerBefore = usdc.balanceOf(seller);
         vm.recordLogs();
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         _assertLogged(IHoldbackRules.Decided.selector, id, address(w), "the wallet is the deciding adjudicator");
         _is(id, IHoldbackRules.Stage.Released);
         assertEq(usdc.balanceOf(seller) - sellerBefore, PRICE);

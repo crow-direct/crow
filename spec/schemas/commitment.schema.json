@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.26/commitment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.27/commitment.schema.json",
   "title": "Commitment (terms + EIP-712 signatures)",
   "type": "object",
   "required": [
@@ -312,7 +312,8 @@
       "additionalProperties": false,
       "required": [
         "mode",
-        "token"
+        "token",
+        "release"
       ],
       "properties": {
         "mode": {
@@ -320,6 +321,13 @@
         },
         "token": {
           "$ref": "common.schema.json#/$defs/TokenId"
+        },
+        "release": {
+          "enum": [
+            "on_decision_and_key",
+            "on_decision"
+          ],
+          "description": "What an accept must carry to pay the seller (since v0.27, ADR-0046). on_decision_and_key: the key the seller's delivery commits to the buyer, and no other. on_decision: any key the adjudicator seals; for a standing delivery, which commits none"
         }
       }
     },

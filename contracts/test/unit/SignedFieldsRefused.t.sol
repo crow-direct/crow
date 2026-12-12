@@ -87,7 +87,7 @@ contract SignedFieldsRefusedTest is Base {
     function test_primaryDecisionWithEmptyBeaconFields_settles() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -130,7 +130,7 @@ contract SignedFieldsRefusedTest is Base {
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, uint64(t.timing.judgeBy));
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.DeadlinePassed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         rules.triggerDefault(t);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
     }

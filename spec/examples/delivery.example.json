@@ -27,8 +27,15 @@
       "recipient": "0xc372bd536a0f63fe9fde6bca1db179ce93612520",
       "scheme": "x25519-xsalsa20poly1305",
       "ciphertext": "bc459e6d4ae2d11d632A9a3A14884e37A4ade688397"
+    },
+    {
+      "recipient": "0x04d6c65223896ba94e731bc9eb765c19bd289b0d",
+      "scheme": "x25519-xsalsa20poly1305",
+      "ciphertext": "WyTjbM1mz16utA6oCshPXMGoWFVfZqzWdYUgiWFp9SWMRntCkvJiHGNWID5jJs69MywggAcOuz-1L9s0jVDesYrfUl1AdQ2hCUHasmpExX6OLK1rfTEv9OzHttEE3L26-Sm_iTDeS8I"
     }
   ],
+  "buyerSealedKeyHash": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "proofs": [],
   "submittedAt": "2026-10-31T16:20:00Z",
   "signature": "0x20bd9e9844c7ceaf1abc8867ded970523c9e2fb6fc72e100cb080078af669050e26372bd08ccb5d7a96740ad3eff7ccb1d7812a827571d26c126663bc58448dcb4"
 }

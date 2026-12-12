@@ -227,6 +227,7 @@ contract HoldbackStandingSeller is EIP712, IHoldbackStandingSeller {
                 disputeJudgeSec: off.disputeJudgeSec,
                 disputeFallbackSec: off.disputeFallbackSec
             }),
+            releaseHash: o.delivery.length == 0 ? H.RELEASE_ON_DECISION_AND_KEY : H.RELEASE_ON_DECISION,
             remedyHash: o.remedyHash,
             disclosureHash: PUBLIC_DISCLOSURE_HASH,
             buyerKeyHash: f.buyerKeyHash,
@@ -242,7 +243,7 @@ contract HoldbackStandingSeller is EIP712, IHoldbackStandingSeller {
         return uint64(v);
     }
 
-    /// @dev The take's delivery: attempt 1 and the standing delivery's fields.
+    /// @dev The take's delivery: attempt 1, the standing delivery's fields, no buyer's key and no proof.
     function _delivery(StandingDelivery memory d) internal pure returns (H.Delivery memory) {
         return H.Delivery({
             attempt: 1,
@@ -250,6 +251,8 @@ contract HoldbackStandingSeller is EIP712, IHoldbackStandingSeller {
             plaintextSha256Hash: d.plaintextSha256Hash,
             plaintextMimeHash: d.plaintextMimeHash,
             encryptedKeysHash: d.encryptedKeysHash,
+            buyerSealedKeyHash: bytes32(0),
+            proofsHash: H.EMPTY_HASH,
             submittedAt: d.submittedAt
         });
     }

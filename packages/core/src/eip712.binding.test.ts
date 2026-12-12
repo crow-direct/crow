@@ -109,6 +109,8 @@ export const fixtures: Record<string, UnsignedMessage> = {
       { recipient: C, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5MQ', unlock: { kind: 'beacon-round', round: 1250 } },
       { recipient: B, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5Mg' },
     ],
+    buyerSealedKeyHash: h('18'),
+    proofs: ['0x01'],
     submittedAt: '2026-11-01T09:00:00Z',
   },
   Appeal: { type: 'Appeal', commitmentId: h('01'), appellant: 'buyer', appellantAddress: B, grounds: 'wrong-outcome', bond: tusd('100000000'), filedAt: '2026-11-01T10:05:00Z' },
@@ -189,7 +191,7 @@ export const terms: CommitmentTerms = {
     appealDecideSec: 300, rejectGraceSec: 0,
     maxSubmissions: 1,
   },
-  settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
+  settlement: { mode: 'guaranteed_on_decision', token: 'tUSD', release: 'on_decision_and_key' },
   remedy: { onReject: 'full_refund' },
   disclosure: { level: 'public' },
   buyerEncryptionPublicKey: 'a2V5',
@@ -216,7 +218,7 @@ const encodeTypePins: Record<string, string> = {
   Receipt: 'Receipt(address operator,uint64 eventSeq,bytes32 eventHash,bool hasCommitment,bytes32 commitmentId)',
   MutualSettlement: 'MutualSettlement(bytes32 commitmentId,bool hasDelivery,bytes32 deliveryHash,Payout[] payouts,bool releaseKey,bool afterReject,bytes32 nonce,uint64 expiresAt)Payout(address to,TokenAmount amount)TokenAmount(string token,uint256 amount)',
   Delivery:
-    'Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)Ciphertext(string uri,string sha256,uint64 bytes,string cipher)EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)',
+    'Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,bytes32 buyerSealedKeyHash,bytes[] proofs,uint64 submittedAt)Ciphertext(string uri,string sha256,uint64 bytes,string cipher)EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)',
   Appeal: `Appeal(bytes32 commitmentId,string appellant,address appellantAddress,string grounds,TokenAmount bond,uint64 filedAt)${TOKEN}`,
   Mandate: `Mandate(address principal,address agent,string clubId,Scope scope,bytes32 nonce,uint64 issuedAt)Scope(string[] roles,TokenAmount maxPerCommitment,TokenAmount maxDaily,bool hasCategories,string[] categories,uint64 expiresAt)${TOKEN}`,
   TransferAuthorization:
@@ -232,7 +234,7 @@ const encodeTypePins: Record<string, string> = {
     'CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)' +
     'Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)' +
     'Disclosure(string level)' +
-    'Remedy(string onReject)Settlement(string mode,string token)' +
+    'Remedy(string onReject)Settlement(string mode,string token,string release)' +
     'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)' +
     TOKEN,
 };
@@ -251,7 +253,7 @@ const digestPins: Record<string, Hex> = {
   Receipt: '0xbc0337b3d9253f37eaf36e0c6a252cb64dc4d177485c13d1c99dd43d5f5746b3',
   Publish: '0x82067aaedd24abd2f0f71f6b66a7d5a5bba016d7519ac69793a272e7eb6df97f',
   MutualSettlement: '0x2612d1b0cb755e57bf90576de323b441fd3f87295ddc833672c5575b41834b8f',
-  Delivery: '0xc0370e77632e068394a1d368c3ffe3b22791362a6f68cbf17f3fe69e0be946d2',
+  Delivery: '0xd48f97a668b011799cc0e9908bed566326437a86d2624b720a2f53761f94b943',
   Appeal: '0x383ef62f1fee5b1f9ec86a41a96c086c380c4d1ba4edbd19040ff2d404556131',
   Mandate: '0x924b77d15c4a9694a650500a07c5637c1522f5effeb88324a75e7c3f980f0564',
   TransferAuthorization: '0x3eca665203e53b01cd10fd2a3054e7273e9e25e1e6883f3444bac2c02c7bca51',
@@ -262,7 +264,7 @@ const digestPins: Record<string, Hex> = {
   Deletion: '0xef75ce443dc40a6fb94dd805080fb4582c31d09d93aa580c959fe5af8a5ee75d',
   DealKey: '0xbb9350f9ee952d154e64bfa117fb7eeefc253f572e69d0be02207b3d287c5db7',
   AdjudicatorRegistration: '0x48e3f23712e3427624bdc3506bbb13a2e39a324dd24e786d24774bdc21fa646f',
-  CommitmentTerms: '0x8dbf7df763570dc51c88499e795771fbe1dfdbd13e3b7885c719f8ea007184ca',
+  CommitmentTerms: '0x11d5988fb80789a87fdb1cb3f3258be49801b3561b505f282e964ba172179e14',
 };
 
 type Fields = ReadonlyArray<{ name: string; type: string }>;

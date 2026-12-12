@@ -198,7 +198,7 @@ export async function runChecks(folder: string, options: { work?: string | undef
     const terms = {
       schemaVersion: '0.9', clubId: 'stand-in-club', deliverable: t.deliverable, acceptance: t.acceptance, price: money(own ? state!.work!.price : SAMPLE_PRICE_UNITS),
       adjudication: { policyId: 'stand-in-policy', fee: money(typeof t.fee?.amount === 'string' ? t.fee.amount : '1000000') },
-      timing: { ...config.timing, maxSubmissions: 1 }, settlement: { mode: 'guaranteed_on_decision', token: STAND_IN_TOKEN }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
+      timing: { ...config.timing, maxSubmissions: 1 }, settlement: { mode: 'guaranteed_on_decision', token: STAND_IN_TOKEN, release: 'on_decision_and_key' }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
     };
     parseTermsYaml(JSON.stringify(terms), FILES.template);
     return own ? 'the template passes the bundled commitment schema' : 'the template, filled with the sample scope, passes the bundled commitment schema';

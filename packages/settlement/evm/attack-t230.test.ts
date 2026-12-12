@@ -6,7 +6,7 @@ import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Genesis } from '../sim/simchain.js';
 import type { Submission } from '../src/interface.js';
-import { decisionView, deliveryView, NO_DELIVERY, termsView } from './encode.js';
+import { decisionView, deliveryView, termsView } from './encode.js';
 import { EvmSettlement, type Book } from './evm-settlement.js';
 import { LiveChain, type DeploymentFile } from './live.js';
 import { ChainSync, type Cursor } from './sync.js';
@@ -415,7 +415,7 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const sub = await d.deliver();
     const del = d.delivery!;
     const m = ((await d.decide('primary', 'accept')) as { message: Decision }).message;
-    const mined = await bundled(watcher, [rulesCall('deliver', deliverArgs(d, del)), rulesCall('decide', [termsView(d.terms), decisionView(m), NO_DELIVERY, '0x'])]);
+    const mined = await bundled(watcher, [rulesCall('deliver', deliverArgs(d, del)), rulesCall('decide', [termsView(d.terms), decisionView(m), deliveryView(del), '0x'])]);
     f.logs = mined.block - 1n;
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-behind' });
     f.logs = null;

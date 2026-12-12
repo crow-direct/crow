@@ -1,0 +1,43 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 4609
+name: neutrality.key-check-operators-refuse
+description: >-
+  Both operators stop relaying after Bench A returns a delivery for its wrong key. Tidewater sends the corrected delivery straight to settlement, and Bench A accepts it with the committed key (ADR-0046). The buyer's key is checked by the adjudicator and by settlement, never by an operator.
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cure: true
+fails: op-1
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv, buyer_envelope: wrong_key }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure: buyer_key_mismatch
+  - operator_refuses:   { operator: op-1 }
+  - operator_refuses:   { operator: op-2 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv }   # refused by op-1
+  - deliver:            { by: seller, file: data/dataset-cleaning/customers.clean.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }
+  - verify_key_release: { by: buyer }
+expect:
+  terminal: Released
+  balances:
+    atlas-buyer: "7950000000"
+    tidewater-seller: "2000000000"
+    bench-a: "25050000000"
+    bench-b: "25000000000"
+    escrow: "0"

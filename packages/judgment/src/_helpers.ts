@@ -1,3 +1,4 @@
+import { NO_SEALED_KEY } from '@holdback/core';
 import { createCipheriv, createHash } from 'node:crypto';
 import type { Delivery, Sha256 } from '@holdback/core';
 import type { JudgmentCriterion, JudgmentPolicy, JudgmentRubric } from './terms.js';
@@ -30,6 +31,8 @@ export function delivery(plaintext: Uint8Array, ciphertext: Uint8Array, over: Pa
       { recipient: '0xf9e6283d068ff7016653ab6d36a7fab0294f4b8a', scheme: 'x25519-xsalsa20poly1305', ciphertext: fakeEnvelope(new Uint8Array(32)) },
       { recipient: '0xc372bd536a0f63fe9fde6bca1db179ce93612520', scheme: 'x25519-xsalsa20poly1305', ciphertext: fakeEnvelope(new Uint8Array(32)) },
     ],
+    buyerSealedKeyHash: NO_SEALED_KEY,
+    proofs: [],
     submittedAt: '2026-10-31T16:20:00Z',
     signature: `0x${'22'.repeat(65)}`,
     ...over,

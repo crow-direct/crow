@@ -17,7 +17,7 @@ import {
   type Hex,
   type TypedData,
 } from 'viem';
-import { bodyHashes, commitmentId, eip712Types, messageDigest, termsDigest, typedDataOf, typedTermsOf, type HoldbackDomain } from './eip712.js';
+import { NO_SEALED_KEY, bodyHashes, commitmentId, eip712Types, messageDigest, termsDigest, typedDataOf, typedTermsOf, type HoldbackDomain } from './eip712.js';
 import { recoversFrom } from './signer.js';
 import { toTimestamp } from './timing.js';
 import type { UnsignedMessage } from './eip712.js';
@@ -70,7 +70,7 @@ const secs = (t: Timestamp): bigint => {
   if (!Number.isFinite(ms) || ms % 1000 !== 0) throw new RangeError(`${t} is not a whole second`);
   return BigInt(ms / 1000);
 };
-const settlementOf = (o: TemplateTerms): CommitmentTerms['settlement'] => ({ mode: 'guaranteed_on_decision', token: o.price.token });
+const settlementOf = (o: StandingOffer): CommitmentTerms['settlement'] => ({ mode: 'guaranteed_on_decision', token: o.terms.price.token, release: o.delivery ? 'on_decision' : 'on_decision_and_key' });
 const after = (createdAt: Timestamp, offset: number): Timestamp => toTimestamp(Date.parse(createdAt) + offset * 1000);
 const ZERO_ADDRESS: Address = '0x0000000000000000000000000000000000000000';
 const ZERO32: Hex32 = '0x0000000000000000000000000000000000000000000000000000000000000000';
@@ -113,7 +113,7 @@ function atEpoch(o: StandingOffer): CommitmentTerms {
   const t = o.terms.timing;
   return {
     ...o.terms,
-    settlement: settlementOf(o.terms),
+    settlement: settlementOf(o),
     seller: ZERO_ADDRESS,
     buyer: ZERO_ADDRESS,
     buyerPaymentAddress: ZERO_ADDRESS,
@@ -139,7 +139,7 @@ function atEpoch(o: StandingOffer): CommitmentTerms {
 }
 
 function typedDelivery(d: StandingDeliveryBody): Encoded {
-  const m = typedDataOf({ ...d, type: 'Delivery', commitmentId: ZERO32, attempt: 1 } as unknown as UnsignedMessage).message;
+  const m = typedDataOf({ ...d, type: 'Delivery', commitmentId: ZERO32, attempt: 1, buyerSealedKeyHash: NO_SEALED_KEY, proofs: [] } as UnsignedMessage).message;
   return { ciphertext: m['ciphertext'], plaintextSha256: m['plaintextSha256'], plaintextMime: m['plaintextMime'], encryptedKeys: m['encryptedKeys'], submittedAt: m['submittedAt'] };
 }
 
@@ -216,7 +216,7 @@ export function takeTerms(o: StandingOffer, fill: TakeFill, sellerContract: Addr
   const at = fill.createdAt;
   return {
     ...o.terms,
-    settlement: settlementOf(o.terms),
+    settlement: settlementOf(o),
     seller: sellerContract,
     buyer: fill.buyer,
     buyerPaymentAddress: fill.buyerPaymentAddress,
@@ -242,7 +242,7 @@ export function takeTerms(o: StandingOffer, fill: TakeFill, sellerContract: Addr
 }
 
 export function standingDeliveryFor(o: StandingOffer, id: Hex32): Omit<Delivery, 'signature'> | null {
-  return o.delivery ? { commitmentId: id, attempt: 1, ...o.delivery } : null;
+  return o.delivery ? { commitmentId: id, attempt: 1, ...o.delivery, buyerSealedKeyHash: NO_SEALED_KEY, proofs: [] } : null;
 }
 
 export const STANDING_OFFER_ABI = {

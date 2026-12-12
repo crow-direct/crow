@@ -14,16 +14,17 @@ contract MutualSettleNamedDeliveryTest is Base {
     event MutuallySettled(bytes32 indexed id, bool keyReleased);
 
     /// A second seller-signed delivery of the same deal: other bytes, and a buyer envelope with another ciphertext.
-    function _otherDelivery() internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _otherDelivery() internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         k = _buyerKey();
         k.ciphertext = "other-buyer-envelope";
-        k.keyHashes[1] = hx.key(buyer, k);
         d = H.Delivery({
             attempt: 1,
             ciphertextHash: keccak256("other ciphertext"),
             plaintextSha256Hash: keccak256("sha256:other"),
             plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
+            encryptedKeysHash: keccak256(abi.encodePacked(hx.key(buyer, k))),
+            buyerSealedKeyHash: hx.key(buyer, k),
+            proofsHash: keccak256(""),
             submittedAt: 1_790_000_000
         });
     }
@@ -45,7 +46,7 @@ contract MutualSettleNamedDeliveryTest is Base {
 
     function test_lateSettlement_releasesTheKeyOfTheDeliveryItNames() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory a, H.KeyProof memory ka) = _delivery();
+        (H.Delivery memory a, H.SealedKey memory ka) = _delivery();
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, a));
         vm.warp(t.timing.deliverBy + 60);
         uint256 s0 = usdc.balanceOf(seller);
@@ -63,7 +64,7 @@ contract MutualSettleNamedDeliveryTest is Base {
     function test_namingOneDelivery_cannotReleaseAnothersKey_carriedDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory a,) = _delivery();
-        (H.Delivery memory b, H.KeyProof memory kb) = _otherDelivery();
+        (H.Delivery memory b, H.SealedKey memory kb) = _otherDelivery();
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, a));
         vm.warp(t.timing.deliverBy + 60);
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
@@ -75,7 +76,7 @@ contract MutualSettleNamedDeliveryTest is Base {
     function test_namingOneDelivery_cannotReleaseAnothersKey_keyProof() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory a,) = _delivery();
-        (, H.KeyProof memory kb) = _otherDelivery();
+        (, H.SealedKey memory kb) = _otherDelivery();
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, a));
         vm.warp(t.timing.deliverBy + 60);
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
@@ -85,7 +86,7 @@ contract MutualSettleNamedDeliveryTest is Base {
     /// Named and carried A, with A's key list but B's buyer envelope swapped in at the buyer's index.
     function test_namingOneDelivery_cannotReleaseAnothersKey_swappedEnvelope() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory a, H.KeyProof memory ka) = _delivery();
+        (H.Delivery memory a, H.SealedKey memory ka) = _delivery();
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, a));
         ka.ciphertext = "other-buyer-envelope";
         vm.warp(t.timing.deliverBy + 60);
@@ -93,12 +94,12 @@ contract MutualSettleNamedDeliveryTest is Base {
         rules.mutualSettle(t, mu, a, ka);
     }
 
-    /// The proof points at another recipient's envelope in A: only the buyer's is released.
+    /// A commits a key sealed to another recipient: only a key sealed to the buyer is released.
     function test_namedDelivery_releasesOnlyTheBuyersEnvelope() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory a, H.KeyProof memory ka) = _delivery();
+        (H.Delivery memory a, H.SealedKey memory ka) = _delivery();
+        a.buyerSealedKeyHash = hx.key(adjudicator, ka);
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, a));
-        ka.index = 0; // the primary's envelope
         vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
         rules.mutualSettle(t, mu, a, ka);
     }
@@ -107,7 +108,7 @@ contract MutualSettleNamedDeliveryTest is Base {
     function test_afterAPostedDelivery_anUnpostedOneCannotBeNamed() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
-        (H.Delivery memory b, H.KeyProof memory kb) = _otherDelivery();
+        (H.Delivery memory b, H.SealedKey memory kb) = _otherDelivery();
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, b));
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, mu, b, kb);
@@ -116,7 +117,7 @@ contract MutualSettleNamedDeliveryTest is Base {
     /// One party's signature for both releases nothing: the seller's signature on the named hash is what endorses it.
     function test_lateSettlement_needsBothSignatures() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory a, H.KeyProof memory ka) = _delivery();
+        (H.Delivery memory a, H.SealedKey memory ka) = _delivery();
         H.Mutual memory mu = _settlement(t, id, hx.delivery(id, a));
         mu.sellerSignature = mu.buyerSignature;
         vm.expectRevert(IHoldbackRules.BadSignature.selector);

@@ -20,12 +20,12 @@ contract SignedFieldRefusalsAttackTest is Base {
         bad.beaconRound = 1;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         vm.prank(relayer);
-        rules.decide(t, bad, _noDelivery(), "");
+        rules.decide(t, bad, _posted(), "");
         bad = _primary(t, id, H.OUTCOME_ACCEPT);
         bad.beaconSourceHash = keccak256("drand-quicknet");
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, bad, _noDelivery(), "");
-        rules.decide(t, good, _noDelivery(), "");
+        rules.decide(t, bad, _posted(), "");
+        rules.decide(t, good, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -40,8 +40,8 @@ contract SignedFieldRefusalsAttackTest is Base {
         // The ground check sits after the signature check (in _escalationDecision), so an altered ground fails there.
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
         vm.prank(relayer);
-        rules.decide(t, bad, _noDelivery(), "");
-        rules.decide(t, good, _noDelivery(), "");
+        rules.decide(t, bad, _posted(), "");
+        rules.decide(t, good, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -73,11 +73,11 @@ contract SignedFieldRefusalsAttackTest is Base {
         m.beaconValue = keccak256("x");
         m = _signDecision(t, id, m, adjudicator, ADJ_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.warp(t.timing.judgeBy);
         rules.triggerFallback(t);
         H.Decision memory fb = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, t.timing.judgeBy);
-        rules.decide(t, _signDecision(t, id, fb, fallbackAdj, FB_PK), _noDelivery(), "");
+        rules.decide(t, _signDecision(t, id, fb, fallbackAdj, FB_PK), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -105,7 +105,7 @@ contract SignedFieldRefusalsAttackTest is Base {
         m.appealGroundHash = keccak256("missing-or-wrong-key");
         m = _signDecision(t, id, m, appealAdj, AP_PK);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         vm.warp(uint256(at) + t.timing.appealDecideSec);
         rules.triggerDefault(t);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
@@ -156,8 +156,8 @@ contract SignedFieldRefusalsAttackTest is Base {
         m.beaconRound = 7;
         m.signature = hex"00";
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
-        rules.decide(t, m, _noDelivery(), "");
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 

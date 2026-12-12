@@ -125,6 +125,8 @@ interface IHoldbackStandingSeller {
     ///      - `offerIdHash`: keccak256 of the offer's ID, equal to the card's `offers[].id`; it changes the template
     ///        hash and so each take's nonce, and nothing else reads it.
     ///      - `delivery`: empty for work done after funding, or one standing delivery; more than one is refused.
+    ///        It also sets the take's release rule (ADR-0046): `on_decision_and_key` when empty, and `on_decision` with
+    ///        a standing delivery, which commits to no buyer's key.
     struct StandingOffer {
         address rules;
         uint64 expiresAt;

@@ -15,7 +15,7 @@ While the work is judged, the seller holds a split and an accept the buyer signe
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x34B4…A687 |
 | Seller | tidewater-seller 0x1187…E95f |
-| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0xc6f1…0dc5 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0xfc76…c976 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x6212…bfA2 · fallback bench-b 0xDE7B…00A6 · appeal bench-c 0xc3D4…61F2 |
 | Operators | op-1 · op-2 |
 
@@ -64,7 +64,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x68f2…1835. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x767c…899a. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

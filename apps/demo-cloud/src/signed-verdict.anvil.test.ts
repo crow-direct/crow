@@ -4,7 +4,7 @@ import { encodeFunctionData, decodeErrorResult, keccak256, stringToBytes, type H
 import { signTypedData } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SIGNED_VERDICT_DOMAIN, signedVerdictTypes, signVerdict, signVerdictAcceptance, signVerdictRead, signVerdictTerms, signVerdictWork, verdictId, type AdjudicatorAcceptance, type Decision, type Hex32, type Verdict } from '@holdback/core';
-import { acceptanceView, agreeView, decisionView, deliveryView, earlyAcceptView, keyProof, termsView } from '../../../packages/settlement/evm/encode.ts';
+import { acceptanceView, agreeView, decisionView, deliveryView, earlyAcceptView, releasedKey, termsView } from '../../../packages/settlement/evm/encode.ts';
 import { EvmSettlement } from '../../../packages/settlement/evm/evm-settlement.ts';
 import { must } from '../../../packages/settlement/evm/gas.ts';
 import { EvmDeal, evmCast, evmGenesis, type TestActor } from '../../../packages/settlement/evm/testing.ts';
@@ -91,7 +91,7 @@ describe.skipIf(!ready)(`a signed verdict's signatures against the phase-one con
     }
     const early = await d.earlyAccept();
     const take = (early as Extract<typeof early, { kind: 'early_accept' }>).message;
-    const accept = (signature: Hex) => outcome('earlyAccept', [termsView(d.terms), earlyAcceptView({ ...take, signature }), deliveryView(delivery), delivery.signature, keyProof(delivery, cast.buyer.address)]);
+    const accept = (signature: Hex) => outcome('earlyAccept', [termsView(d.terms), earlyAcceptView({ ...take, signature }), deliveryView(delivery), delivery.signature, releasedKey(delivery, cast.buyer.address)]);
     expect(await accept(take.signature as Hex)).toBe('taken');
     await refusedAll(cast.buyer, accept);
 

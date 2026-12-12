@@ -40,7 +40,7 @@ contract PostingsFuzzTest is Base {
         (H.Terms memory t, bytes32 id) = _fundedWith(price, fee);
         _deliver(t, id);
         Snap memory s0 = _snap();
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         Snap memory s1 = _snap();
         assertEq(s1.seller - s0.seller, t.price);
         assertEq(s1.adj - s0.adj, t.fee);
@@ -62,7 +62,7 @@ contract PostingsFuzzTest is Base {
 
     function testFuzz_earlyAcceptance(uint256 price, uint256 fee) public {
         (H.Terms memory t, bytes32 id) = _fundedWith(price, fee);
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         Snap memory s0 = _snap();
         rules.earlyAccept(t, m, d, _deliverySig(id, d, SELLER_PK), k);
@@ -112,7 +112,7 @@ contract PostingsFuzzTest is Base {
         bytes32 h = hx.mutual(id, t.token, m);
         m.buyerSignature = _sign(BUYER_PK, h);
         m.sellerSignature = _sign(SELLER_PK, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         Snap memory s0 = _snap();
         rules.mutualSettle(t, m, _noDelivery(), none);
         Snap memory s1 = _snap();
@@ -138,7 +138,7 @@ contract PostingsFuzzTest is Base {
         bytes32 h = hx.mutual(id, t.token, m);
         m.buyerSignature = _sign(BUYER_PK, h);
         m.sellerSignature = _sign(SELLER_PK, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
         assertEq(_held(t), t.price + t.fee);

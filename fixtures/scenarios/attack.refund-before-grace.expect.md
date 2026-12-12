@@ -15,7 +15,7 @@ Someone triggers the refund two seconds before the grace period after the reject
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x6254…4661 |
 | Seller | tidewater-seller 0xb9F5…d469 |
-| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x472e…cc15 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-reject-grace.yaml (loaded) · commitment 0x6db8…6b4d · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xa91C…AcBe · fallback bench-b 0xD948…da0b · appeal bench-c 0x9c46…BcD8 |
 | Operators | op-1 · op-2 |
 
@@ -58,7 +58,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x8840…7d8c. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x0a68…d110. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

@@ -1,0 +1,37 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 4607
+name: neutrality.key-check-primary-offline
+description: >-
+  Tidewater commits a wrong key and Bench A is offline. The fallback opens the work from its own envelope, computes the buyer's key itself, finds the same fault and rejects: the check needs no one in particular (ADR-0046).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+fails: bench-a
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv, buyer_envelope: wrong_key }
+  - offline:            { actor: bench-a }
+  - advance_clock:      { seconds: 172920 }        # past judgeBy (offer + 48 h + 120 s)
+  - trigger_fallback:   { via: op-2 }
+  - judge:              { adjudicator: bench-b }
+expect:
+  terminal: Refunded
+  balances:
+    atlas-buyer: "9950000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    bench-b: "25050000000"
+    escrow: "0"

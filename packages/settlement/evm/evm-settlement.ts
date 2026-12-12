@@ -44,6 +44,7 @@ import {
   type Problem,
   type RandomnessSource,
   type Scope,
+  type SealedKey,
   type SettlementEvent,
   type SignerCheck,
   type SettlementEventType,
@@ -65,7 +66,7 @@ import {
   decisionView,
   deliveryView,
   earlyAcceptView,
-  keyProof,
+  releasedKey,
   mutualView,
   NO_DELIVERY,
   NO_KEY,
@@ -952,7 +953,7 @@ export class EvmSettlement implements Settlement {
         const d = carry ?? book.delivery ?? refuse('invalid_state', 'no delivery was relayed through this adapter; the early accept carries it on chain');
         if (!dryRun) await this.check(m, book.state.terms.buyer, 'EarlyAccept', this.signerCheck());
         const mirror = (at: Timestamp): EscrowEvent[] => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'early_accept', at, message: m }];
-        const found = keyProof(d, book.state.terms.buyer);
+        const found = releasedKey(d, book.state.terms.buyer);
         if (!found) mirror(this.now()).reduce((st, e) => this.stepped(st, e), book.state);
         const proof = found ?? NO_KEY;
         await this.call(m.commitmentId, 'earlyAccept', [termsView(book.state.terms), earlyAcceptView(m), deliveryView(d), d.signature, proof], mirror, options, dryRun, m.buyer, carry ? { delivery: carry } : {});
@@ -977,11 +978,11 @@ export class EvmSettlement implements Settlement {
         const returned = book.state.kind === 'Held' ? book.state.returned : undefined;
         const late = takesLateWork(book.state, m, this.now()) ? s.delivery : undefined;
         const d = late ?? returned ?? (book.state.kind === 'Held' ? undefined : book.delivery);
-        const proof = m.releaseKey && d ? (keyProof(d, t.buyer) ?? NO_KEY) : NO_KEY;
+        const proof = m.releaseKey && d ? (releasedKey(d, t.buyer) ?? NO_KEY) : NO_KEY;
         const other = m.payouts.find((p) => lc(p.to) !== lc(t.buyerPaymentAddress) && lc(p.to) !== lc(t.sellerPayoutAddress));
         if (other) refuse('invalid_terms', `payout recipient ${other.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`);
         const settle = (at: Timestamp): EscrowEvent[] => [{ type: 'mutual_settle', at, message: m, rule: { allowed: true, payoutsTo: 'parties' }, ...(late ? { delivery: late } : {}) }];
-        if (m.releaseKey && d && !keyProof(d, t.buyer)) settle(this.now()).reduce((st, e) => this.stepped(st, e), book.state);
+        if (m.releaseKey && d && !releasedKey(d, t.buyer)) settle(this.now()).reduce((st, e) => this.stepped(st, e), book.state);
         await this.call(m.commitmentId, 'mutualSettle', [termsView(t), mutualView(m), m.releaseKey && d ? deliveryView(d) : NO_DELIVERY, proof], settle, options, dryRun, 'anyone');
         return m.commitmentId;
       }
@@ -2180,7 +2181,7 @@ export class EvmSettlement implements Settlement {
           sub?.kind === 'early_accept' && signedAs(sub.message, v['signature'])
             ? sub.message
             : { type: 'EarlyAccept', commitmentId: id, buyer: terms.buyer, attempt: Number(v['attempt']), deliveryHash: hex(v['deliveryHash']), afterReject: Boolean(v['afterReject']), nonce: hex(v['nonce']), expiresAt: ts(v['expiresAt']), signature: v['signature'] as Hex };
-        const steps = (at: Timestamp): EscrowEvent[] => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'early_accept', at, message: m }];
+        const steps = (at: Timestamp): EscrowEvent[] => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'early_accept', at, message: m, released: args[4] as unknown as SealedKey }];
         return { fn: call.fn, steps, actor: m.buyer, ctx: carry ? { delivery: carry } : {}, signed: () => verifyMessage(this.domain, m, terms.buyer, this.minedCheck(BigInt(tx.block))) };
       }
       case 'mutualSettle': {
@@ -2205,7 +2206,7 @@ export class EvmSettlement implements Settlement {
           if (!late) return { wait: `a settlement in transaction ${tx.hash} released the key of delivery ${m.deliveryHash}, which was never posted and did not pass through this node, so this node holds no copy of it.` };
         }
         const carriedBy = late;
-        return { fn: call.fn, steps: (at) => [{ type: 'mutual_settle', at, message: m, rule: { allowed: true, payoutsTo: 'parties' }, ...(carriedBy ? { delivery: carriedBy } : {}) }], actor: 'anyone', ctx: {}, signed: () => verifyMutualSettlement(this.domain, m, terms.buyer, terms.seller, this.minedCheck(BigInt(tx.block))), settlement: m };
+        return { fn: call.fn, steps: (at) => [{ type: 'mutual_settle', at, message: m, rule: { allowed: true, payoutsTo: 'parties' }, ...(carriedBy ? { delivery: carriedBy } : {}), ...(m.releaseKey ? { released: args[3] as unknown as SealedKey } : {}) }], actor: 'anyone', ctx: {}, signed: () => verifyMutualSettlement(this.domain, m, terms.buyer, terms.seller, this.minedCheck(BigInt(tx.block))), settlement: m };
       }
       case 'reclaim':
         return { fn: call.fn, steps: (at) => [{ type: 'reclaim', at }], actor: 'anyone', ctx: {}, signed: yes };

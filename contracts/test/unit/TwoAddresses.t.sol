@@ -85,7 +85,7 @@ contract TwoAddressesTest is Base {
 
     function _fallbackDecides(H.Terms memory t, bytes32 id, uint8 outcome) internal {
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, outcome, t.timing.judgeBy);
-        rules.decide(t, _signDecision(t, id, m, fallbackAdj, FB_PK), _noDelivery(), "");
+        rules.decide(t, _signDecision(t, id, m, fallbackAdj, FB_PK), _posted(), "");
     }
 
     function _escalate(H.Terms memory t, bytes32 id) internal returns (uint64 at) {
@@ -97,7 +97,7 @@ contract TwoAddressesTest is Base {
     function _appealDecides(H.Terms memory t, bytes32 id, uint64 at, uint8 outcome) internal {
         vm.warp(at + 1);
         H.Decision memory m = _beaconDecision(id, H.ROLE_APPEAL, outcome, at + 1);
-        rules.decide(t, _signDecision(t, id, m, appealAdj, AP_PK), _noDelivery(), "");
+        rules.decide(t, _signDecision(t, id, m, appealAdj, AP_PK), _posted(), "");
     }
 
     function _mutual(H.Terms memory t, bytes32 id, H.Payout[] memory payouts) internal view returns (H.Mutual memory m) {
@@ -122,7 +122,7 @@ contract TwoAddressesTest is Base {
     function test_01_primaryAccept_paysThePayoutAddress() public {
         (H.Terms memory t, bytes32 id, Bal memory b0) = _fundedApart();
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         _moved(b0, PRICE, 0);
         assertEq(usdc.balanceOf(adjudicator), FEE, "the fee to the primary");
     }
@@ -137,7 +137,7 @@ contract TwoAddressesTest is Base {
 
     function test_03_earlyAccept_paysPayout_feeBackToPayment() public {
         (H.Terms memory t, bytes32 id, Bal memory b0) = _fundedApart();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         rules.earlyAccept(t, _early(t, id, BUYER_PK), d, "", k);
         _moved(b0, PRICE, FEE);
     }
@@ -380,7 +380,7 @@ contract TwoAddressesTest is Base {
         (t.buyerPaymentAddress, t.sellerPayoutAddress) = (pay, address(0));
         bytes32 id = _fundWith(t, PAY_PK);
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released), "the seller named the address; its loss");
     }
 
@@ -415,7 +415,7 @@ contract TwoAddressesTest is Base {
         (t.buyerPaymentAddress, t.sellerPayoutAddress) = (pay, store);
         bytes32 id = _fundWith(t, PAY_PK);
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         assertEq(usdc.balanceOf(store), PRICE, "stranded in the store");
         (H.Terms memory u, bytes32 j, Bal memory b0) = _fundedApart();
         _deliver(u, j);
@@ -432,7 +432,7 @@ contract TwoAddressesTest is Base {
         Bal memory b0 = _bal();
         bytes32 id = _fundWith(t, PAY_PK);
         _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         Bal memory b = _bal();
         assertEq(b.payout, b0.payout, "the payout address gets 0");
         assertEq(b0.pay - b.pay, FEE, "the payment address paid the fee");
@@ -445,7 +445,7 @@ contract TwoAddressesTest is Base {
         t.price = 0;
         Bal memory b0 = _bal();
         bytes32 id = _fundWith(t, PAY_PK);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         rules.earlyAccept(t, _early(t, id, BUYER_PK), d, "", k);
         Bal memory b = _bal();
         assertEq(b.pay, b0.pay, "the fee came back to the payment address");
@@ -481,7 +481,7 @@ contract TwoAddressesTest is Base {
         assertEq(seen, 1, "SettlementAddresses once per deal");
         _deliver(t, id);
         vm.recordLogs();
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _posted(), "");
         logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; i++) {
             if (logs[i].emitter == address(rules) && logs[i].topics[0] == PAYMENT_RELEASED) {

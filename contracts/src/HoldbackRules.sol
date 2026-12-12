@@ -167,7 +167,10 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (block.timestamp >= acc.expiresAt || block.timestamp >= ag.expiresAt) revert MessageExpired();
         // Phase one has no bond (ADR-0031 §8, point 2): the acceptance must say that nothing is reserved. The terms
         // must name this deployment's token (§2, SC-1); every later step finds the deal by the ID that hashes it.
-        if (acc.bondReserved != 0 || t.token != TOKEN) revert InvalidMessage();
+        if (
+            acc.bondReserved != 0 || t.token != TOKEN
+                || (t.releaseHash != H.RELEASE_ON_DECISION && t.releaseHash != H.RELEASE_ON_DECISION_AND_KEY)
+        ) revert InvalidMessage();
         // Terms settlement cannot process (ADR-0031 §6, SC-5), refused as packages/core refuses them: the five deadlines
         // strictly in order, compared as timing.ts compares them (an equal pair would give a step a window of zero);
         // one delivery attempt, the only one this contract takes; an escalation window of at least one second; and an
@@ -270,6 +273,12 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             ? t.adjudicator
             : role == H.ROLE_FALLBACK ? t.fallbackAdjudicator : t.appealAdjudicator;
         _requireSigned(adjudicator, H.decisionHash(id, adjudicator, t, m), m.signature);
+        if (m.outcome == H.OUTCOME_ACCEPT) {
+            if (H.deliveryHash(id, dv) != m.deliveryHash) revert BadKeyProof();
+            if (t.releaseHash != H.RELEASE_ON_DECISION || dv.buyerSealedKeyHash != bytes32(0)) {
+                _requireCommittedKey(t.buyer, dv, m.keyScheme, m.keyCiphertext);
+            }
+        }
         emit Decided(id, adjudicator, m.role, m.outcome, m.judgmentRecordHash, m.seed);
 
         if (m.outcome == H.OUTCOME_CURE) _returnForCure(id, d, m, adjudicator);
@@ -381,7 +390,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         H.EarlyAccept calldata m,
         H.Delivery calldata dv,
         bytes calldata sellerSignature,
-        H.KeyProof calldata k
+        H.SealedKey calldata k
     ) external {
         bytes32 id = H.commitmentId(t);
         Deal storage d = _deals[id];
@@ -399,7 +408,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         }
         // The buyer names the delivery it opened; the carried delivery must be it and the posted one (ADR-0029).
         if (m.attempt != dv.attempt || m.deliveryHash != dh || dh != deliveryHashOf[id]) revert InvalidMessage();
-        _requireKeyProof(t.buyer, dv.encryptedKeysHash, k);
+        _requireCommittedKey(t.buyer, dv, k.scheme, k.ciphertext);
 
         (d.stage, d.reason) = (Stage.Released, rejected ? Reason.AcceptedAfterReject : Reason.AcceptedEarly);
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
@@ -416,7 +425,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @inheritdoc IHoldbackRules
     /// @dev D23's payouts to other addresses are deferred past phase one (ADR-0031 §4).
-    function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.KeyProof calldata k)
+    function mutualSettle(H.Terms calldata t, H.Mutual calldata m, H.Delivery calldata dv, H.SealedKey calldata k)
         external
     {
         bytes32 id = H.commitmentId(t);
@@ -447,7 +456,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         _requireSigned(t.seller, structHash, m.sellerSignature);
         if (m.releaseKey) {
             if (H.deliveryHash(id, dv) != m.deliveryHash) revert BadKeyProof();
-            _requireKeyProof(t.buyer, dv.encryptedKeysHash, k);
+            _requireCommittedKey(t.buyer, dv, k.scheme, k.ciphertext);
         }
 
         (d.stage, d.reason) = (Stage.Settled, Reason.Settled);
@@ -617,13 +626,12 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (replaced != bytes32(0)) emit Redelivered(id, t.seller, dh, replaced);
     }
 
-    /// @dev Requires `k` to prove the recipient's envelope: the envelope's hash, addressed to `recipient`, sits at
-    ///      `k.index` of `k.keyHashes`, and the packed list hashes to the delivery's `keysHash`. Reverts `BadKeyProof`.
-    function _requireKeyProof(address recipient, bytes32 keysHash, H.KeyProof calldata k) internal pure {
-        if (k.index >= k.keyHashes.length || k.keyHashes[k.index] != H.encryptedKeyHash(recipient, k)) {
-            revert BadKeyProof();
-        }
-        if (keccak256(abi.encodePacked(k.keyHashes)) != keysHash) revert BadKeyProof();
+    /// @dev Requires the key to be the one the seller committed for the buyer in `dv`. Reverts `BadKeyProof`.
+    function _requireCommittedKey(address buyer, H.Delivery calldata dv, string calldata scheme, string calldata sealedKey)
+        internal
+        pure
+    {
+        if (H.sealedKeyHash(buyer, scheme, sealedKey) != dv.buyerSealedKeyHash) revert BadKeyProof();
     }
 
     /// @dev Captures `amount` of the hold: `fee` of it to `feeReceiver`, the rest to the payment's receiver, the

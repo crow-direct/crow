@@ -142,7 +142,8 @@
   },
   "settlement": {
     "mode": "guaranteed_on_decision",
-    "token": "tUSD"
+    "token": "tUSD",
+    "release": "on_decision_and_key"
   },
   "remedy": {
     "onReject": "full_refund"

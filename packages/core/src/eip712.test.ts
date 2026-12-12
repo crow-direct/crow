@@ -33,9 +33,9 @@ if (!parsed.ok) throw new Error(parsed.error.detail);
 const commitment = parsed.value;
 const terms = termsOf(commitment);
 
-const EXAMPLE_TERMS_ID = '0x269340fc243b2ca27fb730bf7cf53eb93554749322414323b15efb1ef66bd965';
+const EXAMPLE_TERMS_ID = '0xf0636ad8d2071cfa25b9997a4475ff3d2b7ffc4e6a39d7db4532c413c2c070ec';
 const EXAMPLE_TERMS_SELLER_SIGNATURE =
-  '0x7421e024a721c860172915a16dfe5a1d0b827b028b30c60c29426f1b5cea97231c79780fa44328347e9da2fd632816b5d0c06b43d9a5917031f3fa059327470a1c';
+  '0xdd9baf633fb8bfc38306d2d1088b17d595453d066a6265af76434c2716ac543c02c644a7a9986033e61cc3fa6a37314f34a681f6795ac15fc429d56220b333581b';
 
 function without<T extends object, K extends keyof T>(obj: T, key: K): T extends unknown ? Omit<T, K> : never {
   const copy: Partial<T> = { ...obj };
@@ -71,7 +71,7 @@ describe('commitment ID', () => {
     const optimistic = (disputeBy: string) =>
       ({
         ...terms,
-        settlement: { mode: 'optimistic', token: terms.settlement.token },
+        settlement: { mode: 'optimistic', token: terms.settlement.token, release: 'on_decision' },
         timing: { ...terms.timing, disputeBy, disputeJudgeSec: 86400, disputeFallbackSec: 86400 },
       }) as never;
     const a = commitmentId(optimistic('2026-11-06T17:00:00Z'));
@@ -201,6 +201,8 @@ describe('message signatures', () => {
       plaintextSha256: `sha256:${'b'.repeat(64)}`,
       plaintextMime: 'text/csv',
       encryptedKeys: [{ recipient: seller, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' }],
+      buyerSealedKeyHash: nonce,
+      proofs: [],
       submittedAt: '2026-11-01T09:00:00Z',
     },
     {

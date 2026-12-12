@@ -183,7 +183,7 @@ export async function checkOffer(w: World, buyer: Agent, id: Hex, seller: string
   if (Number(t.maxSubmissions) !== 1) refuse(`the offer allows ${t.maxSubmissions} deliveries, not 1`);
   const fields: Array<[string, J, J]> = [
     ['buyer', terms.buyer, buyer.address], ['buyerPaymentAddress', terms.buyerPaymentAddress, buyer.address], ['buyerEncryptionPublicKey', terms.buyerEncryptionPublicKey, buyer.encryptionPublicKey],
-    ['price', terms.price, want.price], ['settlement', terms.settlement, { mode: 'guaranteed_on_decision', token: want.price.token }], ['clubId', terms.clubId, w.clubId], ['deliverable', bodies.deliverable, want.deliverable],
+    ['price', terms.price, want.price], ['settlement', terms.settlement, { mode: 'guaranteed_on_decision', token: want.price.token, release: 'on_decision_and_key' }], ['clubId', terms.clubId, w.clubId], ['deliverable', bodies.deliverable, want.deliverable],
     ['acceptance', bodies.acceptance, { deterministicChecks: want.checks, rubric: want.rubric }],
     ['adjudicators', [terms.adjudication.adjudicator, terms.adjudication.fallbackAdjudicator, terms.adjudication.appealAdjudicator], [w.adjudicators.primary, w.adjudicators.fallback, w.adjudicators.appeal]],
     ['adjudication.fee', terms.adjudication.fee, (await buyer.registration(w.adjudicators.primary)).fee.min],

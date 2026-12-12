@@ -32,7 +32,7 @@ describe('setup-publish.ts: what publish builds (T-552)', () => {
   it('shows the template filled by a placeholder buyer, its dates counted from the take, and writes an entry the card schema and take.mjs read', async () => {
     const key = privateKeyToAccount(generatePrivateKey());
     const seller = sellerAddressOf(key.address.toLowerCase() as Address);
-    const terms = { ...exampleTerms, seller, price: { ...example.price, token: A('a') }, adjudication: { ...example.adjudication, fee: { ...example.adjudication.fee, token: A('a') } }, settlement: { mode: 'guaranteed_on_decision', token: A('a') } } as CommitmentTerms;
+    const terms = { ...exampleTerms, seller, price: { ...example.price, token: A('a') }, adjudication: { ...example.adjudication, fee: { ...example.adjudication.fee, token: A('a') } }, settlement: { mode: 'guaranteed_on_decision', token: A('a'), release: 'on_decision_and_key' } } as CommitmentTerms;
     const template = templateFrom(terms, { rules: A('7'), expiresAt: '2027-01-01T00:00:00Z', offerId: 'csv-1' });
     const shown = exampleOf(template, seller, '2026-12-01T00:00:00Z');
     expect(shown.terms).toMatchObject({ seller, buyer: EXAMPLE_BUYER, disclosure: { level: 'public' }, createdAt: '2026-12-01T00:00:00Z', price: template.terms.price, sellerPayoutAddress: template.terms.sellerPayoutAddress });

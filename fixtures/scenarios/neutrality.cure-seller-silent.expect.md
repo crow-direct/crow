@@ -15,7 +15,7 @@ Bench A returns a broken delivery for cure, and Tidewater goes silent. The retur
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x4Dd2…840E |
 | Seller | tidewater-seller 0xbAf1…945E |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x1464…5a19 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xfff5…a4aa · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xE50a…2FCb · fallback bench-b 0x8A51…73EC · appeal bench-c 0xAD62…DecE |
 | Operators | op-1 · op-2 |
 
@@ -57,7 +57,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xa23e…445a. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x3b20…7bd1. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0006–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 

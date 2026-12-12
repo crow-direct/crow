@@ -98,8 +98,8 @@ describe('the offline check on real deals', () => {
     const view = callIn(b, 'hold.funded').call.args[0];
     const { id: _id, signatures: _signatures, ...terms } = b.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
     expect(commitmentIdOfView(view, '0.8')).toBe(commitmentIdOf(terms));
-    const next = { ...terms, schemaVersion: '0.9', timing: { ...terms.timing, rejectGraceSec: 600 } };
-    const nextView = { ...view, schemaVersionHash: keccak256(new TextEncoder().encode('0.9')), timing: { ...view.timing, rejectGraceSec: 600n } };
+    const next = { ...terms, schemaVersion: '0.9', timing: { ...terms.timing, rejectGraceSec: 600 }, settlement: { ...terms.settlement, release: 'on_decision_and_key' } };
+    const nextView = { ...view, schemaVersionHash: keccak256(new TextEncoder().encode('0.9')), timing: { ...view.timing, rejectGraceSec: 600n }, releaseHash: keccak256(new TextEncoder().encode('on_decision_and_key')) };
     expect(commitmentIdOfView(nextView)).toBe(commitmentIdOf(next));
     expect(commitmentIdOfView(nextView)).not.toBe(commitmentIdOfView(view, '0.8'));
   });

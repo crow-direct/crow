@@ -67,6 +67,7 @@ async function setup() {
       nonce: `0x${(0x550_000 + ++deals).toString(16).padStart(64, '0')}`,
       disclosure: 'public',
       template: 'checks-only',
+      release: 'on_decision',
       clubId: info.clubId,
       seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
@@ -80,6 +81,7 @@ async function setup() {
     })
   ).body;
   expect((await submit(await sign(offer, 'standing-seller'))).body.escrowState).toBe('Offered');
+  expect(offer.notices).toContainEqual(expect.stringMatching(/^release on_decision: .* nothing on chain checks it/));
   const id = offer.commitmentId;
   const sealed = await seal(new TextEncoder().encode(CSV));
   const stored = (await call('POST', '/v1/ciphertext', sealed.ciphertext)).body;
@@ -93,6 +95,7 @@ async function setup() {
   const delivery = (await sign(pd, 'standing-seller')).submit.body;
   await waitFor(id, ['AcceptedByAdjudicator']);
   const af = (await call<Prepared>('POST', '/v1/prepare/agree-and-fund', { commitmentId: id, agreeNonce: nonce(), fundingNonce: nonce() })).body;
+  expect(af.notices).toContainEqual(expect.stringMatching(/^release on_decision: /));
   expect((await submit(await sign(af, 'standing-buyer'))).body.escrowState).toBe('Held');
   return { id, sealed, delivery, deliveriesPath: pd.submit.path };
 }
@@ -109,13 +112,13 @@ describe('a standing delivery without the buyer envelope, over the operator API 
       expect(ea.check.join(' ')).toMatch(/holds no envelope for you .* refuses an early accept/);
       const early = await submit(await sign(ea, 'standing-buyer'));
       expect([early.status, early.body.type]).toEqual([400, 'invalid_terms']);
-      expect(early.body.detail).toMatch(/no envelope for the buyer .* comes only with an adjudicator's accept/);
+      expect(early.body.detail).toMatch(/commits no key for the buyer .* comes only with an adjudicator's accept/);
 
       const ps = (await call<Prepared>('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: nonce(), toSellerBps: 10000, releaseKey: true })).body;
       expect(ps.check.join(' ')).toMatch(/if it holds none \(a standing delivery, ADR-0040 §2\), the settlement layer refuses releaseKey true/);
       const released = await submit(await sign(await sign(ps, 'standing-buyer'), 'standing-seller'));
       expect([released.status, released.body.type]).toEqual([400, 'invalid_terms']);
-      expect(released.body.detail).toMatch(/no envelope for the buyer .* a settlement that releases the key/);
+      expect(released.body.detail).toMatch(/commits no key for the buyer .* a settlement that releases the key/);
       expect((await call('GET', `/v1/commitments/${id}`)).body.escrowState).toBe('Delivered');
       expect((await call('GET', `/v1/commitments/${id}/key?recipient=${acct('standing-buyer').address}`)).body.items).toEqual([]);
 

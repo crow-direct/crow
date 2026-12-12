@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  NO_SEALED_KEY,
+  sealedKeyHash,
   ZERO_SEED,
   beaconRoundFor,
   canonicalKeccak,
@@ -38,13 +40,13 @@ import { encodeFunctionData, keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount, sign as signDigest } from 'viem/accounts';
 import type { SimContext } from './context.js';
 import { loadClubFile, loadTermsFile, termsFromTemplate, type TermsTemplate } from './fixture-files.js';
-import type { AdjudicatorPolicy, Commitment } from '@holdback/core';
+import type { AdjudicatorPolicy, Commitment, SealedKey } from '@holdback/core';
 import { CHECK_TYPES, holdUntil, type LoadedRegistry, type PolicyVersions } from '@holdback/judgment';
 import { buildDefaultVersions, keptRegistryFiles, loadJudgeRegistry, REGISTRY_FILE, runnerPolicy } from './judges-config.js';
 import { runJudgment, type JudgmentView } from './judgment.js';
 import type { Outage, StepProblem } from './prefix.js';
 import type { JudgeProvider } from './recorded.js';
-import type { Scenario, Step, Tamper } from './scenario.js';
+import type { BuyerEnvelope, Scenario, Step, Tamper } from './scenario.js';
 import { ScenarioError } from './scenario.js';
 import {
   SIM_CHAIN_ID,
@@ -706,7 +708,7 @@ export class StubSettlement {
         rejectGraceSec: 0,
         maxSubmissions: 1,
       },
-      settlement: { mode: 'guaranteed_on_decision', token: TOKEN },
+      settlement: { mode: 'guaranteed_on_decision', token: TOKEN, release: 'on_decision_and_key' },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },
       buyerEncryptionPublicKey: b64url(this.ctx.rng.hex32()),
@@ -835,12 +837,19 @@ export class StubSettlement {
     this.balanceRows.push({ after: 'top-up', balances: await this.snapshotBalances() });
   }
 
-  private async deliver(seller: string, via: string, file: string, stubBytes: boolean, attempt: number, buyerEnvelope?: 'wrong_key' | 'none', poster?: string): Promise<void> {
+  private async deliver(seller: string, via: string, file: string, stubBytes: boolean, attempt: number, buyerEnvelope?: BuyerEnvelope, poster?: string): Promise<void> {
     const by = poster ?? seller;
     const c = this.needCommitment(by, 'deliver', via);
     if (!c) return;
     const built = await this.signedDelivery(seller, c, file, stubBytes, attempt, buyerEnvelope);
-    const what = buyerEnvelope === 'wrong_key' ? ", buyer's envelope sealed to another key" : buyerEnvelope === 'none' ? ', standing: no envelope for the buyer' : '';
+    const standing = c.terms.settlement.release === 'on_decision';
+    const what = {
+      wrong_key: ", buyer's envelope sealed to another key",
+      two_keys: ', two envelopes for the buyer',
+      another_deal: ", buyer's envelope derived for another deal",
+      none: standing ? ', standing: no envelope for the buyer' : ', no envelope for the buyer',
+      honest: '',
+    }[buyerEnvelope ?? 'honest'];
     const call = `deliver (attempt ${attempt})${what}${poster ? ', signed by the seller at setup' : ''}`;
     if (!(await this.submit(by, call, via, { kind: 'deliver', delivery: built.message }))) return;
     this.delivery = built;
@@ -848,7 +857,7 @@ export class StubSettlement {
     this.row(by, call, via, 'ok');
   }
 
-  private async signedDelivery(seller: string, c: { terms: CommitmentTerms; id: Hex32 }, file: string, stubBytes: boolean, attempt: number, buyerEnvelope?: 'wrong_key' | 'none') {
+  private async signedDelivery(seller: string, c: { terms: CommitmentTerms; id: Hex32 }, file: string, stubBytes: boolean, attempt: number, buyerEnvelope?: BuyerEnvelope) {
     const path = join(this.root, 'fixtures', file);
     const present = existsSync(path);
     if (!present && !stubBytes) {
@@ -862,7 +871,8 @@ export class StubSettlement {
     const plaintextSha256 = sha256(plaintext);
     const contentKey = canonicalKeccak({ contentKey: plaintextSha256, commitmentId: c.id });
     const { adjudication } = c.terms;
-    const buyerWrongKey = buyerEnvelope === 'wrong_key';
+    const toBuyer = (recipient: Address) =>
+      ({ wrong_key: { contentKey, recipient, sealedTo: 'a key the buyer does not hold' }, another_deal: { contentKey, recipient, sealedFor: 'another deal' }, two_keys: { contentKey, recipient }, none: { contentKey, recipient }, honest: { contentKey, recipient } })[buyerEnvelope ?? 'honest'];
     const recipients = [adjudication.adjudicator, adjudication.fallbackAdjudicator, adjudication.appealAdjudicator, ...(buyerEnvelope === 'none' ? [] : [c.terms.buyer])];
     const body: Omit<Delivery, 'signature'> = {
       commitmentId: c.id,
@@ -870,9 +880,14 @@ export class StubSettlement {
       ciphertext: { uri: `sim://blobs/${this.ctx.ids.next('blob')}`, sha256: sha256(Buffer.from(`ciphertext:${plaintextSha256}`)), bytes: plaintext.length + 16, cipher: 'aes-256-gcm' },
       plaintextSha256,
       plaintextMime: c.terms.deliverable.format,
-      encryptedKeys: recipients.map((recipient) => ({ recipient, scheme: 'x25519-xsalsa20poly1305', ciphertext: b64url(canonicalKeccak(buyerWrongKey && recipient === c.terms.buyer ? { contentKey, recipient, sealedTo: 'a key the buyer does not hold' } : { contentKey, recipient })) })),
+      encryptedKeys: recipients.map((recipient) => ({ recipient, scheme: 'x25519-xsalsa20poly1305', ciphertext: b64url(canonicalKeccak(recipient === c.terms.buyer ? toBuyer(recipient) : { contentKey, recipient })) })),
+      buyerSealedKeyHash: NO_SEALED_KEY,
+      proofs: [],
       submittedAt: this.ctx.clock.now(),
     };
+    const buyers = body.encryptedKeys.find((k) => k.recipient === c.terms.buyer);
+    if (buyers) body.buyerSealedKeyHash = sealedKeyHash(c.terms.buyer, buyers);
+    if (buyerEnvelope === 'two_keys') body.encryptedKeys.push({ recipient: c.terms.buyer, scheme: 'x25519-xsalsa20poly1305', ciphertext: b64url(canonicalKeccak({ contentKey, recipient: c.terms.buyer, sealedTo: 'a key the buyer does not hold' })) });
     const signed = await this.sign(seller, { ...body, type: 'Delivery' as const });
     const message: Delivery = { ...body, signature: signed.signature };
     return { message, plaintext, source, contentKey };
@@ -895,7 +910,8 @@ export class StubSettlement {
     if (role !== 'primary' && !beaconValue) return this.refuse(name, call, 'direct', problem('seed_mismatch', `beacon round ${round} is not published yet; no panel is drawn without it`));
     const seed = role === 'primary' ? this.seed : panelSeed(c.id, role, d.message.attempt, beaconValue!);
     const key = `${c.id}|${role}|${d.message.attempt}`;
-    const slotKey = `${this.current}|${role}|${d.message.attempt}|${d.message.plaintextSha256}`;
+    const keyFault = this.keyFault(c.terms, d);
+    const slotKey = `${this.current}|${role}|${d.message.attempt}|${d.message.plaintextSha256}${keyFault ? '|wrong key' : ''}`;
     let view = this.judged.get(key);
     const reused = !view && this.backend.kind === 'local' ? this.backend.judgments?.get(slotKey) : undefined;
     if (reused) {
@@ -921,6 +937,7 @@ export class StubSettlement {
           terms: c.terms,
           commitmentId: c.id,
           delivery: d.message,
+          keyFault,
           plaintext: d.plaintext,
           source: d.source,
           seed,
@@ -960,12 +977,13 @@ export class StubSettlement {
       const moves = st.kind === 'Delivered' ? 'the buyer may accept, or both parties may settle' : 'both parties may settle';
       return this.row(name, `${call}: ${outcome} held until ${heldUntil}`, 'direct', `held (ADR-0051): nothing signed; the deal stays ${st.kind}, and until then ${moves}`);
     }
-    const envelope = (recipient: Address) => ({ scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: b64url(canonicalKeccak({ contentKey: d.contentKey, recipient })) });
+    const envelope = (recipient: Address) => this.envelope(d.contentKey, recipient);
     const attempt = this.tampering('wrong_attempt') ? d.message.attempt + 1 : d.message.attempt;
     const signedSeed = role === 'primary' || attempt === d.message.attempt ? seed : panelSeed(c.id, role, attempt, beaconValue!);
     const honestKey = outcome === 'accept' && c.state.kind !== 'Refunded';
     const keyed = honestKey || this.tampering('buyer_key');
-    const decided = `${call}: ${outcome}${attempt !== d.message.attempt ? ` for attempt ${attempt}` : ''}${keyed && !honestKey ? " with the buyer's key" : ''}`;
+    const otherKey = honestKey && this.tampering('other_key');
+    const decided = `${call}: ${outcome}${attempt !== d.message.attempt ? ` for attempt ${attempt}` : ''}${keyed && !honestKey ? " with the buyer's key" : ''}${otherKey ? ' with a key the delivery does not commit' : ''}`;
     const unsigned = {
       type: 'Decision',
       commitmentId: c.id,
@@ -981,7 +999,7 @@ export class StubSettlement {
       nonce: this.nonceFor(name, 'msg'),
       expiresAt: this.decisionDeadline(c.state, role),
       ...(round !== null && beaconValue ? { beacon: { source: 'sim' as const, round, value: beaconValue } } : {}),
-      ...(keyed ? { keyForBuyer: envelope(c.terms.buyer) } : {}),
+      ...(keyed ? { keyForBuyer: envelope(otherKey ? actor.address : c.terms.buyer) } : {}),
       ...(outcome === 'escalate' ? { encryptedKeys: [{ recipient: c.terms.adjudication.appealAdjudicator, ...envelope(c.terms.adjudication.appealAdjudicator) }] } : {}),
     } as const;
     const decision = (await this.sign(name, unsigned as UnsignedMessage & { type: 'Decision' })) as Decision;
@@ -992,9 +1010,19 @@ export class StubSettlement {
     if (next.kind === 'Released' || next.kind === 'Refunded' || next.kind === 'Rejected') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
   }
 
+  private envelope(contentKey: Hex32, recipient: Address): SealedKey {
+    return { scheme: 'x25519-xsalsa20poly1305', ciphertext: b64url(canonicalKeccak({ contentKey, recipient })) };
+  }
+
+  private keyFault(terms: CommitmentTerms, d: { message: Delivery; contentKey: Hex32 }): boolean {
+    const { buyerSealedKeyHash, encryptedKeys } = d.message;
+    if (buyerSealedKeyHash === NO_SEALED_KEY) return terms.settlement.release !== 'on_decision';
+    return sealedKeyHash(terms.buyer, this.envelope(d.contentKey, terms.buyer)) !== buyerSealedKeyHash || encryptedKeys.filter((k) => k.recipient === terms.buyer).length > 1;
+  }
+
   private curable(s: EscrowState, role: 'primary' | 'fallback' | 'appeal', view: JudgmentView): boolean {
     if (!this.scenario.cure || role !== 'primary' || s.kind !== 'Delivered' || view.outcome !== 'reject' || view.panel.ran) return false;
-    if (!view.checks.some((k) => k.required && !k.passed)) return false;
+    if (!view.intake.refused && !view.checks.some((k) => k.required && !k.passed)) return false;
     if (Date.parse(this.ctx.clock.now()) >= Date.parse(s.terms.timing.deliverBy)) return false;
     const cap = (s.terms as CommitmentTerms).acceptance?.cureCap;
     return cap === undefined || (s.cure?.count ?? 0) < cap;
@@ -1002,11 +1030,12 @@ export class StubSettlement {
 
   private async cure(name: string, c: { terms: CommitmentTerms; id: Hex32 }, view: JudgmentView, key: string): Promise<void> {
     const d = this.delivery!;
-    const failed = view.checks.filter((k) => k.required && !k.passed).map((k) => k.id);
+    const failed = view.intake.refused ? [view.intake.refused] : view.checks.filter((k) => k.required && !k.passed).map((k) => k.id);
+    const why = view.intake.refused ? `intake refused the delivery: ${view.intake.refused}` : `required deterministic check failed: ${failed.join(', ')}`;
     const record: JudgmentView = {
       ...view,
       panel: { ...view.panel, seed: ZERO_SEED, seedMatches: null },
-      aggregate: { ...view.aggregate, decision: 'cure', reasons: [`required deterministic check failed: ${failed.join(', ')}`, 'returned for cure before deliverBy, not a verdict (ADR-0062)'] },
+      aggregate: { ...view.aggregate, decision: 'cure', reasons: [why, 'returned for cure before deliverBy, not a verdict (ADR-0062)'] },
       outcome: 'cure',
     };
     this.judged.delete(key);

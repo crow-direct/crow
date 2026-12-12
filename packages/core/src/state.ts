@@ -1,13 +1,14 @@
 import { encodePacked, keccak256 } from 'viem';
 import { beaconClockOf, roundAfter } from './beacon.js';
 import { rulebookHash } from './canonical.js';
-import { commitmentId, deliveryHash, isPruned, isSealed, offeredTermsOf } from './eip712.js';
+import { NO_SEALED_KEY, commitmentId, committedKeyOf, deliveryHash, isPruned, isSealed, offeredTermsOf, sealedKeyHash } from './eip712.js';
 import { add, gte, tokenAmount, type MoneyError } from './money/index.js';
 import { mutualSettlementProblem } from './mutual.js';
 import { problem, type Problem, type ProblemType } from './problem.js';
 import { err, ok, type Result } from './result.js';
 import { addSeconds, plusSeconds, validateTiming } from './timing.js';
 import type {
+  Address,
   AdjudicatorAcceptance,
   Agree,
   AnyCommitment,
@@ -23,6 +24,7 @@ import type {
   RandomnessSource,
   Rulebook,
   Scope,
+  SealedKey,
   Signature,
   Timestamp,
   TokenAmount,
@@ -119,9 +121,9 @@ export type EscrowEvent =
   | { type: 'agree'; at: Timestamp; message: Agree; buyerScope: Scope; spentToday: TokenAmount; memberAdmitted: boolean }
   | { type: 'fund'; at: Timestamp; message: FundingAuthorization; buyerScope: Scope; balance: TokenAmount; gasBuffer: TokenAmount }
   | { type: 'deliver'; at: Timestamp; delivery: Delivery }
-  | { type: 'early_accept'; at: Timestamp; message: EarlyAccept }
+  | { type: 'early_accept'; at: Timestamp; message: EarlyAccept; released?: SealedKey }
   | { type: 'decide'; at: Timestamp; message: Decision; beacon?: BeaconFact | null }
-  | { type: 'mutual_settle'; at: Timestamp; message: MutualSettlement; rule: Pick<Rulebook['mutualSettlement'], 'allowed' | 'payoutsTo'>; delivery?: Delivery }
+  | { type: 'mutual_settle'; at: Timestamp; message: MutualSettlement; rule: Pick<Rulebook['mutualSettlement'], 'allowed' | 'payoutsTo'>; delivery?: Delivery; released?: SealedKey }
   | { type: 'expire'; at: Timestamp }
   | { type: 'reclaim'; at: Timestamp }
   | { type: 'trigger_fallback'; at: Timestamp }
@@ -300,11 +302,22 @@ function deliver(s: Extract<EscrowState, { kind: 'Held' }>, e: Extract<EscrowEve
   return ok({ ...rest, kind: 'Delivered', delivery: d });
 }
 
-export const holdsBuyerEnvelope = (d: Pick<Delivery, 'encryptedKeys'>, buyer: string): boolean => d.encryptedKeys.some((k) => sameAddress(k.recipient, buyer));
+export const WRONG_KEY = "the key is not the one the seller's delivery commits to the buyer (buyerSealedKeyHash): a payment releases only that key (ADR-0046)";
 
-function withBuyerEnvelope(d: Delivery, buyer: string, path: string): R<true> {
-  if (holdsBuyerEnvelope(d, buyer)) return ok(true);
-  return fail('invalid_terms', `the delivery has no envelope for the buyer ${buyer}, so ${path} has no key to release; the buyer's key comes only with an adjudicator's accept (a standing delivery, ADR-0040 §2)`);
+function releasesCommittedKey(d: Delivery, buyer: Address, path: string, released: SealedKey | undefined): R<true> {
+  if (released) return sealedKeyHash(buyer, released) === d.buyerSealedKeyHash.toLowerCase() ? ok(true) : fail('invalid_terms', WRONG_KEY);
+  if (committedKeyOf(d, buyer)) return ok(true);
+  return fail(
+    'invalid_terms',
+    d.buyerSealedKeyHash === NO_SEALED_KEY
+      ? `the delivery commits no key for the buyer ${buyer}, so ${path} has no key to release; the buyer's key comes only with an adjudicator's accept (a standing delivery, ADR-0040 §2)`
+      : `the delivery lists no key for the buyer ${buyer} that matches the one it commits, so ${path} has no key to release (ADR-0046)`,
+  );
+}
+
+function decidedKeyProblem(terms: AnyCommitmentTerms, d: Delivery, m: Decision): string | undefined {
+  if (m.outcome !== 'accept' || (terms.settlement.release === 'on_decision' && d.buyerSealedKeyHash === NO_SEALED_KEY)) return undefined;
+  return m.keyForBuyer && sealedKeyHash(terms.buyer, m.keyForBuyer) === d.buyerSealedKeyHash.toLowerCase() ? undefined : WRONG_KEY;
 }
 
 const secondsOf = (ts: Timestamp): number => Math.max(0, Math.floor(ms(ts) / 1000));
@@ -436,6 +449,8 @@ function firstInstance(
   const seeded = beaconSeed(s, m, beacon, marginSec);
   if (!seeded.ok) return seeded;
 
+  const key = decidedKeyProblem(s.terms, s.delivery, m);
+  if (key) return fail('invalid_terms', key);
   const base = { id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at };
   if (m.outcome === 'escalate') {
     return ok({ ...s, kind: 'Escalated', escalation: { by: role, at, appealDecideBy: addSeconds(at, timing.appealDecideSec) } });
@@ -458,6 +473,8 @@ function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: D
   if (!seeded.ok) return seeded;
   if (m.outcome === 'escalate') return fail('invalid_terms', 'the appeal adjudicator decides accept or reject; it cannot escalate');
   if (m.outcome === 'cure') return fail('invalid_terms', 'the appeal adjudicator cannot return a delivery for cure: the escalation published the primary seed and fixed the appeal round, so a defect here rejects (ADR-0062, crow#982)');
+  const key = decidedKeyProblem(s.terms, s.delivery, m);
+  if (key) return fail('invalid_terms', key);
   const base = { id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at };
   const via = { kind: 'escalation' as const, decision: m };
   return ok(m.outcome === 'accept' ? { ...base, kind: 'Released', via } : rejected(s, via, at));
@@ -480,14 +497,13 @@ export function takesLateWork(s: EscrowState, m: MutualSettlement, at: Timestamp
   return s.returned === undefined || (m.deliveryHash !== null && !before(at, s.terms.timing.deliverBy) && !s.cure?.returned.includes(m.deliveryHash));
 }
 
-function lateDelivery(s: Extract<Settleable, { kind: 'Held' }>, m: MutualSettlement, d: Delivery | undefined): R<true> {
+function lateDelivery(s: Extract<Settleable, { kind: 'Held' }>, m: MutualSettlement, d: Delivery | undefined, released: SealedKey | undefined): R<true> {
   if (m.deliveryHash === null) return m.releaseKey ? fail('invalid_terms', 'releaseKey needs a delivery') : ok(true);
   if (!m.releaseKey) return ok(true);
   if (!d) return fail('invalid_terms', `the settlement releases the key of delivery ${m.deliveryHash}, but carries no delivery`);
   if (d.commitmentId.toLowerCase() !== s.id.toLowerCase()) return fail('invalid_terms', 'the carried delivery is for another commitment');
   if (deliveryHash(d) !== m.deliveryHash) return fail('invalid_terms', `the carried delivery does not hash to the signed deliveryHash ${m.deliveryHash}; it hashes to ${deliveryHash(d)}`);
-  if (!holdsBuyerEnvelope(d, s.terms.buyer)) return fail('invalid_terms', 'the carried delivery has no envelope for the buyer, so there is no key to release');
-  return ok(true);
+  return releasesCommittedKey(d, s.terms.buyer, 'a settlement that releases the key', released);
 }
 
 function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_settle' }>, profile: SettlementProfile): R {
@@ -505,12 +521,12 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   if (!side.ok) return side;
   const posted = s.kind === 'Held' ? s.returned : s.delivery;
   if (s.kind === 'Held' && (!posted || takesLateWork(s, m, e.at))) {
-    const late = lateDelivery(s, m, e.delivery);
+    const late = lateDelivery(s, m, e.delivery, e.released);
     if (!late.ok) return late;
   } else if (posted && m.deliveryHash !== deliveryHash(posted)) {
     return fail('invalid_terms', 'deliveryHash does not name the current delivery');
   } else if (posted && m.releaseKey) {
-    const keyed = withBuyerEnvelope(posted, s.terms.buyer, 'a settlement that releases the key');
+    const keyed = releasesCommittedKey(posted, s.terms.buyer, 'a settlement that releases the key', e.released);
     if (!keyed.ok) return keyed;
   }
   const why = mutualSettlementProblem(m, s.terms, e.rule);
@@ -538,7 +554,7 @@ function sideOfReject(s: EscrowState, m: { afterReject: boolean }): R<true> {
   return m.afterReject === (s.kind === 'Rejected') ? ok(true) : fail('invalid_terms', m.afterReject ? REJECT_FIRST : ENDED_BY_REJECT);
 }
 
-function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delivery, m: EarlyAccept, at: Timestamp): R {
+function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delivery, m: EarlyAccept, at: Timestamp, released: SealedKey | undefined): R {
   if (!sameAddress(m.buyer, s.terms.buyer)) return fail('invalid_signature', 'early acceptance is not from the buyer');
   if (m.commitmentId !== s.id || m.attempt !== d.attempt) return fail('invalid_terms', 'early acceptance is for another commitment or attempt');
   const side = sideOfReject(s, m);
@@ -549,7 +565,7 @@ function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delive
   if (!live.ok) return live;
   const open = graceOpen(s, at);
   if (!open.ok) return open;
-  const keyed = withBuyerEnvelope(d, s.terms.buyer, 'an early accept');
+  const keyed = releasesCommittedKey(d, s.terms.buyer, 'an early accept', released);
   if (!keyed.ok) return keyed;
   if (s.kind === 'Rejected') {
     return ok({ kind: 'Released', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at, via: { kind: 'accept_after_reject', earlyAccept: m, reject: s.via } });
@@ -577,7 +593,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       break;
     case 'Held':
       if (e.type === 'deliver') return deliver(s, e);
-      if (e.type === 'early_accept' && s.returned) return earlyAcceptOf(s, s.returned, e.message, e.at);
+      if (e.type === 'early_accept' && s.returned) return earlyAcceptOf(s, s.returned, e.message, e.at, e.released);
       if (e.type === 'reclaim') {
         if (!reached(e.at, s.terms.timing.deliverBy)) return tooEarly(s.terms.timing.deliverBy);
         return ok({ kind: 'Refunded', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: e.at, via: { kind: 'reclaim' } });
@@ -585,7 +601,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       break;
     case 'Delivered':
       if (e.type === 'decide') return firstInstance(s, e.message, e.at, e.beacon, profile, beaconMarginSec, appliesCure);
-      if (e.type === 'early_accept') return earlyAcceptOf(s, s.delivery, e.message, e.at);
+      if (e.type === 'early_accept') return earlyAcceptOf(s, s.delivery, e.message, e.at, e.released);
       if (e.type === 'trigger_fallback') {
         if (!reached(e.at, s.terms.timing.judgeBy)) return tooEarly(s.terms.timing.judgeBy);
         return ok({ ...s, kind: 'FallbackJudging', fallbackSince: e.at });
@@ -606,7 +622,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       }
       break;
     case 'Rejected':
-      if (e.type === 'early_accept') return earlyAcceptOf(s, s.delivery, e.message, e.at);
+      if (e.type === 'early_accept') return earlyAcceptOf(s, s.delivery, e.message, e.at, e.released);
       if (e.type === 'trigger_refund') {
         if (!reached(e.at, s.graceEndsAt)) return tooEarly(s.graceEndsAt);
         return ok({ kind: 'Refunded', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: e.at, via: s.via });

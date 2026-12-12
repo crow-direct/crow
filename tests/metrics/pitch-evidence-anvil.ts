@@ -7,7 +7,7 @@ import { deliveryTuple } from '../../examples/e2e-scenarios-direct.ts';
 import { ENV, WORLD, root } from '../../examples/e2e-world.ts';
 import { serveTwoOrigins, type TwoOrigins } from '../../examples/two-origins.ts';
 import { deliveryHashOf, ERC3009_TYPES, freshNonce, fundingNonceOf, pinOf, typedDataFile, typedOf } from '../../examples/verify.ts';
-import { keyProof, NO_DELIVERY, NO_KEY } from '../../packages/settlement/evm/encode.ts';
+import { releasedKey, NO_DELIVERY, NO_KEY } from '../../packages/settlement/evm/encode.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Hex = `0x${string}`;
@@ -198,8 +198,8 @@ export class LocalWorld {
     const d = deal.delivery!;
     const m = { commitmentId: deal.id, buyer: deal.terms.buyer, attempt: d.attempt, deliveryHash: deliveryHashOf(d), afterReject: false, nonce: freshNonce(), expiresAt: await this.expiry() };
     const signature = await signer.agent.account.signTypedData(typedOf('EarlyAccept', m, signer.agent.domain));
-    const proof = keyProof(d, deal.terms.buyer);
-    if (!proof) throw new Error('the delivery carries no envelope for the buyer');
+    const proof = releasedKey(d, deal.terms.buyer);
+    if (!proof) throw new Error('the delivery commits no key for the buyer');
     return this.chain.send(sender, 'rules', 'earlyAccept', [termsTuple(deal.terms), { attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, nonce: m.nonce, expiresAt: secs(m.expiresAt), signature }, deliveryTuple(d), d.signature, proof]);
   }
 

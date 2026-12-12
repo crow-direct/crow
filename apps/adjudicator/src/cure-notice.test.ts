@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { signMessage, type Commitment, type Delivery, type Judgment, type Timing } from '@holdback/core';
-import { ContentKey, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { NO_SEALED_KEY, deliveryHash, sealedKeyHash, signMessage, type Commitment, type Delivery, type Judgment, type Timing } from '@holdback/core';
+import { ContentKey, unwrapKey, wrapKey, wrapKeyForRecipients } from '@holdback/core/crypto';
 import { fakeProvider, loadRegistry, type JudgeRequest, type RegistryDoc } from '@holdback/judgment';
 import { keccak256, recoverMessageAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
@@ -59,12 +59,19 @@ const forA = (d: Delivery, f: (k: Delivery['encryptedKeys'][number]) => Delivery
   ...d,
   encryptedKeys: d.encryptedKeys.flatMap((k) => (k.recipient === A.address ? [f(k)].filter((x) => x !== null) : [k])),
 });
+const OTHER_KEY = wrapKey(ContentKey.fromBytes(new Uint8Array(32).fill(7)), BUYER.enc.publicKey);
+const forBuyer = (d: Delivery, sealed: typeof OTHER_KEY): Delivery => ({
+  ...d,
+  encryptedKeys: d.encryptedKeys.map((k) => (k.recipient === BUYER.address ? { recipient: k.recipient, ...sealed } : k)),
+  buyerSealedKeyHash: sealedKeyHash(BUYER.address, sealed),
+});
 const buyersCiphertext = (d: Delivery) => d.encryptedKeys.find((k) => k.recipient === BUYER.address)!.ciphertext;
 
 interface Opts {
   phaseOne?: boolean;
   appliesCure?: boolean;
   acceptance?: Commitment['acceptance'];
+  release?: Commitment['settlement']['release'];
   plaintext?: string;
   timing?: Partial<Timing>;
   over?: Partial<AdjudicatorConfig>;
@@ -77,8 +84,8 @@ async function deal(o: Opts = {}) {
   if (o.appliesCure) s.appliesCure = true;
   const a = bench(A, 'bench-a', s, o.over);
   const b = bench(B, 'bench-b', s);
-  bench(C, 'bench-c', s);
-  const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: o.acceptance ?? CHECKS_ONLY, ...(o.timing ? { timing: o.timing } : {}) });
+  const last = bench(C, 'bench-c', s);
+  const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: o.acceptance ?? CHECKS_ONLY, ...(o.release ? { release: o.release } : {}), ...(o.timing ? { timing: o.timing } : {}) });
   s.offer(c);
   await a.adj.runOnce();
   s.fund(c.id);
@@ -86,7 +93,7 @@ async function deal(o: Opts = {}) {
   await s.deliver(c.id, o.plaintext ?? demoCsv(), recipients(), o.mutate);
   const delivery = s.cases.get(c.id)!.delivery!;
   const bytes = s.blobs.get(delivery.ciphertext.uri)!;
-  return { s, a, b, c, id: c.id, delivery, bytes };
+  return { s, a, b, last, c, id: c.id, delivery, bytes };
 }
 
 type Deal = Awaited<ReturnType<typeof deal>>;
@@ -129,6 +136,9 @@ const ROWS: Array<[string, Row]> = [
   ],
   ['a content key that does not decrypt the ciphertext', { defect: 'content_key', code: 'decrypt_failed', mutate: (d) => forA(d, () => wrapKeyForRecipients(ContentKey.fromBytes(new Uint8Array(32).fill(7)), [{ recipient: A.address, publicKey: A.enc.publicKey }])[0]!) }],
   ['a plaintext hash other than the sealed content (it is the cipher\'s associated data, so decryption fails first)', { defect: 'content_key', code: 'decrypt_failed', mutate: (d) => ({ ...d, plaintextSha256: `sha256:${'0'.repeat(64)}` }) }],
+  ["a key for the buyer that is not the work's", { defect: 'buyer_key', code: 'buyer_key_mismatch', mutate: (d) => forBuyer(d, OTHER_KEY) }],
+  ['a delivery that commits no key for the buyer', { defect: 'buyer_key', code: 'buyer_key_mismatch', mutate: (d) => ({ ...d, buyerSealedKeyHash: NO_SEALED_KEY }) }],
+  ['a second key for the buyer beside the one it commits', { defect: 'buyer_key', code: 'buyer_key_mismatch', mutate: (d) => ({ ...d, encryptedKeys: [{ recipient: BUYER.address, ...OTHER_KEY }, ...d.encryptedKeys] }) }],
 ];
 
 const PROFILES = [
@@ -319,5 +329,60 @@ describe('on a settlement that applies cure, the primary signs a cure decision (
     const { s, a, id } = await deal({ phaseOne: true, plaintext: 'not,the,agreed\ncolumns\n' });
     s.at(BEFORE);
     expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'reject' }]);
+  });
+});
+
+describe('a wrong key for the buyer rejects in every role that cannot cure (ADR-0046)', () => {
+  const mutate = (d: Delivery) => forBuyer(d, OTHER_KEY);
+  const why = (s: TestSettlement, id: string) => recordsOf(s, id).at(-1)!;
+
+  it('the fallback rejects it, calls no judge, and says why; the record shows the work itself was read', async () => {
+    const { s, b, id } = await deal({ appliesCure: true, mutate });
+    s.at('2026-11-01T10:02:05Z');
+    expect((await s.triggerFallback(id)).ok).toBe(true);
+    s.at('2026-11-01T10:02:10Z');
+    expect((await b.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'reject' }]);
+    expect(b.calls).toHaveLength(0);
+    expect(why(s, id).aggregate.reasons[0]).toBe('intake refused the delivery: buyer_key_mismatch');
+    expect(why(s, id).intake.plaintextHashVerified).toBe(true);
+  });
+
+  it('the appeal adjudicator rejects it too: it opened the work, so the fault is the delivery\'s', async () => {
+    const { s, a, last, c, id, delivery } = await deal({ appliesCure: true, mutate });
+    s.at(BEFORE);
+    const mine = delivery.encryptedKeys.find((k) => k.recipient === A.address)!;
+    const key = unwrapKey(mine, A.enc.secretKey);
+    const body = {
+      type: 'Decision' as const, commitmentId: id, attempt: 1, deliveryHash: deliveryHash(delivery), adjudicator: A.address, role: 'primary' as const, outcome: 'escalate' as const, seed: a.adj.seedFor(id),
+      policyHash: c.adjudication.policyHash, registryHash: c.adjudication.registryHash, judgmentRecordHash: keccak256('0x01'), encryptedKeys: wrapKeyForRecipients(key, [{ recipient: C.address, publicKey: C.enc.publicKey }]), nonce: keccak256('0x02'), expiresAt: '2026-11-01T10:02:00Z',
+    };
+    expect((await s.submit({ ...body, signature: await signMessage(A.key, DOMAIN, body) })).ok).toBe(true);
+    expect(s.state(id).kind).toBe('Escalated');
+    s.at('2026-11-01T10:00:20Z');
+    expect((await last.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'appeal', outcome: 'reject' }]);
+    expect(why(s, id).aggregate.reasons[0]).toBe('intake refused the delivery: buyer_key_mismatch');
+    expect(last.calls).toHaveLength(0);
+  });
+
+  it('on_decision does not excuse a wrong key: one the delivery commits is checked under either rule', async () => {
+    const { s, a, id } = await deal({ appliesCure: true, release: 'on_decision', mutate });
+    s.at(BEFORE);
+    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'cure' }]);
+    expect(why(s, id).aggregate.reasons[0]).toBe('intake refused the delivery: buyer_key_mismatch');
+  });
+
+  it('on_decision, with a delivery that commits no key: the accept carries the key the adjudicator makes', async () => {
+    const { s, a, id, delivery } = await deal({ appliesCure: true, release: 'on_decision', mutate: (d) => ({ ...d, encryptedKeys: d.encryptedKeys.filter((k) => k.recipient !== BUYER.address), buyerSealedKeyHash: NO_SEALED_KEY }) });
+    s.at(BEFORE);
+    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'accept' }]);
+    const content = unwrapKey(delivery.encryptedKeys.find((k) => k.recipient === A.address)!, A.enc.secretKey);
+    expect(unwrapKey(s.decisions(id)[0]!.keyForBuyer!, BUYER.enc.secretKey).exportBytes()).toEqual(content.exportBytes());
+  });
+
+  it('an accept carries the key the delivery commits, so the settlement takes it', async () => {
+    const { s, a, id, delivery } = await deal({ appliesCure: true });
+    s.at(BEFORE);
+    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'accept' }]);
+    expect(sealedKeyHash(BUYER.address, s.decisions(id)[0]!.keyForBuyer!)).toBe(delivery.buyerSealedKeyHash);
   });
 });

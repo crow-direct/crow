@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { seal } from '@holdback/core/crypto';
 import { APPEAL_WINDOW_PROBLEM, commitmentId, holdbackDomain, signMessage, signTerms, ZERO_HOLD_PROBLEM, type CommitmentTerms, type UnsignedMessage } from '@holdback/core';
 import { privateKeyToAccount } from 'viem/accounts';
 import { hashTypedData } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { envelopesOf } from './_envelopes.js';
 import type { Prepared } from './prepare.js';
 import { startSimWorld, type SimWorld } from './sim-world.js';
 
@@ -113,7 +114,7 @@ describe('pnpm sim runs the phase-one rules (T-378)', () => {
     const sealed = await seal(new TextEncoder().encode('a\nb\n'));
     const stored = (await (await fetch(`${w.info.operators[0]}/v1/ciphertext`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': crypto.randomUUID() }, body: sealed.ciphertext })).json()) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     const { recipients } = await get(`/v1/commitments/${id}/recipients`);
-    const encryptedKeys = wrapKeyForRecipients(sealed.key, recipients.map((r: { address: string; encryptionPublicKey: string }) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })));
+    const encryptedKeys = envelopesOf(sealed.key, id, recipients);
     const dv = (await post(w, '/v1/prepare/delivery', { commitmentId: id, ciphertext: { uri: stored['uri'], sha256: stored['id'], bytes: stored['bytes'] }, plaintextSha256: sealed.plaintextSha256, encryptedKeys })).body as Prepared;
     await post(w, dv.submit.path, (await signAs(dv, 'seller-1')).submit.body);
     const s = await until(id, ['Released', 'Refunded']);

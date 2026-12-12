@@ -149,7 +149,8 @@ contract GraceHandler is GraceBase {
         } else {
             revert Refused();
         }
-        try rules.decide(t, m, _noDelivery(), "") {
+        (H.Delivery memory dv,) = _redelivery(_delivered[id] == 0 ? 0 : _delivered[id] - 1);
+        try rules.decide(t, m, dv, "") {
             uint8 who = role == H.ROLE_PRIMARY ? 1 : role == H.ROLE_FALLBACK ? 2 : 3;
             if (w.stage == IHoldbackRules.Stage.Rejected) _flag("a decision landed in Rejected");
             if (outcome == H.OUTCOME_ESCALATE) return;
@@ -174,7 +175,7 @@ contract GraceHandler is GraceBase {
         if (_delivered[id] == 0) revert Refused();
         bool rejected = _stage(id) == IHoldbackRules.Stage.Rejected;
         bool inGrace = _inGrace(t, id);
-        (H.Delivery memory d, H.KeyProof memory k) = _redelivery(_delivered[id] - 1);
+        (H.Delivery memory d, H.SealedKey memory k) = _redelivery(_delivered[id] - 1);
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
         bool otherSide = callerSeed % 5 == 0;
         if (otherSide) {

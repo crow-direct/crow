@@ -56,7 +56,7 @@ contract R11ReviewTest is Base {
     /// before the expiry and reverts at it; the payer's reclaim reverts one second before it and lands at it.
     function test_r11_captureStopsAtTheExpirySecond_andThePayersReclaimOpensThere() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         AuthCaptureEscrow.PaymentInfo memory pi = _pi(t);
         uint256 snap = vm.snapshotState();
@@ -125,7 +125,7 @@ contract R11ReviewTest is Base {
         assertEq(last + 2, uint256(_pi(t).authorizationExpiry), "the last decision second is two before the expiry");
         vm.warp(last);
         uint256 before = usdc.balanceOf(seller);
-        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, t1), _noDelivery(), "");
+        rules.decide(t, _appealDecision(t, id, H.OUTCOME_ACCEPT, t1), _posted(), "");
         assertEq(usdc.balanceOf(seller) - before, PRICE, "the last possible accept still pays the seller");
         assertEq(usdc.balanceOf(appealAdj), FEE, "and the appeal adjudicator its fee");
     }
@@ -137,7 +137,7 @@ contract R11ReviewTest is Base {
         H.Terms memory t = _terms();
         t.price = 0;
         bytes32 id = _fund(t);
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         AuthCaptureEscrow.PaymentInfo memory pi = _pi(t);
         vm.warp(pi.authorizationExpiry);
@@ -187,7 +187,7 @@ contract R11ReviewTest is Base {
     /// the reverted call's input. The contract's guarantee is about its `KeyReleased` event, which is not emitted.
     function test_r11_issue_dueDefaultBeatsASettlementThatCarriesTheKey() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         uint64 at = _escalateByPrimary(t, id);
         H.Payout[] memory p = new H.Payout[](1);
         p[0] = H.Payout(seller, PRICE);
@@ -234,31 +234,14 @@ contract R11ReviewTest is Base {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held), "the funding still lands");
     }
 
-    /// The second family's claim q06 C4 (rated Medium there): a delivery can hold two envelopes addressed to the buyer,
-    /// and whoever relays the early accept chooses which one the contract releases. It holds as a fact of the
-    /// contract: the key proof takes any entry of the delivery's key list that is addressed to the buyer
-    /// (`_requireKeyProof`). It is the buyer's check before it signs: the reference verifier refuses a delivery with
-    /// more than one envelope for the buyer (`examples/verify.ts`, "more than one envelope for you").
-    function test_r11_second_twoBuyerEnvelopes_theRelayerChoosesWhichIsReleased() public {
+    /// The second family's claim q06 C4 (rated Medium there), closed by ADR-0046. A delivery could hold two envelopes
+    /// addressed to the buyer, and whoever relayed the early accept chose which one the contract released. Now the
+    /// delivery commits one key, and the contract releases no other, whatever the delivery's list holds.
+    function test_r11_second_twoBuyerEnvelopes_theRelayerCannotChooseTheOther() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        H.KeyProof memory good = _buyerKey();
-        H.KeyProof memory junk = _buyerKey();
-        junk.ciphertext = "junk";
-        bytes32[] memory hashes = new bytes32[](3);
-        hashes[0] = hx.key(buyer, junk);
-        hashes[1] = hx.key(buyer, good);
-        hashes[2] = keccak256("fallback envelope");
-        good.keyHashes = hashes;
-        junk.keyHashes = hashes;
-        junk.index = 0;
-        H.Delivery memory d = H.Delivery({
-            attempt: 1,
-            ciphertextHash: keccak256("ciphertext"),
-            plaintextSha256Hash: keccak256("sha256:plain"),
-            plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(hashes)),
-            submittedAt: 1_790_000_000
-        });
+        (H.Delivery memory d, H.SealedKey memory good) = _delivery();
+        H.SealedKey memory junk = H.SealedKey({scheme: good.scheme, ciphertext: "junk"});
+        d.encryptedKeysHash = keccak256(abi.encodePacked(hx.key(buyer, junk), hx.key(buyer, good)));
         H.EarlyAccept memory m = H.EarlyAccept({
             attempt: 1,
             deliveryHash: hx.delivery(id, d),
@@ -268,10 +251,10 @@ contract R11ReviewTest is Base {
             signature: ""
         });
         m.signature = _sign(BUYER_PK, hx.early(id, t.buyer, m));
-
-        vm.expectEmit(true, true, false, true, address(rules));
-        emit IHoldbackRules.KeyReleased(id, buyer, rules.KEY_EARLY_ACCEPT(), junk.scheme, "junk");
-        rules.earlyAccept(t, m, d, _deliverySig(id, d, SELLER_PK), junk);
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released), "paid, with the envelope the relayer chose");
+        bytes memory sig = _deliverySig(id, d, SELLER_PK);
+        vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
+        rules.earlyAccept(t, m, d, sig, junk);
+        rules.earlyAccept(t, m, d, sig, good);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 }

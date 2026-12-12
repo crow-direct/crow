@@ -1,4 +1,4 @@
-import { getAddress, keccak256, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
+import { getAddress, recoverTypedDataAddress, type Hex } from 'viem';
 import { termsTuple, type TxRecord } from './e2e-chain.ts';
 import { get, reason, retry, Run, short, sleep, type Round } from './e2e-run.ts';
 import { commitmentIdOf, freshNonce, Refusal, typedOf } from './verify.ts';
@@ -65,8 +65,8 @@ export function planSettlement(i: { id: Hex; terms: J; buyer: string; seller: st
   };
 }
 
-const NO_DELIVERY = { attempt: 0, ciphertextHash: ZERO32, plaintextSha256Hash: ZERO32, plaintextMimeHash: ZERO32, encryptedKeysHash: ZERO32, submittedAt: 0n };
-const NO_KEY = { scheme: '', ciphertext: '', unlockKindHash: keccak256(toBytes('')), unlockRound: 0n, keyHashes: [] as Hex[], index: 0n };
+const NO_DELIVERY = { attempt: 0, ciphertextHash: ZERO32, plaintextSha256Hash: ZERO32, plaintextMimeHash: ZERO32, encryptedKeysHash: ZERO32, buyerSealedKeyHash: ZERO32, proofsHash: ZERO32, submittedAt: 0n };
+const NO_KEY = { scheme: '', ciphertext: '' };
 
 export const mutualSettleArgs = (terms: J, m: SettlementMessage & { buyerSignature: Hex; sellerSignature: Hex }) => [
   termsTuple(terms),

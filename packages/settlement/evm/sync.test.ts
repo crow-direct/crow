@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Genesis } from '../sim/simchain.js';
 import type { Submission } from '../src/interface.js';
 import { RelayRefused, type EvmChain, type LaneRow } from './chain.js';
-import { acceptanceView, agreeView, decisionView, deliveryView, earlyAcceptView, keyProof, mutualView, NO_DELIVERY, NO_KEY, termsView } from './encode.js';
+import { acceptanceView, agreeView, decisionView, deliveryView, earlyAcceptView, releasedKey, mutualView, NO_DELIVERY, NO_KEY, termsView } from './encode.js';
 import { EvmSettlement } from './evm-settlement.js';
 import { LIVE_ABIS, LiveChain, type DeploymentFile, type LaneStore } from './live.js';
 import { ChainSync, LOG_RANGE, type Cursor } from './sync.js';
@@ -228,7 +228,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
   const rulesCall = (fn: string, args: readonly unknown[]) => encodeFunctionData({ abi: chain.abis.rules, functionName: fn, args });
   const bundle = (calls: Array<{ target: Address; allowFailure: boolean; callData: Hex }>) => encodeFunctionData({ abi: chain.abis.multicall, functionName: 'aggregate3', args: [calls] });
   const decision = async (d: EvmDeal, role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number) => ((await d.decide(role, outcome, round)) as { message: Decision }).message;
-  const decideArgs = (d: EvmDeal, m: Decision) => [termsView(d.terms), decisionView(m), NO_DELIVERY, '0x'];
+  const decideArgs = (d: EvmDeal, m: Decision) => [termsView(d.terms), decisionView(m), m.outcome === 'accept' && d.delivery ? deliveryView(d.delivery) : NO_DELIVERY, '0x'];
   const after = (s: EvmSettlement, id: string, seq: number) => s.log().filter((e) => e.commitmentId === id && e.seq >= seq);
   async function jump(sec: number): Promise<void> {
     await anvil.rpc('evm_increaseTime', [sec]);
@@ -477,7 +477,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const d = await funded('direct-early', s, { deliver: true });
     const m = ((await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] }).message;
     const del = d.delivery!;
-    await direct(cast.buyer, 'earlyAccept', [termsView(d.terms), earlyAcceptView(m), deliveryView(del), del.signature, keyProof(del, d.terms.buyer) ?? NO_KEY]);
+    await direct(cast.buyer, 'earlyAccept', [termsView(d.terms), earlyAcceptView(m), deliveryView(del), del.signature, releasedKey(del, d.terms.buyer) ?? NO_KEY]);
     expect(await sync.pass()).toMatchObject({ applied: 1 });
     expect((await s.state(d.id))!.escrowState).toBe('Released');
     expect(s.log().filter((e) => e.commitmentId === d.id).at(-2)).toMatchObject({ type: 'settlement.released', submittedVia: 'direct', payload: { via: 'early_accept' } });
@@ -575,7 +575,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     await d.deliver();
     const late = d.delivery!;
     const m = ((await d.mutual(1_500_000_000n, true)) as { message: Parameters<typeof mutualView>[0] }).message;
-    const mined = await direct(cast.buyer, 'mutualSettle', [termsView(d.terms), mutualView(m), deliveryView(late), keyProof(late, d.terms.buyer)!]);
+    const mined = await direct(cast.buyer, 'mutualSettle', [termsView(d.terms), mutualView(m), deliveryView(late), releasedKey(late, d.terms.buyer)!]);
     expect(await sync.pass()).toMatchObject({ applied: 0, behind: 1 });
     expect((await s.state(d.id))!.escrowState).toBe('Settled');
     expect(s.escrowState(d.id)!.kind).toBe('Held');
@@ -1103,7 +1103,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const del = d.delivery!;
     const real = await decision(d, 'primary', 'accept');
     const forged = { ...((await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] }).message, signature: JUNK };
-    const decoy = rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(forged), deliveryView(del), del.signature, keyProof(del, d.terms.buyer) ?? NO_KEY]);
+    const decoy = rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(forged), deliveryView(del), del.signature, releasedKey(del, d.terms.buyer) ?? NO_KEY]);
     const { rules, multicall } = chain.deployment;
     const seq = s.log().length;
     await raw(cast.stranger, multicall, bundle([
@@ -1285,7 +1285,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const sub = await d.deliver();
     const del = d.delivery!;
     const junk = { ...((await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] }).message, signature: JUNK };
-    await plantedAfter(watcher, rulesCall('deliver', [termsView(d.terms), deliveryView(del), del.signature]), rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(junk), deliveryView(del), del.signature, keyProof(del, d.terms.buyer) ?? NO_KEY]));
+    await plantedAfter(watcher, rulesCall('deliver', [termsView(d.terms), deliveryView(del), del.signature]), rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(junk), deliveryView(del), del.signature, releasedKey(del, d.terms.buyer) ?? NO_KEY]));
     expect(await sync.pass()).toMatchObject({ behind: 1 });
     expect(s.lag(d.id)).toContain('/deliveries');
     expect((await ok(s, sub)).state.escrowState).toBe('Delivered');
@@ -1297,7 +1297,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const d = await funded('hidden-early', s, { deliver: true });
     const del = d.delivery!;
     const ea = ((await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] }).message;
-    const call = rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(ea), deliveryView(del), del.signature, keyProof(del, d.terms.buyer) ?? NO_KEY]);
+    const call = rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(ea), deliveryView(del), del.signature, releasedKey(del, d.terms.buyer) ?? NO_KEY]);
     const hidden = `0x${(parseInt(call.slice(2, 4), 16) + 1).toString(16).padStart(2, '0')}${call.slice(4)}` as Hex;
     await raw(watcher, await forwarderAddress('opaque'), concat([chain.deployment.rules, hidden, rulesCall('triggerFallback', [termsView(d.terms)])]));
     expect(await sync.pass()).toMatchObject({ applied: 0, behind: 1 });
@@ -1378,7 +1378,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const del = d.delivery!;
     const m = await decision(d, 'primary', 'accept');
     const junk = { ...((await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] }).message, signature: JUNK };
-    await plantedAfter(watcher, rulesCall('decide', [termsView(d.terms), decisionView(m), deliveryView(del), del.signature]), rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(junk), deliveryView(del), del.signature, keyProof(del, d.terms.buyer) ?? NO_KEY]));
+    await plantedAfter(watcher, rulesCall('decide', [termsView(d.terms), decisionView(m), deliveryView(del), del.signature]), rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(junk), deliveryView(del), del.signature, releasedKey(del, d.terms.buyer) ?? NO_KEY]));
     expect(await sync.pass()).toMatchObject({ behind: 1 });
     expect(s.lag(d.id)).toContain('/deliveries');
     const joined = await ok(s, sub);

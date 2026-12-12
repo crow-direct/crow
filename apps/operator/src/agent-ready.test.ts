@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import type { Hex32 } from '@holdback/core';
-import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { seal } from '@holdback/core/crypto';
 import { MemoryCiphertextStore } from '@holdback/core/store';
 import { hashTypedData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { envelopesOf } from './_envelopes.js';
 import { testAccount } from './accounts.js';
 import { fetchHandler } from './fetch.js';
 import type { Prepared } from './prepare.js';
@@ -251,7 +252,7 @@ describe('one timestamp format (Simplify 8, F5)', () => {
     const sealed = await seal(new TextEncoder().encode('id,email\n1,a@example.com\n'));
     const stored = (await http('POST', `${api}/v1/ciphertext`, sealed.ciphertext, { 'content-type': 'application/octet-stream' })).body;
     const { recipients } = (await http('GET', `${api}/v1/commitments/${id}/recipients`)).body;
-    const encryptedKeys = wrapKeyForRecipients(sealed.key, recipients.map((r: J) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })));
+    const encryptedKeys = envelopesOf(sealed.key, id, recipients);
     const p = (await http('POST', `${api}/v1/prepare/delivery`, { commitmentId: id, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: stored.bytes }, plaintextSha256: sealed.plaintextSha256, encryptedKeys })).body as Prepared;
     await http('POST', `${api}${p.submit.path}`, (await sign(p, acct('seller-1').privateKey)).submit.body);
     const state = await waitFor(id, ['Released', 'Refunded']);

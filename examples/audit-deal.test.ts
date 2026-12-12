@@ -265,7 +265,7 @@ describe('examples/audit-deal.ts with a seller\'s own report and terms (T-326)',
       [variant('two-submissions.yaml', 'maxSubmissions: 1', 'maxSubmissions: 2'), /timing\.maxSubmissions 2/],
       [variant('other-mode.yaml', 'mode: guaranteed_on_decision', 'mode: optimistic'), /\/timing must have required property 'disputeBy'/],
       [variant('other-level.yaml', 'level: public', 'level: judgment'), /must have required property 'privateTerms'/],
-      [variant('other-settlement-token.yaml', 'settlement: { mode: guaranteed_on_decision, token: tUSD }', 'settlement: { mode: guaranteed_on_decision, token: tUSDX }'), /settlement\.token is tUSDX/],
+      [variant('other-settlement-token.yaml', 'settlement: { mode: guaranteed_on_decision, token: tUSD, release: on_decision_and_key }', 'settlement: { mode: guaranteed_on_decision, token: tUSDX, release: on_decision_and_key }'), /settlement\.token is tUSDX/],
       [variant('other-token.yaml', 'token: tUSD', 'token: tUSDX', true), /price\.token is tUSDX; this settlement layer holds tUSD/],
     ];
     for (const [termsFile, message] of cases) {

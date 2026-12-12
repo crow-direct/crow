@@ -1,5 +1,5 @@
 import { commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, parseJudgment, SIM_BEACON, signTerms, verifyMessage, type Address, type AdjudicatorRegistration, type Commitment, type CommitmentTerms, type Delivery, type Judgment, type Rulebook } from '@holdback/core';
-import { encodePublicKey, encryptionKeyPairFromSecretKey, open, seal, unwrapKey, wrapKeyForRecipients, type EncryptionKeyPair } from '@holdback/core/crypto';
+import { encodePublicKey, encryptionKeyPairFromSecretKey, open, seal, unwrapKey, keysForDelivery, type EncryptionKeyPair } from '@holdback/core/crypto';
 import { fakeProvider, loadRegistry, type FakeScript, type JudgeProvider, type JudgeRequest, type RegistryDoc } from '@holdback/judgment';
 import { SIM_CHAIN_ID, SIM_RULEBOOK, SimChain, sign, simCast, simClub, simGenesis, tusd, type SimActor } from '@holdback/settlement/sim';
 import { readFileSync } from 'node:fs';
@@ -113,7 +113,7 @@ async function world(o: WorldOptions = {}) {
       policyHash: policyHashOf(primary.adj.policy),
     },
     timing: { offerExpiresAt: plus(now, 900), fundBy: plus(now, 1800), deliverBy: plus(now, 3600), judgeBy: plus(now, 4200), fallbackBy: plus(now, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
-    settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
+    settlement: { mode: 'guaranteed_on_decision', token: 'tUSD', release: 'on_decision_and_key' },
     remedy: { onReject: 'full_refund' },
     disclosure: { level: 'public' },
     buyerEncryptionPublicKey: encodePublicKey(buyerEnc.publicKey),
@@ -170,7 +170,7 @@ async function delivered(o: WorldOptions = {}) {
       ciphertext: { uri, sha256: sealed.ciphertextSha256, bytes: sealed.ciphertext.length, cipher: 'aes-256-gcm' },
       plaintextSha256: sealed.plaintextSha256,
       plaintextMime: 'text/csv',
-      encryptedKeys: wrapKeyForRecipients(sealed.key, recipients),
+      ...keysForDelivery(sealed.key, { id, buyer: cast.buyer.address, buyerEncryptionPublicKey: w.buyerEnc.publicKey }, recipients.slice(0, 3)),
       submittedAt: chain.now(),
     };
     const { signature } = await sign(cast.seller, { ...body, type: 'Delivery' as const });

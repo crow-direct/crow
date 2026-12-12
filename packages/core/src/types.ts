@@ -163,13 +163,15 @@ export interface CommitmentTerms {
   price: TokenAmount;
   adjudication: Adjudication;
   timing: Timing;
-  settlement: { mode: 'guaranteed_on_decision'; token: string };
+  settlement: { mode: 'guaranteed_on_decision'; token: string; release: ReleaseRule };
   remedy: { onReject: 'full_refund' };
   disclosure: { level: DisclosureLevel };
   buyerEncryptionPublicKey: Base64Url;
   nonce: Hex32;
   createdAt: Timestamp;
 }
+
+export type ReleaseRule = 'on_decision' | 'on_decision_and_key';
 
 export interface Commitment extends CommitmentTerms {
   id: Hex32;
@@ -440,6 +442,8 @@ export interface Delivery {
   plaintextSha256: Sha256;
   plaintextMime: MimeType;
   encryptedKeys: EncryptedKey[];
+  buyerSealedKeyHash: Hex32;
+  proofs: `0x${string}`[];
   submittedAt: Timestamp;
   signature: PartySignature;
 }

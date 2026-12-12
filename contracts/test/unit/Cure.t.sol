@@ -8,7 +8,7 @@ import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {Base} from "./Base.sol";
 
 abstract contract CureBase is Base {
-    function _redelivery(uint256 n) internal view returns (H.Delivery memory d, H.KeyProof memory k) {
+    function _redelivery(uint256 n) internal view returns (H.Delivery memory d, H.SealedKey memory k) {
         (d, k) = _delivery();
         d.submittedAt += uint64(n);
     }
@@ -133,8 +133,8 @@ contract CureTest is CureBase {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
         _applyPrimaryCure(t, id);
-        _redeliver(t, id, 1);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        H.Delivery memory cured = _redeliver(t, id, 1);
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), cured, "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
         assertEq(usdc.balanceOf(adjudicator), FEE, "the fee is paid once, at the accept");
     }
@@ -204,7 +204,7 @@ contract CureTest is CureBase {
 
     function test_aMessageForAfterAReject_isRefusedWhileNoRejectHoldsThePrice() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
         e.afterReject = true;
         e.signature = _sign(BUYER_PK, hx.early(id, buyer, e));
@@ -221,7 +221,7 @@ contract CureTest is CureBase {
 
     function test_earlyAccept_carryingThePostedDelivery_mustAlsoNameIt() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
         for (uint256 i; i < 2; i++) {
             H.EarlyAccept memory e = _early(t, id, BUYER_PK);
@@ -358,7 +358,7 @@ contract CureTest is CureBase {
     function test_buyerAcceptsTheReturnedDelivery_inHeld_beforeAndAfterDeliverBy() public {
         for (uint256 late; late < 2; late++) {
             (H.Terms memory t, bytes32 id) = _funded();
-            (, H.KeyProof memory k) = _deliver(t, id);
+            (, H.SealedKey memory k) = _deliver(t, id);
             _applyPrimaryCure(t, id);
             if (late == 1) vm.warp(t.timing.deliverBy);
             uint256 s0 = usdc.balanceOf(seller);
@@ -373,7 +373,7 @@ contract CureTest is CureBase {
 
     function test_mutualSettle_inHeldAfterAReturn_mayNameTheReturnedDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory d, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
         H.Mutual memory m;
         m.hasDelivery = true;
@@ -410,7 +410,7 @@ contract CureTest is CureBase {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
         _applyPrimaryCure(t, id);
-        (H.Delivery memory fixedWork, H.KeyProof memory k) = _redelivery(1);
+        (H.Delivery memory fixedWork, H.SealedKey memory k) = _redelivery(1);
         H.Mutual memory m = _lateSettlement(t, id, hx.delivery(id, fixedWork), true);
 
         vm.warp(t.timing.deliverBy - 1);
@@ -429,7 +429,7 @@ contract CureTest is CureBase {
 
     function test_mutualSettle_afterAReturn_refusesLateWorkWithoutItsKey_orAnEarlierReturnedDelivery() public {
         (H.Terms memory t, bytes32 id) = _funded();
-        (H.Delivery memory first, H.KeyProof memory k) = _deliver(t, id);
+        (H.Delivery memory first, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
         _redeliver(t, id, 1);
         _applyPrimaryCure(t, id);
@@ -450,7 +450,7 @@ contract CureTest is CureBase {
         _deliver(t, id);
         _applyPrimaryCure(t, id);
         _redeliver(t, id, 1);
-        (H.Delivery memory other, H.KeyProof memory k) = _redelivery(2);
+        (H.Delivery memory other, H.SealedKey memory k) = _redelivery(2);
         H.Mutual memory m = _lateSettlement(t, id, hx.delivery(id, other), true);
         vm.warp(t.timing.deliverBy);
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
@@ -466,7 +466,7 @@ contract CureTest is CureBase {
         vm.warp(t.timing.judgeBy);
         H.Decision memory late = _primary(t, id, H.OUTCOME_ACCEPT);
         vm.expectRevert(IHoldbackRules.DeadlinePassed.selector);
-        rules.decide(t, late, _noDelivery(), "");
+        rules.decide(t, late, _posted(), "");
         rules.triggerFallback(t);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.FallbackJudging));
         (bool collected,,) = escrow.paymentState(escrow.getHash(_pi(t)));

@@ -1,4 +1,5 @@
 import {
+  sealedKeyHash,
   canonicalKeccak,
   commitmentId,
   deliveryHash,
@@ -143,7 +144,7 @@ export class EvmDeal {
         policyHash: canonicalKeccak({ policy: 'evm' }),
       },
       timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
-      settlement: { mode: 'guaranteed_on_decision', token: chain.token },
+      settlement: { mode: 'guaranteed_on_decision', token: chain.token, release: 'on_decision_and_key' },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },
       buyerEncryptionPublicKey: b64url(keccak256(stringToBytes(`buyer-key/${tag}`))),
@@ -228,6 +229,8 @@ export class EvmDeal {
       plaintextSha256: `sha256:${'d'.repeat(64)}`,
       plaintextMime: 'text/csv',
       encryptedKeys: [adjudication.adjudicator, adjudication.fallbackAdjudicator, adjudication.appealAdjudicator, buyer].map((r) => this.envelope(r)),
+      buyerSealedKeyHash: sealedKeyHash(buyer, this.envelope(buyer)),
+      proofs: [],
       submittedAt: this.chain.now(),
     };
     const { signature } = await this.sign(this.cast.seller, { ...body, type: 'Delivery' as const });

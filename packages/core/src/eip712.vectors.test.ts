@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import { encodeAbiParameters, hashStruct, hashTypedData, keccak256, type TypedData } from 'viem';
 import { describe, expect, it } from 'vitest';
 import {
+  NO_SEALED_KEY,
   commitmentId,
   deliveryHash,
   eip712Types,
   holdbackDomain,
   messageDigest,
+  sealedKeyHash,
   termsDigest,
   typedDataOf,
   typedTermsOf,
@@ -37,7 +39,8 @@ delete c['signatures'];
 delete c['adjudicatorAcceptance'];
 const terms = c as unknown as CommitmentTerms;
 const id = commitmentId(terms);
-const delivery = { ...(example('delivery') as unknown as Delivery), commitmentId: id };
+const shipped = example('delivery') as unknown as Delivery;
+const delivery = { ...shipped, commitmentId: id, buyerSealedKeyHash: sealedKeyHash(shipped.encryptedKeys.at(-1)!.recipient, shipped.encryptedKeys.at(-1)!) };
 const dh = deliveryHash(delivery);
 const msg = (name: string, over: Record<string, unknown>): UnsignedMessage => {
   const m = rebind(example(name));
@@ -71,17 +74,17 @@ const values: Record<string, Hex32> = {
 };
 
 const pins: Record<string, Hex32> = {
-  commitmentId: '0xb9da094d04d7bca3c0ecd3af9baa7215c4e45bae19ac48c0ee0acfaa90248e83',
+  commitmentId: '0x72f95bf16a42c78adc8061718cb9b46106a0ab65c0956cd2a490071656b4def5',
   schemaVersionHash: '0x244cb653b9722282a2238aa282e2dfe99032bfd1e9e0c158d0dcc8045ad18587',
-  termsDigest: '0xe6f541013d2bb7d9b23ce170e0a68ecd9b92b397ab4f9a16b058fb5667edde7d',
-  deliveryHash: '0x5b41a2b8b3205328b6d5537226291374ea64edd603bfa8935d759f72b3ff6d11',
-  decisionDigest: '0x311e27db80c9fa930872c6d7d0de9f1e9ebd0784a426399e9a7acf6db9c7d779',
-  acceptanceDigest: '0xc7cd11c9c7cd41c931b26d0b09d39d873ad69f551696a49a213d6989b71f6a54',
-  agreeDigest: '0x5771dda238da5b0ccb295eac4c1d89618e7e32954d4b7ec9bb6c6a3b52239429',
-  earlyAcceptDigest: '0xe8371cf7b7b4f207d17749e226dff7f9ba85233be59b7d237b188124fe69056f',
-  mutualDigest: '0x1f4812fbf34b882fd1ec37f946404d7dca1f5c217734da382106a72616de19a6',
-  appealDigest: '0xa5d136984b932e782622a966636c5db86d6e27f5216e544adb742a615bd1bc97',
-  panelSeed: '0x0e0307007d8c5dccc8aaa5448e932d5da39d5e27e10261bc6918de4ec6ebda9a',
+  termsDigest: '0x34cd71e191d72b70b19647d0d69b26d05ca65ca21e0d9e37bf50383fcad53862',
+  deliveryHash: '0x5abade65e38b7022a9322735941130c7c5f612a5cc5ffb21dbe5e5c7e2533c70',
+  decisionDigest: '0xae8d793a32384ceddceb916c3fb3e84aecf6603c1b4ed817e123d13e34b5f893',
+  acceptanceDigest: '0x4ac6dda420614634bddac017b2ac6843897d39098131c87ae879cb5556f3329f',
+  agreeDigest: '0xdc29159efe8a183cf7ed8400c6bee88e421d1a471cafe5b16d6c2c29956908dc',
+  earlyAcceptDigest: '0x9ee704570be4ac63225c20bdb695b99619393966b7db747ccf8c8de21c12a9ec',
+  mutualDigest: '0xa7dfd6f617476f2805cfd912310edcf308318ed1d900a87a4292b26a25f035a8',
+  appealDigest: '0xd7a93d36d13d8b1bb2bcbbab056e534558ebc43d92325d6edf6b3aa6d9a67ea6',
+  panelSeed: '0xe04c4e0fd2d24e325a89b0d6729af57c42e14f491ef6a14ed1b6cb326c19bdaf',
 };
 
 describe('cross-language vectors (Vectors.t.sol)', () => {
@@ -132,7 +135,8 @@ const at = typedTerms.createdAt;
 const offsets = Object.fromEntries(
   Object.entries(typedTerms.timing).map(([k, v]) => [k, ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].includes(k) || (k === 'disputeBy' && v !== 0n) ? v - at : v]),
 );
-const unsignedDelivery: Record<string, unknown> = { ...delivery, type: 'Delivery' };
+const standingFile: Delivery = { ...delivery, encryptedKeys: delivery.encryptedKeys.slice(0, 3), buyerSealedKeyHash: NO_SEALED_KEY, proofs: [] };
+const unsignedDelivery: Record<string, unknown> = { ...standingFile, type: 'Delivery' };
 delete unsignedDelivery['signature'];
 const encodedDelivery = typedDataOf(unsignedDelivery as unknown as UnsignedMessage).message as Record<string, unknown>;
 const offer = {
@@ -161,7 +165,7 @@ const offer = {
 };
 const templateHash = hashStruct({ primaryType: 'StandingOffer', types: standingTypes, data: offer });
 const takeNonce = keccak256(encodeAbiParameters([{ type: 'bytes32' }, { type: 'bytes32' }], [templateHash, fill('44')]));
-const takeTerms: CommitmentTerms = { ...terms, seller: SELLER_CONTRACT, nonce: takeNonce, disclosure: { level: 'public' } };
+const takeTerms: CommitmentTerms = { ...terms, settlement: { ...terms.settlement, release: 'on_decision' }, seller: SELLER_CONTRACT, nonce: takeNonce, disclosure: { level: 'public' } };
 const takeId = commitmentId(takeTerms);
 
 const standingValues: Record<string, Hex32> = {
@@ -172,7 +176,7 @@ const standingValues: Record<string, Hex32> = {
   takeNonce,
   takeCommitmentId: takeId,
   takeTermsDigest: termsDigest(domain, takeTerms),
-  takeDeliveryHash: deliveryHash({ ...delivery, commitmentId: takeId }),
+  takeDeliveryHash: deliveryHash({ ...standingFile, commitmentId: takeId }),
 };
 
 const standingPins: Record<string, Hex32> = {
@@ -181,9 +185,9 @@ const standingPins: Record<string, Hex32> = {
   revokeDigest: '0x54665552885cc418315cea2889361bb1ba9c258f103b57cb71c8a9b658dd9dc6',
   retireDigest: '0x1ff100a7dc122be06ffd4044bfba7a3c4eb154996b5f7550ea4bb7d7a6d8c10f',
   takeNonce: '0x1ba82909d8cf26f69d49eea5f5442d1ccfa352b47b46d62921b9c10572daf1b5',
-  takeCommitmentId: '0x92b150f3e8b4dd949160f381695a2921610b76d10bb216b994af7b5bccf8ac09',
-  takeTermsDigest: '0x4060c3f171b53c9bc58cbcfed37278bc79138a71b51fdc6bb8312809167ff76d',
-  takeDeliveryHash: '0x0b4859fb29f3bb23efa4a1dbab7f561df3042f264cf87291793b7173ababdfac',
+  takeCommitmentId: '0x085cd6d0c1974416e189ba6fb5511e9b27bceac0f75589ec26b52f365aea2848',
+  takeTermsDigest: '0x516b986f964522cc2cdf237e43804eaa6edf4d1c71235cf20539042635362341',
+  takeDeliveryHash: '0x661a574dd6cbc90c88064b187c0bf7c7e19fef760bd51b9d02cd4cb88e6dd914',
 };
 
 describe('standing offer vectors (StandingOfferVectors.t.sol)', () => {
@@ -197,7 +201,7 @@ describe('standing.ts gives the standing offer vectors from the template in JSON
     rules: VERIFYING,
     expiresAt: new Date(1_795_000_000_000).toISOString().replace('.000Z', 'Z'),
     offerId: 'standing-offer-vectors',
-    delivery: { ciphertext: delivery.ciphertext, plaintextSha256: delivery.plaintextSha256, plaintextMime: delivery.plaintextMime, encryptedKeys: delivery.encryptedKeys, submittedAt: delivery.submittedAt },
+    delivery: { ciphertext: delivery.ciphertext, plaintextSha256: delivery.plaintextSha256, plaintextMime: delivery.plaintextMime, encryptedKeys: standingFile.encryptedKeys, submittedAt: delivery.submittedAt },
   });
   const { buyer, buyerPaymentAddress, buyerEncryptionPublicKey, createdAt } = terms;
   const fillOf: standing.TakeFill = { buyer, buyerPaymentAddress, buyerEncryptionPublicKey, nonceSeed: fill('44'), createdAt };
@@ -218,6 +222,6 @@ describe('standing.ts gives the standing offer vectors from the template in JSON
     expect(take).toEqual(takeTerms_expected());
   });
   function takeTerms_expected(): CommitmentTerms {
-    return { ...terms, seller: SELLER_CONTRACT, nonce: standing.takeNonce(th, fill('44')), disclosure: { level: 'public' } };
+    return { ...terms, settlement: { ...terms.settlement, release: 'on_decision' }, seller: SELLER_CONTRACT, nonce: standing.takeNonce(th, fill('44')), disclosure: { level: 'public' } };
   }
 });

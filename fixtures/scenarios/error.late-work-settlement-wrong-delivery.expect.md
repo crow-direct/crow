@@ -15,7 +15,7 @@ T-357, ADR-0031 SC-5b (Rafa, 2026-11-11: "Yes, keep it"). Tidewater misses deliv
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xdA8a…b934 |
 | Seller | tidewater-seller 0x76bD…5d77 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xa10e…a6c8 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xb59c…da40 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xa4a9…Dd70 · fallback bench-b 0x3EE6…724c · appeal bench-c 0x8560…7A78 |
 | Operators | op-1 · op-2 |
 
@@ -33,7 +33,7 @@ T-357, ADR-0031 SC-5b (Rafa, 2026-11-11: "Yes, keep it"). Tidewater misses deliv
 
 Refusals:
 
-- Step 5 mutual_settle (carries the unposted delivery of fixtures/data/dataset-cleaning/customers.clean.csv, names fixtures/data/dataset-cleaning/customers.clean.row-drop.csv): invalid_terms: the carried delivery does not hash to the signed deliveryHash 0xb456d04b63eeceeb1605e20916dedcf83a6be8642c68adf206c50063e399d58f; it hashes to 0x8f6b0b564e577f774ebb2d266d0a7de92b33e2aa7b6e0b40e4a266222320ad7c
+- Step 5 mutual_settle (carries the unposted delivery of fixtures/data/dataset-cleaning/customers.clean.csv, names fixtures/data/dataset-cleaning/customers.clean.row-drop.csv): invalid_terms: the carried delivery does not hash to the signed deliveryHash 0x149dd44166cf001fc90b5c081c0370abaffd4ecb28609b6c6700be96bee8bd2b; it hashes to 0xcdaadea86d12f74c447f11b5056619da626f80218b7f2a0303b0c7241941cbed
 
 ## Balances (tUSD)
 
@@ -49,7 +49,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–5. Chain head 0xc36a…4f19. Replay of 5 SimChain submissions from genesis matches the settlement state.
+- Events 0–5. Chain head 0xa1c5…5470. Replay of 5 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 4 (rcpt-0001–rcpt-0004). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 2 (rcpt-0005–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 

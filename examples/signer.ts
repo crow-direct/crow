@@ -10,7 +10,7 @@ import { hashTypedData, type Hex } from 'viem';
 import { SEPOLIA } from './deployments.ts';
 import { isMain } from './entry.ts';
 import { buildDelegation, parseStrictJson, typedOf as mandateTyped, verifyDocument } from './mandate.ts';
-import { checkPaymentFile, commitmentIdOf, digestOfFile, jcs, jcsHash, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, typedOf, type Pin } from './verify.ts';
+import { sealedKeyHashOf, checkPaymentFile, commitmentIdOf, digestOfFile, jcs, jcsHash, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, typedOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -309,7 +309,7 @@ export class Signer {
     if (!seller.deliverableHashes.includes(jcsHash(t.deliverable))) no('B6', `the deliverable hashes to ${jcsHash(t.deliverable)}, which is not a product this seller is listed for`);
     if (Array.isArray(t.acceptance?.rubric?.criteria) ? t.acceptance.rubric.criteria.length > 0 : t.acceptance?.rubric !== undefined) no('B6', 'the acceptance has a rubric: the signer pays for checked work only');
     if (jcsHash(t.acceptance) !== seller.acceptanceHash) no('B6', `the acceptance hashes to ${jcsHash(t.acceptance)}, not the listed checks ${seller.acceptanceHash}: a check was changed, added or removed`);
-    const same: Array<[string, J, J]> = [['settlement.mode', t.settlement.mode, tm.settlementMode], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec], ['timing.rejectGraceSec', t.timing.rejectGraceSec, tm.rejectGraceSec]];
+    const same: Array<[string, J, J]> = [['settlement.mode', t.settlement.mode, tm.settlementMode], ['settlement.release', t.settlement.release, tm.release], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec], ['timing.rejectGraceSec', t.timing.rejectGraceSec, tm.rejectGraceSec]];
     for (const [name, got, want] of same) if (got !== want) no('B6', `${name} is ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
     const w = r.windows, at = (k: string) => ms(t.timing[k], `timing.${k}`), created = ms(t.createdAt, 'createdAt');
     const steps: Array<[string, number, number, number]> = [['offerExpiresAt', at('offerExpiresAt'), created, w.offerExpiresInSec], ['fundBy', at('fundBy'), created, w.fundWithinSec], ['deliverBy', at('deliverBy'), created, w.deliverWithinSec], ['judgeBy', at('judgeBy'), at('deliverBy'), w.judgeWithinSec], ['fallbackBy', at('fallbackBy'), at('judgeBy'), w.fallbackWithinSec]];
@@ -376,7 +376,7 @@ export class Signer {
     if (a.policyId !== rv.policyId || a.fee.amount !== rv.fee) no('S4', 'the adjudication policy or fee is not the pinned one');
     if (t.clubId !== r.clubId || lc(t.rulebookHash) !== r.rulebookHash) no('S4', `the offer is in club ${printable(String(t.clubId))} with another rulebook than the pinned ${r.clubId}`);
     const tm = r.terms;
-    const same: Array<[string, J, J]> = [['schemaVersion', t.schemaVersion, tm.schemaVersion], ['settlement.mode', t.settlement.mode, tm.settlementMode], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec], ['timing.rejectGraceSec', t.timing.rejectGraceSec, tm.rejectGraceSec]];
+    const same: Array<[string, J, J]> = [['schemaVersion', t.schemaVersion, tm.schemaVersion], ['settlement.mode', t.settlement.mode, tm.settlementMode], ['settlement.release', t.settlement.release, tm.release], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec], ['timing.rejectGraceSec', t.timing.rejectGraceSec, tm.rejectGraceSec]];
     for (const [name, got, want] of same) if (got !== want) no('S4', `${name} is ${printable(JSON.stringify(got))}, not ${JSON.stringify(want)}`);
     const product = r.products.find((p: J) => {
       const bound: { id?: string } = {};
@@ -461,7 +461,7 @@ export class Signer {
       canonical = hashTypedData(typedOf('Delivery', {
         commitmentId: msg.commitmentId, attempt: Number(msg.attempt), ciphertext: { uri: c.uri, sha256: c.sha256, bytes: Number(c.bytes), cipher: c.cipher },
         plaintextSha256: msg.plaintextSha256, plaintextMime: msg.plaintextMime, encryptedKeys: msg.encryptedKeys.map((k: J) => ({ recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext })),
-        submittedAt: iso(submitted),
+        buyerSealedKeyHash: sealedKeyHashOf(t.buyer, msg.encryptedKeys[3]), proofs: [], submittedAt: iso(submitted),
       }, this.#pin.domain));
     } catch {
       return no('S6', 'the delivery\'s fields do not encode as a Delivery');
@@ -598,7 +598,8 @@ export class Signer {
     type(t.adjudication.policyId, 'string', 'adjudication.policyId');
     for (const k of ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy']) type(t.timing[k], 'time', `timing.${k}`);
     for (const k of ['appealWindowSec', 'appealDecideSec', 'rejectGraceSec', 'maxSubmissions']) type(t.timing[k], 'uint', `timing.${k}`);
-    exact(t.settlement, ['mode', 'token'], 'settlement');
+    exact(t.settlement, ['mode', 'token', 'release'], 'settlement');
+    type(t.settlement.release, 'string', 'settlement.release');
     type(t.settlement.mode, 'string', 'settlement.mode');
     type(t.settlement.token, 'string', 'settlement.token');
     exact(t.remedy, ['onReject'], 'remedy');

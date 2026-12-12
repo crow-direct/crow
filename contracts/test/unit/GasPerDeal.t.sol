@@ -73,7 +73,7 @@ abstract contract GasBase is Base {
             m.seed = hx.panelSeed(id, H.ROLE_FALLBACK, m.attempt, m.beaconValue);
         }
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         _within(_drand() ? "fallback decide(accept), drand verified" : "fallback decide(accept), sim beacon", budget);
     }
 }
@@ -99,7 +99,7 @@ contract GasPerDealTest is GasBase {
         rules.deliver(t, d, ds);
         _within("optional deliver (seller stops a reclaim)", 105_000); // measured 83,535 (the delivery slot, ADR-0029)
         H.Decision memory m = _primary(t, id, H.OUTCOME_ACCEPT);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         _within("decide(accept) after an on-chain delivery", 165_000); // measured 130,631
     }
 
@@ -115,7 +115,7 @@ contract GasPerDealTest is GasBase {
 
     function test_gas_earlyAccept() public {
         (H.Terms memory t, bytes32 id) = _fundMeasured();
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         bytes memory ds = _deliverySig(id, d, SELLER_PK);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         rules.earlyAccept(t, m, d, ds, k);
@@ -139,7 +139,7 @@ contract GasPerDealTest is GasBase {
         bytes32 h = hx.mutual(id, t.token, m);
         m.buyerSignature = _sign(BUYER_PK, h);
         m.sellerSignature = _sign(SELLER_PK, h);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         rules.mutualSettle(t, m, _noDelivery(), none);
         _within("mutual settlement (half each, before delivery)", 180_000); // measured 143,628
     }

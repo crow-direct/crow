@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { signMessage, ZERO_SEED, type Decision, type UnsignedMessage } from '@holdback/core';
 import { encodeFunctionData, keccak256, stringToBytes } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decisionView, deliveryView, earlyAcceptView, keyProof, mutualView, NO_DELIVERY, termsView } from './encode.js';
+import { decisionView, deliveryView, earlyAcceptView, releasedKey, mutualView, NO_DELIVERY, termsView } from './encode.js';
 import { must, newSettlement } from './gas.js';
 import { EvmDeal } from './testing.js';
 import { anvilAvailable, EvmWorld } from './world.js';
@@ -37,7 +37,7 @@ describe.skipIf(!ready)('red team of cure on the EVM adapter (ADR-0062, crow#982
     await must(chain, cast, d.decide('primary', 'cure'));
     expect(chain.escrowState(d.id)?.kind).toBe('Held');
     const ea = (await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] };
-    const data = encodeFunctionData({ abi: world.abis.rules, functionName: 'earlyAccept', args: [termsView(d.terms), earlyAcceptView(ea.message), deliveryView(d.delivery!), d.delivery!.signature, keyProof(d.delivery!, d.terms.buyer)!] });
+    const data = encodeFunctionData({ abi: world.abis.rules, functionName: 'earlyAccept', args: [termsView(d.terms), earlyAcceptView(ea.message), deliveryView(d.delivery!), d.delivery!.signature, releasedKey(d.delivery!, d.terms.buyer)!] });
     const sent = await world.send({ key: cast.buyer.key, to: world.deployment.rules, data }, at(chain.now()));
     expect(sent.status).toBe('success');
     expect((await chain.stage(d.id)).stage).toBe('Released');
@@ -74,7 +74,7 @@ describe.skipIf(!ready)('red team of cure on the EVM adapter (ADR-0062, crow#982
     const stale = await chain.submit(cancel, { via: 'op-1', sender: cast.operator.key });
     expect(stale.ok ? 'ok' : stale.problem.type).toBe('invalid_terms');
     if (cancel.kind !== 'mutual_settle') throw new Error('expected a settlement');
-    const none = keyProof(d.delivery!, d.terms.buyer)!;
+    const none = releasedKey(d.delivery!, d.terms.buyer)!;
     const data = encodeFunctionData({ abi: world.abis.rules, functionName: 'mutualSettle', args: [termsView(d.terms), mutualView(cancel.message), NO_DELIVERY, none] });
     expect((await world.send({ key: cast.buyer.key, to: world.deployment.rules, data }, at(chain.now()))).status).toBe('reverted');
     chain.advance(2);
@@ -104,7 +104,7 @@ describe.skipIf(!ready)('red team of cure on the EVM adapter (ADR-0062, crow#982
     const call = (functionName: string, args: unknown[]) => encodeFunctionData({ abi: world.abis.rules, functionName, args });
     const calls = [
       call('decide', [termsView(d.terms), decisionView(cure.message), NO_DELIVERY, '0x']),
-      call('earlyAccept', [termsView(d.terms), earlyAcceptView(ea.message), deliveryView(d.delivery!), d.delivery!.signature, keyProof(d.delivery!, d.terms.buyer)!]),
+      call('earlyAccept', [termsView(d.terms), earlyAcceptView(ea.message), deliveryView(d.delivery!), d.delivery!.signature, releasedKey(d.delivery!, d.terms.buyer)!]),
     ];
     const data = encodeFunctionData({ abi: world.abis.multicall, functionName: 'aggregate3', args: [calls.map((callData) => ({ target: world.deployment.rules, callData, allowFailure: true }))] });
     expect((await world.send({ key: cast.stranger.key, to: world.deployment.multicall, data }, at(chain.now()))).status).toBe('success');

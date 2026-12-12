@@ -60,7 +60,7 @@ contract DrandDecideTest is Base {
         H.Decision memory m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND, FALLBACK_SIG);
         assertEq(m.beaconValue, FALLBACK_RAND, "value = sha256(signature) = drand's randomness");
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
@@ -83,7 +83,7 @@ contract DrandDecideTest is Base {
         H.Decision memory m = _beaconDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(DrandQuicknetBeacon.InvalidSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_fallback_refusesAWrongValue() public {
@@ -93,7 +93,7 @@ contract DrandDecideTest is Base {
         m.seed = hx.panelSeed(id, H.ROLE_FALLBACK, m.attempt, m.beaconValue);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_fallback_refusesAChosenSeedWithAValidProof() public {
@@ -102,7 +102,7 @@ contract DrandDecideTest is Base {
         m.seed = keccak256("shopped panel");
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     function test_fallback_refusesAnotherRoundsProof() public {
@@ -111,12 +111,12 @@ contract DrandDecideTest is Base {
         H.Decision memory m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, FALLBACK_ROUND, APPEAL_SIG);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(DrandQuicknetBeacon.InvalidSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
         // And the matching round: the round is fixed by state, not by the message.
         m = _drandDecision(id, H.ROLE_FALLBACK, H.OUTCOME_ACCEPT, APPEAL_ROUND, APPEAL_SIG);
         m = _signDecision(t, id, m, fallbackAdj, FB_PK);
         vm.expectRevert(IHoldbackRules.BadSeed.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 
     /// The signature bytes are bound by the adjudicator's EIP-712 signature (Beacon.signature is hashed into the
@@ -128,6 +128,6 @@ contract DrandDecideTest is Base {
         m = _signDecision(t, id, m, fallbackAdj, FB_PK); // signed without the proof
         m.beaconSignature = FALLBACK_SIG; // the relayer attaches it
         vm.expectRevert(IHoldbackRules.BadSignature.selector);
-        rules.decide(t, m, _noDelivery(), "");
+        rules.decide(t, m, _posted(), "");
     }
 }

@@ -41,7 +41,7 @@ import {
   type Timestamp,
   type TokenAmount,
 } from '@holdback/core';
-import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
+import { buyerKeyProblem, sealForBuyer, CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
 import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, referenceLookups, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -149,9 +149,9 @@ export interface RunReport {
   unavailable: Array<{ step: 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
-export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash' | 'check';
+export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash' | 'buyer_key' | 'check';
 
-export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found' | 'required_check_failed'; detail: string };
+export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found' | 'buyer_key_mismatch' | 'required_check_failed'; detail: string; intake?: Judgment['intake'] };
 
 type Cure = { defect: Defect; until: Timestamp; detail: string };
 
@@ -194,6 +194,7 @@ const DEFECTS: Partial<Record<DeliveryFault['code'], Defect>> = {
   ciphertext_hash_mismatch: 'ciphertext_hash',
   decrypt_failed: 'content_key',
   plaintext_hash_mismatch: 'plaintext_hash',
+  buyer_key_mismatch: 'buyer_key',
 };
 
 export function defectOf(code: DeliveryFault['code']): Defect | null {
@@ -207,6 +208,7 @@ const CURE_FIX: Record<Defect, string> = {
   ciphertext_hash: "Where the store serves other bytes under the signed location, the seller may cure it by making the store serve the bytes whose SHA-256 the delivery signed; a location that names other bytes cannot be replaced until settlement applies cure (ADR-0062)",
   content_key: UNREPLACEABLE,
   plaintext_hash: UNREPLACEABLE,
+  buyer_key: "The seller may cure it by delivering again with the content key sealed to the buyer as hold.md 8.3 derives it, and that key's hash in buyerSealedKeyHash",
   check: 'The seller may cure it by delivering work that passes the required check before deliverBy',
 };
 
@@ -1008,11 +1010,11 @@ export class Adjudicator {
     let draft: Pick<JudgmentDraft, 'intake' | 'deterministic' | 'screen' | 'panel' | 'aggregate'>;
     if (!intaken.ok) {
       if (held.value) return err(problem('adjudicator_unavailable', `this adjudicator's panel already judged this delivery, and it no longer opens (${intaken.error.code}); nothing signed, retrying without re-judging`));
-      if (appeal) return err(appealPass(intaken.error));
+      if (appeal && intaken.error.code !== 'buyer_key_mismatch') return err(appealPass(intaken.error));
       const defect = defectOf(intaken.error.code);
       if (defect && (this.#port.appliesCure ? this.#settlementCures(task) : this.#mayCure(task))) return ok({ defect, fault: intaken.error });
       draft = {
-        intake: { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
+        intake: intaken.error.intake ?? { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
         deterministic: [],
         screen: { flagged: false, signals: [] },
         panel: { ran: false, members: [] },
@@ -1106,20 +1108,25 @@ export class Adjudicator {
     const deal = await this.#lostDealKey(id, envelope);
     if (!deal.ok) return deal;
     if (!ciphertext) return ok(err({ code: 'ciphertext_not_found', detail: "this adjudicator's store answered that it holds no ciphertext under the URI the seller signed" }));
-    return ok(
-      await intake({
-        delivery: { ...task.delivery, encryptedKeys: [envelope] },
-        ciphertext,
-        recipient: this.address,
-        format: task.commitment.deliverable.format,
-        unwrapKey: async (env) => {
-          const k = this.#unwrap(env, deal.value);
-          keep(k);
-          return k.exportBytes();
-        },
-        open: (ct, k) => openContent(ct, ContentKey.fromBytes(k), task.delivery.plaintextSha256),
-      }),
-    );
+    let contentKey: ContentKey | undefined;
+    const opened = await intake({
+      delivery: { ...task.delivery, encryptedKeys: [envelope] },
+      ciphertext,
+      recipient: this.address,
+      format: task.commitment.deliverable.format,
+      unwrapKey: async (env) => {
+        const k = this.#unwrap(env, deal.value);
+        contentKey = k;
+        keep(k);
+        return k.exportBytes();
+      },
+      open: (ct, k) => openContent(ct, ContentKey.fromBytes(k), task.delivery.plaintextSha256),
+    });
+    if (opened.ok) {
+      const why = buyerKeyProblem(contentKey!, task.commitment, task.delivery);
+      if (why) return ok(err({ code: 'buyer_key_mismatch', detail: why, intake: opened.value.record }));
+    }
+    return ok(opened);
   }
 
   #belowCap(task: DecisionTask): boolean {
@@ -1149,7 +1156,7 @@ export class Adjudicator {
       const seedFields = task.role === 'primary' ? { seedSource: 'commit-reveal' as const, seedCommitment: keccak256(pre.seed) } : { seedSource: 'beacon' as const, beaconRound: pre.beacon!.round };
       try {
         record = await this.#record(task, {
-          intake: { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
+          intake: fault.intake ?? { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
           deterministic: [],
           screen: { flagged: false, signals: [] },
           panel: { policyId: pre.policy.id, policyHash: task.commitment.adjudication.policyHash, ...seedFields, ran: false, members: [] },
@@ -1172,7 +1179,7 @@ export class Adjudicator {
     if (!record) {
       try {
         record = await this.#record(task, {
-          intake: found.intake ?? { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
+          intake: found.intake ?? fault.intake ?? { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
           deterministic: found.deterministic ?? [],
           screen: found.screen ?? { flagged: false, signals: [] },
           panel: { policyId: pre.policy.id, policyHash: task.commitment.adjudication.policyHash, seedSource: 'commit-reveal', seedCommitment: keccak256(pre.seed), ran: false, members: [] },
@@ -1224,7 +1231,7 @@ export class Adjudicator {
       expiresAt: task.deadline,
       ...(pre.beacon ? { beacon: pre.beacon } : {}),
     };
-    if (outcome === 'accept' && judged.contentKey) unsigned.keyForBuyer = wrapKey(judged.contentKey, pre.buyerKey);
+    if (outcome === 'accept' && judged.contentKey) unsigned.keyForBuyer = sealForBuyer(judged.contentKey, commitment);
     if (outcome === 'escalate' && judged.contentKey && pre.appealKey) {
       unsigned.encryptedKeys = wrapKeyForRecipients(judged.contentKey, [{ recipient: commitment.adjudication.appealAdjudicator, publicKey: pre.appealKey }]);
     }

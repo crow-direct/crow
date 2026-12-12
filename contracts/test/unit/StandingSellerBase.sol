@@ -180,6 +180,8 @@ abstract contract StandingSellerBase is Base {
             plaintextSha256Hash: d.plaintextSha256Hash,
             plaintextMimeHash: d.plaintextMimeHash,
             encryptedKeysHash: d.encryptedKeysHash,
+            buyerSealedKeyHash: bytes32(0),
+            proofsHash: keccak256(""),
             submittedAt: d.submittedAt
         });
     }

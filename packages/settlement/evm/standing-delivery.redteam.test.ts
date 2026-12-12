@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { deliveryHash, signMessage, type Delivery } from '@holdback/core';
+import { NO_SEALED_KEY, deliveryHash, signMessage, type Delivery } from '@holdback/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EvmSettlement } from './evm-settlement.js';
 import { must, newSettlement } from './gas.js';
@@ -20,6 +20,8 @@ async function standing(chain: EvmSettlement, cast: EvmCast, d: EvmDeal): Promis
     plaintextSha256: `sha256:${'d'.repeat(64)}`,
     plaintextMime: 'text/csv',
     encryptedKeys: [adjudication.adjudicator, adjudication.fallbackAdjudicator, adjudication.appealAdjudicator].map((r) => d.envelope(r)),
+    buyerSealedKeyHash: NO_SEALED_KEY,
+    proofs: [],
     submittedAt: chain.now(),
   };
   d.delivery = { ...body, signature: await signMessage(cast.seller.key, chain.domain, { ...body, type: 'Delivery' as const }) };
@@ -37,7 +39,7 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
 
   async function posted(tag: string) {
     const { chain, cast, club } = await newSettlement(world);
-    const d = new EvmDeal(chain, cast, club, tag);
+    const d = new EvmDeal(chain, cast, club, tag, 2_000_000_000n, 50_000_000n, undefined, { settlement: { mode: 'guaranteed_on_decision', token: chain.token, release: 'on_decision' } });
     await must(chain, cast, d.offer());
     await must(chain, cast, d.accept());
     await must(chain, cast, d.agreeAndFund());
@@ -58,7 +60,7 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
     await must(chain, cast, d.trigger('fallback'));
     expect(chain.escrowState(d.id)?.kind).toBe('FallbackJudging');
     const r = await refusal(chain, cast, await d.mutual(BigInt(d.terms.price.amount), true));
-    expect(r).toMatch(/^invalid_terms: .*no envelope for the buyer .* a settlement that releases the key/);
+    expect(r).toMatch(/^invalid_terms: .*commits no key for the buyer .* a settlement that releases the key/);
     expect((await chain.stage(d.id)).stage).toBe('FallbackJudging');
     expect(await chain.keysFor(d.id, cast.buyer.address)).toEqual([]);
     await must(chain, cast, d.decide('fallback', 'accept', secs(d.terms.timing.judgeBy)));
@@ -73,7 +75,7 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
     const s = chain.escrowState(d.id)!;
     if (s.kind !== 'Escalated') throw new Error(`expected Escalated, got ${s.kind}`);
     const r = await refusal(chain, cast, await d.mutual(BigInt(d.terms.price.amount), true));
-    expect(r).toMatch(/^invalid_terms: .*no envelope for the buyer .* a settlement that releases the key/);
+    expect(r).toMatch(/^invalid_terms: .*commits no key for the buyer .* a settlement that releases the key/);
     chain.advanceTo(new Date((secs(s.escalation.at) + 1) * 1000).toISOString());
     await must(chain, cast, d.decide('appeal', 'accept', secs(s.escalation.at) + 1));
     expect((await chain.stage(d.id)).stage).toBe('Released');
@@ -82,14 +84,14 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
 
   it('attack: late work in Held, a settlement that carries the standing delivery and releases its key. Expected: refused before any transaction; keeping the key settles and releases none', async () => {
     const { chain, cast, club } = await newSettlement(world);
-    const d = new EvmDeal(chain, cast, club, 'rt-late');
+    const d = new EvmDeal(chain, cast, club, 'rt-late', 2_000_000_000n, 50_000_000n, undefined, { settlement: { mode: 'guaranteed_on_decision', token: chain.token, release: 'on_decision' } });
     await must(chain, cast, d.offer());
     await must(chain, cast, d.accept());
     await must(chain, cast, d.agreeAndFund());
     const late = await standing(chain, cast, d);
     const before = chain.transactions().length;
     const r = await refusal(chain, cast, await d.mutual(BigInt(d.terms.price.amount), true, late));
-    expect(r).toBe('invalid_terms: the carried delivery has no envelope for the buyer, so there is no key to release');
+    expect(r).toMatch(/^invalid_terms: the delivery commits no key for the buyer/);
     expect(chain.transactions().length).toBe(before);
     expect((await chain.stage(d.id)).stage).toBe('Held');
     await must(chain, cast, d.mutual(BigInt(d.terms.price.amount), false));
