@@ -190,6 +190,11 @@ The five properties the phase-one contracts must keep, and where each is checked
 | `full/live-<actor>.cfg` | buyer, seller, primary, fallback, appeal, operator, beacon (addresses equal), payer (addresses apart) | `FundedSettles`, `OfferEnds` and every action property, plus `TypeOK`, `Conservation` and `SettleOnce` |
 | `phase-one/live-<actor>.cfg` | the same eight actors, addresses apart | `FundedSettles` and every action property, plus `TypeOK`, `Conservation`, `SettleOnce` and `PhaseOneCuts` |
 
+**How the checks stay affordable.** Two settings cut the states without cutting what is checked:
+
+- **The safety configs leave out the history.** `act` records the last step, so two paths to one state used to count as two states. The configs use `VIEW NoHistory`, the state without `act`. No invariant reads `act`, and the action properties read only `act'`, the step being taken, which TLC checks on every step it generates. The broken configs of invariants and action properties use the same view, so every planted fault is shown to fail under it. A liveness check cannot use a view.
+- **The liveness configs take one split of the price** (`OneSplit`), with and without the key. Any settlement ends the deal, whatever its shares. The safety configs check every share.
+
 The liveness verdict does not depend on which actor halts: no fair step needs a named actor, so a halt only
 removes optional steps. Each `live-<actor>` config is the record for that actor that `docs/neutrality.md` asks
 for, and it also checks that the halted actor signs nothing after it stops. The operator's halt changes nothing
@@ -376,15 +381,15 @@ follows the contract.
 
 ## Run times
 
-A dated measurement, not a standing figure [measured on 2026-12-12, one run of `formal/check.sh` with no argument].
+A dated measurement, not a standing figure [measured on 2026-12-12, one run each of `safety`, `broken/` and `live-`].
 Machine: Apple silicon, 8 cores, 16 GB; TLC 2.19 from tla2tools v1.7.4 with 8 workers, on the pinned Temurin 21 JRE.
-All 152 configs met expectations. Other jobs ran beside it for part of the time, so the wall times are upper bounds.
+All 152 configs met expectations, in about 9 minutes together.
 
 | What | Full profile | Phase-one profile |
 | --- | --- | --- |
-| Safety, no actor halted | 20 s and 22 s (2 configs); 181,531 distinct states each, depth 30 | 10 s to 16 s (4 configs); 172,119 distinct states each, depth 29 or 30 |
-| Safety, any one actor halting | 175 s; 1,949,257 distinct states, depth 31 | 100 s; 1,804,658 distinct states, depth 30 |
-| Safety, messages signed ahead, any one actor halting | 17 s; 296,098 distinct states, depth 20 | 15 s; 290,870 distinct states, depth 19 |
-| Liveness, one config per halted actor | 46 s to 135 s each; 311,767 to 434,989 distinct states, depth 31 | 55 s to 140 s each, and one at 1,347 s beside another job; 291,656 to 409,236 distinct states, depth 30 |
+| Safety, no actor halted | 4 s and 5 s (2 configs); 71,928 distinct states each, depth 30 | 3 s or 4 s (4 configs); 64,999 distinct states each, depth 29 |
+| Safety, any one actor halting | 25 s; 647,352 distinct states, depth 31 | 22 s; 584,991 distinct states, depth 30 |
+| Safety, messages signed ahead, any one actor halting | 5 s; 146,700 distinct states, depth 20 | 4 s; 141,723 distinct states, depth 19 |
+| Liveness, one config per halted actor | 21 s to 24 s each; 129,391 to 158,957 distinct states, depth 31 | 11 s to 15 s each; 116,248 to 143,708 distinct states, depth 30 |
 
-The 66 broken variants and the 60 reach witnesses took about 1 s to 3 s each.
+The 66 broken variants took 77 s together, and the 60 reach witnesses about 1 s each.
