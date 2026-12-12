@@ -33,6 +33,7 @@ formal/check.sh broken/      # every deliberately broken variant: each must stil
 formal/check.sh live-        # the liveness configs of both profiles (tens of minutes: run it in the background)
 formal/check.sh phase-one/   # everything of the phase-one profile, liveness included; full/ likewise
 formal/check.sh reach/       # the reach witnesses alone
+formal/check.sh key/         # which key a payment releases (seconds)
 ```
 
 The argument is a filter on the config's name. CI runs `safety` and `broken/` on every pull request, and
@@ -89,6 +90,21 @@ a step from the base's `Next`.
 | Operator | Relays signed messages or is bypassed (ADR-0005). It has no action that authors a message. |
 | Beacon | Fallback and escalation decisions need it (ADR-0018: no beacon fact, no decision). The primary does not. |
 | The escrow's hold (T-337) | `escrow[c]` is the hold in Commerce Payments' `AuthCaptureEscrow` (CPP). `cppExp[c]` says its `authorizationExpiry` has passed. From then on no capture succeeds, a void still does, and the payer alone, which is the payment address, may reclaim the hold on the escrow directly (`CppReclaim`, `cppRec[c]`). The rules contract's timeouts then close the deal and move no money. With ordered deadlines the expiry comes after every deadline a capture could meet. |
+
+## Which key a payment releases
+
+`KeyRelease.tla` is a second, small model for ADR-0046, on the contract: one deal, with no money and no halted actor. `Holdback.tla` says when the buyer gets a key. This model says which key, and keeping it apart keeps that file cheap to check. The seller's delivery commits a key that opens the work, a wrong one, or none. Each adjudicator either runs the key check or signs what it likes.
+
+| Property | What it says |
+| --- | --- |
+| `ReleasedKeyIsCommitted` | A key the delivery commits is the only one a payment releases, under either release rule |
+| `NoKeyMeansNoRelease` | Under `on_decision_and_key`, a delivery that commits no key releases none |
+| `OnlyADeciderMakesAKey` | Where the delivery commits none, only an adjudicator's accept releases a key, under `on_decision` |
+| `DecidedKeyOpens` | An adjudicator that runs the check never pays for a key that does not open the work |
+| `AcceptCarriesAKey`, `RefundKeepsTheKey` | An accept always hands over a key, and a refund never does |
+| `EveryDealEnds` | The timeouts end every deal, whatever the delivery commits |
+
+`broken/key/` plants five faults, one for each guard: each must fail. `key/reach/` shows the cases the rule does not cover are in the model: a buyer that accepts early can still pay for a wrong key, and so can a deal whose adjudicator skips the check.
 
 ## Not modelled
 
@@ -376,15 +392,21 @@ follows the contract.
 
 ## Run times
 
-A dated measurement, not a standing figure [measured on 2026-12-12, one run of `formal/check.sh` with no argument].
-Machine: Apple silicon, 8 cores, 16 GB; TLC 2.19 from tla2tools v1.7.4 with 8 workers, on the pinned Temurin 21 JRE.
-All 152 configs met expectations. Other jobs ran beside it for part of the time, so the wall times are upper bounds.
+A dated measurement, not a standing figure [measured on 2026-11-12, one run of `formal/check.sh` with no
+argument, at commit `ff1c371`]. Machine: Apple M1 Pro, 8 cores, 16 GB, macOS 26.6; TLC 2.19 from tla2tools
+v1.7.4 with 8 workers, on the pinned Temurin 21 JRE. The whole run took 30 min 4 s, and all 124 configs met
+expectations.
 
 | What | Full profile | Phase-one profile |
 | --- | --- | --- |
-| Safety, no actor halted | 20 s and 22 s (2 configs); 181,531 distinct states each, depth 30 | 10 s to 16 s (4 configs); 172,119 distinct states each, depth 29 or 30 |
-| Safety, any one actor halting | 175 s; 1,949,257 distinct states, depth 31 | 100 s; 1,804,658 distinct states, depth 30 |
-| Safety, messages signed ahead, any one actor halting | 17 s; 296,098 distinct states, depth 20 | 15 s; 290,870 distinct states, depth 19 |
-| Liveness, one config per halted actor | 46 s to 135 s each; 311,767 to 434,989 distinct states, depth 31 | 55 s to 140 s each, and one at 1,347 s beside another job; 291,656 to 409,236 distinct states, depth 30 |
+| Safety, no actor halted | 5 s and 6 s (2 configs); 169,621 distinct states each, depth 31 | 3 s to 4 s (4 configs); 64,225 distinct states each, depth 27 |
+| Safety, any one actor halting | 56 s; 1,841,663 distinct states, depth 32 | 37 s; 644,257 distinct states, depth 28 |
+| Liveness, one config per halted actor | 138 s to 238 s each, 1,417 s (23 min 37 s) for the 8; 326,648 to 405,290 distinct states, depth 32 | 11 s to 25 s each, 139 s (2 min 19 s) for the 8; 105,985 to 149,185 distinct states, depth 28 |
 
-The 66 broken variants and the 60 reach witnesses took about 1 s to 3 s each.
+The 56 broken variants and the 44 reach witnesses took 1 s to 4 s each, 128 s together. Wall times vary between
+runs with the machine's load. The run of the first pass, at `6a15d2a` on the same machine, took 32 min 48 s; its
+halting-actor safety configs took 202 s (full) and 19 s (phase one), and its liveness configs 1,360 s and 241 s.
+An earlier run beside another job took up to 1,773 s for one full-profile liveness config.
+
+The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D133), which made
+its state space smaller. The pull request for crow-direct/crow#1132 records the counts after it.
