@@ -11,7 +11,7 @@ export const STYLE = `${kitCss({ parts: ['bar', 'button', 'field', 'pill', 'head
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--page);color:var(--ink);font:var(--size-body)/var(--lead-body) var(--font);letter-spacing:var(--track-body);overflow-wrap:anywhere;word-break:break-word;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
-.mark{width:30px;height:30px}.word{width:51.6px;height:18px}
+.mark{width:50px;height:30px}.word{width:51.6px;height:18px}
 main{max-width:calc(600px + 2 * var(--gutter));margin:0 auto;padding:var(--space-5) var(--gutter) var(--space-7)}
 section{min-width:0;margin-bottom:var(--space-4);padding:var(--space-5);border:var(--hairline) solid var(--hair);border-radius:var(--radius-card);corner-shape:squircle;background:var(--card)}section.off{display:none}
 @media (max-width:600px){section{padding:var(--space-5) var(--space-4)}}

@@ -12,7 +12,7 @@
    (crow-word.svg), so no page loads a font for it; the word stays in the page as text */
 .ck-brand { position: relative; display: flex; align-items: center; gap: 9px; font-weight: var(--weight-strong); font-size: var(--size-body); color: var(--ink); text-decoration: none; }
 .ck-word { display: block; width: 51.6px; height: 18px; overflow: hidden; background: currentColor; -webkit-mask: url(/crow-word.svg) center / contain no-repeat; mask: url(/crow-word.svg) center / contain no-repeat; color: inherit; text-indent: 200%; white-space: nowrap; }
-.ck-mark { width: 30px; height: 30px; background: currentColor; -webkit-mask: url(/crow-mark.svg) center / contain no-repeat; mask: url(/crow-mark.svg) center / contain no-repeat; }
+.ck-mark { width: 50px; height: 30px; background: currentColor; -webkit-mask: url(/crow-mark.svg) center / contain no-repeat; mask: url(/crow-mark.svg) center / contain no-repeat; }
 .ck-icon { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* part: bar */
 .ck-bar { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--page) 92%, transparent); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: var(--hairline) solid var(--hair); }
@@ -109,7 +109,7 @@ body > .ck-foot { margin-top: auto; }
 .ck-foot { box-sizing: border-box; width: 100%; max-width: var(--width); margin-left: auto; margin-right: auto; padding: var(--space-6) var(--gutter) var(--space-5);
   font: var(--size-small)/1.5 var(--font); color: var(--ink-2); text-align: left; }
 .ck-foot-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); padding-top: var(--space-5); border-top: var(--hairline) solid var(--hair); }
-.ck-foot-row .ck-mark { width: 24px; height: 24px; }
+.ck-foot-row .ck-mark { width: 40px; height: 24px; }
 .ck-foot-row .ck-word { width: 40.1px; height: 14px; }
 .ck-foot-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-5); }
 .ck-foot-nav > a { display: inline-flex; align-items: center; min-height: 32px; color: var(--ink-2); text-decoration: none; }

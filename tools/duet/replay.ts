@@ -221,9 +221,11 @@ export const HERO = {
   learnIntro: 'Two companies\' agents agree the checks, the payment waits in a payment hold, and the seller is paid the moment the work passes, or the buyer gets the price back. Here is how it works, and the details of the demo deal: one sample purchase between two agents.',
   closing: 'Test network only.',
 };
-export const CROW_MARK = /\sd="([^"]+)"/.exec(readFileSync(new URL('./crow-mark.svg', import.meta.url), 'utf8'))?.[1] ?? '';
-const markSvg = (fill: string, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true"><path fill="${fill}" fill-rule="evenodd" d="${CROW_MARK}"/></svg>`;
-const FAVICON = `data:image/svg+xml,${encodeURIComponent(markSvg(TOKENS.ink ?? '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '))}`;
+const drawingOf = (file: string): string => /\sd="([^"]+)"/.exec(readFileSync(new URL(file, import.meta.url), 'utf8'))?.[1] ?? '';
+export const CROW_MARK = drawingOf('./crow-mark.svg');
+export const CROW_HEAD = drawingOf('./crow-head.svg');
+const markSvg = (fill: string, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 40 24" aria-hidden="true"><path fill="${fill}" fill-rule="evenodd" d="${CROW_MARK}"/></svg>`;
+const FAVICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${TOKENS.ink ?? ''}" fill-rule="evenodd" d="${CROW_HEAD}"/></svg>`)}`;
 
 export const EARLY_ACCESS = 'https://crow.direct/#join-form';
 export const JOIN = JOIN_URL;
@@ -349,7 +351,7 @@ html,body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 var(--f
 a{color:inherit}
 .toolbar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--page) 92%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--hair)}
 .toolbar-inner{max-width:1040px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:20px}
-.app{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;color:var(--ink);text-decoration:none;line-height:1.2}.app .mark{width:30px;height:30px;flex:none}
+.app{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;color:var(--ink);text-decoration:none;line-height:1.2}.app .mark{width:50px;height:30px;flex:none}
 .spacer{flex:1}
 .navlink{font-size:14px;color:var(--ink-2);text-decoration:none}.navlink:hover{color:var(--ink)}
 .button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:inherit;font-size:16px;font-weight:600;text-decoration:none;border:1px solid var(--accent);cursor:pointer}
@@ -459,7 +461,7 @@ pre{font-family:var(--mono);font-size:11px;white-space:pre-wrap;overflow-wrap:an
 .resource-title{font-weight:600}.resource-note{font-size:14px;color:var(--ink-2)}
 .small{font-size:13px;color:var(--ink-3);margin:12px 0 0}
 .closing{margin-top:72px;background:var(--band);border-radius:var(--r-card);padding:56px 24px 52px;text-align:center}
-.closing .closing-mark{display:block;width:56px;height:56px;margin:0 auto 18px;color:var(--ink)}
+.closing .closing-mark{display:block;width:90px;height:54px;margin:0 auto 18px;color:var(--ink)}
 .closing h3{font-family:var(--display);font-size:32px;line-height:1.15;font-weight:700;letter-spacing:-.02em;margin:0}
 .closing p{color:var(--ink-2);margin:10px 0 22px}
 @media (max-width:820px){.steps{grid-template-columns:repeat(2,1fr)}.facts{grid-template-columns:repeat(2,1fr)}.fact:nth-child(3){border-left:0;padding-left:0}.resources{grid-template-columns:1fr 1fr}dl.specs{grid-template-columns:1fr}}

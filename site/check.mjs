@@ -477,7 +477,7 @@ expect(typeof trust.SECURITY_CONTACT === 'string' && read('../SECURITY.md').incl
   const files = ICON_FILES;
   for (const f of files) expect(existsSync(here(`brand/icons/${f}`)), `site/brand/icons/${f} is missing: run node site/brand/icons.mjs`);
   const stale = spawnSync(process.execPath, [fileURLToPath(here('brand/icons.mjs')), '--check'], { encoding: 'utf8' });
-  expect(stale.status === 0, `site/brand/icons/ is stale against site/crow-mark.svg: ${(stale.stderr || stale.stdout).trim()}`);
+  expect(stale.status === 0, `site/brand/icons/ is stale against site/crow-head.svg: ${(stale.stderr || stale.stdout).trim()}`);
   const site = here('../reports/site-out/');
   if (existsSync(new URL('llms.txt', site))) {
     const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.html') ? [join(dir, e.name)] : []));
