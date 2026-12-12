@@ -8,6 +8,6 @@
     "start": "node src/server.ts"
   },
   "dependencies": {
-    "viem": "^2.57.13"
+    "viem": "^2.58.6"
   }
 }
