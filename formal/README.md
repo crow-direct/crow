@@ -376,21 +376,15 @@ follows the contract.
 
 ## Run times
 
-A dated measurement, not a standing figure [measured on 2026-11-12, one run of `formal/check.sh` with no
-argument, at commit `ff1c371`]. Machine: Apple M1 Pro, 8 cores, 16 GB, macOS 26.6; TLC 2.19 from tla2tools
-v1.7.4 with 8 workers, on the pinned Temurin 21 JRE. The whole run took 30 min 4 s, and all 124 configs met
-expectations.
+A dated measurement, not a standing figure [measured on 2026-12-12, one run of `formal/check.sh` with no argument].
+Machine: Apple silicon, 8 cores, 16 GB; TLC 2.19 from tla2tools v1.7.4 with 8 workers, on the pinned Temurin 21 JRE.
+All 152 configs met expectations. Other jobs ran beside it for part of the time, so the wall times are upper bounds.
 
 | What | Full profile | Phase-one profile |
 | --- | --- | --- |
-| Safety, no actor halted | 5 s and 6 s (2 configs); 169,621 distinct states each, depth 31 | 3 s to 4 s (4 configs); 64,225 distinct states each, depth 27 |
-| Safety, any one actor halting | 56 s; 1,841,663 distinct states, depth 32 | 37 s; 644,257 distinct states, depth 28 |
-| Liveness, one config per halted actor | 138 s to 238 s each, 1,417 s (23 min 37 s) for the 8; 326,648 to 405,290 distinct states, depth 32 | 11 s to 25 s each, 139 s (2 min 19 s) for the 8; 105,985 to 149,185 distinct states, depth 28 |
+| Safety, no actor halted | 20 s and 22 s (2 configs); 181,531 distinct states each, depth 30 | 10 s to 16 s (4 configs); 172,119 distinct states each, depth 29 or 30 |
+| Safety, any one actor halting | 175 s; 1,949,257 distinct states, depth 31 | 100 s; 1,804,658 distinct states, depth 30 |
+| Safety, messages signed ahead, any one actor halting | 17 s; 296,098 distinct states, depth 20 | 15 s; 290,870 distinct states, depth 19 |
+| Liveness, one config per halted actor | 46 s to 135 s each; 311,767 to 434,989 distinct states, depth 31 | 55 s to 140 s each, and one at 1,347 s beside another job; 291,656 to 409,236 distinct states, depth 30 |
 
-The 56 broken variants and the 44 reach witnesses took 1 s to 4 s each, 128 s together. Wall times vary between
-runs with the machine's load. The run of the first pass, at `6a15d2a` on the same machine, took 32 min 48 s; its
-halting-actor safety configs took 202 s (full) and 19 s (phase one), and its liveness configs 1,360 s and 241 s.
-An earlier run beside another job took up to 1,773 s for one full-profile liveness config.
-
-The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D133), which made
-its state space smaller. The pull request for crow-direct/crow#1132 records the counts after it.
+The 66 broken variants and the 60 reach witnesses took about 1 s to 3 s each.
