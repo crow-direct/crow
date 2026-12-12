@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { dealRecord, tokenFor, type Check } from './deal-record.ts';
 import { SEPOLIA } from './deployments.ts';
 import { plain } from './plain.ts';
-import { ERC3009_TYPES, fundingNonceOf, isProjection, jcsHash, knownPins, LEVELS, openPrivateTerms, type Pin } from './verify.ts';
+import { ERC3009_TYPES, fundingNonceOf, isProjection, jcsHash, knownPins, LEVELS, openPrivateTerms, sealedKeyHashOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const FORMAT = 'holdback-evidence/1';
@@ -295,6 +295,11 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
   must("adjudicator's signature on the decision", (await recover(digestOf(pin, decisionHashOf(id, decider, t, m)), m.signature)) === decider, `it does not recover to the ${role} adjudicator ${decider} the terms name`);
   if (role === 'primary') must('decision reveals the seed', keccak256(m.seed) === acc.seedCommitment, "the decision's seed does not hash to the seed commitment the primary signed at acceptance");
   must('decision carries the key on an accept only', (outcome === 'accept') === (m.keyCiphertext !== ''), 'an accept carries no key for the buyer, or a reject carries one');
+  if (version !== '0.8' && outcome === 'accept') {
+    const released = sealedKeyHashOf(terms.buyer, { scheme: m.keyScheme, ciphertext: m.keyCiphertext });
+    const none = /^0x0{64}$/.test(dv.buyerSealedKeyHash);
+    must('the accept pays with the key the delivery commits', none ? terms.settlement.release === 'on_decision' : released === lc(dv.buyerSealedKeyHash), none ? 'the delivery commits no key for the buyer, and the terms need one' : "the decision's key is not the one the seller committed to the buyer");
+  }
   const dp = decidedEvent.payload;
   must('the log records the decision', dp.role === role && dp.outcome === outcome && dp.recordHash === m.judgmentRecordHash, "the judgment.decided event is not the signed decision's");
 

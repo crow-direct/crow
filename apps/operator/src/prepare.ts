@@ -228,7 +228,7 @@ const ON_DECISION_NOTICE = 'release on_decision: this deal can pay for work whos
 const releaseNotices = (c: Pick<AnyCommitmentTerms, 'settlement'>): string[] => (c.settlement.release === 'on_decision' ? [ON_DECISION_NOTICE] : []);
 const releaseLine = (c: Pick<AnyCommitmentTerms, 'settlement'>): string =>
   c.settlement.release === 'on_decision' ? `release rule ${ON_DECISION_NOTICE.slice('release '.length)}` : "release rule on_decision_and_key: a payment releases only the key the delivery commits to the buyer (buyerSealedKeyHash)";
-const FAILED_KEY_LINE = "read the reject's judgment record first: if its reasons name buyer_key_mismatch, the key this payment releases is the one that failed, and it does not open the work";
+const FAILED_KEY_LINE = "if an adjudicator has published a reject of this delivery, read its signed record first: where its reasons name buyer_key_mismatch, the key this payment releases is the one that failed its check, and it may not open the work";
 
 function releaseIn(v: unknown): ReleaseRule {
   if (v !== 'on_decision_and_key' && v !== 'on_decision') bad('release is "on_decision_and_key" (an accept pays only with the key your delivery commits to the buyer; the default) or "on_decision" (the adjudicator seals the key; for one file you sell to many buyers)', 'release');
@@ -688,7 +688,8 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
     check: [
       `you are the buyer ${c.buyer}`,
       `you accept the delivery and release ${amountText(c.price)} to the seller's payout address ${c.sellerPayoutAddress} now; ${graceEndsAt ? `the fee ${amountText(c.adjudication.fee)} stays with the adjudicator that rejected the work` : `the fee ${amountText(c.adjudication.fee)} returns to your payment address ${c.buyerPaymentAddress}${ifRejectedFirst(c)}`}`,
-      ...(graceEndsAt ? [`an adjudicator rejected this delivery: your accept overrides the reject, and it must land before ${graceEndsAt}, when the price goes back to you instead (ADR-0048)`, FAILED_KEY_LINE] : []),
+      ...(graceEndsAt ? [`an adjudicator rejected this delivery: your accept overrides the reject, and it must land before ${graceEndsAt}, when the price goes back to you instead (ADR-0048)`] : []),
+      FAILED_KEY_LINE,
       `deliveryHash ${posted.deliveryHash} is the hash of the delivery you opened, computed yourself from the seller-signed delivery (EIP-712 struct hash without its signature); the settlement layer refuses an accept for any other delivery`,
       'open your envelope first: get the signed delivery from the seller, check it is the one the settlement layer holds (its deliveryHash in delivery.submitted, as at least two operators serve it), open your envelope with your own key, decrypt the ciphertext and check the plaintext hash; the key the delivery commits to you is what an early accept releases, and nothing on chain checks that it opens the work',
       'no appeal follows an early accept (D32): if your envelope does not open, do not accept early: an adjudicator checks that key before it accepts, and returns or rejects the delivery when it is wrong',
@@ -776,7 +777,7 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
         ? `the fee ${amountText(c.adjudication.fee)} stays with the adjudicator that rejected the work, and the settlement must land before ${graceEndsAt}, when the price goes back to the buyer (ADR-0048)`
         : `the fee ${amountText(c.adjudication.fee)} returns to the buyer's payment address ${c.buyerPaymentAddress}${ifRejectedFirst(c)}`,
       releaseKey ? 'the buyer receives the content key' : 'the content key is not released',
-      ...(graceEndsAt && releaseKey ? [FAILED_KEY_LINE] : []),
+      ...(posted && releaseKey ? [FAILED_KEY_LINE] : []),
       ...(posted && !late && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
       'both parties sign the identical typed data; either may submit once both signatures are in',
       ...(late

@@ -80,7 +80,7 @@ async function proxy(target: string): Promise<{ url: string; misbehave: Misbehav
 }
 
 let deals = 0;
-async function funded(w: SimWorld, work: string | null, operators: string[] = [...w.info.operators], rejectGraceSec = 0): Promise<{ signer: BuyerSigner; store: string; id: Hex; terms: J; seller: Agent }> {
+async function funded(w: SimWorld, work: string | null, operators: string[] = [...w.info.operators], rejectGraceSec = 0, over: J = {}): Promise<{ signer: BuyerSigner; store: string; id: Hex; terms: J; seller: Agent }> {
   const account = async () => (await (await realFetch(`${w.url}/accounts`, { method: 'POST' })).json()) as J;
   const s = await account();
   const seller = new Agent([...w.info.operators], s.privateKey, Buffer.from(s.encryptionSecretKey, 'base64url'));
@@ -98,6 +98,7 @@ async function funded(w: SimWorld, work: string | null, operators: string[] = [.
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
     price: PRICE, deliverable: { kind: 'dataset', description: `customers, deal ${++deals}`, format: 'text/csv' }, checks: CHECKS,
     timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC, rejectGraceSec },
+    ...over,
   });
   await signer.checkOffer(offer.id, await signer.readOffer(offer.id));
   await signer.agreeAndFund(offer.id);
@@ -209,6 +210,24 @@ describe('buyer-signer.ts follows a funded deal to its outcome (T-325)', () => {
     expect(reclaims.length).toBe(sent + 1);
     for (const api of world.info.operators) expect(await reclaimEvents(api, d.id)).toBe(1);
     expect(await openDeals(d.store, operators)).toEqual([]);
+  }, 60_000);
+
+  it('attack.seller-slips-on-decision: refuses an offer that commits no key for work made for this buyer (hold.md 8.8)', async () => {
+    await expect(funded(world, null, undefined, 0, { release: 'on_decision' })).rejects.toThrow(/settlement\.release is "on_decision", not on_decision_and_key: the seller commits no key for you/);
+  }, 60_000);
+
+  it('opens the redelivery after a return for cure, not the delivery that was returned', async () => {
+    (world.chain as J).genesis.appliesCure = true;
+    try {
+      const d = await funded(world, BAD, undefined, 0, { timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 3600 } });
+      const cured = async () => ((await (await realFetch(`${world.info.operators[0]}/v1/commitments/${d.id}/events?limit=200`)).json()) as J).items.some((e: J) => e.type === 'judgment.decided' && e.payload?.outcome === 'cure');
+      for (let i = 0; i < 100 && !(await cured()); i++) await new Promise((r) => setTimeout(r, 100));
+      await d.seller.deliver(d.terms, new TextEncoder().encode(GOOD));
+      const done = await d.signer.openDelivery(d.id, { pollMs: POLL_MS });
+      expect(done).toMatchObject({ outcome: 'Released', work: GOOD });
+    } finally {
+      (world.chain as J).genesis.appliesCure = false;
+    }
   }, 60_000);
 
   it('reports a release, sends no reclaim, and openDelivery then opens the work without a second report', async () => {

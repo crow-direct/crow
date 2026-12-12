@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { quotedWords } from '../../examples/plain.ts';
-import { typedOf } from '../../examples/verify.ts';
+import { latestDelivery, typedOf } from '../../examples/verify.ts';
 import { causeOf, clearsByAsking, type SellerCause } from './cause.ts';
 import { planSummary, refundPlan, type RefundSeen } from './refund.ts';
 
@@ -323,7 +323,7 @@ export const sha256hex = (b: Uint8Array) => createHash('sha256').update(b).diges
 
 export function agreedDelivery(lists: J[][]): { sha256: string; plaintextSha256: string } | string {
   const seen = lists.map((items) => {
-    const p = items.filter((e: J) => e?.type === 'delivery.submitted').at(-1)?.payload;
+    const p = latestDelivery(items);
     return p ? { sha256: String(p.ciphertext?.sha256 ?? ''), plaintextSha256: String(p.plaintextSha256 ?? '') } : null;
   });
   if (seen.length === 0) return 'no operator answered';

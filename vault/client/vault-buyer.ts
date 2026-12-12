@@ -216,7 +216,7 @@ export class VaultBuyer {
       commitmentId: id, seller: lc(terms.seller), buyer: this.o.vault, paidFrom: this.o.vault, price, fees: { adjudication: adj, operator: { token: price.token, amount: '0' }, total: { token: price.token, amount: hold.toString() } },
       deliverable: bodies.deliverable, checks: bodies.acceptance.deterministicChecks, rubric: bodies.acceptance.rubric, deadlines: terms.timing, disclosure: terms.disclosure,
       adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator }, sellerPayoutAddress: lc(terms.sellerPayoutAddress),
-      settlement: { mode: terms.settlement?.mode }, remedy: terms.remedy, token: pin.token, timeline, ...(differences ? { differences } : {}),
+      settlement: { mode: terms.settlement?.mode, ...(terms.settlement?.release === undefined ? {} : { release: terms.settlement.release }) }, remedy: terms.remedy, token: pin.token, timeline, ...(differences ? { differences } : {}),
     };
     return { terms, offer };
   }

@@ -644,7 +644,7 @@ export async function rehearse(o: RehearsalOptions): Promise<RehearsalResult> {
 
     const offer = await signer.readOffer(id, { defaults: `${selling.url()}/defaults` });
     const signed: Record<string, J> = {
-      'settlement.mode': offer.settlement.mode, 'disclosure.level': offer.disclosure.level, clubId: offer.clubId, rulebookHash: offer.rulebookHash,
+      'settlement.mode': offer.settlement.mode, 'settlement.release': offer.settlement.release, 'disclosure.level': offer.disclosure.level, clubId: offer.clubId, rulebookHash: offer.rulebookHash,
       policyId: offer.policyId, policyHash: offer.policyHash, registryHash: offer.registryHash, maxSubmissions: offer.maxSubmissions,
     };
     const differences = offer.differences ?? [];

@@ -90,11 +90,11 @@ describe('examples/held-reject.ts (ADR-0051)', () => {
     } finally {
       [console.error, console.log] = [error, log];
     }
-    expect(said[0]).toMatch(/^refusing: the adjudicator rejected this work because the key the seller committed does not open it/);
+    expect(said[0]).toMatch(/^refusing: the adjudicator rejected this work because the key the seller committed to you failed its check/);
     expect(said[2]).toMatch(/^warning: .*Paying now releases that same key/);
     expect((await buyer.agent.call('GET', `/v1/commitments/${offer.id}`)).escrowState).toBe('Rejected');
     const prepared = await buyer.agent.call('POST', '/v1/prepare/early-accept', { commitmentId: offer.id, nonce: `0x${'11'.repeat(32)}` });
-    expect(prepared.check.join(' ')).toContain('if its reasons name buyer_key_mismatch');
+    expect(prepared.check.join(' ')).toContain('where its reasons name buyer_key_mismatch');
   }, 60_000);
 
   it('signs the buyer\'s half of a split; the seller countersigns and either submits it', async () => {
