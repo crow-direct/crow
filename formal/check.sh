@@ -163,14 +163,18 @@ while read -r profile addresses halted witness _; do
     *) echo "reach.list: unknown addresses $addresses" >&2; exit 2 ;;
   esac
   case "$halted" in
-    none|any) ;;
+    none|any|ahead) ;;
     *) echo "reach.list: unknown halted $halted" >&2; exit 2 ;;
   esac
   name="$profile/reach/$witness.$addresses"
-  [ "$halted" = any ] && name="$name.halting"
+  commitments='{c1, c2}' presign=FALSE
+  case "$halted" in
+    any) name="$name.halting" ;;
+    ahead) name="$name.signed-ahead" commitments='{c1}' presign=TRUE halted=any ;;
+  esac
   cfg="$reach/${name//\//-}.cfg"
-  printf 'SPECIFICATION Spec\nCONSTANTS\n  C = {c1, c2}\n  Halted = "%s"\n  Bug = "none"\n  Profile = "%s"\n  Apart = %s\nINVARIANTS\n  %s\n' \
-    "$halted" "$constant" "$apart" "$witness" >"$cfg"
+  printf 'SPECIFICATION Spec\nCONSTANTS\n  C = %s\n  Halted = "%s"\n  Bug = "none"\n  Profile = "%s"\n  Apart = %s\n  Grace = {c1}\n  Presign = %s\nINVARIANTS\n  %s\n' \
+    "$commitments" "$halted" "$constant" "$apart" "$presign" "$witness" >"$cfg"
   run "$name" "$cfg" reached "Invariant $witness is violated"
 done <"$here/reach.list"
 

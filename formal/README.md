@@ -1,4 +1,4 @@
-# Formal model of the commitment state machine (T-204, T-337, T-357, T-376)
+# Formal model of the commitment state machine (T-204, T-337, T-357, T-376, crow#982)
 
 `Holdback.tla` is a TLA+ model of the commitment state machine in `packages/core/src/state.ts`, in
 `guaranteed_on_decision` mode. TLC, the TLA+ model checker, checks it in two profiles:
@@ -6,6 +6,10 @@
 - **Full:** what SimChain runs. It has a recorded offer expiry, agreeing and funding as two steps, and a default
   in two steps.
 - **Phase one:** what `contracts/src/HoldbackRules.sol` runs (ADR-0031, ADR-0033).
+
+Both profiles have the return for cure (ADR-0062) and the grace period after a reject (ADR-0048, D140), which the
+next contracts (signing domain 0.9) add. `Grace` names the deals whose terms set a grace period. Most configs check
+one deal with it and one without. The deployed contracts (0.8) have neither.
 
 Neither profile has a party appeal or an adjudicator bond, and in both the first decision is final (crow-spec
 ADR-0072, D133). The model at `fbeb908976fdb51d1d7431f0de195e45331901c1` still has both, in the full profile.
@@ -50,11 +54,11 @@ The constant `Profile` is `"full"` or `"phase_one"`, the same two names as core'
 | An unfunded offer's expiry | the `Expire` step records it | no step; a lapsed offer can never fund (`LapsedOfferNeverFunds`) |
 | Funding deadline | `fundBy`: agreeing and funding are two steps | `offerExpiresAt`: they are one call |
 | Default | `TriggerDefault`, then `ApplyDefault`, which refunds the buyer | `TriggerDefault` refunds in the same step |
-| A delivery carried by another message | no: the delivery is its own step | an early accept or the primary's decision in `Held` lands the delivery it carries, before `deliverBy` |
+| A delivery carried by another message | no: the delivery is its own step | an early accept, or the primary's accept or cure, in `Held` lands the delivery it carries, before `deliverBy` |
 
 Both profiles share the rest: the offer, the acceptance, the agreement, the delivery, the three kinds of
-decision, the escalation, early accept after a delivery, the mutual settlement, the timeouts, the escrow's expiry
-and the two money addresses.
+decision, the escalation, early accept after a delivery, the mutual settlement, the return for cure, the grace
+period, the timeouts, the escrow's expiry and the two money addresses.
 
 **Why a constant, and not a second file.** A copied specification drifts: a fix to a shared action would have to
 land twice, and nothing would show when it did not. With the constant, each shared action is written once, a
@@ -76,6 +80,9 @@ a step from the base's `Next`.
 | The ledger | `out[c]` records what `escrow[c]` paid to the payment address, to the payout address and to each fee account. It is an observer: in each step that debits the escrow it adds what that step itself credited to those accounts. The properties compare it with how the deal closed. |
 | The closing reason and the decider | `reason[c]` and `decider[c]` are the two fields the contract stores in the deal's word when it closes a deal (`docs/audit/state-model.md`, section 9.2). The model writes them in the closing step, in both profiles. SimChain stores no such fields: its state keeps the same fact as `via`. |
 | Time | The absolute deadlines are strictly ordered, so `clk[c]` counts how many have passed (1 offerExpiresAt, 2 fundBy, 3 deliverBy, 4 judgeBy, 5 fallbackBy). Core refuses any other order (`packages/core/src/timing.ts:35-49`), and so does the contract at funding (`HoldbackRules.sol:222-228`). The escalation's appealDecideBy, a relative deadline, gets its own counter, `escClk`. Each tick is its own step, so TLC explores every interleaving of deadlines across commitments and actions. An action is on time iff its deadline has not passed. A timeout fires iff it has. |
+| Cure (ADR-0062) | `Cure` returns a delivery before `deliverBy` and puts the deal back in Held, any number of times. `posted[c]` says which delivery the deal has: none, a live one, or one the primary returned. A returned delivery never lands again. |
+| The grace period (ADR-0048) | A reject in a `Grace` deal pays the fee and leaves the deal in `Rejected`, with the price still in the escrow. `escClk[c]` counts that deadline too, because the contract's `Deal.t1` starts both. Then the buyer accepts, both parties settle, or `TriggerRefund`, open to anyone, returns the price. |
+| Messages | An early accept and a settlement are messages. Each says whether it is for after a reject (`afterReject`, D140), which delivery it names, the seller's share and whether it releases the key. With `Presign` a message may be signed at one step and land at a later one, even after its signer stopped. The signer may fill `afterReject` either way. |
 | Halting | `Halted` names one actor, or `"any"` to let the check choose it. A weakly fair `Crash` step stops that actor at some point, which may be any point, and it never acts after that. |
 | Signatures | A signature is "the named actor took the step". A step that needs an actor's signature needs that actor not crashed, and each step records its signers. `Signed` holds every step to that record. It can fail only where an actor halts, so the `safety-halting` and `live-*` configs are the ones that check it. |
 | Fairness | Weak fairness applies only to the "anyone" timeouts, the clock and `Crash`. No named actor is ever required to act, so every config also covers any actor stopping at any time. |
@@ -85,13 +92,16 @@ a step from the base's `Next`.
 
 ## Not modelled
 
-- **Signatures and messages.** A signature is "the named actor took the step". So the model has no message
-  expiry, no replay and no message signed earlier and relayed after its signer stopped. A step that needs two
-  signatures, such as an early accept in `Held` that carries the seller's delivery, needs both actors able to act
-  at that step.
-- **The content of a delivery.** The model has no delivery hash. It does not check that a decision, an early
-  accept or a settlement names the posted delivery (ADR-0029), nor that a late-work settlement releases the key of
-  the delivery it names. Forge tests cover both (`contracts/test/unit/MutualSettleNamedDelivery.t.sol`).
+- **Most signatures ahead of their step.** A signature is "the named actor took the step", with one exception: in
+  the `safety-signed-ahead` configs an early accept or a settlement may be signed ahead. Decisions, cures,
+  deliveries and the funding are signed at the step that uses them. The model has no message expiry and no replay.
+- **The delivery's hash.** The model knows whether a message names the posted delivery, one nobody posted, or one
+  that another delivery has replaced. It does not know the hash, nor which of several returned deliveries a message
+  names. It does not check that a decision names the posted delivery (ADR-0029), nor that a late-work settlement
+  releases the key of the delivery it names. Forge tests cover these
+  (`contracts/test/unit/MutualSettleNamedDelivery.t.sol`).
+- **The number of returns.** The contract counts them (`curesOf`) and sets no limit. The model sets no limit and
+  keeps no count.
 - **The rest of the stored word.** The contract also stores the delivery attempt, a time (`t1`) and the posted
   delivery's hash. The model has none of them, so `ReasonRules` does not state the ties
   `docs/audit/state-model.md`, section 9.3, makes between them and the closing reason.
@@ -108,8 +118,7 @@ a step from the base's `Next`.
   the token refuses makes `reclaim`, `triggerDefault` and the escrow's own `reclaim` revert, so `FundedSettles`
   rests on the token letting transfers through. Token-issuer risk is out of the audit's scope
   (`docs/audit/scope.md`); `docs/audit/state-model.md`, section 5.3, states the assumption.
-- **What a message signs.** A settlement's split is chosen by the step; the model does not record the split the
-  parties signed, so it cannot tell a payout that differs from the signed one. The funding's amount is fixed.
+- **The funding's amount.** It is fixed, so the model cannot tell a funding that differs from the signed one.
 - **Addresses that coincide with an adjudicator,** and one adjudicator in two roles. The contract allows both.
 - **A contract signer whose answer changes** between two steps (ADR-0031 section 5).
 - **A third-party payout in a settlement,** and a share of the fee for the sitting adjudicator. The full protocol
@@ -128,23 +137,27 @@ a step from the base's `Next`.
 | `TypeOK` | invariant | both | Variables stay in their domains. |
 | `Conservation` | invariant | both | The total over all accounts is constant: no posting creates or destroys a unit. |
 | `NonNegative` | invariant | both | No account goes negative. |
-| `SettleOnce` | invariant | both | Each escrow is debited in at most one step. |
-| `EscrowMatchesState` | invariant | both | The escrow holds price + fee exactly while funded and undecided, and nothing otherwise. After the payment address's own reclaim it holds nothing although the stage is still funded. |
-| `ExpiryAfterCaptures` | invariant | both | The escrow's expiry passes only once no decision is on time and, in Held, deliverBy has passed. |
+| `SettleOnce` | invariant | both | Each escrow is debited in at most one step. After a reject with a grace period it is debited twice: the fee at the reject, and the price once, later. |
+| `EscrowMatchesState` | invariant | both | The escrow holds price + fee exactly while funded and undecided, the price alone in Rejected, and nothing otherwise. After the payment address's own reclaim it holds nothing although the stage is still funded. |
+| `ExpiryAfterCaptures` | invariant | both | The escrow's expiry passes only once no decision is on time and, in Held, deliverBy has passed and, in Rejected, the grace period has ended. |
+| `DeliveryFitsStage` | invariant | both | A deal under judgment, or in Rejected, has a live delivery: work the primary returned is never judged again. A deal in Held has none, or a returned one. |
+| `GraceOnlyByTerms` | invariant | both | Only a deal whose terms set a grace period stands in Rejected, with its decider recorded and no key released. |
 | `PhaseOneCuts` | invariant | phase one | No `Expired` and no `Defaulted` state. |
 | `EscrowLedger` | invariant | both | Whatever left an escrow reached the payment address, the payout address or a fee account. A unit paid anywhere else leaves the sum short. |
-| `PaidAsClosed` | invariant | both | The money matches how the deal closed. A decision's accept paid the price to the payout address, a reject paid it to the payment address, and either paid the fee to the adjudicator that decided and to no other. An early accept paid the price to the payout address and returned the fee. A reclaim or a default returned the whole hold to the payment address. A settlement split the price between the two and returned the fee. After the payment address's reclaim on the escrow, that address has the whole hold and nobody else has anything. |
-| `ReasonRules` | invariant | both | The stored closing reason and decider keep the rules of `docs/audit/state-model.md`, section 9.2: the reason is `open` exactly while the deal is not closed; a decider is named exactly when the reason is `decided`; the reason fixes the stage. |
+| `PaidAsClosed` | invariant | both | The money matches how the deal closed. A decision's accept paid the price to the payout address, a reject paid it to the payment address, and either paid the fee to the adjudicator that decided and to no other. An early accept paid the price to the payout address and returned the fee. A reclaim or a default returned the whole hold to the payment address. A settlement split the price between the two and returned the fee. After a reject with a grace period the decider keeps the fee, however the price then moves. After the payment address's reclaim on the escrow, that address has the whole hold and nobody else has anything. |
+| `ReasonRules` | invariant | both | The stored closing reason and decider keep the rules of `docs/audit/state-model.md`, section 9.2: the reason is `open` exactly while the deal is not closed; a decider is named when the reason is `decided`, and from a reject with a grace period on; the reason fixes the stage. |
 | `ReasonMatchesMoney` | invariant | both | The stored reason matches the money that moved, read from the ledger and not from `via`. Decided: the price went to the payout address on a release and to the payment address on a refund, and the fee went to the stored decider and to no other adjudicator. Accepted early: the price to the payout address, the fee back. Settled: the price split between the two addresses, the fee back. Reclaimed or defaulted: the whole hold back to the payment address. After the payment address's own reclaim on the escrow the reason is `open`, `reclaimed` or `defaulted`, and that address has the whole hold. |
 | `DefaultRefundsBuyer` | invariant | both | After a default the payment address has the whole hold back, and the escrow paid nothing to the payout address or to any adjudicator. |
 | `SignersHoldNothing` | invariant | both | A signing address that is apart from its money address holds nothing, at any step. |
 | `KeyOnlyWithPayment` | invariant | both | The buyer holds the content key only in Released, or in Settled when the settlement released it, and always holds it in Released. |
 | `RefundedNeverReleasedKey` | invariant | both | A Refunded deal's buyer does not hold the key. With `AtomicKey`, which says a key is never taken back, it never held it. |
-| `AuthorizedMoves` | action property | both | Every debit is justified by the state before the step and by who signed it. An escrow debit needs: the decision of the adjudicator whose turn it is, on time, with a beacon for the fallback and the appeal adjudicator; or the buyer's early accept after a delivery; or both parties' settlement; or reclaim after deliverBy; or the default outcome after its deadline; or the payment address's own reclaim after the escrow's expiry. In phase one a decision or an early accept in Held also qualifies, with the seller's signature on the delivery it carries, before deliverBy. A wallet debit needs the payment address's own funding before the funding deadline. Fee accounts are never debited. Every signer the step names was able to act (`Signed`). |
+| `AuthorizedMoves` | action property | both | Every debit is justified by the state before the step and by who signed it. An escrow debit needs: the decision of the adjudicator whose turn it is, on time, with a beacon for the fallback and the appeal adjudicator; or the buyer's early accept after a delivery; or both parties' settlement; or reclaim after deliverBy; or the default outcome after its deadline; or the payment address's own reclaim after the escrow's expiry. In phase one an accept by the primary or an early accept in Held also qualifies, with the seller's signature on the delivery it carries, before deliverBy. A wallet debit needs the payment address's own funding before the funding deadline. Fee accounts are never debited. Every signer the step names was able to act (`Signed`). |
 | `AuthorizedSteps` | action property | both | Every step that changes a deal's stage is justified, whether or not it moves money: by the stage before it, the step's name and signers, and the deadline. A delivery needs the seller, before deliverBy. The fallback takes over only from judgeBy. Only the adjudicator whose turn it is escalates. The record of how a deal closed is the step that closed it, and so are the stored reason and decider: a default is stored as a default and a reclaim as a reclaim, although the money is the same. So the adjudicator `PaidAsClosed` and `ReasonMatchesMoney` find paid is the one whose turn it was. |
 | `PaymentAddressFunds` | action property | both | Whatever enters an escrow leaves the payment address in the same step, a funding that address signed, and no other holder's balance changes. |
 | `SignersOnlyStake` | action property | both | A signing address apart from its money address never pays or receives deal money: no step changes its balance. The name dates from the appeal stake, which the model no longer has. |
 | `FirstDecisionFinal` | action property | both | Once an escrow is paid out, the deal's outcome, key, escrow, ledger, stored reason and decider never change, and no later step that names it moves money. |
+| `RejectStands` | action property | both | In Rejected only the price can still move: the decider and what each adjudicator was paid never change, and no adjudicator decides or returns the work. |
+| `MessageFits` | action property | both | An early accept and a settlement do what their signers signed. The message lands only on the side of a reject it names (D140). It names the deal's own delivery, or in Held none or work nobody posted, and never a delivery another one has replaced. After a cure, late work settles only with its key and from deliverBy (ADR-0062). A settlement pays the share it names and releases the key only if it says so. |
 | `LapsedOfferNeverFunds` | action property | both | An unfunded offer whose funding deadline has passed never funds. |
 | `AtomicKey` | action property | both | The key moves only in a step that pays out the escrow, every transition into Released carries it, and it is never taken back (ADR-0012). |
 | `NoCaptureAfterExpiry` | action property | both | After the escrow's expiry, whatever leaves it goes to the payment address in full and no fee is paid. |
@@ -173,8 +186,14 @@ The five properties the phase-one contracts must keep, and where each is checked
 | `full/safety-equal.cfg`, `full/safety-apart.cfg` | none | every invariant and action property of the full profile, with each money address equal to its signing address, and with both apart |
 | `phase-one/safety-equal.cfg`, `safety-apart.cfg`, `safety-buyer-apart.cfg`, `safety-seller-apart.cfg` | none | every invariant and action property of the phase-one profile, for each choice of which money addresses are apart |
 | `full/safety-halting.cfg`, `phase-one/safety-halting.cfg` | any one actor, addresses apart | the same invariants and action properties while one actor halts at some point; TLC covers each choice of actor. This is where a missing signature shows |
+| `full/safety-signed-ahead.cfg`, `phase-one/safety-signed-ahead.cfg` | any one actor, addresses apart, one commitment with a grace period | the same invariants and action properties while an accept or a settlement may be signed ahead and land later (`Presign`) |
 | `full/live-<actor>.cfg` | buyer, seller, primary, fallback, appeal, operator, beacon (addresses equal), payer (addresses apart) | `FundedSettles`, `OfferEnds` and every action property, plus `TypeOK`, `Conservation` and `SettleOnce` |
 | `phase-one/live-<actor>.cfg` | the same eight actors, addresses apart | `FundedSettles` and every action property, plus `TypeOK`, `Conservation`, `SettleOnce` and `PhaseOneCuts` |
+
+**How the checks stay affordable.** Two settings cut the states without cutting what is checked:
+
+- **The safety configs leave out the history.** `act` records the last step, so two paths to one state used to count as two states. The configs use `VIEW NoHistory`, the state without `act`. No invariant reads `act`, and the action properties read only `act'`, the step being taken, which TLC checks on every step it generates. The broken configs of invariants and action properties use the same view, so every planted fault is shown to fail under it. A liveness check cannot use a view.
+- **The liveness configs take one split of the price** (`OneSplit`), with and without the key. Any settlement ends the deal, whatever its shares. The safety configs check every share.
 
 The liveness verdict does not depend on which actor halts: no fair step needs a named actor, so a halt only
 removes optional steps. Each `live-<actor>` config is the record for that actor that `docs/neutrality.md` asks
@@ -214,6 +233,18 @@ what TLC must print; `check.sh` requires that TLC fails on that config and that 
 | `broken/*/double-refund.cfg` | after the payment address's reclaim on the escrow, the timeout refunds again | `SettleOnce` |
 | `broken/*/capture-after-expiry.cfg` | an early accept captures after the escrow's expiry | `NoCaptureAfterExpiry` |
 | `broken/*/buyer-only-timeout.cfg` | timeouts are callable by the buyer only, and the buyer halts | `FundedSettles` |
+| `broken/*/late-cure.cfg` | the primary returns a delivery after deliverBy | `AuthorizedSteps` |
+| `broken/phase-one/carried-reject.cfg` | a reject or an escalation carries the delivery from Held (D85) | `AuthorizedSteps` |
+| `broken/phase-one/fallback-cures.cfg` | the fallback returns a delivery | `AuthorizedSteps` |
+| `broken/phase-one/cure-pays-fee.cfg` | a cure pays the primary | `AuthorizedMoves` |
+| `broken/*/returned-relands.cfg` | a returned delivery lands again | `DeliveryFitsStage` |
+| `broken/phase-one/late-work-early.cfg` | after a cure, late work settles before deliverBy | `MessageFits` |
+| `broken/*/reject-keeps-older.cfg` | an accept or a settlement signed for before a reject lands after it | `MessageFits` |
+| `broken/phase-one/older-lands.cfg` | a message that names one delivery lands on the one that replaced it | `MessageFits` |
+| `broken/phase-one/early-refund.cfg` | the price goes back while the grace period is open | `AuthorizedMoves` |
+| `broken/phase-one/late-after-grace.cfg` | an accept or a settlement lands after the grace period | `AuthorizedMoves` |
+| `broken/phase-one/expiry-ignores-grace.cfg` | the escrow's expiry leaves out `rejectGraceSec` | `ExpiryAfterCaptures` |
+| `broken/*/grace-never-ends.cfg` | nobody can return the price after the grace period | `FundedSettles` |
 | `broken/full/second-capture.cfg` | the primary decides again after the close | `SettleOnce` |
 | `broken/full/pay-signer.cfg`, `refund-to-signer.cfg`, `fund-from-signer.cfg`, `early-accept-keeps-fee.cfg` | the phase-one faults of the same names, in the full profile | `EscrowLedger`, `SignersOnlyStake`, `PaymentAddressFunds`, `PaidAsClosed` |
 | `broken/full/buyer-only-timeout-offer.cfg` | the buyer-only timeout above, against the full profile's other liveness property | `OfferEnds` |
@@ -228,9 +259,10 @@ the delivery. A safety config that passes because the model lost one of these st
 
 - **Phase one:** every closing row of `docs/audit/state-model.md`, section 9.3 (P06 to P17), by the step that
   closes it; the steps between (an escalation by the primary and by the fallback, the fallback's takeover on time
-  and late); the steps phase one adds (an early accept and each outcome of a decision that carry the delivery, a
+  and late); the steps phase one adds (an early accept, an accept and a cure that carry the delivery, a
   late-work settlement with its key); the payment address's reclaim on the escrow and the close after it; and a
-  close after an actor halted.
+  close after an actor halted. Also a cure and each way a deal closes after one; a reject that holds the price, by
+  each adjudicator, and each way the price then moves; and messages that land after their signer halted.
 - **Full:** what phase one cuts (an offer's recorded expiry, the default applied in its second step), and some
   shared rows.
 
@@ -262,7 +294,7 @@ pinned at the tag, and `HoldbackRules.sol` differs between the two commits
 | `Agree` | `agreeAndFund`: the buyer's `Agree` signature (`R:231`), unexpired (`R:213`) |
 | `Fund` | `agreeAndFund`: stage None (`R:211`); before `offerExpiresAt` and `fundBy` (`R:212`); the deadlines strictly in order, one delivery attempt, an escalation window above 0 and an appeal window of 0 (`R:222-228`); `stage = Held` (`R:234`); `ESCROW.authorize` (`R:239`) pulls price + fee from the escrow's payer, `buyerPaymentAddress` (`R:183`), on that address's ERC-3009 signature |
 | `Deliver` | `deliver` (`R:247`): stage Held (`R:250`); `_acceptDelivery` (`R:529`): before `deliverBy` (`R:536`), attempt 1 (`R:537`), the seller's signature (`R:539`); `stage = Delivered` (`R:252`) |
-| `DecidePrimary` | `decide` (`R:259`): role by stage (`R:276-278`), before `judgeBy` (`R:300`), the seed reveal (`R:303`), the primary's signature (`R:315`); `_firstInstance` (`R:324`). In Held the call first lands the delivery it carries (`R:265-269`), under `_acceptDelivery`'s checks |
+| `DecidePrimary` | `decide` (`R:259`): role by stage (`R:276-278`), before `judgeBy` (`R:300`), the seed reveal (`R:303`), the primary's signature (`R:315`); `_firstInstance` (`R:324`). In Held the call first lands the delivery it carries (`R:265-269`), under `_acceptDelivery`'s checks; on `contracts-next` only an accept or a cure may (D85) |
 | `DecideFallback` | `decide`: role and deadline `fallbackBy` (`R:279-282`, `R:300`), the beacon round and the seed (`R:304-311`); `_firstInstance` |
 | `FirstInstance` with `escalate` | `_firstInstance` (`R:328-333`): `stage = Escalated`, `t1` = now; no money moves |
 | `FirstInstance` with accept or reject | `_firstInstance` (`R:334-338`): `stage = Released` or `Refunded`, final when written, with the reason `Decided` and the decider by the decision's role (`R:336`); `_settleDecision` |
@@ -274,7 +306,11 @@ pinned at the tag, and `HoldbackRules.sol` differs between the two commits
 | `TriggerFallback` | `triggerFallback` (`R:483`): stage Delivered (`R:486`), from `judgeBy` (`R:487`) |
 | `TriggerDefault` | `triggerDefault` (`R:496`): from `fallbackBy` (`R:501`) or from `t1 + appealDecideSec` after an escalation (`R:503`); `_refundAll` in the same call (`R:508`) |
 | the refund in `Reclaim` and `TriggerDefault` | `_refundAll` (`R:513`): `stage = Refunded` (`R:514`); the void (`R:522`) pays the payer; skipped when the escrow holds nothing after its expiry (`R:518-520`) |
-| `TickExpiry` | `authorizationExpiry = fallbackBy + appealDecideSec + EXPIRY_MARGIN` (`R:177`, `R:188`). A capture reverts from it (`E:277-278`); a void does not check it (`E:304-316`) |
+| `Cure` | not at `74fa299`; on `contracts-next`, `decide` with the outcome `OUTCOME_CURE`: `_requireCure` (before `deliverBy`), `H.isValidOutcome` (the primary only), `_returnForCure` (`stage = Held`, `returnedOf`). In Held the call first lands the delivery it carries. `_acceptDelivery` refuses a returned one |
+| `Decided` into `Rejected` | on `contracts-next`: `_decidedStage` and `_settleDecision`, which pays the fee and leaves the price held |
+| `EarlyAccept` and `MutualSettle` in `Rejected`, `RightSide` | on `contracts-next`: `earlyAccept` and `mutualSettle`, before `_graceEnd`, with `m.afterReject` equal to "the stage is Rejected" |
+| `TriggerRefund` | on `contracts-next`: `triggerRefund`, from `_graceEnd`, through `_refundAll` |
+| `TickExpiry` | `authorizationExpiry = fallbackBy + appealDecideSec + EXPIRY_MARGIN` (`R:177`, `R:188`); on `contracts-next`, `_escrowExpiry` adds `rejectGraceSec`. A capture reverts from it (`E:277-278`); a void does not check it (`E:304-316`) |
 | `CppReclaim` | the escrow's `reclaim` (`E:323`): only the payer may call it, from `authorizationExpiry` (`E:325-326`), and it pays the payer (`E:339`). Outside the rules contract |
 | `TickAbs`, `TickEsc` | `block.timestamp` against `Terms.timing` and `Deal.t1` |
 | `Crash` | (environment) an actor stops |
@@ -317,6 +353,9 @@ have changed since, so the lines are those of that commit. SimChain steps core's
 | `DecideEscalated` | `step` `decide` in Escalated → `escalationDecision` (`S:486`) |
 | `EarlyAccept` | `step` `early_accept` in Delivered (`S:673`); SimChain posts the price to the payout address and the fee back to the payment address (`Sim:747`) |
 | `MutualSettle` | `step` `mutual_settle` → `mutualSettle` (`S:608`), `lateDelivery` in Held (`S:596`); SimChain's `mutualSettle` (`Sim:918`) |
+| `Cure` | `step` `decide` in Delivered with the outcome `cure` → `cureProblem`, `returnForCure` (by name: newer than `74fa299`) |
+| `EarlyAccept` in Held and in Rejected | `earlyAcceptOf`, with `sideOfReject` (by name) |
+| `TriggerRefund` | `step` in Rejected, from `graceEndsAt` (by name) |
 | `Expire` | `step` `expire` (`S:659`, `S:715`); TimeoutKind `expire_offer`, which on a chain is the operators' clock record with no transaction (the on-chain record is not in phase one) |
 | `Reclaim` | `step` `reclaim` (`S:666`); SimChain refunds the payment address (`Sim:975`) |
 | `TriggerFallback` | `step` `trigger_fallback` (`S:683`) |
@@ -342,21 +381,15 @@ follows the contract.
 
 ## Run times
 
-A dated measurement, not a standing figure [measured on 2026-11-12, one run of `formal/check.sh` with no
-argument, at commit `ff1c371`]. Machine: Apple M1 Pro, 8 cores, 16 GB, macOS 26.6; TLC 2.19 from tla2tools
-v1.7.4 with 8 workers, on the pinned Temurin 21 JRE. The whole run took 30 min 4 s, and all 124 configs met
-expectations.
+A dated measurement, not a standing figure [measured on 2026-12-12, one run each of `safety`, `broken/` and `live-`].
+Machine: Apple silicon, 8 cores, 16 GB; TLC 2.19 from tla2tools v1.7.4 with 8 workers, on the pinned Temurin 21 JRE.
+All 152 configs met expectations, in about 9 minutes together.
 
 | What | Full profile | Phase-one profile |
 | --- | --- | --- |
-| Safety, no actor halted | 5 s and 6 s (2 configs); 169,621 distinct states each, depth 31 | 3 s to 4 s (4 configs); 64,225 distinct states each, depth 27 |
-| Safety, any one actor halting | 56 s; 1,841,663 distinct states, depth 32 | 37 s; 644,257 distinct states, depth 28 |
-| Liveness, one config per halted actor | 138 s to 238 s each, 1,417 s (23 min 37 s) for the 8; 326,648 to 405,290 distinct states, depth 32 | 11 s to 25 s each, 139 s (2 min 19 s) for the 8; 105,985 to 149,185 distinct states, depth 28 |
+| Safety, no actor halted | 4 s and 5 s (2 configs); 71,928 distinct states each, depth 30 | 3 s or 4 s (4 configs); 64,999 distinct states each, depth 29 |
+| Safety, any one actor halting | 25 s; 647,352 distinct states, depth 31 | 22 s; 584,991 distinct states, depth 30 |
+| Safety, messages signed ahead, any one actor halting | 5 s; 146,700 distinct states, depth 20 | 4 s; 141,723 distinct states, depth 19 |
+| Liveness, one config per halted actor | 21 s to 24 s each; 129,391 to 158,957 distinct states, depth 31 | 11 s to 15 s each; 116,248 to 143,708 distinct states, depth 30 |
 
-The 56 broken variants and the 44 reach witnesses took 1 s to 4 s each, 128 s together. Wall times vary between
-runs with the machine's load. The run of the first pass, at `6a15d2a` on the same machine, took 32 min 48 s; its
-halting-actor safety configs took 202 s (full) and 19 s (phase one), and its liveness configs 1,360 s and 241 s.
-An earlier run beside another job took up to 1,773 s for one full-profile liveness config.
-
-The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D133), which made
-its state space smaller. The pull request for crow-direct/crow#1132 records the counts after it.
+The 66 broken variants took 77 s together, and the 60 reach witnesses about 1 s each.

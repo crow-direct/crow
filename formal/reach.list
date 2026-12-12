@@ -2,6 +2,7 @@
 #   profile    full | phase-one
 #   addresses  equal | apart   (each money address equal to its signing address, or both apart)
 #   halted     none | any      (no actor halts, or one named actor halts at some point)
+#              ahead           (as any, with one commitment, and messages that may be signed ahead)
 #   witness    an operator W_... of Holdback.tla, which says "this state is never reached"
 # formal/check.sh runs each witness as an invariant and requires TLC to violate it, so a safety config cannot pass
 # because the model lost the behaviour it is about. Rows P06 to P17 are docs/audit/state-model.md, section 9.3.
@@ -31,15 +32,37 @@ phase-one apart none W_EscalatedByPrimary                # P05, after a posted d
 phase-one apart none W_EscalatedByFallback               # P05
 phase-one apart none W_FallbackTriggered                 # P04
 phase-one apart none W_FallbackTriggeredAfterFallbackBy  # P04, the trigger came late
-phase-one apart none W_ReleasedCarryingDelivery          # the primary's decision carried the delivery
-phase-one apart none W_RefundedCarryingDelivery
-phase-one apart none W_EscalatedCarryingDelivery
+phase-one apart none W_ReleasedCarryingDelivery          # the primary's accept carried the delivery
 phase-one apart none W_ReclaimedOnEscrowInHeld           # the payment address reclaimed on the escrow
 phase-one apart none W_ReclaimedOnEscrowWhileEscalated
 phase-one apart none W_ClosedAfterEscrowReclaim          # then a timeout closed the deal
 phase-one apart none W_BothClosed                        # both commitments end in one behaviour
 phase-one apart any  W_ClosedAfterCrash                  # an actor halted and a deal still closed
 phase-one equal none W_ReleasedByPrimary                 # the same machine with the addresses equal
+
+# Phase one: cure (ADR-0062).
+phase-one apart none W_ReturnedForCure                   # the primary returned a posted delivery
+phase-one apart none W_ReturnedCarryingDelivery          # the cure carried the delivery
+phase-one apart none W_DeliveredAgain                    # the seller delivered again after a cure
+phase-one apart none W_ReclaimedAfterReturn              # it did not, and the buyer got the hold back
+phase-one apart none W_AcceptedReturnedWork              # the buyer took the returned work as it is
+phase-one apart none W_SettledOnReturnedWork
+phase-one apart none W_SettledLateWorkAfterReturn        # late work with its key, after a cure
+
+# Phase one: the grace period after a reject (ADR-0048).
+phase-one apart none W_HeldByPrimary
+phase-one apart none W_HeldByFallback
+phase-one apart none W_HeldOnEscalation
+phase-one apart none W_AcceptedAfterReject
+phase-one apart none W_SettledAfterReject
+phase-one apart none W_RefundedAfterGrace
+phase-one apart none W_ReclaimedOnEscrowAfterReject
+
+# Phase one: messages signed ahead (D140).
+phase-one apart ahead W_LandedAfterSignerHalted          # an accept landed after the buyer halted
+phase-one apart ahead W_LandedInGraceAfterSignerHalted
+phase-one apart ahead W_OlderMessageLeftOver             # a message names work another delivery replaced
+phase-one apart ahead W_EarlierMessageAfterReject        # a message signed for before a reject outlives it
 
 # Full: what phase one cuts is still reached here, and the shared rows too.
 full equal none W_OfferExpired
@@ -50,3 +73,8 @@ full equal none W_DefaultedAfterEscalation
 full equal none W_ClosedAfterEscrowReclaim
 full apart none W_ReleasedByPrimary
 full apart any  W_ClosedAfterCrash
+full apart none W_DeliveredAgain
+full apart none W_AcceptedReturnedWork
+full apart none W_AcceptedAfterReject
+full apart none W_RefundedAfterGrace
+full apart ahead W_LandedInGraceAfterSignerHalted

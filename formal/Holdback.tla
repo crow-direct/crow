@@ -12,7 +12,7 @@
 (*   "phase_one" what contracts/src/HoldbackRules.sol settles (ADR-0031,   *)
 (*               ADR-0033): no Expire step, a default in one call, funding *)
 (*               until offerExpiresAt, and a delivery that an early accept *)
-(*               or the primary's decision may carry in Held.              *)
+(*               or the primary's accept or cure may carry in Held.        *)
 (* Every action both profiles share is written once. P1 gates what differs, *)
 (* so a search for "P1" lists every difference. The invariant PhaseOneCuts *)
 (* states what the phase-one profile never reaches.                        *)
@@ -56,6 +56,21 @@
 (* reclaim the hold on CPP directly, outside the rules contract. The rules *)
 (* contract's timeouts then close the deal and move no money.              *)
 (*                                                                          *)
+(* Cure (ADR-0062): before deliverBy the primary may return a delivery; the *)
+(* deal goes back to Held and the seller may deliver again, any number of   *)
+(* times. posted[c] says which delivery the deal has: none, a live one, or  *)
+(* one the primary returned. A returned delivery never lands again.         *)
+(*                                                                          *)
+(* Grace (ADR-0048): Grace names the deals whose terms hold the price for a *)
+(* while after a reject. There a reject pays the fee and stops in Rejected; *)
+(* the buyer may still accept, and both may still settle, until the grace   *)
+(* period ends; then anyone returns the price to PayAddr.                   *)
+(*                                                                          *)
+(* Messages (D140): an early accept and a settlement are messages. Each     *)
+(* names a delivery and says whether it is for after a reject. With Presign *)
+(* a message may be signed at one step and land at a later one, even after  *)
+(* its signer stopped.                                                      *)
+(*                                                                          *)
 (* Bug selects a deliberately broken variant for formal/broken/ ("none" is *)
 (* the model itself).                                                      *)
 (***************************************************************************)
@@ -65,7 +80,9 @@ CONSTANTS C,        \* commitment ids (model values)
           Halted,   \* "none" or the one named actor that halts
           Bug,      \* "none" or the broken variant to check
           Profile,  \* "full" or "phase_one"
-          Apart     \* the parties whose money address is apart from their signing address
+          Apart,    \* the parties whose money address is apart from their signing address
+          Grace,    \* the commitments whose terms set a grace period after a reject (rejectGraceSec above 0)
+          Presign   \* TRUE: an accept or a settlement may be signed ahead and land later
 
 P1 == Profile = "phase_one"
 
@@ -88,12 +105,17 @@ SharedBugs == {"none", "second_capture", "operator_authors", "early_reclaim", "k
                "double_refund", "late_judge_by", "capture_after_expiry", "refund_to_signer", "pay_signer",
                "fund_from_signer", "early_accept_keeps_fee", "reject_releases_key", "reject_refunds_fee",
                "settle_alone", "fund_without_payer", "early_fallback", "late_delivery", "wrong_decider",
-               "fee_to_other", "reason_not_written", "default_pays_fee"}
-P1Bugs == {"late_early_accept", "fund_after_expiry", "expire_recorded",
+               "fee_to_other", "reason_not_written", "default_pays_fee",
+               "late_cure", "fallback_cures", "cure_pays_fee", "returned_relands", "late_work_early",
+               "reject_keeps_older", "older_lands", "early_refund", "late_after_grace", "expiry_ignores_grace",
+               "grace_never_ends"}
+P1Bugs == {"carried_reject", "late_early_accept", "fund_after_expiry", "expire_recorded",
            "default_recorded_decided", "default_recorded_reclaimed"}
 
 ASSUME Profile \in {"full", "phase_one"}
 ASSUME Apart \subseteq Parties
+ASSUME Grace \subseteq C
+ASSUME Presign \in BOOLEAN
 \* Halted: "none", one named actor, or "any": one actor stops, and the check covers each choice of which.
 ASSUME Halted \in Named \cup {"none", "any"}
 ASSUME Bug \in SharedBugs \cup (IF P1 THEN P1Bugs ELSE {})
@@ -102,21 +124,34 @@ ASSUME Bug \in {"refund_to_signer", "fund_from_signer"} => "buyer" \in Apart
 ASSUME Bug = "pay_signer" => "seller" \in Apart
 
 EscStates == {"None", "Offered", "AcceptedByAdjudicator", "Agreed", "Held", "Delivered",
-              "FallbackJudging", "Escalated", "Defaulted", "Released", "Refunded", "Expired", "Settled"}
+              "FallbackJudging", "Escalated", "Rejected", "Defaulted", "Released", "Refunded", "Expired", "Settled"}
 PreFunded == {"None", "Offered", "AcceptedByAdjudicator", "Agreed"}
-Funded == {"Held", "Delivered", "FallbackJudging", "Escalated", "Defaulted"}
-Settleable == {"Held", "Delivered", "FallbackJudging", "Escalated"}   \* mutual settlement (ADR-0019)
+Funded == {"Held", "Delivered", "FallbackJudging", "Escalated", "Rejected", "Defaulted"}
+Settleable == {"Held", "Delivered", "FallbackJudging", "Escalated", "Rejected"}   \* mutual settlement (ADR-0019)
 MoneyDone == {"Released", "Refunded", "Settled"}
 \* via: how the escrow was settled. primary / fallback = first instance.
-Vias == {"na", "primary", "fallback", "early", "escalation", "reclaim", "default_fb", "default_esc", "mutual"}
+Vias == {"na", "primary", "fallback", "early", "after_reject", "escalation", "reclaim", "default_fb", "default_esc",
+         "mutual"}
 \* Deal.reason in HoldbackRules.sol (docs/audit/state-model.md, section 9.2): why a deal closed.
-Reasons == {"open", "decided", "accepted_early", "settled", "reclaimed", "defaulted"}
+Reasons == {"open", "decided", "accepted_early", "accepted_after_reject", "settled", "reclaimed", "defaulted"}
+
+\* A buyer's early accept, or a settlement both parties sign. after is the signed afterReject. names is the delivery
+\* it names, seen from the deal: the posted one, one nobody posted, none, or one that another delivery has replaced.
+Msg == [kind : {"accept", "split"}, after : BOOLEAN, names : {"nothing", "posted", "unposted", "older"},
+        share : 0..Price, key : BOOLEAN]
+NoMsg == [kind |-> "none", after |-> FALSE, names |-> "nothing", share |-> 0, key |-> FALSE]
+Accepts == {m \in Msg : m.kind = "accept" /\ m.names # "nothing" /\ m.share = Price /\ m.key}
+Splits == {m \in Msg : m.kind = "split"}
+\* For the liveness configs: one split, with and without the key. Any settlement ends the deal, whatever its shares; the
+\* safety configs check every share. It names Msg, not Splits, which those configs replace with it.
+OneSplit == {m \in Msg : m.kind = "split" /\ m.share = 1}
+MsgSigners(m) == IF m.kind = "accept" THEN {"buyer"} ELSE Parties
 
 VARIABLES
   esc,        \* escrow state per commitment (state.ts EscrowState.kind; "None" = not yet offered)
   via,        \* ReleaseVia / RefundVia, and Defaulted.from
   clk,        \* absolute deadlines passed: 1 offerExpiresAt .. 5 fallbackBy
-  escClk,     \* 1 = the escalation's appealDecideBy passed
+  escClk,     \* 1 = the deadline that Deal.t1 starts passed: the escalation's appealDecideBy, or the grace period's end
   key,       \* the buyer can read the delivery (content key released to it)
   moves,      \* steps that debited escrow[c]
   out,        \* the ledger: what escrow[c] paid to PayAddr, to PayoutAddr and to each fee account (an observer)
@@ -126,7 +161,9 @@ VARIABLES
   wallet, escrow, fees,  \* accounts
   cppExp,     \* CPP's authorizationExpiry has passed (tracked while the commitment is funded)
   cppRec,     \* the payment address reclaimed the hold on CPP directly
-  act        \* history: the last step's name, signers and commitment, and that commitment's state before it
+  posted,     \* the deal's delivery: "none", "live", or "returned" (the primary returned it and no other has landed)
+  msg,        \* the message signed ahead and not yet landed, or NoMsg (Presign only)
+  act        \* history: the last step's name, signers, commitment and message, and that commitment's state before it
 
 (***************************************************************************)
 (* The closing reason and the decider (RF-4, T-376 second pass).            *)
@@ -144,7 +181,11 @@ money == <<wallet, escrow, fees>>
 \* What a closing step writes, beside the stage: the ledger and the contract's closing reason and decider.
 led == <<moves, out, reason, decider>>
 cppv == <<cppExp, cppRec>>
-vars == <<esc, via, clk, escClk, key, led, down, money, cppv, act>>
+dlv == <<posted, msg>>
+vars == <<esc, via, clk, escClk, key, led, down, money, cppv, dlv, act>>
+\* The state without its history. The safety configs use it as TLC's VIEW: no invariant they check reads act, and TLC
+\* checks an action property on every step it generates, whether or not the state after it is new.
+NoHistory == <<esc, via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 RECURSIVE SumOver(_, _)
 SumOver(f, S) == IF S = {} THEN 0 ELSE LET x == CHOOSE x \in S : TRUE IN f[x] + SumOver(f, S \ {x})
@@ -168,7 +209,28 @@ TrigSigners == IF Bug = "buyer_only_timeout" THEN {"buyer"} ELSE {}
 \* The relay changes nothing in the state: an operator relays, it never authors.
 Relays == {"direct"} \cup (IF Can("operator") THEN {"operator"} ELSE {})
 
-Act(name, signers, c) == act' = [name |-> name, signers |-> signers, c |-> c, from |-> esc[c]]
+ActMsg(name, signers, c, m) ==
+  act' = [name |-> name, signers |-> signers, c |-> c, from |-> esc[c], was |-> posted[c], msg |-> m]
+Act(name, signers, c) == ActMsg(name, signers, c, NoMsg)
+
+\* The message m lands at this step: its signers sign it now, or it was signed ahead.
+SignedBy(c, m) == msg[c] = m \/ (m.names # "older" /\ \A a \in MsgSigners(m) : Can(a))
+
+\* afterReject (D140): the message names the side of a reject it was signed for. The reject_keeps_older bug lets one
+\* signed for before a reject land after it.
+RightSide(c, m) == m.after = (esc[c] = "Rejected") \/ (Bug = "reject_keeps_older" /\ esc[c] = "Rejected")
+
+\* The grace period is open: the price may still go to the seller.
+GraceOpen(c) == escClk[c] < 1 \/ Bug = "late_after_grace"
+
+\* A delivery lands, live, or returned in the same call. A message that named the posted delivery now names an older
+\* one. A message that named an unposted delivery may have named this one.
+LandsAs(c, how) ==
+  /\ posted' = [posted EXCEPT ![c] = how]
+  /\ \E n \in (CASE msg[c].names = "posted" -> {"older"}
+                  [] msg[c].names = "unposted" -> {"posted", "unposted"}
+                  [] OTHER -> {msg[c].names}) : msg' = [msg EXCEPT ![c].names = n]
+Lands(c) == LandsAs(c, "live")
 
 \* The deciding adjudicator's deadline has not passed (judgeBy, fallbackBy, the escalation's appealDecideBy).
 OnTime(c) == CASE esc[c] = "Delivered" -> clk[c] < 4
@@ -183,7 +245,8 @@ FundGuard == IF Bug = "fund_after_expiry" THEN 2 ELSE FundBy
 
 \* HoldbackRules._refundAll: what the void returns. After the payer's CPP reclaim nothing is held, and the
 \* contract skips the void (the M-1 fix). The double_refund bug pays again.
-Refunds(c) == IF cppRec[c] /\ Bug # "double_refund" THEN 0 ELSE Hold
+HeldNow(c) == IF esc[c] = "Rejected" THEN Price ELSE Hold
+Refunds(c) == IF cppRec[c] /\ Bug # "double_refund" THEN 0 ELSE HeldNow(c)
 
 \* What leaves escrow[c] in this step, and the ledger's record of where it landed. The ledger reads the step's own
 \* changes to the two money addresses and the fee accounts, so wallet' and fees' are set before this.
@@ -217,7 +280,10 @@ Init ==
   /\ fees = NoFees
   /\ cppExp = [c \in C |-> FALSE]
   /\ cppRec = [c \in C |-> FALSE]
-  /\ act = [name |-> "init", signers |-> {}, c |-> CHOOSE c \in C : TRUE, from |-> "None"]
+  /\ posted = [c \in C |-> "none"]
+  /\ msg = [c \in C |-> NoMsg]
+  /\ act = [name |-> "init", signers |-> {}, c |-> CHOOSE c \in C : TRUE, from |-> "None", was |-> "none",
+            msg |-> NoMsg]
 
 -----------------------------------------------------------------------------
 (* Signed messages *)
@@ -229,7 +295,7 @@ Offer(c) ==
   /\ esc[c] = "None"
   /\ esc' = [esc EXCEPT ![c] = "Offered"]
   /\ Act("offer", {"seller"}, c)
-  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 \* adjudicator_accept: the primary accepts (seed commitment) before offerExpiresAt.
 AdjAccept(c) ==
@@ -237,7 +303,7 @@ AdjAccept(c) ==
   /\ esc[c] = "Offered" /\ clk[c] < 1
   /\ esc' = [esc EXCEPT ![c] = "AcceptedByAdjudicator"]
   /\ Act("adjudicator_accept", {"primary"}, c)
-  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 \* agree: the buyer signs the same terms hash before offerExpiresAt.
 Agree(c) ==
@@ -245,7 +311,7 @@ Agree(c) ==
   /\ esc[c] = "AcceptedByAdjudicator" /\ clk[c] < 1
   /\ esc' = [esc EXCEPT ![c] = "Agreed"]
   /\ Act("agree", {"buyer"}, c)
-  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 \* fund: the payment address's funding authorization (ADR-0033), before FundBy. Posting PayAddr -> escrow
 \* (price + fee). The fund_from_signer bug pulls the money from the buyer's signing address; under
@@ -257,13 +323,16 @@ Fund(c) ==
   /\ wallet' = [wallet EXCEPT ![IF Bug = "fund_from_signer" THEN "buyer" ELSE PayAddr] = @ - Hold]
   /\ escrow' = [escrow EXCEPT ![c] = @ + Hold]
   /\ Act("fund", {PayAddr}, c)
-  /\ UNCHANGED <<via, clk, escClk, key, led, down, fees, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, led, down, fees, cppv, dlv>>
 
-\* deliver: the seller's delivery (attempt 1), before deliverBy. The late_delivery bug drops the deadline.
+\* deliver: the seller's delivery, before deliverBy: the first, or another one after a cure. The late_delivery bug
+\* drops the deadline; returned_relands lands the delivery the primary returned.
 Deliver(c) ==
   /\ Can("seller") /\ \E r \in Relays : TRUE
   /\ esc[c] = "Held" /\ (clk[c] < 3 \/ Bug = "late_delivery")
   /\ esc' = [esc EXCEPT ![c] = "Delivered"]
+  /\ \/ Lands(c)
+     \/ Bug = "returned_relands" /\ posted[c] = "returned" /\ UNCHANGED dlv
   /\ Act("deliver", {"seller"}, c)
   /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv>>
 
@@ -272,14 +341,23 @@ Deliver(c) ==
 \* (price). Either way escrow -> the deciding adjudicator (fee). The pay_signer bug pays the seller's signing
 \* address; reject_refunds_fee returns the fee to the buyer as well as paying it; reject_releases_key hands the
 \* buyer the key of a refunded deal; fee_to_other pays the fee to an adjudicator other than the one recorded as the
-\* decider. The closing write records the decision and the role that made it.
+\* decider. The closing write records the decision and the role that made it. Where the terms set a grace period a
+\* reject pays the fee and the escrow keeps the price: the contract stores the decider and leaves the deal open.
+HoldsPrice(c, accept) == ~accept /\ c \in Grace
 Settle(c, accept, adj) ==
-  /\ wallet' = [wallet EXCEPT ![IF accept THEN (IF Bug = "pay_signer" THEN "seller" ELSE PayoutAddr) ELSE PayAddr]
+  /\ wallet' = IF HoldsPrice(c, accept) THEN wallet
+               ELSE [wallet EXCEPT ![IF accept THEN (IF Bug = "pay_signer" THEN "seller" ELSE PayoutAddr) ELSE PayAddr]
                                  = @ + Price + (IF ~accept /\ Bug = "reject_refunds_fee" THEN Fee ELSE 0)]
   /\ fees' = [fees EXCEPT ![IF Bug = "fee_to_other" THEN (IF adj = "primary" THEN "fallback" ELSE "primary") ELSE adj] = @ + Fee]
-  /\ Debit(c, Hold)
-  /\ Close(c, "decided", adj)
+  /\ Debit(c, IF HoldsPrice(c, accept) THEN Fee ELSE Hold)
+  /\ Close(c, IF HoldsPrice(c, accept) THEN "open" ELSE "decided", adj)
   /\ key' = [key EXCEPT ![c] = @ \/ (accept /\ Bug # "key_separate") \/ (~accept /\ Bug = "reject_releases_key")]
+
+\* Where a final decision leaves the deal. A grace period starts the relative clock.
+Decided(c, accept, how) ==
+  /\ esc' = [esc EXCEPT ![c] = IF accept THEN "Released" ELSE IF c \in Grace THEN "Rejected" ELSE "Refunded"]
+  /\ via' = IF HoldsPrice(c, accept) THEN via ELSE [via EXCEPT ![c] = how]
+  /\ escClk' = IF HoldsPrice(c, accept) THEN [escClk EXCEPT ![c] = 0] ELSE escClk
 
 \* A first-instance decision (state.ts firstInstance): accept, reject or escalate.
 \* Escalate moves no money (ADR-0016 section 1). Accept and reject capture on CPP, so they need the authorization
@@ -290,24 +368,50 @@ FirstInstance(c, role, o) ==
             /\ escClk' = [escClk EXCEPT ![c] = 0]
             /\ UNCHANGED <<via, key, led, money>>
        ELSE /\ ~cppExp[c]
-            /\ esc' = [esc EXCEPT ![c] = IF o = "accept" THEN "Released" ELSE "Refunded"]
-            /\ via' = [via EXCEPT ![c] = role]
+            /\ Decided(c, o = "accept", role)
             /\ Settle(c, o = "accept", role)
-            /\ UNCHANGED escClk
   /\ UNCHANGED <<clk, down, cppv>>
 
 \* decide by the primary, before judgeBy. Its seed is its own commit-reveal: no beacon. In Delivered in both
-\* profiles. Phase one also takes it in Held: HoldbackRules.decide lands the seller-signed delivery the decision
-\* carries, which must come before deliverBy, and decides in the same call. Under second_capture the primary may
+\* profiles. Phase one also takes an accept in Held: HoldbackRules.decide lands the seller-signed delivery it carries,
+\* which must come before deliverBy, and pays in the same call. A reject and an escalation may not carry it (D85): their
+\* seed is public once sent, and the seller could post another delivery. The carried_reject bug lets them. Under second_capture the primary may
 \* also decide again after the commitment settled.
 DecidePrimary(c, o) ==
   /\ Can("primary")
   /\ \/ /\ esc[c] \in (IF Bug = "second_capture" THEN {"Delivered", "Released", "Refunded"} ELSE {"Delivered"})
         /\ clk[c] < 4
         /\ Act("decide", {"primary"}, c)
+        /\ UNCHANGED dlv
      \/ /\ P1 /\ esc[c] = "Held" /\ clk[c] < 3 /\ Can("seller")
+        /\ o = "accept" \/ Bug = "carried_reject"
         /\ Act("decide", {"primary", "seller"}, c)
+        /\ Lands(c)
   /\ FirstInstance(c, "primary", o)
+
+\* cure (ADR-0062): the primary returns the delivery before deliverBy. No money and no key move; the deal is back in
+\* Held and the seller may deliver again. Phase one also takes it in Held, with the delivery it carries: that
+\* delivery lands and goes back in one call. The late_cure bug lets it run to judgeBy; fallback_cures lets the
+\* fallback return a delivery on its turn; cure_pays_fee pays the primary for it.
+Cure(c) ==
+  /\ \/ /\ Can("primary") /\ esc[c] = "Delivered" /\ clk[c] < (IF Bug = "late_cure" THEN 4 ELSE 3)
+        /\ posted' = [posted EXCEPT ![c] = "returned"]
+        /\ UNCHANGED msg
+        /\ Act("cure", {"primary"}, c)
+     \/ /\ P1 /\ Can("primary") /\ Can("seller") /\ esc[c] = "Held" /\ clk[c] < 3
+        /\ LandsAs(c, "returned")
+        /\ Act("cure", {"primary", "seller"}, c)
+     \/ /\ Bug = "fallback_cures" /\ Can("fallback") /\ esc[c] = "FallbackJudging" /\ clk[c] < 5
+        /\ posted' = [posted EXCEPT ![c] = "returned"]
+        /\ UNCHANGED msg
+        /\ Act("cure", {"fallback"}, c)
+  /\ esc' = [esc EXCEPT ![c] = "Held"]
+  /\ IF Bug = "cure_pays_fee"
+       THEN /\ fees' = [fees EXCEPT !["primary"] = @ + Fee]
+            /\ UNCHANGED <<wallet, reason, decider>>
+            /\ Debit(c, Fee)
+       ELSE UNCHANGED <<led, money>>
+  /\ UNCHANGED <<via, clk, escClk, key, down, cppv>>
 
 \* decide by the fallback in FallbackJudging, before fallbackBy; needs the beacon round at judgeBy. Under the
 \* wrong_decider bug its decision pays the fee to the primary and is recorded as the primary's.
@@ -316,6 +420,7 @@ DecideFallback(c, o) ==
   /\ esc[c] = "FallbackJudging" /\ clk[c] < 5
   /\ FirstInstance(c, IF Bug = "wrong_decider" THEN "primary" ELSE "fallback", o)
   /\ Act("decide", {"fallback"}, c)
+  /\ UNCHANGED dlv
 
 \* decide by the appeal adjudicator in Escalated, before its appealDecideBy (state.ts escalationDecision).
 \* Final in both profiles; cannot escalate. The fee goes to the appeal adjudicator.
@@ -324,38 +429,46 @@ DecideEscalated(c, o) ==
   /\ esc[c] = "Escalated" /\ escClk[c] < 1
   /\ o \in {"accept", "reject"}
   /\ ~cppExp[c]
-  /\ esc' = [esc EXCEPT ![c] = IF o = "accept" THEN "Released" ELSE "Refunded"]
-  /\ via' = [via EXCEPT ![c] = "escalation"]
+  /\ Decided(c, o = "accept", "escalation")
   /\ Settle(c, o = "accept", "appeal")
   /\ Act("decide", {"appeal"}, c)
-  /\ UNCHANGED <<clk, escClk, down, cppv>>
+  /\ UNCHANGED <<clk, down, cppv, dlv>>
 
 \* Escrow effect of early acceptance: escrow -> PayoutAddr (price); escrow -> PayAddr (fee: no adjudicator judged);
-\* key released. The early_accept_keeps_fee bug pays the fee to the primary instead.
+\* key released. After a reject the adjudicator has its fee already, so only the price moves and the stored decider
+\* stays. The early_accept_keeps_fee bug pays the fee to the primary instead of returning it.
 EarlyAcceptEffect(c) ==
+  LET rejected == esc[c] = "Rejected" IN
   /\ ~cppExp[c] \/ Bug = "capture_after_expiry"
   /\ esc' = [esc EXCEPT ![c] = "Released"]
-  /\ via' = [via EXCEPT ![c] = "early"]
-  /\ IF Bug = "early_accept_keeps_fee"
+  /\ via' = [via EXCEPT ![c] = IF rejected THEN "after_reject" ELSE "early"]
+  /\ IF rejected \/ Bug = "early_accept_keeps_fee"
        THEN /\ wallet' = [wallet EXCEPT ![PayoutAddr] = @ + Price]
-            /\ fees' = [fees EXCEPT !["primary"] = @ + Fee]
+            /\ fees' = IF rejected THEN fees ELSE [fees EXCEPT !["primary"] = @ + Fee]
        ELSE /\ wallet' = [wallet EXCEPT ![PayoutAddr] = @ + Price, ![PayAddr] = @ + Fee]
             /\ UNCHANGED fees
-  /\ Debit(c, Hold)
-  /\ Close(c, "accepted_early", "none")
+  /\ Debit(c, HeldNow(c))
+  /\ Close(c, IF rejected THEN "accepted_after_reject" ELSE "accepted_early", decider[c])
   /\ key' = [key EXCEPT ![c] = TRUE]
   /\ UNCHANGED <<clk, escClk, down, cppv>>
 
-\* early_accept: the buyer's signature (no deadline beyond the message's own expiry). In Delivered in both
-\* profiles. Phase one also takes it in Held (T-376): HoldbackRules.earlyAccept lands the seller-signed delivery
-\* the call carries, before deliverBy, and pays in the same call. The late_early_accept bug drops that deadline.
-EarlyAccept(c) ==
-  /\ Can("buyer") /\ \E r \in Relays : TRUE
-  /\ \/ /\ esc[c] = "Delivered"
-        /\ Act("early_accept", {"buyer"}, c)
-     \/ /\ P1 /\ esc[c] = "Held" /\ Can("seller")
+\* early_accept: the buyer's signature, with no deadline beyond the message's own expiry. It names the delivery the
+\* buyer opened: the posted one in Delivered, in Rejected until the grace period ends, and in Held when the primary
+\* returned it and the buyer takes it as it is. Phase one also takes it in Held for a delivery nobody posted
+\* (T-376): HoldbackRules.earlyAccept lands the seller-signed delivery the call carries, before deliverBy, and pays
+\* in the same call. The late_early_accept bug drops that deadline.
+EarlyAccept(c, m) ==
+  /\ SignedBy(c, m) /\ RightSide(c, m) /\ \E r \in Relays : TRUE
+  /\ \/ /\ m.names = "posted" \/ (Bug = "older_lands" /\ m.names = "older")
+        /\ \/ esc[c] = "Delivered"
+           \/ esc[c] = "Held" /\ posted[c] = "returned"
+           \/ esc[c] = "Rejected" /\ GraceOpen(c)
+        /\ ActMsg("early_accept", {"buyer"}, c, m)
+        /\ UNCHANGED dlv
+     \/ /\ P1 /\ m.names = "unposted" /\ esc[c] = "Held" /\ Can("seller")
         /\ clk[c] < 3 \/ Bug = "late_early_accept"
-        /\ Act("early_accept", {"buyer", "seller"}, c)
+        /\ ActMsg("early_accept", {"buyer", "seller"}, c, m)
+        /\ Lands(c)
   /\ EarlyAcceptEffect(c)
 
 \* Bug operator_authors: the operator submits an early acceptance it signed itself.
@@ -364,6 +477,7 @@ OperatorEarlyAccept(c) ==
   /\ esc[c] = "Delivered"
   /\ EarlyAcceptEffect(c)
   /\ Act("early_accept", {"operator"}, c)
+  /\ UNCHANGED dlv
 
 \* Bug key_separate: the key for an accepted decision is released in a later step.
 ReleaseKeyLate(c) ==
@@ -371,29 +485,49 @@ ReleaseKeyLate(c) ==
   /\ esc[c] = "Released" /\ ~key[c]
   /\ key' = [key EXCEPT ![c] = TRUE]
   /\ Act("release_key", {}, c)
-  /\ UNCHANGED <<esc, via, clk, escClk, led, down, money, cppv>>
+  /\ UNCHANGED <<esc, via, clk, escClk, led, down, money, cppv, dlv>>
 
-\* mutual_settle (ADR-0019): both parties sign a split of the price; the fee returns to the buyer. The seller's
-\* share s goes to PayoutAddr and the rest to PayAddr: phase one refuses any other payee, a signing address that
-\* differs from them included (HoldbackRules._payOut, ADR-0033 section 2). releaseKey in every Settleable state:
-\* after a delivery it names the posted one; in Held (late work, ADR-0031 SC-5b, T-357) it names and carries a
-\* delivery nobody posted, and the key released is the buyer's envelope in it. The model has no delivery identity:
-\* both parties' signatures are what bind the key to that delivery, and the key still moves only with the payment.
-\* A seller share is a CPP capture (authorization unexpired); an all-buyer split is a void only, which works
-\* after the expiry while anything is still held. Under the settle_alone bug the buyer's signature is enough.
-MutualSettle(c, s, releaseKey) ==
-  /\ Can("buyer") /\ (Can("seller") \/ Bug = "settle_alone") /\ \E r \in Relays : TRUE
+\* mutual_settle (ADR-0019): both parties sign a split of the price; the fee returns to the buyer, unless a reject has
+\* paid it. The seller's share goes to PayoutAddr and the rest to PayAddr: phase one refuses any other payee, a signing
+\* address that differs from them included (HoldbackRules._payOut, ADR-0033 section 2). What it may name:
+\*   nothing     in Held before any delivery, and then it releases no key;
+\*   posted      the deal's delivery, in every stage, a returned one included;
+\*   unposted    in Held, late work nobody posted. After a cure it needs its key and deliverBy passed (ADR-0062), so
+\*               a settlement does not replace a delivery the seller may still make. The late_work_early bug drops
+\*               that deadline.
+\* A seller share is a CPP capture (authorization unexpired); an all-buyer split is a void only, which works after the
+\* expiry while anything is still held. Under the settle_alone bug the buyer's signature is enough.
+MutualSettle(c, m) ==
+  /\ SignedBy(c, m) \/ (Bug = "settle_alone" /\ Can("buyer") /\ m.names # "older")
+  /\ RightSide(c, m) /\ \E r \in Relays : TRUE
   /\ esc[c] \in Settleable
-  /\ IF s > 0 THEN ~cppExp[c] ELSE ~cppRec[c]
+  /\ esc[c] = "Rejected" => GraceOpen(c)
+  /\ CASE m.names = "nothing" -> esc[c] = "Held" /\ posted[c] = "none" /\ ~m.key
+       [] m.names = "posted" -> posted[c] # "none"
+       [] m.names = "unposted" -> /\ esc[c] = "Held"
+                                  /\ posted[c] = "none" \/ (m.key /\ (clk[c] >= 3 \/ Bug = "late_work_early"))
+       [] OTHER -> Bug = "older_lands"
+  /\ IF m.share > 0 THEN ~cppExp[c] ELSE ~cppRec[c]
   /\ esc' = [esc EXCEPT ![c] = "Settled"]
   /\ via' = [via EXCEPT ![c] = "mutual"]
-  /\ wallet' = [wallet EXCEPT ![PayoutAddr] = @ + s, ![PayAddr] = @ + (Price - s) + Fee]
+  /\ wallet' = [wallet EXCEPT ![PayoutAddr] = @ + m.share, ![PayAddr] = @ + HeldNow(c) - m.share]
   /\ UNCHANGED fees
-  /\ Debit(c, Hold)
-  /\ Close(c, IF Bug = "reason_not_written" THEN "open" ELSE "settled", "none")
-  /\ key' = [key EXCEPT ![c] = releaseKey]
-  /\ Act("mutual_settle", Parties, c)
-  /\ UNCHANGED <<clk, escClk, down, cppv>>
+  /\ Debit(c, HeldNow(c))
+  /\ Close(c, IF Bug = "reason_not_written" THEN "open" ELSE "settled", decider[c])
+  /\ key' = [key EXCEPT ![c] = m.key]
+  /\ ActMsg("mutual_settle", Parties, c, m)
+  /\ UNCHANGED <<clk, escClk, down, cppv, dlv>>
+
+\* Presign: the signers sign a message now, and it lands at a later step or never. They may fill afterReject either
+\* way: Crow's prepare call fills it from the deal's state, and nothing forces another client to. One message per deal
+\* is enough: whichever message lands closes the deal, so any other that was signed changes nothing.
+SignAhead(c, m) ==
+  /\ Presign /\ esc[c] \in Settleable /\ msg[c] = NoMsg
+  /\ \A a \in MsgSigners(m) : Can(a)
+  /\ m.names # "older" /\ (m.names = "posted" => posted[c] # "none")
+  /\ msg' = [msg EXCEPT ![c] = m]
+  /\ Act("sign", MsgSigners(m), c)
+  /\ UNCHANGED <<esc, via, clk, escClk, key, led, down, money, cppv, posted>>
 
 -----------------------------------------------------------------------------
 (* Permissionless timeouts: anyone may trigger them (TimeoutKind in settlement/src/interface.ts). *)
@@ -408,7 +542,7 @@ Expire(c) ==
      \/ esc[c] = "Agreed" /\ clk[c] >= FundBy
   /\ esc' = [esc EXCEPT ![c] = "Expired"]
   /\ Act("expire", TrigSigners, c)
-  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 \* reclaim: Held after deliverBy; escrow -> PayAddr (price + fee), or nothing after a CPP reclaim. The early_reclaim
 \* bug fires it at fundBy; refund_to_signer pays the buyer's signing address.
@@ -422,7 +556,7 @@ Reclaim(c) ==
   /\ Debit(c, Refunds(c))
   /\ Close(c, "reclaimed", "none")
   /\ Act("reclaim", TrigSigners, c)
-  /\ UNCHANGED <<clk, escClk, key, down, cppv>>
+  /\ UNCHANGED <<clk, escClk, key, down, cppv, dlv>>
 
 \* fallback: Delivered after judgeBy. The early_fallback bug fires it at deliverBy, while the primary is on time.
 TriggerFallback(c) ==
@@ -430,7 +564,7 @@ TriggerFallback(c) ==
   /\ esc[c] = "Delivered" /\ clk[c] >= (IF Bug = "early_fallback" THEN 3 ELSE 4)
   /\ esc' = [esc EXCEPT ![c] = "FallbackJudging"]
   /\ Act("trigger_fallback", TrigSigners, c)
-  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 \* default: FallbackJudging after fallbackBy, or Escalated after its appealDecideBy.
 \* Full profile: the commitment becomes Defaulted, and ApplyDefault refunds it in a second step.
@@ -453,7 +587,7 @@ TriggerDefault(c) ==
        ELSE /\ esc' = [esc EXCEPT ![c] = "Defaulted"]
             /\ UNCHANGED <<led, money>>
   /\ Act("trigger_default", TrigSigners, c)
-  /\ UNCHANGED <<clk, escClk, key, down, cppv>>
+  /\ UNCHANGED <<clk, escClk, key, down, cppv, dlv>>
 
 \* apply_default (full profile): Defaulted -> Refunded. escrow -> PayAddr (price + fee), or nothing after a CPP
 \* reclaim. Nobody else is paid. The default_pays_fee bug pays the fee to the fallback adjudicator here too.
@@ -469,7 +603,24 @@ ApplyDefault(c) ==
   /\ Close(c, "defaulted", "none")
   /\ esc' = [esc EXCEPT ![c] = "Refunded"]
   /\ Act("apply_default", TrigSigners, c)
-  /\ UNCHANGED <<via, clk, escClk, key, down, cppv>>
+  /\ UNCHANGED <<via, clk, escClk, key, down, cppv, dlv>>
+
+\* refund (ADR-0048): Rejected after the grace period; escrow -> PayAddr (price), or nothing after a CPP reclaim. The
+\* adjudicator's reject closes the deal, so the reason is "decided" and its decider stays. The early_refund bug fires
+\* it while the grace period is open; grace_never_ends leaves the step out.
+ViaOfDecider(d) == IF d = "appeal" THEN "escalation" ELSE d
+TriggerRefund(c) ==
+  /\ Trig
+  /\ Bug # "grace_never_ends"
+  /\ esc[c] = "Rejected" /\ (escClk[c] >= 1 \/ Bug = "early_refund")
+  /\ esc' = [esc EXCEPT ![c] = "Refunded"]
+  /\ via' = [via EXCEPT ![c] = ViaOfDecider(decider[c])]
+  /\ wallet' = [wallet EXCEPT ![PayAddr] = @ + Refunds(c)]
+  /\ UNCHANGED fees
+  /\ Debit(c, Refunds(c))
+  /\ Close(c, "decided", decider[c])
+  /\ Act("trigger_refund", TrigSigners, c)
+  /\ UNCHANGED <<clk, escClk, key, down, cppv, dlv>>
 
 -----------------------------------------------------------------------------
 (* Environment: time and the halting actor. *)
@@ -486,24 +637,26 @@ TickAbs(c) ==
   /\ clk[c] < Horizon(esc[c])
   /\ clk' = [clk EXCEPT ![c] = @ + 1]
   /\ Act("tick", {}, c)
-  /\ UNCHANGED <<esc, via, escClk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<esc, via, escClk, key, led, down, money, cppv, dlv>>
 
 TickEsc(c) ==
-  /\ esc[c] = "Escalated" /\ escClk[c] < 1
+  /\ esc[c] \in {"Escalated", "Rejected"} /\ escClk[c] < 1
   /\ escClk' = [escClk EXCEPT ![c] = 1]
   /\ Act("tick", {}, c)
-  /\ UNCHANGED <<esc, via, clk, key, led, down, money, cppv>>
+  /\ UNCHANGED <<esc, via, clk, key, led, down, money, cppv, dlv>>
 
-\* CPP's authorizationExpiry passes. It is fallbackBy + appealDecideSec + EXPIRY_MARGIN
-\* (HoldbackRules._paymentInfo), so with ordered deadlines it comes after every deadline a capture could
+\* CPP's authorizationExpiry passes. It is fallbackBy + appealDecideSec + rejectGraceSec + EXPIRY_MARGIN
+\* (HoldbackRules._escrowExpiry), so with ordered deadlines it comes after every deadline a capture could
 \* still meet: deliverBy in Held, judgeBy and fallbackBy in Delivered and FallbackJudging (the clock jumps to
-\* fallbackBy), the escalation's appealDecideBy in Escalated. Both profiles refuse terms out of order: core's
+\* fallbackBy), the escalation's appealDecideBy in Escalated, the grace period's end in Rejected (the
+\* expiry_ignores_grace bug leaves rejectGraceSec out of the sum). Both profiles refuse terms out of order: core's
 \* validateTiming for SimChain, agreeAndFund on the contract (ADR-0031 section 6, SC-5). The late_judge_by bug
 \* drops that refusal: a judgeBy after the expiry lets it pass while the primary is still on time.
 \* Only funded commitments track it: after the payout nothing is held. Not fair: time may never get there.
 ExpiryDue(c) ==
   \/ esc[c] = "Held" /\ clk[c] >= 3
-  \/ esc[c] \in Funded \ {"Held"} /\ ~OnTime(c)
+  \/ esc[c] \in Funded \ {"Held", "Rejected"} /\ ~OnTime(c)
+  \/ esc[c] = "Rejected" /\ (escClk[c] >= 1 \/ Bug = "expiry_ignores_grace")
   \/ Bug = "late_judge_by" /\ esc[c] = "Delivered"
 
 TickExpiry(c) ==
@@ -511,7 +664,7 @@ TickExpiry(c) ==
   /\ cppExp' = [cppExp EXCEPT ![c] = TRUE]
   /\ clk' = IF OnTime(c) THEN clk ELSE [clk EXCEPT ![c] = 5]
   /\ Act("tick", {}, c)
-  /\ UNCHANGED <<esc, via, escClk, key, led, down, money, cppRec>>
+  /\ UNCHANGED <<esc, via, escClk, key, led, down, money, cppRec, dlv>>
 
 \* The payer's reclaim on CPP (AuthCaptureEscrow.reclaim, the payer only, from authorizationExpiry), outside the
 \* rules contract: the whole hold goes back to the payment address, which is the only address that can call it
@@ -520,18 +673,18 @@ CppReclaim(c) ==
   /\ Can(PayAddr)
   /\ esc[c] \in Funded /\ cppExp[c] /\ ~cppRec[c]
   /\ cppRec' = [cppRec EXCEPT ![c] = TRUE]
-  /\ wallet' = [wallet EXCEPT ![PayAddr] = @ + Hold]
+  /\ wallet' = [wallet EXCEPT ![PayAddr] = @ + HeldNow(c)]
   /\ UNCHANGED fees
-  /\ Debit(c, Hold)
+  /\ Debit(c, HeldNow(c))
   /\ UNCHANGED <<reason, decider>>
   /\ Act("cpp_reclaim", {PayAddr}, c)
-  /\ UNCHANGED <<esc, via, clk, escClk, key, down, cppExp>>
+  /\ UNCHANGED <<esc, via, clk, escClk, key, down, cppExp, dlv>>
 
 Crash ==
   /\ Halted # "none" /\ down = "none"
   /\ \E a \in (IF Halted = "any" THEN Named ELSE {Halted}) : down' = a
   /\ Act("crash", {}, CHOOSE c \in C : TRUE)
-  /\ UNCHANGED <<esc, via, clk, escClk, key, led, money, cppv>>
+  /\ UNCHANGED <<esc, via, clk, escClk, key, led, money, cppv, dlv>>
 
 Outcomes == {"accept", "reject", "escalate"}
 
@@ -539,10 +692,13 @@ Next ==
   \/ Crash
   \/ \E c \in C :
        \/ Offer(c) \/ AdjAccept(c) \/ Agree(c) \/ Fund(c) \/ Deliver(c)
-       \/ EarlyAccept(c) \/ OperatorEarlyAccept(c) \/ ReleaseKeyLate(c)
+       \/ Cure(c)
+       \/ \E m \in Accepts : EarlyAccept(c, m) \/ SignAhead(c, m)
+       \/ \E m \in Splits : MutualSettle(c, m) \/ SignAhead(c, m)
+       \/ OperatorEarlyAccept(c) \/ ReleaseKeyLate(c)
        \/ \E o \in Outcomes : DecidePrimary(c, o) \/ DecideFallback(c, o) \/ DecideEscalated(c, o)
-       \/ \E s \in 0..Price, k \in BOOLEAN : MutualSettle(c, s, k)
        \/ Expire(c) \/ Reclaim(c) \/ TriggerFallback(c) \/ TriggerDefault(c) \/ ApplyDefault(c)
+       \/ TriggerRefund(c)
        \/ TickAbs(c) \/ TickEsc(c)
        \/ TickExpiry(c) \/ CppReclaim(c)
 
@@ -554,7 +710,7 @@ Fairness ==
   /\ \A c \in C :
        /\ WF_vars(TickAbs(c)) /\ WF_vars(TickEsc(c))
        /\ WF_vars(Expire(c)) /\ WF_vars(Reclaim(c)) /\ WF_vars(TriggerFallback(c))
-       /\ WF_vars(TriggerDefault(c)) /\ WF_vars(ApplyDefault(c))
+       /\ WF_vars(TriggerDefault(c)) /\ WF_vars(ApplyDefault(c)) /\ WF_vars(TriggerRefund(c))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -570,6 +726,7 @@ TypeOK ==
   /\ reason \in [C -> Reasons] /\ decider \in [C -> {"none"} \cup Adjs]
   /\ wallet \in [Holders -> Int] /\ escrow \in [C -> Int] /\ fees \in [Adjs -> Int]
   /\ cppExp \in [C -> BOOLEAN] /\ cppRec \in [C -> BOOLEAN]
+  /\ posted \in [C -> {"none", "live", "returned"}] /\ msg \in [C -> Msg \cup {NoMsg}]
 
 \* No posting creates or destroys a unit.
 Conservation == Total = InitialTotal
@@ -579,22 +736,42 @@ NonNegative ==
   /\ \A a \in Adjs : fees[a] >= 0
   /\ \A c \in C : escrow[c] >= 0
 
-\* Each escrow is paid out at most once.
-SettleOnce == \A c \in C : moves[c] <= 1
+\* A reject under a grace period decided the deal: the fee went to the decider then, and the price moves apart from it.
+RejectedWithGrace(c) ==
+  c \in Grace /\ decider[c] # "none" /\ ~(esc[c] = "Released" /\ reason[c] = "decided")
 
-\* The escrow holds price + fee exactly while funded and undecided, and nothing otherwise. After the payer's
-\* CPP reclaim (T-337) it holds nothing although the stage is still funded, until a timeout closes the deal.
-EscrowMatchesState == \A c \in C : escrow[c] = IF esc[c] \in Funded /\ ~cppRec[c] THEN Hold ELSE 0
+\* Each escrow is paid out at most once. After a reject with a grace period it pays twice: the fee at the reject, and
+\* the price once, later.
+SettleOnce ==
+  \A c \in C : moves[c] <= IF RejectedWithGrace(c) /\ (esc[c] # "Rejected" \/ cppRec[c]) THEN 2 ELSE 1
+
+\* The escrow holds price + fee exactly while funded and undecided, the price alone during a grace period, and nothing
+\* otherwise. After the payer's CPP reclaim (T-337) it holds nothing although the stage is still funded, until a
+\* timeout closes the deal.
+EscrowMatchesState == \A c \in C : escrow[c] = IF esc[c] \in Funded /\ ~cppRec[c] THEN HeldNow(c) ELSE 0
 
 \* CPP's expiry comes only after every deadline a capture could still meet (EXPIRY_MARGIN's purpose). It rests on
 \* the refusal of out-of-order deadlines, and fails under late_judge_by.
 ExpiryAfterCaptures ==
-  \A c \in C : cppExp[c] => ~OnTime(c) /\ (esc[c] = "Held" => clk[c] >= 3)
+  \A c \in C : cppExp[c] => /\ ~OnTime(c)
+                           /\ (esc[c] = "Held" => clk[c] >= 3)
+                           /\ (esc[c] = "Rejected" => escClk[c] >= 1)
 
 \* What the phase-one profile never reaches (ADR-0031): no recorded offer expiry, and no Defaulted state between
 \* the default's trigger and its refund.
 PhaseOneCuts ==
   P1 => \A c \in C : esc[c] \notin {"Expired", "Defaulted"}
+
+\* The delivery fits the stage (ADR-0062). A deal under judgment, or with a rejected price held, has a live delivery:
+\* work the primary returned is never judged again. In Held nothing is live: no delivery, or a returned one.
+DeliveryFitsStage ==
+  \A c \in C : /\ esc[c] \in {"Delivered", "FallbackJudging", "Escalated", "Rejected"} => posted[c] = "live"
+               /\ esc[c] = "Held" => posted[c] # "live"
+               /\ esc[c] \in PreFunded => posted[c] = "none"
+
+\* A price is held after a reject only where the terms say so, with the decider recorded and no key released.
+GraceOnlyByTerms ==
+  \A c \in C : esc[c] = "Rejected" => c \in Grace /\ decider[c] # "none" /\ reason[c] = "open" /\ ~key[c]
 
 \* The two addresses hold the money (ADR-0033). Whatever left escrow[c] reached the payment address, the payout
 \* address or a fee account: the ledger counts only those, so a unit paid anywhere else leaves this sum short.
@@ -608,20 +785,27 @@ Decider(c) == IF via[c] = "escalation" THEN "appeal" ELSE via[c]
 \* The money matches how the deal closed. The payment address received every refund, the reclaim on the escrow
 \* after its expiry among them; the payout address received every payment to the seller; the adjudicator that
 \* decided received the fee, and no other adjudicator received anything.
+\* After a reject with a grace period the decider keeps its fee however the price then moves.
+JudgeFee(c) == IF decider[c] = "none" THEN NoFees ELSE OnlyFee(decider[c])
 PaidAsClosed ==
   \A c \in C :
     LET o == out[c]
         decided == via[c] \in {"primary", "fallback", "escalation"}
         refundedWhole == via[c] \in {"reclaim", "default_fb", "default_esc"}
+        late == RejectedWithGrace(c)
     IN IF cppRec[c]
-         THEN o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
-         ELSE /\ esc[c] \notin MoneyDone => o = [pay |-> 0, payout |-> 0, fee |-> NoFees]
-              /\ esc[c] = "Released" => \/ decided /\ o = [pay |-> 0, payout |-> Price, fee |-> OnlyFee(Decider(c))]
-                                        \/ via[c] = "early" /\ o = [pay |-> Fee, payout |-> Price, fee |-> NoFees]
+         THEN o = [pay |-> IF late THEN Price ELSE Hold, payout |-> 0, fee |-> JudgeFee(c)]
+         ELSE /\ esc[c] \notin MoneyDone \cup {"Rejected"} => o = [pay |-> 0, payout |-> 0, fee |-> NoFees]
+              /\ esc[c] = "Rejected" => o = [pay |-> 0, payout |-> 0, fee |-> JudgeFee(c)]
+              /\ esc[c] = "Released" =>
+                   \/ decided /\ o = [pay |-> 0, payout |-> Price, fee |-> OnlyFee(Decider(c))]
+                   \/ via[c] = "early" /\ o = [pay |-> Fee, payout |-> Price, fee |-> NoFees]
+                   \/ via[c] = "after_reject" /\ late /\ o = [pay |-> 0, payout |-> Price, fee |-> JudgeFee(c)]
               /\ esc[c] = "Refunded" => \/ decided /\ o = [pay |-> Price, payout |-> 0, fee |-> OnlyFee(Decider(c))]
                                         \/ refundedWhole /\ o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
-              /\ esc[c] = "Settled" => /\ via[c] = "mutual" /\ o.fee = NoFees
-                                       /\ o.payout \in 0..Price /\ o.pay = Hold - o.payout
+              /\ esc[c] = "Settled" => /\ via[c] = "mutual" /\ o.fee = JudgeFee(c)
+                                       /\ o.payout \in 0..Price
+                                       /\ o.pay = (IF late THEN Price ELSE Hold) - o.payout
 
 \* A default refunds the buyer: the payment address has the whole hold back, the seller's payout address and the
 \* adjudicators got nothing from the escrow.
@@ -630,15 +814,18 @@ DefaultRefundsBuyer ==
                  => out[c] = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
 
 \* The stored closing reason and decider keep the rules of the state model (section 9.2). The reason is "open"
-\* exactly while the deal is not closed. A decider is named exactly when the reason is "decided". The reason fixes
-\* the stage: a decision gives Released or Refunded, an early accept Released, a settlement Settled, a reclaim and a
-\* default Refunded.
+\* exactly while the deal is not closed. A decider is named when the reason is "decided", and from a reject with a
+\* grace period on, however the deal then closes. The reason fixes the stage: a decision gives Released or Refunded,
+\* an early accept and an accept after a reject Released, a settlement Settled, a reclaim and a default Refunded.
 ReasonRules ==
   \A c \in C :
     /\ reason[c] = "open" <=> esc[c] \notin MoneyDone
-    /\ decider[c] # "none" <=> reason[c] = "decided"
+    /\ (reason[c] \in {"decided", "accepted_after_reject"} \/ esc[c] = "Rejected") => decider[c] # "none"
+    /\ decider[c] # "none" => \/ reason[c] = "decided"
+                              \/ /\ c \in Grace
+                                 /\ reason[c] \in {"accepted_after_reject", "settled"} \/ esc[c] = "Rejected"
     /\ reason[c] = "decided" => esc[c] \in {"Released", "Refunded"}
-    /\ reason[c] = "accepted_early" => esc[c] = "Released"
+    /\ reason[c] \in {"accepted_early", "accepted_after_reject"} => esc[c] = "Released"
     /\ reason[c] = "settled" => esc[c] = "Settled"
     /\ reason[c] \in {"reclaimed", "defaulted"} => esc[c] = "Refunded"
 
@@ -646,22 +833,26 @@ ReasonRules ==
 \* to the payout address on a release and to the payment address on a refund, and the fee went to the stored
 \* decider's account and to no other. Accepted early: the price to the payout address, the fee back to the payment
 \* address. Settled: the price split between the two, the fee back, no fee account paid. Reclaimed or defaulted: the
-\* whole hold back to the payment address. A deal whose hold the payment address reclaimed on the escrow is open, or
-\* closed by a timeout, and that address has the whole hold.
+\* whole hold back to the payment address. Accepted after a reject, or settled after one: the price as above, and the fee
+\* stays with the stored decider. A deal whose hold the payment address reclaimed on the escrow is open, or
+\* closed by a timeout, and that address has the whole hold, or the price where a reject paid the fee first.
 ReasonMatchesMoney ==
   \A c \in C :
     LET o == out[c]
         r == reason[c]
         d == decider[c]
     IN IF cppRec[c]
-         THEN r \in {"open", "reclaimed", "defaulted"} /\ o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
-         ELSE /\ r = "open" => o = [pay |-> 0, payout |-> 0, fee |-> NoFees]
+         THEN \/ d = "none" /\ r \in {"open", "reclaimed", "defaulted"} /\ o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
+              \/ d # "none" /\ r \in {"open", "decided"} /\ o = [pay |-> Price, payout |-> 0, fee |-> OnlyFee(d)]
+         ELSE /\ r = "open" => o = [pay |-> 0, payout |-> 0, fee |-> JudgeFee(c)]
               /\ r = "decided" => /\ d \in Adjs
                                   /\ o = IF esc[c] = "Released"
                                            THEN [pay |-> 0, payout |-> Price, fee |-> OnlyFee(d)]
                                            ELSE [pay |-> Price, payout |-> 0, fee |-> OnlyFee(d)]
               /\ r = "accepted_early" => o = [pay |-> Fee, payout |-> Price, fee |-> NoFees]
-              /\ r = "settled" => o.fee = NoFees /\ o.payout \in 0..Price /\ o.pay = Hold - o.payout
+              /\ r = "accepted_after_reject" => d \in Adjs /\ o = [pay |-> 0, payout |-> Price, fee |-> OnlyFee(d)]
+              /\ r = "settled" => /\ o.fee = JudgeFee(c) /\ o.payout \in 0..Price
+                                  /\ o.pay = (IF d = "none" THEN Hold ELSE Price) - o.payout
               /\ r \in {"reclaimed", "defaulted"} => o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
 
 \* A signing address that is apart from its money address holds nothing, at any step.
@@ -691,24 +882,32 @@ DefaultDue(c) == (esc[c] = "FallbackJudging" /\ clk[c] >= 5) \/ (esc[c] = "Escal
 
 \* Every signer the step names was able to act: an actor that has crashed signs nothing. The checks below read
 \* the signers a step records; this ties that record to the actors. It bites only where an actor halts.
-Signed == \A a \in act'.signers : Can(a)
+\* A message signed ahead counts for its own signers: they signed it while they could act.
+Signed ==
+  \A a \in act'.signers :
+    Can(a) \/ (act'.msg # NoMsg /\ msg[act'.c] = act'.msg /\ a \in MsgSigners(act'.msg))
 
 \* A decision by the adjudicator whose turn it is, on time, with the beacon for the fallback and the appeal
-\* adjudicator. Phase one: also the primary's decision in Held, with the seller's signature on the delivery it
-\* carries, before deliverBy.
+\* adjudicator. Phase one: also the primary's accept in Held, with the seller's signature on the delivery it carries,
+\* before deliverBy.
 DecisionOK(c) ==
   /\ act'.name = "decide"
   /\ \/ /\ act'.signers = {Turn(c)} /\ OnTime(c)
         /\ Turn(c) # "primary" => Can("beacon")
-     \/ P1 /\ act'.signers = {"primary", "seller"} /\ esc[c] = "Held" /\ clk[c] < 3
+     \/ P1 /\ act'.signers = {"primary", "seller"} /\ esc[c] = "Held" /\ clk[c] < 3 /\ esc'[c] = "Released"
 
 EscrowDebitOK(c) ==
   /\ act'.c = c
   /\ \/ DecisionOK(c)
-     \/ act'.name = "early_accept" /\ act'.signers = {"buyer"} /\ esc[c] = "Delivered"
+     \/ /\ act'.name = "early_accept" /\ act'.signers = {"buyer"}
+        /\ \/ esc[c] = "Delivered"
+           \/ esc[c] = "Held" /\ posted[c] = "returned"
+           \/ esc[c] = "Rejected" /\ escClk[c] < 1
      \* Phase one: an early accept that carries the seller-signed delivery, before deliverBy.
      \/ P1 /\ act'.name = "early_accept" /\ act'.signers = {"buyer", "seller"} /\ esc[c] = "Held" /\ clk[c] < 3
-     \/ act'.name = "mutual_settle" /\ act'.signers = Parties /\ esc[c] \in Settleable
+     \/ /\ act'.name = "mutual_settle" /\ act'.signers = Parties /\ esc[c] \in Settleable
+        /\ esc[c] = "Rejected" => escClk[c] < 1
+     \/ act'.name = "trigger_refund" /\ esc[c] = "Rejected" /\ escClk[c] >= 1
      \/ act'.name = "reclaim" /\ esc[c] = "Held" /\ clk[c] >= 3
      \/ ~P1 /\ act'.name = "apply_default" /\ esc[c] = "Defaulted"
      \/ P1 /\ act'.name = "trigger_default" /\ DefaultDue(c)
@@ -741,6 +940,20 @@ DecidedVia(c) == CASE esc[c] \in {"Held", "Delivered"} -> "primary"
                    [] esc[c] = "Escalated" -> "escalation"
                    [] OTHER -> "na"
 
+\* A cure: the primary alone, on its own turn, before deliverBy. Phase one: also in Held, with the seller's signature
+\* on the delivery it carries.
+CureOK(c) ==
+  /\ act'.name = "cure" /\ clk[c] < 3
+  /\ \/ esc[c] = "Delivered" /\ act'.signers = {"primary"}
+     \/ P1 /\ esc[c] = "Held" /\ act'.signers = {"primary", "seller"}
+
+\* The deal's delivery changes only when the seller's lands before deliverBy, or when the primary returns it.
+DeliveryChangeOK(c) ==
+  /\ act'.c = c
+  /\ \/ /\ posted'[c] = "live" /\ esc[c] = "Held" /\ clk[c] < 3 /\ "seller" \in act'.signers
+        /\ act'.name \in {"deliver", "decide", "early_accept"}
+     \/ posted'[c] = "returned" /\ CureOK(c)
+
 StageChangeOK(c) ==
   LET a == esc[c]
       b == esc'[c]
@@ -753,11 +966,20 @@ StageChangeOK(c) ==
         \/ a = "Agreed" /\ b = "Held" /\ n = "fund" /\ s = {PayAddr} /\ clk[c] < FundBy
         \/ a = "Held" /\ b = "Delivered" /\ n = "deliver" /\ s = {"seller"} /\ clk[c] < 3
         \/ a # "Escalated" /\ b = "Escalated" /\ DecisionOK(c) /\ via'[c] = via[c]
-        \/ b \in {"Released", "Refunded"} /\ DecisionOK(c) /\ via'[c] = DecidedVia(c)
+        \/ a = "Delivered" /\ b = "Held" /\ CureOK(c) /\ via'[c] = via[c]
+        \/ b = "Released" /\ DecisionOK(c) /\ via'[c] = DecidedVia(c)
+        \/ b = "Refunded" /\ DecisionOK(c) /\ c \notin Grace /\ via'[c] = DecidedVia(c)
+        \/ b = "Rejected" /\ DecisionOK(c) /\ c \in Grace /\ via'[c] = via[c] /\ escClk'[c] = 0
+        \/ /\ a = "Rejected" /\ b = "Released" /\ n = "early_accept" /\ s = {"buyer"} /\ escClk[c] < 1
+           /\ via'[c] = "after_reject"
+        \/ /\ a = "Rejected" /\ b = "Refunded" /\ n = "trigger_refund" /\ escClk[c] >= 1
+           /\ via'[c] = ViaOfDecider(decider[c])
         \/ /\ b = "Released" /\ n = "early_accept" /\ via'[c] = "early"
            /\ \/ a = "Delivered" /\ s = {"buyer"}
+              \/ a = "Held" /\ posted[c] = "returned" /\ s = {"buyer"}
               \/ P1 /\ a = "Held" /\ s = {"buyer", "seller"} /\ clk[c] < 3
-        \/ a \in Settleable /\ b = "Settled" /\ n = "mutual_settle" /\ s = Parties /\ via'[c] = "mutual"
+        \/ /\ a \in Settleable /\ b = "Settled" /\ n = "mutual_settle" /\ s = Parties /\ via'[c] = "mutual"
+           /\ a = "Rejected" => escClk[c] < 1
         \/ a = "Held" /\ b = "Refunded" /\ n = "reclaim" /\ clk[c] >= 3 /\ via'[c] = "reclaim"
         \/ a = "Delivered" /\ b = "FallbackJudging" /\ n = "trigger_fallback" /\ clk[c] >= 4 /\ via'[c] = via[c]
         \/ /\ DefaultDue(c) /\ n = "trigger_default" /\ b = (IF P1 THEN "Refunded" ELSE "Defaulted")
@@ -766,19 +988,41 @@ StageChangeOK(c) ==
         \/ /\ ~P1 /\ b = "Expired" /\ n = "expire" /\ via'[c] = via[c]
            /\ (a \in {"Offered", "AcceptedByAdjudicator"} /\ clk[c] >= 1) \/ (a = "Agreed" /\ clk[c] >= 2)
      \* The stored reason and decider are written by the step that closes the deal, and say which step it was.
-     /\ b \notin MoneyDone => reason'[c] = "open" /\ decider'[c] = "none"
+     /\ b \notin MoneyDone => reason'[c] = "open" /\ decider'[c] = (IF b = "Rejected" THEN DeciderOfTurn(c) ELSE "none")
      /\ b \in MoneyDone =>
           \/ n = "decide" /\ reason'[c] = "decided" /\ decider'[c] = DeciderOfTurn(c)
-          \/ n = "early_accept" /\ reason'[c] = "accepted_early" /\ decider'[c] = "none"
-          \/ n = "mutual_settle" /\ reason'[c] = "settled" /\ decider'[c] = "none"
+          \/ n = "early_accept" /\ a # "Rejected" /\ reason'[c] = "accepted_early" /\ decider'[c] = "none"
+          \/ n = "early_accept" /\ a = "Rejected" /\ reason'[c] = "accepted_after_reject" /\ decider'[c] = decider[c]
+          \/ n = "mutual_settle" /\ reason'[c] = "settled" /\ decider'[c] = (IF a = "Rejected" THEN decider[c] ELSE "none")
+          \/ n = "trigger_refund" /\ reason'[c] = "decided" /\ decider'[c] = decider[c]
           \/ n = "reclaim" /\ reason'[c] = "reclaimed" /\ decider'[c] = "none"
           \/ n \in {"trigger_default", "apply_default"} /\ reason'[c] = "defaulted" /\ decider'[c] = "none"
 
 AuthorizedSteps ==
   [][/\ Signed
+     /\ act'.name = "cure" => CureOK(act'.c)
      /\ \A c \in C : /\ esc'[c] # esc[c] => StageChangeOK(c)
+                     /\ posted'[c] # posted[c] => DeliveryChangeOK(c)
                      /\ via'[c] # via[c] => esc'[c] # esc[c]
                      /\ (reason'[c] # reason[c] \/ decider'[c] # decider[c]) => esc'[c] # esc[c]]_vars
+
+\* A message does what its signers signed, and nothing else (D140, ADR-0029, ADR-0062). It lands on the side of a
+\* reject it names. It names the deal's own delivery, or in Held none or late work nobody posted, and never a delivery
+\* that another one has replaced. After a cure, late work settles only with its key and from deliverBy. A settlement
+\* pays the seller the share it names and releases the key only if it says so.
+MessageFits ==
+  [][act'.name \in {"early_accept", "mutual_settle"} =>
+       LET c == act'.c
+           m == act'.msg
+       IN /\ m.after = (esc[c] = "Rejected")
+          /\ CASE m.names = "posted" -> posted[c] # "none"
+               [] m.names = "nothing" -> m.kind = "split" /\ esc[c] = "Held" /\ posted[c] = "none" /\ ~m.key
+               [] m.names = "unposted" /\ m.kind = "accept" -> P1 /\ esc[c] = "Held" /\ clk[c] < 3
+               [] m.names = "unposted" /\ m.kind = "split" ->
+                    esc[c] = "Held" /\ (posted[c] = "none" \/ (m.key /\ clk[c] >= 3))
+               [] OTHER -> FALSE
+          /\ wallet'[PayoutAddr] - wallet[PayoutAddr] = m.share
+          /\ key'[c] = m.key]_vars
 
 \* The payment address funds the hold (ADR-0033): whatever enters an escrow leaves the payment address in the same
 \* step, a funding it signed, and no other holder's balance changes.
@@ -802,6 +1046,15 @@ FirstDecisionFinal ==
             /\ escrow'[c] = escrow[c] /\ out'[c] = out[c]
             /\ reason'[c] = reason[c] /\ decider'[c] = decider[c]
             /\ (act'.c = c) => (wallet' = wallet /\ fees' = fees)]_vars
+
+\* A reject is the last decision (ADR-0048). During its grace period only the price can still move: the decider and
+\* what each adjudicator was paid never change again, and no adjudicator decides or returns the work.
+RejectStands ==
+  [][\A c \in C :
+       esc[c] = "Rejected"
+         => /\ decider'[c] = decider[c] /\ out'[c].fee = out[c].fee
+            /\ esc'[c] \in {"Rejected"} \cup MoneyDone
+            /\ (act'.c = c) => act'.name \notin {"decide", "cure"}]_vars
 
 \* An offer whose funding deadline has passed never funds: no later step revives it. In phase one this stands in
 \* for the Expire step the contract no longer has.
@@ -853,10 +1106,8 @@ W_RefundedByFallback == ~Some(LAMBDA c : Did("decide", "FallbackJudging", c) /\ 
 W_EscalatedByFallback == ~Some(LAMBDA c : Did("decide", "FallbackJudging", c) /\ esc[c] = "Escalated")
 W_ReleasedOnEscalation == ~Some(LAMBDA c : Did("decide", "Escalated", c) /\ esc[c] = "Released" /\ via[c] = "escalation")
 W_RefundedOnEscalation == ~Some(LAMBDA c : Did("decide", "Escalated", c) /\ esc[c] = "Refunded" /\ via[c] = "escalation")
-\* Phase one: the primary's decision carries the delivery from Held.
+\* Phase one: the primary's accept carries the delivery from Held.
 W_ReleasedCarryingDelivery == ~Some(LAMBDA c : Did("decide", "Held", c) /\ esc[c] = "Released")
-W_RefundedCarryingDelivery == ~Some(LAMBDA c : Did("decide", "Held", c) /\ esc[c] = "Refunded")
-W_EscalatedCarryingDelivery == ~Some(LAMBDA c : Did("decide", "Held", c) /\ esc[c] = "Escalated")
 \* Timeouts.
 W_Reclaimed == ~Some(LAMBDA c : Did("reclaim", "Held", c))
 W_FallbackTriggered == ~Some(LAMBDA c : Did("trigger_fallback", "Delivered", c) /\ clk[c] = 4)
@@ -881,6 +1132,30 @@ W_ClosedAfterEscrowReclaim == ~Some(LAMBDA c : cppRec[c] /\ esc[c] = "Refunded")
 W_BothClosed == ~(\A c \in C : esc[c] \in MoneyDone)
 \* An actor crashed and a funded deal still closed (the halting configs are not empty of crashes).
 W_ClosedAfterCrash == ~(down # "none" /\ Some(LAMBDA c : esc[c] \in MoneyDone))
+\* Cure (ADR-0062): a delivery returned, posted or carried by the cure; another delivered after it; and each way a deal
+\* closes on returned work.
+W_ReturnedForCure == ~Some(LAMBDA c : Did("cure", "Delivered", c))
+W_ReturnedCarryingDelivery == ~Some(LAMBDA c : Did("cure", "Held", c))
+W_DeliveredAgain == ~Some(LAMBDA c : Did("deliver", "Held", c) /\ act.was = "returned")
+W_ReclaimedAfterReturn == ~Some(LAMBDA c : Did("reclaim", "Held", c) /\ act.was = "returned")
+W_AcceptedReturnedWork == ~Some(LAMBDA c : Did("early_accept", "Held", c) /\ act.was = "returned" /\ act.msg.names = "posted")
+W_SettledOnReturnedWork == ~Some(LAMBDA c : Did("mutual_settle", "Held", c) /\ act.was = "returned" /\ act.msg.names = "posted")
+W_SettledLateWorkAfterReturn ==
+  ~Some(LAMBDA c : Did("mutual_settle", "Held", c) /\ act.was = "returned" /\ act.msg.names = "unposted" /\ key[c])
+\* Grace (ADR-0048): a reject by each adjudicator that holds the price, and each way the price then moves.
+W_HeldByPrimary == ~Some(LAMBDA c : Did("decide", "Delivered", c) /\ esc[c] = "Rejected")
+W_HeldByFallback == ~Some(LAMBDA c : Did("decide", "FallbackJudging", c) /\ esc[c] = "Rejected")
+W_HeldOnEscalation == ~Some(LAMBDA c : Did("decide", "Escalated", c) /\ esc[c] = "Rejected")
+W_AcceptedAfterReject == ~Some(LAMBDA c : Did("early_accept", "Rejected", c))
+W_SettledAfterReject == ~Some(LAMBDA c : Did("mutual_settle", "Rejected", c))
+W_RefundedAfterGrace == ~Some(LAMBDA c : Did("trigger_refund", "Rejected", c) /\ ~cppRec[c])
+W_ReclaimedOnEscrowAfterReject == ~Some(LAMBDA c : Did("cpp_reclaim", "Rejected", c))
+\* Messages signed ahead (Presign): one lands after its signer halted, before and after a reject; one is left naming
+\* work that another delivery has replaced.
+W_LandedAfterSignerHalted == ~Some(LAMBDA c : Did("early_accept", "Delivered", c) /\ down = "buyer")
+W_LandedInGraceAfterSignerHalted == ~Some(LAMBDA c : Did("early_accept", "Rejected", c) /\ down = "buyer")
+W_OlderMessageLeftOver == ~Some(LAMBDA c : msg[c].names = "older" /\ esc[c] = "Delivered")
+W_EarlierMessageAfterReject == ~Some(LAMBDA c : esc[c] = "Rejected" /\ msg[c] # NoMsg /\ ~msg[c].after)
 \* Full profile only: what phase one cuts is still reached here.
 W_OfferExpired == ~Some(LAMBDA c : esc[c] = "Expired")
 W_DefaultApplied == ~Some(LAMBDA c : Did("apply_default", "Defaulted", c))
