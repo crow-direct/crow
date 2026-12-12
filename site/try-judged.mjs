@@ -9776,7 +9776,11 @@ const TYPES = {
 			"disputeFallbackSec"
 		].map((n) => f(n, "uint64"))
 	],
-	Settlement: [f("mode", "string"), f("token", "string")],
+	Settlement: [
+		f("mode", "string"),
+		f("token", "string"),
+		f("release", "string")
+	],
 	Remedy: [f("onReject", "string")],
 	Disclosure: [f("level", "string")],
 	CommitmentTerms: [
@@ -9854,6 +9858,8 @@ const TYPES = {
 		f("plaintextSha256", "string"),
 		f("plaintextMime", "string"),
 		f("encryptedKeys", "EncryptedKey[]"),
+		f("buyerSealedKeyHash", "bytes32"),
+		f("proofs", "bytes[]"),
 		f("submittedAt", "uint64")
 	],
 	Appeal: [
@@ -9950,12 +9956,14 @@ const TYPES = {
 		...exp
 	]
 };
-const without = (type, field) => TYPES[type].filter((x) => x.name !== field);
+const without = (type, ...fields) => TYPES[type].filter((x) => !fields.includes(x.name));
 const PAST_TYPES = {
 	...TYPES,
 	Timing: without("Timing", "rejectGraceSec"),
 	EarlyAccept: without("EarlyAccept", "afterReject"),
-	MutualSettlement: without("MutualSettlement", "afterReject")
+	MutualSettlement: without("MutualSettlement", "afterReject"),
+	Settlement: without("Settlement", "release"),
+	Delivery: without("Delivery", "buyerSealedKeyHash", "proofs")
 };
 const DEFAULT_TIMING = {
 	offerExpiresInSec: 900,
@@ -10028,7 +10036,7 @@ const termsMessage = (t) => ({
 		disputeFallbackSec: 0n
 	}
 });
-const typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" || ["EarlyAccept", "MutualSettlement"].includes(primaryType) && message.afterReject === void 0 ? PAST_TYPES : TYPES;
+const typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" || ["EarlyAccept", "MutualSettlement"].includes(primaryType) && message.afterReject === void 0 || primaryType === "Delivery" && message.buyerSealedKeyHash === void 0 ? PAST_TYPES : TYPES;
 const commitmentIdOf = (t) => hashStruct({
 	types: typesOf("CommitmentTerms", t),
 	primaryType: "CommitmentTerms",
@@ -10182,7 +10190,8 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 		},
 		settlement: {
 			mode: "guaranteed_on_decision",
-			token: r.price.token
+			token: r.price.token,
+			release: r.release ?? "on_decision_and_key"
 		},
 		remedy: { onReject: "full_refund" },
 		disclosure: { level: "public" },
@@ -10339,6 +10348,8 @@ function expected(intent, op, now) {
 			plaintextSha256: intent.plaintextSha256,
 			plaintextMime: t.deliverable.format,
 			encryptedKeys: intent.encryptedKeys,
+			buyerSealedKeyHash: committedKeyHash(t, intent.encryptedKeys),
+			proofs: [],
 			submittedAt: near(op.submittedAt, 600, 60, "submittedAt")
 		};
 		return {
@@ -10506,8 +10517,51 @@ function verifyPrepared(prepared, intent, me, domain, settlementNowMs) {
 		slots
 	};
 }
-const deliveryHashOf = (d) => hashStruct({
+const sealedKeyHashOf = (recipient, k) => hashStruct({
 	types: TYPES,
+	primaryType: "EncryptedKey",
+	data: {
+		recipient,
+		scheme: k.scheme,
+		ciphertext: k.ciphertext,
+		unlock: {
+			kind: "",
+			round: 0n
+		}
+	}
+});
+const committedKeyHash = (t, keys) => {
+	const mine = keys.find((k) => String(k.recipient).toLowerCase() === String(t.buyer).toLowerCase());
+	return mine ? sealedKeyHashOf(t.buyer, mine) : `0x${"0".repeat(64)}`;
+};
+async function sealForBuyer(key, t) {
+	const pk = new Uint8Array(Buffer.from(t.buyerEncryptionPublicKey, "base64url"));
+	const material = await crypto.subtle.importKey("raw", new Uint8Array(key), "HKDF", false, ["deriveBits"]);
+	const info = new Uint8Array([
+		...new TextEncoder().encode("holdback/derived-seal/1"),
+		0,
+		...hexBytes(t.buyer),
+		...pk
+	]);
+	const okm = new Uint8Array(await crypto.subtle.deriveBits({
+		name: "HKDF",
+		hash: "SHA-256",
+		salt: hexBytes(commitmentIdOf(t)),
+		info
+	}, material, 448));
+	const eph = import_nacl_fast.default.box.keyPair.fromSecretKey(okm.slice(0, 32)), nonce = okm.slice(32);
+	return {
+		recipient: t.buyer,
+		scheme: "x25519-xsalsa20poly1305",
+		ciphertext: b64u(new Uint8Array([
+			...eph.publicKey,
+			...nonce,
+			...import_nacl_fast.default.box(new Uint8Array(key), nonce, pk, eph.secretKey)
+		]))
+	};
+}
+const deliveryHashOf = (d) => hashStruct({
+	types: typesOf("Delivery", d),
 	primaryType: "Delivery",
 	data: {
 		...d,
@@ -10541,6 +10595,7 @@ async function openOwnEnvelope(x) {
 	if (hash !== String(x.recorded?.deliveryHash).toLowerCase()) refuse$1(`the delivery you were handed (${hash}) is not the one the settlement layer holds (${x.recorded?.deliveryHash}); ask the seller for the signed delivery it submitted`);
 	const mine = d.encryptedKeys.filter((k) => String(k.recipient).toLowerCase() === String(t.buyer).toLowerCase());
 	if (mine.length !== 1) refuse$1(mine.length ? "the delivery has more than one envelope for you; which one is released is not yours to choose" : "the delivery has no envelope for you");
+	if (d.buyerSealedKeyHash !== void 0 && sealedKeyHashOf(t.buyer, mine[0]) !== String(d.buyerSealedKeyHash).toLowerCase()) refuse$1("your envelope is not the key the delivery commits to you (buyerSealedKeyHash): the settlement layer would release no key for it");
 	const env = Buffer.from(String(mine[0].ciphertext), "base64url");
 	const key = mine[0].scheme === "x25519-xsalsa20poly1305" && env.length === 104 ? import_nacl_fast.default.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), x.encryptionSecretKey) : null;
 	if (!key || key.length !== 32) refuse$1("your envelope does not open with your encryption key: the seller sealed it to another key. Do not accept early; an adjudicator's decision re-seals the key to your terms key");
@@ -10758,7 +10813,8 @@ function privateOfferTerms(x) {
 		},
 		settlement: {
 			mode: "guaranteed_on_decision",
-			token: x.price.token
+			token: x.price.token,
+			release: x.release ?? "on_decision_and_key"
 		},
 		remedy: { onReject: "full_refund" },
 		disclosure: { level },
@@ -11283,7 +11339,7 @@ var Agent = class Agent {
 		}, aes, bytes(plaintext)))]);
 		const stored = await this.call("POST", "/v1/ciphertext", ciphertext);
 		if (stored.id !== await sha(ciphertext)) throw new Error("the store answered another hash");
-		const encryptedKeys = recipients.map((r) => {
+		const encryptedKeys = recipients.slice(0, 3).map((r) => {
 			const eph = import_nacl_fast.default.box.keyPair();
 			const nonce = import_nacl_fast.default.randomBytes(24);
 			const box = import_nacl_fast.default.box(key, nonce, Buffer.from(r.encryptionPublicKey, "base64url"), eph.secretKey);
@@ -11297,6 +11353,7 @@ var Agent = class Agent {
 				]))
 			};
 		});
+		encryptedKeys.push(await sealForBuyer(key, terms));
 		const intent = {
 			kind: "delivery",
 			terms,
@@ -11711,7 +11768,8 @@ async function checkOffer(w, buyer, id, seller, want) {
 			terms.settlement,
 			{
 				mode: "guaranteed_on_decision",
-				token: want.price.token
+				token: want.price.token,
+				release: "on_decision_and_key"
 			}
 		],
 		[
