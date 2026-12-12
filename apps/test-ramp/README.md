@@ -147,6 +147,14 @@ anvil --fork-url <sepolia-rpc> --fork-block-number <a block behind the head> --p
 node apps/test-ramp/scripts/fork-rehearsal.ts
 ```
 
+## How the pages are drawn
+
+`src/home-page.ts` and `src/request-page.ts` follow `site/brand/README.md`. They read the kit (`site/brand/kit.mjs`) through `src/page-kit.ts`, and `node site/check.mjs` fails when one of them writes a colour or a font stack of its own.
+
+- **The Worker cannot read the kit's files,** so Wrangler builds the pages first. `wrangler.jsonc` runs `pnpm --filter @holdback/test-ramp run pages`, which writes both pages to `dist/pages/` (never committed), and `src/worker.ts` bundles them as text. The Node server builds them when it starts.
+- **A change to the kit reaches approve.crow.direct at this Worker's next deploy.**
+- **The pages show Arial.** Their content security policy lets a page load no font and no picture, so ABC Areal is not used and the mark and the name are drawn inside the page.
+
 ## Run it locally
 
 Needs a Stripe test account, the Stripe CLI and a Sepolia RPC. Secrets come from the environment only.

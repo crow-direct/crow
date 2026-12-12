@@ -1,4 +1,6 @@
 import type { Address, Hex } from 'viem';
+import HOME_PAGE from '../dist/pages/home.html';
+import REQUEST_PAGE from '../dist/pages/request.html';
 import { createApp, health, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
 import type { Pending } from './owner.ts';
@@ -79,6 +81,7 @@ export class Ramp {
         vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },
         opCodes: { initial: codes, save: (hash, code) => void (code === null ? storage.delete(`opcode:${hash}`) : storage.put(`opcode:${hash}`, code)) },
         vaultBuy: VAULT_BUY,
+        pages: { home: HOME_PAGE, request: REQUEST_PAGE },
         owners: { tokens, registrations: regs, passkeys, nonces, save: (key, value) => void (value ? storage.put(key, value) : storage.delete(key)) },
       });
     });

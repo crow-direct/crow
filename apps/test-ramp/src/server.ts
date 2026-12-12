@@ -2,6 +2,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Address } from 'viem';
 import { createApp, health } from './app.ts';
+import { HOME_PAGE } from './home-page.ts';
+import { REQUEST_PAGE } from './request-page.ts';
 import { fileStore } from './store.ts';
 
 const env = process.env;
@@ -10,6 +12,7 @@ const indexFile = env['RAMP_VAULT_INDEX_FILE'] ?? 'test-ramp-vaults.json';
 
 const handle = await createApp({
   env,
+  pages: { home: HOME_PAGE, request: REQUEST_PAGE },
   store: fileStore(env['RAMP_STATE_FILE'] ?? 'test-ramp-state.json'),
   vaultIndex: {
     initial: existsSync(indexFile) ? (JSON.parse(readFileSync(indexFile, 'utf8')) as Address[]) : [],
