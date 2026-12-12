@@ -307,6 +307,10 @@ export class EvmSettlement implements Settlement {
   get beaconMarginSec(): number {
     return this.world.beaconMarginSec;
   }
+
+  get appliesCure(): boolean {
+    return this.world.appliesCure ?? false;
+  }
   readonly domain;
   readonly token: string;
   private readonly books = new Map<Hex32, Book>();

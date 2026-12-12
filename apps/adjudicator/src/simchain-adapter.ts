@@ -26,6 +26,7 @@ import type { AdjudicatorSettlement, DecisionTask, OfferTask } from './settlemen
 import { withMargin, type RandomnessSource } from './randomness.js';
 
 export interface SettlementReads extends Settlement {
+  readonly appliesCure?: boolean;
   now(): Timestamp;
   beacon(round: number): Hex32 | null;
   escrowState(id: Hex32): EscrowState | null;
@@ -68,6 +69,10 @@ export class SettlementAdapter implements AdjudicatorSettlement {
         return value ? { value } : null;
       },
     };
+  }
+
+  get appliesCure(): boolean {
+    return this.#o.chain.appliesCure ?? false;
   }
 
   signerCheck(): SignerCheck {
@@ -138,7 +143,8 @@ export class SettlementAdapter implements AdjudicatorSettlement {
       const delivery = this.#delivery(s);
       if (!delivery) continue;
       const releasedKey = task.role === 'primary' ? undefined : released.at(-1);
-      out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(releasedKey ? { releasedKey } : {}) });
+      const cures = 'cure' in s ? (s.cure?.count ?? 0) : 0;
+      out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(releasedKey ? { releasedKey } : {}), ...(cures ? { cures } : {}) });
     }
     return out;
   }

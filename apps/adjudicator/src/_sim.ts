@@ -177,6 +177,7 @@ export class TestSettlement implements AdjudicatorSettlement {
   readonly policies = new Map<string, AdjudicatorPolicy>();
   readonly submitted: Array<AdjudicatorAcceptance | Decision> = [];
   phaseOne = false;
+  appliesCure = false;
   missingBlob: 'outage' | 'not_found' = 'outage';
   failNextDecisions = 0;
   failNextPublishes = 0;
@@ -209,7 +210,7 @@ export class TestSettlement implements AdjudicatorSettlement {
     return c;
   }
   private apply(c: Case, e: Parameters<typeof step>[1]): Result<unknown, Problem> {
-    const r = step(c.state, e, this.phaseOne ? 'phase_one' : 'full');
+    const r = step(c.state, e, this.phaseOne ? 'phase_one' : 'full', 0, this.appliesCure);
     if (r.ok) c.state = r.value;
     return r;
   }
@@ -270,7 +271,8 @@ export class TestSettlement implements AdjudicatorSettlement {
     for (const c of this.cases.values()) {
       const { adjudicator, fallbackAdjudicator, appealAdjudicator } = c.commitment.adjudication;
       const s = c.state;
-      const base = { commitment: c.commitment, attempt: 1 };
+      const cures = 'cure' in s ? (s.cure?.count ?? 0) : 0;
+      const base = { commitment: c.commitment, attempt: 1, ...(cures ? { cures } : {}) };
       if (s.kind === 'Delivered' && adjudicator.toLowerCase() === me) out.push({ ...base, role: 'primary', delivery: s.delivery, deadline: s.terms.timing.judgeBy });
       if (s.kind === 'FallbackJudging' && fallbackAdjudicator.toLowerCase() === me) {
         const env = c.held.get(me);

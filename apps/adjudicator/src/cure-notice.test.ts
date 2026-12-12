@@ -63,6 +63,9 @@ const buyersCiphertext = (d: Delivery) => d.encryptedKeys.find((k) => k.recipien
 
 interface Opts {
   phaseOne?: boolean;
+  appliesCure?: boolean;
+  acceptance?: Commitment['acceptance'];
+  plaintext?: string;
   timing?: Partial<Timing>;
   over?: Partial<AdjudicatorConfig>;
   mutate?: (d: Delivery) => Delivery;
@@ -71,15 +74,16 @@ interface Opts {
 async function deal(o: Opts = {}) {
   const s = new TestSettlement();
   if (o.phaseOne) s.phaseOne = true;
+  if (o.appliesCure) s.appliesCure = true;
   const a = bench(A, 'bench-a', s, o.over);
   const b = bench(B, 'bench-b', s);
   bench(C, 'bench-c', s);
-  const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: CHECKS_ONLY, ...(o.timing ? { timing: o.timing } : {}) });
+  const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: o.acceptance ?? CHECKS_ONLY, ...(o.timing ? { timing: o.timing } : {}) });
   s.offer(c);
   await a.adj.runOnce();
   s.fund(c.id);
   s.at('2026-11-01T09:59:00Z');
-  await s.deliver(c.id, demoCsv(), recipients(), o.mutate);
+  await s.deliver(c.id, o.plaintext ?? demoCsv(), recipients(), o.mutate);
   const delivery = s.cases.get(c.id)!.delivery!;
   const bytes = s.blobs.get(delivery.ciphertext.uri)!;
   return { s, a, b, c, id: c.id, delivery, bytes };
@@ -239,5 +243,81 @@ describe('a broken delivery gets a cure notice before deliverBy and a reject aft
     s.at(STILL_BEFORE);
     expect((await a.adj.runOnce()).cured.map((x) => x.defect)).toEqual(['envelope']);
     expect(recordsOf(s, id).map((r) => r.aggregate.decision)).toEqual(['cure']);
+  });
+});
+
+describe('on a settlement that applies cure, the primary signs a cure decision (ADR-0062, crow#982)', () => {
+  const NEXT = [
+    ['SimChain', false],
+    ['the next contract version', true],
+  ] as const;
+  const NEXT_CASES = NEXT.flatMap(([profile, phaseOne]) => ROWS.map(([name, row]) => [`${name} (${profile})`, row, phaseOne] as const));
+
+  it.each(NEXT_CASES)('%s: a signed cure returns the delivery to Held; the redelivery is judged by the same panel and settles', async (_name, row, phaseOne) => {
+    const d = await deal({ phaseOne, appliesCure: true, ...(row.mutate ? { mutate: row.mutate } : {}) });
+    await row.after?.(d);
+    const { s, a, id } = d;
+    s.at(BEFORE);
+    const first = await a.adj.runOnce();
+    expect(first.decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'cure' }]);
+    expect(first.cured).toEqual([]);
+    expect(s.state(id).kind).toBe('Held');
+    expect(a.calls).toHaveLength(0);
+    const [cure] = s.decisions(id);
+    expect(cure).toMatchObject({ outcome: 'cure', seed: `0x${'00'.repeat(32)}`, expiresAt: DELIVER_BY });
+    expect(cure!.keyForBuyer).toBeUndefined();
+    const [record] = recordsOf(s, id);
+    expect(record!.aggregate.decision).toBe('cure');
+    expect(record!.panel.seed).toBeUndefined();
+    expect(cure!.judgmentRecordHash).toBe(record!.recordHash);
+    row.fix?.(d);
+    s.at(STILL_BEFORE);
+    await s.deliver(id, demoCsv(), recipients());
+    const judged = await a.adj.runOnce();
+    expect(judged.decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'accept' }]);
+    expect(s.state(id).kind).toBe('Released');
+    expect(recordsOf(s, id).map((r) => r.aggregate.decision)).toEqual(['cure', 'accept']);
+  });
+
+  it('after deliverBy a defect still rejects', async () => {
+    const d = await deal({ appliesCure: true, mutate: ROWS[0]![1].mutate! });
+    d.s.at(AFTER);
+    expect((await d.a.adj.runOnce()).decided).toEqual([{ commitmentId: d.id, role: 'primary', outcome: 'reject' }]);
+    expect(d.s.state(d.id).kind).toBe('Refunded');
+  });
+
+  it.each([
+    ['a cap of 0 waives cure: the defect rejects at once', 0, ['reject']],
+    ['a cap of 1 returns once, then a second defect rejects', 1, ['cure', 'reject']],
+    ['no cap returns every time before deliverBy', undefined, ['cure', 'cure']],
+  ] as const)('%s', async (_name, cureCap, outcomes) => {
+    const mutate = ROWS[0]![1].mutate!;
+    const acceptance = { ...CHECKS_ONLY, ...(cureCap === undefined ? {} : { cureCap }) } as Commitment['acceptance'];
+    const { s, a, id } = await deal({ appliesCure: true, acceptance, mutate });
+    s.at(BEFORE);
+    await a.adj.runOnce();
+    if (s.state(id).kind === 'Held') {
+      s.at(STILL_BEFORE);
+      await s.deliver(id, demoCsv(), recipients(), mutate);
+      await a.adj.runOnce();
+    }
+    expect(s.decisions(id).map((m) => m.outcome)).toEqual(outcomes);
+  });
+
+  it('a failed required check before deliverBy is a defect: returned for cure with the check named, and no judge called', async () => {
+    const { s, a, id } = await deal({ appliesCure: true, plaintext: 'not,the,agreed\ncolumns\n' });
+    s.at(BEFORE);
+    const r = await a.adj.runOnce();
+    expect(r.decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'cure' }]);
+    expect(a.calls).toHaveLength(0);
+    const [record] = recordsOf(s, id);
+    expect(record!.aggregate.reasons[0]).toMatch(/^required deterministic check failed: /);
+    expect(record!.deterministic.some((c) => c.required && !c.passed)).toBe(true);
+  });
+
+  it('a failed required check on a settlement that does not apply cure still rejects at once, as before', async () => {
+    const { s, a, id } = await deal({ phaseOne: true, plaintext: 'not,the,agreed\ncolumns\n' });
+    s.at(BEFORE);
+    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'reject' }]);
   });
 });

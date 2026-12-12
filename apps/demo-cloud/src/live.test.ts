@@ -161,7 +161,7 @@ describe.skipIf(!ready)(`the first pilots' zero operator fee on a live chain (an
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, paymentAddress: payment },
       adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
       price: { token: lc(deployment.token.address), amount: PRICE },
-      deliverable: { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' }, checks: CHECKS, timing: TIMING,
+      deliverable: { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' }, checks: CHECKS, cureCap: 0, timing: TIMING,
     });
     const adjudicationFee = BigInt(offer.terms.adjudication.fee.amount);
     expect(adjudicationFee).toBeGreaterThan(0n);

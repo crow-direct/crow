@@ -170,7 +170,7 @@ export class LocalWorld {
       adjudicators: { primary: a('primary'), fallback: a('fallback'), appeal: a('appeal') },
       price: { token: this.pin().token.id, amount: PRICE_UNITS.toString() },
       deliverable: { kind: 'dataset', description: `customers.csv, T-425 deal ${freshNonce().slice(2, 10)}`, format: 'text/csv' },
-      checks: CHECKS, timing: TIMING,
+      checks: CHECKS, cureCap: 0, timing: TIMING,
     };
     const offer = o.apart ? await seller.agent.offerDirect(given) : await seller.agent.offer(given);
     await this.until(buyer.agent, offer.id, ['AcceptedByAdjudicator']);

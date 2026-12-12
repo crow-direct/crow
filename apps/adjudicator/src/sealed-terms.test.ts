@@ -121,6 +121,56 @@ describe('the other adjudicators', () => {
   });
 });
 
+describe('a return for cure on a sealed deal (ADR-0062, crow#982)', () => {
+  const BAD = `${MARK}-wrong,${MARK}-header\n1,${MARK}-cell\n`;
+  const runs = async (level: 'private' | 'judgment', acceptance: AcceptanceSpec = ACCEPTANCE, appliesCure = true) => {
+    const s = new TestSettlement();
+    s.appliesCure = appliesCure;
+    const { adj, calls } = bench(A, 'bench-a', s);
+    bench(B, 'bench-b', s);
+    bench(C, 'bench-c', s);
+    const { c, id } = await sealedOffer(adj, { level, acceptance });
+    s.offer(c);
+    const reports = [await adj.runOnce()];
+    s.fund(id);
+    const deliver = async (work: string, at: string, mutate?: Parameters<TestSettlement['deliver']>[3]) => {
+      s.at(at);
+      await s.deliver(id, work, readersOf([A, B, C, BUYER]), mutate);
+      const r = await adj.runOnce();
+      reports.push(r);
+      return r.decided.map((d) => d.outcome);
+    };
+    return { s, id, calls, reports, deliver };
+  };
+
+  it.each(['private', 'judgment'] as const)('%s: the cure, its record and the report quote nothing from the contract or the work, and the redelivery is judged', async (level) => {
+    const { s, id, calls, reports, deliver } = await runs(level);
+    expect(await deliver(BAD, '2026-11-01T09:50:00Z')).toEqual(['cure']);
+    expect(s.state(id).kind).toBe('Held');
+    expect(calls).toHaveLength(0);
+    const [cure] = [...s.records.values()];
+    expect(cure!.aggregate.reasons[0]).toBe('required deterministic check failed: check-1');
+    expect(cure!.deterministic.map((x) => x.checkId)).toEqual(['check-1', 'check-2']);
+    expect((await openJudgmentNotes(cure!, SELLER.address, SELLER.enc.secretKey))!.deterministic.map((x) => x.checkId)).toContain('check-1');
+    expect(await deliver(CSV, '2026-11-01T09:55:00Z')).toEqual(['accept']);
+    expect(JSON.stringify([reports, [...s.records.values()], s.decisions(id)])).not.toContain(MARK);
+  });
+
+  it('reads the cap inside the sealed acceptance: at the cap the defect rejects, still quoting nothing', async () => {
+    const { s, id, reports, deliver } = await runs('private', { ...ACCEPTANCE, cureCap: 1 });
+    expect(await deliver(BAD, '2026-11-01T09:50:00Z')).toEqual(['cure']);
+    expect(await deliver(`${BAD}2,${MARK}-again\n`, '2026-11-01T09:55:00Z')).toEqual(['reject']);
+    expect(JSON.stringify([reports, [...s.records.values()], s.decisions(id)])).not.toContain(MARK);
+  });
+
+  it('the older cure notice, where settlement applies no cure, quotes nothing either', async () => {
+    const { s, reports, deliver } = await runs('private', ACCEPTANCE, false);
+    expect(await deliver(CSV, '2026-11-01T09:50:00Z', (d) => ({ ...d, plaintextSha256: `sha256:${'ab'.repeat(32)}` }))).toEqual([]);
+    expect(reports.at(-1)!.cured).toHaveLength(1);
+    expect(JSON.stringify([reports, [...s.records.values()]])).not.toContain(MARK);
+  });
+});
+
 describe('what an adjudicator keeps of a sealed deal', () => {
   it("a panel result waiting for its record is kept sealed to the adjudicator's own key, and a restart reads it and judges no second time", async () => {
     const s = new TestSettlement();
