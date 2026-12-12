@@ -142,6 +142,9 @@ Msg == [kind : {"accept", "split"}, after : BOOLEAN, names : {"nothing", "posted
 NoMsg == [kind |-> "none", after |-> FALSE, names |-> "nothing", share |-> 0, key |-> FALSE]
 Accepts == {m \in Msg : m.kind = "accept" /\ m.names # "nothing" /\ m.share = Price /\ m.key}
 Splits == {m \in Msg : m.kind = "split"}
+\* For the liveness configs: one split, with and without the key. Any settlement ends the deal, whatever its shares; the
+\* safety configs check every share. It names Msg, not Splits, which those configs replace with it.
+OneSplit == {m \in Msg : m.kind = "split" /\ m.share = 1}
 MsgSigners(m) == IF m.kind = "accept" THEN {"buyer"} ELSE Parties
 
 VARIABLES
@@ -180,6 +183,9 @@ led == <<moves, out, reason, decider>>
 cppv == <<cppExp, cppRec>>
 dlv == <<posted, msg>>
 vars == <<esc, via, clk, escClk, key, led, down, money, cppv, dlv, act>>
+\* The state without its history. The safety configs use it as TLC's VIEW: no invariant they check reads act, and TLC
+\* checks an action property on every step it generates, whether or not the state after it is new.
+NoHistory == <<esc, via, clk, escClk, key, led, down, money, cppv, dlv>>
 
 RECURSIVE SumOver(_, _)
 SumOver(f, S) == IF S = {} THEN 0 ELSE LET x == CHOOSE x \in S : TRUE IN f[x] + SumOver(f, S \ {x})

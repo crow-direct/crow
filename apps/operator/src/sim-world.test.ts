@@ -1,18 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { APPEAL_WINDOW_PROBLEM, deliveryHash, holdbackDomain, PHASE_ONE_NO_APPEAL, termsDigest, type CommitmentTerms, type Delivery, type DeterministicCheck, type Hex32, type MutualSettlement } from '@holdback/core';
-import { keysForDelivery, seal, type ContentKey } from '@holdback/core/crypto';
+import { seal } from '@holdback/core/crypto';
 import { hashTypedData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { envelopesOf } from './_envelopes.js';
 import { testAccount } from './accounts.js';
 import type { Prepared } from './prepare.js';
 import { SIM_MAX_CIPHERTEXT_BYTES, startSimWorld, type SimInfo, type SimWorld } from './sim-world.js';
-
-const envelopesOf = (key: ContentKey, id: string, recipients: Array<{ address: string; encryptionPublicKey: string }>) => {
-  const [buyer, ...adjudicators] = [recipients.at(-1)!, ...recipients.slice(0, -1)];
-  const deal = { id: id as `0x${string}`, buyer: buyer.address as `0x${string}`, buyerEncryptionPublicKey: buyer.encryptionPublicKey };
-  return keysForDelivery(key, deal, adjudicators.map((r) => ({ recipient: r.address as `0x${string}`, publicKey: r.encryptionPublicKey }))).encryptedKeys;
-};
 
 let world: SimWorld;
 let api: string;

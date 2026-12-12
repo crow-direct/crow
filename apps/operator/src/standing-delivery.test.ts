@@ -67,6 +67,7 @@ async function setup() {
       nonce: `0x${(0x550_000 + ++deals).toString(16).padStart(64, '0')}`,
       disclosure: 'public',
       template: 'checks-only',
+      release: 'on_decision',
       clubId: info.clubId,
       seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
@@ -80,6 +81,7 @@ async function setup() {
     })
   ).body;
   expect((await submit(await sign(offer, 'standing-seller'))).body.escrowState).toBe('Offered');
+  expect(offer.notices).toContainEqual(expect.stringMatching(/^release on_decision: .* nothing on chain checks it/));
   const id = offer.commitmentId;
   const sealed = await seal(new TextEncoder().encode(CSV));
   const stored = (await call('POST', '/v1/ciphertext', sealed.ciphertext)).body;
@@ -93,6 +95,7 @@ async function setup() {
   const delivery = (await sign(pd, 'standing-seller')).submit.body;
   await waitFor(id, ['AcceptedByAdjudicator']);
   const af = (await call<Prepared>('POST', '/v1/prepare/agree-and-fund', { commitmentId: id, agreeNonce: nonce(), fundingNonce: nonce() })).body;
+  expect(af.notices).toContainEqual(expect.stringMatching(/^release on_decision: /));
   expect((await submit(await sign(af, 'standing-buyer'))).body.escrowState).toBe('Held');
   return { id, sealed, delivery, deliveriesPath: pd.submit.path };
 }

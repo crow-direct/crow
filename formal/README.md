@@ -206,6 +206,11 @@ The five properties the phase-one contracts must keep, and where each is checked
 | `full/live-<actor>.cfg` | buyer, seller, primary, fallback, appeal, operator, beacon (addresses equal), payer (addresses apart) | `FundedSettles`, `OfferEnds` and every action property, plus `TypeOK`, `Conservation` and `SettleOnce` |
 | `phase-one/live-<actor>.cfg` | the same eight actors, addresses apart | `FundedSettles` and every action property, plus `TypeOK`, `Conservation`, `SettleOnce` and `PhaseOneCuts` |
 
+**How the checks stay affordable.** Two settings cut the states without cutting what is checked:
+
+- **The safety configs leave out the history.** `act` records the last step, so two paths to one state used to count as two states. The configs use `VIEW NoHistory`, the state without `act`. No invariant reads `act`, and the action properties read only `act'`, the step being taken, which TLC checks on every step it generates. The broken configs of invariants and action properties use the same view, so every planted fault is shown to fail under it. A liveness check cannot use a view.
+- **The liveness configs take one split of the price** (`OneSplit`), with and without the key. Any settlement ends the deal, whatever its shares. The safety configs check every share.
+
 The liveness verdict does not depend on which actor halts: no fair step needs a named actor, so a halt only
 removes optional steps. Each `live-<actor>` config is the record for that actor that `docs/neutrality.md` asks
 for, and it also checks that the halted actor signs nothing after it stops. The operator's halt changes nothing
@@ -392,21 +397,15 @@ follows the contract.
 
 ## Run times
 
-A dated measurement, not a standing figure [measured on 2026-11-12, one run of `formal/check.sh` with no
-argument, at commit `ff1c371`]. Machine: Apple M1 Pro, 8 cores, 16 GB, macOS 26.6; TLC 2.19 from tla2tools
-v1.7.4 with 8 workers, on the pinned Temurin 21 JRE. The whole run took 30 min 4 s, and all 124 configs met
-expectations.
+A dated measurement, not a standing figure [measured on 2026-12-12, one run each of `safety`, `broken/` and `live-`].
+Machine: Apple silicon, 8 cores, 16 GB; TLC 2.19 from tla2tools v1.7.4 with 8 workers, on the pinned Temurin 21 JRE.
+All 152 configs met expectations, in about 9 minutes together.
 
 | What | Full profile | Phase-one profile |
 | --- | --- | --- |
-| Safety, no actor halted | 5 s and 6 s (2 configs); 169,621 distinct states each, depth 31 | 3 s to 4 s (4 configs); 64,225 distinct states each, depth 27 |
-| Safety, any one actor halting | 56 s; 1,841,663 distinct states, depth 32 | 37 s; 644,257 distinct states, depth 28 |
-| Liveness, one config per halted actor | 138 s to 238 s each, 1,417 s (23 min 37 s) for the 8; 326,648 to 405,290 distinct states, depth 32 | 11 s to 25 s each, 139 s (2 min 19 s) for the 8; 105,985 to 149,185 distinct states, depth 28 |
+| Safety, no actor halted | 4 s and 5 s (2 configs); 71,928 distinct states each, depth 30 | 3 s or 4 s (4 configs); 64,999 distinct states each, depth 29 |
+| Safety, any one actor halting | 25 s; 647,352 distinct states, depth 31 | 22 s; 584,991 distinct states, depth 30 |
+| Safety, messages signed ahead, any one actor halting | 5 s; 146,700 distinct states, depth 20 | 4 s; 141,723 distinct states, depth 19 |
+| Liveness, one config per halted actor | 21 s to 24 s each; 129,391 to 158,957 distinct states, depth 31 | 11 s to 15 s each; 116,248 to 143,708 distinct states, depth 30 |
 
-The 56 broken variants and the 44 reach witnesses took 1 s to 4 s each, 128 s together. Wall times vary between
-runs with the machine's load. The run of the first pass, at `6a15d2a` on the same machine, took 32 min 48 s; its
-halting-actor safety configs took 202 s (full) and 19 s (phase one), and its liveness configs 1,360 s and 241 s.
-An earlier run beside another job took up to 1,773 s for one full-profile liveness config.
-
-The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D133), which made
-its state space smaller. The pull request for crow-direct/crow#1132 records the counts after it.
+The 66 broken variants took 77 s together, and the 60 reach witnesses about 1 s each.
