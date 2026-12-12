@@ -173,6 +173,25 @@ contract CommittedKeyTest is Base {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
     }
 
+    function test_attack_theSellerCommitsAnEmptyKey_andNoPathPaysForIt() public {
+        (H.Terms memory t, bytes32 id) = _keyDeal(0);
+        (H.Delivery memory d,) = _delivery();
+        H.SealedKey memory none = H.SealedKey("", "");
+        d.buyerSealedKeyHash = hx.key(buyer, none);
+        rules.deliver(t, d, _deliverySig(id, d, SELLER_PK));
+        H.Decision memory m = _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT);
+        (m.keyScheme, m.keyCiphertext) = ("", "");
+        m = _signDecision(t, id, m, adjudicator, ADJ_PK);
+        vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
+        rules.decide(t, m, d, "");
+        H.EarlyAccept memory e = _early(t, id, BUYER_PK);
+        vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
+        rules.earlyAccept(t, e, d, "", none);
+        H.Mutual memory s = _settlement(t, id, hx.delivery(id, d), true);
+        vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
+        rules.mutualSettle(t, s, d, none);
+    }
+
     function test_attack_aKeySealedToAnotherRecipientIsNotTheCommittedOne() public {
         (H.Terms memory t, bytes32 id) = _keyDeal(0);
         (H.Delivery memory d, H.SealedKey memory k) = _delivery();

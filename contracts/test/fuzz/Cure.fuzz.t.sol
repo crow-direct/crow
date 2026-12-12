@@ -78,7 +78,7 @@ contract CureFuzzTest is CureBase {
         assertEq(cured, at < t.timing.deliverBy);
     }
 
-    function testFuzz_buyerAcceptOfTheReturnedDelivery_racesOnlyTheReclaim(uint64 rawAt, bool reclaimFirst) public {
+    function testFuzz_buyerAcceptOfTheReturnedDelivery_neverRacesTheReclaim(uint64 rawAt, bool reclaimFirst) public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
         _applyPrimaryCure(t, id);
@@ -88,7 +88,7 @@ contract CureFuzzTest is CureBase {
         bool reclaimed;
         if (reclaimFirst) (reclaimed,) = address(rules).call(abi.encodeCall(rules.reclaim, (t)));
         (bool accepted,) = address(rules).call(abi.encodeCall(rules.earlyAccept, (t, e, d, "", k)));
-        assertTrue(accepted != reclaimed, "the deal closes once, by whichever lands first");
+        assertEq(accepted, at < t.timing.deliverBy, "the accept ends where the reclaim begins");
         assertEq(reclaimed, reclaimFirst && at >= t.timing.deliverBy);
     }
 }

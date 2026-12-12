@@ -211,9 +211,18 @@ contract CureHandler is CureBase {
         (H.Delivery memory d, H.SealedKey memory k) = _redelivery(_indexOf(id, rules.deliveryHashOf(id)));
         H.EarlyAccept memory e = _early(t, id, BUYER_PK);
         (_reason, _decider) = (2, 0);
+        bool open = before == IHoldbackRules.Stage.Held && block.timestamp < t.timing.deliverBy;
         try rules.earlyAccept(t, e, d, "", k) {
+            if (before == IHoldbackRules.Stage.Held && !open) {
+                deadlineMoved++;
+                _flag("an accept of a returned delivery landed from deliverBy");
+            }
             _close(id, before);
         } catch {
+            if (open && rules.returnedOf(id, rules.deliveryHashOf(id))) {
+                deadlineMoved++;
+                _flag("an accept of a returned delivery was refused before deliverBy");
+            }
             revert Refused();
         }
     }

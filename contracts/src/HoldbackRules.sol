@@ -34,7 +34,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @inheritdoc IHoldbackRules
     /// @dev The rulebook's `adjudicatorFeeShareAfterDeliveryBps` is not on chain, so its default of 0 applies. No code
-    ///      here reads the constant: `_payOut` returns the whole fee. `Postings.fuzz.t.sol` fails if it leaves 0.
+    ///      here reads the constant: `_payOut` returns any fee still held. `Postings.fuzz.t.sol` fails if it leaves 0.
     uint256 public constant MUTUAL_FEE_SHARE_BPS = 0;
 
     /// @dev 9999-12-31T23:59:59-23:59 in unix seconds: the last instant an RFC 3339 timestamp can state (a four-digit
@@ -224,7 +224,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @inheritdoc IHoldbackRules
     /// @dev RF-2 (T-375): the deal's word is read once, here, into `d`, and every path writes it once, in
-    ///      `_firstInstance` or `_escalationDecision`, before any token moves. No helper reads or writes the word in
+    ///      `_firstInstance`, `_escalationDecision` or `_returnForCure`, before any token moves. No helper touches it in
     ///      between: `_acceptDelivery` stores only the delivery's hash, and the attempt travels in `d`.
     function decide(H.Terms calldata t, H.Decision calldata m, H.Delivery calldata dv, bytes calldata sellerSignature)
         external
@@ -361,8 +361,8 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     }
 
     /// @dev guaranteed_on_decision: the money moves at the decision. Accept: price to the seller's payout address and
-    ///      the fee to the decider. Reject: a fee-only capture to the decider, then void returns the price to the buyer's
-    ///      payment address (ADR-0003, ADR-0033).
+    ///      the fee to the decider. Reject: a fee-only capture to the decider; then, with no grace period, void returns
+    ///      the price to the buyer's payment address (ADR-0003, ADR-0033, ADR-0048).
     function _settleDecision(bytes32 id, H.Terms calldata t, address adjudicator, H.Decision calldata m) internal {
         AuthCaptureEscrow.PaymentInfo memory pi = _paymentInfo(id, t);
         if (m.outcome == H.OUTCOME_ACCEPT) {
@@ -398,7 +398,10 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (s != Stage.Held && s != Stage.Delivered && s != Stage.Rejected) revert WrongStage(s);
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
         bool rejected = s == Stage.Rejected;
-        if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();
+        // From deliverBy a Held deal can be reclaimed, and the accept's calldata shows the key: never both (D142).
+        if (s != Stage.Delivered && block.timestamp >= (rejected ? _graceEnd(t, d.t1) : t.timing.deliverBy)) {
+            revert DeadlinePassed();
+        }
         if (m.afterReject != rejected) revert InvalidMessage();
         _requireSigned(t.buyer, H.earlyAcceptHash(id, t.buyer, m), m.signature);
         bytes32 dh = H.deliveryHash(id, dv);
@@ -484,8 +487,8 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             _capture(pi, toSeller, 0, address(0));
             emit PaymentReleased(id, t.seller, toSeller);
         }
-        // Everything still held (the buyer's payouts and the whole fee, MUTUAL_FEE_SHARE_BPS being 0) goes back to
-        // the buyer's payment address.
+        // Everything still held (the buyer's payouts, and the whole fee unless a reject paid it) goes back to the
+        // buyer's payment address. MUTUAL_FEE_SHARE_BPS is 0.
         uint256 rest = (feePaid ? t.price : pi.maxAmount) - toSeller;
         if (rest > 0) {
             _void(pi);
@@ -609,15 +612,14 @@ contract HoldbackRules is EIP712, IHoldbackRules {
 
     /// @dev Verifies the seller-signed delivery for attempt 1 (maxSubmissions is 1; a cure keeps its attempt), never a
     ///      returned one, before deliverBy, whichever call lands it (deliver, or a decision or early accept that carries
-    ///      it); otherwise it races the reclaim. Stores and returns its hash (ADR-0029). It does not touch the deal's
+    ///      it); otherwise it races the reclaim. Stores its hash (ADR-0029). It does not touch the deal's
     ///      word: each caller sets the attempt in its own write (RF-2, T-375).
     function _acceptDelivery(bytes32 id, H.Terms calldata t, H.Delivery calldata dv, bytes calldata sellerSignature)
         internal
-        returns (bytes32 dh)
     {
         if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();
         if (dv.attempt != ONLY_ATTEMPT) revert InvalidMessage();
-        dh = H.deliveryHash(id, dv);
+        bytes32 dh = H.deliveryHash(id, dv);
         if (returnedOf[id][dh]) revert DeliveryReturned();
         _requireSigned(t.seller, dh, sellerSignature);
         bytes32 replaced = deliveryHashOf[id];
@@ -626,12 +628,14 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (replaced != bytes32(0)) emit Redelivered(id, t.seller, dh, replaced);
     }
 
-    /// @dev Requires the key to be the one the seller committed for the buyer in `dv`. Reverts `BadKeyProof`.
+    /// @dev Requires a key, and the one the seller committed for the buyer in `dv`. Reverts `BadKeyProof`.
     function _requireCommittedKey(address buyer, H.Delivery calldata dv, string calldata scheme, string calldata sealedKey)
         internal
         pure
     {
-        if (H.sealedKeyHash(buyer, scheme, sealedKey) != dv.buyerSealedKeyHash) revert BadKeyProof();
+        if (bytes(sealedKey).length == 0 || H.sealedKeyHash(buyer, scheme, sealedKey) != dv.buyerSealedKeyHash) {
+            revert BadKeyProof();
+        }
     }
 
     /// @dev Captures `amount` of the hold: `fee` of it to `feeReceiver`, the rest to the payment's receiver, the

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Hex } from 'viem';
 import { pinnedAgent } from './pinned-agent.ts';
-import { openOwnEnvelope, Refusal, verifyPrepared, type Intent } from './verify.ts';
+import { commitmentIdOf, openOwnEnvelope, Refusal, verifyPrepared, type Intent } from './verify.ts';
 
 const [preparedFile, intentFile] = process.argv.slice(2);
 const prepared = JSON.parse(readFileSync(preparedFile!, 'utf8'));
@@ -29,11 +29,14 @@ try {
         : kind === 'appeal'
           ? { kind, terms: given.terms, me, appealBondRateBps: (await agent.club(given.terms.clubId)).rulebook.appealBondRateBps, ...(given.grounds ? { grounds: given.grounds } : {}) }
           : kind === 'settlement'
-            ? { kind, terms: given.terms, payouts: given.payouts, releaseKey: given.releaseKey, deliveryHash: given.deliveryHash ?? null, nonce: given.nonce }
+            ? { kind, terms: given.terms, payouts: given.payouts, releaseKey: given.releaseKey, deliveryHash: given.deliveryHash ?? null, nonce: given.nonce, ...(given.delivery ? { delivery: given.delivery } : {}), ...(given.afterReject === undefined ? {} : { afterReject: given.afterReject === true }) }
             : kind === 'early-accept'
-              ? { kind, terms: given.terms, nonce: given.nonce, deliveryHash: opened! }
+              ? { kind, terms: given.terms, nonce: given.nonce, deliveryHash: opened!, ...(given.afterReject === undefined ? {} : { afterReject: given.afterReject === true }) }
               : (() => { throw new Refusal(`sign.ts does not sign ${kind}; deliveries are sealed and signed by seal.ts`); })();
   const { body, toSign } = verifyPrepared(prepared, intent, me, agent.domain, await agent.settlementNow());
+  if (intent.kind === 'settlement' && intent.releaseKey && String(given.terms.seller).toLowerCase() === me.toLowerCase() && (await agent.trusted(`/v1/commitments/${commitmentIdOf(given.terms)}`, (x) => x.escrowState)) === 'Held') {
+    console.error("warning: from deliverBy anyone may reclaim this hold, and this settlement shows the buyer's key to everyone when it is sent. If a reclaim lands first, the buyer has the key and the whole refund, and you get nothing. Sign only for a buyer you trust with that, or send it through a private relay.");
+  }
   for (const s of toSign) {
     const keys = s.slot.split('.');
     keys.slice(0, -1).reduce((o: Record<string, any>, k) => o[k], body)[keys.at(-1)!] = await agent.account.signTypedData(s.typed); // eslint-disable-line @typescript-eslint/no-explicit-any

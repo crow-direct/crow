@@ -250,6 +250,7 @@ what TLC must print; `check.sh` requires that TLC fails on that config and that 
 | `broken/*/capture-after-expiry.cfg` | an early accept captures after the escrow's expiry | `NoCaptureAfterExpiry` |
 | `broken/*/buyer-only-timeout.cfg` | timeouts are callable by the buyer only, and the buyer halts | `FundedSettles` |
 | `broken/*/late-cure.cfg` | the primary returns a delivery after deliverBy | `AuthorizedSteps` |
+| `broken/*/late-returned-accept.cfg` | the buyer may still accept a returned delivery from deliverBy, when the hold can be reclaimed (D142) | `AuthorizedMoves` |
 | `broken/phase-one/carried-reject.cfg` | a reject or an escalation carries the delivery from Held (D85) | `AuthorizedSteps` |
 | `broken/phase-one/fallback-cures.cfg` | the fallback returns a delivery | `AuthorizedSteps` |
 | `broken/phase-one/cure-pays-fee.cfg` | a cure pays the primary | `AuthorizedMoves` |

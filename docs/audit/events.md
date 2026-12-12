@@ -63,7 +63,7 @@ Each is a reader's gap, not a fault in the contracts [inferred unless marked]. A
 | E-9 | An escalation emits only `Decided` with outcome 2. The `Escalated` stage and its start time are inferred from that | Readers deriving the appeal adjudicator's deadline | The spec maps outcome 2 to the escalation and its deadline to the block time |
 | E-10 | Two ERC-8183-shaped names are not in the draft, and two draft events are never emitted (I-10) | ERC-8183 indexers | Settle the names against the final EIP text before an indexer relies on them |
 | E-11 | `PaymentReleased.provider` and `Refunded.client` name the parties, not the addresses that received tokens | Indexers, accounting | The spec says a reader takes the receiving address from `SettlementAddresses` or the token's `Transfer` log (ADR-0033 §2) |
-| E-12 | A late-work settlement has no event of its own. A reader recognises it as `MutuallySettled(keyReleased = true)` and `KeyReleased` path 2 on a deal with no `JobSubmitted` | Readers of the record | The spec defines the pattern; no event gains a field |
+| E-12 | A late-work settlement has no event of its own. A reader recognises it as `MutuallySettled(keyReleased = true)` and `KeyReleased` path 2 on a deal with no `JobSubmitted`. In the next contracts a deal that had a cure has a `JobSubmitted` for the returned delivery, and `MutuallySettled` names no delivery, so the reader takes the delivery from the settlement's calldata | Readers of the record | The spec defines the pattern; no event gains a field |
 
 ## What the events reveal together
 

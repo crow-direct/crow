@@ -106,7 +106,7 @@ SharedBugs == {"none", "second_capture", "operator_authors", "early_reclaim", "k
                "fund_from_signer", "early_accept_keeps_fee", "reject_releases_key", "reject_refunds_fee",
                "settle_alone", "fund_without_payer", "early_fallback", "late_delivery", "wrong_decider",
                "fee_to_other", "reason_not_written", "default_pays_fee",
-               "late_cure", "fallback_cures", "cure_pays_fee", "returned_relands", "late_work_early",
+               "late_cure", "late_returned_accept", "fallback_cures", "cure_pays_fee", "returned_relands", "late_work_early",
                "reject_keeps_older", "older_lands", "early_refund", "late_after_grace", "expiry_ignores_grace",
                "grace_never_ends"}
 P1Bugs == {"carried_reject", "late_early_accept", "fund_after_expiry", "expire_recorded",
@@ -454,14 +454,15 @@ EarlyAcceptEffect(c) ==
 
 \* early_accept: the buyer's signature, with no deadline beyond the message's own expiry. It names the delivery the
 \* buyer opened: the posted one in Delivered, in Rejected until the grace period ends, and in Held when the primary
-\* returned it and the buyer takes it as it is. Phase one also takes it in Held for a delivery nobody posted
+\* returned it and the buyer takes it as it is, until deliverBy: from then on the hold can be reclaimed, and the accept
+\* would show a key that a reclaim then makes free (D142). The late_returned_accept bug drops that deadline. Phase one also takes it in Held for a delivery nobody posted
 \* (T-376): HoldbackRules.earlyAccept lands the seller-signed delivery the call carries, before deliverBy, and pays
 \* in the same call. The late_early_accept bug drops that deadline.
 EarlyAccept(c, m) ==
   /\ SignedBy(c, m) /\ RightSide(c, m) /\ \E r \in Relays : TRUE
   /\ \/ /\ m.names = "posted" \/ (Bug = "older_lands" /\ m.names = "older")
         /\ \/ esc[c] = "Delivered"
-           \/ esc[c] = "Held" /\ posted[c] = "returned"
+           \/ esc[c] = "Held" /\ posted[c] = "returned" /\ (clk[c] < 3 \/ Bug = "late_returned_accept")
            \/ esc[c] = "Rejected" /\ GraceOpen(c)
         /\ ActMsg("early_accept", {"buyer"}, c, m)
         /\ UNCHANGED dlv
@@ -901,7 +902,7 @@ EscrowDebitOK(c) ==
   /\ \/ DecisionOK(c)
      \/ /\ act'.name = "early_accept" /\ act'.signers = {"buyer"}
         /\ \/ esc[c] = "Delivered"
-           \/ esc[c] = "Held" /\ posted[c] = "returned"
+           \/ esc[c] = "Held" /\ posted[c] = "returned" /\ clk[c] < 3
            \/ esc[c] = "Rejected" /\ escClk[c] < 1
      \* Phase one: an early accept that carries the seller-signed delivery, before deliverBy.
      \/ P1 /\ act'.name = "early_accept" /\ act'.signers = {"buyer", "seller"} /\ esc[c] = "Held" /\ clk[c] < 3

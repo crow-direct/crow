@@ -44,13 +44,28 @@ describe('prepare settlement on the phase-one contracts (SC-3)', () => {
 
 describe('prepare an early accept of work returned for cure (ADR-0062, crow#982)', () => {
   const deliveryHash = `0x${'06'.repeat(32)}`;
-  const deal = { ...commitment, adjudication: { fee: amt('100000') } } as unknown as AnyCommitment;
-  const held = (posted: boolean) => ({ ...ctx(true), commitment: async () => deal, state: async () => ({ commitmentId: id, escrowState: 'Held', ...(posted ? { deliveryHash } : {}) }), delivery: async () => ({ deliveryHash, attempt: 1 }) }) as unknown as PrepareContext;
-  const ask = (posted: boolean) => prepare('early-accept', held(posted), { commitmentId: id, nonce: `0x${'01'.repeat(32)}` });
+  const deliverBy = '2026-11-12T01:00:00Z';
+  const deal = { ...commitment, adjudication: { fee: amt('100000') }, timing: { deliverBy } } as unknown as AnyCommitment;
+  const held = (posted: boolean, now = '2026-11-12T00:00:00Z') => ({ ...ctx(true), now: () => now, commitment: async () => deal, state: async () => ({ commitmentId: id, escrowState: 'Held', ...(posted ? { deliveryHash } : {}) }), delivery: async () => ({ deliveryHash, attempt: 1 }) }) as unknown as PrepareContext;
+  const ask = (posted: boolean, now?: string) => prepare('early-accept', held(posted, now), { commitmentId: id, nonce: `0x${'01'.repeat(32)}` });
 
   it('takes it in Held once a delivery was returned, naming that delivery, and refuses it before any delivery', async () => {
     expect((await ask(true)).submit.body).toMatchObject({ deliveryHash });
     await expect(ask(false)).rejects.toThrow(/early-accept needs Delivered/);
+  });
+
+  it('prepares none from deliverBy, says why, and points to a settlement both sign (D142)', async () => {
+    expect((await ask(true, '2026-11-12T00:59:59Z')).check.join('\n')).toContain(`must land before ${deliverBy}, when anyone may reclaim the hold`);
+    await expect(ask(true, deliverBy)).rejects.toThrow(/anyone may reclaim the hold now.*sign a settlement that names the delivery/s);
+  });
+
+  it('warns the seller that a settlement with the key in Held races the reclaim, and only there (hold.md 7.6)', async () => {
+    const settle = async (escrowState: string, releaseKey: boolean) => {
+      const c = { ...held(true), state: async () => ({ commitmentId: id, escrowState, deliveryHash, deadlines: {} }) } as unknown as PrepareContext;
+      return (await prepare('settlement', c, { commitmentId: id, nonce: `0x${'01'.repeat(32)}`, toSellerBps: 5000, releaseKey })).check.join('\n');
+    };
+    expect(await settle('Held', true)).toMatch(/as seller, know the risk .* the buyer has both the key and the whole refund/);
+    for (const [state, key] of [['Held', false], ['Delivered', true]] as const) expect(await settle(state, key)).not.toMatch(/as seller, know the risk/);
   });
 });
 

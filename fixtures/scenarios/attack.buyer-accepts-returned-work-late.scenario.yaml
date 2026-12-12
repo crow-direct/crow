@@ -1,0 +1,38 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 4611
+name: attack.buyer-accepts-returned-work-late
+description: >-
+  Bench A returns a delivery for a defect, and Tidewater never delivers again. From deliverBy anyone may reclaim the hold. If the buyer could still accept then, it could read the key in its own accept, land the reclaim first, and keep both the work and the whole price. So settlement refuses the buyer's accept from deliverBy, and no key is released. Both sides may still settle together (D142).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cure: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure
+  - advance_clock:      { seconds: 172800 }          # past deliverBy
+  - early_accept:       { by: buyer, via: op-1 }     # refused: the reclaim is open
+  - reclaim:            { by: buyer, via: op-1 }
+expect:
+  problem: { type: deadline_passed, step: 8 }
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    escrow: "0"

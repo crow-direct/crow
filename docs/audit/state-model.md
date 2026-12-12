@@ -398,7 +398,7 @@ The escrow only: phase one has no vault.
 
 On the next contract version a deal with `rejectGraceSec > 0` adds: P20 to P22 hold `P` (or 0 after the payment address's own reclaim from the escrow's expiry) with `F` refundable, paid to the decider at the reject; P23 to P25 hold 0 with `H` refundable, `P` of it to the payout address; P26 to P28 hold 0 with `F + s` refundable, `s` to the payout address and `P − s` to the payment address. When the period ends with no accept and no settlement, `triggerRefund` writes P07, P09 or P11: the same row as a reject that refunds at once, with `P` to the payment address. A deal with `rejectGraceSec = 0` never stands in P20 to P28.
 
-From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them.
+From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery, before `deliverBy` (D142), writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them.
 
 A settlement whose two money addresses are equal counts every payout as the seller's share, so `s = P` [measured: `_payOut`].
 

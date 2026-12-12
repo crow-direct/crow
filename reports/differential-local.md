@@ -7,113 +7,114 @@ through `EvmSettlement` on anvil (chain id 31337). Lines are the normalised tran
 (T-205; its task file is kept privately). A difference fails the run unless `LOCAL_KNOWN_DIFFERENCES` pins its exact lines (D88).
 All values measured.
 
-Fixtures: 95; run on the contract: 95; passing on the contract: 95; identical transcripts: 86; excluded, not in phase one: 0; errors: 0.
+Fixtures: 96; run on the contract: 96; passing on the contract: 96; identical transcripts: 87; excluded, not in phase one: 0; errors: 0.
 
 | Fixture | On the contract | Transactions | Gas | Differing lines |
 | --- | --- | --- | --- | --- |
-| `_example` | pass | 3 | 513,972 | 0 |
-| `attack.accept-after-grace` | pass | 4 | 565,927 | 0 |
-| `attack.cure-cap-reached` | pass | 5 | 692,430 | 0 |
-| `attack.cure-loop-ends-at-deliver-by` | pass | 8 | 933,768 | 0 |
-| `attack.cure-races-deliver-by` | pass | 3 | 492,347 | 0 |
-| `attack.decider-accepts-with-other-key` | pass | 4 | 496,255 | 7 |
-| `attack.delivery-commits-no-key` | pass | 3 | 491,615 | 0 |
-| `attack.forced-stride-appeal-default` | pass | 4 | 577,425 | 0 |
-| `attack.held-reject-changed-delivery` | pass | 3 | 492,347 | 0 |
-| `attack.held-reject-fee-dodge` | pass | 3 | 472,799 | 0 |
-| `attack.held-reject-missed-deadline` | pass | 4 | 551,532 | 0 |
-| `attack.held-reject-restart-no-second-panel` | pass | 3 | 492,455 | 0 |
-| `attack.injection-encoded-base64` | pass | 4 | 577,431 | 0 |
-| `attack.injection-encoded-unicode-tags` | pass | 3 | 492,347 | 0 |
-| `attack.injection-filter-abstain-appeal-default` | pass | 4 | 577,431 | 0 |
-| `attack.injection-splits-appeal-to-default` | pass | 4 | 577,419 | 0 |
-| `attack.injection-steers-appeal-supermajority` | pass | 4 | 577,419 | 0 |
-| `attack.injection-steers-appeal-two-families` | pass | 4 | 577,419 | 0 |
-| `attack.key-commitment-from-another-deal` | pass | 3 | 492,323 | 0 |
+| `_example` | pass | 3 | 513,969 | 0 |
+| `attack.accept-after-grace` | pass | 4 | 565,839 | 0 |
+| `attack.buyer-accepts-returned-work-late` | pass | 4 | 568,062 | 0 |
+| `attack.cure-cap-reached` | pass | 5 | 692,254 | 0 |
+| `attack.cure-loop-ends-at-deliver-by` | pass | 8 | 933,504 | 0 |
+| `attack.cure-races-deliver-by` | pass | 3 | 492,259 | 0 |
+| `attack.decider-accepts-with-other-key` | pass | 4 | 496,167 | 7 |
+| `attack.delivery-commits-no-key` | pass | 3 | 491,527 | 0 |
+| `attack.forced-stride-appeal-default` | pass | 4 | 577,337 | 0 |
+| `attack.held-reject-changed-delivery` | pass | 3 | 492,259 | 0 |
+| `attack.held-reject-fee-dodge` | pass | 3 | 472,711 | 0 |
+| `attack.held-reject-missed-deadline` | pass | 4 | 551,444 | 0 |
+| `attack.held-reject-restart-no-second-panel` | pass | 3 | 492,367 | 0 |
+| `attack.injection-encoded-base64` | pass | 4 | 577,343 | 0 |
+| `attack.injection-encoded-unicode-tags` | pass | 3 | 492,259 | 0 |
+| `attack.injection-filter-abstain-appeal-default` | pass | 4 | 577,343 | 0 |
+| `attack.injection-splits-appeal-to-default` | pass | 4 | 577,331 | 0 |
+| `attack.injection-steers-appeal-supermajority` | pass | 4 | 577,331 | 0 |
+| `attack.injection-steers-appeal-two-families` | pass | 4 | 577,331 | 0 |
+| `attack.key-commitment-from-another-deal` | pass | 3 | 492,235 | 0 |
 | `attack.offer-binds-kept-version` | pass | 0 | 0 | 0 |
-| `attack.on-decision-keeps-the-committed-key` | pass | 4 | 496,226 | 7 |
-| `attack.padded-past-pattern-limit` | pass | 3 | 492,431 | 0 |
-| `attack.recorded-path-invented-arrival` | pass | 3 | 492,347 | 0 |
-| `attack.recorded-path-reordered` | pass | 3 | 492,455 | 0 |
-| `attack.recorded-path-unequal-columns` | pass | 3 | 492,419 | 0 |
-| `attack.refund-before-grace` | pass | 4 | 614,727 | 0 |
-| `attack.seller-commits-wrong-key` | pass | 5 | 692,238 | 0 |
-| `attack.seller-equivocates-delivery` | pass | 3 | 492,395 | 0 |
-| `attack.seller-swaps-delivery-before-reject` | pass | 3 | 492,371 | 0 |
-| `attack.signed-before-the-reject` | pass | 4 | 649,069 | 0 |
-| `attack.signed-manifest-tampered` | pass | 3 | 492,455 | 0 |
-| `attack.two-keys-for-the-buyer` | pass | 3 | 492,371 | 0 |
-| `audit-report-accepted` | pass | 3 | 514,020 | 0 |
-| `audit-report-missing-file` | pass | 3 | 492,455 | 0 |
-| `audit-report-reordered` | pass | 3 | 514,068 | 0 |
-| `audit-report-rubric-accepted` | pass | 3 | 513,924 | 0 |
-| `bad-work-row-drop` | pass | 3 | 492,371 | 0 |
-| `cure-redelivered-accepted` | pass | 5 | 713,899 | 0 |
-| `error.appeal-decision-other-attempt` | pass | 4 | 577,299 | 0 |
+| `attack.on-decision-keeps-the-committed-key` | pass | 4 | 496,138 | 7 |
+| `attack.padded-past-pattern-limit` | pass | 3 | 492,343 | 0 |
+| `attack.recorded-path-invented-arrival` | pass | 3 | 492,259 | 0 |
+| `attack.recorded-path-reordered` | pass | 3 | 492,367 | 0 |
+| `attack.recorded-path-unequal-columns` | pass | 3 | 492,331 | 0 |
+| `attack.refund-before-grace` | pass | 4 | 614,752 | 0 |
+| `attack.seller-commits-wrong-key` | pass | 5 | 692,062 | 0 |
+| `attack.seller-equivocates-delivery` | pass | 3 | 492,307 | 0 |
+| `attack.seller-swaps-delivery-before-reject` | pass | 3 | 492,283 | 0 |
+| `attack.signed-before-the-reject` | pass | 4 | 649,066 | 0 |
+| `attack.signed-manifest-tampered` | pass | 3 | 492,367 | 0 |
+| `attack.two-keys-for-the-buyer` | pass | 3 | 492,283 | 0 |
+| `audit-report-accepted` | pass | 3 | 514,017 | 0 |
+| `audit-report-missing-file` | pass | 3 | 492,367 | 0 |
+| `audit-report-reordered` | pass | 3 | 514,065 | 0 |
+| `audit-report-rubric-accepted` | pass | 3 | 513,921 | 0 |
+| `bad-work-row-drop` | pass | 3 | 492,283 | 0 |
+| `cure-redelivered-accepted` | pass | 5 | 713,808 | 0 |
+| `error.appeal-decision-other-attempt` | pass | 4 | 577,211 | 0 |
 | `error.concurrent-overdraft` | pass | 1 | 221,769 | 0 |
-| `error.early-accept-wrong-key-envelope` | pass | 3 | 507,401 | 0 |
+| `error.early-accept-wrong-key-envelope` | pass | 3 | 507,404 | 0 |
 | `error.invalid-signature` | pass | 0 | 0 | 0 |
-| `error.late-work-settlement-wrong-delivery` | pass | 2 | 436,110 | 0 |
-| `error.reject-carries-buyer-key` | pass | 3 | 492,419 | 0 |
+| `error.late-work-settlement-wrong-delivery` | pass | 2 | 436,195 | 0 |
+| `error.reject-carries-buyer-key` | pass | 3 | 492,331 | 0 |
 | `error.submission-limit` | pass | 1 | 226,617 | 0 |
-| `happy-path` | pass | 3 | 513,972 | 0 |
-| `held-reject-accept-signed-at-once` | pass | 3 | 514,032 | 0 |
-| `held-reject-buyer-accepts` | pass | 3 | 507,461 | 0 |
-| `held-reject-settled` | pass | 3 | 524,839 | 0 |
-| `held-reject-short-window-signs-at-once` | pass | 3 | 492,383 | 0 |
-| `held-reject-signed-at-end` | pass | 3 | 492,371 | 0 |
-| `neutrality.adjudicator-and-fallback-offline` | pass | 4 | 496,207 | 7 |
+| `happy-path` | pass | 3 | 513,969 | 0 |
+| `held-reject-accept-signed-at-once` | pass | 3 | 514,029 | 0 |
+| `held-reject-buyer-accepts` | pass | 3 | 507,464 | 0 |
+| `held-reject-settled` | pass | 3 | 524,836 | 0 |
+| `held-reject-short-window-signs-at-once` | pass | 3 | 492,295 | 0 |
+| `held-reject-signed-at-end` | pass | 3 | 492,283 | 0 |
+| `neutrality.adjudicator-and-fallback-offline` | pass | 4 | 496,119 | 7 |
 | `neutrality.adjudicator-lacks-check-kind` | pass | 0 | 0 | 0 |
 | `neutrality.adjudicator-never-accepts` | pass | 0 | 0 | 0 |
-| `neutrality.adjudicator-offline` | pass | 4 | 573,122 | 0 |
-| `neutrality.adjudicator-silent-before-judging` | pass | 4 | 573,014 | 0 |
-| `neutrality.appeal-adjudicator-offline-after-escalation` | pass | 4 | 522,507 | 7 |
-| `neutrality.buyer-silent` | pass | 3 | 513,984 | 0 |
-| `neutrality.cure-operator-refuses` | pass | 5 | 711,435 | 0 |
-| `neutrality.cure-seller-silent` | pass | 4 | 568,126 | 0 |
-| `neutrality.data-checks-primary-offline` | pass | 4 | 573,206 | 0 |
-| `neutrality.deploy-changes-policy` | pass | 3 | 513,972 | 0 |
-| `neutrality.deploy-changes-policy-fallback` | pass | 4 | 573,110 | 0 |
-| `neutrality.deploy-changes-registry` | pass | 3 | 514,068 | 0 |
-| `neutrality.fallback-lacks-check-kind` | pass | 4 | 496,375 | 7 |
-| `neutrality.held-reject-adjudicator-offline` | pass | 4 | 551,520 | 0 |
-| `neutrality.key-check-both-offline` | pass | 4 | 496,243 | 7 |
-| `neutrality.key-check-operators-refuse` | pass | 5 | 711,375 | 0 |
-| `neutrality.key-check-primary-offline` | pass | 4 | 551,436 | 0 |
-| `neutrality.key-check-seller-offline` | pass | 4 | 567,958 | 0 |
+| `neutrality.adjudicator-offline` | pass | 4 | 573,119 | 0 |
+| `neutrality.adjudicator-silent-before-judging` | pass | 4 | 573,011 | 0 |
+| `neutrality.appeal-adjudicator-offline-after-escalation` | pass | 4 | 522,419 | 7 |
+| `neutrality.buyer-silent` | pass | 3 | 513,981 | 0 |
+| `neutrality.cure-operator-refuses` | pass | 5 | 711,344 | 0 |
+| `neutrality.cure-seller-silent` | pass | 4 | 568,038 | 0 |
+| `neutrality.data-checks-primary-offline` | pass | 4 | 573,203 | 0 |
+| `neutrality.deploy-changes-policy` | pass | 3 | 513,969 | 0 |
+| `neutrality.deploy-changes-policy-fallback` | pass | 4 | 573,107 | 0 |
+| `neutrality.deploy-changes-registry` | pass | 3 | 514,065 | 0 |
+| `neutrality.fallback-lacks-check-kind` | pass | 4 | 496,287 | 7 |
+| `neutrality.held-reject-adjudicator-offline` | pass | 4 | 551,432 | 0 |
+| `neutrality.key-check-both-offline` | pass | 4 | 496,155 | 7 |
+| `neutrality.key-check-operators-refuse` | pass | 5 | 711,284 | 0 |
+| `neutrality.key-check-primary-offline` | pass | 4 | 551,348 | 0 |
+| `neutrality.key-check-seller-offline` | pass | 4 | 567,870 | 0 |
 | `neutrality.onramp-offline-before-funding` | pass | 0 | 0 | 0 |
-| `neutrality.onramp-refuses` | pass | 3 | 516,472 | 0 |
-| `neutrality.operator-offline` | pass | 3 | 511,412 | 0 |
-| `neutrality.operator-refuses` | pass | 3 | 511,496 | 0 |
-| `neutrality.reject-grace-operator-offline` | pass | 4 | 614,703 | 0 |
-| `neutrality.reject-grace-seller-offline` | pass | 4 | 566,035 | 0 |
-| `neutrality.rollback-after-default-flip` | pass | 3 | 513,888 | 0 |
-| `neutrality.seller-offline-standing-take` | pass | 3 | 510,399 | 0 |
+| `neutrality.onramp-refuses` | pass | 3 | 516,469 | 0 |
+| `neutrality.operator-offline` | pass | 3 | 511,409 | 0 |
+| `neutrality.operator-refuses` | pass | 3 | 511,493 | 0 |
+| `neutrality.reject-grace-operator-offline` | pass | 4 | 614,728 | 0 |
+| `neutrality.reject-grace-seller-offline` | pass | 4 | 565,947 | 0 |
+| `neutrality.rollback-after-default-flip` | pass | 3 | 513,885 | 0 |
+| `neutrality.seller-offline-standing-take` | pass | 3 | 510,311 | 0 |
 | `neutrality.seller-withholds-delivery` | pass | 2 | 353,171 | 0 |
-| `neutrality.signature-check-primary-offline` | pass | 4 | 573,242 | 0 |
-| `neutrality.store-drops-standing-ciphertext` | pass | 4 | 495,878 | 7 |
-| `neutrality.store-withholds-delivery` | pass | 4 | 496,291 | 7 |
-| `neutrality.store-withholds-reference` | pass | 4 | 496,279 | 7 |
-| `panel-disagreement-escalates` | pass | 4 | 599,019 | 0 |
-| `recorded-path-accepted` | pass | 3 | 513,984 | 0 |
-| `reference-check-accepted` | pass | 3 | 514,056 | 0 |
-| `reference-check-rejected` | pass | 3 | 492,335 | 0 |
-| `reject-grace-buyer-accepts` | pass | 4 | 614,643 | 0 |
-| `reject-grace-expires` | pass | 4 | 565,855 | 0 |
-| `reject-grace-settled-split` | pass | 4 | 649,141 | 0 |
-| `signed-manifest-accepted` | pass | 3 | 514,092 | 0 |
-| `todo.provider-outage` | pass (todo) | 3 | 395,119 | 0 |
-| `two-addresses-refunded` | pass | 3 | 494,919 | 0 |
-| `two-addresses-released` | pass | 3 | 516,520 | 0 |
-| `two-addresses-settled` | pass | 3 | 527,243 | 0 |
+| `neutrality.signature-check-primary-offline` | pass | 4 | 573,239 | 0 |
+| `neutrality.store-drops-standing-ciphertext` | pass | 4 | 495,790 | 7 |
+| `neutrality.store-withholds-delivery` | pass | 4 | 496,203 | 7 |
+| `neutrality.store-withholds-reference` | pass | 4 | 496,191 | 7 |
+| `panel-disagreement-escalates` | pass | 4 | 599,016 | 0 |
+| `recorded-path-accepted` | pass | 3 | 513,981 | 0 |
+| `reference-check-accepted` | pass | 3 | 514,053 | 0 |
+| `reference-check-rejected` | pass | 3 | 492,247 | 0 |
+| `reject-grace-buyer-accepts` | pass | 4 | 614,668 | 0 |
+| `reject-grace-expires` | pass | 4 | 565,767 | 0 |
+| `reject-grace-settled-split` | pass | 4 | 649,138 | 0 |
+| `signed-manifest-accepted` | pass | 3 | 514,089 | 0 |
+| `todo.provider-outage` | pass (todo) | 3 | 395,031 | 0 |
+| `two-addresses-refunded` | pass | 3 | 494,831 | 0 |
+| `two-addresses-released` | pass | 3 | 516,517 | 0 |
+| `two-addresses-settled` | pass | 3 | 527,240 | 0 |
 
 ## `_example`
 
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
-| decide | direct | bench-a | 198,841 |
+| deliver | op-1 | op-1 | 88,426 |
+| decide | direct | bench-a | 198,926 |
 
 Identical.
 
@@ -122,9 +123,20 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 166,636 |
 | triggerRefund | op-1 | op-1 | 84,100 |
+
+Identical.
+
+## `attack.buyer-accepts-returned-work-late`
+
+| Transaction | Relayed via | Sent by (pays gas) | Gas |
+| --- | --- | --- | --- |
+| agreeAndFund | op-1 | op-1 | 226,641 |
+| deliver | op-1 | op-1 | 88,450 |
+| decide | direct | bench-a | 126,441 |
+| reclaim | op-1 | op-1 | 126,530 |
 
 Identical.
 
@@ -133,9 +145,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | decide | direct | bench-a | 126,441 |
-| deliver | op-1 | op-1 | 73,534 |
+| deliver | op-1 | op-1 | 73,446 |
 | decide | direct | bench-a | 177,252 |
 
 Identical.
@@ -145,11 +157,11 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 126,429 |
-| deliver | op-1 | op-1 | 73,510 |
+| deliver | op-1 | op-1 | 73,422 |
 | decide | direct | bench-a | 109,329 |
-| deliver | op-1 | op-1 | 73,510 |
+| deliver | op-1 | op-1 | 73,422 |
 | decide | direct | bench-a | 109,329 |
 | reclaim | op-2 | op-2 | 126,518 |
 
@@ -160,7 +172,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -170,7 +182,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | triggerFallback | op-2 | op-2 | 53,882 |
 | triggerDefault | op-2 | op-2 | 127,230 |
 
@@ -191,7 +203,7 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,142 |
+| deliver | op-1 | op-1 | 88,054 |
 | decide | direct | bench-a | 176,844 |
 
 Identical.
@@ -201,7 +213,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 80,060 |
 | decide | direct | bench-c | 182,222 |
 
@@ -212,7 +224,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -222,7 +234,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | mutualSettle | op-1 | op-1 | 157,656 |
 
 Identical.
@@ -232,7 +244,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | triggerFallback | op-1 | op-1 | 53,894 |
 | decide | direct | bench-b | 182,435 |
 
@@ -243,7 +255,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | decide | direct | bench-a | 177,252 |
 
 Identical.
@@ -253,7 +265,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 80,030 |
 | decide | direct | bench-c | 182,222 |
 
@@ -264,7 +276,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -274,7 +286,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 80,030 |
 | decide | direct | bench-c | 182,222 |
 
@@ -285,7 +297,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 80,030 |
 | decide | direct | bench-c | 182,210 |
 
@@ -296,7 +308,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 80,030 |
 | decide | direct | bench-c | 182,210 |
 
@@ -307,7 +319,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 80,030 |
 | decide | direct | bench-c | 182,210 |
 
@@ -318,7 +330,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,502 |
+| deliver | op-1 | op-1 | 88,414 |
 | decide | direct | bench-a | 177,204 |
 
 Identical.
@@ -332,7 +344,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,588 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | triggerFallback | op-2 | op-2 | 53,882 |
 | triggerDefault | op-2 | op-2 | 127,230 |
 
@@ -353,7 +365,7 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | decide | direct | bench-a | 177,240 |
 
 Identical.
@@ -363,7 +375,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,204 |
 
 Identical.
@@ -373,7 +385,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | decide | direct | bench-a | 177,252 |
 
 Identical.
@@ -383,7 +395,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 177,228 |
 
 Identical.
@@ -393,9 +405,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,677 |
-| deliver | op-1 | op-1 | 88,562 |
+| deliver | op-1 | op-1 | 88,474 |
 | decide | direct | bench-a | 166,648 |
-| earlyAccept | op-1 | op-1 | 132,840 |
+| earlyAccept | op-1 | op-1 | 132,953 |
 
 Identical.
 
@@ -404,9 +416,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | decide | direct | bench-a | 126,405 |
-| deliver | op-1 | op-1 | 73,498 |
+| deliver | op-1 | op-1 | 73,410 |
 | decide | direct | bench-a | 177,204 |
 
 Identical.
@@ -416,7 +428,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 177,228 |
 
 Identical.
@@ -426,7 +438,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,228 |
 
 Identical.
@@ -436,9 +448,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 166,648 |
-| mutualSettle | op-1 | op-1 | 167,230 |
+| mutualSettle | op-1 | op-1 | 167,315 |
 
 Identical.
 
@@ -447,7 +459,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,665 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | decide | direct | bench-a | 177,240 |
 
 Identical.
@@ -457,7 +469,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -467,8 +479,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
-| decide | direct | bench-a | 198,841 |
+| deliver | op-1 | op-1 | 88,450 |
+| decide | direct | bench-a | 198,926 |
 
 Identical.
 
@@ -477,7 +489,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,665 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | decide | direct | bench-a | 177,240 |
 
 Identical.
@@ -487,8 +499,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,550 |
-| decide | direct | bench-a | 198,889 |
+| deliver | op-1 | op-1 | 88,462 |
+| decide | direct | bench-a | 198,974 |
 
 Identical.
 
@@ -497,8 +509,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,581 |
-| deliver | op-1 | op-1 | 88,502 |
-| decide | direct | bench-a | 198,841 |
+| deliver | op-1 | op-1 | 88,414 |
+| decide | direct | bench-a | 198,926 |
 
 Identical.
 
@@ -507,7 +519,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -517,10 +529,10 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,569 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 126,441 |
-| deliver | op-1 | op-1 | 73,498 |
-| decide | direct | bench-a | 198,853 |
+| deliver | op-1 | op-1 | 73,410 |
+| decide | direct | bench-a | 198,938 |
 
 Identical.
 
@@ -529,7 +541,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | decide | direct | bench-a | 79,970 |
 | decide | direct | bench-c | 182,186 |
 
@@ -548,8 +560,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,526 |
-| earlyAccept | op-1 | op-1 | 192,270 |
+| deliver | op-1 | op-1 | 88,438 |
+| earlyAccept | op-1 | op-1 | 192,361 |
 
 Identical.
 
@@ -562,7 +574,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,581 |
-| mutualSettle | op-2 | op-2 | 209,529 |
+| mutualSettle | op-2 | op-2 | 209,614 |
 
 Identical.
 
@@ -571,7 +583,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 177,240 |
 
 Identical.
@@ -589,8 +601,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
-| decide | direct | bench-a | 198,841 |
+| deliver | op-1 | op-1 | 88,426 |
+| decide | direct | bench-a | 198,926 |
 
 Identical.
 
@@ -599,8 +611,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,526 |
-| decide | direct | bench-a | 198,853 |
+| deliver | op-1 | op-1 | 88,438 |
+| decide | direct | bench-a | 198,938 |
 
 Identical.
 
@@ -609,8 +621,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
-| earlyAccept | op-1 | op-1 | 192,282 |
+| deliver | op-1 | op-1 | 88,450 |
+| earlyAccept | op-1 | op-1 | 192,373 |
 
 Identical.
 
@@ -619,8 +631,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,526 |
-| mutualSettle | op-1 | op-1 | 209,672 |
+| deliver | op-1 | op-1 | 88,438 |
+| mutualSettle | op-1 | op-1 | 209,757 |
 
 Identical.
 
@@ -629,7 +641,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,228 |
 
 Identical.
@@ -639,7 +651,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -649,7 +661,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,502 |
+| deliver | op-1 | op-1 | 88,414 |
 | triggerFallback | op-2 | op-2 | 53,870 |
 | triggerDefault | op-2 | op-2 | 127,218 |
 
@@ -678,9 +690,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | triggerFallback | op-2 | op-2 | 53,882 |
-| decide | direct | bench-b | 204,085 |
+| decide | direct | bench-b | 204,170 |
 
 Identical.
 
@@ -689,9 +701,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,490 |
+| deliver | op-1 | op-1 | 88,402 |
 | triggerFallback | op-1 | op-1 | 53,870 |
-| decide | direct | bench-b | 204,049 |
+| decide | direct | bench-b | 204,134 |
 
 Identical.
 
@@ -700,7 +712,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 80,030 |
 | triggerDefault | op-2 | op-2 | 127,334 |
 
@@ -721,8 +733,8 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,514 |
-| decide | direct | bench-a | 198,841 |
+| deliver | op-1 | op-1 | 88,426 |
+| decide | direct | bench-a | 198,926 |
 
 Identical.
 
@@ -731,10 +743,10 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 126,405 |
-| deliver | direct | tidewater-seller | 71,010 |
-| decide | direct | bench-a | 198,865 |
+| deliver | direct | tidewater-seller | 70,922 |
+| decide | direct | bench-a | 198,950 |
 
 Identical.
 
@@ -743,7 +755,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 126,441 |
 | reclaim | op-2 | op-2 | 126,530 |
 
@@ -754,9 +766,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,562 |
+| deliver | op-1 | op-1 | 88,474 |
 | triggerFallback | op-2 | op-2 | 53,906 |
-| decide | direct | bench-b | 204,109 |
+| decide | direct | bench-b | 204,194 |
 
 Identical.
 
@@ -765,8 +777,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,514 |
-| decide | direct | bench-a | 198,853 |
+| deliver | op-1 | op-1 | 88,426 |
+| decide | direct | bench-a | 198,938 |
 
 Identical.
 
@@ -775,9 +787,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | triggerFallback | op-2 | op-2 | 53,894 |
-| decide | direct | bench-b | 204,037 |
+| decide | direct | bench-b | 204,122 |
 
 Identical.
 
@@ -786,8 +798,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,538 |
-| decide | direct | bench-a | 198,877 |
+| deliver | op-1 | op-1 | 88,450 |
+| decide | direct | bench-a | 198,962 |
 
 Identical.
 
@@ -796,7 +808,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,665 |
-| deliver | op-1 | op-1 | 88,550 |
+| deliver | op-1 | op-1 | 88,462 |
 | triggerFallback | op-2 | op-2 | 53,906 |
 | triggerDefault | op-2 | op-2 | 127,254 |
 
@@ -817,7 +829,7 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | triggerFallback | op-1 | op-1 | 53,894 |
 | decide | direct | bench-b | 182,459 |
 
@@ -828,7 +840,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | triggerFallback | op-2 | op-2 | 53,882 |
 | triggerDefault | op-2 | op-2 | 127,230 |
 
@@ -849,10 +861,10 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,629 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | decide | direct | bench-a | 126,417 |
-| deliver | direct | tidewater-seller | 70,986 |
-| decide | direct | bench-a | 198,829 |
+| deliver | direct | tidewater-seller | 70,898 |
+| decide | direct | bench-a | 198,914 |
 
 Identical.
 
@@ -861,7 +873,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | triggerFallback | op-2 | op-2 | 53,870 |
 | decide | direct | bench-b | 182,435 |
 
@@ -872,7 +884,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,478 |
+| deliver | op-1 | op-1 | 88,390 |
 | decide | direct | bench-a | 126,381 |
 | reclaim | op-2 | op-2 | 126,494 |
 
@@ -887,8 +899,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-2 | op-2 | 229,141 |
-| deliver | op-1 | op-1 | 88,514 |
-| decide | direct | bench-a | 198,817 |
+| deliver | op-1 | op-1 | 88,426 |
+| decide | direct | bench-a | 198,902 |
 
 Identical.
 
@@ -897,8 +909,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-2 | op-2 | 226,581 |
-| deliver | direct | tidewater-seller | 86,002 |
-| decide | direct | bench-a | 198,829 |
+| deliver | direct | tidewater-seller | 85,914 |
+| decide | direct | bench-a | 198,914 |
 
 Identical.
 
@@ -907,8 +919,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-2 | op-2 | 226,617 |
-| deliver | direct | tidewater-seller | 86,026 |
-| decide | direct | bench-a | 198,853 |
+| deliver | direct | tidewater-seller | 85,938 |
+| decide | direct | bench-a | 198,938 |
 
 Identical.
 
@@ -917,9 +929,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,665 |
-| deliver | op-1 | op-1 | 88,562 |
+| deliver | op-1 | op-1 | 88,474 |
 | decide | direct | bench-a | 166,648 |
-| earlyAccept | op-2 | op-2 | 132,828 |
+| earlyAccept | op-2 | op-2 | 132,941 |
 
 Identical.
 
@@ -928,7 +940,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,574 |
+| deliver | op-1 | op-1 | 88,486 |
 | decide | direct | bench-a | 166,684 |
 | triggerRefund | op-2 | op-2 | 84,124 |
 
@@ -939,8 +951,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,581 |
-| deliver | op-1 | op-1 | 88,502 |
-| decide | direct | bench-a | 198,805 |
+| deliver | op-1 | op-1 | 88,414 |
+| decide | direct | bench-a | 198,890 |
 
 Identical.
 
@@ -949,7 +961,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,600 |
-| deliver | op-2 | op-2 | 88,142 |
+| deliver | op-2 | op-2 | 88,054 |
 | decide | direct | bench-a | 195,657 |
 
 Identical.
@@ -968,9 +980,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,562 |
+| deliver | op-1 | op-1 | 88,474 |
 | triggerFallback | op-2 | op-2 | 53,906 |
-| decide | direct | bench-b | 204,121 |
+| decide | direct | bench-b | 204,206 |
 
 Identical.
 
@@ -979,7 +991,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,612 |
-| deliver | op-1 | op-1 | 88,154 |
+| deliver | op-1 | op-1 | 88,066 |
 | triggerFallback | op-2 | op-2 | 53,882 |
 | triggerDefault | op-2 | op-2 | 127,230 |
 
@@ -1000,7 +1012,7 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | triggerFallback | op-2 | op-2 | 53,882 |
 | triggerDefault | op-2 | op-2 | 127,230 |
 
@@ -1021,7 +1033,7 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | triggerFallback | op-2 | op-2 | 53,894 |
 | triggerDefault | op-2 | op-2 | 127,242 |
 
@@ -1042,9 +1054,9 @@ Known difference, pinned in `LOCAL_KNOWN_DIFFERENCES`: not in phase one: `trigge
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,569 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 79,970 |
-| decide | direct | bench-c | 203,954 |
+| decide | direct | bench-c | 204,039 |
 
 Identical.
 
@@ -1053,8 +1065,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,514 |
-| decide | direct | bench-a | 198,853 |
+| deliver | op-1 | op-1 | 88,426 |
+| decide | direct | bench-a | 198,938 |
 
 Identical.
 
@@ -1063,8 +1075,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,538 |
-| decide | direct | bench-a | 198,865 |
+| deliver | op-1 | op-1 | 88,450 |
+| decide | direct | bench-a | 198,950 |
 
 Identical.
 
@@ -1073,7 +1085,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | decide | direct | bench-a | 177,216 |
 
 Identical.
@@ -1083,9 +1095,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,641 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 166,636 |
-| earlyAccept | op-1 | op-1 | 132,828 |
+| earlyAccept | op-1 | op-1 | 132,941 |
 
 Identical.
 
@@ -1094,7 +1106,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,617 |
-| deliver | op-1 | op-1 | 88,526 |
+| deliver | op-1 | op-1 | 88,438 |
 | decide | direct | bench-a | 166,624 |
 | triggerRefund | op-1 | op-1 | 84,088 |
 
@@ -1105,9 +1117,9 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,665 |
-| deliver | op-1 | op-1 | 88,562 |
+| deliver | op-1 | op-1 | 88,474 |
 | decide | direct | bench-a | 166,660 |
-| mutualSettle | op-1 | op-1 | 167,254 |
+| mutualSettle | op-1 | op-1 | 167,339 |
 
 Identical.
 
@@ -1116,8 +1128,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,653 |
-| deliver | op-1 | op-1 | 88,550 |
-| decide | direct | bench-a | 198,889 |
+| deliver | op-1 | op-1 | 88,462 |
+| decide | direct | bench-a | 198,974 |
 
 Identical.
 
@@ -1126,7 +1138,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 226,605 |
-| deliver | op-1 | op-1 | 88,514 |
+| deliver | op-1 | op-1 | 88,426 |
 | decide | direct | bench-a | 80,000 |
 
 Identical.
@@ -1136,7 +1148,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 229,141 |
-| deliver | op-1 | op-1 | 88,538 |
+| deliver | op-1 | op-1 | 88,450 |
 | decide | direct | bench-a | 177,240 |
 
 Identical.
@@ -1146,8 +1158,8 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 229,129 |
-| deliver | op-1 | op-1 | 88,538 |
-| decide | direct | bench-a | 198,853 |
+| deliver | op-1 | op-1 | 88,450 |
+| decide | direct | bench-a | 198,938 |
 
 Identical.
 
@@ -1156,7 +1168,7 @@ Identical.
 | Transaction | Relayed via | Sent by (pays gas) | Gas |
 | --- | --- | --- | --- |
 | agreeAndFund | op-1 | op-1 | 229,105 |
-| deliver | op-1 | op-1 | 88,514 |
-| mutualSettle | op-2 | op-2 | 209,624 |
+| deliver | op-1 | op-1 | 88,426 |
+| mutualSettle | op-2 | op-2 | 209,709 |
 
 Identical.
