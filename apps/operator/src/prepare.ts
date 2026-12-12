@@ -1,4 +1,7 @@
 import {
+  NO_SEALED_KEY,
+  committedKeyOf,
+  sealedKeyHash,
   deliveryHash,
   parseDelivery,
   parseCommitment,
@@ -35,6 +38,7 @@ import {
   type RegisteredAdjudicator,
   type Sha256,
   type Timestamp,
+  type ReleaseRule,
   type TokenAmount,
   type UnsignedMessage,
   validateTiming,
@@ -220,6 +224,17 @@ function cureCapIn(v: unknown): number {
   return v as number;
 }
 
+const ON_DECISION_NOTICE = 'release on_decision: this deal can pay for work whose key the seller has not committed. An adjudicator that accepts then makes the key for the buyer, and nothing on chain checks it. It is for a standing delivery, one file sold to many buyers. For work made for one buyer, use on_decision_and_key, the default';
+const releaseNotices = (c: Pick<AnyCommitmentTerms, 'settlement'>): string[] => (c.settlement.release === 'on_decision' ? [ON_DECISION_NOTICE] : []);
+const releaseLine = (c: Pick<AnyCommitmentTerms, 'settlement'>): string =>
+  c.settlement.release === 'on_decision' ? `release rule ${ON_DECISION_NOTICE.slice('release '.length)}` : "release rule on_decision_and_key: a payment releases only the key the delivery commits to the buyer (buyerSealedKeyHash)";
+const FAILED_KEY_LINE = "read the reject's judgment record first: if its reasons name buyer_key_mismatch, the key this payment releases is the one that failed, and it does not open the work";
+
+function releaseIn(v: unknown): ReleaseRule {
+  if (v !== 'on_decision_and_key' && v !== 'on_decision') bad('release is "on_decision_and_key" (an accept pays only with the key your delivery commits to the buyer; the default) or "on_decision" (the adjudicator seals the key; for one file you sell to many buyers)', 'release');
+  return v as ReleaseRule;
+}
+
 async function hashOnlyOffer(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
   for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'cureCap', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
   for (const k of ['deliverableHash', 'acceptanceHash']) if (!isHex32(input[k])) bad('deliverableHash and acceptanceHash are keccak256 of the RFC 8785 JSON of each body (docs/api.md, the client-side recipe)', k);
@@ -297,6 +312,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     deliverable: input['deliverable'] as unknown as TermsDraft['deliverable'],
     ...(input['cureCap'] !== undefined ? { cureCap: cureCapIn(input['cureCap']) } : {}),
     ...(input['fee'] !== undefined ? { fee: amountIn(input['fee'], 'fee') } : {}),
+    ...(input['release'] !== undefined ? { release: releaseIn(input['release']) } : {}),
     ...(input['timing'] !== undefined ? { timing: timingIn(input['timing'])! } : {}),
   };
   if ((base.timing?.appealWindowSec ?? 0) !== 0) bad(APPEAL_WINDOW_PROBLEM, 'timing.appealWindowSec');
@@ -347,6 +363,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     ...declineNotices(turns, terms),
     ...(await checkKindNotices(ctx, terms, turns)),
     ...refusedCheckNotices(terms),
+    ...releaseNotices(terms),
   ];
   const total = BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount);
   const named = (role: AdjudicatorRole) => (filled[role] ? `${role} ${filled[role]} (this operator's default)` : `${role} ${slate[role]}`);
@@ -363,6 +380,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
       `policy id ${quoted(terms.adjudication.policyId)} (the primary's own label, untrusted text), policyHash ${terms.adjudication.policyHash} = keccak256(JCS(policy)) of the primary's registration; registryHash ${terms.adjudication.registryHash}`,
       `deliverableHash and acceptanceHash in the typed data are keccak256 of the RFC 8785 JSON of submit.body.deliverable and submit.body.acceptance`,
       `deliver by ${terms.timing.deliverBy}; offer expires ${terms.timing.offerExpiresAt}`,
+      releaseLine(terms),
       'disclosure.level public: the terms bodies (deliverable, checks, rubric) are public reads at every operator; the work itself stays encrypted',
     ],
     defaults: { ...(givenCreatedAt ? {} : { createdAt }), ...(Object.keys(filled).length ? { adjudicators: filled } : {}) },
@@ -557,7 +575,7 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
     ...(funded && input['fundingNonce'] === undefined ? { fundingNonce } : {}),
     ...(feeSigned && input['operatorFeeNonce'] === undefined ? { operatorFeeNonce: feeNonce } : {}),
   };
-  const notices = refusedCheckNotices(c);
+  const notices = [...refusedCheckNotices(c), ...releaseNotices(c)];
   return {
     kind: 'agree-and-fund',
     commitmentId: c.id,
@@ -581,6 +599,7 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
           ]
         : []),
       `the terms name buyerEncryptionPublicKey ${c.buyerEncryptionPublicKey}: the seller seals the work's key to it, so confirm you hold the secret key for it (this operator cannot know your key)`,
+      releaseLine(c),
       `adjudicators: primary ${c.adjudication.adjudicator}, fallback ${c.adjudication.fallbackAdjudicator}, appeal ${c.adjudication.appealAdjudicator}`,
       'the primary adjudicator must have accepted the offer first (escrowState AcceptedByAdjudicator)',
       ...(funded
@@ -605,7 +624,12 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
   const have = (keys as EncryptedKey[]).map((k) => lc(String(k?.recipient)));
   const missing = need.filter((a) => !have.includes(a));
   if (missing.length) bad(`encryptedKeys has no envelope for ${missing.join(', ')}; seal the content key to every recipient GET /v1/commitments/${c.id}/recipients lists`, 'encryptedKeys');
-  const forBuyer = have.includes(lc(c.buyer));
+  const forBuyer = (keys as EncryptedKey[]).find((k) => lc(String(k?.recipient)) === lc(c.buyer));
+  if (have.filter((r) => r === lc(c.buyer)).length > 1) bad(`encryptedKeys lists more than one key for the buyer ${c.buyer}; the delivery commits one`, 'encryptedKeys');
+  const needsKey = c.settlement.release === 'on_decision_and_key';
+  if (!forBuyer && needsKey) bad(`encryptedKeys has no key for the buyer ${c.buyer}: these terms pay an accept only with the key the delivery commits (settlement.release on_decision_and_key), so seal the content key to the buyer as hold.md 8.3 derives it`, 'encryptedKeys');
+  const buyerSealedKeyHash = forBuyer ? sealedKeyHash(c.buyer, forBuyer) : NO_SEALED_KEY;
+  if (input['buyerSealedKeyHash'] !== undefined && lc(String(input['buyerSealedKeyHash'])) !== buyerSealedKeyHash) bad(`buyerSealedKeyHash is not the hash of the buyer's key in encryptedKeys, which is ${buyerSealedKeyHash}`, 'buyerSealedKeyHash');
   const givenAt = timestamp(input['submittedAt'], 'submittedAt');
   const submittedAt = givenAt ?? ctx.now();
   const body = {
@@ -615,6 +639,8 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
     plaintextSha256: input['plaintextSha256'] as Sha256,
     plaintextMime: (input['plaintextMime'] ?? (isSealed(c) || isPruned(c) ? bad('plaintextMime is required for a private or judgment deal, and for a deal whose terms bodies were deleted at its final state: the operator cannot read the deliverable format', 'plaintextMime') : c.deliverable.format)) as MimeType,
     encryptedKeys: (keys as EncryptedKey[]).map((k) => ({ recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext })),
+    buyerSealedKeyHash,
+    proofs: [],
     submittedAt,
   };
   return {
@@ -626,7 +652,7 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
       `you are the seller ${c.seller}`,
       `ciphertext ${body.ciphertext.sha256} (${body.ciphertext.bytes} bytes) at ${body.ciphertext.uri}; plaintext ${body.plaintextSha256}: the hashes you computed`,
       forBuyer
-        ? `envelopes for ${[...need, lc(c.buyer)].join(', ')}: the buyer's sealed to buyerEncryptionPublicKey ${c.buyerEncryptionPublicKey} from the terms you signed, not a key from this operator`
+        ? `envelopes for ${[...need, lc(c.buyer)].join(', ')}: the buyer's sealed to buyerEncryptionPublicKey ${c.buyerEncryptionPublicKey} from the terms you signed, not a key from this operator. buyerSealedKeyHash ${buyerSealedKeyHash} commits you to that key: a payment releases no other, and an adjudicator that recomputes another returns or rejects the delivery`
         : `envelopes for the three adjudicators ${need.join(', ')} and none for the buyer ${c.buyer} (a standing delivery, ADR-0040 §2): the buyer gets its key only with an adjudicator's accept, which wraps it to buyerEncryptionPublicKey ${c.buyerEncryptionPublicKey}; the settlement layer refuses an early accept and a settlement that releases the key`,
       "each adjudicator's envelope sealed to its dealKey from /recipients when the adjudicator's signature over it verifies (ADR-0059), otherwise to the encryption key in its registration as a source you trust gives it (a second operator, or the adjudicator itself), not only this operator's /recipients",
     ],
@@ -662,10 +688,10 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
     check: [
       `you are the buyer ${c.buyer}`,
       `you accept the delivery and release ${amountText(c.price)} to the seller's payout address ${c.sellerPayoutAddress} now; ${graceEndsAt ? `the fee ${amountText(c.adjudication.fee)} stays with the adjudicator that rejected the work` : `the fee ${amountText(c.adjudication.fee)} returns to your payment address ${c.buyerPaymentAddress}${ifRejectedFirst(c)}`}`,
-      ...(graceEndsAt ? [`an adjudicator rejected this delivery: your accept overrides the reject, and it must land before ${graceEndsAt}, when the price goes back to you instead (ADR-0048)`] : []),
+      ...(graceEndsAt ? [`an adjudicator rejected this delivery: your accept overrides the reject, and it must land before ${graceEndsAt}, when the price goes back to you instead (ADR-0048)`, FAILED_KEY_LINE] : []),
       `deliveryHash ${posted.deliveryHash} is the hash of the delivery you opened, computed yourself from the seller-signed delivery (EIP-712 struct hash without its signature); the settlement layer refuses an accept for any other delivery`,
-      'open your envelope first: get the signed delivery from the seller, check it is the one the settlement layer holds (its deliveryHash in delivery.submitted, as at least two operators serve it), open your envelope with your own key, decrypt the ciphertext and check the plaintext hash; the envelope the seller supplied is what an early accept releases, and nothing else checks it',
-      'no appeal follows an early accept (D32): if your envelope does not open, do not accept early; an adjudicator\'s decision re-seals the key to your terms key',
+      'open your envelope first: get the signed delivery from the seller, check it is the one the settlement layer holds (its deliveryHash in delivery.submitted, as at least two operators serve it), open your envelope with your own key, decrypt the ciphertext and check the plaintext hash; the key the delivery commits to you is what an early accept releases, and nothing on chain checks that it opens the work',
+      'no appeal follows an early accept (D32): if your envelope does not open, do not accept early: an adjudicator checks that key before it accepts, and returns or rejects the delivery when it is wrong',
       "if the delivery holds no envelope for you (a standing delivery, ADR-0040 §2), the settlement layer refuses an early accept: wait for the adjudicator's accept, which carries your key",
     ],
     defaults: givenExpiry ? {} : { expiresAt },
@@ -732,7 +758,7 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
   const givenRelease = typeof input['releaseKey'] === 'boolean';
   const releaseKey = givenRelease ? (input['releaseKey'] as boolean) : named !== null;
   if (releaseKey && named === null) bad('releaseKey needs a delivery: nothing is posted, so give the late delivery you hold as delivery, or set releaseKey false', 'releaseKey');
-  if (late && releaseKey && !late.encryptedKeys.some((k) => lc(k.recipient) === lc(c.buyer))) bad(`delivery has no envelope for the buyer ${c.buyer}, so there is no key to release`, 'delivery.encryptedKeys');
+  if (late && releaseKey && !committedKeyOf(late, c.buyer)) bad(`delivery lists no key for the buyer ${c.buyer} that matches its buyerSealedKeyHash, so there is no key to release`, 'delivery.encryptedKeys');
   const body = { type: 'MutualSettlement', commitmentId: c.id, deliveryHash: named, payouts, releaseKey, afterReject: graceEndsAt !== undefined, expiresAt } as const;
   const m = { ...body, nonce };
   const signed = forMessage(ctx.domain, m);
@@ -750,15 +776,16 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
         ? `the fee ${amountText(c.adjudication.fee)} stays with the adjudicator that rejected the work, and the settlement must land before ${graceEndsAt}, when the price goes back to the buyer (ADR-0048)`
         : `the fee ${amountText(c.adjudication.fee)} returns to the buyer's payment address ${c.buyerPaymentAddress}${ifRejectedFirst(c)}`,
       releaseKey ? 'the buyer receives the content key' : 'the content key is not released',
+      ...(graceEndsAt && releaseKey ? [FAILED_KEY_LINE] : []),
       ...(posted && !late && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
       'both parties sign the identical typed data; either may submit once both signatures are in',
       ...(late
         ? [
             `deliveryHash ${named} is the hash of the late delivery you gave, which was never posted: compute it yourself from the seller-signed delivery (EIP-712 struct hash without its signature) before you sign. Both signatures over this hash are what endorse that delivery; nothing checks the seller's signature on it`,
             releaseKey
-              ? "the settlement layer releases the buyer's first envelope in that delivery with the payment, and no appeal follows a settlement. The buyer already holds that envelope in the delivery it was handed, so the exchange rests on the ciphertext: as seller, hand over the delivery but keep the ciphertext at its uri until the settlement lands; as buyer, check the ciphertext's sha256 and the hashes before you sign"
+              ? "the settlement layer releases the key that delivery commits to the buyer with the payment, and no appeal follows a settlement. The buyer already holds that envelope in the delivery it was handed, so the exchange rests on the ciphertext: as seller, hand over the delivery but keep the ciphertext at its uri until the settlement lands; as buyer, check the ciphertext's sha256 and the hashes before you sign"
               : 'the key stays with the seller: the settlement names the delivery and pays for it, and the work changes hands outside the protocol',
-            ...(releaseKey ? ['submit.body carries that delivery as delivery: the settlement travels with it, and the settlement layer checks that it hashes to deliveryHash and holds the buyer\'s envelope before it releases the key'] : []),
+            ...(releaseKey ? ['submit.body carries that delivery as delivery: the settlement travels with it, and the settlement layer checks that it hashes to deliveryHash and that the key is the one it commits to the buyer'] : []),
           ]
         : []),
     ],

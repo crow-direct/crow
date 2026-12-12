@@ -1,4 +1,4 @@
-import { plusSeconds, type AcceptanceSpec, type Address, type CommitmentTerms, type Deliverable, type DeterministicCheck, type Hex32, type Timestamp, type TokenAmount } from '@holdback/core';
+import { plusSeconds, type AcceptanceSpec, type Address, type CommitmentTerms, type ReleaseRule, type Deliverable, type DeterministicCheck, type Hex32, type Timestamp, type TokenAmount } from '@holdback/core';
 import type { PartyIdentity } from './accounts.js';
 
 export interface AdjudicatorSlate {
@@ -42,6 +42,7 @@ export interface TermsInput {
   checks?: DeterministicCheck[];
   rubric?: AcceptanceSpec['rubric'];
   cureCap?: number;
+  release?: ReleaseRule;
   fee?: TokenAmount;
   timing?: Partial<RelativeTiming>;
 }
@@ -54,6 +55,7 @@ export interface TermsDraft {
   deliverable: Deliverable;
   acceptance: AcceptanceSpec;
   fee?: TokenAmount;
+  release?: ReleaseRule;
   timing: RelativeTiming;
 }
 
@@ -66,6 +68,7 @@ function draft(input: TermsInput, acceptance: AcceptanceSpec): TermsDraft {
     deliverable: structuredClone(input.deliverable),
     acceptance: { ...structuredClone(acceptance), ...(input.cureCap === undefined ? {} : { cureCap: input.cureCap }) },
     ...(input.fee ? { fee: { ...input.fee } } : {}),
+    ...(input.release ? { release: input.release } : {}),
     timing: { ...DEFAULT_TIMING, ...input.timing },
   };
 }
@@ -129,7 +132,7 @@ export function completeTerms(d: TermsDraft, r: ResolvedTerms): CommitmentTerms 
       rejectGraceSec: d.timing.rejectGraceSec,
       maxSubmissions: 1,
     },
-    settlement: { mode: 'guaranteed_on_decision', token: d.price.token },
+    settlement: { mode: 'guaranteed_on_decision', token: d.price.token, release: d.release ?? 'on_decision_and_key' },
     remedy: { onReject: 'full_refund' },
     disclosure: { level: 'public' },
     buyerEncryptionPublicKey: d.buyer.encryptionPublicKey,

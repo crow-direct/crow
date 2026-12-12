@@ -81,7 +81,7 @@ describe('prepare with the money addresses apart or equal (ADR-0033)', () => {
   const pay = '0x00000000000000000000000000000000000000a7';
   const out = '0x00000000000000000000000000000000000000a8';
   const timing = { offerExpiresAt: '2026-11-12T01:00:00Z', fundBy: '2026-11-12T02:00:00Z' };
-  const apart = { ...commitment, buyerPaymentAddress: pay, sellerPayoutAddress: out, adjudication: { fee: amt('100000') }, timing, createdAt: '2026-11-12T00:00:00Z' } as unknown as AnyCommitment;
+  const apart = { ...commitment, buyerPaymentAddress: pay, sellerPayoutAddress: out, adjudication: { fee: amt('100000') }, settlement: { release: 'on_decision_and_key' }, timing, createdAt: '2026-11-12T00:00:00Z' } as unknown as AnyCommitment;
   const with_ = (c: AnyCommitment): PrepareContext => ({ ...ctx(true), commitment: async (x) => (x === id ? c : undefined) });
   const nonces = { agreeNonce: `0x${'02'.repeat(32)}`, fundingNonce: `0x${'03'.repeat(32)}` };
 

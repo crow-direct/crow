@@ -1,5 +1,5 @@
 import { commitmentId, signMessage, signTerms, type Address, type Base64Url, type Commitment, type Delivery, type MimeType, type MutualSettlement, type Signature } from '@holdback/core';
-import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { seal, keysForDelivery } from '@holdback/core/crypto';
 import { termsFromTemplate, type TermsTemplate } from '@holdback/testkit';
 import type { Holdback } from '@holdback/sdk';
 import { reviewSlate, type AdjudicatorProposal, type SellerAdjudicatorPolicy, type SellerReview } from './adjudicators.js';
@@ -65,12 +65,10 @@ export class TidewaterAgent {
   async deliver(commitment: Commitment, plaintext: Uint8Array, recipients: { primary: Named; fallback: Named; appeal: Named }): Promise<{ delivery: Delivery; via: string }> {
     const sealed = await seal(plaintext, { random: this.world.random });
     const id = await this.world.store.put(sealed.ciphertext);
-    const encryptedKeys = wrapKeyForRecipients(
+    const keys = keysForDelivery(
       sealed.key,
-      [recipients.primary, recipients.fallback, recipients.appeal, { address: commitment.buyer, encryptionPublicKey: commitment.buyerEncryptionPublicKey }].map((r) => ({
-        recipient: r.address,
-        publicKey: r.encryptionPublicKey,
-      })),
+      commitment,
+      [recipients.primary, recipients.fallback, recipients.appeal].map((r) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })),
       { random: this.world.random },
     );
     const body: Omit<Delivery, 'signature'> = {
@@ -79,7 +77,7 @@ export class TidewaterAgent {
       ciphertext: { uri: `mem://ciphertext/${id}`, sha256: sealed.ciphertextSha256, bytes: sealed.ciphertext.length, cipher: 'aes-256-gcm' },
       plaintextSha256: sealed.plaintextSha256,
       plaintextMime: commitment.deliverable.format as MimeType,
-      encryptedKeys,
+      ...keys,
       submittedAt: this.world.now(),
     };
     const delivery: Delivery = { ...body, signature: await signMessage(this.keys.signingKey, DOMAIN, { ...body, type: 'Delivery' }) };

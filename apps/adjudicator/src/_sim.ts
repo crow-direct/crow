@@ -1,4 +1,5 @@
 import {
+  sealedKeyHash,
   beaconRoundFor,
   type BeaconFact,
   commitmentId,
@@ -28,7 +29,7 @@ import {
   type Timing,
   type TokenAmount,
 } from '@holdback/core';
-import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, sha256, wrapKeyForRecipients, type ContentKey, type EncryptionKeyPair } from '@holdback/core/crypto';
+import { keysForDelivery, sealForBuyer, encodePublicKey, encryptionKeyPairFromSecretKey, seal, sha256, wrapKeyForRecipients, type ContentKey, type EncryptionKeyPair } from '@holdback/core/crypto';
 import { StoreError } from '@holdback/core/store';
 import { tusd } from '@holdback/settlement/sim';
 import { readFileSync } from 'node:fs';
@@ -127,6 +128,7 @@ export interface CommitmentOver {
   timing?: Partial<Timing>;
   fee?: TokenAmount;
   acceptance?: Commitment['acceptance'];
+  release?: Commitment['settlement']['release'];
 }
 export function makeCommitment(o: CommitmentOver): Commitment {
   const rest: Omit<Commitment, 'id' | 'signatures' | 'adjudicatorAcceptance'> & Partial<Commitment> = { ...EXAMPLE };
@@ -153,6 +155,7 @@ export function makeCommitment(o: CommitmentOver): Commitment {
     buyerEncryptionPublicKey: encodePublicKey(o.buyer.enc.publicKey),
     createdAt: T0,
     ...(o.acceptance ? { acceptance: o.acceptance } : {}),
+    ...(o.release ? { settlement: { ...rest.settlement, release: o.release } } : {}),
   };
   const id = commitmentId(termsOf({ ...terms, id: `0x${'00'.repeat(32)}`, signatures: { seller: '0x' } } as Commitment));
   return { ...terms, id, signatures: { seller: `0x${'aa'.repeat(65)}` } } as Commitment;
@@ -167,6 +170,12 @@ interface Case {
   delivery?: Delivery;
   ciphertextUri?: string;
   held: Map<string, EncryptedKey>;
+}
+
+function dealKeys(key: ContentKey, c: Commitment, recipients: Array<{ recipient: Address; publicKey: Uint8Array }>) {
+  const isBuyer = (r: { recipient: Address }) => r.recipient.toLowerCase() === c.buyer.toLowerCase();
+  const others = recipients.filter((r) => !isBuyer(r));
+  return recipients.some(isBuyer) ? keysForDelivery(key, c, others) : { encryptedKeys: wrapKeyForRecipients(key, others), buyerSealedKeyHash: sealedKeyHash(c.buyer, sealForBuyer(key, c)), proofs: [] };
 }
 
 export class TestSettlement implements AdjudicatorSettlement {
@@ -235,7 +244,7 @@ export class TestSettlement implements AdjudicatorSettlement {
       ciphertext: { uri, sha256: sealed.ciphertextSha256, bytes: sealed.ciphertext.length, cipher: 'aes-256-gcm' },
       plaintextSha256: sealed.plaintextSha256,
       plaintextMime: 'text/csv',
-      encryptedKeys: wrapKeyForRecipients(sealed.key, recipients),
+      ...dealKeys(sealed.key, c.commitment, recipients),
       submittedAt: this.now(),
       signature: `0x${'bb'.repeat(65)}`,
     };

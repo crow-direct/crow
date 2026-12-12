@@ -29,7 +29,7 @@ import {
   type TokenAmount,
   type UnsignedMessage,
 } from '@holdback/core';
-import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, keysForDelivery } from '@holdback/core/crypto';
 import { anvilAvailable } from '@holdback/settlement/evm';
 import { EvmSettlement, LIVE_ABIS, LiveChain, rebindToken, type DeploymentFile } from '@holdback/settlement/live';
 import { SIM_RULEBOOK, type Genesis } from '@holdback/settlement/sim';
@@ -202,7 +202,7 @@ describe.skipIf(!forkReady)(`drand quicknet decisions on a Sepolia fork (T-217)$
       price: amount(price),
       adjudication: { adjudicator: primary.address, fallbackAdjudicator: fallback.address, appealAdjudicator: appeal.address, policyId: p.service.policy.id, fee: amount(fee), registryHash: registry.hash, policyHash: policyHashOf(p.service.policy) },
       timing: { offerExpiresAt: plusSeconds(now, 60), fundBy: plusSeconds(now, 70), deliverBy: plusSeconds(now, 80), judgeBy: plusSeconds(now, 90), fallbackBy: plusSeconds(now, 600), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
-      settlement: { mode: 'guaranteed_on_decision', token },
+      settlement: { mode: 'guaranteed_on_decision', token, release: 'on_decision_and_key' },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },
       buyerEncryptionPublicKey: encodePublicKey(buyer.enc.publicKey),
@@ -225,7 +225,7 @@ describe.skipIf(!forkReady)(`drand quicknet decisions on a Sepolia fork (T-217)$
     const uri = `mem://ciphertext/${sealed.ciphertextSha256}`;
     blobs.set(uri, sealed.ciphertext);
     const recipients = [primary, fallback, appeal, buyer].map((x) => ({ recipient: x.address, publicKey: x.enc.publicKey }));
-    const body: Omit<Delivery, 'signature'> = { commitmentId: id, attempt: 1, ciphertext: { uri, sha256: sealed.ciphertextSha256, bytes: sealed.ciphertext.length, cipher: 'aes-256-gcm' }, plaintextSha256: sealed.plaintextSha256, plaintextMime: 'text/csv', encryptedKeys: wrapKeyForRecipients(sealed.key, recipients), submittedAt: evm.now() };
+    const body: Omit<Delivery, 'signature'> = { commitmentId: id, attempt: 1, ciphertext: { uri, sha256: sealed.ciphertextSha256, bytes: sealed.ciphertext.length, cipher: 'aes-256-gcm' }, plaintextSha256: sealed.plaintextSha256, plaintextMime: 'text/csv', ...keysForDelivery(sealed.key, { id, buyer: buyer.address, buyerEncryptionPublicKey: buyer.enc.publicKey }, recipients.slice(0, 3)), submittedAt: evm.now() };
     must(await evm.submit({ kind: 'deliver', delivery: (await signed(seller, { ...body, type: 'Delivery' as const })) as unknown as Delivery }, { idempotencyKey: `deliver/${id}` }));
     expect(evm.escrowState(id)?.kind).toBe('Delivered');
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Hex32 } from '@holdback/core';
-import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { keysForDelivery, seal, type ContentKey } from '@holdback/core/crypto';
 import { MemoryCiphertextStore } from '@holdback/core/store';
 import { hashTypedData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -15,6 +15,12 @@ import { startSimWorld, type SimWorld } from './sim-world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const D33 = { to: testAccount('t030-fees').address, token: 'tUSD', bps: 1, min: '10000', max: null, appliesAt: 'agree-and-fund' as const, refundable: false as const };
+
+const envelopesOf = (key: ContentKey, id: string, recipients: Array<{ address: string; encryptionPublicKey: string }>) => {
+  const [buyer, ...adjudicators] = [recipients.at(-1)!, ...recipients.slice(0, -1)];
+  const deal = { id: id as `0x${string}`, buyer: buyer.address as `0x${string}`, buyerEncryptionPublicKey: buyer.encryptionPublicKey };
+  return keysForDelivery(key, deal, adjudicators.map((r) => ({ recipient: r.address as `0x${string}`, publicKey: r.encryptionPublicKey }))).encryptedKeys;
+};
 
 let world: SimWorld;
 let api: string;
@@ -251,7 +257,7 @@ describe('one timestamp format (Simplify 8, F5)', () => {
     const sealed = await seal(new TextEncoder().encode('id,email\n1,a@example.com\n'));
     const stored = (await http('POST', `${api}/v1/ciphertext`, sealed.ciphertext, { 'content-type': 'application/octet-stream' })).body;
     const { recipients } = (await http('GET', `${api}/v1/commitments/${id}/recipients`)).body;
-    const encryptedKeys = wrapKeyForRecipients(sealed.key, recipients.map((r: J) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })));
+    const encryptedKeys = envelopesOf(sealed.key, id, recipients);
     const p = (await http('POST', `${api}/v1/prepare/delivery`, { commitmentId: id, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: stored.bytes }, plaintextSha256: sealed.plaintextSha256, encryptedKeys })).body as Prepared;
     await http('POST', `${api}${p.submit.path}`, (await sign(p, acct('seller-1').privateKey)).submit.body);
     const state = await waitFor(id, ['Released', 'Refunded']);
