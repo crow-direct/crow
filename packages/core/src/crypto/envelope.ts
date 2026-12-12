@@ -1,5 +1,7 @@
+import { hkdfSync } from 'node:crypto';
 import nacl from 'tweetnacl';
-import type { Address, Base64Url, SealedKey } from '../types.js';
+import { NO_SEALED_KEY, sealedKeyHash } from '../eip712.js';
+import type { Address, Base64Url, CommitmentTerms, Delivery, Hex32, SealedKey } from '../types.js';
 import { CONTENT_KEY_BYTES, ContentKey } from './content.js';
 import { CryptoError } from './errors.js';
 import { draw, systemRandom, type RandomSource } from './random.js';
@@ -76,6 +78,51 @@ export function wrapKey(key: ContentKey, recipientPublicKey: Uint8Array | Base64
   envelope.set(nonce, KEY_BYTES);
   envelope.set(box, KEY_BYTES + NONCE_BYTES);
   return { scheme: ENVELOPE_SCHEME, ciphertext: encodeBase64Url(envelope) };
+}
+
+export interface BuyerOfDeal {
+  id: Hex32;
+  buyer: Address;
+  buyerEncryptionPublicKey: Uint8Array | Base64Url;
+}
+
+const DERIVED_SEAL = 'holdback/derived-seal/1';
+const bytesOfHex = (text: string, length: number): Uint8Array => {
+  if (!new RegExp(`^0x[0-9a-fA-F]{${length * 2}}$`).test(text)) throw new CryptoError('invalid_key');
+  return Uint8Array.from(Buffer.from(text.slice(2), 'hex'));
+};
+
+export function sealForBuyer(key: ContentKey, deal: BuyerOfDeal): SealedKey {
+  if (!(key instanceof ContentKey)) throw new CryptoError('invalid_key');
+  const publicKey = decodePublicKey(deal.buyerEncryptionPublicKey);
+  const info = Buffer.concat([Buffer.from(DERIVED_SEAL), Buffer.from([0]), bytesOfHex(deal.buyer, 20), publicKey]);
+  const okm = new Uint8Array(hkdfSync('sha256', key.exportBytes(), bytesOfHex(deal.id, 32), info, KEY_BYTES + NONCE_BYTES));
+  const parts = [okm.slice(0, KEY_BYTES), okm.slice(KEY_BYTES)];
+  return wrapKey(key, publicKey, { random: () => parts.shift()! });
+}
+
+export function keysForDelivery(
+  key: ContentKey,
+  deal: BuyerOfDeal,
+  adjudicators: readonly Recipient[],
+  options: WrapOptions = {},
+): Pick<Delivery, 'encryptedKeys' | 'buyerSealedKeyHash' | 'proofs'> {
+  const sealed = sealForBuyer(key, deal);
+  return {
+    encryptedKeys: [...wrapKeyForRecipients(key, adjudicators, options), { recipient: deal.buyer, ...sealed }],
+    buyerSealedKeyHash: sealedKeyHash(deal.buyer, sealed),
+    proofs: [],
+  };
+}
+
+export function buyerKeyProblem(key: ContentKey, deal: BuyerOfDeal & { settlement: Pick<CommitmentTerms['settlement'], 'release'> }, d: Pick<Delivery, 'encryptedKeys' | 'buyerSealedKeyHash'>): string | undefined {
+  if (d.buyerSealedKeyHash === NO_SEALED_KEY) return deal.settlement.release === 'on_decision' ? undefined : 'the delivery commits no key for the buyer';
+  const sealed = sealForBuyer(key, deal);
+  if (sealedKeyHash(deal.buyer, sealed) !== d.buyerSealedKeyHash.toLowerCase()) return "the key the delivery commits to the buyer is not the work's content key sealed to the buyer";
+  const listed = d.encryptedKeys.filter((k) => sameAddress(k.recipient, deal.buyer));
+  if (listed.length > 1) return 'the delivery lists more than one key for the buyer';
+  if (listed.some((k) => k.scheme !== sealed.scheme || k.ciphertext !== sealed.ciphertext)) return 'the key the delivery lists for the buyer is not the one it commits';
+  return undefined;
 }
 
 export function isEnvelope(sealed: SealedKey): boolean {

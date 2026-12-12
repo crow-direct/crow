@@ -4,11 +4,11 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, roundAfter } from './beacon.js';
 import { rulebookHash } from './canonical.js';
-import { commitmentId, deliveryHash, holdbackDomain, messageDigest, termsOf } from './eip712.js';
+import { NO_SEALED_KEY, commitmentId, committedKeyOf, deliveryHash, holdbackDomain, messageDigest, sealedKeyHash, termsOf } from './eip712.js';
 import type { TokenAmount } from './money/index.js';
 import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
-import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, ENDED_BY_REJECT, HOLD_TOO_LARGE_PROBLEM, REJECT_FIRST, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, holdsBuyerEnvelope, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
+import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, ENDED_BY_REJECT, HOLD_TOO_LARGE_PROBLEM, REJECT_FIRST, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, WRONG_KEY, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
 import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope, Timestamp } from './types.js';
 
 function load(file: string): unknown {
@@ -86,6 +86,8 @@ const acceptance = (over: Partial<AdjudicatorAcceptance> = {}): AdjudicatorAccep
   ...over,
 });
 
+const BUYER_KEY = { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: 'a2V5' };
+
 const delivery = (over: Partial<Delivery> = {}): Delivery => ({
   commitmentId: id,
   attempt: 1,
@@ -93,6 +95,8 @@ const delivery = (over: Partial<Delivery> = {}): Delivery => ({
   plaintextSha256: `sha256:${'b'.repeat(64)}`,
   plaintextMime: 'text/csv',
   encryptedKeys: [primary, fallback, appealAdj, buyer].map((recipient) => ({ recipient, scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: 'a2V5' })),
+  buyerSealedKeyHash: sealedKeyHash(buyer, BUYER_KEY),
+  proofs: [],
   submittedAt: T.deliver,
   signature: SIG,
   ...over,
@@ -110,6 +114,7 @@ const decision = (role: Decision['role'], outcome: Decision['outcome'], over: Pa
   role,
   outcome,
   seed,
+  ...(outcome === 'accept' ? { keyForBuyer: BUYER_KEY } : {}),
   policyHash,
   registryHash,
   judgmentRecordHash: `0x${'d0'.repeat(32)}`,
@@ -211,6 +216,8 @@ function offered(): EscrowState {
   return start.value;
 }
 
+const keyed = (s: EscrowState, release: 'on_decision' | 'on_decision_and_key' = 'on_decision_and_key'): EscrowState => ({ ...s, terms: { ...s.terms, settlement: { ...s.terms.settlement, release } } }) as EscrowState;
+
 function run(events: EscrowEvent[], from: EscrowState = offered()): EscrowState {
   let s = from;
   for (const e of events) {
@@ -262,7 +269,7 @@ describe('offer', () => {
       withRulebook(
         { ...rulebook, allowedSettlementModes: ['guaranteed_on_decision', 'optimistic'] },
         {
-          settlement: { mode: 'optimistic', token: 'tUSD' } as never,
+          settlement: { mode: 'optimistic', token: 'tUSD', release: 'on_decision' } as never,
           timing: { ...exampleCommitment.timing, disputeBy: '2026-11-06T17:00:00Z', disputeJudgeSec: 86400, disputeFallbackSec: 86400 } as never,
         },
       ),
@@ -878,7 +885,7 @@ describe('late-work settlement in Held (SC-5b)', () => {
     ['releasing a key with no delivery carried (BadKeyProof, :380)', carried(late, { deliveryHash: LATE_DH, releaseKey: true }, undefined), 'invalid_terms', /carries no delivery/],
     ['a carried delivery that is not the one both signed (BadKeyProof, :380)', carried(late, { deliveryHash: LATE_DH, releaseKey: true }, delivery()), 'invalid_terms', /does not hash to/],
     ['a delivery for another commitment (BadKeyProof, :380: the contract hashes with this id)', carried(late, { deliveryHash: deliveryHash(delivery({ commitmentId: ZERO32 })), releaseKey: true }, delivery({ commitmentId: ZERO32 })), 'invalid_terms', /another commitment/],
-    ['a carried delivery with no envelope for the buyer (BadKeyProof, :381)', carried(late, { deliveryHash: deliveryHash(delivery({ encryptedKeys: [{ recipient: primary, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' }] })), releaseKey: true }, delivery({ encryptedKeys: [{ recipient: primary, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' }] })), 'invalid_terms', /no envelope for the buyer/],
+    ['a carried delivery with no envelope for the buyer (BadKeyProof, :381)', carried(late, { deliveryHash: deliveryHash(delivery({ encryptedKeys: [{ recipient: primary, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' }] })), releaseKey: true }, delivery({ encryptedKeys: [{ recipient: primary, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' }] })), 'invalid_terms', /lists no key for the buyer/],
     ['an expired settlement message (MessageExpired, :369)', carried(late, { deliveryHash: LATE_DH, releaseKey: true, expiresAt: late }, lateDelivery), 'deadline_passed', /expired/],
     ['payouts that do not sum to the price (InvalidMessage, _payOut :408)', carried(late, { deliveryHash: LATE_DH, releaseKey: true, payouts: split('1400000001', '600000000') }, lateDelivery), 'invalid_terms', /must equal the price/],
   ])('refuses %s', (_name, event, type, detail) => {
@@ -898,18 +905,70 @@ describe('late-work settlement in Held (SC-5b)', () => {
   });
 });
 
+describe('a payment releases only the key the seller committed (ADR-0046)', () => {
+  const OTHER_KEY = { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: 'b3RoZXI' };
+  const why = (r: ReturnType<typeof step>) => (r.ok ? r.value.kind : r.error.detail);
+
+  it('on_decision_and_key: an accept by any decider pays only with the committed key', () => {
+    expect(terms.settlement.release).toBe('on_decision_and_key');
+    const cases: Array<[EscrowState, 'primary' | 'fallback' | 'appeal', string]> = [
+      [run(toDelivered), 'primary', T.decide],
+      [run([...toDelivered, ev.at('trigger_fallback', T.judgeBy)]), 'fallback', T.fallbackDecide],
+    ];
+    for (const [at, role, when] of cases) {
+      const s = keyed(at);
+      expect(why(stepF(s, ev.decide(role, 'accept', when, { keyForBuyer: OTHER_KEY })))).toBe(WRONG_KEY);
+      expect(why(stepF(s, ev.decide(role, 'accept', when, { keyForBuyer: { ...BUYER_KEY, scheme: 'other' as never } })))).toBe(WRONG_KEY);
+      expect(why(stepF(s, ev.decide(role, 'accept', when, { keyForBuyer: BUYER_KEY })))).toBe('Released');
+      expect(why(stepF(s, ev.decide(role, 'reject', when)))).toBe('Refunded');
+    }
+  });
+
+  it('on_decision: the decider makes the key only where the delivery commits none, and never replaces a committed one', () => {
+    const none = delivery({ buyerSealedKeyHash: NO_SEALED_KEY });
+    const blank = run([...toHeld, ev.deliver(T.deliver, { buyerSealedKeyHash: NO_SEALED_KEY })]);
+    const accept = (key: typeof OTHER_KEY, over = {}) => ev.decide('primary', 'accept', T.decide, { keyForBuyer: key, ...over });
+    const named = { deliveryHash: deliveryHash(none) };
+    expect(why(stepF(keyed(run(toDelivered), 'on_decision'), accept(OTHER_KEY)))).toBe(WRONG_KEY);
+    expect(why(stepF(keyed(run(toDelivered), 'on_decision'), accept(BUYER_KEY)))).toBe('Released');
+    expect(why(stepF(keyed(blank, 'on_decision'), accept(OTHER_KEY, named)))).toBe('Released');
+    for (const key of [OTHER_KEY, BUYER_KEY]) expect(why(stepF(keyed(blank), accept(key, named)))).toBe(WRONG_KEY);
+  });
+
+  it('a delivery that lists two keys for the buyer releases the one it commits', () => {
+    const two = delivery({ encryptedKeys: [{ recipient: buyer, ...OTHER_KEY }, ...delivery().encryptedKeys] });
+    expect(committedKeyOf(two, buyer)).toMatchObject(BUYER_KEY);
+    const s = run([...toHeld, ev.deliver(T.deliver, { encryptedKeys: two.encryptedKeys })]);
+    const accept = ev.earlyAccept(T.decide, buyer, { deliveryHash: deliveryHash(two) });
+    expect(why(stepF(s, accept))).toBe('Released');
+    expect(why(stepF(s, { ...accept, released: OTHER_KEY } as EscrowEvent))).toBe(WRONG_KEY);
+    expect(why(stepF(s, { ...accept, released: BUYER_KEY } as EscrowEvent))).toBe('Released');
+  });
+
+  it('an early accept and a settlement with the key are bound under either rule', () => {
+    const wrong = delivery({ encryptedKeys: delivery().encryptedKeys.map((k) => (k.recipient === buyer ? { ...k, ...OTHER_KEY } : k)) });
+    const s = run([...toHeld, ev.deliver(T.deliver, { encryptedKeys: wrong.encryptedKeys })]);
+    for (const at of [keyed(s), keyed(s, 'on_decision')]) {
+      expect(why(stepF(at, ev.earlyAccept(T.decide, buyer, { deliveryHash: deliveryHash(wrong) })))).toMatch(/lists no key for the buyer/);
+      expect(why(stepF(at, ev.mutual(T.decide, { deliveryHash: deliveryHash(wrong), releaseKey: true })))).toMatch(/lists no key for the buyer/);
+      expect(why(stepF(at, ev.mutual(T.decide, { deliveryHash: deliveryHash(wrong), releaseKey: false })))).toBe('Settled');
+    }
+  });
+});
+
 describe('a standing delivery without the buyer envelope (ADR-0040 §2)', () => {
-  const standing = delivery({ encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== buyer) });
+  const standing = delivery({ encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== buyer), buyerSealedKeyHash: NO_SEALED_KEY });
   const SDH = deliveryHash(standing);
-  const toStanding = [...toHeld, ev.deliver(T.deliver, { encryptedKeys: standing.encryptedKeys })];
-  const noKey = /no envelope for the buyer .* comes only with an adjudicator's accept/;
+  const runStanding = (events: EscrowEvent[]) => run(events, keyed(offered(), 'on_decision'));
+  const toStanding = [...toHeld, ev.deliver(T.deliver, { encryptedKeys: standing.encryptedKeys, buyerSealedKeyHash: NO_SEALED_KEY })];
+  const noKey = /commits no key for the buyer .* comes only with an adjudicator's accept/;
 
   it('is taken in Held and holds the three adjudicators envelopes only', () => {
-    const s = run(toStanding);
+    const s = runStanding(toStanding);
     expect(s.kind).toBe('Delivered');
     expect(s.kind === 'Delivered' && s.delivery.encryptedKeys.map((k) => k.recipient)).toEqual([primary, fallback, appealAdj]);
-    expect(holdsBuyerEnvelope(standing, buyer)).toBe(false);
-    expect(holdsBuyerEnvelope(delivery(), buyer.toLowerCase())).toBe(true);
+    expect(committedKeyOf(standing, buyer)).toBeUndefined();
+    expect(committedKeyOf(delivery(), buyer.toLowerCase() as typeof buyer)).toMatchObject({ recipient: buyer, ...BUYER_KEY });
   });
 
   it.each<[string, EscrowEvent[], EscrowEvent, string]>([
@@ -919,7 +978,7 @@ describe('a standing delivery without the buyer envelope (ADR-0040 §2)', () => 
     ['an escalation', toStanding, ev.decide('primary', 'escalate', T.decide, { deliveryHash: SDH }), 'Escalated'],
     ['a settlement that keeps the key', toStanding, ev.mutual(T.decide, { deliveryHash: SDH, releaseKey: false }), 'Settled'],
   ])('settles as today: %s', (_name, path, event, to) => {
-    const r = stepF(run(path), event);
+    const r = stepF(runStanding(path), event);
     if (!r.ok) throw new Error(`${r.error.type}: ${r.error.detail}`);
     expect(r.value.kind).toBe(to);
   });
@@ -930,21 +989,21 @@ describe('a standing delivery without the buyer envelope (ADR-0040 §2)', () => 
     ['the same during fallback judging', [...toStanding, ev.at('trigger_fallback', T.judgeBy)], ev.mutual(T.fallbackDecide, { deliveryHash: SDH, releaseKey: true })],
     ['the same while escalated', [...toStanding, ev.decide('primary', 'escalate', T.decide, { deliveryHash: SDH })], ev.mutual(T.fallbackDecide, { deliveryHash: SDH, releaseKey: true })],
   ])('refuses %s, with the reason, and changes nothing', (_name, path, event) => {
-    const before = run(path);
+    const before = runStanding(path);
     const r = stepF(before, event);
     expect(r.ok ? `ok: ${r.value.kind}` : r.error.type).toBe('invalid_terms');
     if (!r.ok) expect(r.error.detail).toMatch(noKey);
-    expect(run(path)).toEqual(before);
+    expect(runStanding(path)).toEqual(before);
   });
 
   it('a refused early accept leaves the deal to the adjudicator: the primary still accepts it', () => {
-    const s = run(toStanding);
+    const s = runStanding(toStanding);
     expect(stepF(s, ev.earlyAccept(T.decide, buyer, { deliveryHash: SDH })).ok).toBe(false);
     expect(stepF(s, ev.decide('primary', 'accept', T.decide, { deliveryHash: SDH }))).toMatchObject({ ok: true, value: { kind: 'Released' } });
   });
 
   it('checks the envelope after the checks it shares with the contract: a wrong signer is still invalid_signature', () => {
-    const r = stepF(run(toStanding), ev.earlyAccept(T.decide, seller, { deliveryHash: SDH }));
+    const r = stepF(runStanding(toStanding), ev.earlyAccept(T.decide, seller, { deliveryHash: SDH }));
     expect(r.ok ? 'ok' : r.error.type).toBe('invalid_signature');
   });
 
@@ -954,7 +1013,7 @@ describe('a standing delivery without the buyer envelope (ADR-0040 §2)', () => 
   });
 
   it('on the phase-one profile too, which every chain steps', () => {
-    const r = step(run(toStanding), ev.earlyAccept(T.decide, buyer, { deliveryHash: SDH }), 'phase_one');
+    const r = step(runStanding(toStanding), ev.earlyAccept(T.decide, buyer, { deliveryHash: SDH }), 'phase_one');
     expect(r.ok ? 'ok' : r.error.detail).toMatch(noKey);
   });
 });

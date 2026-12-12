@@ -1,0 +1,21 @@
+{
+  "description": "derived-seal/1 (ADR-0046): the buyer's sealed key as a function of the content key, the commitment ID, and the buyer's address and encryption key. okm = HKDF-SHA256(key material = contentKey, salt = commitmentId, info = 'holdback/derived-seal/1' || 0x00 || buyer || buyerEncryptionPublicKey, 56 bytes). One-time secret key = okm[0..32], nonce = okm[32..56]. sealedKey = base64url without padding of one-time public key || nonce || crypto_box(contentKey). buyerSealedKeyHash = EIP-712 struct hash of EncryptedKey{recipient: buyer, scheme: 'x25519-xsalsa20poly1305', ciphertext: sealedKey, unlock: {kind: '', round: 0}}. The sealed keys were computed by two implementations, in TypeScript and in Python. Fields: content is the content key, commitment the commitment ID, buyerX25519 the buyer's encryption key, sealed the sealed key, sealedHash buyerSealedKeyHash. Every key here is a test value.",
+  "vectors": [
+    {
+      "content": "0xfeffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308",
+      "commitment": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+      "buyer": "0x04D6c65223896Ba94e731bc9eB765C19Bd289b0d",
+      "buyerX25519": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08",
+      "sealed": "WyTjbM1mz16utA6oCshPXMGoWFVfZqzWdYUgiWFp9SWMRntCkvJiHGNWID5jJs69MywggAcOuz-1L9s0jVDesYrfUl1AdQ2hCUHasmpExX6OLK1rfTEv9OzHttEE3L26-Sm_iTDeS8I",
+      "sealedHash": "0x76dd9d41279bbdb53401370f5299ab4b76c8444f5f636ce5aa627fcf5cc817dc"
+    },
+    {
+      "content": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "commitment": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "buyer": "0x5d10FecaB9242E66cb134b77309a3566eD75e3dd",
+      "buyerX25519": "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+      "sealed": "D5TE9KCqP0HpDzE5jFQby3UXf_bJ0TiRPnkNfkVlml6zr3J7vpurl0NZ3IMrorGXGaCO2qi5Fn-KjHwhvgr2m4jtMqfod8xtzmgsc4JfFk_ilD23Q7wAKfaPVibbKXXpn3DdLhEgnX0",
+      "sealedHash": "0x33bc3865bad43997a1260d68ea6d21df289d0b53fdf938dd4e16d5dd35d15461"
+    }
+  ]
+}

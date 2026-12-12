@@ -17,7 +17,7 @@ const terms = {
   price: { token: A('a'), amount: '100' },
   adjudication: { adjudicator: A('4'), fallbackAdjudicator: A('5'), appealAdjudicator: A('6'), policyId: 'p', fee: { token: A('a'), amount: '1' }, registryHash: `0x${'22'.repeat(32)}`, policyHash: `0x${'33'.repeat(32)}` },
   timing: { offerExpiresAt: '2026-01-01T00:15:00Z', fundBy: '2026-01-01T00:30:00Z', deliverBy: '2026-01-01T01:00:00Z', judgeBy: '2026-01-01T01:10:00Z', fallbackBy: '2026-01-01T01:20:00Z', appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
-  settlement: { mode: 'guaranteed_on_decision', token: A('a') },
+  settlement: { mode: 'guaranteed_on_decision', token: A('a'), release: 'on_decision_and_key' },
   remedy: { onReject: 'full_refund' },
   disclosure: { level: 'public' },
   buyerEncryptionPublicKey: 'key',

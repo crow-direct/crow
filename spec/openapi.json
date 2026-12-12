@@ -8,7 +8,7 @@
     "license": {
       "name": "Unlicensed prototype; no real money"
     },
-    "x-holdback-schema-version": "0.26"
+    "x-holdback-schema-version": "0.27"
   },
   "externalDocs": {
     "description": "The agent guide's front door: it links the buyer's page, the seller's page and the reference files, which hold one deal over HTTP, every encoding and what to verify before you sign each message",
@@ -5235,7 +5235,8 @@
             "additionalProperties": false,
             "required": [
               "mode",
-              "token"
+              "token",
+              "release"
             ],
             "properties": {
               "mode": {
@@ -5243,6 +5244,13 @@
               },
               "token": {
                 "$ref": "#/components/schemas/TokenId"
+              },
+              "release": {
+                "enum": [
+                  "on_decision_and_key",
+                  "on_decision"
+                ],
+                "description": "What an accept must carry to pay the seller (since v0.27, ADR-0046). on_decision_and_key: the key the seller's delivery commits to the buyer, and no other. on_decision: any key the adjudicator seals; for a standing delivery, which commits none"
               }
             }
           },
@@ -6003,6 +6011,8 @@
           "plaintextSha256",
           "plaintextMime",
           "encryptedKeys",
+          "buyerSealedKeyHash",
+          "proofs",
           "submittedAt",
           "signature"
         ],
@@ -6062,7 +6072,20 @@
             "items": {
               "$ref": "#/components/schemas/EncryptedKey"
             },
-            "description": "The content key encrypted to the primary, fallback and appeal adjudicators (required), and optionally to the buyer for early acceptance (ADR-0012, ADR-0016). A delivery without the buyer's envelope, such as a standing delivery, cannot be accepted early or settled with releaseKey; the buyer's key then comes with an adjudicator's accept (since v0.12, ADR-0040 §2)"
+            "description": "The content key encrypted to the primary, fallback and appeal adjudicators (required), and optionally to the buyer for early acceptance (ADR-0012, ADR-0016). A delivery without the buyer's envelope, such as a standing delivery, cannot be accepted early or settled with releaseKey; the buyer's key then comes with an adjudicator's accept (since v0.12, ADR-0040 §2). A delivery lists at most one envelope for the buyer, and it is the one buyerSealedKeyHash commits (since v0.27, ADR-0046)"
+          },
+          "buyerSealedKeyHash": {
+            "$ref": "#/components/schemas/Hex32",
+            "description": "The buyer's key the seller commits to (since v0.27, ADR-0046): the EIP-712 struct hash of the EncryptedKey that seals the content key to the buyer, with no unlock. An early accept, a settlement with releaseKey, and an accept under on_decision_and_key release this key and no other. 32 zero bytes commit to none, as in a standing delivery"
+          },
+          "proofs": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "pattern": "^0x([0-9a-f]{2}){1,4096}$"
+            },
+            "description": "Proofs of correct encryption, as bytes (since v0.27). No proof kind is defined yet, so every tool writes an empty list. Settlement hashes the list and never reads it"
           },
           "submittedAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -12473,6 +12496,10 @@
           },
           "cureCap": {
             "$ref": "#/components/schemas/Commitment/properties/acceptance/properties/cureCap"
+          },
+          "release": {
+            "$ref": "#/components/schemas/Commitment/properties/settlement/properties/release",
+            "description": "Default: on_decision_and_key"
           },
           "timing": {
             "type": "object",

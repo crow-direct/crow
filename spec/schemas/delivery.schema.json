@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.26/delivery.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.27/delivery.schema.json",
   "title": "Delivery (encrypted work + escrowed key)",
   "type": "object",
   "required": [
@@ -10,6 +10,8 @@
     "plaintextSha256",
     "plaintextMime",
     "encryptedKeys",
+    "buyerSealedKeyHash",
+    "proofs",
     "submittedAt",
     "signature"
   ],
@@ -69,7 +71,20 @@
       "items": {
         "$ref": "common.schema.json#/$defs/EncryptedKey"
       },
-      "description": "The content key encrypted to the primary, fallback and appeal adjudicators (required), and optionally to the buyer for early acceptance (ADR-0012, ADR-0016). A delivery without the buyer's envelope, such as a standing delivery, cannot be accepted early or settled with releaseKey; the buyer's key then comes with an adjudicator's accept (since v0.12, ADR-0040 §2)"
+      "description": "The content key encrypted to the primary, fallback and appeal adjudicators (required), and optionally to the buyer for early acceptance (ADR-0012, ADR-0016). A delivery without the buyer's envelope, such as a standing delivery, cannot be accepted early or settled with releaseKey; the buyer's key then comes with an adjudicator's accept (since v0.12, ADR-0040 §2). A delivery lists at most one envelope for the buyer, and it is the one buyerSealedKeyHash commits (since v0.27, ADR-0046)"
+    },
+    "buyerSealedKeyHash": {
+      "$ref": "common.schema.json#/$defs/Hex32",
+      "description": "The buyer's key the seller commits to (since v0.27, ADR-0046): the EIP-712 struct hash of the EncryptedKey that seals the content key to the buyer, with no unlock. An early accept, a settlement with releaseKey, and an accept under on_decision_and_key release this key and no other. 32 zero bytes commit to none, as in a standing delivery"
+    },
+    "proofs": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "pattern": "^0x([0-9a-f]{2}){1,4096}$"
+      },
+      "description": "Proofs of correct encryption, as bytes (since v0.27). No proof kind is defined yet, so every tool writes an empty list. Settlement hashes the list and never reads it"
     },
     "submittedAt": {
       "$ref": "common.schema.json#/$defs/Timestamp"
