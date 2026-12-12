@@ -72,7 +72,7 @@ import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.22';
+export const SCHEMA_VERSION = '0.23';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -126,9 +126,17 @@ export type QuotaSubject = { client: string } & (
   | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation }
   | { kind: 'ciphertext'; id: Sha256; bytes: number }
   | { kind: 'request'; id: Hex32; bytes: number }
+  | { kind: 'verdict'; what: 'terms' | 'work' }
 );
 
 export type QuotaTake = { refuse: ApiProblem } | { settle: (accepted: boolean) => Promise<void> } | undefined;
+
+export interface VerdictService {
+  post(raw: unknown, admit: (what: 'terms' | 'work') => Promise<Result<(counted: boolean) => Promise<void>, ApiProblemOf>>): Promise<Result<unknown, ApiProblemOf>>;
+  read(authorization: string | undefined, termsId: Hex32): Promise<Result<unknown, ApiProblemOf>>;
+  discovery(): Promise<Record<string, unknown>> | Record<string, unknown>;
+}
+type ApiProblemOf = Problem & ProblemMembers;
 
 export interface OperatorOptions {
   settlement: Settlement;
@@ -144,6 +152,7 @@ export interface OperatorOptions {
   store?: CiphertextStore;
   inbox?: InboxStore;
   inboxLimits?: InboxLimits;
+  verdicts?: VerdictService;
   maxCiphertextBytes?: number;
   baseUrl?: string;
   notes?: readonly string[];
@@ -635,6 +644,7 @@ export class Operator {
     if (s[1] === 'ciphertext') return this.ciphertext(ctx);
     if (s[1] === 'feedback') return this.feedback(ctx);
     if (s[1] === 'requests') return this.requests(ctx);
+    if (s[1] === 'verdicts') return this.verdicts(ctx);
     if (method === 'POST' && s[1] === 'prepare' && s.length === 3) return this.prepare(ctx, s[2]!);
     if (method === 'POST') return this.write(ctx);
     if (method !== 'GET') fail('not_found', `no route ${method} ${path}`);
@@ -1230,6 +1240,39 @@ export class Operator {
     });
   }
 
+  private async verdicts(ctx: Ctx): Promise<void> {
+    const service = this.o.verdicts ?? fail('not_found', 'this operator offers no signed verdicts; send the same signed terms to the adjudicator they name, or to another operator');
+    const s = ctx.segments;
+    const orFail = (r: Result<unknown, ApiProblemOf>): unknown => {
+      if (!r.ok) throw new HttpProblem(r.error);
+      return r.value;
+    };
+    if (ctx.method === 'GET' && s.length === 3) {
+      this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
+      if (!isHex32(s[2])) fail('invalid_terms', 'the path takes the terms ID, 32 bytes as lowercase hex', { field: 'termsId' });
+      const header = ctx.req.headers['authorization'];
+      const view = orFail(await service!.read(typeof header === 'string' ? header : undefined, s[2] as Hex32));
+      return this.send(ctx, this.ok(view, { 'cache-control': 'no-store' }));
+    }
+    if (ctx.method !== 'POST' || s.length !== 2) fail('not_found', `no route ${ctx.method} ${ctx.url.pathname}`);
+    const budget = this.o.rateLimit?.writes ?? 0;
+    const client = `w:${this.client(ctx)}`;
+    const known = this.knownKey(ctx);
+    if (!known) this.throttle(client, budget);
+    const raw = await this.countedIfRefused(known, client, budget, () => this.body(ctx));
+    if (known && this.replayed(ctx, raw)) return;
+    if (known) this.throttle(client, budget);
+    if (ctx.url.searchParams.has('validateOnly')) fail('invalid_terms', 'a signed verdict has no dry run', { field: 'validateOnly' });
+    return this.idempotent(ctx, raw, async () => {
+      const admit = async (what: 'terms' | 'work'): Promise<Result<(counted: boolean) => Promise<void>, ApiProblemOf>> => {
+        const take = await this.o.quota?.({ client: this.client(ctx), kind: 'verdict', what });
+        if (take && 'refuse' in take) return { ok: false, error: take.refuse as ApiProblemOf };
+        return { ok: true, value: async (counted) => take?.settle(counted) };
+      };
+      return this.ok(orFail(await service!.post(raw, admit)));
+    });
+  }
+
   private async feedback(ctx: Ctx): Promise<void> {
     const desk = this.desk ?? fail('not_found', 'this operator takes no reports');
     const s = ctx.segments;
@@ -1412,6 +1455,7 @@ export class Operator {
       ...(this.o.registry.defaultAdjudicators ? { defaultAdjudicators: { ...this.o.registry.defaultAdjudicators } } : {}),
       ...(this.o.token ? { token: { ...this.o.token } } : {}),
       ...(this.o.demo ? { demo: await this.o.demo() } : {}),
+      ...(this.o.verdicts ? { signedVerdicts: await this.o.verdicts.discovery() } : {}),
       ...(this.o.notes ? { notes: [...this.o.notes] } : {}),
     };
   }

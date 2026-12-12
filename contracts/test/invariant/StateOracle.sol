@@ -6,10 +6,10 @@ import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {RulesHandler} from "../handlers/RulesHandler.sol";
 
-/// @title StateOracle (T-341, refinement gate VG-2; phase-one rows since T-346)
+/// @title StateOracle (T-341, refinement gate VG-2; phase-one rows since T-346; cure rows P18, P19 since crow#982)
 /// @notice The legal states of one deal on the phase-one contracts, from the state model:
-///         `docs/audit/state-model.md` (task T-340, refinement package R2), section 9.3 (the phase-one rows P01 to
-///         P17, with their closing reason and decider) and section 9.4 (their time bounds and what the escrow holds).
+///         `docs/audit/state-model.md` (task T-340, refinement package R2), section 9.3 (the rows P01 to P19, with
+///         their closing reason and decider) and section 9.4 (their time bounds and what the escrow holds).
 ///         The deployed machine's row L02, an unfunded offer's recorded expiry, left with `expireOffer` (scope cut
 ///         SC-6, T-356): an unfunded offer is P01 until it funds, whatever the clock says. Each row below carries the
 ///         table's row ID; change the two together.
@@ -95,7 +95,7 @@ library StateOracle {
         IHoldbackRules.Stage rel = IHoldbackRules.Stage.Released;
         IHoldbackRules.Stage ref = IHoldbackRules.Stage.Refunded;
         IHoldbackRules.Stage set = IHoldbackRules.Stage.Settled;
-        r = new Row[](17);
+        r = new Row[](19);
         r[0] = _r("P01", IHoldbackRules.Stage.None, 0, OPEN, NOBODY, ZERO);
         r[1] = _r("P02", IHoldbackRules.Stage.Held, 0, OPEN, NOBODY, ZERO);
         r[2] = _r("P03", IHoldbackRules.Stage.Delivered, 1, OPEN, NOBODY, ZERO);
@@ -113,6 +113,8 @@ library StateOracle {
         r[14] = _r("P15", set, 0, SETTLED, NOBODY, ZERO);
         r[15] = _r("P16", set, 1, SETTLED, NOBODY, ZERO);
         r[16] = _r("P17", set, 1, SETTLED, NOBODY, SET);
+        r[17] = _r("P18", IHoldbackRules.Stage.Held, 1, OPEN, NOBODY, ZERO);
+        r[18] = _r("P19", ref, 1, RECLAIMED, NOBODY, ZERO);
     }
 
     function matches(Row memory r, State memory s) internal pure returns (bool) {
@@ -217,7 +219,7 @@ library StateOracle {
         } else if (s.reason == ACCEPTED_EARLY) {
             paid = t.price; // P13
         } else {
-            paid = 0; // P12, P14: everything back to the buyer
+            paid = 0; // P12, P14, P19: everything back to the buyer
         }
         if (s.refundable != paid) return string.concat(row, ": the escrow's refundable amount is not the row's");
         return "";

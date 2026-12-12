@@ -134,7 +134,7 @@ describe('a pinned read asks again for every shape of "no such block" a node ans
   it.each(cases)('%s: asked again, then the node error, never an answer from latest', async (_name, shape, method, direct, pinned) => {
     const rpc = await missingBlockRpc(shape);
     try {
-      const c = new LiveChain({ deployment: file, rpcUrls: [rpc.url], relayerKey: RELAYER, pollMs: shape.code === -32603 ? 400 : 100 });
+      const c = new LiveChain({ deployment: file, rpcUrls: [rpc.url], relayerKey: RELAYER, pollMs: 400 });
       await expect(direct(c)).rejects.toThrow();
       const once = rpc.asked[method]!;
       await expect(pinned(c)).rejects.toThrow(/not found|unknown block/i);

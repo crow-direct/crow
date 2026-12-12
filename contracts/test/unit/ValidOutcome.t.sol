@@ -8,10 +8,11 @@ import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 /// T-384 (RF-5, IS-9): `H.isValidOutcome` names the outcomes a role may decide by membership, not by the numeric order
 /// of the constants. Over every role and outcome byte it accepts exactly what the rule it replaced accepted:
 /// `outcome <= (role == ROLE_APPEAL ? OUTCOME_REJECT : OUTCOME_ESCALATE)`, the bound in `decide` up to the lane's
-/// commit 73bbafa.
+/// commit 73bbafa, plus `cure` (crow#982, ADR-0062) for the primary only.
 contract ValidOutcomeTest is Test {
     /// The bound `decide` used before T-384, kept here as the reference.
     function _numericOrderRule(uint8 role, uint8 outcome) internal pure returns (bool) {
+        if (outcome == H.OUTCOME_CURE) return role == H.ROLE_PRIMARY;
         return outcome <= (role == H.ROLE_APPEAL ? H.OUTCOME_REJECT : H.OUTCOME_ESCALATE);
     }
 
@@ -31,6 +32,9 @@ contract ValidOutcomeTest is Test {
         assertFalse(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_ESCALATE));
         assertTrue(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_ACCEPT));
         assertTrue(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_REJECT));
-        assertFalse(H.isValidOutcome(H.ROLE_PRIMARY, 3));
+        assertTrue(H.isValidOutcome(H.ROLE_PRIMARY, H.OUTCOME_CURE));
+        assertFalse(H.isValidOutcome(H.ROLE_APPEAL, H.OUTCOME_CURE));
+        assertFalse(H.isValidOutcome(H.ROLE_FALLBACK, H.OUTCOME_CURE));
+        assertFalse(H.isValidOutcome(H.ROLE_PRIMARY, 4));
     }
 }

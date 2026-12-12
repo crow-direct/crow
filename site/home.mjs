@@ -32,11 +32,11 @@ export const homeMain = ({ base, live }) => `<main class="page" id="main">
 <h1>${HEADLINE.map((l) => `<span>${esc(l)}</span>`).join(' ')}</h1>
 <p class="lede">${esc(LEDE)}</p>
 <form class="signup" id="join-form" method="dialog" novalidate data-join>
-<input class="ck-field" id="join-email" type="email" autocomplete="email" spellcheck="false" placeholder="you@company.com" aria-label="Work email">
+<input class="ck-field" id="join-email" type="email" autocomplete="email" spellcheck="false" placeholder="Contact our team" aria-label="Work email">
 <button class="go" type="submit" aria-label="Contact Crow" aria-haspopup="dialog">${ARROW}</button>
 </form>
 </section>
-<section class="demo" id="demo" aria-label="A purchasing platform’s order, and the Crow calls that carry it"></section>
+<section class="demo" id="demo" aria-label="Four markets on a purchasing platform, and the Crow calls that carry them"></section>
 <section class="part" aria-labelledby="build">
 <p class="ck-eyebrow">Build on Crow</p>
 <h2 id="build">Expand your platform’s services with Crow</h2>

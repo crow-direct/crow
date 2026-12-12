@@ -155,7 +155,7 @@ expect(PROBLEM_BASE === `${SITE_URL}problems/`, `problem pages live at ${SITE_UR
 expect(problems.has('problems/index.html'), 'no problems/index.html');
 for (const [type, p] of Object.entries(PROBLEMS)) {
   const html = problems.get(`problems/${type}.html`);
-  expect(html !== undefined && html.includes(`HTTP ${p.status}`) && html.includes(`<code>${type}</code>`), `no page for problem type ${type}`);
+  expect(html !== undefined && html.includes(`HTTP ${p.status}`) && html.includes(`>${type}</h1>`), `no page for problem type ${type}`);
 }
 expect(md.includes(PROBLEM_BASE) && apiMd.includes(PROBLEM_BASE), 'llms.txt and docs/api.md must say where problem types are documented');
 expect(ref('http.txt').includes(`${PROBLEM_BASE}<type>`), 'ref/http.txt must say each problem type is explained at its page');

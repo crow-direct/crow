@@ -23,6 +23,8 @@ export function validatorsSource(): string {
   const types = messageTypes(schemas).map(({ type, def }) => [`messages#${type}`, `${def}`]);
   const verdict = schemas.find((x) => x.name === 'judge-verdict')!.schema.$id;
   const formats = [['judge-verdict#prose', `${verdict}#/$defs/ProseVerdict`], ['judge-verdict#coded', `${verdict}#/$defs/CodedVerdict`]];
+  const signed = schemas.find((x) => x.name === 'signed-verdict')!.schema.$id;
+  formats.push(['signed-verdict#post', `${signed}#/$defs/VerdictPost`], ['signed-verdict#read', `${signed}#/$defs/VerdictRead`], ['signed-verdict#terms', `${signed}#/$defs/VerdictTermsOpen`], ['signed-verdict#view', `${signed}#/$defs/VerdictView`], ['signed-verdict#receipt', `${signed}#/$defs/VerdictReceipt`]);
   const code = standalone.default(ajv, Object.fromEntries([...schemas.map(({ name, schema }) => [name, schema.$id]), ...types, ...formats]));
 
   const imports = new Map<string, string>();

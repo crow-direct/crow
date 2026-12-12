@@ -93,10 +93,10 @@ Each class is a set of combinations the storage can hold and no entry point writ
 | --- | --- | --- | --- |
 | I01 | stage None with any other field or `dh` nonzero | Every other write follows a check that the stage is not None, or sets the stage in the same call (`agreeAndFund`) | A second funding of one ID |
 | I02 | `attempt ≥ 2` | `_acceptDelivery` refuses any attempt but 1; its callers `deliver`, `decide` (in Held) and `earlyAccept` (in Held) copy that value | A decision could name an attempt nobody delivered |
-| I03 | `attempt = 1` in Held, or `attempt = 0` in Delivered, FallbackJudging or Escalated | The delivery and the move out of Held are one call (`deliver`, `decide`, `earlyAccept`); a revert undoes both | A reclaim over a posted delivery, or a decision with no delivery |
+| I03 | `attempt = 1` in Held (phase one; on the next contract version a return for cure writes it, row P18), or `attempt = 0` in Delivered, FallbackJudging or Escalated | The delivery and the move out of Held are one call (`deliver`, `decide`, `earlyAccept`); a revert undoes both | A reclaim over a posted delivery, or a decision with no delivery |
 | I04 | `dh = 0` with `attempt = 1`, or `dh ≠ 0` with `attempt = 0` | `_acceptDelivery` writes `dh` in the call that sets `attempt`, and nothing clears either. Assumes no delivery hashes to zero | A decision could not name the delivery, or a hash with no delivery |
 | I13 | `t1 = 0` in FallbackJudging, in Escalated, or after a decision; `t1 ≠ 0` in Held or Delivered | `triggerFallback` and `_firstInstance` write block time; nothing writes `t1` before them, and `_escalationDecision` keeps the escalation's `t1` | Escalation and fallback deadlines would be measured from zero and be over at once |
-| I14 | Released with `reason = accepted_early` and `t1 ≠ 0`; Refunded with `reason = reclaimed` and `attempt = 1`; Refunded with `reason = defaulted` and `t1 = 0`; Settled with `attempt = 0` and `t1 ≠ 0` | `earlyAccept` runs only from Held or Delivered, where `t1` is 0. `reclaim` runs only from Held. `triggerDefault` runs only from FallbackJudging or Escalated, where `t1` is set. `t1` is first written at `triggerFallback` or an escalation, both after a delivery; a settlement from Held finds `t1` at zero | A release with no delivery, or a fallback turn with none |
+| I14 | Released with `reason = accepted_early` and `t1 ≠ 0`; Refunded with `reason = reclaimed` and `attempt = 1` (phase one; on the next contract version, row P19); Refunded with `reason = defaulted` and `t1 = 0`; Settled with `attempt = 0` and `t1 ≠ 0` | `earlyAccept` runs only from Held or Delivered, where `t1` is 0. `reclaim` runs only from Held. `triggerDefault` runs only from FallbackJudging or Escalated, where `t1` is set. `t1` is first written at `triggerFallback` or an escalation, both after a delivery; a settlement from Held finds `t1` at zero | A release with no delivery, or a fallback turn with none |
 | I16 | The escrow's `capturableAmount` is neither `H` nor 0; it is `H` in a terminal row; it is 0 in P02 to P05 before the escrow's expiry | The rules contract is the escrow's only operator (`_paymentInfo` sets `operator: address(this)`; `E:241`, `E:270`, `E:304`). It authorizes `H` once (`agreeAndFund`), and every settlement path leaves `capturableAmount` at 0 in the call that leaves the funded rows (section 9.4). The payment address's own reclaim needs the expiry (`E:325`). A call nested inside the funding call cannot void or capture: the escrow's reentry guard refuses it (`E:269`, `E:304`) | Money left in the escrow after a deal closed, or a hold gone before its deadline |
 | I17 | `reason` other than `open` in None, Held, Delivered, FallbackJudging or Escalated; `reason = open` in Released, Refunded or Settled; `decider ≠ none` without `reason = decided`, or `none` with it; a reason that gives another stage than the stored one | The only writers set the reason in the storage write that closes the deal (`_firstInstance`, `_escalationDecision`, `earlyAccept`, `mutualSettle`, `_refundAll`); an escalation leaves it open | A reader reports the wrong cause or the wrong fee recipient |
 
@@ -339,6 +339,8 @@ The reason fixes the stage: `decided` gives Released or Refunded, `accepted_earl
 | P15 | Settled | 0 | settled | none | 0 | 0 | `mutualSettle` from Held, with or without a named delivery |
 | P16 | Settled | 1 | settled | none | 0 | ≠ 0 | `mutualSettle` from Delivered |
 | P17 | Settled | 1 | settled | none | > 0 | ≠ 0 | `mutualSettle` from FallbackJudging or Escalated |
+| P18 | Held | 1 | open | none | 0 | ≠ 0, the returned delivery | `_returnForCure`, from P03 before `deliverBy`; next contract version only (ADR-0062, crow#982) |
+| P19 | Refunded | 1 | reclaimed | none | 0 | ≠ 0, the returned delivery | `_refundAll`, from `reclaim` in P18; next contract version only |
 
 `seedTag` is zero in P01 and unchanged from funding in every other row.
 
@@ -381,12 +383,14 @@ The escrow only: phase one has no vault.
 | Rows | Escrow capturable | Escrow refundable | Tokens that have left, and to whom |
 | --- | --- | --- | --- |
 | P01 | 0 (no payment) | 0 | none |
-| P02 to P05 | `H`, or 0 after the payment address's own reclaim from the escrow's expiry (5.2) | 0 | none, or `H` to the payment address |
+| P02 to P05, P18 | `H`, or 0 after the payment address's own reclaim from the escrow's expiry (5.2) | 0 | none, or `H` to the payment address |
 | P06, P08, P10 | 0 | `H` | `P` to the payout address, `F` to the decider (`_settleDecision`) |
 | P07, P09, P11 | 0 | `F` | `P` to the payment address, `F` to the decider |
-| P12, P14 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
+| P12, P14, P19 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
 | P13 | 0 | `P` | `P` to the payout address, `F` back to the payment address (`earlyAccept`) |
 | P15, P16, P17 | 0 | `s` | With `s` the seller's share: `s` to the payout address, `P − s + F` to the payment address (`_payOut`) |
+
+From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them.
 
 A settlement whose two money addresses are equal counts every payout as the seller's share, so `s = P` [measured: `_payOut`].
 

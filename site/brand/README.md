@@ -1,6 +1,6 @@
 # Crow's design guidelines and brand kit
 
-These guidelines hold for every page and interface Crow builds from now on (Rafa, 2026-12-11). Read the principles before you draw anything, then build from the kit. See them applied, with every token and every control in each of its states, at https://crow.direct/design (`site/design.mjs`).
+**This is Crow's one current design guide (Rafa, 2026-12-12).** It holds for every page and interface Crow builds. Older looks, mocks and palettes are archived in the private repository (`brand/archive/`) and are not a source for new work: do not take a colour, a font, a drawing or a layout from them. Read the principles before you draw anything, then build from the kit. See them applied, with every token and every control in each of its states, at https://crow.direct/design (`site/design.mjs`).
 
 This folder is the only place a colour, a font stack or a component's shape is written. Every page Crow builds reads it: the home page, the 404 and problem pages, the demo page, and later Crow Control and the report pages. Change a value in `tokens.css` and it changes everywhere; `site/check.mjs` (group 15) fails the build when a page writes a colour or a font stack of its own.
 
@@ -20,7 +20,7 @@ The kit is light only. It has no dark theme and no component framework.
 2. **Keep lines short.** Stop a paragraph at 65 characters, and a column at 50.
 3. **Use two weights.** Regular and medium. A selected or hovered item changes colour, never weight, so nothing jumps.
 4. **Name colours by their job.** Every background comes with the text that sits on it, at a contrast of 4.5 to 1 or more.
-5. **Separate with space, then a hairline.** A shadow means something floats above the page: only the dialog has one.
+5. **Separate with space, then a hairline.** A shadow means something floats above the page: the dialog has one, and so does the front card of the home page's demo. A card with a shadow has no line around it.
 6. **Match the corners.** An inner corner is the outer one less the padding between them. Corners are squircles where the browser draws them.
 7. **Give every state its own look.** A control ships with rest, hover, pressed, focus, and, where they apply, selected, disabled, loading and invalid. Each must be recognisable in a still picture.
 8. **Move for a reason, and quickly.** Motion explains, confirms or guides. Controls answer in 160 ms, start fast and settle; nothing eases in. Hover effects show only where there is a mouse.
@@ -29,26 +29,35 @@ The kit is light only. It has no dark theme and no component framework.
 
 They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus Andersson, Rauno Freiberg, Emil Kowalski, shadcn/ui, Base UI and Vercel's interface guidelines. The design page links each source.
 
-## Typefaces
+## The mark and the typefaces
 
+- **The mark** is the crow in flight, `site/crow-mark.svg` (Rafa, 2026-12-11), in ink. The favicons and the share image are made from it. No other crow drawing is in use.
 - **The name** is D-DIN Bold, written "Crow" (Rafa, 2026-12-11). It is drawn as outlines in `site/crow-word.svg`, so no page loads a font for it. D-DIN is under the SIL Open Font License. Set the name beside the mark; never retype it in another face.
 - **Everything else** is ABC Areal (Dinamo), regular and medium (Rafa, 2026-12-11). Dinamo gives it to everybody for free; its licensing terms (section 8.12) include a web licence for one domain, and crow.direct is ours. The terms forbid a public repository, so never commit the font files here, convert them or embed them in an artifact. The private repository keeps them, and the site deploy adds them (`site/fonts.mjs`). A build without them shows Arial.
 - **Code** is the system's monospace face.
+
+## Photographs
+
+The home page shows work being done (Rafa, 2026-12-11): a machined part, a truck, a laboratory plate, a turbine and a sky with crows. They are in `site/img/`, made for Crow, with the originals kept outside the repository.
+
+- **One look.** Black and white with a warm cream tone, soft light, a plain background and no faces, text or logos. The page greys them further so they match.
+- **The subject leaves room.** The panel that floats over a photo takes the side the subject does not. The demo's code in `site/home-client.js` names the points it draws on (`PHOTOS`), so a new photo needs new points.
+- **Marks over a photo** are white with a soft shadow (`--on-photo`, `--photo-ink-shadow`); a panel over a photo lifts with `--photo-lift`.
+- **Size.** WebP, about 100 kB at 1,536 px wide.
 
 ## The tokens
 
 Read the names and values in `tokens.css`. In short:
 
-- **Colour.** Backgrounds: `--page`, `--card`, `--band`. Text: `--ink`, `--ink-2`, `--ink-3`. Lines: `--hair`, `--line`, and `--edge` for a field under the pointer. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows.
+- **Colour.** Backgrounds: `--page`, `--card`, `--band`. Text: `--ink`, `--ink-2`, `--ink-3`. Lines: `--hair`, `--line`, and `--edge` for a field under the pointer. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows. `--float` is the shadow of a card that floats over the page.
 - **Type.** `--font`, `--display` and `--mono` are the stacks. Seven sizes, `--size-note` to `--size-hero`, each with a `--lead-` line height and a `--track-` letter spacing. One weight above regular, `--weight-strong`.
 - **Space, radius, width.** A 4 px scale, `--space-1` to `--space-10`. Four radii, `--radius-small`, `--radius-field`, `--radius-box` and `--radius-card`, and `--radius-pill`. `--hairline` is the thinnest line the screen draws. The page is `--width` wide with a `--gutter` each side.
 - **Motion.** Three curves, `--ease-out` to appear, `--ease-move` to travel, `--ease-sheet` for the phone sheet, and four durations, `--time-hover` to `--time-sheet`.
 - **The accent.** `--accent` is ink, with `--accent-hover`, `--accent-press` and `--accent-ink`, the text on it. The four seasonal tokens, `--accent-spring` to `--accent-winter`, stay for small seasonal touches (a thin rule, a chart series, a drawing).
-- **Kept for one page.** `--demo-bubble` and the `--problems-*` tokens keep two pages' current look until Rafa picks one value (T-402, Handoff).
 
 ## The accent
 
-The accent marks the one thing a view asks the reader to do, and nothing else (Rafa, 2026-11-13: not on everything). It is black since 2026-12-11 (Rafa; maple flare before).
+The accent marks the one thing a view asks the reader to do, and nothing else (Rafa, 2026-11-13: not on everything). It is black (Rafa, 2026-12-11).
 
 - **The filled button,** at most one per view beside the header's own.
 - **The keyboard focus ring,** where it shows only when someone tabs.
@@ -158,7 +167,7 @@ Each component has a fixed anatomy. A page places a part where it wants it; it n
 
 ## How a page reads the kit
 
-- **The home page** (`site/home.mjs`) writes `kitCss({ parts })` at the top of `home.css`, then its own layout (`site/home-layout.css`). The site's build (`site/build.mjs`) makes the header, the section head, the list rows and the footer from `kit.mjs`. The problem pages inline the pill and footer parts.
+- **The home page** (`site/home.mjs`) writes `kitCss({ parts })` at the top of `home.css`, then its own layout (`site/home-layout.css`). The site's build (`site/build.mjs`) makes the header, the section head, the list rows and the footer from `kit.mjs`. The trust, status, legal and problem pages share `pages.css` (`PAGES_CSS` in `site/trust.mjs`).
 - **The demo page's builder** (`tools/duet/replay.ts`) inlines `kitCss({ parts })` into the page's one `<style>`, so the page stays one self-contained file.
 - **Another repository** (Crow Control, the report pages) imports `kit.mjs` from a checkout of this repository at build time and inlines `kitCss()` into its own page. A page that must stay one file passes `mark: markDataUri()` so the header's mark needs no second file. A page with CSS variables of its own passes `scope` to put the tokens on one element instead of `:root`.
-- **Every page** should set `box-sizing: border-box` on all elements, as the home and demo pages do (the problem pages and the visual walkthrough do not yet, which is why their footer pill is 2 px taller), and draws its own layout around the parts. Pages that write a colour or a font stack fail `site/check.mjs`.
+- **Every page** should set `box-sizing: border-box` on all elements, and draws its own layout around the parts. Pages that write a colour or a font stack fail `site/check.mjs`.

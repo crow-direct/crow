@@ -95,8 +95,8 @@ library HoldbackTypes {
     }
 
     /// @notice The seller-signed Delivery as its field encodings (no ciphertext or envelopes on chain).
-    /// @dev Enforced: `attempt` (must be 1) and `encryptedKeysHash` (the buyer's key proof checks against it). Signed
-    ///      only: `ciphertextHash`, `plaintextSha256Hash`, `plaintextMimeHash` and `submittedAt`.
+    /// @dev Enforced: `attempt` (must be 1; a cure keeps it) and `encryptedKeysHash` (the buyer's key proof checks
+    ///      against it). Signed only: `ciphertextHash`, `plaintextSha256Hash`, `plaintextMimeHash` and `submittedAt`.
     struct Delivery {
         uint8 attempt;
         bytes32 ciphertextHash; // struct hash of Ciphertext
@@ -108,10 +108,10 @@ library HoldbackTypes {
 
     /// @notice A Decision. The adjudicator field is the one whose turn it is, so it is not carried.
     /// @dev Enforced: `attempt` and `deliveryHash` (the posted delivery's), `role` (the one whose turn it is),
-    ///      `outcome`, `seed`, `keyCiphertext` (present exactly on an accept; emitted with `keyScheme`),
+    ///      `outcome`, `seed` (zero on a cure), `keyCiphertext` (present exactly on an accept; emitted with `keyScheme`),
     ///      `appealGroundHash` (must be keccak256("") for every role: phase one has no party appeal), `beaconRound`,
     ///      `beaconValue` and `beaconSignature` (proven for the fallback and the appeal adjudicator), the primary's four
-    ///      beacon fields (must be empty: source keccak256(""), round 0, value 0, no proof), and `expiresAt`. Signed
+    ///      beacon fields (must be empty: source keccak256(""), round 0, value 0, no proof; so must a cure's), and `expiresAt`. Signed
     ///      only: `judgmentRecordHash` (emitted), `encryptedKeysHash`, `nonce`, and the fallback's and the appeal
     ///      adjudicator's `beaconSourceHash`.
     struct Decision {
@@ -180,7 +180,7 @@ library HoldbackTypes {
     }
 
     /// @dev Decision roles and outcomes as calldata and `Decided` carry them; `roleHash` and `outcomeHash` map them to
-    ///      the strings the adjudicator signs ("primary", "fallback", "appeal"; "accept", "reject", "escalate").
+    ///      the strings the adjudicator signs ("primary", "fallback", "appeal"; "accept", "reject", "escalate", "cure").
     ///      `ROLE_APPEAL` is the appeal adjudicator, which in phase one hears escalations only.
     uint8 internal constant ROLE_PRIMARY = 0;
     uint8 internal constant ROLE_FALLBACK = 1;
@@ -188,13 +188,14 @@ library HoldbackTypes {
     uint8 internal constant OUTCOME_ACCEPT = 0;
     uint8 internal constant OUTCOME_REJECT = 1;
     uint8 internal constant OUTCOME_ESCALATE = 2;
+    uint8 internal constant OUTCOME_CURE = 3;
 
     /// @notice Whether `role` may decide `outcome`: accept or reject for every role, escalate for every role but
-    ///         `ROLE_APPEAL`. The appeal adjudicator, which in phase one hears escalations only, cannot escalate. The
-    ///         test is by value, so it does not depend on the constants' numeric order (RF-5, T-384).
+    ///         `ROLE_APPEAL`, and cure for `ROLE_PRIMARY` only, whose seed is still secret (ADR-0062, crow#982).
+    ///         The test is by value, so it does not depend on the constants' numeric order (RF-5, T-384).
     function isValidOutcome(uint8 role, uint8 outcome) internal pure returns (bool) {
         return outcome == OUTCOME_ACCEPT || outcome == OUTCOME_REJECT
-            || (outcome == OUTCOME_ESCALATE && role != ROLE_APPEAL);
+            || (outcome == OUTCOME_ESCALATE && role != ROLE_APPEAL) || (outcome == OUTCOME_CURE && role == ROLE_PRIMARY);
     }
 
     // Type hashes (eip712.ts)
@@ -400,10 +401,11 @@ library HoldbackTypes {
         return keccak256("appeal");
     }
 
-    /// @notice keccak256 of an outcome's signed string: "accept", "reject", or "escalate" for any other value.
+    /// @notice keccak256 of an outcome's signed string: "accept", "reject", "cure", or "escalate" for any other value.
     function outcomeHash(uint8 outcome) internal pure returns (bytes32) {
         if (outcome == OUTCOME_ACCEPT) return keccak256("accept");
         if (outcome == OUTCOME_REJECT) return keccak256("reject");
+        if (outcome == OUTCOME_CURE) return keccak256("cure");
         return keccak256("escalate");
     }
 

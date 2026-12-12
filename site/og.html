@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   The source of site/og.png, the site's share image (T-400): 2400 by 1260 px (1200 by 630 at twice the density), in the home page's look, from the repository's
-  own mark (og-mark.png: crow-mark.svg with its traced edges smoothed), the wordmark (crow-word.svg) and the kit's tokens (no font fetched). Not published. To redraw it:
+  own mark (crow-mark.svg), the wordmark (crow-word.svg) and the kit's tokens (no font fetched). Not published. To redraw it:
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
     --window-size=1200,630 --screenshot=site/og.png "file://$PWD/site/og.html"
   Keep OG_IMAGE.alt in site/footer.ts true to what this shows.
@@ -16,7 +16,7 @@
 html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--page); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
 .card { position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 1200px; height: 630px; padding: 72px 80px; }
 .brand { display: flex; align-items: center; gap: 22px; }
-.mark { display: block; width: 84px; height: 84px; }
+.mark { display: block; width: 92px; height: 92px; background: var(--ink); -webkit-mask: url(crow-mark.svg) center / contain no-repeat; mask: url(crow-mark.svg) center / contain no-repeat; }
 .word { display: block; height: 50px; }
 .tag { font-size: 88px; line-height: 1.048; letter-spacing: var(--track-hero); font-weight: var(--weight-strong); }
 .tag span { display: block; }
@@ -25,7 +25,7 @@ html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--p
 </head>
 <body>
 <div class="card">
-  <div class="brand"><img class="mark" src="og-mark.png" alt=""><img class="word" src="crow-word.svg" alt="Crow"></div>
+  <div class="brand"><span class="mark" role="img" aria-label="Crow’s mark"></span><img class="word" src="crow-word.svg" alt="Crow"></div>
   <p class="tag"><span>Verifiable Infrastructure</span> <span>for the Machine Economy</span></p>
   <p class="site"><span>crow.direct</span><span>Test network only</span></p>
 </div>
