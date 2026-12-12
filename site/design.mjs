@@ -108,7 +108,7 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .principles .here { color: var(--ink); }
 .principles .from { font-size: var(--size-note); line-height: var(--lead-note); color: var(--ink-3); }
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); padding: var(--space-8) var(--space-6); border: var(--hairline) solid var(--hair); border-radius: var(--radius-card); corner-shape: squircle; background: var(--card); }
-.name .ck-mark { width: 88px; height: 88px; }
+.name .ck-mark { width: 140px; height: 84px; }
 .name img { display: block; height: 56px; width: auto; }
 .photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-box); corner-shape: squircle; }
@@ -180,7 +180,7 @@ ${iconLinks({ base })}
 ${headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']] })}
 <main>
 ${sectionHead({ title: 'Crow design', lede: 'The current design of everything Crow makes. Ten principles, and the name, type, colours, photographs and controls that follow from them.' })}
-<section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face.</p>
+<section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face. The crow’s head is the icon: it goes in browser tabs and app icons, where the wings would blur.</p>
 <div class="name" role="img" aria-label="Crow’s mark, a crow in flight, beside the name Crow"><span class="ck-mark"></span><img src="${base}crow-word.svg" alt=""></div></section>
 <section><h2>Principles</h2><p>What we took from the people who do this best, and how it shows here.</p>
 <ol class="principles">${PRINCIPLES.map(([title, text, here, from]) => `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><p class="here">${esc(here)}</p><p class="from">${from.map((k) => `<a href="${SOURCES[k][1]}">${esc(SOURCES[k][0])}</a>`).join(', ')}</p></li>`).join('\n')}</ol></section>

@@ -8,9 +8,9 @@ const INK = TOKENS.ink;
 const VIEW = 24;
 const MARGIN = 1.6;
 
-const mark = readFileSync(here('../crow-mark.svg'), 'utf8');
+const mark = readFileSync(here('../crow-head.svg'), 'utf8');
 const d = /<path[^>]*\sd="([^"]+)"/.exec(mark)?.[1];
-if (!d || (mark.match(/<path/g) ?? []).length !== 1 || !/fill-rule="evenodd"/.test(mark)) throw new Error('site/crow-mark.svg changed shape: expected one even-odd path');
+if (!d || (mark.match(/<path/g) ?? []).length !== 1 || !/fill-rule="evenodd"/.test(mark)) throw new Error('site/crow-head.svg changed shape: expected one even-odd path');
 
 function polygons(path) {
   const tokens = path.match(/[MQCZ]|-?\d*\.?\d+(?:e-?\d+)?/gi), out = [];
@@ -28,7 +28,7 @@ function polygons(path) {
       for (let k = 1; k <= 12; k++) { const t = k / 12, u = 1 - t; cur.push([u ** 3 * x + 3 * u * u * t * ax + 3 * u * t * t * bx + t ** 3 * ex, u ** 3 * y + 3 * u * u * t * ay + 3 * u * t * t * by + t ** 3 * ey]); }
       x = ex; y = ey;
     } else if (c === 'Z') cur = null;
-    else throw new Error(`site/crow-mark.svg uses "${c}": this script reads only M, Q, C and Z`);
+    else throw new Error(`site/crow-head.svg uses "${c}": this script reads only M, Q, C and Z`);
   }
   return out;
 }
@@ -133,7 +133,7 @@ const dir = here('./icons/');
 if (process.argv.includes('--check')) {
   const stale = Object.entries(files).filter(([f, data]) => { try { return !same(f, readFileSync(new URL(f, dir)), data); } catch { return true; } }).map(([f]) => f);
   if (stale.length) { console.error(`site/brand/icons/ is stale: ${stale.join(', ')}. Run node site/brand/icons.mjs and commit the result.`); process.exit(1); }
-  console.log(`site/brand/icons/: ${Object.keys(files).length} files match the mark`);
+  console.log(`site/brand/icons/: ${Object.keys(files).length} files match the head`);
 } else {
   mkdirSync(dir, { recursive: true });
   for (const [f, data] of Object.entries(files)) writeFileSync(new URL(f, dir), data);

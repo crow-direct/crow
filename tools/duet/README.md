@@ -175,7 +175,7 @@ pnpm duet publish reports/scratch/duet/<the run folder>
 
 ## The mark
 
-`crow-mark.svg` is Crow's mark on the demo page: a crow in flight, "as the crow flies", the direct way. It sits in the header and serves as the tab icon. Rafa supplied the image on 2026-11-12 for this use. It was traced into this one path, which is filled with the text's colour. If the image is redrawn or replaced, replace this file; the page reads the path from it.
+`crow-mark.svg` is Crow's mark on the demo page: a crow in flight, "as the crow flies", the direct way. It sits in the header. `crow-head.svg` is the crow's head, the tab icon. Both are copies of the files with the same names in `site/`, each one path filled with the text's colour. If a drawing changes there, replace the copy here; the page reads the paths from these files.
 
 ## Limits and tickets
 

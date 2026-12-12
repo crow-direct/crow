@@ -12,7 +12,7 @@ The kit is light only. It has no dark theme and no component framework.
 | `components.css` | The fourteen components below, each in a section marked `/* part: name */`. Every class starts with `ck-`. |
 | `kit.mjs` | The CSS for a page (`kitCss`), each token's value (`TOKENS`), and one function per component that returns its HTML. |
 | `kit.d.mts` | The functions' types, for the TypeScript pages. |
-| `icons/` | The favicon set: the mark in ink on a white square (SVG, `.ico`, 16, 32, 180, 192 and 512 px PNGs, a web manifest). `iconLinks()` in `kit.mjs` writes the head's links. Regenerate with `node site/brand/icons.mjs` after the mark changes; `--check` fails when a file is stale. |
+| `icons/` | The favicon set: the crow's head in ink on a white square (SVG, `.ico`, 16, 32, 180, 192 and 512 px PNGs, a web manifest). `iconLinks()` in `kit.mjs` writes the head's links. Regenerate with `node site/brand/icons.mjs` after the head changes; `--check` fails when a file is stale. |
 
 ## The principles
 
@@ -31,7 +31,8 @@ They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus An
 
 ## The mark and the typefaces
 
-- **The mark** is the crow in flight, `site/crow-mark.svg` (Rafa, 2026-12-11), in ink. The favicons and the share image are made from it. No other crow drawing is in use.
+- **The mark** is the crow in flight, `site/crow-mark.svg` (Rafa, 2026-12-12), in ink. It is drawn in a box of 40 by 24, so it is wider than tall: set both sides, 50 by 30 px in the header. The header, the footer and the share image use it.
+- **The icon** is the crow's head, `site/crow-head.svg` (Rafa, 2026-12-12), in a square box. It is for places too small for the wings: the favicons and the app icons. Do not set it beside the name. No other crow drawing is in use.
 - **The name** is D-DIN Bold, written "Crow" (Rafa, 2026-12-11). It is drawn as outlines in `site/crow-word.svg`, so no page loads a font for it. D-DIN is under the SIL Open Font License. Set the name beside the mark; never retype it in another face.
 - **Everything else** is ABC Areal (Dinamo), regular and medium (Rafa, 2026-12-11). Dinamo gives it to everybody for free; its licensing terms (section 8.12) include a web licence for one domain, and crow.direct is ours. The terms forbid a public repository, so never commit the font files here, convert them or embed them in an artifact. The private repository keeps them, and the site deploy adds them (`site/fonts.mjs`). A build without them shows Arial.
 - **Code** is the system's monospace face.
