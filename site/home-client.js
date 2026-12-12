@@ -2,6 +2,17 @@
   'use strict';
   const byId = (id) => document.getElementById(id);
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const float = (el) => {
+    if (calm) return;
+    let at = null, moving = false;
+    const drift = () => {
+      const box = el.getBoundingClientRect(), goal = Math.max(-1, Math.min(1, (innerHeight / 2 - box.top - box.height / 2) / innerHeight));
+      at = at === null ? goal : at + (goal - at) * 0.14; moving = Math.abs(goal - at) > 0.0005;
+      el.style.setProperty('--drift', at.toFixed(4)); if (moving) requestAnimationFrame(drift);
+    };
+    const go = () => { if (!moving) { moving = true; requestAnimationFrame(drift); } };
+    addEventListener('scroll', go, { passive: true }); addEventListener('resize', go); go();
+  };
   const MARK = '<span class="ck-mark" aria-hidden="true"></span>';
   const NAME = `${MARK}<span class="ck-word">Crow</span>`;
 
@@ -322,13 +333,7 @@
     let width = 0; addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; show(); } });
     write(); show(); play(playing);
 
-    let at = null, moving = false;
-    const drift = () => {
-      const box = root.getBoundingClientRect(), goal = Math.max(-1, Math.min(1, (innerHeight / 2 - box.top - box.height / 2) / innerHeight));
-      at = at === null ? goal : at + (goal - at) * 0.14; moving = Math.abs(goal - at) > 0.0005;
-      root.style.setProperty('--drift', at.toFixed(4)); if (moving) requestAnimationFrame(drift);
-    };
-    if (!calm) { const go = () => { if (!moving) { moving = true; requestAnimationFrame(drift); } }; addEventListener('scroll', go, { passive: true }); addEventListener('resize', go); go(); }
+    float(root);
 
   }
 
@@ -485,7 +490,7 @@
     addEventListener('resize', () => { stop(); track.scrollLeft = left(here); });
     wide.addEventListener('change', plan);
     new IntersectionObserver(([e]) => { seen = e.isIntersecting; plan(); }, { threshold: 0.35 }).observe(wrap);
-    mark(0);
+    mark(0); float(track);
   }
 
   {

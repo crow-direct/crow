@@ -20,7 +20,7 @@ The kit is light only. It has no dark theme and no component framework.
 2. **Keep lines short.** Stop a paragraph at 65 characters, and a column at 50.
 3. **Use two weights.** Regular and medium. A selected or hovered item changes colour, never weight, so nothing jumps.
 4. **Name colours by their job.** Every background comes with the text that sits on it, at a contrast of 4.5 to 1 or more.
-5. **Separate with space, then a hairline.** A shadow means something floats above the page: the dialog has one, and so does the front card of the home page's demo. A card with a shadow has no line around it.
+5. **Separate with space, then a hairline.** A shadow means something floats above the page: the dialog has one, and so do two cards on the home page, the demo's front card and the white card in Crow Solutions. A card with a shadow has no line around it.
 6. **Match the corners.** An inner corner is the outer one less the padding between them. Corners are squircles where the browser draws them.
 7. **Give every state its own look.** A control ships with rest, hover, pressed, focus, and, where they apply, selected, disabled, loading and invalid. Each must be recognisable in a still picture.
 8. **Move for a reason, and quickly.** Motion explains, confirms or guides. Controls answer in 160 ms, start fast and settle; nothing eases in. Hover effects show only where there is a mouse.

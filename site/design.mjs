@@ -22,7 +22,7 @@ export const PRINCIPLES = [
   ['Keep lines short', 'People read best at 45 to 75 characters a line, or 40 to 50 in columns.', 'A paragraph stops at 65 characters.', ['measure']],
   ['Use two weights', 'Weight shows importance, so use little of it. Never change it on hover, because the text jumps.', 'Regular and medium. A selected item changes colour, not weight.', ['rauno']],
   ['Name colours by their job', 'Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.', 'One warm grey family, black for the one action, green and red only for results.', ['shadcn']],
-  ['Separate with space, then a hairline', 'Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.', 'Half a pixel on a sharp screen. Only the dialog and the demo’s front card have a shadow.', ['vercel']],
+  ['Separate with space, then a hairline', 'Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.', 'Half a pixel on a sharp screen. Only the dialog and the home page’s two floating cards have a shadow.', ['vercel']],
   ['Match the corners', 'An inner corner follows the outer one. A squircle bends gradually, with no point where the curve starts.', 'Four radii and the pill.', ['vercel']],
   ['Give every state its own look', 'Resting, hovering, pressing, focusing, loading and disabled must each be recognisable in a still picture.', 'A control ships with all of its states, shown below.', ['skills', 'base']],
   ['Move for a reason, and quickly', 'Motion explains, confirms or guides. Start fast and settle. Never ease in.', 'Controls answer in 160 ms. Only the phone sheet takes 400 ms.', ['emil', 'skills']],
