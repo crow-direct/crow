@@ -1,4 +1,6 @@
 import {
+  NO_SEALED_KEY,
+  sealedKeyHash,
   beaconRoundFor,
   canonicalKeccak,
   commitmentId,
@@ -188,7 +190,7 @@ export class Deal {
         rejectGraceSec: 0,
         maxSubmissions: 1,
       },
-      settlement: { mode: 'guaranteed_on_decision', token: TOKEN },
+      settlement: { mode: 'guaranteed_on_decision', token: TOKEN, release: 'on_decision_and_key' },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },
       buyerEncryptionPublicKey: b64url(keccak256(stringToBytes(`buyer-key/${tag}`))),
@@ -296,6 +298,8 @@ export class Deal {
       plaintextSha256: `sha256:${'d'.repeat(64)}`,
       plaintextMime: 'text/csv',
       encryptedKeys: recipients.map((r) => this.envelope(r)),
+      buyerSealedKeyHash: recipients.some((r) => r === buyer) ? sealedKeyHash(buyer, this.envelope(buyer)) : NO_SEALED_KEY,
+      proofs: [],
       submittedAt: this.chain.now(),
     };
     const { signature } = await sign(over.signer ?? this.cast.seller, { ...body, type: 'Delivery' as const });

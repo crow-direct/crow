@@ -1,7 +1,7 @@
 import { deliveryHash, type Hex32 } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import type { Submission } from '../src/interface.js';
-import { Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, type Cast } from './actors.js';
+import { tusd, Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, type Cast } from './actors.js';
 import { SimChain } from './simchain.js';
 
 const START = '2026-11-01T09:00:00Z';
@@ -14,7 +14,7 @@ async function world(profile: 'full' | 'phase_one' = 'full') {
   const club = simClub(simActor('club-operator', 't550-rt').address, SIM_RULEBOOK);
   const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BUYER0, seller: SELLER0 } });
   const chain = new SimChain({ ...genesis, ...(profile === 'phase_one' ? { profile } : {}) });
-  const deal = new Deal(chain, cast, { club });
+  const deal = new Deal(chain, cast, { club, over: { settlement: { mode: 'guaranteed_on_decision', token: tusd('1').token, release: 'on_decision' } } });
   const bal = async (a: { address: `0x${string}` }) => BigInt((await chain.balances([a.address]))[a.address]!.amount);
   const ok = async (s: Submission | Promise<Submission>) => {
     const r = await chain.submit(await s);
@@ -44,7 +44,7 @@ async function standing(w: W) {
   await w.ok(w.deal.deliver({ recipients: adjudicatorsOnly(w) }));
   expect(w.chain.escrowState(w.deal.id)?.kind).toBe('Delivered');
 }
-const NO_KEY = /no envelope for the buyer .* comes only with an adjudicator's accept/;
+const NO_KEY = /commits no key for the buyer .* comes only with an adjudicator's accept/;
 
 describe('RED TEAM T-550: a standing delivery on SimChain', () => {
   it('attack: an operator strips the buyer envelope from a seller-signed full delivery to make it standing. Expected: refused, the seller signature covers the envelopes', async () => {
@@ -143,7 +143,7 @@ describe('RED TEAM T-550: a standing delivery on SimChain', () => {
       await funded(w);
       const late = ((await w.deal.deliver({ recipients: adjudicatorsOnly(w) })) as Extract<Submission, { kind: 'deliver' }>).delivery;
       const p = await w.refused(w.deal.mutual({ releaseKey: true, carry: late, deliveryHash: deliveryHash(late) }));
-      expect(p.detail).toMatch(/no envelope for the buyer/);
+      expect(p.detail).toMatch(/commits no key for the buyer/);
       expect(await w.buyerKeys()).toEqual([]);
       const r = await w.ok(w.deal.mutual({ releaseKey: false, deliveryHash: deliveryHash(late) }));
       expect(r.state.escrowState).toBe('Settled');

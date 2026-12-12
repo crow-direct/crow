@@ -1,5 +1,7 @@
 import {
+  NO_SEALED_KEY,
   bodyHashes,
+  committedKeyOf,
   eip712Types,
   typedDataOf,
   typedTermsOf,
@@ -74,6 +76,7 @@ export function termsView(t: AnyCommitmentTerms) {
       disputeJudgeSec: BigInt(timing['disputeJudgeSec']!),
       disputeFallbackSec: BigInt(timing['disputeFallbackSec']!),
     },
+    releaseHash: str(t.settlement.release),
     remedyHash: struct('Remedy', t.remedy as unknown as Encoded),
     disclosureHash: struct('Disclosure', t.disclosure as unknown as Encoded),
     buyerKeyHash: str(t.buyerEncryptionPublicKey),
@@ -97,25 +100,18 @@ export function deliveryView(d: Delivery) {
     plaintextSha256Hash: str(d.plaintextSha256),
     plaintextMimeHash: str(d.plaintextMime),
     encryptedKeysHash: keysHash(d.encryptedKeys),
+    buyerSealedKeyHash: d.buyerSealedKeyHash,
+    proofsHash: keccak256(d.proofs.length ? concat(d.proofs.map((p) => keccak256(p))) : '0x'),
     submittedAt: m.submittedAt,
   };
 }
-export const NO_DELIVERY = { attempt: 0, ciphertextHash: `0x${'00'.repeat(32)}` as Hex32, plaintextSha256Hash: `0x${'00'.repeat(32)}` as Hex32, plaintextMimeHash: `0x${'00'.repeat(32)}` as Hex32, encryptedKeysHash: `0x${'00'.repeat(32)}` as Hex32, submittedAt: 0n };
+export const NO_DELIVERY = { attempt: 0, ciphertextHash: `0x${'00'.repeat(32)}` as Hex32, plaintextSha256Hash: `0x${'00'.repeat(32)}` as Hex32, plaintextMimeHash: `0x${'00'.repeat(32)}` as Hex32, encryptedKeysHash: `0x${'00'.repeat(32)}` as Hex32, buyerSealedKeyHash: NO_SEALED_KEY, proofsHash: `0x${'00'.repeat(32)}` as Hex32, submittedAt: 0n };
 
-export function keyProof(d: Delivery, buyer: string) {
-  const index = d.encryptedKeys.findIndex((k) => k.recipient.toLowerCase() === buyer.toLowerCase());
-  if (index < 0) return null;
-  const k = d.encryptedKeys[index]!;
-  return {
-    scheme: k.scheme,
-    ciphertext: k.ciphertext,
-    unlockKindHash: str(k.unlock?.kind ?? ''),
-    unlockRound: BigInt(k.unlock?.round ?? 0),
-    keyHashes: d.encryptedKeys.map(keyHash),
-    index: BigInt(index),
-  };
+export function releasedKey(d: Delivery, buyer: Address): { scheme: string; ciphertext: string } | null {
+  const k = committedKeyOf(d, buyer);
+  return k ? { scheme: k.scheme, ciphertext: k.ciphertext } : null;
 }
-export const NO_KEY = { scheme: '', ciphertext: '', unlockKindHash: str(''), unlockRound: 0n, keyHashes: [] as Hex32[], index: 0n };
+export const NO_KEY = { scheme: '', ciphertext: '' };
 
 export const acceptanceView = (a: AdjudicatorAcceptance) => ({ seedCommitment: a.seedCommitment, bondReserved: BigInt(a.bondReserved.amount), nonce: a.nonce, expiresAt: enc<{ expiresAt: bigint }>(a).expiresAt, signature: a.signature });
 export const agreeView = (a: Agree) => ({ nonce: a.nonce, expiresAt: enc<{ expiresAt: bigint }>(a).expiresAt, signature: a.signature });

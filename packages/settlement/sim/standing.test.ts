@@ -1,4 +1,4 @@
-import { commitmentId, encodeSimStandingSignature, SIMCHAIN_VERIFYING_CONTRACT, STANDING_DELIVERY, TAKE, takeTerms, templateDigest, templateFrom, templateHash, type Address, type Commitment, type CommitmentTerms, type Delivery, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
+import { NO_SEALED_KEY, commitmentId, encodeSimStandingSignature, SIMCHAIN_VERIFYING_CONTRACT, STANDING_DELIVERY, TAKE, takeTerms, templateDigest, templateFrom, templateHash, type Address, type Commitment, type CommitmentTerms, type Delivery, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
@@ -178,7 +178,7 @@ describe('takes of a standing offer on SimChain (T-549)', () => {
     await w.ok(t.offer());
     await w.ok(t.deal.accept());
     await w.ok(t.deal.agreeAndFund());
-    const d: Delivery = { commitmentId: t.deal.id, attempt: 1, ...w.template.delivery!, signature: encodeSimStandingSignature(STANDING_DELIVERY, w.template, w.keySignature, t.fill) as Hex };
+    const d: Delivery = { commitmentId: t.deal.id, attempt: 1, ...w.template.delivery!, buyerSealedKeyHash: NO_SEALED_KEY, proofs: [], signature: encodeSimStandingSignature(STANDING_DELIVERY, w.template, w.keySignature, t.fill) as Hex };
     const other = await w.submit({ kind: 'deliver', delivery: { ...d, plaintextSha256: `sha256:${'e'.repeat(64)}` } });
     expect(other.ok ? 'ok' : other.problem.type).toBe('invalid_signature');
     await w.ok({ kind: 'deliver', delivery: d });
