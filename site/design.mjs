@@ -47,6 +47,12 @@ const PAIRS = [
   ['paid-wash', 'paid', 'Money that moved'],
   ['warn-wash', 'warn', 'A problem'],
 ];
+const PHOTOS = [
+  ['casting', 'A machined metal part on a plain background'],
+  ['truck', 'A truck on a mountain road'],
+  ['plate', 'A laboratory machine filling a sample plate'],
+  ['turbine', 'A drone beside a wind turbine'],
+];
 const LINES = [['hair', 'Dividers and card edges'], ['line', 'Fields and outlined buttons'], ['edge', 'A field’s edge on hover'], ['ink', 'The focus ring']];
 const RADII = ['small', 'field', 'box', 'card'];
 const SPACES = Array.from({ length: 10 }, (_, i) => `space-${i + 1}`);
@@ -101,6 +107,11 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .principles p { margin: var(--space-2) 0 0; color: var(--ink-2); text-wrap: pretty; }
 .principles .here { color: var(--ink); }
 .principles .from { font-size: var(--size-note); line-height: var(--lead-note); color: var(--ink-3); }
+.name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); padding: var(--space-8) var(--space-6); border: var(--hairline) solid var(--hair); border-radius: var(--radius-card); corner-shape: squircle; background: var(--card); }
+.name .ck-mark { width: 88px; height: 88px; }
+.name img { display: block; height: 56px; width: auto; }
+.photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+.photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-box); corner-shape: squircle; }
 .type li { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: baseline; padding: var(--space-5) 0; border-top: var(--hairline) solid var(--hair); }
 .type div { display: grid; font-size: var(--size-small); line-height: var(--lead-small); }
 .type b { font-weight: var(--weight-strong); }
@@ -143,7 +154,7 @@ ${stillCss()}
   main section { margin-top: var(--space-8); }
   .principles, .two, .parts, .motion { grid-template-columns: minmax(0, 1fr); }
   .type li { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-  .pairs, .lines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pairs, .lines, .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .states, .states tbody { display: block; } .states tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--space-4) 0; } .states th { grid-column: 1 / -1; width: auto; } .states td { display: grid; place-items: center; align-content: center; height: 104px; padding: 0 4px; } .states td:empty { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .motion i { transition: none; } }
@@ -168,14 +179,18 @@ ${iconLinks({ base })}
 <body>
 ${headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']] })}
 <main>
-${sectionHead({ title: 'Crow design', lede: 'Ten principles, and the tokens and controls that follow from them. Every page Crow builds reads the same stylesheet as this one.' })}
+${sectionHead({ title: 'Crow design', lede: 'The current design of everything Crow makes. Ten principles, and the name, type, colours, photographs and controls that follow from them.' })}
+<section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face.</p>
+<div class="name" role="img" aria-label="Crow’s mark, a crow in flight, beside the name Crow"><span class="ck-mark"></span><img src="${base}crow-word.svg" alt=""></div></section>
 <section><h2>Principles</h2><p>What we took from the people who do this best, and how it shows here.</p>
 <ol class="principles">${PRINCIPLES.map(([title, text, here, from]) => `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><p class="here">${esc(here)}</p><p class="from">${from.map((k) => `<a href="${SOURCES[k][1]}">${esc(SOURCES[k][0])}</a>`).join(', ')}</p></li>`).join('\n')}</ol></section>
-<section><h2>Type</h2><p>Seven sizes. The two numbers are the size and the line height in pixels.</p>
+<section><h2>Type</h2><p>ABC Areal in two weights and seven sizes. The two numbers are the size and the line height in pixels.</p>
 <ul class="type">${SIZES.map(([n, label, sample]) => `<li><div><b>${esc(label)}</b><span>${parseInt(TOKENS[`size-${n}`], 10)} / ${parseInt(TOKENS[`lead-${n}`], 10)}</span><code>--size-${n}</code></div><p class="t-${n}">${esc(sample)}</p></li>`).join('\n')}</ul></section>
 <section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
 <ul class="pairs">${PAIRS.map(([a, b, label]) => `<li><div class="swatch on-${a}"><span>Aa</span><span>${contrast(a, b).toFixed(1)} : 1</span></div><b>${esc(label)}</b><code>--${a}</code><code>--${b}</code></li>`).join('\n')}</ul>
 <ul class="lines">${LINES.map(([n, label]) => `<li class="line-${n}"><code>--${n}</code><span>${esc(label)}</span></li>`).join('\n')}</ul></section>
+<section><h2>Photographs</h2><p>Work being done, in black and white with a warm tone, soft light and a plain background. No faces, text or logos.</p>
+<ul class="photos">${PHOTOS.map(([n, alt]) => `<li><img src="${base}img/${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
 <section class="two"><div><h2>Corners</h2><p>Squircles where the browser draws them, plain rounded corners elsewhere.</p><ul class="radii">${RADII.map((n) => `<li><i class="r-${n}"></i><code>--radius-${n}</code></li>`).join('')}</ul></div>
 <div><h2>Space</h2><p>Ten steps on a 4 px grid.</p><ul class="spaces">${SPACES.map((n) => `<li><i class="w-${n}"></i><code>--${n} ${TOKENS[n]}</code></li>`).join('')}</ul></div></section>
 <section><h2>Motion</h2><p>Press one to play it.</p><ul class="motion">${MOTION.map(([e, t, label]) => `<li><button type="button" aria-label="Play: ${esc(label)}"><i class="m-${e}"></i></button><b>${esc(label)}, ${esc(TOKENS[t])}</b><code>--${e}</code><code>--${t}</code></li>`).join('')}</ul></section>

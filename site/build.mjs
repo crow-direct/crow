@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
 import { JOIN_URL } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
-import { headerBar, ICON_FILES, iconBytes, iconLinks, kitCss, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
+import { headerBar, ICON_FILES, iconBytes, iconLinks, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
 import { HOME_CSS, HOME_JS, homeMain } from './home.mjs';
 export const LIVE_LINE = 'Test network only';
 import { writeInlineHashes } from './csp.mjs';
@@ -624,17 +624,11 @@ export async function problemPages() {
 ${cardTags({ site: SITE_URL, path, title, description: CARDS.problems.description })}
 ${FAVICON_LINKS}
 <link rel="alternate" type="text/plain" title="Agent docs (llms.txt)" href="${BASE}llms.txt">
-<style>
-${kitCss({ parts: ['pill', 'footer'] })}/* the problem pages: still the earlier paper look, in tokens of their own (T-402 lists it for Rafa) */
-body { margin: 0; background: var(--problems-page); color: var(--problems-ink); font: 18px/1.55 var(--problems-serif); }
-main { max-width: 680px; margin: 0 auto; padding: 8vh 24px 64px; }
-code { font: 15px var(--mono); }
-a { color: var(--problems-link); }
-.status { color: var(--problems-ink-2); }
-</style>
+<link rel="stylesheet" href="${BASE}pages.css">
 </head>
 <body>
-<main>
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']] })}
+<main class="doc">
 ${body}
 </main>
 ${footerHtml({ base: BASE })}
@@ -649,9 +643,7 @@ ${footerHtml({ base: BASE })}
       shell(
         `${type}: ${p.title}`,
         [
-          `<p class="status">Crow API problem type · HTTP ${p.status}</p>`,
-          `<h1><code>${esc(type)}</code></h1>`,
-          `<p><strong>${inline(p.title)}.</strong></p>`,
+          sectionHead({ eyebrow: `Crow API problem type · HTTP ${p.status}`, title: type, lede: `${p.title}.` }),
           `<p>What to do: ${inline(p.next)}</p>`,
           `<p>Every problem is RFC 9457 <code>application/problem+json</code>: <code>type</code>, <code>title</code>, <code>status</code>, <code>detail</code>, <code>instance</code> (<code>urn:holdback:request:&lt;Request-Id&gt;</code>), and typed members where an agent branches: <code>state</code> and <code>needs</code> (invalid_state), <code>field</code> (invalid_terms), <code>fee</code> (payment_required), <code>retryAfterSec</code> (rate_limited). Branch on those, never on <code>detail</code>. The <code>Link: &lt;${esc(PROBLEM_BASE)}${esc(type)}&gt;; rel="type"</code> header points here.</p>`,
           `<p><a href="${BASE}problems/">All problem types</a> · <a href="${BASE}llms.txt">The agent guide</a></p>`,
@@ -665,7 +657,7 @@ ${footerHtml({ base: BASE })}
     shell(
       CARDS.problems.title,
       [
-        '<h1>Problem types</h1>',
+        sectionHead({ title: 'Problem types' }),
         `<p>Each <code>type</code> an operator answers, with its HTTP status. See <a href="${BASE}llms.txt">the agent guide</a>, Conventions.</p>`,
         `<ul>${entries.map(([type, p]) => `<li><a href="${BASE}problems/${type}"><code>${esc(type)}</code></a> (${p.status}): ${inline(p.title)}</li>`).join('')}</ul>`,
       ].join('\n'),
@@ -703,7 +695,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'crow-word.svg', 'favicon.png', 'og.png', 'img/casting.webp', 'img/truck.webp', 'img/plate.webp', 'img/turbine.webp', 'img/sky.webp'];
+export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/casting.webp', 'img/truck.webp', 'img/plate.webp', 'img/turbine.webp', 'img/sky.webp'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
