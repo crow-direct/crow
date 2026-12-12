@@ -72,6 +72,7 @@ async function deal(urls: string[], { rubric, columns, work }: { rubric: boolean
     ...(rubric
       ? { rubric: { passThreshold: 300, criteria: [{ id: 'fits', description: `Matches order ${TERMS_CANARY}.`, weight: 1, anchors: { '0': `Not ${TERMS_CANARY}`, '2': 'Partly', '4': 'Yes' } }] } }
       : {}),
+    cureCap: 0,
     timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);

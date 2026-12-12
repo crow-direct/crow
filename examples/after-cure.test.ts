@@ -12,7 +12,6 @@ let world: SimWorld;
 const servers: Server[] = [];
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {} });
-  (world.chain as J).genesis.appliesCure = true;
 });
 afterAll(async () => {
   for (const s of servers) {

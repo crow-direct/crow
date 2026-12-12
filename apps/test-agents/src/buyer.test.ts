@@ -149,10 +149,10 @@ describe("Crow's test buyer", () => {
     await s.stop();
   });
 
-  it('ends Refunded when the delivery fails a check', async () => {
+  it('ends Refunded when the delivery fails a check and the terms waive cure', async () => {
     const s = startBuyer();
     const seller = await freshSeller();
-    const { id, terms } = await offerTo(s, seller);
+    const { id, terms } = await offerTo(s, seller, { cureCap: 0 });
     expect((await postOffer(s, { commitmentId: id })).status).toBe(202);
     await seller.waitFor(id, ['Held']);
     await seller.deliver(terms, new TextEncoder().encode(BAD_CSV));

@@ -63,6 +63,7 @@ async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; 
     deliverable: { kind: 'dataset', description: o.description ?? 'the customer list', format: 'text/csv', ...(o.sellerKey ? { sellerEncryptionPublicKey: seller.encryptionPublicKey } : {}) },
     checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: o.rubric ? ['customer_id', CHECK_CANARY] : ['customer_id', 'email'] }, ...(o.rubric ? [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 5 }] : [])],
     ...(o.rubric ? { rubric: { passThreshold: 300, criteria: [{ id: 'fits', description: 'Fits.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] } } : {}),
+    cureCap: 0,
     timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);

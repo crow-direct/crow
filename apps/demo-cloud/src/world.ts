@@ -362,6 +362,9 @@ function waitingNotice(s: EscrowState | null, w: WaitingTurn): string | null {
   return `The ${w.role} adjudicator cannot ${what} yet: ${w.detail}. It tries again on each pass.`;
 }
 
+const returnedNotice = (id: Hex32, deliverBy: Timestamp): string =>
+  `The primary adjudicator returned the delivery for cure: it found a defect, which is a mistake and not a verdict. Its signed record at GET /v1/commitments/${id}/judgment names the defect. The seller may fix it and deliver again until ${deliverBy}; the price stays held. From then on, anyone may reclaim it for the buyer.`;
+
 export interface HeldReject {
   role: 'primary' | 'appeal';
   by: string;
@@ -581,6 +584,7 @@ export class PublicWorld {
     const principal = key('demo-club-principal');
     const adjKeys = ADJUDICATORS.map((a) => ({ ...a, keys: key(a.label) }));
     const genesis: Genesis = {
+      appliesCure: true,
       start: meta.start,
       simSeed: canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start: meta.start }),
       chainId,
@@ -772,6 +776,7 @@ export class PublicWorld {
         if (holds) return [holds];
         const behind = live?.evm.lag(about.commitmentId);
         if (behind) return [behind];
+        if (state?.kind === 'Held' && state.returned && Date.parse(chain.now()) < Date.parse(state.terms.timing.deliverBy)) return [returnedNotice(about.commitmentId, state.terms.timing.deliverBy)];
         const gone = deletions.log?.get(about.commitmentId);
         if (gone) return [`Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).`];
         return [];

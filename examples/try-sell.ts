@@ -113,6 +113,7 @@ await run(async () => {
     template: 'checks-only', clubId: w.clubId, seller: seller.address,
     buyer: { address: buyer, encryptionPublicKey: card.buyerEncryptionPublicKey },
     adjudicators: w.adjudicators, price: { token: w.pin.token.id, amount: sale.price }, deliverable: sale.deliverable, checks: sale.checks, timing: TIMING,
+    ...(OUTCOME === 'refund' ? { cureCap: 0 } : {}),
   });
   say(`${short(id)} offered: ${sale.says} for ${w.tusd(sale.price)}, checks ${sale.checks.map((c: J) => plain(c.id, 40)).join(', ')}`);
   at('post');

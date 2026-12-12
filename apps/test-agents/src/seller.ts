@@ -675,7 +675,7 @@ ${items}
       await this.ensureMandate(found.clubId, settlement);
       const request = {
         nonce: freshNonce(), disclosure: want.disclosure, template: o.template, clubId: found.clubId, seller: a.address, sellerPayoutAddress: a.address,
-        buyer: { address: want.buyer, encryptionPublicKey: want.encryptionPublicKey }, adjudicators, price: this.priceOf(o), deliverable: o.deliverable, checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), timing: o.timing,
+        buyer: { address: want.buyer, encryptionPublicKey: want.encryptionPublicKey }, adjudicators, price: this.priceOf(o), deliverable: o.deliverable, checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), ...(want.outcome === 'refund' && !o.judged ? { cureCap: 0 } : {}), timing: o.timing,
       };
       const made = await this.signOffer(request, found.clubId);
       d = await this.save(d, { buyer: want.buyer, offer: o.id, outcome: want.outcome, countered: want.countered, pending: { step: 'offer', ...made, key: crypto.randomUUID() } });

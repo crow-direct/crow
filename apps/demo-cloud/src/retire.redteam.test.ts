@@ -43,6 +43,7 @@ async function failingDeal(urls: string[], sellerEncryptionPublicKey: string | u
     price: { token: 'tUSD', amount: '30000000' },
     deliverable: { kind: 'dataset', description: 'the customer list', format: 'text/csv', ...(sellerEncryptionPublicKey !== undefined ? { sellerEncryptionPublicKey } : {}) },
     checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
+    cureCap: 0,
     timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
   });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
@@ -208,6 +209,7 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
       deliverable: { kind: 'other', description: 'Unified diff fixing the off-by-one in page()', format: 'text/plain' },
       checks: [{ id: 'hidden', type: 'hidden_characters_max', required: true, max: { tag: 0, bidi: 0, total: 0 } }],
       rubric: { passThreshold: 300, criteria: [{ id: 'fixes', description: 'The diff makes page() return exactly `size` items per full page.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] },
+      cureCap: 0,
       timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 3_600 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
@@ -236,6 +238,7 @@ describe('attack.early-deletion: no call a party or stranger can make deletes be
       adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '30000000' },
       deliverable: { kind: 'dataset', description: 'the customer list', format: 'text/csv' },
       checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
+      cureCap: 0,
       timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, appealDecideSec: 2 },
     });
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);

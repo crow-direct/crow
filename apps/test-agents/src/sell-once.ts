@@ -38,6 +38,7 @@ export async function sellOnce(o: SellOnceOptions): Promise<{ id: Hex; status: J
     buyer: { address: card.buyer, encryptionPublicKey: card.buyerEncryptionPublicKey },
     adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
     price: { token: o.pin.token.id, amount: PRICE_UNITS }, deliverable: DELIVERABLE, checks: CHECKS, timing: o.timing ?? TIMING,
+    ...(outcome === 'refund' ? { cureCap: 0 } : {}),
   });
   log(`offered ${id}: 3 rows of customer_id,email for 25 ${o.pin.token.symbol}`);
   const posted = await o.buyer('/offers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }) });

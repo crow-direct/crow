@@ -234,6 +234,7 @@ async function main() {
       template: 'checks-only', clubId: found.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING,
+      ...(OUTCOME === 'refund' ? { cureCap: 0 } : {}),
     });
     say(`${short(offer.id)} ${offer.state.escrowState}: 3 rows of customer_id,email for ${tusd(PRICE.amount)}, checks ${CHECKS.map((c) => c.id).join(', ')}`);
 
@@ -255,7 +256,7 @@ async function main() {
   const want: Array<[string, J, J]> = [
     ['buyer', terms.buyer, buyer.address], ['buyerEncryptionPublicKey', terms.buyerEncryptionPublicKey, buyer.encryptionPublicKey],
     ['price', terms.price, PRICE], ['clubId', terms.clubId, found.clubId], ['deliverable', bodies.deliverable, DELIVERABLE],
-    ['acceptance', bodies.acceptance, { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 } }],
+    ['acceptance', bodies.acceptance, { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 }, ...(OUTCOME === 'refund' ? { cureCap: 0 } : {}) }],
     ['adjudicators', [terms.adjudication.adjudicator, terms.adjudication.fallbackAdjudicator, terms.adjudication.appealAdjudicator], [primary, fallback, appeal]],
     ['adjudication.fee', terms.adjudication.fee, (await buyer.registration(primary)).fee.min],
   ];
