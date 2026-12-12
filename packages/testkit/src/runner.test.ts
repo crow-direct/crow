@@ -250,9 +250,12 @@ describe('pnpm snap', () => {
 
   it('pins every known difference with a reason and lines, for a fixture that runs on the contract (D88)', () => {
     expect(Object.keys(LOCAL_KNOWN_DIFFERENCES).sort()).toEqual([
+      'attack.decider-accepts-with-other-key',
+      'attack.on-decision-keeps-the-committed-key',
       'neutrality.adjudicator-and-fallback-offline',
       'neutrality.appeal-adjudicator-offline-after-escalation',
       'neutrality.fallback-lacks-check-kind',
+      'neutrality.key-check-both-offline',
       'neutrality.store-drops-standing-ciphertext',
       'neutrality.store-withholds-delivery',
       'neutrality.store-withholds-reference',

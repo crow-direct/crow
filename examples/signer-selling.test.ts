@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ACCEPTANCE, cast, cleanup, DELIVERABLE, fresh, iso, mandateFor, rulesFor, sellingMandateFor, sellingRulesFor, startSigner, stateServer, termsFor, V1, type Cast, type Running } from './signer-test-kit.ts';
-import { commitmentIdOf, SIMCHAIN_DOMAIN, typedDataFile, typedOf } from './verify.ts';
+import { commitmentIdOf, sealedKeyHashOf, SIMCHAIN_DOMAIN, typedDataFile, typedOf } from './verify.ts';
 import { createHash } from 'node:crypto';
 import { matchesTemplate } from './signer.ts';
 
@@ -44,6 +44,7 @@ function delivery(terms: J, work = CSV, o: { attempt?: number; recipients?: stri
     ciphertext: { uri: `holdback://ciphertext/sha256:${'ab'.repeat(32)}`, sha256: `sha256:${'ab'.repeat(32)}`, bytes: bytes.length + 28, cipher: 'aes-256-gcm' },
     plaintextSha256: o.sha ?? `sha256:${createHash('sha256').update(bytes).digest('hex')}`, plaintextMime: o.mime ?? terms.deliverable.format,
     encryptedKeys: recipients.map((r) => ({ recipient: r, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'A'.repeat(139) })),
+    buyerSealedKeyHash: sealedKeyHashOf(recipients[3] ?? terms.buyer, { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'A'.repeat(139) }), proofs: [],
     submittedAt: o.submittedAt ?? iso(Date.now()),
   };
   return { kind: 'delivery', terms, file: typedDataFile(typedOf('Delivery', message, SIMCHAIN_DOMAIN)), plaintext: bytes.toString('base64') };

@@ -25,7 +25,7 @@ describe('terms presets', () => {
     expect(terms.timing.offerExpiresAt).toBe('2026-11-01T09:15:00Z');
     expect(terms.timing.deliverBy).toBe('2026-11-02T09:00:00Z');
     expect(terms.timing.judgeBy).toBe('2026-11-02T09:05:00Z');
-    expect(terms.settlement).toEqual({ mode: 'guaranteed_on_decision', token: 'tUSD' });
+    expect(terms.settlement).toEqual({ mode: 'guaranteed_on_decision', token: 'tUSD', release: 'on_decision_and_key' });
     expect(terms.buyerEncryptionPublicKey).toBe(buyer.encryptionPublicKey);
     const r = parseCommitment({ ...terms, id: h(9), signatures: { seller: `0x${'1'.repeat(130)}` } });
     expect(r.ok ? 'ok' : r.error.detail).toBe('ok');

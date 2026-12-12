@@ -1,8 +1,9 @@
-import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { seal } from '@holdback/core/crypto';
 import type { Hex32 } from '@holdback/core';
 import { hashTypedData, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { envelopesOf } from './_envelopes.js';
 import { testAccount } from './accounts.js';
 import type { Prepared } from './prepare.js';
 import { startSimWorld, type SimInfo, type SimWorld } from './sim-world.js';
@@ -118,7 +119,7 @@ describe('two addresses on the local world (ADR-0033)', () => {
     const sealed = await seal(new TextEncoder().encode(csv));
     const stored = (await call('POST', '/v1/ciphertext', sealed.ciphertext)).body;
     const { recipients } = (await call('GET', `/v1/commitments/${offer.body.commitmentId}/recipients`)).body;
-    const encryptedKeys = wrapKeyForRecipients(sealed.key, recipients.map((r: { address: string; encryptionPublicKey: string }) => ({ recipient: r.address, publicKey: r.encryptionPublicKey })));
+    const encryptedKeys = envelopesOf(sealed.key, offer.body.commitmentId, recipients);
     const dv = (await call<Prepared>('POST', '/v1/prepare/delivery', { commitmentId: offer.body.commitmentId, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: stored.bytes }, plaintextSha256: sealed.plaintextSha256, encryptedKeys })).body;
     await sign(dv, seller().privateKey);
     expect((await submit(dv)).body.escrowState).toBe('Delivered');

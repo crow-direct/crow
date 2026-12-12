@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseCommitment, type AnyCommitment, type Hex32 } from '@holdback/core';
+import { parseCommitment, sealedKeyHash, type AnyCommitment, type EncryptedKey, type Hex32 } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { prepare, PrepareError, type PrepareContext } from './prepare.js';
 
@@ -40,8 +40,8 @@ describe('prepare settlement after a delivery is posted', () => {
   });
 
   describe('after a return for cure (ADR-0062, hold.md 7.6)', () => {
-    const [envelope, ...rest] = delivery['encryptedKeys'] as Array<Record<string, unknown>>;
-    const late = { ...delivery, commitmentId: c.id, encryptedKeys: [{ ...envelope, recipient: c.buyer }, ...rest] };
+    const mine = (delivery['encryptedKeys'] as EncryptedKey[]).find((k) => k.recipient === c.buyer)!;
+    const late = { ...delivery, commitmentId: c.id, buyerSealedKeyHash: sealedKeyHash(c.buyer, mine) };
     const held = (now: string) => ctx(true, { now: () => now as never, state: async () => ({ escrowState: 'Held' }) as never });
     const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => (e as PrepareError).problem);
 

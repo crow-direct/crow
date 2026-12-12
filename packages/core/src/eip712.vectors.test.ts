@@ -9,6 +9,7 @@ import {
   eip712Types,
   holdbackDomain,
   messageDigest,
+  sealedKeyHash,
   termsDigest,
   typedDataOf,
   typedTermsOf,
@@ -38,7 +39,8 @@ delete c['signatures'];
 delete c['adjudicatorAcceptance'];
 const terms = c as unknown as CommitmentTerms;
 const id = commitmentId(terms);
-const delivery = { ...(example('delivery') as unknown as Delivery), commitmentId: id };
+const shipped = example('delivery') as unknown as Delivery;
+const delivery = { ...shipped, commitmentId: id, buyerSealedKeyHash: sealedKeyHash(shipped.encryptedKeys.at(-1)!.recipient, shipped.encryptedKeys.at(-1)!) };
 const dh = deliveryHash(delivery);
 const msg = (name: string, over: Record<string, unknown>): UnsignedMessage => {
   const m = rebind(example(name));
