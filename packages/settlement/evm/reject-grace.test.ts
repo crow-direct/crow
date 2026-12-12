@@ -130,7 +130,7 @@ describe.skipIf(!ready)('the grace period after a reject on the EVM adapter (ADR
     for (const [fn, args] of [
       ['mutualSettle', [termsView(x.d.terms), mutualView(split.message), deliveryView(x.d.delivery!), proof]],
       ['earlyAccept', [termsView(x.d.terms), earlyAcceptView(accept.message), deliveryView(x.d.delivery!), x.d.delivery!.signature, proof]],
-    ] as const) await expect(direct(x, fn, args as never), fn).rejects.toThrow();
+    ] as const) expect((await direct(x, fn, args as never)).status, fn).toBe('reverted');
     expect((await x.chain.stage(x.d.id)).stage).toBe('Rejected');
     expect(await x.chain.tokenBalance(x.cast.seller.address, true)).toBe(0n);
   }, 60_000);
