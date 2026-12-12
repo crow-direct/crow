@@ -12,6 +12,7 @@ const abi = parseAbi([
   'error TooEarly()',
   'error BadSeed()',
   'error InvalidMessage()',
+  'error DeliveryReturned()',
   'error InsufficientBalance()',
   'error Error(string)',
 ]);
@@ -26,6 +27,7 @@ describe('contract reverts as SimChain problem types', () => {
     ['TooEarly', [], 'invalid_state'],
     ['BadSeed', [], 'seed_mismatch'],
     ['InvalidMessage', [], 'invalid_terms'],
+    ['DeliveryReturned', [], 'invalid_terms'],
     ['InsufficientBalance', [], 'insufficient_funds'],
   ])('%s -> %s', (name, args, type) => {
     expect(problemFromRevert(abi, data(name, args)).type).toBe(type);

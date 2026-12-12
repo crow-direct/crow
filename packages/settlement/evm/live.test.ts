@@ -27,6 +27,7 @@ const deployment: DeploymentFile = {
 
 let onChain = { name: 'Holdback', version: '0.6' };
 let onChainMargin = 0n;
+let onChainCures = false;
 let stubChainId = 31337;
 let onChainToken: string = deployment.token.address;
 const noCode = new Set<string>();
@@ -43,6 +44,7 @@ function answer(method: string, params: unknown[]): unknown {
     if (functionName === 'TOKEN') return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: onChainToken as Hex });
     if (functionName === 'EXPIRY_MARGIN') return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: 86_400n });
     if (functionName === 'BEACON_MARGIN') return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: onChainMargin });
+    if (functionName === 'curesOf' && onChainCures) return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: 0 });
   }
   throw new Error(`the stub does not answer ${method}`);
 }
@@ -83,6 +85,18 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
   it("starts against a contract under core's domain", async () => {
     onChain = { name: 'Holdback', version: holdbackDomain(31337).version };
     await expect(chainOf().verify()).resolves.toBeUndefined();
+  });
+
+  it("refuses a deployment file whose cure flag is not the contract's (crow#982)", async () => {
+    onChain = { name: 'Holdback', version: holdbackDomain(31337).version };
+    try {
+      await expect(new LiveChain({ deployment: { ...deployment, appliesCure: true }, rpcUrls: [rpc], relayerKey: RELAYER }).verify()).rejects.toThrow(/does not apply cure, and the deployment file says appliesCure true/);
+      onChainCures = true;
+      await expect(chainOf().verify()).rejects.toThrow(/applies cure, and the deployment file says appliesCure false/);
+      await expect(new LiveChain({ deployment: { ...deployment, appliesCure: true }, rpcUrls: [rpc], relayerKey: RELAYER }).verify()).resolves.toBeUndefined();
+    } finally {
+      onChainCures = false;
+    }
   });
 
   it("refuses a deployment file whose beacon margin is not the contract's", async () => {
@@ -253,6 +267,7 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
+      appliesCure: anvil.appliesCure,
     };
     for (const lane of (await chainOf()).lanes) await anvil.rpc('anvil_setBalance', [lane.address, '0x56bc75e2d63100000']);
   }, 60_000);

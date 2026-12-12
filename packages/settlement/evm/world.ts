@@ -58,6 +58,7 @@ export class EvmWorld implements EvmChain {
   readonly relayer: Address = privateKeyToAccount(ANVIL_DEPLOYER_KEY).address;
   readonly expiryMargin = EXPIRY_MARGIN;
   readonly beaconMarginSec: number;
+  readonly appliesCure: boolean;
   private snapshotId: Hex | null = null;
 
   private constructor(
@@ -72,6 +73,7 @@ export class EvmWorld implements EvmChain {
     beaconMarginSec: number,
   ) {
     this.beaconMarginSec = beaconMarginSec;
+    this.appliesCure = abis.rules.some((e) => 'name' in e && e.name === 'curesOf');
   }
 
   static async start(

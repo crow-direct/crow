@@ -24,6 +24,7 @@ import {
   type Rulebook,
   type Scope,
   type Timestamp,
+  ZERO_SEED,
   type Payout,
   type TokenAmount,
   type UnsignedMessage,
@@ -318,7 +319,7 @@ export class Deal {
     return value === null ? keccak256(stringToBytes(`no beacon yet/${role}`)) : panelSeed(this.id, role, 1, value);
   }
 
-  async decide(role: Role, outcome: Decision['outcome'], over: { seed?: Hex32; withoutKey?: boolean; withKey?: boolean; withoutAppealEnvelope?: boolean; signer?: SimActor; deliveryHash?: Hex32 } = {}): Promise<Submission> {
+  async decide(role: Role, outcome: Decision['outcome'], over: { seed?: Hex32; withoutKey?: boolean; withKey?: boolean; withoutAppealEnvelope?: boolean; signer?: SimActor; deliveryHash?: Hex32; expiresAt?: Timestamp } = {}): Promise<Submission> {
     const actor = role === 'primary' ? this.cast.primary : role === 'fallback' ? this.cast.fallback : this.cast.appeal;
     const key = (outcome === 'accept' && !over.withoutKey) || over.withKey ? { keyForBuyer: { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: this.envelope(this.terms.buyer).ciphertext } } : {};
     const appealEnvelope = outcome === 'escalate' && !over.withoutAppealEnvelope ? { encryptedKeys: [this.envelope(this.terms.adjudication.appealAdjudicator)] } : {};
@@ -330,12 +331,12 @@ export class Deal {
       adjudicator: actor.address,
       role,
       outcome,
-      seed: over.seed ?? this.honestSeed(role),
+      seed: over.seed ?? (outcome === 'cure' ? ZERO_SEED : this.honestSeed(role)),
       policyHash: this.terms.adjudication.policyHash,
       registryHash: this.terms.adjudication.registryHash,
       judgmentRecordHash: keccak256(stringToBytes(`record/${this.id}/${role}/${outcome}`)),
       nonce: this.nonce(),
-      expiresAt: this.far(),
+      expiresAt: over.expiresAt ?? (outcome === 'cure' ? this.terms.timing.deliverBy : this.far()),
       ...key,
       ...appealEnvelope,
     } as const);

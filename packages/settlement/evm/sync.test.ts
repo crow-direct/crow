@@ -150,6 +150,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
+      appliesCure: anvil.appliesCure,
     };
     chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 100, rebroadcastMs: 10_000, mintBatchMs: 50 });
     const hasty = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: HASTY_RELAYER });

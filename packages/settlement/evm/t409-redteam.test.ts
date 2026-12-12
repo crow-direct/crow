@@ -202,6 +202,7 @@ describe.skipIf(!ready)(`T-409 red team on anvil${ready ? '' : ' (SKIPPED: needs
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
+      appliesCure: anvil.appliesCure,
     };
     const lanes = [RELAYER_L3, RELAYER_L2, RELAYER_M1].flatMap((k) => new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: k }).lanes.map((l) => l.address));
     for (const a of [...lanes, ...Object.values(cast).map((a) => a.address)]) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);

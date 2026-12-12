@@ -215,8 +215,13 @@ async function commitmentIn(ctx: PrepareContext, input: Record<string, unknown>)
 
 const PLACEHOLDER_BODY = { deliverable: { kind: 'other', description: 'hash-only', format: 'text/plain' }, check: { id: 'hash-only', type: 'row_count_range', required: true, min: 0, max: 0 } } as const;
 
+function cureCapIn(v: unknown): number {
+  if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 4_294_967_295) bad('cureCap is how many returns for cure the deal allows, a whole number from 0 (waive cure) to 4294967295; leave it out for no cap', 'cureCap');
+  return v as number;
+}
+
 async function hashOnlyOffer(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
-  for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
+  for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'cureCap', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
   for (const k of ['deliverableHash', 'acceptanceHash']) if (!isHex32(input[k])) bad('deliverableHash and acceptanceHash are keccak256 of the RFC 8785 JSON of each body (docs/api.md, the client-side recipe)', k);
   const level = input['disclosure'] as DisclosureLevel;
   if (level !== 'private' && level !== 'judgment') bad('a hash-only offer signs disclosure "private" (the bodies stay sealed to the parties and the adjudicators) or "judgment" (the acceptance is published with the decision); a public offer is prepared from the plain bodies instead', 'disclosure');
@@ -290,6 +295,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     adjudicators: slate,
     price: amountIn(input['price'], 'price'),
     deliverable: input['deliverable'] as unknown as TermsDraft['deliverable'],
+    ...(input['cureCap'] !== undefined ? { cureCap: cureCapIn(input['cureCap']) } : {}),
     ...(input['fee'] !== undefined ? { fee: amountIn(input['fee'], 'fee') } : {}),
     ...(input['timing'] !== undefined ? { timing: timingIn(input['timing'])! } : {}),
   };
@@ -701,9 +707,13 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
     if (i >= 0) bad(`payouts[${i}].to ${payouts[i]!.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`, `payouts.${i}.to`);
   }
   const posted = await ctx.delivery(c.id);
-  const late = posted ? undefined : lateDeliveryIn(c, input['delivery']);
-  const named = posted?.deliveryHash ?? (late ? deliveryHash(late) : null);
-  if (posted && input['delivery'] !== undefined) bad(`a delivery is posted for ${c.id} (${posted.deliveryHash}); the settlement names that one, so leave delivery out`, 'delivery');
+  const given = lateDeliveryIn(c, input['delivery']);
+  const returned = posted !== undefined && given !== undefined && (await ctx.state(c.id))?.escrowState === 'Held';
+  if (posted && given && !returned) bad(`a delivery is posted for ${c.id} (${posted.deliveryHash}); the settlement names that one, so leave delivery out`, 'delivery');
+  if (returned && Date.parse(ctx.now()) < Date.parse(c.timing.deliverBy)) bad(`delivery ${posted.deliveryHash} was returned for cure, and the seller can post this one until ${c.timing.deliverBy}; a settlement takes it only from then on`, 'delivery');
+  if (returned && input['releaseKey'] === false) bad('after a return for cure, a settlement for late work releases its key: leave releaseKey out or set it true', 'releaseKey');
+  const late = given;
+  const named = late ? deliveryHash(late) : (posted?.deliveryHash ?? null);
   const givenExpiry = timestamp(input['expiresAt'], 'expiresAt');
   const expiresAt = givenExpiry ?? plusSeconds(ctx.now(), 3600);
   const givenRelease = typeof input['releaseKey'] === 'boolean';
@@ -725,7 +735,7 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
       `payouts: ${payouts.map((p) => `${amountText(p.amount)} to ${p.to}${payeeLabel(c, p.to)}`).join('; ')} (they must sum to the price ${amountText(c.price)})`,
       `the fee ${amountText(c.adjudication.fee)} returns to the buyer's payment address ${c.buyerPaymentAddress}`,
       releaseKey ? 'the buyer receives the content key' : 'the content key is not released',
-      ...(posted && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
+      ...(posted && !late && releaseKey ? ["the key released is the buyer's envelope in the posted delivery: if it holds none (a standing delivery, ADR-0040 §2), the settlement layer refuses releaseKey true, so set it false"] : []),
       'both parties sign the identical typed data; either may submit once both signatures are in',
       ...(late
         ? [
@@ -750,7 +760,7 @@ const PREPARERS: Record<Exclude<PrepareKind, 'appeal'>, (ctx: PrepareContext, in
 };
 
 const STATE_GATES: Partial<Record<PrepareKind, { needs: string; states: string[]; open(s: CommitmentStateView): boolean }>> = {
-  'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' },
+  'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' || (s.escrowState === 'Held' && s.deliveryHash !== undefined) },
   settlement: { needs: 'a settlement needs Held, Delivered, FallbackJudging or Escalated', states: ['Held', 'Delivered', 'FallbackJudging', 'Escalated'], open: (s) => ['Held', 'Delivered', 'FallbackJudging', 'Escalated'].includes(s.escrowState) },
 };
 

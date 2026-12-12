@@ -16,6 +16,7 @@ import {
   problem,
   splitBps,
   step,
+  takesLateWork,
   offeredTermsOf,
   toTimestamp,
   verifyMessage,
@@ -65,6 +66,7 @@ export interface Genesis {
    * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses.
    */
   profile?: SettlementProfile;
+  appliesCure?: boolean;
   contracts?: SimContract[];
 }
 
@@ -607,8 +609,12 @@ export class SimChain implements Settlement {
     return this.genesis.profile ?? 'full';
   }
 
+  get appliesCure(): boolean {
+    return this.genesis.appliesCure ?? false;
+  }
+
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {
-    const r = step(state, e, this.profile);
+    const r = step(state, e, this.profile, 0, this.appliesCure);
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
@@ -797,6 +803,10 @@ export class SimChain implements Settlement {
       if (next.kind === 'Released') this.releaseKey(tx, id, sealedFor(buyer, m.keyForBuyer!), m.adjudicator, 'decision');
       return id;
     }
+    if (next.kind === 'Held') {
+      tx.emit('judgment.decided', id, m.adjudicator, { ...decidedBy, deliveryHash: m.deliveryHash, cures: next.cure?.count ?? 0 });
+      return id;
+    }
     if (next.kind === 'Escalated') {
       tx.emit('judgment.decided', id, m.adjudicator, decidedBy);
       const env = (m.encryptedKeys ?? []).find((k) => lc(k.recipient) === lc(adjudication.appealAdjudicator))!;
@@ -811,7 +821,7 @@ export class SimChain implements Settlement {
     const rec = this.recOf(tx, id);
     tx.useNonce(`mutual:${id}:${m.nonce}`);
     const prev = rec.state;
-    const late = prev.kind === 'Held' && m.releaseKey ? carried : undefined;
+    const late = takesLateWork(prev, m, tx.at) ? carried : undefined;
     const next = this.stepped(prev, { type: 'mutual_settle', at: tx.at, message: m, rule: rec.club.rulebook.mutualSettlement, ...(late ? { delivery: late } : {}) });
     if (next.kind !== 'Settled') return refuse('invalid_state', `settlement led to ${next.kind}`);
     this.setState(tx, id, next);

@@ -64,7 +64,7 @@ export class LocalWorld {
     const deployment = {
       chainId: anvil.chainId, fromBlock: Number(d.fromBlock),
       token: { address: d.token, name: anvil.tokenDomain.name, version: anvil.tokenDomain.version, symbol: 'tUSDC', decimals: 6 },
-      escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin),
+      escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure,
     };
     const account = viemAccounts.mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: 1 });
     const relayerKey = `0x${Buffer.from(account.getHdKey().privateKey).toString('hex')}`;

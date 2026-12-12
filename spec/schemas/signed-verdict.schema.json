@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.23/signed-verdict.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.24/signed-verdict.schema.json",
   "title": "Signed verdict file (ADR-0074)",
   "description": "What a party shows to prove a signed verdict: the terms both sides signed, the adjudicator's acceptance, the seller's signed work message, the verdict and its record. Nothing is held and nobody is made to pay. Every signature is EIP-712 under the domain {name: \"Signed Verdict\", version: \"1\"}, which has no chain and no contract address, so no settlement contract accepts one. An ID is the EIP-712 digest of its message. It checks offline: no operator, no chain.",
   "type": "object",

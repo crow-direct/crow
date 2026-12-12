@@ -38,6 +38,7 @@ export interface DeploymentFile {
   beacon: string;
   expiryMarginSec?: number;
   beaconMarginSec?: number;
+  appliesCure?: boolean;
 }
 
 export function domainMismatch(onChain: { name: string; version: string }, want: Pick<HoldbackDomain, 'name' | 'version'>): string | null {
@@ -156,6 +157,7 @@ export class LiveChain implements EvmChain {
   readonly tokenDomain: { name: string; version: string };
   readonly expiryMargin: bigint;
   readonly beaconMarginSec: number;
+  readonly appliesCure: boolean;
   private laneGas: { floor: bigint; topUp: bigint } | undefined;
   readonly lanes: readonly PrivateKeyAccount[];
   private readonly keys: readonly Hex[];
@@ -193,6 +195,8 @@ export class LiveChain implements EvmChain {
       throw new RangeError(`the deployment file's beaconMarginSec must be whole non-negative seconds, got ${JSON.stringify(beaconMargin)}`);
     }
     this.beaconMarginSec = beaconMargin;
+    if (o.deployment.appliesCure !== undefined && typeof o.deployment.appliesCure !== 'boolean') throw new RangeError(`the deployment file's appliesCure must be true or false, got ${JSON.stringify(o.deployment.appliesCure)}`);
+    this.appliesCure = o.deployment.appliesCure ?? false;
     this.keys = [o.relayerKey, ...Array.from({ length: DEAL_LANES }, (_, i) => laneKey(o.relayerKey, i + 1))];
     this.lanes = this.keys.map((k) => privateKeyToAccount(k));
     this.maxFee = parseGwei(String(o.maxFeeGwei ?? 20));
@@ -252,6 +256,13 @@ export class LiveChain implements EvmChain {
     // eslint-disable-next-line no-restricted-syntax -- read before any write, and BEACON_MARGIN is a constant of the deployed contract.
     const beaconMargin = (await this.publicClient.readContract({ address: this.deployment.rules, abi: this.abis.rules, functionName: 'BEACON_MARGIN' })) as bigint;
     if (BigInt(beaconMargin) !== BigInt(this.beaconMarginSec)) throw new RangeError(`the rules contract's BEACON_MARGIN is ${beaconMargin}, the deployment file says ${this.beaconMarginSec}`);
+    // eslint-disable-next-line no-restricted-syntax -- read before any write: whether the deployed contract applies cure is fixed at deployment.
+    const cures = await this.publicClient.readContract({ address: this.deployment.rules, abi: this.abis.rules, functionName: 'curesOf', args: [`0x${'00'.repeat(32)}`] })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (cures !== this.appliesCure) throw new RangeError(`the rules contract ${cures ? 'applies' : 'does not apply'} cure, and the deployment file says appliesCure ${String(this.appliesCure)}: every cure would split this node's book from the chain (crow#982)`);
   }
 
   floor(): bigint {

@@ -55,16 +55,22 @@ interface Base {
   beaconSource: RandomnessSource;
 }
 
+export interface CureRecord {
+  count: number;
+  returned: Hex32[];
+}
+
 interface Funded extends Base {
   acceptance: AdjudicatorAcceptance;
   hold: Hold;
+  cure?: CureRecord;
 }
 
 export type EscrowState =
   | (Base & { kind: 'Offered'; sellerSignature: Signature })
   | (Base & { kind: 'AcceptedByAdjudicator'; sellerSignature: Signature; acceptance: AdjudicatorAcceptance })
   | (Base & { kind: 'Agreed'; acceptance: AdjudicatorAcceptance; agree: Agree })
-  | (Funded & { kind: 'Held' })
+  | (Funded & { kind: 'Held'; returned?: Delivery })
   | (Funded & { kind: 'Delivered'; delivery: Delivery })
   | (Funded & { kind: 'FallbackJudging'; delivery: Delivery; fallbackSince: Timestamp })
   | (Funded & { kind: 'Escalated'; delivery: Delivery; escalation: { by: 'primary' | 'fallback'; at: Timestamp; appealDecideBy: Timestamp } })
@@ -121,6 +127,13 @@ export type EscrowEvent =
 type R<T = EscrowState> = Result<T, Problem>;
 
 export type SettlementProfile = 'full' | 'phase_one';
+
+export const ZERO_SEED = '0x0000000000000000000000000000000000000000000000000000000000000000' as Hex32;
+
+export const CURE_NOT_APPLIED =
+  'this settlement does not apply cure: a deployment states whether it does (hold.md 14), and the phase-one contracts accept only accept, reject and escalate (OPEN-25). A defect before deliverBy gets a cure notice and rejects after it (adjudication.md 8.7)';
+
+export const DELIVERY_RETURNED = 'this delivery was returned for cure before, so it cannot land again: deliver a new one, for example with a fresh submittedAt (ADR-0062)';
 
 export const NO_PARTY_APPEAL = 'there is no party appeal: the first decision is final (ADR-0031, crow-spec ADR-0072)';
 
@@ -272,11 +285,14 @@ function deliver(s: Extract<EscrowState, { kind: 'Held' }>, e: Extract<EscrowEve
   if (d.commitmentId !== s.id) return fail('invalid_terms', 'delivery is for another commitment');
   if (!before(e.at, terms.timing.deliverBy)) return fail('deadline_passed', `deliverBy passed at ${terms.timing.deliverBy}`);
   if (d.attempt !== 1) return fail('submission_limit_reached', `attempt ${d.attempt} exceeds maxSubmissions ${terms.timing.maxSubmissions}`);
+  if (s.cure?.returned.includes(deliveryHash(d))) return fail('invalid_terms', DELIVERY_RETURNED);
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = terms.adjudication;
   for (const recipient of [adjudicator, fallbackAdjudicator, appealAdjudicator]) {
     if (!d.encryptedKeys.some((k) => sameAddress(k.recipient, recipient))) return fail('invalid_terms', `no content key for ${recipient}`);
   }
-  return ok({ ...s, kind: 'Delivered', delivery: d });
+  const rest: Omit<typeof s, 'returned'> & { returned?: Delivery } = { ...s };
+  delete rest.returned;
+  return ok({ ...rest, kind: 'Delivered', delivery: d });
 }
 
 export const holdsBuyerEnvelope = (d: Pick<Delivery, 'encryptedKeys'>, buyer: string): boolean => d.encryptedKeys.some((k) => sameAddress(k.recipient, buyer));
@@ -319,6 +335,7 @@ function namesTheDelivery(m: { deliveryHash: Hex32 }, d: Delivery | Hex32): R<tr
 
 export function postedDeliveryHash(s: EscrowState): Hex32 | undefined {
   if ('delivery' in s) return deliveryHash(s.delivery);
+  if (s.kind === 'Held' && s.returned) return deliveryHash(s.returned);
   if (s.kind === 'Settled') return s.from === 'Held' ? undefined : (s.settlement.deliveryHash ?? undefined);
   if (s.kind !== 'Released' && s.kind !== 'Refunded') return undefined;
   const via = s.via;
@@ -344,6 +361,22 @@ function decisionBindings(s: Pick<Base, 'id' | 'terms'>, m: Decision, at: Timest
 
 export const APPEAL_GROUND_APPEAL_ONLY = 'appealGround belongs to appeal decisions only';
 
+function cureProblem(s: Extract<EscrowState, { kind: 'Delivered' | 'FallbackJudging' }>, m: Decision, at: Timestamp): R<true> {
+  const { deliverBy } = s.terms.timing;
+  if (s.kind !== 'Delivered' || m.role !== 'primary') return fail('invalid_terms', 'only the primary adjudicator may return a delivery for cure, on its own turn: an escalation publishes the primary seed and fixes the appeal round (ADR-0062, crow#982)');
+  if (!before(at, deliverBy)) return fail('deadline_passed', `a cure must land before deliverBy ${deliverBy}; after it a defect rejects (ADR-0062 decision 3)`);
+  if (ms(m.expiresAt) > ms(deliverBy)) return fail('invalid_terms', `a cure must expire no later than deliverBy ${deliverBy} (hold.md 7.3 rule 7)`);
+  if (m.seed !== ZERO_SEED) return fail('invalid_terms', 'a cure carries no seed: no panel was drawn, so the attempt seed stays secret (hold.md 7.3 rule 7)');
+  if (m.beacon || (m.keyForBuyer?.ciphertext ?? '') !== '' || (m.encryptedKeys ?? []).length > 0) return fail('invalid_terms', 'a cure carries no beacon, no key for the buyer and no escalation keys');
+  return ok(true);
+}
+
+function returnForCure(s: Extract<EscrowState, { kind: 'Delivered' }>): EscrowState {
+  const { delivery, ...rest } = s;
+  const prior = s.cure ?? { count: 0, returned: [] };
+  return { ...rest, kind: 'Held', returned: delivery, cure: { count: prior.count + 1, returned: [...prior.returned, deliveryHash(delivery)] } };
+}
+
 function firstInstance(
   s: Extract<EscrowState, { kind: 'Delivered' | 'FallbackJudging' }>,
   m: Decision,
@@ -351,9 +384,11 @@ function firstInstance(
   beacon: BeaconFact | null | undefined,
   profile: SettlementProfile,
   marginSec: number,
+  appliesCure: boolean,
 ): R {
   const role = s.kind === 'Delivered' ? 'primary' : 'fallback';
   if (m.role !== role) return fail('not_your_turn', `it is the ${role} adjudicator's turn`);
+  if (m.outcome === 'cure' && !appliesCure) return fail('invalid_terms', CURE_NOT_APPLIED);
   const { adjudication, timing } = s.terms;
   const bound = decisionBindings(
     s,
@@ -370,6 +405,10 @@ function firstInstance(
   if (carriesAppealGround(m)) return fail('invalid_terms', APPEAL_GROUND_APPEAL_ONLY);
   const signed = profile === 'phase_one' ? decisionFieldsProblem(m, false) : undefined;
   if (signed) return fail('invalid_terms', signed);
+  if (m.outcome === 'cure') {
+    const cure = cureProblem(s, m, at);
+    return cure.ok ? ok(returnForCure(s as Extract<EscrowState, { kind: 'Delivered' }>)) : cure;
+  }
   if (role === 'primary' && keccak256(m.seed) !== s.acceptance.seedCommitment) return fail('seed_mismatch', 'seed does not hash to the acceptance seedCommitment');
   const seeded = beaconSeed(s, m, beacon, marginSec);
   if (!seeded.ok) return seeded;
@@ -395,6 +434,7 @@ function escalationDecision(s: Extract<EscrowState, { kind: 'Escalated' }>, m: D
   const seeded = beaconSeed(s, m, beacon, marginSec);
   if (!seeded.ok) return seeded;
   if (m.outcome === 'escalate') return fail('invalid_terms', 'the appeal adjudicator decides accept or reject; it cannot escalate');
+  if (m.outcome === 'cure') return fail('invalid_terms', 'the appeal adjudicator cannot return a delivery for cure: the escalation published the primary seed and fixed the appeal round, so a defect here rejects (ADR-0062, crow#982)');
   const base = { id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at };
   const via = { kind: 'escalation' as const, decision: m };
   return ok(m.outcome === 'accept' ? { ...base, kind: 'Released', via } : { ...base, kind: 'Refunded', via });
@@ -405,6 +445,11 @@ function settled(s: Extract<EscrowState, { kind: 'Released' | 'Refunded' }>, e: 
 }
 
 type Settleable = Extract<EscrowState, { kind: 'Held' | 'Delivered' | 'FallbackJudging' | 'Escalated' }>;
+
+export function takesLateWork(s: EscrowState, m: MutualSettlement, at: Timestamp): boolean {
+  if (s.kind !== 'Held' || !m.releaseKey) return false;
+  return s.returned === undefined || (m.deliveryHash !== null && !before(at, s.terms.timing.deliverBy) && !s.cure?.returned.includes(m.deliveryHash));
+}
 
 function lateDelivery(s: Extract<Settleable, { kind: 'Held' }>, m: MutualSettlement, d: Delivery | undefined): R<true> {
   if (m.deliveryHash === null) return m.releaseKey ? fail('invalid_terms', 'releaseKey needs a delivery') : ok(true);
@@ -425,13 +470,14 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   }
   const live = messageLive(m, e.at);
   if (!live.ok) return live;
-  if (s.kind === 'Held') {
+  const posted = s.kind === 'Held' ? s.returned : s.delivery;
+  if (s.kind === 'Held' && (!posted || takesLateWork(s, m, e.at))) {
     const late = lateDelivery(s, m, e.delivery);
     if (!late.ok) return late;
-  } else if (m.deliveryHash !== deliveryHash(s.delivery)) {
+  } else if (posted && m.deliveryHash !== deliveryHash(posted)) {
     return fail('invalid_terms', 'deliveryHash does not name the current delivery');
-  } else if (m.releaseKey) {
-    const keyed = withBuyerEnvelope(s.delivery, s.terms.buyer, 'a settlement that releases the key');
+  } else if (posted && m.releaseKey) {
+    const keyed = withBuyerEnvelope(posted, s.terms.buyer, 'a settlement that releases the key');
     if (!keyed.ok) return keyed;
   }
   const why = mutualSettlementProblem(m, s.terms, e.rule);
@@ -452,7 +498,19 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
 const wrongState = (s: EscrowState, e: EscrowEvent): R => fail('invalid_state', `${e.type} is not allowed in ${s.kind}`);
 const tooEarly = (deadline: Timestamp): R => fail('invalid_state', `deadline ${deadline} has not passed`);
 
-export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile = 'full', beaconMarginSec = 0): R {
+function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delivery, m: EarlyAccept, at: Timestamp): R {
+  if (!sameAddress(m.buyer, s.terms.buyer)) return fail('invalid_signature', 'early acceptance is not from the buyer');
+  if (m.commitmentId !== s.id || m.attempt !== d.attempt) return fail('invalid_terms', 'early acceptance is for another commitment or attempt');
+  const named = namesTheDelivery(m, d);
+  if (!named.ok) return named;
+  const live = messageLive(m, at);
+  if (!live.ok) return live;
+  const keyed = withBuyerEnvelope(d, s.terms.buyer, 'an early accept');
+  if (!keyed.ok) return keyed;
+  return ok({ kind: 'Released', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at, via: { kind: 'early_accept', earlyAccept: m } });
+}
+
+export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile = 'full', beaconMarginSec = 0, appliesCure = false): R {
   if (!validTime(e.at)) return fail('invalid_terms', `event time ${e.at} is not a timestamp`);
   if (e.type === 'mutual_settle' && (s.kind === 'Held' || s.kind === 'Delivered' || s.kind === 'FallbackJudging' || s.kind === 'Escalated')) return mutualSettle(s, e, profile);
   switch (s.kind) {
@@ -472,32 +530,22 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       break;
     case 'Held':
       if (e.type === 'deliver') return deliver(s, e);
+      if (e.type === 'early_accept' && s.returned) return earlyAcceptOf(s, s.returned, e.message, e.at);
       if (e.type === 'reclaim') {
         if (!reached(e.at, s.terms.timing.deliverBy)) return tooEarly(s.terms.timing.deliverBy);
         return ok({ kind: 'Refunded', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: e.at, via: { kind: 'reclaim' } });
       }
       break;
     case 'Delivered':
-      if (e.type === 'decide') return firstInstance(s, e.message, e.at, e.beacon, profile, beaconMarginSec);
-      if (e.type === 'early_accept') {
-        const m = e.message;
-        if (!sameAddress(m.buyer, s.terms.buyer)) return fail('invalid_signature', 'early acceptance is not from the buyer');
-        if (m.commitmentId !== s.id || m.attempt !== s.delivery.attempt) return fail('invalid_terms', 'early acceptance is for another commitment or attempt');
-        const named = namesTheDelivery(m, s.delivery);
-        if (!named.ok) return named;
-        const live = messageLive(m, e.at);
-        if (!live.ok) return live;
-        const keyed = withBuyerEnvelope(s.delivery, s.terms.buyer, 'an early accept');
-        if (!keyed.ok) return keyed;
-        return ok({ kind: 'Released', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: e.at, via: { kind: 'early_accept', earlyAccept: m } });
-      }
+      if (e.type === 'decide') return firstInstance(s, e.message, e.at, e.beacon, profile, beaconMarginSec, appliesCure);
+      if (e.type === 'early_accept') return earlyAcceptOf(s, s.delivery, e.message, e.at);
       if (e.type === 'trigger_fallback') {
         if (!reached(e.at, s.terms.timing.judgeBy)) return tooEarly(s.terms.timing.judgeBy);
         return ok({ ...s, kind: 'FallbackJudging', fallbackSince: e.at });
       }
       break;
     case 'FallbackJudging':
-      if (e.type === 'decide') return firstInstance(s, e.message, e.at, e.beacon, profile, beaconMarginSec);
+      if (e.type === 'decide') return firstInstance(s, e.message, e.at, e.beacon, profile, beaconMarginSec, appliesCure);
       if (e.type === 'trigger_default') {
         if (!reached(e.at, s.terms.timing.fallbackBy)) return tooEarly(s.terms.timing.fallbackBy);
         return ok({ kind: 'Defaulted', id: s.id, terms: s.terms, beaconSource: s.beaconSource, acceptance: s.acceptance, hold: s.hold, from: s.kind, defaultedAt: e.at });

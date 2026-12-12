@@ -167,6 +167,31 @@ describe.skipIf(!ready)(`EvmSettlement on anvil${ready ? '' : ' (SKIPPED: needs 
     expect(chain.transactions().map((t) => t.call)).toEqual(['agreeAndFund', 'deliver', 'decide']);
   }, 60_000);
 
+  it('cure (ADR-0062, crow#982): the primary returns the delivery, the chain holds it in Held, and the redelivery is judged and paid once', async () => {
+    const { chain, cast, club } = await newSettlement(world);
+    expect(world.appliesCure).toBe(true);
+    const d = new EvmDeal(chain, cast, club, 'cure');
+    await must(chain, cast, d.offer());
+    await must(chain, cast, d.accept());
+    await must(chain, cast, d.agreeAndFund());
+    const first = await d.deliver();
+    await must(chain, cast, first);
+    await must(chain, cast, d.decide('primary', 'cure'));
+    expect(chain.escrowState(d.id)?.kind).toBe('Held');
+    expect((await chain.stage(d.id)).stage).toBe('Held');
+    expect(await chain.tokenBalance(cast.primary.address)).toBe(0n);
+    const again = await chain.submit(first, { sender: cast.seller.key });
+    expect(again.ok ? 'ok' : again.problem.type).toBe('invalid_terms');
+    await must(chain, cast, d.deliver());
+    await must(chain, cast, d.decide('primary', 'accept'));
+    expect((await chain.stage(d.id)).stage).toBe('Released');
+    expect(await chain.tokenBalance(cast.primary.address)).toBe(50_000_000n);
+    expect(chain.log().filter((e) => e.type === 'judgment.decided').map((e) => e.payload['outcome'])).toEqual(['cure', 'accept']);
+    expect(chain.transactions().map((t) => t.call)).toEqual(['agreeAndFund', 'deliver', 'decide', 'deliver', 'decide']);
+    expect(await chain.replayCheck()).toMatchObject({ ok: true });
+    expect(eventSchemaErrors(chain.log())).toEqual([]);
+  }, 60_000);
+
   it('a carried delivery travels only with an accept: a reject or an escalation is sent after the delivery is posted (G1)', async () => {
     const { chain, cast, club } = await newSettlement(world);
     const calldata = async (hash: Hex) => (await world.publicClient.getTransaction({ hash })).input.toLowerCase();
@@ -438,6 +463,27 @@ describe.skipIf(!ready)(`EvmSettlement on anvil${ready ? '' : ' (SKIPPED: needs 
     expect(chain.transactions().map((t) => t.call)).toEqual(['agreeAndFund', 'mutualSettle']);
     expect(eventSchemaErrors(chain.log())).toEqual([]);
     expect(await chain.replayCheck()).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it('settles late work after a return for cure: refused before deliverBy, then paid with the key of the fixed delivery (hold.md 7.6, crow#982)', async () => {
+    const { chain, cast, club } = await newSettlement(world);
+    const d = new EvmDeal(chain, cast, club, 'late-after-cure');
+    for (const s of [d.offer(), d.accept(), d.agreeAndFund()]) await must(chain, cast, s);
+    await must(chain, cast, d.deliver());
+    await must(chain, cast, d.decide('primary', 'cure'));
+    const late = ((await d.deliver()) as Extract<Submission, { kind: 'deliver' }>).delivery;
+    const early = await chain.submit(await d.mutual(1_400_000_000n, true, late), { sender: cast.buyer.key });
+    expect(early.ok ? 'ok' : early.problem.type).toBe('invalid_terms');
+    chain.advanceTo(new Date(Date.parse(d.terms.timing.deliverBy) + 60_000).toISOString());
+    const r = await chain.submit(await d.mutual(1_400_000_000n, true, late), { sender: cast.buyer.key });
+    expect(r.ok ? r.state.escrowState : r.problem.detail).toBe('Settled');
+    expect((await chain.stage(d.id)).stage).toBe('Settled');
+    expect(await chain.tokenBalance(cast.seller.address)).toBe(1_400_000_000n);
+    const mine = late.encryptedKeys.find((k) => k.recipient.toLowerCase() === cast.buyer.address.toLowerCase())!;
+    expect((await chain.keysFor(d.id, cast.buyer.address)).map((k) => k.ciphertext)).toEqual([mine.ciphertext]);
+    expect(chain.transactions().map((t) => t.call)).toEqual(['agreeAndFund', 'deliver', 'decide', 'mutualSettle']);
+    expect(await chain.replayCheck()).toMatchObject({ ok: true });
+    expect(eventSchemaErrors(chain.log())).toEqual([]);
   }, 60_000);
 
   it('a first decision is final at once: finalAt is settledAt, appealState none, no appeal window, no bond', async () => {
@@ -728,6 +774,7 @@ describe.skipIf(!ready)(`relayed transactions a restart left in flight (T-219; a
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
+      appliesCure: anvil.appliesCure,
     };
     const setup = chainOf();
     for (const a of [...setup.lanes.map((l) => l.address), ...Object.values(cast).map((a) => a.address)]) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);

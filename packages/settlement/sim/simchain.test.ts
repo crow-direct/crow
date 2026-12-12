@@ -21,7 +21,7 @@ interface World {
   refused: (s: Submission | Promise<Submission>) => Promise<ProblemType>;
 }
 
-async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean } = {}): Promise<World> {
+async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean; appliesCure?: boolean } = {}): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address, over.rulebook ?? SIM_RULEBOOK);
   const genesis = await simGenesis({
@@ -30,7 +30,8 @@ async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<
     start: START,
     balances: over.balances ?? { buyer: 10_000_000_000n, seller: 1_000_000_000n },
   });
-  const g: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
+  const profiled: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
+  const g: Genesis = over.appliesCure ? { ...profiled, appliesCure: true } : profiled;
   const chain = new SimChain(g);
   const deal = new Deal(chain, cast, { club });
   const phaseOneDeal = over.phaseOne ? new Deal(chain, cast, { club, over: { timing: { ...deal.terms.timing, appealWindowSec: 0 } } }) : deal;
@@ -667,5 +668,66 @@ describe('event log, read model and replay', () => {
     const replayed = await SimChain.replay(w.genesis, w.chain.journal());
     expect(replayed.digest()).toBe(w.chain.digest());
     expect(replayed.log().at(-1)?.hash).toBe(log.at(-1)?.hash);
+  });
+});
+
+describe('the right to cure (ADR-0062, crow#982)', () => {
+  it('returns the delivery to Held, moves no money, then judges the redelivery and pays the fee once', async () => {
+    const w = await world({ appliesCure: true });
+    await delivered(w);
+    const first: Submission = { kind: 'deliver', delivery: w.deal.delivery! };
+    const r = await w.ok(w.deal.decide('primary', 'cure'));
+    expect(types(r)).toEqual(['judgment.decided']);
+    expect(r.state.escrowState).toBe('Held');
+    expect(await w.bal(w.cast.primary)).toBe(0n);
+    expect(await w.refused(first)).toBe('invalid_terms');
+    w.chain.advance(5);
+    await w.ok(w.deal.deliver());
+    w.chain.advance(5);
+    const a = await w.ok(w.deal.decide('primary', 'accept'));
+    expect(a.state.escrowState).toBe('Released');
+    expect(await w.bal(w.cast.primary)).toBe(FEE);
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + PRICE);
+  });
+
+  it('lets the buyer take the returned delivery in Held, and refunds price and fee when the deal is reclaimed instead', async () => {
+    const w = await world({ appliesCure: true });
+    await delivered(w);
+    await w.ok(w.deal.decide('primary', 'cure'));
+    const e = await w.ok(w.deal.earlyAccept());
+    expect(e.state.escrowState).toBe('Released');
+
+    const v = await world({ appliesCure: true });
+    await delivered(v);
+    await v.ok(v.deal.decide('primary', 'cure'));
+    expect(await v.refused(v.deal.trigger('reclaim'))).toBe('invalid_state');
+    v.chain.advanceTo(v.deal.terms.timing.deliverBy);
+    const re = await v.ok(v.deal.trigger('reclaim'));
+    expect(re.state.escrowState).toBe('Refunded');
+    expect(await v.bal(v.cast.buyer)).toBe(10_000_000_000n);
+  });
+
+  it('settles late work with its key after a return, only from deliverBy (hold.md 7.6)', async () => {
+    const w = await world({ appliesCure: true });
+    await delivered(w);
+    await w.ok(w.deal.decide('primary', 'cure'));
+    const late = ((await w.deal.deliver()) as Extract<Submission, { kind: 'deliver' }>).delivery;
+    expect(await w.refused(w.deal.mutual({ releaseKey: true, carry: late }))).toBe('invalid_terms');
+    w.chain.advanceTo(w.deal.terms.timing.deliverBy);
+    const r = await w.ok(w.deal.mutual({ releaseKey: true, carry: late }));
+    expect(r.state).toMatchObject({ escrowState: 'Settled', settled: { keyReleased: true } });
+    const buyerEnvelope = late.encryptedKeys.find((k) => k.recipient.toLowerCase() === w.cast.buyer.address.toLowerCase())!;
+    expect((await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).map((k) => k.ciphertext)).toEqual([buyerEnvelope.ciphertext]);
+  });
+
+  it('refuses a cure unless the deployment states it applies cure, on either profile', async () => {
+    for (const phaseOne of [false, true]) {
+      const w = await world({ phaseOne });
+      await delivered(w);
+      expect(await w.refused(w.deal.decide('primary', 'cure'))).toBe('invalid_terms');
+    }
+    const p = await world({ phaseOne: true, appliesCure: true });
+    await delivered(p);
+    expect((await p.ok(p.deal.decide('primary', 'cure'))).state.escrowState).toBe('Held');
   });
 });

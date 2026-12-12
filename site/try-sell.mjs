@@ -9049,7 +9049,12 @@ const TERMS_BODIES = {
 						}
 					}
 				},
-				"salt": { "$ref": "Hex32" }
+				"salt": { "$ref": "Hex32" },
+				"cureCap": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 4294967295
+				}
 			}
 		}
 	}
@@ -10129,7 +10134,8 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 			rubric: r.template === "checks-only" ? {
 				criteria: [],
 				passThreshold: 0
-			} : r.rubric
+			} : r.rubric,
+			...r.cureCap === void 0 ? {} : { cureCap: r.cureCap }
 		},
 		price: r.price,
 		adjudication: {

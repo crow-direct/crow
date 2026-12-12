@@ -329,6 +329,7 @@ export interface OfferSpec {
   price: string;
   checks?: J[];
   rubric?: J;
+  cureCap?: number;
   timing?: Record<string, number>;
   adjudicators?: { primary: string; fallback: string; appeal: string };
   relay?: number;
@@ -356,7 +357,7 @@ export async function offer(run: Run, spec: OfferSpec, parties: readonly string[
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, ...(spec.money ? { paymentAddress: round.moneyAddress('buyer-payment') } : {}) },
     ...(spec.money ? { sellerPayoutAddress: round.moneyAddress('seller-payout') } : {}),
     adjudicators: spec.adjudicators ?? round.demo.adjudicators, price: { token: round.demo.token, amount: spec.price },
-    deliverable: spec.deliverable, ...(spec.checks ? { checks: spec.checks } : {}), ...(spec.rubric ? { rubric: spec.rubric } : {}), timing: spec.timing ?? shortWindows(run),
+    deliverable: spec.deliverable, ...(spec.checks ? { checks: spec.checks } : {}), ...(spec.rubric ? { rubric: spec.rubric } : {}), ...(spec.cureCap === undefined ? {} : { cureCap: spec.cureCap }), timing: spec.timing ?? shortWindows(run),
   });
   const record: DealRecord = { label: spec.label, id: offered.id, relay: new URL(seller.operators[0]!).origin, transactions: [], balances: { before }, ...(from === undefined ? {} : { fromBlock: Number(from) }), notes: [] };
   run.deals.push(record);

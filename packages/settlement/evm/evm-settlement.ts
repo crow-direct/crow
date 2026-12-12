@@ -16,6 +16,7 @@ import {
   postedDeliveryHash,
   problem,
   step,
+  takesLateWork,
   termsOf,
   toTimestamp,
   verifyMessage,
@@ -241,7 +242,7 @@ const str = (s: string): Hex32 => keccak256(stringToBytes(s));
 const APPEAL_GROUNDS: readonly AppealGround[] = ['wrong-outcome', 'missing-or-wrong-key', 'policy-or-panel-violation', 'mislabeled-model'];
 const BEACON_SOURCES: readonly RandomnessSource[] = ['sim', 'drand-quicknet', 'prevrandao'];
 const ROLES = ['primary', 'fallback', 'appeal'] as const;
-const OUTCOMES = ['accept', 'reject', 'escalate'] as const;
+const OUTCOMES = ['accept', 'reject', 'escalate', 'cure'] as const;
 const OPEN_GRACE_MS = 3_600_000;
 const RECENT_MS = 86_400_000;
 const POSTED_KEYS_MAX = 16;
@@ -825,7 +826,7 @@ export class EvmSettlement implements Settlement {
   }
 
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {
-    const r = step(state, e, 'phase_one', this.world.beaconMarginSec);
+    const r = step(state, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false);
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
@@ -966,8 +967,9 @@ export class EvmSettlement implements Settlement {
         const book = this.bookOf(m.commitmentId);
         const t = book.state.terms;
         if (!(await verifyMutualSettlement(this.domain, m, t.buyer, t.seller, this.signerCheck()))) refuse('invalid_signature', 'the settlement is not signed by both the buyer and the seller');
-        const late = book.state.kind === 'Held' && m.releaseKey ? s.delivery : undefined;
-        const d = book.state.kind === 'Held' ? late : book.delivery;
+        const returned = book.state.kind === 'Held' ? book.state.returned : undefined;
+        const late = takesLateWork(book.state, m, this.now()) ? s.delivery : undefined;
+        const d = late ?? returned ?? (book.state.kind === 'Held' ? undefined : book.delivery);
         const proof = m.releaseKey && d ? (keyProof(d, t.buyer) ?? NO_KEY) : NO_KEY;
         const other = m.payouts.find((p) => lc(p.to) !== lc(t.buyerPaymentAddress) && lc(p.to) !== lc(t.sellerPayoutAddress));
         if (other) refuse('invalid_terms', `payout recipient ${other.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`);
@@ -1349,7 +1351,7 @@ export class EvmSettlement implements Settlement {
   private mirrored(state: EscrowState, events: readonly EscrowEvent[], fn: string): EscrowState {
     let next = state;
     for (const e of events) {
-      const r = step(next, e, 'phase_one', this.world.beaconMarginSec);
+      const r = step(next, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false);
       if (!r.ok) throw new Error(`EVM/core divergence: the contract accepts ${fn} but core refuses ${e.type} in ${next.kind}: ${r.error.type}: ${r.error.detail}`);
       next = r.value;
     }
@@ -1963,6 +1965,7 @@ export class EvmSettlement implements Settlement {
         const d = has('Decided');
         const m = r.ctx.decision!;
         if (!d) return 'no Decided';
+        if (m.outcome !== 'accept' && has('JobCompleted')) return 'the same transaction also released the deal, which this decision does not';
         const a = d.args;
         return same(a['adjudicator'], m.adjudicator) && Number(a['role']) === ROLES.indexOf(m.role) && Number(a['outcome']) === OUTCOMES.indexOf(m.outcome) && same(a['judgmentRecordHash'], m.judgmentRecordHash) && same(a['seed'], m.seed) ? null : 'its Decided names another decision';
       }
@@ -2068,7 +2071,7 @@ export class EvmSettlement implements Settlement {
     const landed = this.decode(tx.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)) as unknown as Log[]).find((l) => l.eventName === 'JobSubmitted')?.args['deliverable'] as Hex32 | undefined;
     const delivery = (): Delivery | null => [known, book.carried, book.delivery, postedOf(book)].find((d): d is Delivery => !!d && deliveryHash(d) === landed) ?? null;
     const unread = `the seller's delivery landed in transaction ${tx.hash} without passing through this node, and the contract keeps only its hash (${landed}), so this node holds no envelopes for the adjudicators.`;
-    const carrying = (): Delivery | null | undefined => (s.kind === 'Held' ? delivery() : undefined);
+    const carrying = (): Delivery | null | undefined => (s.kind === 'Held' && !(landed === undefined && s.returned) ? delivery() : undefined);
     const yes = async () => true;
     switch (call.fn) {
       case 'agreeAndFund': {
@@ -2167,7 +2170,7 @@ export class EvmSettlement implements Settlement {
           sellerSignature: v['sellerSignature'] as Hex,
         };
         let late: Delivery | undefined;
-        if (s.kind === 'Held' && m.releaseKey && m.deliveryHash) {
+        if (s.kind === 'Held' && m.releaseKey && m.deliveryHash && (!s.returned || lc(m.deliveryHash) !== lc(deliveryHash(s.returned)))) {
           const want = lc(m.deliveryHash);
           const copies = [known, sub?.kind === 'mutual_settle' ? sub.delivery : undefined, book.carried, book.delivery, postedOf(book)];
           late = copies.find((d): d is Delivery => !!d && lc(deliveryHash(d)) === want);

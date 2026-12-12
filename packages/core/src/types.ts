@@ -122,6 +122,7 @@ export interface AcceptanceSpec {
   rubric: { criteria: Criterion[]; passThreshold: number };
   sealedChecks?: { count: number; commitment: Hex32; weightBps: Bps };
   salt?: Hex32;
+  cureCap?: number;
 }
 
 export interface Adjudication {
@@ -247,7 +248,7 @@ export interface EarlyAccept extends MessageBase {
 }
 
 export type AdjudicatorRole = 'primary' | 'fallback' | 'appeal';
-export type DecisionOutcome = 'accept' | 'reject' | 'escalate';
+export type DecisionOutcome = 'accept' | 'reject' | 'escalate' | 'cure';
 export type AppealGround = 'wrong-outcome' | 'missing-or-wrong-key' | 'policy-or-panel-violation' | 'mislabeled-model';
 
 export interface SealedKey {

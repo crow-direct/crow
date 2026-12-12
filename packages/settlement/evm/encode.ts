@@ -21,7 +21,7 @@ const struct = (primaryType: string, data: Encoded): Hex32 => hashStruct({ prima
 const enc = <T extends Encoded = Encoded>(m: Parameters<typeof typedDataOf>[0]): T => typedDataOf(m).message as T;
 
 export const ROLE = { primary: 0, fallback: 1, appeal: 2 } as const;
-export const OUTCOME = { accept: 0, reject: 1, escalate: 2 } as const;
+export const OUTCOME = { accept: 0, reject: 1, escalate: 2, cure: 3 } as const;
 
 export function rebindToken<T>(value: T, from: string, to: string): T {
   if (from === to) return value;

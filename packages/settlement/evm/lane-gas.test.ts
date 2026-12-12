@@ -32,6 +32,7 @@ describe.skipIf(!ready)(`deal lanes hold enough gas for the send they make${read
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
+      appliesCure: anvil.appliesCure,
     };
   }, 180_000);
   afterAll(async () => {

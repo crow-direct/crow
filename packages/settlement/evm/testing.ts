@@ -4,6 +4,7 @@ import {
   deliveryHash,
   holdbackDomain,
   panelSeed,
+  ZERO_SEED,
   plusSeconds,
   rulebookHash,
   signMessage,
@@ -245,7 +246,7 @@ export class EvmDeal {
   async decide(role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number, over: { deliveryHash?: Hex32; appealGround?: Decision['appealGround'] } = {}): Promise<Submission> {
     const actor = role === 'primary' ? this.cast.primary : role === 'fallback' ? this.cast.fallback : this.cast.appeal;
     const value = round === undefined ? null : this.chain.beacon(round);
-    const seed = role === 'primary' ? this.seed : panelSeed(this.id, role, 1, value!);
+    const seed = outcome === 'cure' ? ZERO_SEED : role === 'primary' ? this.seed : panelSeed(this.id, role, 1, value!);
     const message = await this.sign(actor, {
       type: 'Decision',
       commitmentId: this.id,
@@ -259,7 +260,7 @@ export class EvmDeal {
       registryHash: this.terms.adjudication.registryHash,
       judgmentRecordHash: keccak256(stringToBytes(`record/${this.id}/${role}/${outcome}`)),
       nonce: this.nonce(),
-      expiresAt: plusSeconds(this.chain.now(), 86400),
+      expiresAt: outcome === 'cure' ? this.terms.timing.deliverBy : plusSeconds(this.chain.now(), 86400),
       ...(round !== undefined ? { beacon: { source: 'sim' as const, round, value: value! } } : {}),
       ...(over.appealGround !== undefined ? { appealGround: over.appealGround } : {}),
       ...(outcome === 'accept' ? { keyForBuyer: { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: this.envelope(this.terms.buyer).ciphertext } } : {}),
