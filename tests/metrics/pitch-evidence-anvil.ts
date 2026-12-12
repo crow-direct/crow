@@ -196,11 +196,11 @@ export class LocalWorld {
 
   async earlyAcceptDirect(deal: LocalDeal, signer: Party, sender: Hex): Promise<TxRecord> {
     const d = deal.delivery!;
-    const m = { commitmentId: deal.id, buyer: deal.terms.buyer, attempt: d.attempt, deliveryHash: deliveryHashOf(d), nonce: freshNonce(), expiresAt: await this.expiry() };
+    const m = { commitmentId: deal.id, buyer: deal.terms.buyer, attempt: d.attempt, deliveryHash: deliveryHashOf(d), afterReject: false, nonce: freshNonce(), expiresAt: await this.expiry() };
     const signature = await signer.agent.account.signTypedData(typedOf('EarlyAccept', m, signer.agent.domain));
     const proof = keyProof(d, deal.terms.buyer);
     if (!proof) throw new Error('the delivery carries no envelope for the buyer');
-    return this.chain.send(sender, 'rules', 'earlyAccept', [termsTuple(deal.terms), { attempt: m.attempt, deliveryHash: m.deliveryHash, nonce: m.nonce, expiresAt: secs(m.expiresAt), signature }, deliveryTuple(d), d.signature, proof]);
+    return this.chain.send(sender, 'rules', 'earlyAccept', [termsTuple(deal.terms), { attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, nonce: m.nonce, expiresAt: secs(m.expiresAt), signature }, deliveryTuple(d), d.signature, proof]);
   }
 
   async drain(leaked: Party, to: string, sender: Hex): Promise<bigint> {
@@ -222,13 +222,13 @@ export class LocalWorld {
   async mutualDirect(deal: LocalDeal, signer: Party, payTo: string, sender: Hex): Promise<TxRecord> {
     const d = deal.delivery;
     const m = {
-      commitmentId: deal.id, deliveryHash: d ? deliveryHashOf(d) : null, releaseKey: false, nonce: freshNonce(),
+      commitmentId: deal.id, deliveryHash: d ? deliveryHashOf(d) : null, releaseKey: false, afterReject: false, nonce: freshNonce(),
       payouts: [{ to: payTo, amount: deal.terms.price }], expiresAt: await this.expiry(),
     };
     const sig = await signer.agent.account.signTypedData(typedOf('MutualSettlement', m, signer.agent.domain));
     const view = {
       hasDelivery: d !== null, deliveryHash: m.deliveryHash ?? `0x${'00'.repeat(32)}`, payouts: [{ to: payTo, amount: BigInt(deal.terms.price.amount) }],
-      releaseKey: false, nonce: m.nonce, expiresAt: secs(m.expiresAt), buyerSignature: sig, sellerSignature: sig,
+      releaseKey: false, afterReject: m.afterReject, nonce: m.nonce, expiresAt: secs(m.expiresAt), buyerSignature: sig, sellerSignature: sig,
     };
     return this.chain.send(sender, 'rules', 'mutualSettle', [termsTuple(deal.terms), view, d ? deliveryTuple(d) : NO_DELIVERY, NO_KEY]);
   }
