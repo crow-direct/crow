@@ -1910,10 +1910,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           try {
             const prepared = await signer.call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce, payouts, releaseKey: false, expiresAt }, api);
             const { path, body } = await signer.sign(prepared, { kind: 'settlement', terms: t, payouts, releaseKey: false, deliveryHash: null, nonce });
-            const message = { type: 'MutualSettlement', commitmentId: body.commitmentId, deliveryHash: body.deliveryHash, payouts: body.payouts, releaseKey: body.releaseKey, nonce: body.nonce, expiresAt: body.expiresAt };
+            const message = { type: 'MutualSettlement', commitmentId: body.commitmentId, deliveryHash: body.deliveryHash, payouts: body.payouts, releaseKey: body.releaseKey, ...(body.afterReject === undefined ? {} : { afterReject: body.afterReject }), nonce: body.nonce, expiresAt: body.expiresAt };
             const full = body.payouts?.length === 1 && String(body.payouts[0].to).toLowerCase() === to && body.payouts[0].amount?.token === t.price.token && body.payouts[0].amount?.amount === t.price.amount;
             const by = typeof body.sellerSignature === 'string' ? await recoverTypedDataAddress({ ...typedOf('MutualSettlement', message, signer.domain), signature: body.sellerSignature as Hex }) : undefined;
-            if (!full || body.releaseKey !== false || body.deliveryHash !== null || body.buyerSignature !== null || String(body.commitmentId).toLowerCase() !== id || body.nonce !== nonce || body.expiresAt !== expiresAt || !by || !isAddressEqual(by, t.seller as Hex)) {
+            if (!full || body.releaseKey !== false || body.afterReject === true || body.deliveryHash !== null || body.buyerSignature !== null || String(body.commitmentId).toLowerCase() !== id || body.nonce !== nonce || body.expiresAt !== expiresAt || !by || !isAddressEqual(by, t.seller as Hex)) {
               throw new Error(`the signed settlement is not the full refund to the buyer, valid until ${expiresAt}, that this seller asked for`);
             }
             signed = { path, body };

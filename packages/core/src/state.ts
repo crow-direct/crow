@@ -473,6 +473,7 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   }
   const live = messageLive(m, e.at);
   if (!live.ok) return live;
+  if (m.afterReject) return fail('invalid_terms', REJECT_FIRST);
   const posted = s.kind === 'Held' ? s.returned : s.delivery;
   if (s.kind === 'Held' && (!posted || takesLateWork(s, m, e.at))) {
     const late = lateDelivery(s, m, e.delivery);
@@ -501,9 +502,12 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
 const wrongState = (s: EscrowState, e: EscrowEvent): R => fail('invalid_state', `${e.type} is not allowed in ${s.kind}`);
 const tooEarly = (deadline: Timestamp): R => fail('invalid_state', `deadline ${deadline} has not passed`);
 
+export const REJECT_FIRST = 'afterReject is true, and no reject holds the price: sign a message for after a reject only once the deal is Rejected (ADR-0048)';
+
 function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delivery, m: EarlyAccept, at: Timestamp): R {
   if (!sameAddress(m.buyer, s.terms.buyer)) return fail('invalid_signature', 'early acceptance is not from the buyer');
   if (m.commitmentId !== s.id || m.attempt !== d.attempt) return fail('invalid_terms', 'early acceptance is for another commitment or attempt');
+  if (m.afterReject) return fail('invalid_terms', REJECT_FIRST);
   const named = namesTheDelivery(m, d);
   if (!named.ok) return named;
   const live = messageLive(m, at);

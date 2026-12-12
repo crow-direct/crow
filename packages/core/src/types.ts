@@ -246,6 +246,7 @@ export interface EarlyAccept extends MessageBase {
   signature: PartySignature;
   attempt: number;
   deliveryHash: Hex32;
+  afterReject: boolean;
 }
 
 export type AdjudicatorRole = 'primary' | 'fallback' | 'appeal';
@@ -411,6 +412,7 @@ export interface MutualSettlement {
   deliveryHash: Hex32 | null;
   payouts: Payout[];
   releaseKey: boolean;
+  afterReject: boolean;
   nonce: Hex32;
   expiresAt: Timestamp;
   buyerSignature: PartySignature;

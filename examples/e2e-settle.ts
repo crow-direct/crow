@@ -20,6 +20,7 @@ export interface SettlementMessage {
   deliveryHash: Hex | null;
   payouts: Array<{ to: string; amount: { token: string; amount: string } }>;
   releaseKey: false;
+  afterReject?: false;
   nonce: Hex;
   expiresAt: string;
 }
@@ -57,7 +58,7 @@ export function planSettlement(i: { id: Hex; terms: J; buyer: string; seller: st
   return {
     message: {
       type: 'MutualSettlement', commitmentId: lc(id) as Hex, deliveryHash: delivered ? (lc(i.deliveryHash!) as Hex) : null,
-      payouts: [{ to: lc(toBuyer ? t.buyer : t.seller), amount: { token: t.price.token, amount: t.price.amount } }], releaseKey: false, nonce: i.nonce, expiresAt: i.expiresAt,
+      payouts: [{ to: lc(toBuyer ? t.buyer : t.seller), amount: { token: t.price.token, amount: t.price.amount } }], releaseKey: false, ...(t.schemaVersion === '0.8' ? {} : { afterReject: false }), nonce: i.nonce, expiresAt: i.expiresAt,
     },
     toBuyer: (toBuyer ? price : 0n) + fee,
     toSeller: toBuyer ? 0n : price,
@@ -112,6 +113,7 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
   r.say(`  deliveryHash ${m.deliveryHash ?? `none (${ZERO32} on chain): nothing is delivered`}${m.deliveryHash ? ', the delivery dealOf holds' : ''}`);
   for (const p of m.payouts) r.say(`  payouts      ${p.amount.amount} base units of ${p.amount.token} (${amount(p.amount.amount)}) to the ${payee[0]} ${p.to}; the ${other[0]} ${other[1]} gets ${amount(0n)} of the price`);
   r.say('  releaseKey   false: the content key stays sealed');
+  if (m.afterReject === false) r.say('  afterReject  false: it applies only while no reject holds the price');
   r.say(`  nonce        ${m.nonce}`);
   r.say(`  expiresAt    ${m.expiresAt}`);
   r.say(`  domain       ${round.pin.domain.name} ${round.pin.domain.version}, chain ${round.pin.domain.chainId}, rules ${round.pin.domain.verifyingContract}`);

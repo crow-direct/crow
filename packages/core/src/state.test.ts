@@ -165,7 +165,7 @@ const ev = {
   earlyAccept: (at = T.decide, by: Hex = buyer, over: Partial<EarlyAccept> = {}): EscrowEvent => ({
     type: 'early_accept',
     at,
-    message: { type: 'EarlyAccept', commitmentId: id, buyer: by, attempt: 1, deliveryHash: DH, nonce: ZERO32, expiresAt: far, signature: SIG, ...over },
+    message: { type: 'EarlyAccept', commitmentId: id, buyer: by, attempt: 1, deliveryHash: DH, afterReject: false, nonce: ZERO32, expiresAt: far, signature: SIG, ...over },
   }),
   decide: (role: Decision['role'], outcome: Decision['outcome'], at: string, over: Partial<Decision> = {}): EscrowEvent => ({
     type: 'decide',
@@ -181,6 +181,7 @@ const ev = {
       deliveryHash: null,
       payouts: split('1400000000', '600000000'),
       releaseKey: false,
+      afterReject: false,
       nonce: ZERO32,
       expiresAt: far,
       buyerSignature: SIG,

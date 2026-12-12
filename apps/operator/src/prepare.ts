@@ -641,7 +641,7 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
   const givenExpiry = timestamp(input['expiresAt'], 'expiresAt');
   const expiresAt = givenExpiry ?? plusSeconds(ctx.now(), 3600);
   const posted = (await ctx.delivery(c.id)) ?? bad(`no delivery is posted for ${c.id}; an early accept names the delivery it accepts`);
-  const body = { type: 'EarlyAccept', commitmentId: c.id, buyer: c.buyer, attempt: posted.attempt, deliveryHash: posted.deliveryHash, expiresAt } as const;
+  const body = { type: 'EarlyAccept', commitmentId: c.id, buyer: c.buyer, attempt: posted.attempt, deliveryHash: posted.deliveryHash, afterReject: false, expiresAt } as const;
   const m = { ...body, nonce };
   return {
     kind: 'early-accept',
@@ -720,7 +720,7 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
   const releaseKey = givenRelease ? (input['releaseKey'] as boolean) : named !== null;
   if (releaseKey && named === null) bad('releaseKey needs a delivery: nothing is posted, so give the late delivery you hold as delivery, or set releaseKey false', 'releaseKey');
   if (late && releaseKey && !late.encryptedKeys.some((k) => lc(k.recipient) === lc(c.buyer))) bad(`delivery has no envelope for the buyer ${c.buyer}, so there is no key to release`, 'delivery.encryptedKeys');
-  const body = { type: 'MutualSettlement', commitmentId: c.id, deliveryHash: named, payouts, releaseKey, expiresAt } as const;
+  const body = { type: 'MutualSettlement', commitmentId: c.id, deliveryHash: named, payouts, releaseKey, afterReject: false, expiresAt } as const;
   const m = { ...body, nonce };
   const signed = forMessage(ctx.domain, m);
   return {

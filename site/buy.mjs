@@ -1110,6 +1110,7 @@ function expected(intent, op, now) {
 			buyer: t.buyer,
 			attempt: 1,
 			deliveryHash: String(intent.deliveryHash).toLowerCase(),
+			...afterRejectOf(t, intent),
 			nonce: own(intent.nonce, op.nonce, "nonce"),
 			expiresAt: near(op.expiresAt, 0, 86400, "expiresAt")
 		};
@@ -1162,6 +1163,7 @@ function expected(intent, op, now) {
 		deliveryHash: intent.deliveryHash,
 		payouts: intent.payouts,
 		releaseKey: intent.releaseKey,
+		...afterRejectOf(t, intent),
 		nonce: own(intent.nonce, op.nonce, "nonce"),
 		expiresAt: near(op.expiresAt, 0, 86400, "expiresAt")
 	};
@@ -1710,7 +1712,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, PAST_TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
+var PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, without, PAST_TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf, afterRejectOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
 	init_terms_schema();
@@ -1853,6 +1855,7 @@ var init_verify = __esmMin((() => {
 			f("buyer", "address"),
 			f("attempt", "uint8"),
 			f("deliveryHash", "bytes32"),
+			f("afterReject", "bool"),
 			...exp
 		],
 		Ciphertext: [
@@ -1892,6 +1895,7 @@ var init_verify = __esmMin((() => {
 			f("deliveryHash", "bytes32"),
 			f("payouts", "Payout[]"),
 			f("releaseKey", "bool"),
+			f("afterReject", "bool"),
 			...exp
 		],
 		Scope: [
@@ -1970,9 +1974,12 @@ var init_verify = __esmMin((() => {
 			...exp
 		]
 	};
+	without = (type, field) => TYPES[type].filter((x) => x.name !== field);
 	PAST_TYPES = {
 		...TYPES,
-		Timing: TYPES.Timing.filter((x) => x.name !== "rejectGraceSec")
+		Timing: without("Timing", "rejectGraceSec"),
+		EarlyAccept: without("EarlyAccept", "afterReject"),
+		MutualSettlement: without("MutualSettlement", "afterReject")
 	};
 	DEFAULT_TIMING = {
 		offerExpiresInSec: 900,
@@ -2045,7 +2052,7 @@ var init_verify = __esmMin((() => {
 			disputeFallbackSec: 0n
 		}
 	});
-	typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" ? PAST_TYPES : TYPES;
+	typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" || ["EarlyAccept", "MutualSettlement"].includes(primaryType) && message.afterReject === void 0 ? PAST_TYPES : TYPES;
 	commitmentIdOf = (t) => hashStruct({
 		types: typesOf("CommitmentTerms", t),
 		primaryType: "CommitmentTerms",
@@ -2139,6 +2146,7 @@ var init_verify = __esmMin((() => {
 		primaryType,
 		message: ENCODE[primaryType](message)
 	});
+	afterRejectOf = (terms, intent) => terms.schemaVersion === "0.8" ? {} : { afterReject: intent.afterReject ?? false };
 	ADDRESS$1 = /^0x[0-9a-fA-F]{40}$/;
 	isAddressText = (a) => {
 		if (typeof a !== "string" || !ADDRESS$1.test(a)) return false;

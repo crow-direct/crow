@@ -44,7 +44,7 @@ export async function settlementFor(agent: Agent, id: string, toSellerBps: numbe
     { to: terms.sellerPayoutAddress ?? terms.seller, amount: { token: terms.price.token, amount: toSeller.toString() } },
     { to: terms.buyerPaymentAddress ?? terms.buyer, amount: { token: terms.price.token, amount: (price - toSeller).toString() } },
   ].filter((p) => p.amount.amount !== '0');
-  return { type: 'MutualSettlement', commitmentId: id, deliveryHash: String(posted.deliveryHash).toLowerCase(), payouts, releaseKey: toSeller > 0n, nonce: freshNonce(), expiresAt };
+  return { type: 'MutualSettlement', commitmentId: id, deliveryHash: String(posted.deliveryHash).toLowerCase(), payouts, releaseKey: toSeller > 0n, ...(terms.schemaVersion === '0.8' ? {} : { afterReject: false }), nonce: freshNonce(), expiresAt };
 }
 
 export async function deliveryFrom(agent: Agent, adapter: string, id: string): Promise<J> {

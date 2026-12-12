@@ -23674,7 +23674,7 @@ return errors === 0;
 validate568.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.messages = validate183;
-const schema60 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.25/messages.schema.json","title":"Signed protocol messages (EIP-712)","description":"Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.9, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).","oneOf":[{"$ref":"#/$defs/Offer"},{"$ref":"#/$defs/Agree"},{"$ref":"#/$defs/AdjudicatorAcceptance"},{"$ref":"#/$defs/FundingAuthorization"},{"$ref":"#/$defs/EarlyAccept"},{"$ref":"#/$defs/Decision"},{"$ref":"#/$defs/AgentRevocation"},{"$ref":"#/$defs/MemberAdmission"},{"$ref":"#/$defs/MemberRevocation"},{"$ref":"#/$defs/Dispute"},{"$ref":"#/$defs/MutualSettlement"},{"$ref":"#/$defs/Publish"},{"$ref":"#/$defs/TransferAuthorization"},{"$ref":"#/$defs/ReadToken"},{"$ref":"#/$defs/Delegation"},{"$ref":"#/$defs/KeyRegistration"},{"$ref":"#/$defs/AdjudicatorRegistration"},{"$ref":"#/$defs/Request"}],"$defs":{"Offer":{"type":"object","description":"Seller's signature over the commitment terms","additionalProperties":false,"required":["type","commitmentId","seller","nonce","expiresAt","signature"],"properties":{"type":{"const":"Offer"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Agree":{"type":"object","description":"Buyer's signature over the identical terms","additionalProperties":false,"required":["type","commitmentId","buyer","nonce","expiresAt","signature"],"properties":{"type":{"const":"Agree"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"AdjudicatorAcceptance":{"type":"object","description":"Primary adjudicator consents and reserves bond before funding (ADR-0016)","additionalProperties":false,"required":["type","commitmentId","adjudicator","seedCommitment","policyHash","registryHash","fee","bondReserved","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorAcceptance"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"seedCommitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(seed); the seed is revealed in the Decision"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"bondReserved":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"FundingAuthorization":{"type":"object","description":"The buyer's payment address's transfer authorization for the hold; any relayer may submit it","additionalProperties":false,"required":["type","scheme","commitmentId","from","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"FundingAuthorization"},"scheme":{"enum":["erc3009","permit2"]},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"value":{"type":"string","pattern":"^[0-9]+$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"TransferAuthorization":{"type":"object","description":"ADR-0023: the buyer's payment address's transfer of an operator fee to the relaying operator's published fee address, sent in the agree body as operatorFee and applied by the settlement layer in the same step as the agreement and the funding, outside the hold. Never refunded","additionalProperties":false,"required":["type","scheme","purpose","commitmentId","from","to","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"TransferAuthorization"},"scheme":{"enum":["erc3009"]},"purpose":{"const":"operator_fee"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"to":{"$ref":"common.schema.json#/$defs/Address"},"value":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"EarlyAccept":{"type":"object","description":"Buyer accepts a delivery before any decision; releases payment and the seller-supplied key for the buyer","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","deliveryHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"EarlyAccept"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Decision":{"type":"object","description":"An adjudicator's signed decision; the settlement layer checks seed, policy and registry before applying it","additionalProperties":false,"required":["type","commitmentId","attempt","deliveryHash","adjudicator","role","outcome","seed","policyHash","registryHash","judgmentRecordHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"Decision"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery judged, without its signature: the posted delivery. Settlement refuses a decision that names any other, at every role (ADR-0029)"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"role":{"enum":["primary","fallback","appeal"]},"outcome":{"enum":["accept","reject","escalate","cure"],"description":"cure (ADR-0062, crow#982): the primary returns a delivery with a defect for cure before deliverBy, on a deployment that applies cure; it carries a zero seed and no key, beacon or escalation keys, and expires by deliverBy. Only the primary may cure"},"seed":{"$ref":"common.schema.json#/$defs/Hex32","description":"The panel seed for the decider's role (ADR-0018): the primary reveals the preimage of its acceptance's seedCommitment; fallback and appeal decisions use the beacon seed for the round fixed by judgeBy, the escalation or the appeal filing"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"judgmentRecordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"keyForBuyer":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}},"appealGround":{"enum":["wrong-outcome","missing-or-wrong-key","policy-or-panel-violation","mislabeled-model"],"description":"Appeal decisions only"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"},"beacon":{"type":"object","additionalProperties":false,"required":["source","round","value"],"description":"Beacon proof for a fallback or appeal panel seed. On SimChain the beacon is a settlement-layer fact; other sources carry the round's signature.","properties":{"source":{"$ref":"common.schema.json#/$defs/RandomnessSource"},"round":{"type":"integer","minimum":0},"value":{"$ref":"common.schema.json#/$defs/Hex32"},"signature":{"type":"string","pattern":"^0x([0-9a-f]{2}){1,256}$","description":"The beacon's signature over the round (e.g. a 48-byte BLS signature for drand quicknet); lowercase, whole bytes"}},"if":{"type":"object","properties":{"source":{"const":"sim"}},"required":["source"]},"else":{"required":["signature"],"type":"object","properties":{"signature":{}}},"then":{"type":"object","not":{"type":"object","required":["signature"],"properties":{"signature":{}}}}},"encryptedKeys":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"On escalate: the content key encrypted to the appeal adjudicator (ADR-0020); only on escalate"}},"allOf":[{"if":{"type":"object","properties":{"outcome":{"const":"escalate"}},"required":["outcome"]},"then":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}},"else":{"type":"object","not":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}}}}]},"AgentRevocation":{"type":"object","description":"Principal revokes an agent; blocks new commitments only","additionalProperties":false,"required":["type","agent","principal","nonce","expiresAt","signature"],"properties":{"type":{"const":"AgentRevocation"},"agent":{"$ref":"common.schema.json#/$defs/Address"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberAdmission":{"type":"object","description":"Club operator admits a member principal","additionalProperties":false,"required":["type","clubId","member","operator","validUntil","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberAdmission"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"validUntil":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberRevocation":{"type":"object","description":"Club operator removes a member; blocks new commitments only","additionalProperties":false,"required":["type","clubId","member","operator","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberRevocation"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Dispute":{"type":"object","description":"Optimistic mode: the buyer disputes a delivery before disputeBy, posting the dispute bond and the adjudication fee (ADR-0015)","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","grounds","bond","fee","encryptedKeys","nonce","expiresAt","signature"],"properties":{"type":{"const":"Dispute"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"grounds":{"type":"string","maxLength":2000,"x-holdback-untrusted":true},"bond":{"$ref":"common.schema.json#/$defs/TokenAmount"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"},"encryptedKeys":{"type":"array","minItems":3,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"The content key encrypted to the primary, fallback and appeal adjudicators, so at least three (ADR-0020)"}}},"MutualSettlement":{"type":"object","description":"Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical struct: everything except the two signatures. The held price goes to the payouts; the adjudication fee returns to the buyer.","additionalProperties":false,"required":["type","commitmentId","deliveryHash","payouts","releaseKey","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"MutualSettlement"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"deliveryHash":{"oneOf":[{"$ref":"common.schema.json#/$defs/Hex32"},{"type":"null"}],"description":"EIP-712 struct hash of the delivery being settled, or null before any delivery"},"payouts":{"$ref":"common.schema.json#/$defs/Payouts","description":"Who receives the held price and how much. Any addresses both parties sign for, unless the rulebook restricts payouts to the parties"},"releaseKey":{"type":"boolean","description":"Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}},"if":{"type":"object","properties":{"deliveryHash":{"type":"null"}},"required":["deliveryHash"]},"then":{"type":"object","properties":{"releaseKey":{"const":false}},"required":["releaseKey"]}},"Publish":{"type":"object","additionalProperties":false,"description":"Buyer and seller raise a commitment's disclosure level by agreement (ADR-0020). Both sign the identical struct. Raising only: the settlement layer refuses a level below the current one (T-006), which a schema cannot check.","required":["type","commitmentId","level","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"Publish"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"ReadToken":{"type":"object","additionalProperties":false,"description":"Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.","required":["type","viewer","commitmentId","nonce","expiresAt","signature"],"properties":{"type":{"const":"ReadToken"},"viewer":{"$ref":"common.schema.json#/$defs/Address"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"audience":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Delegation":{"type":"object","additionalProperties":false,"description":"A per-deal key certificate (ADR-0024 §7), signed by the agent's long-term key: dealKey signs this one deal and dealEncryptionKey receives its envelopes, within scope, for principal in clubId. The seller sends it to the primary with the offer and both parties exchange theirs before agree; the counterparty and the adjudicator check it, settlement does not. Revealing it ties one deal to its principal (evidence, D26). Changes no state.","required":["type","principal","agent","dealKey","dealEncryptionKey","clubId","scope","nonce","expiresAt","signature"],"properties":{"type":{"const":"Delegation"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"agent":{"$ref":"common.schema.json#/$defs/Address","description":"The long-term agent key that signs this certificate, as named in the principal's mandate"},"dealKey":{"$ref":"common.schema.json#/$defs/Address","description":"The one-time signing address that appears as buyer or seller in the terms"},"dealEncryptionKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The one-time x25519 key: buyerEncryptionPublicKey or deliverable.sellerEncryptionPublicKey in the terms"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"KeyRegistration":{"type":"object","additionalProperties":false,"deprecated":true,"description":"Deprecated in v0.10: AdjudicatorRegistration carries the key (ADR-0030); operators take only that, and the next breaking version removes this message. An adjudicator's self-signed encryption key (ADR-0024 §6). Changes no state.","required":["type","adjudicator","encryptionPublicKey","keyId","nonce","expiresAt","signature"],"properties":{"type":{"const":"KeyRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"keyId":{"$ref":"common.schema.json#/$defs/Ident"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"AdjudicatorRegistration":{"type":"object","additionalProperties":false,"description":"An adjudicator's self-signed registration (ADR-0030): its key, the hashes a commitment binds, its minimum fee and its pool terms, and bodyHash over the rest of its record. Served with the record as its `registration` envelope (adjudicator.schema.json); a reader rebuilds this message from the record. A later issuedAt replaces the served one. Changes no settlement state.","required":["type","adjudicator","encryptionPublicKey","keyId","policyHash","registryHash","fee","poolTermsHash","bodyHash","issuedAt","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address","description":"The record's address: the key every acceptance and decision of this adjudicator is checked against"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The x25519 key sellers seal content keys to"},"keyId":{"$ref":"common.schema.json#/$defs/Ident","description":"Names the encryption key; a rotation is a new registration with a new keyId"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's policyHash"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's registry.hash"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"The record's fee.min"},"poolTermsHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's poolTermsHash"},"bodyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 JSON of the registered record: the record without `registration`, with `pool` holding only `terms`"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Orders this address's registrations: operators serve the latest and refuse an older one"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Request":{"type":"object","additionalProperties":false,"description":"A buyer's sealed proposal to a seller, posted to an operator's request inbox (ADR-0057). Signed by from, the asker's own key; to is the address the seller lists requests for (its selling address, or the key its card names for requests). Signed fields: from, to, bodyHash (keccak256 of the RFC 8785 JSON of sealed), nonce and expiresAt; sealed travels beside them. The request ID is the EIP-712 digest, the same at every operator. sealed is a crow-proposal (https://crow.direct/ref/intake.txt) under a fresh AES-256-GCM key, the key sealed to the seller's intake.encryptionPublicKey from its card. A request binds nobody and changes no settlement state: the seller answers with an ordinary offer, or not at all. The asker picks the expiry (D31).","required":["type","from","to","sealed","nonce","expiresAt","signature"],"properties":{"type":{"const":"Request"},"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"sealed":{"type":"object","additionalProperties":false,"description":"iv (12 bytes) || AES-256-GCM ciphertext || tag (16 bytes) as base64url, and the content key sealed to the seller. No plaintext hash travels in the clear.","required":["ciphertext","envelope"],"properties":{"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url","x-holdback-untrusted":true},"envelope":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}}}},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}}}};
+const schema60 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.25/messages.schema.json","title":"Signed protocol messages (EIP-712)","description":"Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.9, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).","oneOf":[{"$ref":"#/$defs/Offer"},{"$ref":"#/$defs/Agree"},{"$ref":"#/$defs/AdjudicatorAcceptance"},{"$ref":"#/$defs/FundingAuthorization"},{"$ref":"#/$defs/EarlyAccept"},{"$ref":"#/$defs/Decision"},{"$ref":"#/$defs/AgentRevocation"},{"$ref":"#/$defs/MemberAdmission"},{"$ref":"#/$defs/MemberRevocation"},{"$ref":"#/$defs/Dispute"},{"$ref":"#/$defs/MutualSettlement"},{"$ref":"#/$defs/Publish"},{"$ref":"#/$defs/TransferAuthorization"},{"$ref":"#/$defs/ReadToken"},{"$ref":"#/$defs/Delegation"},{"$ref":"#/$defs/KeyRegistration"},{"$ref":"#/$defs/AdjudicatorRegistration"},{"$ref":"#/$defs/Request"}],"$defs":{"Offer":{"type":"object","description":"Seller's signature over the commitment terms","additionalProperties":false,"required":["type","commitmentId","seller","nonce","expiresAt","signature"],"properties":{"type":{"const":"Offer"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Agree":{"type":"object","description":"Buyer's signature over the identical terms","additionalProperties":false,"required":["type","commitmentId","buyer","nonce","expiresAt","signature"],"properties":{"type":{"const":"Agree"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"AdjudicatorAcceptance":{"type":"object","description":"Primary adjudicator consents and reserves bond before funding (ADR-0016)","additionalProperties":false,"required":["type","commitmentId","adjudicator","seedCommitment","policyHash","registryHash","fee","bondReserved","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorAcceptance"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"seedCommitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(seed); the seed is revealed in the Decision"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"bondReserved":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"FundingAuthorization":{"type":"object","description":"The buyer's payment address's transfer authorization for the hold; any relayer may submit it","additionalProperties":false,"required":["type","scheme","commitmentId","from","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"FundingAuthorization"},"scheme":{"enum":["erc3009","permit2"]},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"value":{"type":"string","pattern":"^[0-9]+$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"TransferAuthorization":{"type":"object","description":"ADR-0023: the buyer's payment address's transfer of an operator fee to the relaying operator's published fee address, sent in the agree body as operatorFee and applied by the settlement layer in the same step as the agreement and the funding, outside the hold. Never refunded","additionalProperties":false,"required":["type","scheme","purpose","commitmentId","from","to","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"TransferAuthorization"},"scheme":{"enum":["erc3009"]},"purpose":{"const":"operator_fee"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"to":{"$ref":"common.schema.json#/$defs/Address"},"value":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"EarlyAccept":{"type":"object","description":"Buyer accepts a delivery before any decision; releases payment and the seller-supplied key for the buyer","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","deliveryHash","afterReject","nonce","expiresAt","signature"],"properties":{"type":{"const":"EarlyAccept"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"},"afterReject":{"type":"boolean","description":"False for an accept before any decision; true for one that overrides a reject during its grace period. Settlement refuses the message in the other case, so a reject ends every accept signed before it (D140, ADR-0048)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Decision":{"type":"object","description":"An adjudicator's signed decision; the settlement layer checks seed, policy and registry before applying it","additionalProperties":false,"required":["type","commitmentId","attempt","deliveryHash","adjudicator","role","outcome","seed","policyHash","registryHash","judgmentRecordHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"Decision"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery judged, without its signature: the posted delivery. Settlement refuses a decision that names any other, at every role (ADR-0029)"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"role":{"enum":["primary","fallback","appeal"]},"outcome":{"enum":["accept","reject","escalate","cure"],"description":"cure (ADR-0062, crow#982): the primary returns a delivery with a defect for cure before deliverBy, on a deployment that applies cure; it carries a zero seed and no key, beacon or escalation keys, and expires by deliverBy. Only the primary may cure"},"seed":{"$ref":"common.schema.json#/$defs/Hex32","description":"The panel seed for the decider's role (ADR-0018): the primary reveals the preimage of its acceptance's seedCommitment; fallback and appeal decisions use the beacon seed for the round fixed by judgeBy, the escalation or the appeal filing"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"judgmentRecordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"keyForBuyer":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}},"appealGround":{"enum":["wrong-outcome","missing-or-wrong-key","policy-or-panel-violation","mislabeled-model"],"description":"Appeal decisions only"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"},"beacon":{"type":"object","additionalProperties":false,"required":["source","round","value"],"description":"Beacon proof for a fallback or appeal panel seed. On SimChain the beacon is a settlement-layer fact; other sources carry the round's signature.","properties":{"source":{"$ref":"common.schema.json#/$defs/RandomnessSource"},"round":{"type":"integer","minimum":0},"value":{"$ref":"common.schema.json#/$defs/Hex32"},"signature":{"type":"string","pattern":"^0x([0-9a-f]{2}){1,256}$","description":"The beacon's signature over the round (e.g. a 48-byte BLS signature for drand quicknet); lowercase, whole bytes"}},"if":{"type":"object","properties":{"source":{"const":"sim"}},"required":["source"]},"else":{"required":["signature"],"type":"object","properties":{"signature":{}}},"then":{"type":"object","not":{"type":"object","required":["signature"],"properties":{"signature":{}}}}},"encryptedKeys":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"On escalate: the content key encrypted to the appeal adjudicator (ADR-0020); only on escalate"}},"allOf":[{"if":{"type":"object","properties":{"outcome":{"const":"escalate"}},"required":["outcome"]},"then":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}},"else":{"type":"object","not":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}}}}]},"AgentRevocation":{"type":"object","description":"Principal revokes an agent; blocks new commitments only","additionalProperties":false,"required":["type","agent","principal","nonce","expiresAt","signature"],"properties":{"type":{"const":"AgentRevocation"},"agent":{"$ref":"common.schema.json#/$defs/Address"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberAdmission":{"type":"object","description":"Club operator admits a member principal","additionalProperties":false,"required":["type","clubId","member","operator","validUntil","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberAdmission"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"validUntil":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberRevocation":{"type":"object","description":"Club operator removes a member; blocks new commitments only","additionalProperties":false,"required":["type","clubId","member","operator","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberRevocation"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Dispute":{"type":"object","description":"Optimistic mode: the buyer disputes a delivery before disputeBy, posting the dispute bond and the adjudication fee (ADR-0015)","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","grounds","bond","fee","encryptedKeys","nonce","expiresAt","signature"],"properties":{"type":{"const":"Dispute"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"grounds":{"type":"string","maxLength":2000,"x-holdback-untrusted":true},"bond":{"$ref":"common.schema.json#/$defs/TokenAmount"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"},"encryptedKeys":{"type":"array","minItems":3,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"The content key encrypted to the primary, fallback and appeal adjudicators, so at least three (ADR-0020)"}}},"MutualSettlement":{"type":"object","description":"Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical struct: everything except the two signatures. The held price goes to the payouts; the adjudication fee returns to the buyer.","additionalProperties":false,"required":["type","commitmentId","deliveryHash","payouts","releaseKey","afterReject","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"MutualSettlement"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"deliveryHash":{"oneOf":[{"$ref":"common.schema.json#/$defs/Hex32"},{"type":"null"}],"description":"EIP-712 struct hash of the delivery being settled, or null before any delivery"},"payouts":{"$ref":"common.schema.json#/$defs/Payouts","description":"Who receives the held price and how much. Any addresses both parties sign for, unless the rulebook restricts payouts to the parties"},"releaseKey":{"type":"boolean","description":"Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"},"afterReject":{"type":"boolean","description":"False for a settlement before any reject; true for one that splits the price a reject holds during its grace period. Settlement refuses the message in the other case, so a reject ends every settlement signed before it (D140, ADR-0048)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}},"if":{"type":"object","properties":{"deliveryHash":{"type":"null"}},"required":["deliveryHash"]},"then":{"type":"object","properties":{"releaseKey":{"const":false}},"required":["releaseKey"]}},"Publish":{"type":"object","additionalProperties":false,"description":"Buyer and seller raise a commitment's disclosure level by agreement (ADR-0020). Both sign the identical struct. Raising only: the settlement layer refuses a level below the current one (T-006), which a schema cannot check.","required":["type","commitmentId","level","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"Publish"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"ReadToken":{"type":"object","additionalProperties":false,"description":"Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.","required":["type","viewer","commitmentId","nonce","expiresAt","signature"],"properties":{"type":{"const":"ReadToken"},"viewer":{"$ref":"common.schema.json#/$defs/Address"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"audience":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Delegation":{"type":"object","additionalProperties":false,"description":"A per-deal key certificate (ADR-0024 §7), signed by the agent's long-term key: dealKey signs this one deal and dealEncryptionKey receives its envelopes, within scope, for principal in clubId. The seller sends it to the primary with the offer and both parties exchange theirs before agree; the counterparty and the adjudicator check it, settlement does not. Revealing it ties one deal to its principal (evidence, D26). Changes no state.","required":["type","principal","agent","dealKey","dealEncryptionKey","clubId","scope","nonce","expiresAt","signature"],"properties":{"type":{"const":"Delegation"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"agent":{"$ref":"common.schema.json#/$defs/Address","description":"The long-term agent key that signs this certificate, as named in the principal's mandate"},"dealKey":{"$ref":"common.schema.json#/$defs/Address","description":"The one-time signing address that appears as buyer or seller in the terms"},"dealEncryptionKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The one-time x25519 key: buyerEncryptionPublicKey or deliverable.sellerEncryptionPublicKey in the terms"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"KeyRegistration":{"type":"object","additionalProperties":false,"deprecated":true,"description":"Deprecated in v0.10: AdjudicatorRegistration carries the key (ADR-0030); operators take only that, and the next breaking version removes this message. An adjudicator's self-signed encryption key (ADR-0024 §6). Changes no state.","required":["type","adjudicator","encryptionPublicKey","keyId","nonce","expiresAt","signature"],"properties":{"type":{"const":"KeyRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"keyId":{"$ref":"common.schema.json#/$defs/Ident"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"AdjudicatorRegistration":{"type":"object","additionalProperties":false,"description":"An adjudicator's self-signed registration (ADR-0030): its key, the hashes a commitment binds, its minimum fee and its pool terms, and bodyHash over the rest of its record. Served with the record as its `registration` envelope (adjudicator.schema.json); a reader rebuilds this message from the record. A later issuedAt replaces the served one. Changes no settlement state.","required":["type","adjudicator","encryptionPublicKey","keyId","policyHash","registryHash","fee","poolTermsHash","bodyHash","issuedAt","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address","description":"The record's address: the key every acceptance and decision of this adjudicator is checked against"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The x25519 key sellers seal content keys to"},"keyId":{"$ref":"common.schema.json#/$defs/Ident","description":"Names the encryption key; a rotation is a new registration with a new keyId"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's policyHash"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's registry.hash"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"The record's fee.min"},"poolTermsHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's poolTermsHash"},"bodyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 JSON of the registered record: the record without `registration`, with `pool` holding only `terms`"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Orders this address's registrations: operators serve the latest and refuse an older one"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Request":{"type":"object","additionalProperties":false,"description":"A buyer's sealed proposal to a seller, posted to an operator's request inbox (ADR-0057). Signed by from, the asker's own key; to is the address the seller lists requests for (its selling address, or the key its card names for requests). Signed fields: from, to, bodyHash (keccak256 of the RFC 8785 JSON of sealed), nonce and expiresAt; sealed travels beside them. The request ID is the EIP-712 digest, the same at every operator. sealed is a crow-proposal (https://crow.direct/ref/intake.txt) under a fresh AES-256-GCM key, the key sealed to the seller's intake.encryptionPublicKey from its card. A request binds nobody and changes no settlement state: the seller answers with an ordinary offer, or not at all. The asker picks the expiry (D31).","required":["type","from","to","sealed","nonce","expiresAt","signature"],"properties":{"type":{"const":"Request"},"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"sealed":{"type":"object","additionalProperties":false,"description":"iv (12 bytes) || AES-256-GCM ciphertext || tag (16 bytes) as base64url, and the content key sealed to the seller. No plaintext hash travels in the clear.","required":["ciphertext","envelope"],"properties":{"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url","x-holdback-untrusted":true},"envelope":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}}}},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}}}};
 const schema61 = {"type":"object","description":"Seller's signature over the commitment terms","additionalProperties":false,"required":["type","commitmentId","seller","nonce","expiresAt","signature"],"properties":{"type":{"const":"Offer"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}};
 
 function validate184(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -24454,7 +24454,7 @@ return errors === 0;
 }
 validate217.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema72 = {"type":"object","description":"Buyer accepts a delivery before any decision; releases payment and the seller-supplied key for the buyer","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","deliveryHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"EarlyAccept"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}};
+const schema72 = {"type":"object","description":"Buyer accepts a delivery before any decision; releases payment and the seller-supplied key for the buyer","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","deliveryHash","afterReject","nonce","expiresAt","signature"],"properties":{"type":{"const":"EarlyAccept"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"},"afterReject":{"type":"boolean","description":"False for an accept before any decision; true for one that overrides a reject during its grace period. Settlement refuses the message in the other case, so a reject ends every accept signed before it (D140, ADR-0048)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}};
 
 function validate228(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -24470,14 +24470,14 @@ const _errs0 = errors;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.deliveryHash === undefined) && (missing0 = "deliveryHash"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
+if((((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.deliveryHash === undefined) && (missing0 = "deliveryHash"))) || ((data.afterReject === undefined) && (missing0 = "afterReject"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
 validate228.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "type") || (key0 === "commitmentId")) || (key0 === "buyer")) || (key0 === "attempt")) || (key0 === "deliveryHash")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
+if(!(func0.call(schema72.properties, key0))){
 validate228.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -24572,14 +24572,15 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.nonce !== undefined){
-let data5 = data.nonce;
+if(data.afterReject !== undefined){
+let data5 = data.afterReject;
 const _errs8 = errors;
-if(!(validate185(data5, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
-errors = vErrors.length;
+if(typeof data5 !== "boolean"){
+validate228.errors = [{instancePath:instancePath+"/afterReject",schemaPath:"#/properties/afterReject/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
-else {
+const _errs9 = errors;
+if(errors === _errs8){
 }
 var valid0 = _errs8 === errors;
 }
@@ -24587,26 +24588,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.expiresAt !== undefined){
-let data6 = data.expiresAt;
-const _errs9 = errors;
-if(!(validate190(data6, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
-errors = vErrors.length;
-}
-else {
-}
-var valid0 = _errs9 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.signature !== undefined){
-let data7 = data.signature;
+if(data.nonce !== undefined){
+let data6 = data.nonce;
 const _errs10 = errors;
-if(!(validate192(data7, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+if(!(validate185(data6, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
 errors = vErrors.length;
 }
 else {
@@ -24617,6 +24603,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.expiresAt !== undefined){
+let data7 = data.expiresAt;
+const _errs11 = errors;
+if(!(validate190(data7, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.signature !== undefined){
+let data8 = data.signature;
+const _errs12 = errors;
+if(!(validate192(data8, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+}
 }
 }
 }
@@ -26496,7 +26513,7 @@ return errors === 0;
 }
 validate285.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema84 = {"type":"object","description":"Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical struct: everything except the two signatures. The held price goes to the payouts; the adjudication fee returns to the buyer.","additionalProperties":false,"required":["type","commitmentId","deliveryHash","payouts","releaseKey","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"MutualSettlement"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"deliveryHash":{"oneOf":[{"$ref":"common.schema.json#/$defs/Hex32"},{"type":"null"}],"description":"EIP-712 struct hash of the delivery being settled, or null before any delivery"},"payouts":{"$ref":"common.schema.json#/$defs/Payouts","description":"Who receives the held price and how much. Any addresses both parties sign for, unless the rulebook restricts payouts to the parties"},"releaseKey":{"type":"boolean","description":"Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}},"if":{"type":"object","properties":{"deliveryHash":{"type":"null"}},"required":["deliveryHash"]},"then":{"type":"object","properties":{"releaseKey":{"const":false}},"required":["releaseKey"]}};
+const schema84 = {"type":"object","description":"Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical struct: everything except the two signatures. The held price goes to the payouts; the adjudication fee returns to the buyer.","additionalProperties":false,"required":["type","commitmentId","deliveryHash","payouts","releaseKey","afterReject","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"MutualSettlement"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"deliveryHash":{"oneOf":[{"$ref":"common.schema.json#/$defs/Hex32"},{"type":"null"}],"description":"EIP-712 struct hash of the delivery being settled, or null before any delivery"},"payouts":{"$ref":"common.schema.json#/$defs/Payouts","description":"Who receives the held price and how much. Any addresses both parties sign for, unless the rulebook restricts payouts to the parties"},"releaseKey":{"type":"boolean","description":"Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"},"afterReject":{"type":"boolean","description":"False for a settlement before any reject; true for one that splits the price a reject holds during its grace period. Settlement refuses the message in the other case, so a reject ends every settlement signed before it (D140, ADR-0048)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}},"if":{"type":"object","properties":{"deliveryHash":{"type":"null"}},"required":["deliveryHash"]},"then":{"type":"object","properties":{"releaseKey":{"const":false}},"required":["releaseKey"]}};
 
 function validate298(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -26695,7 +26712,7 @@ else {
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing2;
-if((((((((((data.type === undefined) && (missing2 = "type")) || ((data.commitmentId === undefined) && (missing2 = "commitmentId"))) || ((data.deliveryHash === undefined) && (missing2 = "deliveryHash"))) || ((data.payouts === undefined) && (missing2 = "payouts"))) || ((data.releaseKey === undefined) && (missing2 = "releaseKey"))) || ((data.nonce === undefined) && (missing2 = "nonce"))) || ((data.expiresAt === undefined) && (missing2 = "expiresAt"))) || ((data.buyerSignature === undefined) && (missing2 = "buyerSignature"))) || ((data.sellerSignature === undefined) && (missing2 = "sellerSignature"))){
+if(((((((((((data.type === undefined) && (missing2 = "type")) || ((data.commitmentId === undefined) && (missing2 = "commitmentId"))) || ((data.deliveryHash === undefined) && (missing2 = "deliveryHash"))) || ((data.payouts === undefined) && (missing2 = "payouts"))) || ((data.releaseKey === undefined) && (missing2 = "releaseKey"))) || ((data.afterReject === undefined) && (missing2 = "afterReject"))) || ((data.nonce === undefined) && (missing2 = "nonce"))) || ((data.expiresAt === undefined) && (missing2 = "expiresAt"))) || ((data.buyerSignature === undefined) && (missing2 = "buyerSignature"))) || ((data.sellerSignature === undefined) && (missing2 = "sellerSignature"))){
 validate295.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
@@ -26846,14 +26863,15 @@ else {
 var valid3 = true;
 }
 if(valid3){
-if(data.nonce !== undefined){
-let data7 = data.nonce;
+if(data.afterReject !== undefined){
+let data7 = data.afterReject;
 const _errs20 = errors;
-if(!(validate185(data7, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
-errors = vErrors.length;
+if(typeof data7 !== "boolean"){
+validate295.errors = [{instancePath:instancePath+"/afterReject",schemaPath:"#/properties/afterReject/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
-else {
+const _errs21 = errors;
+if(errors === _errs20){
 }
 var valid3 = _errs20 === errors;
 }
@@ -26861,26 +26879,11 @@ else {
 var valid3 = true;
 }
 if(valid3){
-if(data.expiresAt !== undefined){
-let data8 = data.expiresAt;
-const _errs21 = errors;
-if(!(validate190(data8, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
-errors = vErrors.length;
-}
-else {
-}
-var valid3 = _errs21 === errors;
-}
-else {
-var valid3 = true;
-}
-if(valid3){
-if(data.buyerSignature !== undefined){
-let data9 = data.buyerSignature;
+if(data.nonce !== undefined){
+let data8 = data.nonce;
 const _errs22 = errors;
-if(!(validate192(data9, {instancePath:instancePath+"/buyerSignature",parentData:data,parentDataProperty:"buyerSignature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+if(!(validate185(data8, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
 errors = vErrors.length;
 }
 else {
@@ -26891,11 +26894,11 @@ else {
 var valid3 = true;
 }
 if(valid3){
-if(data.sellerSignature !== undefined){
-let data10 = data.sellerSignature;
+if(data.expiresAt !== undefined){
+let data9 = data.expiresAt;
 const _errs23 = errors;
-if(!(validate192(data10, {instancePath:instancePath+"/sellerSignature",parentData:data,parentDataProperty:"sellerSignature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+if(!(validate190(data9, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
 errors = vErrors.length;
 }
 else {
@@ -26906,6 +26909,37 @@ else {
 var valid3 = true;
 }
 if(valid3){
+if(data.buyerSignature !== undefined){
+let data10 = data.buyerSignature;
+const _errs24 = errors;
+if(!(validate192(data10, {instancePath:instancePath+"/buyerSignature",parentData:data,parentDataProperty:"buyerSignature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid3 = _errs24 === errors;
+}
+else {
+var valid3 = true;
+}
+if(valid3){
+if(data.sellerSignature !== undefined){
+let data11 = data.sellerSignature;
+const _errs25 = errors;
+if(!(validate192(data11, {instancePath:instancePath+"/sellerSignature",parentData:data,parentDataProperty:"sellerSignature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid3 = _errs25 === errors;
+}
+else {
+var valid3 = true;
+}
+if(valid3){
+}
 }
 }
 }
@@ -37810,14 +37844,14 @@ const _errs0 = errors;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.deliveryHash === undefined) && (missing0 = "deliveryHash"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
+if((((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.deliveryHash === undefined) && (missing0 = "deliveryHash"))) || ((data.afterReject === undefined) && (missing0 = "afterReject"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
 validate787.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "type") || (key0 === "commitmentId")) || (key0 === "buyer")) || (key0 === "attempt")) || (key0 === "deliveryHash")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
+if(!(func0.call(schema72.properties, key0))){
 validate787.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -37912,14 +37946,15 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.nonce !== undefined){
-let data5 = data.nonce;
+if(data.afterReject !== undefined){
+let data5 = data.afterReject;
 const _errs8 = errors;
-if(!(validate185(data5, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
-errors = vErrors.length;
+if(typeof data5 !== "boolean"){
+validate787.errors = [{instancePath:instancePath+"/afterReject",schemaPath:"#/properties/afterReject/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
-else {
+const _errs9 = errors;
+if(errors === _errs8){
 }
 var valid0 = _errs8 === errors;
 }
@@ -37927,26 +37962,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.expiresAt !== undefined){
-let data6 = data.expiresAt;
-const _errs9 = errors;
-if(!(validate190(data6, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
-errors = vErrors.length;
-}
-else {
-}
-var valid0 = _errs9 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.signature !== undefined){
-let data7 = data.signature;
+if(data.nonce !== undefined){
+let data6 = data.nonce;
 const _errs10 = errors;
-if(!(validate192(data7, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+if(!(validate185(data6, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
 errors = vErrors.length;
 }
 else {
@@ -37957,6 +37977,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.expiresAt !== undefined){
+let data7 = data.expiresAt;
+const _errs11 = errors;
+if(!(validate190(data7, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.signature !== undefined){
+let data8 = data.signature;
+const _errs12 = errors;
+if(!(validate192(data8, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+}
 }
 }
 }
@@ -39776,7 +39827,7 @@ else {
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing2;
-if((((((((((data.type === undefined) && (missing2 = "type")) || ((data.commitmentId === undefined) && (missing2 = "commitmentId"))) || ((data.deliveryHash === undefined) && (missing2 = "deliveryHash"))) || ((data.payouts === undefined) && (missing2 = "payouts"))) || ((data.releaseKey === undefined) && (missing2 = "releaseKey"))) || ((data.nonce === undefined) && (missing2 = "nonce"))) || ((data.expiresAt === undefined) && (missing2 = "expiresAt"))) || ((data.buyerSignature === undefined) && (missing2 = "buyerSignature"))) || ((data.sellerSignature === undefined) && (missing2 = "sellerSignature"))){
+if(((((((((((data.type === undefined) && (missing2 = "type")) || ((data.commitmentId === undefined) && (missing2 = "commitmentId"))) || ((data.deliveryHash === undefined) && (missing2 = "deliveryHash"))) || ((data.payouts === undefined) && (missing2 = "payouts"))) || ((data.releaseKey === undefined) && (missing2 = "releaseKey"))) || ((data.afterReject === undefined) && (missing2 = "afterReject"))) || ((data.nonce === undefined) && (missing2 = "nonce"))) || ((data.expiresAt === undefined) && (missing2 = "expiresAt"))) || ((data.buyerSignature === undefined) && (missing2 = "buyerSignature"))) || ((data.sellerSignature === undefined) && (missing2 = "sellerSignature"))){
 validate839.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
@@ -39927,14 +39978,15 @@ else {
 var valid3 = true;
 }
 if(valid3){
-if(data.nonce !== undefined){
-let data7 = data.nonce;
+if(data.afterReject !== undefined){
+let data7 = data.afterReject;
 const _errs20 = errors;
-if(!(validate185(data7, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
-errors = vErrors.length;
+if(typeof data7 !== "boolean"){
+validate839.errors = [{instancePath:instancePath+"/afterReject",schemaPath:"#/properties/afterReject/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
-else {
+const _errs21 = errors;
+if(errors === _errs20){
 }
 var valid3 = _errs20 === errors;
 }
@@ -39942,26 +39994,11 @@ else {
 var valid3 = true;
 }
 if(valid3){
-if(data.expiresAt !== undefined){
-let data8 = data.expiresAt;
-const _errs21 = errors;
-if(!(validate190(data8, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
-errors = vErrors.length;
-}
-else {
-}
-var valid3 = _errs21 === errors;
-}
-else {
-var valid3 = true;
-}
-if(valid3){
-if(data.buyerSignature !== undefined){
-let data9 = data.buyerSignature;
+if(data.nonce !== undefined){
+let data8 = data.nonce;
 const _errs22 = errors;
-if(!(validate192(data9, {instancePath:instancePath+"/buyerSignature",parentData:data,parentDataProperty:"buyerSignature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+if(!(validate185(data8, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate185.errors : vErrors.concat(validate185.errors);
 errors = vErrors.length;
 }
 else {
@@ -39972,11 +40009,11 @@ else {
 var valid3 = true;
 }
 if(valid3){
-if(data.sellerSignature !== undefined){
-let data10 = data.sellerSignature;
+if(data.expiresAt !== undefined){
+let data9 = data.expiresAt;
 const _errs23 = errors;
-if(!(validate192(data10, {instancePath:instancePath+"/sellerSignature",parentData:data,parentDataProperty:"sellerSignature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+if(!(validate190(data9, {instancePath:instancePath+"/expiresAt",parentData:data,parentDataProperty:"expiresAt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate190.errors : vErrors.concat(validate190.errors);
 errors = vErrors.length;
 }
 else {
@@ -39987,6 +40024,37 @@ else {
 var valid3 = true;
 }
 if(valid3){
+if(data.buyerSignature !== undefined){
+let data10 = data.buyerSignature;
+const _errs24 = errors;
+if(!(validate192(data10, {instancePath:instancePath+"/buyerSignature",parentData:data,parentDataProperty:"buyerSignature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid3 = _errs24 === errors;
+}
+else {
+var valid3 = true;
+}
+if(valid3){
+if(data.sellerSignature !== undefined){
+let data11 = data.sellerSignature;
+const _errs25 = errors;
+if(!(validate192(data11, {instancePath:instancePath+"/sellerSignature",parentData:data,parentDataProperty:"sellerSignature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate192.errors : vErrors.concat(validate192.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid3 = _errs25 === errors;
+}
+else {
+var valid3 = true;
+}
+if(valid3){
+}
 }
 }
 }

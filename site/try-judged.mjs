@@ -9831,6 +9831,7 @@ const TYPES = {
 		f("buyer", "address"),
 		f("attempt", "uint8"),
 		f("deliveryHash", "bytes32"),
+		f("afterReject", "bool"),
 		...exp
 	],
 	Ciphertext: [
@@ -9870,6 +9871,7 @@ const TYPES = {
 		f("deliveryHash", "bytes32"),
 		f("payouts", "Payout[]"),
 		f("releaseKey", "bool"),
+		f("afterReject", "bool"),
 		...exp
 	],
 	Scope: [
@@ -9948,9 +9950,12 @@ const TYPES = {
 		...exp
 	]
 };
+const without = (type, field) => TYPES[type].filter((x) => x.name !== field);
 const PAST_TYPES = {
 	...TYPES,
-	Timing: TYPES.Timing.filter((x) => x.name !== "rejectGraceSec")
+	Timing: without("Timing", "rejectGraceSec"),
+	EarlyAccept: without("EarlyAccept", "afterReject"),
+	MutualSettlement: without("MutualSettlement", "afterReject")
 };
 const DEFAULT_TIMING = {
 	offerExpiresInSec: 900,
@@ -10023,7 +10028,7 @@ const termsMessage = (t) => ({
 		disputeFallbackSec: 0n
 	}
 });
-const typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" ? PAST_TYPES : TYPES;
+const typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" || ["EarlyAccept", "MutualSettlement"].includes(primaryType) && message.afterReject === void 0 ? PAST_TYPES : TYPES;
 const commitmentIdOf = (t) => hashStruct({
 	types: typesOf("CommitmentTerms", t),
 	primaryType: "CommitmentTerms",
@@ -10117,6 +10122,7 @@ const typedOf = (primaryType, message, domain) => ({
 	primaryType,
 	message: ENCODE[primaryType](message)
 });
+const afterRejectOf = (terms, intent) => terms.schemaVersion === "0.8" ? {} : { afterReject: intent.afterReject ?? false };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const isAddressText = (a) => {
 	if (typeof a !== "string" || !ADDRESS.test(a)) return false;
@@ -10356,6 +10362,7 @@ function expected(intent, op, now) {
 			buyer: t.buyer,
 			attempt: 1,
 			deliveryHash: String(intent.deliveryHash).toLowerCase(),
+			...afterRejectOf(t, intent),
 			nonce: own(intent.nonce, op.nonce, "nonce"),
 			expiresAt: near(op.expiresAt, 0, 86400, "expiresAt")
 		};
@@ -10408,6 +10415,7 @@ function expected(intent, op, now) {
 		deliveryHash: intent.deliveryHash,
 		payouts: intent.payouts,
 		releaseKey: intent.releaseKey,
+		...afterRejectOf(t, intent),
 		nonce: own(intent.nonce, op.nonce, "nonce"),
 		expiresAt: near(op.expiresAt, 0, 86400, "expiresAt")
 	};

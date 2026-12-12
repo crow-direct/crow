@@ -36,7 +36,14 @@ contract DeliveryBindingTest is Base {
 
     /// The early accept for a named delivery.
     function _earlyFor(H.Terms memory t, bytes32 id, bytes32 dh) internal view returns (H.EarlyAccept memory m) {
-        m = H.EarlyAccept({attempt: 1, deliveryHash: dh, nonce: keccak256("early"), expiresAt: type(uint64).max, signature: ""});
+        m = H.EarlyAccept({
+            attempt: 1,
+            deliveryHash: dh,
+            afterReject: false,
+            nonce: keccak256("early"),
+            expiresAt: type(uint64).max,
+            signature: ""
+        });
         m.signature = _sign(BUYER_PK, hx.early(id, t.buyer, m));
     }
 

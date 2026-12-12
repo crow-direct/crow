@@ -263,8 +263,8 @@ contract RulesHandler is Base {
     }
 
     function _isClosed(IHoldbackRules.Stage s) internal pure returns (bool) {
-        return
-            s == IHoldbackRules.Stage.Released || s == IHoldbackRules.Stage.Refunded || s == IHoldbackRules.Stage.Settled;
+        return s == IHoldbackRules.Stage.Released || s == IHoldbackRules.Stage.Refunded
+            || s == IHoldbackRules.Stage.Settled;
     }
 
     /// What the rules state says CPP must hold for commitment i: price + fee while open, else nothing.
@@ -841,7 +841,10 @@ contract RulesHandler is Base {
         if (ok == timely) return;
         decideRefused++;
         lastViolation = string.concat(
-            name, ok ? ": a decision landed that is not authorised and timely" : ": an authorised, timely decision was refused"
+            name,
+            ok
+                ? ": a decision landed that is not authorised and timely"
+                : ": an authorised, timely decision was refused"
         );
     }
 
@@ -854,8 +857,14 @@ contract RulesHandler is Base {
         // The buyer names the delivery it opened: the one carried in Held, the posted one after (ADR-0029). Rarely
         // another body, so the refusal stays exercised.
         bytes32 named = (signerSeed >> 16) % 16 == 15 ? keccak256("another body") : hx.delivery(id, dv);
-        H.EarlyAccept memory m =
-            H.EarlyAccept({attempt: 1, deliveryHash: named, nonce: 0, expiresAt: type(uint64).max, signature: ""});
+        H.EarlyAccept memory m = H.EarlyAccept({
+            attempt: 1,
+            deliveryHash: named,
+            afterReject: false,
+            nonce: 0,
+            expiresAt: type(uint64).max,
+            signature: ""
+        });
         uint256 bk = _signer(signerSeed, BUYER_PK);
         uint256 sk = _signer(signerSeed >> 8, SELLER_PK);
         m.signature = _sign(bk, hx.early(id, buyer, m));
@@ -884,7 +893,9 @@ contract RulesHandler is Base {
         H.Mutual memory m = _mutual(t, id, before, splitSeed);
         thirdPartyPayout = false;
         for (uint256 k; k < m.payouts.length; k++) {
-            if (m.payouts[k].to != t.buyerPaymentAddress && m.payouts[k].to != t.sellerPayoutAddress) thirdPartyPayout = true;
+            if (m.payouts[k].to != t.buyerPaymentAddress && m.payouts[k].to != t.sellerPayoutAddress) {
+                thirdPartyPayout = true;
+            }
         }
         (H.Delivery memory dv, H.KeyProof memory kp) = _delivery();
         bytes32 h = hx.mutual(id, t.token, m);
@@ -923,7 +934,9 @@ contract RulesHandler is Base {
         // T-358 (ADR-0033): the parties' shares go to the payout and payment addresses. On a deal whose addresses are
         // apart, the third share names a signing address half the time, a payee phase one refuses as any other.
         address third = _actor[(seed >> 100) & 1 == 0 ? I_OP : I_OTHER];
-        if (t.buyerPaymentAddress != t.buyer && (seed >> 101) & 1 == 1) third = (seed >> 102) & 1 == 0 ? t.buyer : t.seller;
+        if (t.buyerPaymentAddress != t.buyer && (seed >> 101) & 1 == 1) {
+            third = (seed >> 102) & 1 == 0 ? t.buyer : t.seller;
+        }
         if (a > 0) m.payouts[j++] = H.Payout(t.sellerPayoutAddress, a);
         if (b > 0) m.payouts[j++] = H.Payout(t.buyerPaymentAddress, b);
         if (c > 0) m.payouts[j++] = H.Payout(third, c);
@@ -1089,7 +1102,10 @@ contract RulesHandler is Base {
         // decision window. Phase one has no appeal state, so nothing is ever due there.
         bool decided = d.stage == IHoldbackRules.Stage.Released || d.stage == IHoldbackRules.Stage.Refunded;
         bool due = _hasDeployedAppeals() && decided
-            && ((appeal == 0 && block.timestamp >= appealBy) || (appeal == 1 && block.timestamp >= appealBy + t.timing.appealDecideSec));
+            && (
+                (appeal == 0 && block.timestamp >= appealBy)
+                    || (appeal == 1 && block.timestamp >= appealBy + t.timing.appealDecideSec)
+            );
         uint256 c0 = capturable(i);
         bool ok = _relay(_caller(callerSeed), abi.encodeCall(IDeployedAppeals.expireAppeal, (t)));
         _timeout("expireAppeal", due, ok);

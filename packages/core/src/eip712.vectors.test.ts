@@ -61,6 +61,7 @@ const values: Record<string, Hex32> = {
     buyer: terms.buyer,
     attempt: 1,
     deliveryHash: dh,
+    afterReject: false,
     nonce: fill('22'),
     expiresAt: terms.timing.deliverBy,
   }),
@@ -77,8 +78,8 @@ const pins: Record<string, Hex32> = {
   decisionDigest: '0x311e27db80c9fa930872c6d7d0de9f1e9ebd0784a426399e9a7acf6db9c7d779',
   acceptanceDigest: '0xc7cd11c9c7cd41c931b26d0b09d39d873ad69f551696a49a213d6989b71f6a54',
   agreeDigest: '0x5771dda238da5b0ccb295eac4c1d89618e7e32954d4b7ec9bb6c6a3b52239429',
-  earlyAcceptDigest: '0x3f69bc7d80b0cbd233a5dcbce499934eddb3a03f194b2408bfe63fc19860beb4',
-  mutualDigest: '0xb65dd39bf96441eac75af804e2c6f4630bf0aec8e08fc10bc1689173de9df6eb',
+  earlyAcceptDigest: '0xe8371cf7b7b4f207d17749e226dff7f9ba85233be59b7d237b188124fe69056f',
+  mutualDigest: '0x1f4812fbf34b882fd1ec37f946404d7dca1f5c217734da382106a72616de19a6',
   appealDigest: '0xa5d136984b932e782622a966636c5db86d6e27f5216e544adb742a615bd1bc97',
   panelSeed: '0x0e0307007d8c5dccc8aaa5448e932d5da39d5e27e10261bc6918de4ec6ebda9a',
 };
