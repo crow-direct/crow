@@ -24,7 +24,7 @@
 # There is no numeric range check, so each range is a full-match pattern over integers with no leading zeros
 # and no "-0" (site/ref/checks.txt). A pattern rejects an empty cell, so each range check also refuses a
 # missing reading. Field rules are as in clean-customers-2000.yaml.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: data-services-v1
 deliverable:
   kind: dataset
@@ -59,6 +59,7 @@ timing:
   fallbackWithinSec: 60
   appealWindowSec: 0
   appealDecideSec: 60
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }

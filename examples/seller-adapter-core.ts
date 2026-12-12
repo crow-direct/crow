@@ -59,7 +59,7 @@ export interface SellerAdapterConfig {
   mandate?: { fromFaucet?: boolean; renewBeforeSec?: number };
   signingKey?: 'standing' | 'per-deal';
   disclosure?: 'as-asked' | 'public';
-  timing: { offerExpiresInSec: number; fundWithinSec: number; deliverWithinSec: number; judgeWithinSec: number; fallbackWithinSec: number; appealWindowSec: number; appealDecideSec: number };
+  timing: { offerExpiresInSec: number; fundWithinSec: number; deliverWithinSec: number; judgeWithinSec: number; fallbackWithinSec: number; appealWindowSec: number; appealDecideSec: number; rejectGraceSec: number };
   rubricTiming?: Partial<SellerAdapterConfig['timing']>;
   journal: string;
   events?: string;
@@ -89,7 +89,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
     },
     { when: [{ field: 'options.panel', equals: true }], rubric: true },
   ],
-  timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 604_800, judgeWithinSec: 120, fallbackWithinSec: 120, appealWindowSec: 0, appealDecideSec: 300 },
+  timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 604_800, judgeWithinSec: 120, fallbackWithinSec: 120, appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0 },
   rubricTiming: { judgeWithinSec: 87_000, appealDecideSec: 87_000 },
   journal: 'seller-adapter.journal.json',
   pollMs: 5000,
@@ -318,7 +318,7 @@ const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
 const WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
 const BEFORE_HOLD = ['Offered', 'AcceptedByAdjudicator', 'Agreed'];
 const MAX_BODY_BYTES = 65_536;
-const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'] as const;
+const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec'] as const;
 const RULE_KEYS = ['when', 'refuse', 'timing', 'dropChecks', 'checks', 'describe', 'rubric'];
 const ZERO_ADDRESS = `0x${'0'.repeat(40)}`;
 const isRecord = (v: J): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -1910,10 +1910,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           try {
             const prepared = await signer.call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce, payouts, releaseKey: false, expiresAt }, api);
             const { path, body } = await signer.sign(prepared, { kind: 'settlement', terms: t, payouts, releaseKey: false, deliveryHash: null, nonce });
-            const message = { type: 'MutualSettlement', commitmentId: body.commitmentId, deliveryHash: body.deliveryHash, payouts: body.payouts, releaseKey: body.releaseKey, nonce: body.nonce, expiresAt: body.expiresAt };
+            const message = { type: 'MutualSettlement', commitmentId: body.commitmentId, deliveryHash: body.deliveryHash, payouts: body.payouts, releaseKey: body.releaseKey, ...(body.afterReject === undefined ? {} : { afterReject: body.afterReject }), nonce: body.nonce, expiresAt: body.expiresAt };
             const full = body.payouts?.length === 1 && String(body.payouts[0].to).toLowerCase() === to && body.payouts[0].amount?.token === t.price.token && body.payouts[0].amount?.amount === t.price.amount;
             const by = typeof body.sellerSignature === 'string' ? await recoverTypedDataAddress({ ...typedOf('MutualSettlement', message, signer.domain), signature: body.sellerSignature as Hex }) : undefined;
-            if (!full || body.releaseKey !== false || body.deliveryHash !== null || body.buyerSignature !== null || String(body.commitmentId).toLowerCase() !== id || body.nonce !== nonce || body.expiresAt !== expiresAt || !by || !isAddressEqual(by, t.seller as Hex)) {
+            if (!full || body.releaseKey !== false || body.afterReject === true || body.deliveryHash !== null || body.buyerSignature !== null || String(body.commitmentId).toLowerCase() !== id || body.nonce !== nonce || body.expiresAt !== expiresAt || !by || !isAddressEqual(by, t.seller as Hex)) {
               throw new Error(`the signed settlement is not the full refund to the buyer, valid until ${expiresAt}, that this seller asked for`);
             }
             signed = { path, body };

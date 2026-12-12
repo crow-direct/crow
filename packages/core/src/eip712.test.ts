@@ -33,9 +33,9 @@ if (!parsed.ok) throw new Error(parsed.error.detail);
 const commitment = parsed.value;
 const terms = termsOf(commitment);
 
-const EXAMPLE_TERMS_ID = '0x98d5f840beb84a65e44f7a50703c14d6294e1d8b94882a4b54791d087d257800';
+const EXAMPLE_TERMS_ID = '0x269340fc243b2ca27fb730bf7cf53eb93554749322414323b15efb1ef66bd965';
 const EXAMPLE_TERMS_SELLER_SIGNATURE =
-  '0xbde851ba8e0c6a619d75c992eed01e6e337adf737945062f51065f130d4979161cf90c3c53772ee3777359ad190b47eca628a6baecbebdb3ec8309219d67aea01c';
+  '0x7421e024a721c860172915a16dfe5a1d0b827b028b30c60c29426f1b5cea97231c79780fa44328347e9da2fd632816b5d0c06b43d9a5917031f3fa059327470a1c';
 
 function without<T extends object, K extends keyof T>(obj: T, key: K): T extends unknown ? Omit<T, K> : never {
   const copy: Partial<T> = { ...obj };
@@ -151,6 +151,7 @@ describe('message signatures', () => {
     expect(await verifyMutualSettlement(domain, { ...both, sellerSignature: buyerSignature }, buyer, seller)).toBe(false);
     expect(await verifyMutualSettlement(domain, { ...both, payouts: [{ ...both.payouts[0]!, to: seller }, ...both.payouts.slice(1)] }, buyer, seller)).toBe(false);
     expect(await verifyMutualSettlement(domain, { ...both, releaseKey: !both.releaseKey }, buyer, seller)).toBe(false);
+    expect(await verifyMutualSettlement(domain, { ...both, afterReject: !both.afterReject }, buyer, seller)).toBe(false);
   });
 
   it('verifies a Publish only when buyer and seller both signed it', async () => {
@@ -189,7 +190,7 @@ describe('message signatures', () => {
   const others: UnsignedMessage[] = [
     { type: 'Offer', commitmentId: id, seller, nonce, expiresAt },
     { type: 'Agree', commitmentId: id, buyer: commitment.buyer, nonce, expiresAt },
-    { type: 'EarlyAccept', commitmentId: id, buyer: commitment.buyer, attempt: 1, deliveryHash: nonce, nonce, expiresAt },
+    { type: 'EarlyAccept', commitmentId: id, buyer: commitment.buyer, attempt: 1, deliveryHash: nonce, afterReject: false, nonce, expiresAt },
     { type: 'AgentRevocation', agent: seller, principal: commitment.buyer, nonce, expiresAt },
     { type: 'MemberRevocation', clubId: 'data-services-v1', member: seller, operator: commitment.buyer, nonce, expiresAt },
     {
@@ -224,7 +225,7 @@ describe('message signatures', () => {
     const domainSeparator = keccak256(
       encodeAbiParameters(
         [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'address' }],
-        [hashType('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'), hashType('Holdback'), hashType('0.8'), 31337n, SIMCHAIN_VERIFYING_CONTRACT],
+        [hashType('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'), hashType('Holdback'), hashType('0.9'), 31337n, SIMCHAIN_VERIFYING_CONTRACT],
       ),
     );
     const structHash = keccak256(

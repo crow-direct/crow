@@ -37,7 +37,7 @@ const CANARY_A = 'CANARY-ACCEPTANCE-9b2c';
 
 function terms(): CommitmentTerms {
   return {
-    schemaVersion: '0.8',
+    schemaVersion: '0.9',
     clubId: 'sim-club',
     rulebookHash: `0x${'ab'.repeat(32)}`,
     buyer,
@@ -67,7 +67,7 @@ function terms(): CommitmentTerms {
       judgeBy: '2026-11-02T10:05:00Z',
       fallbackBy: '2026-11-02T10:10:00Z',
       appealWindowSec: 300,
-      appealDecideSec: 300,
+      appealDecideSec: 300, rejectGraceSec: 0,
       maxSubmissions: 1,
     },
     settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },

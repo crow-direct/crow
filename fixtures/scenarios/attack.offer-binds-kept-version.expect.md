@@ -15,7 +15,7 @@ ADR-0036. A seller wants its deal judged under an older, weaker screen that the 
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x90F9…53dC |
 | Seller | tidewater-seller 0xA884…b13B |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x8210…ebff · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x1acb…886d · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xe321…af56 · fallback bench-b 0x6A72…54B9 · appeal bench-c 0xc843…9512 |
 | Operators | op-1 · op-2 |
 
@@ -57,7 +57,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–0. Chain head 0x92b3…22b1. Replay of 1 SimChain submissions from genesis matches the settlement state.
+- Events 0–0. Chain head 0x1e2a…c8c2. Replay of 1 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 1 (rcpt-0001–rcpt-0001). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

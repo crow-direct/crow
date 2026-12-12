@@ -23,7 +23,7 @@ const REDIRECTS: Record<string, string> = {
 
 export function pinned(d = SEPOLIA) {
   if (!d) throw new Error('examples/deployments.ts pins no Sepolia deployment');
-  return { domain: { name: 'Holdback', version: '0.8', chainId: d.chainId, verifyingContract: d.rules.toLowerCase() }, token: d.token.address.toLowerCase() };
+  return { domain: { name: 'Holdback', version: '0.9', chainId: d.chainId, verifyingContract: d.rules.toLowerCase() }, token: d.token.address.toLowerCase() };
 }
 
 const TIMEOUT_MS = 10_000;

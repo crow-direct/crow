@@ -201,7 +201,7 @@ describe('examples/audit-deal.ts with a seller\'s own report and terms (T-326)',
     expect(after(terms.timing.deliverBy)).toBe(172_800);
     expect(after(terms.timing.offerExpiresAt)).toBe(file.timing.offerExpiresInSec);
     expect(after(terms.timing.fundBy)).toBe(file.timing.fundWithinSec);
-    expect(terms.timing).toMatchObject({ appealWindowSec: file.timing.appealWindowSec, appealDecideSec: file.timing.appealDecideSec, maxSubmissions: 1 });
+    expect(terms.timing).toMatchObject({ appealWindowSec: file.timing.appealWindowSec, appealDecideSec: file.timing.appealDecideSec, rejectGraceSec: 0, maxSubmissions: 1 });
 
     expect(r.sellerReceived).toEqual({ token: 'tUSD', amount: '1234560000' });
     const bytes = readFileSync(TWO_FILES_REPORT);

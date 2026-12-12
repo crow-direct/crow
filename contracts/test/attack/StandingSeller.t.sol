@@ -100,13 +100,13 @@ contract StandingSellerAttackTest is StandingSellerBase {
             } else if (i == 20) {
                 t.clubIdHash = keccak256("other club");
             } else {
-                t.schemaVersionHash = keccak256("0.9");
+                t.schemaVersionHash = keccak256("0.8");
             }
             _expectTakeRefused(t, blob, _badSignature());
         }
         // Fields the rules contract refuses before the seller's check (token, maxSubmissions, appealWindowSec), and the
         // rest of the timing: the seller contract itself answers no for each.
-        for (uint256 i; i < 9; ++i) {
+        for (uint256 i; i < 10; ++i) {
             H.Terms memory t = ss.termsOf(o, f);
             if (i == 0) t.token = makeAddr("other token");
             else if (i == 1) t.timing.offerExpiresAt += 1;
@@ -116,7 +116,8 @@ contract StandingSellerAttackTest is StandingSellerBase {
             else if (i == 5) t.timing.maxSubmissions += 1;
             else if (i == 6) t.timing.disputeBy += 1;
             else if (i == 7) t.timing.disputeJudgeSec += 1;
-            else t.timing.disputeFallbackSec += 1;
+            else if (i == 8) t.timing.disputeFallbackSec += 1;
+            else t.timing.rejectGraceSec += 1;
             assertEq(ss.isValidSignature(rules.typedDataHash(hx.id(t)), blob), NO);
         }
         // The terms the contract builds fund.
@@ -362,11 +363,11 @@ contract StandingSellerAttackTest is StandingSellerBase {
         IS.Fill memory f = _fill(1);
         bytes32 thA = ss.templateHash(a);
         H.Terms memory tA = ss.termsOf(a, f);
-        // 21 top-level fields: 18 words, `timing` (11 words), `remedyHash`, and `delivery` (an offset and, empty, a
+        // 21 top-level fields: 18 words, `timing` (12 words), `remedyHash`, and `delivery` (an offset and, empty, a
         // length word), after the encoding's own offset word.
         IS.StandingOffer memory empty;
-        assertEq(abi.encode(empty).length, (1 + 18 + 11 + 1 + 2) * 32, "the template's field list changed");
-        for (uint256 i; i < 36; ++i) {
+        assertEq(abi.encode(empty).length, (1 + 18 + 12 + 1 + 2) * 32, "the template's field list changed");
+        for (uint256 i; i < 37; ++i) {
             IS.StandingOffer memory v = _offer();
             v.expiresAt = a.expiresAt;
             v.delivery[0].submittedAt = a.delivery[0].submittedAt;
@@ -374,7 +375,7 @@ contract StandingSellerAttackTest is StandingSellerBase {
             if (i == 0) (v.rules, termsField) = (makeAddr("other rules"), false);
             else if (i == 1) (v.expiresAt, termsField) = (a.expiresAt + 1, false);
             else if (i == 2) (v.offerIdHash, termsField) = (keccak256("another offer id"), false);
-            else if (i == 3) v.schemaVersionHash = keccak256("0.9");
+            else if (i == 3) v.schemaVersionHash = keccak256("0.8");
             else if (i == 4) v.clubIdHash = keccak256("another club");
             else if (i == 5) v.rulebookHash = keccak256("another rulebook");
             else if (i == 6) v.sellerPayoutAddress = makeAddr("another payout");
@@ -396,16 +397,17 @@ contract StandingSellerAttackTest is StandingSellerBase {
             else if (i == 22) v.timing.fallbackBy += 1;
             else if (i == 23) v.timing.appealWindowSec += 1;
             else if (i == 24) v.timing.appealDecideSec += 1;
-            else if (i == 25) v.timing.maxSubmissions += 1;
-            else if (i == 26) v.timing.disputeBy += 1;
-            else if (i == 27) v.timing.disputeJudgeSec += 1;
-            else if (i == 28) v.timing.disputeFallbackSec += 1;
-            else if (i == 29) v.remedyHash = keccak256("x7");
-            else if (i == 30) (v.delivery[0].ciphertextHash, termsField) = (keccak256("x8"), false);
-            else if (i == 31) (v.delivery[0].plaintextSha256Hash, termsField) = (keccak256("x9"), false);
-            else if (i == 32) (v.delivery[0].plaintextMimeHash, termsField) = (keccak256("x10"), false);
-            else if (i == 33) (v.delivery[0].encryptedKeysHash, termsField) = (keccak256("x11"), false);
-            else if (i == 34) (v.delivery[0].submittedAt, termsField) = (a.delivery[0].submittedAt + 1, false);
+            else if (i == 25) v.timing.rejectGraceSec += 1;
+            else if (i == 26) v.timing.maxSubmissions += 1;
+            else if (i == 27) v.timing.disputeBy += 1;
+            else if (i == 28) v.timing.disputeJudgeSec += 1;
+            else if (i == 29) v.timing.disputeFallbackSec += 1;
+            else if (i == 30) v.remedyHash = keccak256("x7");
+            else if (i == 31) (v.delivery[0].ciphertextHash, termsField) = (keccak256("x8"), false);
+            else if (i == 32) (v.delivery[0].plaintextSha256Hash, termsField) = (keccak256("x9"), false);
+            else if (i == 33) (v.delivery[0].plaintextMimeHash, termsField) = (keccak256("x10"), false);
+            else if (i == 34) (v.delivery[0].encryptedKeysHash, termsField) = (keccak256("x11"), false);
+            else if (i == 35) (v.delivery[0].submittedAt, termsField) = (a.delivery[0].submittedAt + 1, false);
             else (v.delivery, termsField) = (new IS.StandingDelivery[](0), false);
             bytes32 thV = ss.templateHash(v);
             assertTrue(thV != thA, "the variant is another template");

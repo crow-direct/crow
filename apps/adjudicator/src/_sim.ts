@@ -146,6 +146,7 @@ export function makeCommitment(o: CommitmentOver): Commitment {
       fallbackBy: '2026-11-01T10:04:00Z',
       appealWindowSec: 0,
       appealDecideSec: 300,
+      rejectGraceSec: 0,
       maxSubmissions: 1 as const,
       ...o.timing,
     },

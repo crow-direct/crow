@@ -5,7 +5,7 @@ import { pinOf } from './verify.ts';
 
 const NOW = Date.parse('2026-11-16T06:00:00Z');
 const discovery = (over: Record<string, unknown> = {}) => ({
-  domain: { name: 'Holdback', version: '0.8', chainId: SEPOLIA!.chainId, verifyingContract: SEPOLIA!.rules },
+  domain: { name: 'Holdback', version: '0.9', chainId: SEPOLIA!.chainId, verifyingContract: SEPOLIA!.rules },
   token: { id: SEPOLIA!.token.address },
   schemaVersion: '0.11',
   settlementTime: '2026-11-16T06:00:01Z',
@@ -58,7 +58,7 @@ describe('preflight (T-491)', () => {
   });
 
   it('reports every failure in one run, not the first only', async () => {
-    const wrong = discovery({ domain: { name: 'Holdback', version: '0.8', chainId: 1, verifyingContract: '0x0000000000000000000000000000000000000001' }, settlementTime: '2026-11-16T05:40:00Z' });
+    const wrong = discovery({ domain: { name: 'Holdback', version: '0.9', chainId: 1, verifyingContract: '0x0000000000000000000000000000000000000001' }, settlementTime: '2026-11-16T05:40:00Z' });
     const answers = healthy(wrong);
     answers[`${CROW_OPERATORS[1]}/.well-known/holdback.json`] = { fail: 'timeout' };
     answers[TEST_AGENTS['test-seller']] = { fail: 'network' };

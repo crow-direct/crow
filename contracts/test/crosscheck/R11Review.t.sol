@@ -262,6 +262,7 @@ contract R11ReviewTest is Base {
         H.EarlyAccept memory m = H.EarlyAccept({
             attempt: 1,
             deliveryHash: hx.delivery(id, d),
+            afterReject: false,
             nonce: keccak256("early"),
             expiresAt: type(uint64).max,
             signature: ""

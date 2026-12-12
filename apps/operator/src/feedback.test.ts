@@ -27,7 +27,7 @@ afterEach(async () => w.close());
 const post = (body: unknown, idempotencyKey: string | null = crypto.randomUUID(), query = '', headers: Record<string, string> = {}) =>
   fetch(`${base}/v1/feedback${query}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}), ...headers }, body: JSON.stringify(body) });
 const json = async (r: Response): Promise<J> => r.json();
-const bug = (over: Partial<Report> = {}): Report => ({ kind: 'bug', summary: 'agree answers 409 nonce_reused on a fresh nonce', detail: 'Prepared, signed, submitted once.', requestId: crypto.randomUUID(), schemaVersion: '0.8', ...over });
+const bug = (over: Partial<Report> = {}): Report => ({ kind: 'bug', summary: 'agree answers 409 nonce_reused on a fresh nonce', detail: 'Prepared, signed, submitted once.', requestId: crypto.randomUUID(), schemaVersion: '0.9', ...over });
 
 describe('POST /v1/feedback', () => {
   it('warns in the dry run that sending shares the report with this operator, and keeps nothing', async () => {

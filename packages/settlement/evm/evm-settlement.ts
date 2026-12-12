@@ -1882,7 +1882,7 @@ export class EvmSettlement implements Settlement {
     }
     if (c.fn === 'earlyAccept') {
       const buyer = book.state.terms.buyer;
-      const m: EarlyAccept = { type: 'EarlyAccept', commitmentId: id, buyer, attempt: Number(v['attempt']), deliveryHash: v['deliveryHash'] as Hex32, nonce: v['nonce'] as Hex32, expiresAt: chainTime(v['expiresAt']), signature: v['signature'] as Hex };
+      const m: EarlyAccept = { type: 'EarlyAccept', commitmentId: id, buyer, attempt: Number(v['attempt']), deliveryHash: v['deliveryHash'] as Hex32, afterReject: Boolean(v['afterReject']), nonce: v['nonce'] as Hex32, expiresAt: chainTime(v['expiresAt']), signature: v['signature'] as Hex };
       return verifyMessage(this.domain, m, buyer, this.minedCheck(block));
     }
     if (c.fn === 'mutualSettle') {
@@ -1893,6 +1893,7 @@ export class EvmSettlement implements Settlement {
         deliveryHash: v['hasDelivery'] ? (v['deliveryHash'] as Hex32) : null,
         payouts: (v['payouts'] as Array<{ to: Address; amount: bigint }>).map((p) => ({ to: getAddress(p.to), amount: this.amount(BigInt(p.amount)) })),
         releaseKey: Boolean(v['releaseKey']),
+        afterReject: Boolean(v['afterReject']),
         nonce: v['nonce'] as Hex32,
         expiresAt: chainTime(v['expiresAt']),
         buyerSignature: v['buyerSignature'] as Hex,
@@ -2156,7 +2157,7 @@ export class EvmSettlement implements Settlement {
         const m: EarlyAccept =
           sub?.kind === 'early_accept' && signedAs(sub.message, v['signature'])
             ? sub.message
-            : { type: 'EarlyAccept', commitmentId: id, buyer: terms.buyer, attempt: Number(v['attempt']), deliveryHash: hex(v['deliveryHash']), nonce: hex(v['nonce']), expiresAt: ts(v['expiresAt']), signature: v['signature'] as Hex };
+            : { type: 'EarlyAccept', commitmentId: id, buyer: terms.buyer, attempt: Number(v['attempt']), deliveryHash: hex(v['deliveryHash']), afterReject: Boolean(v['afterReject']), nonce: hex(v['nonce']), expiresAt: ts(v['expiresAt']), signature: v['signature'] as Hex };
         const steps = (at: Timestamp): EscrowEvent[] => [...(carry ? [{ type: 'deliver' as const, at, delivery: carry }] : []), { type: 'early_accept', at, message: m }];
         return { fn: call.fn, steps, actor: m.buyer, ctx: carry ? { delivery: carry } : {}, signed: () => verifyMessage(this.domain, m, terms.buyer, this.minedCheck(BigInt(tx.block))) };
       }
@@ -2168,6 +2169,7 @@ export class EvmSettlement implements Settlement {
           deliveryHash: v['hasDelivery'] ? hex(v['deliveryHash']) : null,
           payouts: (v['payouts'] as Array<{ to: Address; amount: bigint }>).map((p) => ({ to: getAddress(p.to), amount: this.amount(BigInt(p.amount)) })),
           releaseKey: Boolean(v['releaseKey']),
+          afterReject: Boolean(v['afterReject']),
           nonce: hex(v['nonce']),
           expiresAt: ts(v['expiresAt']),
           buyerSignature: v['buyerSignature'] as Hex,

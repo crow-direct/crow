@@ -21,7 +21,7 @@ const without = (o: J, ...keys: string[]): J => Object.fromEntries(Object.entrie
 const ASSET = '0x5029787d7e141f2d51788035cc23903652d196b6';
 
 const TERMS: J = {
-  schemaVersion: '0.8',
+  schemaVersion: '0.9',
   clubId: 'evm-club',
   rulebookHash: `0x${'11'.repeat(32)}`,
   buyer: '0x1111111111111111111111111111111111111111',
@@ -40,7 +40,7 @@ const TERMS: J = {
     registryHash: `0x${'22'.repeat(32)}`,
     policyHash: `0x${'33'.repeat(32)}`,
   },
-  timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-12T11:00:00Z', judgeBy: '2026-11-12T11:10:00Z', fallbackBy: '2026-11-12T11:20:00Z', appealWindowSec: 0, appealDecideSec: 600, maxSubmissions: 1 },
+  timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-12T11:00:00Z', judgeBy: '2026-11-12T11:10:00Z', fallbackBy: '2026-11-12T11:20:00Z', appealWindowSec: 0, appealDecideSec: 600, rejectGraceSec: 0, maxSubmissions: 1 },
   settlement: { mode: 'guaranteed_on_decision', token: ASSET },
   remedy: { onReject: 'full_refund' },
   disclosure: { level: 'public' },
@@ -416,10 +416,10 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
       expect(r.code).toBe(1);
       expect(r.out).toContain(`refusing: the deployment record's rules contract ${sender.address} has no code on chain 31337`);
     });
-    it('refuses terms signed for the contracts on main (domain 0.7): the phase-one contracts sign under 0.8 (T-358)', async () => {
+    it('refuses terms signed for the contracts on main (domain 0.7): the rules contract signs under 0.9 (T-358)', async () => {
       const r = await cli(args(await termsFile(deal(), (c) => ({ ...without(c, 'id', 'signatures'), schemaVersion: '0.7' })), { dryRun: true }));
       expect(r.code).toBe(1);
-      expect(r.out).toContain(`refusing: the rules contract signs under Holdback 0.8, chain 31337, ${lc(deployment.rules)}, and the terms are signed under Holdback 0.7, chain 31337, ${lc(deployment.rules)}`);
+      expect(r.out).toContain(`refusing: the rules contract signs under Holdback 0.9, chain 31337, ${lc(deployment.rules)}, and the terms are signed under Holdback 0.7, chain 31337, ${lc(deployment.rules)}`);
     });
     it('refuses a contract that is not HoldbackRules at the rules address', async () => {
       const r = await cli(args(await termsFile(deal()), { dryRun: true, deployment: record({ rules: deployment.multicall }) }));

@@ -196,7 +196,7 @@ export async function runChecks(folder: string, options: { work?: string | undef
     const t = filledTerms(config, scope);
     const money = (amount: string) => ({ token: STAND_IN_TOKEN, amount });
     const terms = {
-      schemaVersion: '0.8', clubId: 'stand-in-club', deliverable: t.deliverable, acceptance: t.acceptance, price: money(own ? state!.work!.price : SAMPLE_PRICE_UNITS),
+      schemaVersion: '0.9', clubId: 'stand-in-club', deliverable: t.deliverable, acceptance: t.acceptance, price: money(own ? state!.work!.price : SAMPLE_PRICE_UNITS),
       adjudication: { policyId: 'stand-in-policy', fee: money(typeof t.fee?.amount === 'string' ? t.fee.amount : '1000000') },
       timing: { ...config.timing, maxSubmissions: 1 }, settlement: { mode: 'guaranteed_on_decision', token: STAND_IN_TOKEN }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
     };

@@ -15,7 +15,7 @@ The audit-report template with its optional rubric (T-320). Tidewater delivers t
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x1594…81eE |
 | Seller | tidewater-seller 0xd82b…A923 |
-| Terms | fixtures/terms/audit-report-rubric.yaml (loaded) · commitment 0x39f3…6d3e · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/audit-report-rubric.yaml (loaded) · commitment 0xf2cb…f80c · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x8F95…E41b · fallback bench-b 0x3e1c…BB64 · appeal bench-c 0x23f3…4bAe |
 | Operators | op-1 · op-2 |
 
@@ -47,16 +47,16 @@ The audit-report template with its optional rubric (T-320). Tidewater delivers t
 - **Intake:** plaintext 0xbd9b…f287 · application/json · 5098 bytes (fixtures/data/audit-report/report.json) · hash verified ✓ · normalized
 - **Deterministic checks:** report ✓ · proof ✓ · scope ✓ · coverage ✓ · hidden ✓
 - **Screen:** clean
-- **Panel:** 3 judges from 3 families (policy: 3 seats, at least 2 families) · first-instance template 0xf65c…d11f · rubric 0x0fdb…5167 · seed source: commit-reveal (commitment 0x78fa…92a1, seed 0xfdad…9ee4, recomputed: match)
-  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4/4/4 · input 0x2f8c…cff4
-  - qwen-a · openai-compatible/qwen · placeholder-qwen-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4/4/4 · input 0xac93…4d34
-  - claude-b · anthropic/claude · placeholder-claude-b-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4/4/4 · input 0x0451…6ac9
-- **Aggregate:** accept (weighted score 4.00; 3 pass, 0 fail of 3 valid; pass families claude, gpt, qwen). Reasons: 3 of 3 valid verdicts pass, from 3 families, score at or above 3.
+- **Panel:** 3 judges from 2 families (policy: 3 seats, at least 2 families) · first-instance template 0xf65c…d11f · rubric 0x0fdb…5167 · seed source: commit-reveal (commitment 0x78fa…92a1, seed 0xfdad…9ee4, recomputed: match)
+  - claude-b · anthropic/claude · placeholder-claude-b-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4/4/4 · input 0xa24c…d1ac
+  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4/4/4 · input 0x86e0…1db8
+  - qwen-a · openai-compatible/qwen · placeholder-qwen-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4/4/4 · input 0x6a35…d2f7
+- **Aggregate:** accept (weighted score 4.00; 3 pass, 0 fail of 3 valid; pass families claude, qwen). Reasons: 3 of 3 valid verdicts pass, from 2 families, score at or above 3.
 - **Signed:** accept.
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0xa31c…7d71. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0xdd5d…483e. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

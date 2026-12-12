@@ -19,7 +19,7 @@ export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 export const READ_TIMEOUT_MS = 5000;
 const ENDED = ['Released', 'Refunded', 'Settled'], UNFUNDED = ['Offered', 'AcceptedByAdjudicator', 'Agreed', 'Expired'];
 const TERMS_KEYS = ['schemaVersion', 'clubId', 'rulebookHash', 'buyer', 'seller', 'buyerPaymentAddress', 'sellerPayoutAddress', 'deliverable', 'acceptance', 'price', 'adjudication', 'timing', 'settlement', 'remedy', 'disclosure', 'buyerEncryptionPublicKey', 'nonce', 'createdAt'];
-const TIMING_KEYS = ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy', 'appealWindowSec', 'appealDecideSec', 'maxSubmissions'];
+const TIMING_KEYS = ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec', 'maxSubmissions'];
 const ADJUDICATION_KEYS = ['adjudicator', 'fallbackAdjudicator', 'appealAdjudicator', 'policyId', 'fee', 'registryHash', 'policyHash'];
 
 export class Refused extends Error {
@@ -309,7 +309,7 @@ export class Signer {
     if (!seller.deliverableHashes.includes(jcsHash(t.deliverable))) no('B6', `the deliverable hashes to ${jcsHash(t.deliverable)}, which is not a product this seller is listed for`);
     if (Array.isArray(t.acceptance?.rubric?.criteria) ? t.acceptance.rubric.criteria.length > 0 : t.acceptance?.rubric !== undefined) no('B6', 'the acceptance has a rubric: the signer pays for checked work only');
     if (jcsHash(t.acceptance) !== seller.acceptanceHash) no('B6', `the acceptance hashes to ${jcsHash(t.acceptance)}, not the listed checks ${seller.acceptanceHash}: a check was changed, added or removed`);
-    const same: Array<[string, J, J]> = [['settlement.mode', t.settlement.mode, tm.settlementMode], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec]];
+    const same: Array<[string, J, J]> = [['settlement.mode', t.settlement.mode, tm.settlementMode], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec], ['timing.rejectGraceSec', t.timing.rejectGraceSec, tm.rejectGraceSec]];
     for (const [name, got, want] of same) if (got !== want) no('B6', `${name} is ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
     const w = r.windows, at = (k: string) => ms(t.timing[k], `timing.${k}`), created = ms(t.createdAt, 'createdAt');
     const steps: Array<[string, number, number, number]> = [['offerExpiresAt', at('offerExpiresAt'), created, w.offerExpiresInSec], ['fundBy', at('fundBy'), created, w.fundWithinSec], ['deliverBy', at('deliverBy'), created, w.deliverWithinSec], ['judgeBy', at('judgeBy'), at('deliverBy'), w.judgeWithinSec], ['fallbackBy', at('fallbackBy'), at('judgeBy'), w.fallbackWithinSec]];
@@ -345,7 +345,7 @@ export class Signer {
     }
     if (!known) {
       const margin = this.#pin.chain?.expiryMarginSec ?? SIMCHAIN_EXPIRY_MARGIN_SEC;
-      const entry: Entry = { commitmentId: id, total: total.toString(), signedAt: iso(now), day: iso(now).slice(0, 10), seller: lc(t.seller), payoutAddress: lc(t.sellerPayoutAddress), dealKey: lc(t.buyer), delegation, fundBy: t.timing.fundBy, endsBy: iso(Date.parse(t.timing.fallbackBy) + (t.timing.appealDecideSec + margin) * 1000) };
+      const entry: Entry = { commitmentId: id, total: total.toString(), signedAt: iso(now), day: iso(now).slice(0, 10), seller: lc(t.seller), payoutAddress: lc(t.sellerPayoutAddress), dealKey: lc(t.buyer), delegation, fundBy: t.timing.fundBy, endsBy: iso(Date.parse(t.timing.fallbackBy) + (t.timing.appealDecideSec + t.timing.rejectGraceSec + margin) * 1000) };
       this.#commit({ ...this.#ledger, entries: [...this.#ledger.entries, entry] });
     }
     saw({ digest: checked.digest, replay: Boolean(known) });
@@ -376,7 +376,7 @@ export class Signer {
     if (a.policyId !== rv.policyId || a.fee.amount !== rv.fee) no('S4', 'the adjudication policy or fee is not the pinned one');
     if (t.clubId !== r.clubId || lc(t.rulebookHash) !== r.rulebookHash) no('S4', `the offer is in club ${printable(String(t.clubId))} with another rulebook than the pinned ${r.clubId}`);
     const tm = r.terms;
-    const same: Array<[string, J, J]> = [['schemaVersion', t.schemaVersion, tm.schemaVersion], ['settlement.mode', t.settlement.mode, tm.settlementMode], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec]];
+    const same: Array<[string, J, J]> = [['schemaVersion', t.schemaVersion, tm.schemaVersion], ['settlement.mode', t.settlement.mode, tm.settlementMode], ['remedy.onReject', t.remedy.onReject, tm.onReject], ['disclosure.level', t.disclosure.level, tm.disclosure], ['timing.maxSubmissions', t.timing.maxSubmissions, tm.maxSubmissions], ['timing.appealWindowSec', t.timing.appealWindowSec, tm.appealWindowSec], ['timing.appealDecideSec', t.timing.appealDecideSec, tm.appealDecideSec], ['timing.rejectGraceSec', t.timing.rejectGraceSec, tm.rejectGraceSec]];
     for (const [name, got, want] of same) if (got !== want) no('S4', `${name} is ${printable(JSON.stringify(got))}, not ${JSON.stringify(want)}`);
     const product = r.products.find((p: J) => {
       const bound: { id?: string } = {};
@@ -403,7 +403,7 @@ export class Signer {
     const signature = await this.#selling!.signTypedData(typedOf('CommitmentTerms', t, this.#pin.domain));
     if (!known) {
       const margin = this.#pin.chain?.expiryMarginSec ?? SIMCHAIN_EXPIRY_MARGIN_SEC;
-      const sale: Sale = { commitmentId: id, signedAt: iso(now), day: iso(now).slice(0, 10), buyer: lc(t.buyer), price: t.price.amount, fundBy: t.timing.fundBy, endsBy: iso(Date.parse(t.timing.fallbackBy) + (t.timing.appealDecideSec + margin) * 1000) };
+      const sale: Sale = { commitmentId: id, signedAt: iso(now), day: iso(now).slice(0, 10), buyer: lc(t.buyer), price: t.price.amount, fundBy: t.timing.fundBy, endsBy: iso(Date.parse(t.timing.fallbackBy) + (t.timing.appealDecideSec + t.timing.rejectGraceSec + margin) * 1000) };
       this.#commit({ ...this.#ledger, sales: [...sales, sale] });
     }
     saw({ replay: Boolean(known) });
@@ -597,7 +597,7 @@ export class Signer {
     for (const k of ['registryHash', 'policyHash']) type(t.adjudication[k], 'hex32', `adjudication.${k}`);
     type(t.adjudication.policyId, 'string', 'adjudication.policyId');
     for (const k of ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy']) type(t.timing[k], 'time', `timing.${k}`);
-    for (const k of ['appealWindowSec', 'appealDecideSec', 'maxSubmissions']) type(t.timing[k], 'uint', `timing.${k}`);
+    for (const k of ['appealWindowSec', 'appealDecideSec', 'rejectGraceSec', 'maxSubmissions']) type(t.timing[k], 'uint', `timing.${k}`);
     exact(t.settlement, ['mode', 'token'], 'settlement');
     type(t.settlement.mode, 'string', 'settlement.mode');
     type(t.settlement.token, 'string', 'settlement.token');

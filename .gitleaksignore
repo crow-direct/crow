@@ -153,3 +153,7 @@ c6e2fb5036faa07f408174674b97d7f4c95e04c3:examples/seller-adapter.test.ts:generic
 ff2ac24a42223890bebe3bb60502eeba691aa0fb:test/fork/SepoliaFork.t.sol:generic-api-key:20
 # False positive: an Idempotency-Key literal in the crow#1076 test, renamed in a later commit.
 352f7f7deb71846edac9da14e238b5ccc62369d5:examples/private.test.ts:generic-api-key:224
+# False positives: pinned EIP-712 message digests (domain 0.9) in the binding test, as above; not secrets.
+3785747c931804b776cbe26da7affacaac87f054:packages/core/src/eip712.binding.test.ts:generic-api-key:257
+3785747c931804b776cbe26da7affacaac87f054:packages/core/src/eip712.binding.test.ts:generic-api-key:259
+3785747c931804b776cbe26da7affacaac87f054:packages/core/src/eip712.binding.test.ts:generic-api-key:262

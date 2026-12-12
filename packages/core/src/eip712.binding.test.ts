@@ -48,7 +48,7 @@ export const fixtures: Record<string, UnsignedMessage> = {
     nonce: h('08'),
     expiresAt: at,
   },
-  EarlyAccept: { type: 'EarlyAccept', commitmentId: h('01'), buyer: B, attempt: 1, deliveryHash: h('1d'), nonce: h('09'), expiresAt: at },
+  EarlyAccept: { type: 'EarlyAccept', commitmentId: h('01'), buyer: B, attempt: 1, deliveryHash: h('1d'), afterReject: false, nonce: h('09'), expiresAt: at },
   Decision: {
     type: 'Decision',
     commitmentId: h('01'),
@@ -94,6 +94,7 @@ export const fixtures: Record<string, UnsignedMessage> = {
       { to: '0x9999999999999999999999999999999999999999', amount: tusd('800000000') },
     ],
     releaseKey: true,
+    afterReject: false,
     nonce: h('17'),
     expiresAt: at,
   },
@@ -167,7 +168,7 @@ export const fixtures: Record<string, UnsignedMessage> = {
 };
 
 export const terms: CommitmentTerms = {
-  schemaVersion: '0.8',
+  schemaVersion: '0.9',
   clubId: 'data-services-v1',
   rulebookHash: h('11'),
   buyer: B,
@@ -185,7 +186,7 @@ export const terms: CommitmentTerms = {
     judgeBy: '2026-11-01T10:02:00Z',
     fallbackBy: '2026-11-01T10:04:00Z',
     appealWindowSec: 300,
-    appealDecideSec: 300,
+    appealDecideSec: 300, rejectGraceSec: 0,
     maxSubmissions: 1,
   },
   settlement: { mode: 'guaranteed_on_decision', token: 'tUSD' },
@@ -203,7 +204,7 @@ const encodeTypePins: Record<string, string> = {
   AdjudicatorAcceptance: `AdjudicatorAcceptance(bytes32 commitmentId,address adjudicator,bytes32 seedCommitment,bytes32 policyHash,bytes32 registryHash,TokenAmount fee,TokenAmount bondReserved,bytes32 nonce,uint64 expiresAt)${TOKEN}`,
   FundingAuthorization:
     'FundingAuthorization(string scheme,bytes32 commitmentId,address from,uint256 value,string token,uint64 validAfter,uint64 validBefore,bytes32 nonce,uint64 expiresAt)',
-  EarlyAccept: 'EarlyAccept(bytes32 commitmentId,address buyer,uint8 attempt,bytes32 deliveryHash,bytes32 nonce,uint64 expiresAt)',
+  EarlyAccept: 'EarlyAccept(bytes32 commitmentId,address buyer,uint8 attempt,bytes32 deliveryHash,bool afterReject,bytes32 nonce,uint64 expiresAt)',
   Decision:
     'Decision(bytes32 commitmentId,uint8 attempt,bytes32 deliveryHash,address adjudicator,string role,string outcome,bytes32 seed,bytes32 policyHash,bytes32 registryHash,bytes32 judgmentRecordHash,SealedKey keyForBuyer,string appealGround,Beacon beacon,EncryptedKey[] encryptedKeys,bytes32 nonce,uint64 expiresAt)' +
     'Beacon(string source,uint64 round,bytes32 value,bytes signature)EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)SealedKey(string scheme,string ciphertext)',
@@ -213,7 +214,7 @@ const encodeTypePins: Record<string, string> = {
   Dispute: `Dispute(bytes32 commitmentId,address buyer,uint8 attempt,string grounds,TokenAmount bond,TokenAmount fee,EncryptedKey[] encryptedKeys,bytes32 nonce,uint64 expiresAt)EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)${TOKEN}`,
   Publish: 'Publish(bytes32 commitmentId,string level,bytes32 nonce,uint64 expiresAt)',
   Receipt: 'Receipt(address operator,uint64 eventSeq,bytes32 eventHash,bool hasCommitment,bytes32 commitmentId)',
-  MutualSettlement: 'MutualSettlement(bytes32 commitmentId,bool hasDelivery,bytes32 deliveryHash,Payout[] payouts,bool releaseKey,bytes32 nonce,uint64 expiresAt)Payout(address to,TokenAmount amount)TokenAmount(string token,uint256 amount)',
+  MutualSettlement: 'MutualSettlement(bytes32 commitmentId,bool hasDelivery,bytes32 deliveryHash,Payout[] payouts,bool releaseKey,bool afterReject,bytes32 nonce,uint64 expiresAt)Payout(address to,TokenAmount amount)TokenAmount(string token,uint256 amount)',
   Delivery:
     'Delivery(bytes32 commitmentId,uint8 attempt,Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)Ciphertext(string uri,string sha256,uint64 bytes,string cipher)EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)',
   Appeal: `Appeal(bytes32 commitmentId,string appellant,address appellantAddress,string grounds,TokenAmount bond,uint64 filedAt)${TOKEN}`,
@@ -232,36 +233,36 @@ const encodeTypePins: Record<string, string> = {
     'Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)' +
     'Disclosure(string level)' +
     'Remedy(string onReject)Settlement(string mode,string token)' +
-    'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)' +
+    'Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)' +
     TOKEN,
 };
 
 const digestPins: Record<string, Hex> = {
-  Offer: '0xc6e21e1a59dea35e3db69e6fe0bb403d01ed83b35b8f00dce86cc5450a267043',
-  Agree: '0xd71e8d67e4814c5b3f3e136b61669d0d4046a758d9b8296f44e5cc34ef115e9d',
-  AdjudicatorAcceptance: '0x1d618ff47e79c5d8866dd0203b47d6264651703b88195ae6c1dafd6ec2fa3d34',
-  FundingAuthorization: '0x861bba02d6cd4a9e9c0af6eef931b0cc71e0131728197c2a9e688afeb8915c59',
-  EarlyAccept: '0xe320a9e1e5b563f6712de7f605397e44bb3b2c327d09e5f43974fcf88f091de4',
-  Decision: '0xcbc88b85518085967ff17aa0380fa625be10a3ed4d47d9170ddd93ddf1dca7b6',
-  AgentRevocation: '0xef14c0c06c8ee1c92c42a1d5626121149f46e69bd3b53731912a78c6d3e09922',
-  MemberAdmission: '0x93ec1c5488107a1f4667f6dfda18d076f15243484cbcdc95fb60596b04e3b218',
-  MemberRevocation: '0xcbfde1e289953929b8c71d34a243ed382b551427a3f4e161be105a0fd59eb810',
-  Dispute: '0x9bc11f46154e59dbf11bed04e8ec99ae052308bae6d009c9aa94ae3764b39e8b',
-  Receipt: '0x7fd76f264f42127d85782fdbd4ee63131b9f9751b5fc2c0397e9a11e148aacbb',
-  Publish: '0x4b35150e903160db30d980b6d742e8b9975e312d8942f46907e73df7987090dc',
-  MutualSettlement: '0x82bce7df3f63ca86861d23c57bde6b09149375d6596b292527075ff055075a93',
-  Delivery: '0x88ee48b6faf01a5641d4416fb018c80361a53e3e6fb372e332810551b444ba32',
-  Appeal: '0xce716388f78f157c6dd6ee18572af9daf838cb4a244912f275f19e35bc3f88d1',
-  Mandate: '0x5fa879cce8bda68119b5c417e3c87f5ac642a72adcd81db67baca930dd203e44',
-  TransferAuthorization: '0x068da255be29a635ec06af2b32519aadd21c6183d29c32a329b4fc8720754e87',
-  ReadToken: '0xaf6ff6a1bc7409b783fdaf82074ec496af27435b2d6a3ec02bd8539e833fd082',
-  Delegation: '0x7c3c0b07bb158bebbe63bf9a2425c2990643c02c87e906dee07bf8b178e90928',
-  KeyRegistration: '0xf69f65f7b28d45c092eec9f7b41e5fd19b4e1d0f71198ac2744a3379f82d7710',
-  Request: '0x0b59aa2ce0546f90a91f960514bf873812acfd6c52b8211f08d82409cd958ad9',
-  Deletion: '0xb5d58e9773afada868adb5db786c6a52ce8b61b5accb136730c843c5b5daabd0',
-  DealKey: '0x816e8108168578998e81f87f722285cd5808878ab6ce7dd5e851f89595bbc70b',
-  AdjudicatorRegistration: '0x6bc7c12b513432a57f7c08a80673bbaddf145fe0593a1d35371ed747213b1766',
-  CommitmentTerms: '0x5e8149bb4b432dd21a4e334ccd8c8ca820d76fc09927cf09e16fd7ddeee20498',
+  Offer: '0x4b9df80cb2045a664a409695b754fc3b0d728d79a0e865c75e490ce9eda7f959',
+  Agree: '0xe3a2be33f51399885a6bd03ddfbfd2405adebbda122c0a879a1ed30c117c7bd2',
+  AdjudicatorAcceptance: '0xc00a97f59c30583f5d3297920803b381a7fe48c91274bcb5e1ba0104a8fd76fb',
+  FundingAuthorization: '0x37ead528fc9ca340f609196f30fec36790a16e6bf46642ba7c7efb77dda6b26c',
+  EarlyAccept: '0x1540c02890b5b2bc7a098d06c596b83eac057d68e6a370216c8a05a618c682e2',
+  Decision: '0xff954bb1577e780a3a9a6a63b8204c4263d82d7c06851d3e1d6baa98856bc558',
+  AgentRevocation: '0x2730d59afba109aee2eba69ea1655f6f218da6bf5c18a45730c15ee750e7ef3b',
+  MemberAdmission: '0x2550dcaaf3c1af2d7f14f79ad730532c97dab59d32768f3c96d102c0a891c659',
+  MemberRevocation: '0x0e8117962d79894a0fd7c851424db7fd588742622f04fef7f53705621fc9ef28',
+  Dispute: '0xd1d3de1805e5ecc36d58361bf28bf02b0364c2091cdb32b8c7ff026901fcf4a1',
+  Receipt: '0xbc0337b3d9253f37eaf36e0c6a252cb64dc4d177485c13d1c99dd43d5f5746b3',
+  Publish: '0x82067aaedd24abd2f0f71f6b66a7d5a5bba016d7519ac69793a272e7eb6df97f',
+  MutualSettlement: '0x2612d1b0cb755e57bf90576de323b441fd3f87295ddc833672c5575b41834b8f',
+  Delivery: '0xc0370e77632e068394a1d368c3ffe3b22791362a6f68cbf17f3fe69e0be946d2',
+  Appeal: '0x383ef62f1fee5b1f9ec86a41a96c086c380c4d1ba4edbd19040ff2d404556131',
+  Mandate: '0x924b77d15c4a9694a650500a07c5637c1522f5effeb88324a75e7c3f980f0564',
+  TransferAuthorization: '0x3eca665203e53b01cd10fd2a3054e7273e9e25e1e6883f3444bac2c02c7bca51',
+  ReadToken: '0x3c467d632fda1889df101832133b14f96c65a5facd96accb9d165473d8fae5b3',
+  Delegation: '0x5ef5c933942d428e4ebbe6972d2dcbdd25b87e683dc96cf16db4a34dc2098d2c',
+  KeyRegistration: '0xeda2bb7e69f69df6fa52cfa5d7cb8951f6697cb467817e62f5e58cfb5731e85e',
+  Request: '0xa144e0057e00a2ba4463868de10aaa8c274deb4c1f3d879a4da9ee4cbb8b40eb',
+  Deletion: '0xef75ce443dc40a6fb94dd805080fb4582c31d09d93aa580c959fe5af8a5ee75d',
+  DealKey: '0xbb9350f9ee952d154e64bfa117fb7eeefc253f572e69d0be02207b3d287c5db7',
+  AdjudicatorRegistration: '0x48e3f23712e3427624bdc3506bbb13a2e39a324dd24e786d24774bdc21fa646f',
+  CommitmentTerms: '0x8dbf7df763570dc51c88499e795771fbe1dfdbd13e3b7885c719f8ea007184ca',
 };
 
 type Fields = ReadonlyArray<{ name: string; type: string }>;
@@ -302,7 +303,7 @@ function hashStruct(type: string, data: Record<string, unknown>): Hex {
 const domainSeparator = keccak256(
   encodeAbiParameters(
     [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'address' }],
-    [keccak256(stringToHex('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)')), keccak256(stringToHex('Holdback')), keccak256(stringToHex('0.8')), 31337n, SIMCHAIN_VERIFYING_CONTRACT],
+    [keccak256(stringToHex('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)')), keccak256(stringToHex('Holdback')), keccak256(stringToHex('0.9')), 31337n, SIMCHAIN_VERIFYING_CONTRACT],
   ),
 );
 const handDigest = (primaryType: string, message: Record<string, unknown>): Hex => keccak256(concat(['0x1901', domainSeparator, hashStruct(primaryType, message)]));

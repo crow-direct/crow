@@ -126,6 +126,7 @@ contract Erc6492PrepareTest is Base {
         H.EarlyAccept memory ea = H.EarlyAccept({
             attempt: 1,
             deliveryHash: hx.delivery(id, dv),
+            afterReject: false,
             nonce: keccak256("ea"),
             expiresAt: type(uint64).max,
             signature: ""
@@ -144,6 +145,7 @@ contract Erc6492PrepareTest is Base {
             deliveryHash: bytes32(0),
             payouts: payouts,
             releaseKey: false,
+            afterReject: false,
             nonce: keccak256("mu"),
             expiresAt: type(uint64).max,
             buyerSignature: "",

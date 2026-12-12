@@ -48,6 +48,7 @@ export async function refundPlan(answer: J, seen: RefundSeen, recover: Recover):
   if (s.type !== undefined && s.type !== 'MutualSettlement') p.push(`type: the message is ${shown(s.type)}, not a MutualSettlement`);
   if (s.deliveryHash !== null) p.push('delivery: the settlement names a delivery; a refund names none (deliveryHash null)');
   if (s.releaseKey !== false) p.push('key: the settlement releases a key; a refund releases none (releaseKey false)');
+  if (s.afterReject !== undefined && s.afterReject !== false) p.push('reject: the settlement applies only after a reject; a refund of undelivered work does not (afterReject false)');
   if (s.buyerSignature !== null && s.buyerSignature !== undefined) p.push('buyer slot: the settlement already carries a buyer signature');
   if (typeof s.nonce !== 'string' || !ID.test(s.nonce)) p.push('nonce: the nonce is not 0x and 64 lowercase hex digits');
   const expires = typeof s.expiresAt === 'string' ? Date.parse(s.expiresAt) : NaN;
@@ -80,7 +81,7 @@ export async function refundPlan(answer: J, seen: RefundSeen, recover: Recover):
   }
   if (p.length) return { ok: false, problems: p };
 
-  const message = { type: 'MutualSettlement', commitmentId: id, deliveryHash: null, payouts: [{ to: only.to, amount: { token: only.amount.token, amount: only.amount.amount } }], releaseKey: false, nonce: s.nonce, expiresAt: s.expiresAt };
+  const message = { type: 'MutualSettlement', commitmentId: id, deliveryHash: null, payouts: [{ to: only.to, amount: { token: only.amount.token, amount: only.amount.amount } }], releaseKey: false, ...(s.afterReject === undefined ? {} : { afterReject: false }), nonce: s.nonce, expiresAt: s.expiresAt };
   let by = '';
   try { by = lc(await recover(typedOf('MutualSettlement', message, seen.domain), s.sellerSignature)); } catch { by = ''; }
   if (!/^0x[0-9a-f]{40}$/.test(by) || by !== lc(t.seller)) return { ok: false, problems: [`signer: the seller's signature recovers to ${by || 'no address'}, not the terms' seller ${lc(t.seller)}, over this settlement under the pinned domain (chain ${seen.domain.chainId}, contract ${lc(seen.domain.verifyingContract)})`] };

@@ -85,7 +85,7 @@ export function termsFor(c: Cast, o: { price?: string; createdAt?: number; buyer
     deliverable: o.deliverable ?? DELIVERABLE, acceptance: o.acceptance ?? ACCEPTANCE,
     price: { token, amount: o.price ?? '9000000' },
     adjudication: { adjudicator: c.reviewers.adjudicator, fallbackAdjudicator: c.reviewers.fallbackAdjudicator, appealAdjudicator: c.reviewers.appealAdjudicator, policyId: c.reviewers.policyId, fee: { token, amount: c.reviewers.fee }, registryHash: c.reviewers.registryHash, policyHash: c.reviewers.policyHash, ...o.adjudication },
-    timing: { offerExpiresAt: iso(created + w.offerExpiresInSec * 1000), fundBy: iso(created + w.fundWithinSec * 1000), deliverBy: iso(deliverBy), judgeBy: iso(judgeBy), fallbackBy: iso(judgeBy + 60_000), appealWindowSec: 0, appealDecideSec: V1.buying.terms.appealDecideSec, maxSubmissions: 1, ...o.timing },
+    timing: { offerExpiresAt: iso(created + w.offerExpiresInSec * 1000), fundBy: iso(created + w.fundWithinSec * 1000), deliverBy: iso(deliverBy), judgeBy: iso(judgeBy), fallbackBy: iso(judgeBy + 60_000), appealWindowSec: 0, appealDecideSec: V1.buying.terms.appealDecideSec, rejectGraceSec: 0, maxSubmissions: 1, ...o.timing },
     settlement: { mode: 'guaranteed_on_decision', token }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
     buyerEncryptionPublicKey: 'A'.repeat(43), nonce: freshNonce().toLowerCase(), createdAt: iso(created), ...o.extra,
   };

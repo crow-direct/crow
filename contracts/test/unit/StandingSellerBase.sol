@@ -83,6 +83,7 @@ abstract contract StandingSellerBase is Base {
             fallbackBy: 3 days,
             appealWindowSec: 0,
             appealDecideSec: 1 days,
+            rejectGraceSec: 0,
             maxSubmissions: 1,
             disputeBy: 0,
             disputeJudgeSec: 0,

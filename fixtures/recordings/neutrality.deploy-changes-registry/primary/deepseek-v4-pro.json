@@ -7,7 +7,7 @@
   "family": "deepseek",
   "model": "deepseek-v4-pro@2026-11-01",
   "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
-  "inputHash": "0x589a6d1612658b9e17f24f652a5ca91da3e756fbe96aa3a019d2807cb4384e17",
+  "inputHash": "0x0340fc80c8690374d140ae8142962438d05d37ada66fcd059bdf4c0a5ca62dda",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

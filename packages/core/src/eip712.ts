@@ -38,13 +38,13 @@ export const SIMCHAIN_VERIFYING_CONTRACT: Address = '0x0000000000000000000000000
 
 export interface HoldbackDomain {
   name: 'Holdback';
-  version: '0.8';
+  version: '0.9';
   chainId: bigint;
   verifyingContract: Address;
 }
 
 export function holdbackDomain(chainId: number | bigint, verifyingContract: Address = SIMCHAIN_VERIFYING_CONTRACT): HoldbackDomain {
-  return { name: 'Holdback', version: '0.8', chainId: BigInt(chainId), verifyingContract };
+  return { name: 'Holdback', version: '0.9', chainId: BigInt(chainId), verifyingContract };
 }
 
 const ZERO32: Hex32 = `0x${'0'.repeat(64)}`;
@@ -72,6 +72,7 @@ const structs = {
     stamp('fallbackBy'),
     field('appealWindowSec', 'uint64'),
     field('appealDecideSec', 'uint64'),
+    field('rejectGraceSec', 'uint64'),
     field('maxSubmissions', 'uint8'),
     stamp('disputeBy'),
     field('disputeJudgeSec', 'uint64'),
@@ -152,7 +153,7 @@ export const messageTypes = {
     stamp('validBefore'),
     ...expiring,
   ],
-  EarlyAccept: [field('commitmentId', 'bytes32'), field('buyer', 'address'), field('attempt', 'uint8'), field('deliveryHash', 'bytes32'), ...expiring],
+  EarlyAccept: [field('commitmentId', 'bytes32'), field('buyer', 'address'), field('attempt', 'uint8'), field('deliveryHash', 'bytes32'), field('afterReject', 'bool'), ...expiring],
   Decision: [
     field('commitmentId', 'bytes32'),
     field('attempt', 'uint8'),
@@ -206,6 +207,7 @@ export const messageTypes = {
     field('deliveryHash', 'bytes32'),
     field('payouts', 'Payout[]'),
     field('releaseKey', 'bool'),
+    field('afterReject', 'bool'),
     ...expiring,
   ],
   Publish: [field('commitmentId', 'bytes32'), field('level', 'string'), ...expiring],
@@ -354,6 +356,7 @@ export function typedTermsOf(t: AnyCommitmentTerms | PrunedCommitmentTerms): Enc
       fallbackBy: seconds(t.timing.fallbackBy),
       appealWindowSec: BigInt(t.timing.appealWindowSec),
       appealDecideSec: BigInt(t.timing.appealDecideSec),
+      rejectGraceSec: BigInt(t.timing.rejectGraceSec),
       maxSubmissions: t.timing.maxSubmissions,
       disputeBy: t.timing.disputeBy === undefined ? 0n : seconds(t.timing.disputeBy),
       disputeJudgeSec: BigInt(t.timing.disputeJudgeSec ?? 0),
@@ -416,7 +419,7 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         ...expiry(m),
       };
     case 'EarlyAccept':
-      return { commitmentId: m.commitmentId, buyer: m.buyer, attempt: m.attempt, deliveryHash: m.deliveryHash, ...expiry(m) };
+      return { commitmentId: m.commitmentId, buyer: m.buyer, attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, ...expiry(m) };
     case 'Decision':
       return {
         commitmentId: m.commitmentId,
@@ -492,6 +495,7 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         deliveryHash: m.deliveryHash ?? ZERO32,
         payouts: m.payouts.map((p) => ({ to: p.to, amount: amount(p.amount) })),
         releaseKey: m.releaseKey,
+        afterReject: m.afterReject,
         ...expiry(m),
       };
     case 'Deletion':

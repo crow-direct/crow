@@ -143,6 +143,7 @@ export interface Timing {
   fallbackBy: Timestamp;
   appealWindowSec: number;
   appealDecideSec: number;
+  rejectGraceSec: number;
   maxSubmissions: 1;
   disputeBy?: Timestamp;
   disputeJudgeSec?: number;
@@ -150,7 +151,7 @@ export interface Timing {
 }
 
 export interface CommitmentTerms {
-  schemaVersion: '0.8';
+  schemaVersion: '0.9';
   clubId: string;
   rulebookHash: Hex32;
   buyer: Address;
@@ -245,6 +246,7 @@ export interface EarlyAccept extends MessageBase {
   signature: PartySignature;
   attempt: number;
   deliveryHash: Hex32;
+  afterReject: boolean;
 }
 
 export type AdjudicatorRole = 'primary' | 'fallback' | 'appeal';
@@ -410,6 +412,7 @@ export interface MutualSettlement {
   deliveryHash: Hex32 | null;
   payouts: Payout[];
   releaseKey: boolean;
+  afterReject: boolean;
   nonce: Hex32;
   expiresAt: Timestamp;
   buyerSignature: PartySignature;

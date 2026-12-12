@@ -298,7 +298,7 @@ describe("seller adapter: a check Crow's checks refuse (crow#1092)", () => {
 describe('buyer signer: differencesOf', () => {
   const a = { id: 'a', type: 'contains', required: true, value: '0xDEADBEEF' };
   const b = { id: 'b', type: 'contains', required: true, value: 'x' };
-  const windows = { offerExpiresInSec: 1, fundWithinSec: 1, deliverWithinSec: 1, judgeWithinSec: 1, fallbackWithinSec: 1, appealWindowSec: 1, appealDecideSec: 1 };
+  const windows = { offerExpiresInSec: 1, fundWithinSec: 1, deliverWithinSec: 1, judgeWithinSec: 1, fallbackWithinSec: 1, appealWindowSec: 1, appealDecideSec: 1, rejectGraceSec: 0 };
   const offer = (checks: J[]) => ({ deliverable: { kind: 'document' }, checks, rubric: { criteria: [], passThreshold: 0 }, windows, fees: {} }) as J;
   const defaults = { deliverable: { kind: 'document' }, checks: [a, b], timing: {} };
 

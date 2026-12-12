@@ -110,6 +110,8 @@ export const PHASE_ONE_NO_APPEAL =
 export const APPEAL_WINDOW_PROBLEM =
   'timing.appealWindowSec must be 0: there is no party appeal, so the first decision is final, and the phase-one contracts refuse any other appeal window (ADR-0033 §2b, crow-spec ADR-0072)';
 
+export const REJECT_GRACE_PROBLEM = 'timing.rejectGraceSec must be 0: this settlement refunds a reject at once (ADR-0048)';
+
 export type EscrowEvent =
   | { type: 'adjudicator_accept'; at: Timestamp; message: AdjudicatorAcceptance }
   | { type: 'agree'; at: Timestamp; message: Agree; buyerScope: Scope; spentToday: TokenAmount; memberAdmitted: boolean }
@@ -191,6 +193,7 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   if (!isPruned(commitment) && (level === 'public') === isSealed(terms)) return fail('invalid_terms', level === 'public' ? 'a public commitment carries its bodies in the clear, not privateTerms' : `a ${level} commitment carries its bodies only as privateTerms`);
 
   if (terms.timing.appealWindowSec !== 0) return fail('invalid_terms', APPEAL_WINDOW_PROBLEM);
+  if (terms.timing.rejectGraceSec !== 0) return fail('invalid_terms', REJECT_GRACE_PROBLEM);
   const timing = validateTiming(terms.timing, rulebook);
   if (!timing.ok) return timing;
   if (input.profile === 'phase_one') {
@@ -470,6 +473,7 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
   }
   const live = messageLive(m, e.at);
   if (!live.ok) return live;
+  if (m.afterReject) return fail('invalid_terms', REJECT_FIRST);
   const posted = s.kind === 'Held' ? s.returned : s.delivery;
   if (s.kind === 'Held' && (!posted || takesLateWork(s, m, e.at))) {
     const late = lateDelivery(s, m, e.delivery);
@@ -498,9 +502,12 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
 const wrongState = (s: EscrowState, e: EscrowEvent): R => fail('invalid_state', `${e.type} is not allowed in ${s.kind}`);
 const tooEarly = (deadline: Timestamp): R => fail('invalid_state', `deadline ${deadline} has not passed`);
 
+export const REJECT_FIRST = 'afterReject is true, and no reject holds the price: sign a message for after a reject only once the deal is Rejected (ADR-0048)';
+
 function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delivery, m: EarlyAccept, at: Timestamp): R {
   if (!sameAddress(m.buyer, s.terms.buyer)) return fail('invalid_signature', 'early acceptance is not from the buyer');
   if (m.commitmentId !== s.id || m.attempt !== d.attempt) return fail('invalid_terms', 'early acceptance is for another commitment or attempt');
+  if (m.afterReject) return fail('invalid_terms', REJECT_FIRST);
   const named = namesTheDelivery(m, d);
   if (!named.ok) return named;
   const live = messageLive(m, at);

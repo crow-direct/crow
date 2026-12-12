@@ -88,6 +88,7 @@ export class AtlasAgent {
         { to: commitment.buyer, amount: split.value.remainder },
       ].filter((p) => p.amount.amount !== '0'),
       releaseKey: true,
+      afterReject: false,
       nonce: this.world.ctx.rng.hex32(),
       expiresAt: plusSeconds(this.world.now(), 3600),
     };

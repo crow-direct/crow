@@ -1,13 +1,13 @@
 {
   "format": "holdback.recording/v1",
-  "scenario": "neutrality.adjudicator-offline",
+  "scenario": "neutrality.adjudicator-silent-before-judging",
   "role": "fallback",
-  "judgeId": "gpt-b",
+  "judgeId": "qwen-a",
   "provider": "openai-compatible",
-  "family": "gpt",
-  "model": "placeholder-gpt-b-20260601",
+  "family": "qwen",
+  "model": "placeholder-qwen-a-20260601",
   "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
-  "inputHash": "0x629037bd23d26ba631aaa6b26041a89792d5d634892553b026d05e5c8b9944e6",
+  "inputHash": "0x56181ef073b1ac9bf48439d1a60da8984202f710714861304c46cc62ff9d528f",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

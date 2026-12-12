@@ -20,7 +20,7 @@ const MULTICALL = '0xca11bde05977b3631167028862be2a173976ca11';
 const ctx = (over: Partial<PrepareContext> = {}): PrepareContext =>
   ({
     phaseOne: true,
-    domain: { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: RULES },
+    domain: { name: 'Holdback', version: '0.9', chainId: 31337, verifyingContract: RULES },
     now: () => '2026-11-12T00:00:00Z',
     club: (id: string) => (id === club.id ? { ...club, rulebookHash: rulebookHash(club.rulebook) } : undefined),
     registration: async () => ({ policy: { id: 'bench-a/p1' }, policyHash: example['adjudication'].policyHash, registry: { hash: example['adjudication'].registryHash }, fee: { min: tusd('50000000') } }),

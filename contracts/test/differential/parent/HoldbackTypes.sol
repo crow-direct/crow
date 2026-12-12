@@ -21,6 +21,7 @@ library HoldbackTypes {
         uint64 fallbackBy;
         uint64 appealWindowSec;
         uint64 appealDecideSec;
+        uint64 rejectGraceSec;
         uint8 maxSubmissions;
         uint64 disputeBy;
         uint64 disputeJudgeSec;
@@ -111,6 +112,7 @@ library HoldbackTypes {
     struct EarlyAccept {
         uint8 attempt;
         bytes32 deliveryHash; // the delivery the buyer opened (ADR-0029)
+        bool afterReject;
         bytes32 nonce;
         uint64 expiresAt;
         bytes signature;
@@ -136,6 +138,7 @@ library HoldbackTypes {
         bytes32 deliveryHash;
         Payout[] payouts;
         bool releaseKey;
+        bool afterReject;
         bytes32 nonce;
         uint64 expiresAt;
         bytes buyerSignature;
@@ -158,7 +161,7 @@ library HoldbackTypes {
     string internal constant ADJUDICATION_T =
         "Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)";
     string internal constant TIMING_T =
-        "Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
+        "Timing(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
     string internal constant SETTLEMENT_T = "Settlement(string mode,string token)";
 
     bytes32 internal constant TOKEN_AMOUNT_TYPEHASH = keccak256(bytes(TOKEN_AMOUNT_T));
@@ -188,7 +191,7 @@ library HoldbackTypes {
         keccak256("Agree(bytes32 commitmentId,address buyer,bytes32 nonce,uint64 expiresAt)");
     bytes32 internal constant EARLY_ACCEPT_TYPEHASH =
         keccak256(
-            "EarlyAccept(bytes32 commitmentId,address buyer,uint8 attempt,bytes32 deliveryHash,bytes32 nonce,uint64 expiresAt)"
+            "EarlyAccept(bytes32 commitmentId,address buyer,uint8 attempt,bytes32 deliveryHash,bool afterReject,bytes32 nonce,uint64 expiresAt)"
         );
     bytes32 internal constant SEALED_KEY_TYPEHASH = keccak256("SealedKey(string scheme,string ciphertext)");
     bytes32 internal constant BEACON_TYPEHASH =
@@ -214,7 +217,7 @@ library HoldbackTypes {
         keccak256(abi.encodePacked("Payout(address to,TokenAmount amount)", TOKEN_AMOUNT_T));
     bytes32 internal constant MUTUAL_TYPEHASH = keccak256(
         abi.encodePacked(
-            "MutualSettlement(bytes32 commitmentId,bool hasDelivery,bytes32 deliveryHash,Payout[] payouts,bool releaseKey,bytes32 nonce,uint64 expiresAt)",
+            "MutualSettlement(bytes32 commitmentId,bool hasDelivery,bytes32 deliveryHash,Payout[] payouts,bool releaseKey,bool afterReject,bytes32 nonce,uint64 expiresAt)",
             "Payout(address to,TokenAmount amount)",
             TOKEN_AMOUNT_T
         )
@@ -305,7 +308,7 @@ library HoldbackTypes {
     }
 
     function earlyAcceptHash(bytes32 id, address buyer, EarlyAccept calldata m) internal pure returns (bytes32) {
-        return keccak256(abi.encode(EARLY_ACCEPT_TYPEHASH, id, buyer, m.attempt, m.deliveryHash, m.nonce, m.expiresAt));
+        return keccak256(abi.encode(EARLY_ACCEPT_TYPEHASH, id, buyer, m.attempt, m.deliveryHash, m.afterReject, m.nonce, m.expiresAt));
     }
 
     function deliveryHash(bytes32 id, Delivery calldata d) internal pure returns (bytes32) {
@@ -390,6 +393,7 @@ library HoldbackTypes {
                 m.deliveryHash,
                 keccak256(abi.encodePacked(items)),
                 m.releaseKey,
+                m.afterReject,
                 m.nonce,
                 m.expiresAt
             )

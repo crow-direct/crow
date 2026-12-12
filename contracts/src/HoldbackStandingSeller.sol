@@ -30,7 +30,7 @@ contract HoldbackStandingSeller is EIP712, IHoldbackStandingSeller {
 
     // EIP-712 types: the template's own, and the terms' nested types it shares (HoldbackTypes).
     string internal constant TIMING_OFFSETS_T =
-        "TimingOffsets(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
+        "TimingOffsets(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint64 rejectGraceSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
     string internal constant CIPHERTEXT_T = "Ciphertext(string uri,string sha256,uint64 bytes,string cipher)";
     string internal constant STANDING_DELIVERY_T =
         "StandingDelivery(Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)";
@@ -54,13 +54,13 @@ contract HoldbackStandingSeller is EIP712, IHoldbackStandingSeller {
     bytes32 internal constant REVOKE_TYPEHASH = keccak256("Revoke(bytes32 templateHash)");
     bytes32 internal constant RETIRE_TYPEHASH = keccak256("Retire()");
 
-    /// @dev The rules contract's EIP-712 domain, name "Holdback" and version "0.8" (as in
+    /// @dev The rules contract's EIP-712 domain, name "Holdback" and version "0.9" (as in
     ///      `HoldbackRules._domainNameAndVersion`), rebuilt for the template's `rules` address so that no code at that
     ///      address is called (red team H-1).
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 internal constant RULES_NAME_HASH = keccak256("Holdback");
-    bytes32 internal constant RULES_VERSION_HASH = keccak256("0.8");
+    bytes32 internal constant RULES_VERSION_HASH = keccak256("0.9");
 
     /// @dev The struct hash of the terms' `Disclosure("public")`: standing offers are public deals (ADR-0040 §7).
     bytes32 internal constant PUBLIC_DISCLOSURE_HASH =
@@ -221,6 +221,7 @@ contract HoldbackStandingSeller is EIP712, IHoldbackStandingSeller {
                 fallbackBy: _after(at, off.fallbackBy),
                 appealWindowSec: off.appealWindowSec,
                 appealDecideSec: off.appealDecideSec,
+                rejectGraceSec: off.rejectGraceSec,
                 maxSubmissions: off.maxSubmissions,
                 disputeBy: off.disputeBy == 0 ? 0 : _after(at, off.disputeBy),
                 disputeJudgeSec: off.disputeJudgeSec,

@@ -117,7 +117,7 @@ function commitmentRules(c: AnyCommitment): string | undefined {
   const max: number = c.timing.maxSubmissions;
   if (mode !== 'guaranteed_on_decision') return `settlement.mode ${mode} is not supported in Phase 1 (guaranteed_on_decision only)`;
   if (max !== 1) return `timing.maxSubmissions ${max} is not supported in Phase 1 (1 only)`;
-  for (const key of ['appealWindowSec', 'appealDecideSec'] as const) {
+  for (const key of ['appealWindowSec', 'appealDecideSec', 'rejectGraceSec'] as const) {
     if (c.timing[key] > UINT32_MAX) return `timing.${key} ${c.timing[key]} exceeds ${UINT32_MAX}`;
   }
   if (!(Date.parse(c.createdAt) < Date.parse(c.timing.offerExpiresAt))) return 'createdAt must be before timing.offerExpiresAt';

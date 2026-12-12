@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.24/appeal.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.25/appeal.schema.json",
   "title": "Appeal",
   "type": "object",
   "required": [

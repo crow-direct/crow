@@ -360,14 +360,14 @@ describe('operator fee: the agent checks the fee slot against the published sche
 describe('the holder of a payment address checks the funding file alone, from the terms and its own pinned deployment (ADR-0033 §3, §10)', () => {
   const at = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Hex;
   const chain: ChainPin = { tokenDomain: { name: 'Test USDC', version: '2', chainId: 11_155_111, verifyingContract: at(0x70) }, escrow: at(0xe5), collector: at(0xc0), rules: at(0x91), expiryMarginSec: 86_400 };
-  const domain = { name: 'Holdback' as const, version: '0.8', chainId: 11_155_111, verifyingContract: at(0x91) };
+  const domain = { name: 'Holdback' as const, version: '0.9', chainId: 11_155_111, verifyingContract: at(0x91) };
   const payer = at(0xa1), buyerKey = at(0xb1);
   const terms: J = {
-    schemaVersion: '0.8', clubId: 'demo-club', rulebookHash: `0x${'11'.repeat(32)}`, buyer: buyerKey, seller: at(0x51), buyerPaymentAddress: payer, sellerPayoutAddress: at(0x52),
+    schemaVersion: '0.9', clubId: 'demo-club', rulebookHash: `0x${'11'.repeat(32)}`, buyer: buyerKey, seller: at(0x51), buyerPaymentAddress: payer, sellerPayoutAddress: at(0x52),
     deliverable: { kind: 'dataset', description: 'rows', format: 'text/csv' }, acceptance: { deterministicChecks: [], rubric: { criteria: [], passThreshold: 0 } },
     price: { token: at(0x70), amount: '25000000' },
     adjudication: { adjudicator: at(0xd1), fallbackAdjudicator: at(0xd2), appealAdjudicator: at(0xd3), policyId: 'p', fee: { token: at(0x70), amount: '1000000' }, registryHash: `0x${'22'.repeat(32)}`, policyHash: `0x${'33'.repeat(32)}` },
-    timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-13T10:00:00Z', judgeBy: '2026-11-13T10:05:00Z', fallbackBy: '2026-11-13T10:10:00Z', appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
+    timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-13T10:00:00Z', judgeBy: '2026-11-13T10:05:00Z', fallbackBy: '2026-11-13T10:10:00Z', appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: at(0x70) }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' }, buyerEncryptionPublicKey: 'k', nonce: `0x${'44'.repeat(32)}`, createdAt: '2026-11-12T10:00:00Z',
   };
   const fileFor = (t: J, c: ChainPin) => typedDataFile({

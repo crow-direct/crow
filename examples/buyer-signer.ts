@@ -62,8 +62,8 @@ export type Expect = {
   registryHash?: string;
   disclosure?: string;
 };
-export type Window = 'offerExpiresInSec' | 'fundWithinSec' | 'deliverWithinSec' | 'judgeWithinSec' | 'fallbackWithinSec' | 'appealWindowSec' | 'appealDecideSec';
-const WINDOWS: Window[] = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'];
+export type Window = 'offerExpiresInSec' | 'fundWithinSec' | 'deliverWithinSec' | 'judgeWithinSec' | 'fallbackWithinSec' | 'appealWindowSec' | 'appealDecideSec' | 'rejectGraceSec';
+const WINDOWS: Window[] = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec'];
 export type Defaults = {
   deliverable: J; checks: J[]; rubric?: J; timing: Partial<Record<Window, number>>; fee?: Money;
   adjudicators?: Partial<Offer['adjudicators']>;
@@ -255,7 +255,8 @@ export function differencesOf(defaults: Defaults, offer: Offer): Difference[] {
   if (jcs(common(defaults.checks, offer.checks)) !== jcs(common(offer.checks, defaults.checks))) out.push({ field: 'checks', old: ids(defaults.checks), new: ids(offer.checks) });
   add('rubric', defaults.rubric ?? EMPTY_RUBRIC, offer.rubric);
   if (defaults.fee) add('fees.adjudication', defaults.fee, offer.fees.adjudication);
-  for (const w of WINDOWS) if (defaults.timing[w] !== undefined) add(`deadlines.${w}`, defaults.timing[w], offer.windows[w]);
+  const agreed: Partial<Record<Window, number>> = { rejectGraceSec: 0, ...defaults.timing };
+  for (const w of WINDOWS) if (agreed[w] !== undefined) add(`deadlines.${w}`, agreed[w], offer.windows[w]);
   if (defaults.maxSubmissions !== undefined) add('deadlines.maxSubmissions', defaults.maxSubmissions, offer.maxSubmissions);
   for (const role of ['primary', 'fallback', 'appeal'] as const) {
     const d = defaults.adjudicators?.[role];
@@ -555,7 +556,7 @@ export class BuyerSigner {
     const t = terms.timing, at = (s: J) => Date.parse(String(s)) / 1000;
     const windows: Record<Window, number> = {
       offerExpiresInSec: at(t.offerExpiresAt) - at(terms.createdAt), fundWithinSec: at(t.fundBy) - at(terms.createdAt), deliverWithinSec: at(t.deliverBy) - at(terms.createdAt),
-      judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec,
+      judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec, rejectGraceSec: t.rejectGraceSec,
     };
     const offer: Offer = {
       commitmentId: id, seller: String(terms.seller).toLowerCase(), price,

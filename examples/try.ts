@@ -215,8 +215,8 @@ async function main() {
     const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
     if (signer.toLowerCase() !== deal.seller) refuse("the seller's signature does not recover to the seller");
     const t = terms.timing, secs = (x: string) => Date.parse(x) / 1000;
-    const windows: Record<string, number> = { deliverBy: secs(t.deliverBy) - secs(terms.createdAt), judge: secs(t.judgeBy) - secs(t.deliverBy), fallback: secs(t.fallbackBy) - secs(t.judgeBy), appealWindow: Number(t.appealWindowSec), appealDecide: Number(t.appealDecideSec) };
-    for (const [name, max] of Object.entries(SELLER_WINDOWS)) if (!(windows[name]! <= max)) refuse(`the offer's ${name} window is ${windows[name]} s, longer than the ${max} s this buyer accepts from the test seller`);
+    const windows: Record<string, number> = { deliverBy: secs(t.deliverBy) - secs(terms.createdAt), judge: secs(t.judgeBy) - secs(t.deliverBy), fallback: secs(t.fallbackBy) - secs(t.judgeBy), appealWindow: Number(t.appealWindowSec), appealDecide: Number(t.appealDecideSec), rejectGrace: Number(t.rejectGraceSec) };
+    for (const [name, max] of Object.entries({ rejectGrace: 0, ...SELLER_WINDOWS })) if (!(windows[name]! <= max)) refuse(`the offer's ${name} window is ${windows[name]} s, longer than the ${max} s this buyer accepts from the test seller`);
     if (Number(t.maxSubmissions) !== 1) refuse(`the offer allows ${t.maxSubmissions} deliveries, not 1`);
     reclaimAt = t.deliverBy;
   } else {

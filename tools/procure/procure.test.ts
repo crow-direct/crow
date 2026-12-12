@@ -1965,7 +1965,7 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
   const accounts = (): Promise<J> => import(req.resolve('viem/accounts'));
   const VAULT = '0x65cc00000000000000000000000000000000a241';
   const TOKEN = `0x${'7c'.repeat(20)}`;
-  const DOMAIN = { name: 'Holdback' as const, version: '0.8', chainId: 11155111, verifyingContract: `0x${'4b'.repeat(20)}` as `0x${string}` };
+  const DOMAIN = { name: 'Holdback' as const, version: '0.9', chainId: 11155111, verifyingContract: `0x${'4b'.repeat(20)}` as `0x${string}` };
   const SELLER_KEY = `0x${'51'.repeat(32)}` as const;
   const OTHER_KEY = `0x${'52'.repeat(32)}` as const;
   const NOW_MS = Date.parse('2026-12-10T12:00:00Z');

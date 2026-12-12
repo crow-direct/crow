@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "0.8",
+  "schemaVersion": "0.9",
   "id": "0x2b4e8f1c7d9a3b5e6f0a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
   "clubId": "data-services-v1",
   "rulebookHash": "0xb70959b8b5a5a9d365df7471120396553ed1bc0bff83059e4862e6d11b36a556",
@@ -31,6 +31,7 @@
     "fallbackBy": "2026-11-02T10:04:00Z",
     "appealWindowSec": 0,
     "appealDecideSec": 300,
+    "rejectGraceSec": 0,
     "maxSubmissions": 1
   },
   "settlement": {

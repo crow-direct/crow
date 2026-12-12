@@ -673,7 +673,7 @@ export class StubSettlement {
   private stubTerms(seller: string, now: Timestamp): CommitmentTerms {
     const { adjudicators } = this.scenario;
     return {
-      schemaVersion: '0.8',
+      schemaVersion: '0.9',
       clubId: STUB_CLUB_ID,
       rulebookHash: rulebookHash(STUB_RULEBOOK),
       buyer: this.address(this.scenario.parties.buyer),
@@ -700,6 +700,7 @@ export class StubSettlement {
         fallbackBy: plus(now, 3600 + 1200),
         appealWindowSec: 0,
         appealDecideSec: 300,
+        rejectGraceSec: 0,
         maxSubmissions: 1,
       },
       settlement: { mode: 'guaranteed_on_decision', token: TOKEN },
@@ -1098,6 +1099,7 @@ export class StubSettlement {
       buyer: this.address(buyer),
       attempt,
       deliveryHash: named,
+      afterReject: false,
       nonce: this.nonceFor(buyer, 'msg'),
       expiresAt: c.terms.timing.judgeBy,
     } as const);
@@ -1129,6 +1131,7 @@ export class StubSettlement {
       deliveryHash: named,
       payouts: Object.entries(payouts).map(([name, amount]) => ({ to: this.address(name), amount: this.money(amount) })),
       releaseKey,
+      afterReject: false,
       nonce: this.ctx.rng.hex32(),
       expiresAt: plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY),
     };

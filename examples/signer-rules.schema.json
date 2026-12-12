@@ -455,7 +455,8 @@
         "disclosure",
         "maxSubmissions",
         "appealWindowSec",
-        "appealDecideSec"
+        "appealDecideSec",
+        "rejectGraceSec"
       ],
       "properties": {
         "schemaVersion": {
@@ -481,6 +482,9 @@
           "$ref": "#/$defs/seconds"
         },
         "appealDecideSec": {
+          "$ref": "#/$defs/seconds"
+        },
+        "rejectGraceSec": {
           "$ref": "#/$defs/seconds"
         }
       }

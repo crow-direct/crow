@@ -6,7 +6,7 @@
 # tests/audit-report-template.test.ts holds this file's deliverable and checks equal to audit-report.yaml's,
 # and its rubric equal to the one in spec/examples/commitment.audit-report.example.json. Change
 # audit-report.yaml first, then copy the change here.
-schemaVersion: "0.8"
+schemaVersion: "0.9"
 clubId: data-services-v1
 deliverable:
   kind: document
@@ -177,6 +177,7 @@ timing:
   fallbackWithinSec: 120
   appealWindowSec: 0
   appealDecideSec: 300
+  rejectGraceSec: 0
   maxSubmissions: 1
 settlement: { mode: guaranteed_on_decision, token: tUSD }
 remedy: { onReject: full_refund }

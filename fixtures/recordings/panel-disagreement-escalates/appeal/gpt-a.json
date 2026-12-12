@@ -7,7 +7,7 @@
   "family": "gpt",
   "model": "placeholder-gpt-a-20260601",
   "promptTemplateHash": "0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc",
-  "inputHash": "0x1817482b4f1589a36dbbde6bfbaac248f1f7a6497c02cabc648d44e0f147ab6f",
+  "inputHash": "0x5079b3aa586e1e5ec0bc13671a1e35c02eddfe266f60762fc6bd7ca474be8a23",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

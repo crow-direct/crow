@@ -30,7 +30,7 @@ const TIMING: Timing = {
   judgeBy: '2026-11-06T11:10:00Z',
   fallbackBy: '2026-11-06T11:20:00Z',
   appealWindowSec: 300,
-  appealDecideSec: 600,
+  appealDecideSec: 600, rejectGraceSec: 0,
   maxSubmissions: 1,
 };
 const book = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, terms: { timing: TIMING }, ...extra }) as unknown as EscrowState;

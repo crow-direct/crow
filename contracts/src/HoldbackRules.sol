@@ -176,7 +176,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (
             tm.offerExpiresAt >= tm.fundBy || tm.fundBy >= tm.deliverBy || tm.deliverBy >= tm.judgeBy
                 || tm.judgeBy >= tm.fallbackBy || tm.maxSubmissions != ONLY_ATTEMPT || tm.appealDecideSec == 0
-                || tm.appealWindowSec != 0 || tm.disputeBy != 0 || tm.disputeJudgeSec != 0 || tm.disputeFallbackSec != 0
+                || tm.appealWindowSec != 0 || tm.rejectGraceSec != 0 || tm.disputeBy != 0 || tm.disputeJudgeSec != 0 || tm.disputeFallbackSec != 0
         ) {
             revert InvalidMessage();
         }
@@ -375,6 +375,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         Stage s = d.stage;
         if (s != Stage.Held && s != Stage.Delivered) revert WrongStage(s);
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
+        if (m.afterReject) revert InvalidMessage();
         _requireSigned(t.buyer, H.earlyAcceptHash(id, t.buyer, m), m.signature);
         bytes32 dh = H.deliveryHash(id, dv);
         if (s == Stage.Held && dh != deliveryHashOf[id]) {
@@ -409,6 +410,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
             revert WrongStage(s);
         }
         if (block.timestamp >= m.expiresAt) revert MessageExpired();
+        if (m.afterReject) revert InvalidMessage();
         if (!m.hasDelivery && (m.releaseKey || m.deliveryHash != bytes32(0) || s != Stage.Held)) {
             revert InvalidMessage();
         }
@@ -622,8 +624,8 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         }
     }
 
-    /// @dev The EIP-712 domain: name "Holdback", version "0.8".
+    /// @dev The EIP-712 domain: name "Holdback", version "0.9".
     function _domainNameAndVersion() internal pure override returns (string memory, string memory) {
-        return ("Holdback", "0.8");
+        return ("Holdback", "0.9");
     }
 }

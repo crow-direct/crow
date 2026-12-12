@@ -68,6 +68,7 @@ export function termsView(t: AnyCommitmentTerms) {
       fallbackBy: BigInt(timing['fallbackBy']!),
       appealWindowSec: BigInt(timing['appealWindowSec']!),
       appealDecideSec: BigInt(timing['appealDecideSec']!),
+      rejectGraceSec: BigInt(timing['rejectGraceSec']!),
       maxSubmissions: Number(timing['maxSubmissions']),
       disputeBy: BigInt(timing['disputeBy']!),
       disputeJudgeSec: BigInt(timing['disputeJudgeSec']!),
@@ -118,7 +119,7 @@ export const NO_KEY = { scheme: '', ciphertext: '', unlockKindHash: str(''), unl
 
 export const acceptanceView = (a: AdjudicatorAcceptance) => ({ seedCommitment: a.seedCommitment, bondReserved: BigInt(a.bondReserved.amount), nonce: a.nonce, expiresAt: enc<{ expiresAt: bigint }>(a).expiresAt, signature: a.signature });
 export const agreeView = (a: Agree) => ({ nonce: a.nonce, expiresAt: enc<{ expiresAt: bigint }>(a).expiresAt, signature: a.signature });
-export const earlyAcceptView = (m: EarlyAccept) => ({ attempt: m.attempt, deliveryHash: m.deliveryHash, nonce: m.nonce, expiresAt: enc<{ expiresAt: bigint }>(m).expiresAt, signature: m.signature });
+export const earlyAcceptView = (m: EarlyAccept) => ({ attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, nonce: m.nonce, expiresAt: enc<{ expiresAt: bigint }>(m).expiresAt, signature: m.signature });
 
 export function decisionView(m: Decision) {
   const e = enc<{ beacon: { source: string; round: bigint; value: Hex32; signature: Hex }; expiresAt: bigint }>(m);
@@ -150,6 +151,7 @@ export function mutualView(m: MutualSettlement) {
     deliveryHash: m.deliveryHash ?? (`0x${'00'.repeat(32)}` as Hex32),
     payouts: m.payouts.map((p) => ({ to: getAddress(p.to), amount: BigInt(p.amount.amount) })),
     releaseKey: m.releaseKey,
+    afterReject: m.afterReject,
     nonce: m.nonce,
     expiresAt: e.expiresAt,
     buyerSignature: m.buyerSignature,
@@ -192,7 +194,7 @@ export interface PaymentInfo {
 }
 
 export function paymentInfo(t: TermsView, rules: Address, commitmentId: Hex32, expiryMargin: bigint): PaymentInfo {
-  const expiry = Number(t.timing.fallbackBy + t.timing.appealDecideSec + expiryMargin);
+  const expiry = Number(t.timing.fallbackBy + t.timing.appealDecideSec + t.timing.rejectGraceSec + expiryMargin);
   return {
     operator: rules,
     payer: t.buyerPaymentAddress,

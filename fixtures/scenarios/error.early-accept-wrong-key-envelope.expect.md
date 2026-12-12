@@ -15,7 +15,7 @@ Sim batch 1, F2; decided by D32 (ADR-0012 amended). Tidewater seals Atlas's cont
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xB4fB…f4B4 |
 | Seller | tidewater-seller 0xB63d…58A7 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x57e4…0704 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x9747…ce1e · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x38c2…5930 · fallback bench-b 0xF27A…8D44 · appeal bench-c 0x7cC0…fb21 |
 | Operators | op-1 · op-2 |
 
@@ -51,7 +51,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x2a80…f1c6. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xce41…8af6. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 7 (rcpt-0001–rcpt-0007). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

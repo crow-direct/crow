@@ -15,7 +15,7 @@ T-550, ADR-0040 section 2 and D81. Tidewater's standing delivery names one ciphe
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x486b…78E8 |
 | Seller | tidewater-seller 0x8da0…b96A |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x0544…bd46 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x0c2d…0d7e · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xBa44…1b5e · fallback bench-b 0x53db…6B7c · appeal bench-c 0x83FC…9c5E |
 | Operators | op-1 · op-2 |
 
@@ -63,7 +63,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0xbe13…4ab2. Replay of 8 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0x3556…6a27. Replay of 8 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 3 (rcpt-0006–rcpt-0008). The runner labels them without signing; the operator API signs real receipts.
 

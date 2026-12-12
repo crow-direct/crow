@@ -158,7 +158,7 @@ describe('the escalation and fallback windows below what the deployment can deci
   it('the offer prepare route still prepares the terms and carries the notice', async () => {
     const ctx = {
       phaseOne: true,
-      domain: { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000000000f1' },
+      domain: { name: 'Holdback', version: '0.9', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000000000f1' },
       now: () => '2026-11-12T00:00:00Z',
       club: (id: string) => (id === drand.id ? { ...drand, rulebookHash: rulebookHash(drand.rulebook) } : undefined),
       registration: async () => ({ policy: { id: 'p' }, policyHash: ex['adjudication'].policyHash, registry: { hash: ex['adjudication'].registryHash }, fee: { min: { token: 'tUSD', amount: '50000000' } } }),

@@ -15,6 +15,7 @@ export interface RelativeTiming {
   fallbackWithinSec: number;
   appealWindowSec: number;
   appealDecideSec: number;
+  rejectGraceSec: number;
 }
 
 export const DEFAULT_TIMING: RelativeTiming = {
@@ -25,6 +26,7 @@ export const DEFAULT_TIMING: RelativeTiming = {
   fallbackWithinSec: 300,
   appealWindowSec: 0,
   appealDecideSec: 300,
+  rejectGraceSec: 0,
 };
 
 export type BuyerIdentity = PartyIdentity & {
@@ -97,7 +99,7 @@ export function completeTerms(d: TermsDraft, r: ResolvedTerms): CommitmentTerms 
   const deliverBy = plusSeconds(createdAt, d.timing.deliverWithinSec);
   const judgeBy = plusSeconds(deliverBy, d.timing.judgeWithinSec);
   return {
-    schemaVersion: '0.8',
+    schemaVersion: '0.9',
     clubId: d.clubId,
     rulebookHash: r.rulebookHash,
     buyer: d.buyer.address,
@@ -124,6 +126,7 @@ export function completeTerms(d: TermsDraft, r: ResolvedTerms): CommitmentTerms 
       fallbackBy: plusSeconds(judgeBy, d.timing.fallbackWithinSec),
       appealWindowSec: d.timing.appealWindowSec,
       appealDecideSec: d.timing.appealDecideSec,
+      rejectGraceSec: d.timing.rejectGraceSec,
       maxSubmissions: 1,
     },
     settlement: { mode: 'guaranteed_on_decision', token: d.price.token },

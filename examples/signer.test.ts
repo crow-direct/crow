@@ -437,7 +437,7 @@ describe('the review and red team of PR 555: each finding, as an attack that now
       ['disclosure.level', { ...t(), disclosure: { level: 'private' } }, 'B6'],
       ['timing.appealWindowSec', termsFor(c, { timing: { appealWindowSec: 60 } }), 'B6'],
       ['rulebookHash', { ...t(), rulebookHash: `0x${'44'.repeat(32)}` }, 'B6'],
-      ['schemaVersion', { ...t(), schemaVersion: '0.9' }, 'B6'],
+      ['schemaVersion', { ...t(), schemaVersion: '0.8' }, 'B6'],
       ['deliverBy', termsFor(c, { createdAt: base, timing: { deliverBy: iso(base + 3_601_000), judgeBy: iso(base + 3_661_000), fallbackBy: iso(base + 3_721_000) } }), 'B8'],
       ['judgeBy', termsFor(c, { createdAt: base, timing: { judgeBy: iso(base + 3_600_000 + 3_601_000), fallbackBy: iso(base + 3_600_000 + 3_661_000) } }), 'B8'],
       ['fallbackBy', termsFor(c, { createdAt: base, timing: { fallbackBy: iso(base + 3_660_000 + 3_601_000) } }), 'B8'],

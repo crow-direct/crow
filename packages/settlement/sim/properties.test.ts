@@ -35,7 +35,7 @@ async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ 
   });
   const g: Genesis = profile === 'phase_one' ? { ...genesis, profile } : genesis;
   const chain = new SimChain(g);
-  const timing = { offerExpiresAt: plusSeconds(START, 900), fundBy: plusSeconds(START, 1800), deliverBy: plusSeconds(START, 3600), judgeBy: plusSeconds(START, 4200), fallbackBy: plusSeconds(START, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 as const };
+  const timing = { offerExpiresAt: plusSeconds(START, 900), fundBy: plusSeconds(START, 1800), deliverBy: plusSeconds(START, 3600), judgeBy: plusSeconds(START, 4200), fallbackBy: plusSeconds(START, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 as const };
   const deals = p.prices.map((price, i) => new Deal(chain, cast, { club, price: tusd(price), tag: `prop-${i}`, ...(profile === 'phase_one' ? { over: { timing } } : {}) }));
   return { chain, genesis: g, deals, cast };
 }

@@ -94,14 +94,14 @@ describe('the three messages, built for a signature made elsewhere', () => {
     const { signature, ...unsigned } = m;
     const v = await verifyFile(fileOf('Mandate', unsigned, domain), signature, domain, { at: NOW });
     expect(v).toMatchObject({ kind: 'Mandate', signer: lc(principal.address), inEffectUntil: '2026-11-21T12:00:00Z' });
-    expect(spec.ajv.getSchema('https://holdback.dev/schemas/v0.24/mandate.schema.json')!(v.document)).toBe(true);
+    expect(spec.ajv.getSchema('https://holdback.dev/schemas/v0.25/mandate.schema.json')!(v.document)).toBe(true);
     const d = await signed('Delegation', delegation());
     const vd = await verifyDocument('Delegation', d, domain, { at: NOW, mandate: m });
     expect(vd.signer).toBe(lc(agent.address));
-    expect(spec.ajv.getSchema('https://holdback.dev/schemas/v0.24/messages.schema.json#/$defs/Delegation')!(vd.document)).toBe(true);
+    expect(spec.ajv.getSchema('https://holdback.dev/schemas/v0.25/messages.schema.json#/$defs/Delegation')!(vd.document)).toBe(true);
     const r = await signed('AgentRevocation', buildRevocation({ principal: principal.address, agent: agent.address }));
     const vr = await verifyDocument('AgentRevocation', r, domain, { at: NOW, mandate: m });
-    expect(spec.ajv.getSchema('https://holdback.dev/schemas/v0.24/messages.schema.json#/$defs/AgentRevocation')!(vr.document)).toBe(true);
+    expect(spec.ajv.getSchema('https://holdback.dev/schemas/v0.25/messages.schema.json#/$defs/AgentRevocation')!(vr.document)).toBe(true);
   });
 
   it('reads a file back to the document it was built from', () => {
@@ -218,7 +218,7 @@ describe('attacks from the red team and the review of PR 552', () => {
     expect(() => parseStrictJson('{"a":{"__proto__":{}}}')).toThrow(/__proto__/);
     expect(parseStrictJson(String.raw`{"a":[1,{"b":"x\\y"}],"c":"}"}`)).toEqual({ a: [1, { b: 'x\\y' }], c: '}' });
     const m = await signed('Mandate', mandate());
-    expect(await refusal(verifyDocument('Mandate', m, { ...domain, chainId: 1 }, { at: NOW }))).toMatch(/not Holdback 0.8 on Ethereum Sepolia or a local chain/);
+    expect(await refusal(verifyDocument('Mandate', m, { ...domain, chainId: 1 }, { at: NOW }))).toMatch(/not Holdback 0.9 on Ethereum Sepolia or a local chain/);
   });
 
   it('free text reaches the terminal printable only, and a mandate that ends before it is issued is refused', async () => {
@@ -240,7 +240,7 @@ describe('the command line', () => {
     expect(r.code).toBe(0);
     const file = JSON.parse(r.out);
     expect(file.primaryType).toBe('Mandate');
-    expect(file.domain).toEqual({ name: 'Holdback', version: '0.8', chainId: SEPOLIA!.chainId, verifyingContract: lc(SEPOLIA!.rules) });
+    expect(file.domain).toEqual({ name: 'Holdback', version: '0.9', chainId: SEPOLIA!.chainId, verifyingContract: lc(SEPOLIA!.rules) });
     const digest = r.err.match(/^digest (0x[0-9a-f]{64}) /)![1];
     expect(r.err).toContain(`${lc(principal.address)} lets ${lc(agent.address)} act as buyer in club demo-club, at most 10000000 base units (10.000000 tUSDC)`);
     const dir = mkdtempSync(join(tmpdir(), 'mandate-'));

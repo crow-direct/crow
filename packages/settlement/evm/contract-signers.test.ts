@@ -432,7 +432,7 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
       const sync = new ChainSync(x.chain);
       await sync.pass();
       const at = (s: number) => new Date(Date.parse(x.chain.now()) + s * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
-      const timing = { offerExpiresAt: at(300), fundBy: at(400), deliverBy: at(600), judgeBy: at(800), fallbackBy: at(1000), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 };
+      const timing = { offerExpiresAt: at(300), fundBy: at(400), deliverBy: at(600), judgeBy: at(800), fallbackBy: at(1000), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 };
       const d = new EvmDeal(x.chain, x.cast, x.club, 'attack-retry-timeout', undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer: WALLET, timing } as Partial<CommitmentTerms>);
       await must(x.chain, x.cast, d.offer());
       await must(x.chain, x.cast, d.accept());
@@ -455,7 +455,7 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
       const sync = new ChainSync(x.chain);
       await sync.pass();
       const at = (s: number) => new Date(Date.parse(x.chain.now()) + s * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
-      const timing = { offerExpiresAt: at(300), fundBy: at(400), deliverBy: at(600), judgeBy: at(800), fallbackBy: at(1000), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 };
+      const timing = { offerExpiresAt: at(300), fundBy: at(400), deliverBy: at(600), judgeBy: at(800), fallbackBy: at(1000), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 };
       const d = new EvmDeal(x.chain, x.cast, x.club, 'control-behind-timeout', undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer: WALLET, timing } as Partial<CommitmentTerms>);
       await must(x.chain, x.cast, d.offer());
       await must(x.chain, x.cast, d.accept());

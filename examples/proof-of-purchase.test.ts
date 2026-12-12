@@ -11,7 +11,7 @@ const here = (f: string) => new URL(`../fixtures/evidence/${f}`, import.meta.url
 const raw = (name: string) => gunzipSync(readFileSync(here(`${name}.json.gz`))).toString('utf8');
 const RELEASED = 'released-0x341562cc';
 const REFUNDED = 'refunded-0x9908966e';
-const ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
+const ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis-0.8.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
 const dealRules = JSON.parse(raw(RELEASED)).operator.domain.verifyingContract;
 const ranOn = readdirSync(new URL('../contracts/deployments/', import.meta.url)).filter((f) => f.endsWith('.json'))
   .find((f) => JSON.parse(readFileSync(new URL(`../contracts/deployments/${f}`, import.meta.url), 'utf8')).rules.toLowerCase() === dealRules)!;

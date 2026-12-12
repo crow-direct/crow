@@ -23,7 +23,7 @@ const DEPLOYMENT = {
   escrow: at(0xe5), erc3009Collector: at(0xc0), multicall: '0xca11bde05977b3631167028862be2a173976ca11', rules: at(0x91), beacon: at(0xbe), expiryMarginSec: 86_400,
 } as unknown as DeploymentFile;
 const DISCOVERY = {
-  domain: { name: 'Holdback', version: '0.8', chainId: 31_337, verifyingContract: at(0x91) },
+  domain: { name: 'Holdback', version: '0.9', chainId: 31_337, verifyingContract: at(0x91) },
   settlement: { kind: 'chain', chainId: '31337' },
   settlementTime: new Date().toISOString(), settlementModes: ['guaranteed_on_decision'],
   demo: { clubId: 'demo-club', token: { id: TOKEN, decimals: 6 }, adjudicators: [{ role: 'primary', address: at(0xd1) }, { role: 'fallback', address: at(0xd2) }, { role: 'appeal', address: at(0xd3) }] },

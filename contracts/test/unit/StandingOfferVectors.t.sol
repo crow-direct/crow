@@ -21,14 +21,14 @@ contract StandingOfferVectorsTest is Test {
     uint64 internal constant CREATED_AT = 1_793_354_400;
     bytes4 internal constant YES = 0x1626ba7e;
 
-    bytes32 internal constant TEMPLATE_HASH = 0x071d690e6444834e84c36aaf51ac0a2c870fda94e33344044c48c8fbf53e24c8;
-    bytes32 internal constant TEMPLATE_DIGEST = 0x031fa4e3462c3f5004485f3b008cc6db3ad14172e2fc7a5e84131afab3fc39ee;
-    bytes32 internal constant REVOKE_DIGEST = 0x4a51d240561fa1dabf9654a5868a929df757925183361fc330c363dcc5baa447;
+    bytes32 internal constant TEMPLATE_HASH = 0xcdac633cf795f8c201e7226263467d3cb2c2a1941152688775622d22b3835c1d;
+    bytes32 internal constant TEMPLATE_DIGEST = 0x046ee5c45d6c9f510070d05f6a1814982172fbf20786d029592b6a9ac5ec003f;
+    bytes32 internal constant REVOKE_DIGEST = 0x54665552885cc418315cea2889361bb1ba9c258f103b57cb71c8a9b658dd9dc6;
     bytes32 internal constant RETIRE_DIGEST = 0x1ff100a7dc122be06ffd4044bfba7a3c4eb154996b5f7550ea4bb7d7a6d8c10f;
-    bytes32 internal constant TAKE_NONCE = 0x4ae1b56fe93213e2dae1bb08b2b87050acaeaccc2893f347d0b5d0f1c6813446;
-    bytes32 internal constant TAKE_ID = 0x4524262835512bdbda5594f8533a7245d6ccddfc547bded422d94d28e9c39607;
-    bytes32 internal constant TAKE_TERMS_DIGEST = 0xe657a52acfbfe4752c32c4e61aac46962413158de288eb2ebc5166e66083c4eb;
-    bytes32 internal constant TAKE_DELIVERY_HASH = 0x74c4715dad3e71dc0e23328e80046d860417a2e6cb339d5c7fea228096769e4a;
+    bytes32 internal constant TAKE_NONCE = 0x1ba82909d8cf26f69d49eea5f5442d1ccfa352b47b46d62921b9c10572daf1b5;
+    bytes32 internal constant TAKE_ID = 0x92b150f3e8b4dd949160f381695a2921610b76d10bb216b994af7b5bccf8ac09;
+    bytes32 internal constant TAKE_TERMS_DIGEST = 0x4060c3f171b53c9bc58cbcfed37278bc79138a71b51fdc6bb8312809167ff76d;
+    bytes32 internal constant TAKE_DELIVERY_HASH = 0x0b4859fb29f3bb23efa4a1dbab7f561df3042f264cf87291793b7173ababdfac;
 
     HoldbackStandingSeller internal ss;
 
@@ -48,7 +48,7 @@ contract StandingOfferVectorsTest is Test {
         o.rules = RULES;
         o.expiresAt = 1_795_000_000;
         o.offerIdHash = keccak256("standing-offer-vectors");
-        o.schemaVersionHash = 0x15e7a716d821b9602c70f6d0f574efbb8147fb465215d43354c7b3e69d03ed92;
+        o.schemaVersionHash = 0x244cb653b9722282a2238aa282e2dfe99032bfd1e9e0c158d0dcc8045ad18587;
         o.clubIdHash = 0x7b600434c72773d2aacdfc4846c576db4f5f847cab94ead38a22a3c4e01c7003;
         o.rulebookHash = 0xb70959b8b5a5a9d365df7471120396553ed1bc0bff83059e4862e6d11b36a556;
         o.sellerPayoutAddress = 0x7a1c3e5b9d2F4A6c8e0B1d3f5A7c9E1b3D5f7A9c;
@@ -71,6 +71,7 @@ contract StandingOfferVectorsTest is Test {
             fallbackBy: 173_040,
             appealWindowSec: 0,
             appealDecideSec: 300,
+            rejectGraceSec: 0,
             maxSubmissions: 1,
             disputeBy: 0,
             disputeJudgeSec: 0,

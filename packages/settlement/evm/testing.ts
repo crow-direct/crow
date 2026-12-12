@@ -123,7 +123,7 @@ export class EvmDeal {
     const now = chain.now();
     const amt = (v: bigint) => ({ token: chain.token, amount: v.toString() }) as TokenAmount;
     this.terms = {
-      schemaVersion: '0.8',
+      schemaVersion: '0.9',
       clubId: club.id,
       rulebookHash: club.rulebookHash,
       buyer: cast.buyer.address,
@@ -142,7 +142,7 @@ export class EvmDeal {
         registryHash: canonicalKeccak({ registry: 'evm' }),
         policyHash: canonicalKeccak({ policy: 'evm' }),
       },
-      timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
+      timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, rejectGraceSec: 0, maxSubmissions: 1 },
       settlement: { mode: 'guaranteed_on_decision', token: chain.token },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },
@@ -239,8 +239,8 @@ export class EvmDeal {
     return over ?? (this.delivery ? deliveryHash(this.delivery) : `0x${'00'.repeat(32)}`);
   }
 
-  async earlyAccept(over: { deliveryHash?: Hex32 } = {}): Promise<Submission> {
-    return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
+  async earlyAccept(over: { deliveryHash?: Hex32; afterReject?: boolean } = {}): Promise<Submission> {
+    return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? false, nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
   }
 
   async decide(role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number, over: { deliveryHash?: Hex32; appealGround?: Decision['appealGround'] } = {}): Promise<Submission> {
@@ -269,13 +269,13 @@ export class EvmDeal {
     return { kind: 'decide', message: message as unknown as Decision };
   }
 
-  async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery): Promise<Submission> {
+  async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery, afterReject = false): Promise<Submission> {
     const price = BigInt(this.terms.price.amount);
     const payouts = [
       { to: this.terms.sellerPayoutAddress, amount: { token: this.chain.token, amount: toSeller.toString() } as TokenAmount },
       { to: this.terms.buyerPaymentAddress, amount: { token: this.chain.token, amount: (price - toSeller).toString() } as TokenAmount },
     ].filter((p) => p.amount.amount !== '0');
-    const body = { type: 'MutualSettlement' as const, commitmentId: this.id, deliveryHash: this.delivery ? deliveryHash(this.delivery) : null, payouts, releaseKey, nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) };
+    const body = { type: 'MutualSettlement' as const, commitmentId: this.id, deliveryHash: this.delivery ? deliveryHash(this.delivery) : null, payouts, releaseKey, afterReject, nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) };
     const buyerSignature = await signMessage(this.cast.buyer.key, this.chain.domain, body);
     const sellerSignature = await signMessage(this.cast.seller.key, this.chain.domain, body);
     return { kind: 'mutual_settle', message: { ...body, buyerSignature, sellerSignature }, ...(carry ? { delivery: carry } : {}) };

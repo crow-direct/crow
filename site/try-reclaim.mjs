@@ -9589,9 +9589,10 @@ const URI = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0
 
 // examples/verify.ts
 init_encodeAbiParameters(), init_getAddress(), init_isAddress(), init_keccak256(), init_parseAbiParameters(), init_toBytes();
+const PAST_VERSION = "0.8";
 const SIMCHAIN_DOMAIN = {
 	name: "Holdback",
-	version: "0.8",
+	version: "0.9",
 	chainId: 31337,
 	verifyingContract: "0x00000000000000000000000000000000484f4c44"
 };
@@ -9618,7 +9619,7 @@ function pinOf(d, explorer) {
 	return {
 		domain: {
 			name: "Holdback",
-			version: "0.8",
+			version: "0.9",
 			chainId: d.chainId,
 			verifyingContract: lc(d.rules)
 		},
@@ -9661,7 +9662,7 @@ function envDeploymentPin(d, o = {}) {
 function knownPins(o = {}) {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
 	const fromEnv = env ? envDeploymentPin(JSON.parse(env), o) : null;
-	return [
+	const pins = [
 		{
 			domain: configuredDomain(),
 			token: { ...SIM_TOKEN }
@@ -9669,6 +9670,14 @@ function knownPins(o = {}) {
 		...SEPOLIA ? [pinOf(SEPOLIA, "https://sepolia.etherscan.io")] : [],
 		...fromEnv ? [fromEnv] : []
 	];
+	const past = pins.filter((p) => p.chain).map((p) => ({
+		...p,
+		domain: {
+			...p.domain,
+			version: "0.8"
+		}
+	}));
+	return o.readOnly ? [...pins, ...past] : pins;
 }
 /**
 * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
@@ -9699,7 +9708,7 @@ const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 const PAYMENT_INFO_TYPEHASH = keccak256(toBytes$1("PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)"));
 function fundingNonceOf(t, id, c) {
 	const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
-	const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + c.expiryMarginSec;
+	const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + (t.schemaVersion === "0.8" ? 0 : Number(t.timing.rejectGraceSec)) + c.expiryMarginSec;
 	const inner = keccak256(encodeAbiParameters(parseAbiParameters("bytes32, address, address, address, address, uint120, uint48, uint48, uint48, uint16, uint16, address, uint256"), [
 		PAYMENT_INFO_TYPEHASH,
 		c.rules,
@@ -9757,7 +9766,8 @@ const TYPES = {
 			"judgeBy",
 			"fallbackBy",
 			"appealWindowSec",
-			"appealDecideSec"
+			"appealDecideSec",
+			"rejectGraceSec"
 		].map((n) => f(n, "uint64")),
 		f("maxSubmissions", "uint8"),
 		...[
@@ -9821,6 +9831,7 @@ const TYPES = {
 		f("buyer", "address"),
 		f("attempt", "uint8"),
 		f("deliveryHash", "bytes32"),
+		f("afterReject", "bool"),
 		...exp
 	],
 	Ciphertext: [
@@ -9860,6 +9871,7 @@ const TYPES = {
 		f("deliveryHash", "bytes32"),
 		f("payouts", "Payout[]"),
 		f("releaseKey", "bool"),
+		f("afterReject", "bool"),
 		...exp
 	],
 	Scope: [
@@ -9938,6 +9950,13 @@ const TYPES = {
 		...exp
 	]
 };
+const without = (type, field) => TYPES[type].filter((x) => x.name !== field);
+const PAST_TYPES = {
+	...TYPES,
+	Timing: without("Timing", "rejectGraceSec"),
+	EarlyAccept: without("EarlyAccept", "afterReject"),
+	MutualSettlement: without("MutualSettlement", "afterReject")
+};
 const DEFAULT_TIMING = {
 	offerExpiresInSec: 900,
 	fundWithinSec: 1800,
@@ -9945,7 +9964,8 @@ const DEFAULT_TIMING = {
 	judgeWithinSec: 300,
 	fallbackWithinSec: 300,
 	appealWindowSec: 0,
-	appealDecideSec: 300
+	appealDecideSec: 300,
+	rejectGraceSec: 0
 };
 var Refusal = class extends Error {};
 const refuse$1 = (why) => {
@@ -10001,14 +10021,16 @@ const termsMessage = (t) => ({
 		].map((k) => [k, secs(t.timing[k])])),
 		appealWindowSec: BigInt(t.timing.appealWindowSec),
 		appealDecideSec: BigInt(t.timing.appealDecideSec),
+		...t.schemaVersion === "0.8" ? {} : { rejectGraceSec: BigInt(t.timing.rejectGraceSec) },
 		maxSubmissions: t.timing.maxSubmissions,
 		disputeBy: 0n,
 		disputeJudgeSec: 0n,
 		disputeFallbackSec: 0n
 	}
 });
+const typesOf = (primaryType, message) => primaryType === "CommitmentTerms" && message.schemaVersion === "0.8" || ["EarlyAccept", "MutualSettlement"].includes(primaryType) && message.afterReject === void 0 ? PAST_TYPES : TYPES;
 const commitmentIdOf = (t) => hashStruct({
-	types: TYPES,
+	types: typesOf("CommitmentTerms", t),
 	primaryType: "CommitmentTerms",
 	data: termsMessage(t)
 });
@@ -10096,10 +10118,11 @@ const ENCODE = {
 };
 const typedOf = (primaryType, message, domain) => ({
 	domain,
-	types: TYPES,
+	types: typesOf(primaryType, message),
 	primaryType,
 	message: ENCODE[primaryType](message)
 });
+const afterRejectOf = (terms, intent) => terms.schemaVersion === "0.8" ? {} : { afterReject: intent.afterReject ?? false };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const isAddressText = (a) => {
 	if (typeof a !== "string" || !ADDRESS.test(a)) return false;
@@ -10120,7 +10143,7 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 	};
 	const deliverBy = plus(createdAt, timing["deliverWithinSec"]), judgeBy = plus(deliverBy, timing["judgeWithinSec"]);
 	return {
-		schemaVersion: "0.8",
+		schemaVersion: "0.9",
 		clubId: r.clubId,
 		rulebookHash,
 		buyer: r.buyer.address.toLowerCase(),
@@ -10154,6 +10177,7 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 			fallbackBy: plus(judgeBy, timing["fallbackWithinSec"]),
 			appealWindowSec: timing["appealWindowSec"],
 			appealDecideSec: timing["appealDecideSec"],
+			rejectGraceSec: timing["rejectGraceSec"],
 			maxSubmissions: 1
 		},
 		settlement: {
@@ -10338,6 +10362,7 @@ function expected(intent, op, now) {
 			buyer: t.buyer,
 			attempt: 1,
 			deliveryHash: String(intent.deliveryHash).toLowerCase(),
+			...afterRejectOf(t, intent),
 			nonce: own(intent.nonce, op.nonce, "nonce"),
 			expiresAt: near(op.expiresAt, 0, 86400, "expiresAt")
 		};
@@ -10390,6 +10415,7 @@ function expected(intent, op, now) {
 		deliveryHash: intent.deliveryHash,
 		payouts: intent.payouts,
 		releaseKey: intent.releaseKey,
+		...afterRejectOf(t, intent),
 		nonce: own(intent.nonce, op.nonce, "nonce"),
 		expiresAt: near(op.expiresAt, 0, 86400, "expiresAt")
 	};
@@ -10663,7 +10689,7 @@ function privateOfferTerms(x) {
 	const createdAt = iso(Date.parse(x.createdAt));
 	const deliverBy = plus(createdAt, timing["deliverWithinSec"]), judgeBy = plus(deliverBy, timing["judgeWithinSec"]);
 	return {
-		schemaVersion: "0.8",
+		schemaVersion: "0.9",
 		clubId: x.clubId,
 		rulebookHash: x.rulebookHash,
 		buyer: x.buyer.address.toLowerCase(),
@@ -10697,6 +10723,7 @@ function privateOfferTerms(x) {
 			fallbackBy: plus(judgeBy, timing["fallbackWithinSec"]),
 			appealWindowSec: timing["appealWindowSec"],
 			appealDecideSec: timing["appealDecideSec"],
+			rejectGraceSec: timing["rejectGraceSec"],
 			maxSubmissions: 1
 		},
 		settlement: {
@@ -11617,9 +11644,13 @@ async function checkOffer(w, buyer, id, seller, want) {
 		judge: secs(t.judgeBy) - secs(t.deliverBy),
 		fallback: secs(t.fallbackBy) - secs(t.judgeBy),
 		appealWindow: Number(t.appealWindowSec),
-		appealDecide: Number(t.appealDecideSec)
+		appealDecide: Number(t.appealDecideSec),
+		rejectGrace: Number(t.rejectGraceSec)
 	};
-	for (const [name, max] of Object.entries(want.windows)) if (!(windows[name] <= max)) refuse(`the offer's ${name} window is ${windows[name]} s, longer than the ${max} s this buyer accepts`);
+	for (const [name, max] of Object.entries({
+		rejectGrace: 0,
+		...want.windows
+	})) if (!(windows[name] <= max)) refuse(`the offer's ${name} window is ${windows[name]} s, longer than the ${max} s this buyer accepts`);
 	if (Number(t.maxSubmissions) !== 1) refuse(`the offer allows ${t.maxSubmissions} deliveries, not 1`);
 	const fields = [
 		[

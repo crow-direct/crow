@@ -11,7 +11,7 @@ const timing: Timing = {
   judgeBy: '2026-11-01T10:02:00Z',
   fallbackBy: '2026-11-01T10:04:00Z',
   appealWindowSec: 300,
-  appealDecideSec: 300,
+  appealDecideSec: 300, rejectGraceSec: 0,
   maxSubmissions: 1,
 };
 
@@ -37,7 +37,7 @@ describe('validateTiming', () => {
   it.each([
     ['judge window', { judgeBy: '2026-11-01T10:01:59Z' }, 'judge window'],
     ['fallback window', { fallbackBy: '2026-11-01T10:03:59Z' }, 'fallback window'],
-    ['appeal decision window', { appealDecideSec: 299 }, 'appeal decision window'],
+    ['appeal decision window', { appealDecideSec: 299, rejectGraceSec: 0 }, 'appeal decision window'],
   ])('refuses a %s below the rulebook minimum', (_name, patch, rule) => {
     const r = validateTiming({ ...timing, ...patch }, { minWindowsSec });
     expect(r.ok).toBe(false);

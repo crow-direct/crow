@@ -15,7 +15,7 @@ ADR-0045 section 10, D92. The terms name signature_valid. Bench A accepts, then 
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xA33f…b81B |
 | Seller | tidewater-seller 0x2893…1601 |
-| Terms | fixtures/terms/signed-manifest.yaml (loaded) · commitment 0x6fe8…ae75 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/signed-manifest.yaml (loaded) · commitment 0x7b63…4578 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x5B5f…e19f · fallback bench-b 0xD33d…2e1b · appeal bench-c 0x1a8A…297E |
 | Operators | op-1 · op-2 |
 
@@ -59,7 +59,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–9. Chain head 0x488d…0519. Replay of 8 SimChain submissions from genesis matches the settlement state.
+- Events 0–9. Chain head 0xeede…0236. Replay of 8 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 3 (rcpt-0006–rcpt-0008). The runner labels them without signing; the operator API signs real receipts.
 

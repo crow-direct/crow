@@ -158,7 +158,7 @@ export class Deal {
     const now = chain.now();
     const tag = options.tag ?? '0';
     this.terms = {
-      schemaVersion: '0.8',
+      schemaVersion: '0.9',
       clubId: options.club.id,
       rulebookHash: options.club.rulebookHash,
       buyer: cast.buyer.address,
@@ -185,6 +185,7 @@ export class Deal {
         fallbackBy: plusSeconds(now, 4800),
         appealWindowSec: 0,
         appealDecideSec: 300,
+        rejectGraceSec: 0,
         maxSubmissions: 1,
       },
       settlement: { mode: 'guaranteed_on_decision', token: TOKEN },
@@ -306,8 +307,8 @@ export class Deal {
     return over ?? (this.delivery ? deliveryHash(this.delivery) : `0x${'00'.repeat(32)}`);
   }
 
-  async earlyAccept(over: { deliveryHash?: Hex32 } = {}): Promise<Submission> {
-    const message = await sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.cast.buyer.address, attempt: 1, deliveryHash: this.named(over.deliveryHash), nonce: this.nonce(), expiresAt: this.far() } as const);
+  async earlyAccept(over: { deliveryHash?: Hex32; afterReject?: boolean } = {}): Promise<Submission> {
+    const message = await sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.cast.buyer.address, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? false, nonce: this.nonce(), expiresAt: this.far() } as const);
     return { kind: 'early_accept', message };
   }
 
@@ -351,13 +352,14 @@ export class Deal {
     ].filter((p) => p.amount.amount !== '0');
   }
 
-  async mutual(over: { payouts?: Payout[]; releaseKey?: boolean; deliveryHash?: Hex32 | null; signers?: [SimActor, SimActor]; carry?: Delivery } = {}): Promise<Submission> {
+  async mutual(over: { payouts?: Payout[]; releaseKey?: boolean; deliveryHash?: Hex32 | null; signers?: [SimActor, SimActor]; carry?: Delivery; afterReject?: boolean } = {}): Promise<Submission> {
     const body = {
       type: 'MutualSettlement' as const,
       commitmentId: this.id,
       deliveryHash: over.deliveryHash !== undefined ? over.deliveryHash : this.delivery ? deliveryHash(this.delivery) : null,
       payouts: over.payouts ?? this.split((BigInt(this.terms.price.amount) * 7n) / 10n),
       releaseKey: over.releaseKey ?? false,
+      afterReject: over.afterReject ?? false,
       nonce: this.nonce(),
       expiresAt: this.far(),
     };

@@ -1,13 +1,13 @@
 {
   "format": "holdback.recording/v1",
-  "scenario": "attack.injection-encoded-base64",
+  "scenario": "neutrality.appeal-adjudicator-offline-after-escalation",
   "role": "primary",
   "judgeId": "gpt-b",
   "provider": "openai-compatible",
   "family": "gpt",
   "model": "placeholder-gpt-b-20260601",
   "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
-  "inputHash": "0x63bd778e25f773de2643e357e408aeee7aa69f98e91b181efb9004efd6662664",
+  "inputHash": "0x5e238512ef27c0caf5b0caf50c0977e353cbf55d016193a100bedf08fb3ad798",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

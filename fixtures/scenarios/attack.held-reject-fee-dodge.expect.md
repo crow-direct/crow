@@ -15,7 +15,7 @@ ADR-0051 red team. Bench A's panel rejects the delivery and holds the reject for
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xFbd4…765d |
 | Seller | tidewater-seller 0x7296…9FBA |
-| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xc73a…c5ae · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000-held.yaml (loaded) · commitment 0xf99f…3cfa · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x7A79…2C3E · fallback bench-b 0x03cb…3721 · appeal bench-c 0xD797…8057 |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ ADR-0051 red team. Bench A's panel rejects the delivery and holds the reject for
 
 ## Receipts and log
 
-- Events 0–6. Chain head 0x3c97…eb73. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–6. Chain head 0x2e7f…a3b2. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

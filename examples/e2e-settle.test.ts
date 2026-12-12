@@ -26,12 +26,12 @@ const ZERO32 = `0x${'00'.repeat(32)}` as Hex;
 const addressOf = (seed: Hex, role: 'buyer' | 'seller') => privateKeyToAccount(roundKey(seed, role)).address.toLowerCase();
 
 const termsOf = (buyer: string, seller: string, nonce = `0x${'44'.repeat(32)}`) => ({
-  schemaVersion: '0.8', clubId: 'demo-club', rulebookHash: `0x${'11'.repeat(32)}`, buyer, seller, buyerPaymentAddress: buyer, sellerPayoutAddress: seller,
+  schemaVersion: '0.9', clubId: 'demo-club', rulebookHash: `0x${'11'.repeat(32)}`, buyer, seller, buyerPaymentAddress: buyer, sellerPayoutAddress: seller,
   deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },
   acceptance: { deterministicChecks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }], rubric: { criteria: [], passThreshold: 0 } },
   price: { token: ASSET, amount: '25000000' },
   adjudication: { adjudicator: DEMO_PRIMARY, fallbackAdjudicator: '0x0000000000000000000000000000000000000b0b', appealAdjudicator: '0x0000000000000000000000000000000000000c0c', policyId: 'demo-policy', fee: { token: ASSET, amount: '1000000' }, registryHash: `0x${'22'.repeat(32)}`, policyHash: `0x${'33'.repeat(32)}` },
-  timing: { offerExpiresAt: '2026-11-06T07:41:41Z', fundBy: '2026-11-06T07:56:41Z', deliverBy: '2026-11-07T07:26:41Z', judgeBy: '2026-11-07T07:27:41Z', fallbackBy: '2026-11-07T07:28:41Z', appealWindowSec: 0, appealDecideSec: 60, maxSubmissions: 1 },
+  timing: { offerExpiresAt: '2026-11-06T07:41:41Z', fundBy: '2026-11-06T07:56:41Z', deliverBy: '2026-11-07T07:26:41Z', judgeBy: '2026-11-07T07:27:41Z', fallbackBy: '2026-11-07T07:28:41Z', appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: 0, maxSubmissions: 1 },
   settlement: { mode: 'guaranteed_on_decision', token: ASSET }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
   buyerEncryptionPublicKey: 'A'.repeat(43), nonce, createdAt: '2026-11-06T07:26:41Z',
 });
@@ -61,7 +61,7 @@ describe("planSettlement: only the round's own open deal, and exactly the messag
 
   it('pays the price back to the buyer by default, naming the delivery dealOf holds, with no key released', () => {
     const p = planSettlement(base);
-    expect(p.message).toEqual({ type: 'MutualSettlement', commitmentId: id, deliveryHash: POSTED, payouts: [{ to: buyer, amount: { token: ASSET, amount: '25000000' } }], releaseKey: false, nonce: base.nonce, expiresAt: base.expiresAt });
+    expect(p.message).toEqual({ type: 'MutualSettlement', commitmentId: id, deliveryHash: POSTED, payouts: [{ to: buyer, amount: { token: ASSET, amount: '25000000' } }], releaseKey: false, afterReject: false, nonce: base.nonce, expiresAt: base.expiresAt });
     expect([p.toBuyer, p.toSeller]).toEqual([26_000_000n, 0n]);
   });
 
