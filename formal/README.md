@@ -33,6 +33,7 @@ formal/check.sh broken/      # every deliberately broken variant: each must stil
 formal/check.sh live-        # the liveness configs of both profiles (tens of minutes: run it in the background)
 formal/check.sh phase-one/   # everything of the phase-one profile, liveness included; full/ likewise
 formal/check.sh reach/       # the reach witnesses alone
+formal/check.sh key/         # which key a payment releases (seconds)
 ```
 
 The argument is a filter on the config's name. CI runs `safety` and `broken/` on every pull request, and
@@ -89,6 +90,21 @@ a step from the base's `Next`.
 | Operator | Relays signed messages or is bypassed (ADR-0005). It has no action that authors a message. |
 | Beacon | Fallback and escalation decisions need it (ADR-0018: no beacon fact, no decision). The primary does not. |
 | The escrow's hold (T-337) | `escrow[c]` is the hold in Commerce Payments' `AuthCaptureEscrow` (CPP). `cppExp[c]` says its `authorizationExpiry` has passed. From then on no capture succeeds, a void still does, and the payer alone, which is the payment address, may reclaim the hold on the escrow directly (`CppReclaim`, `cppRec[c]`). The rules contract's timeouts then close the deal and move no money. With ordered deadlines the expiry comes after every deadline a capture could meet. |
+
+## Which key a payment releases
+
+`KeyRelease.tla` is a second, small model for ADR-0046, on the contract: one deal, with no money and no halted actor. `Holdback.tla` says when the buyer gets a key. This model says which key, and keeping it apart keeps that file cheap to check. The seller's delivery commits a key that opens the work, a wrong one, or none. Each adjudicator either runs the key check or signs what it likes.
+
+| Property | What it says |
+| --- | --- |
+| `ReleasedKeyIsCommitted` | A key the delivery commits is the only one a payment releases, under either release rule |
+| `NoKeyMeansNoRelease` | Under `on_decision_and_key`, a delivery that commits no key releases none |
+| `OnlyADeciderMakesAKey` | Where the delivery commits none, only an adjudicator's accept releases a key, under `on_decision` |
+| `DecidedKeyOpens` | An adjudicator that runs the check never pays for a key that does not open the work |
+| `AcceptCarriesAKey`, `RefundKeepsTheKey` | An accept always hands over a key, and a refund never does |
+| `EveryDealEnds` | The timeouts end every deal, whatever the delivery commits |
+
+`broken/key/` plants five faults, one for each guard: each must fail. `key/reach/` shows the cases the rule does not cover are in the model: a buyer that accepts early can still pay for a wrong key, and so can a deal whose adjudicator skips the check.
 
 ## Not modelled
 
