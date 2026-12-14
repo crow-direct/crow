@@ -46,6 +46,15 @@ The home page shows work being done (Rafa, 2026-12-11): a machined part, a truck
 - **Marks over a photo** are white with a soft shadow (`--on-photo`, `--photo-ink-shadow`); a panel over a photo lifts with `--photo-lift`.
 - **Size.** WebP, about 100 kB at 1,536 px wide.
 
+## Image files
+
+These folders keep brand source images (Rafa, 2026-12-14). No page loads them; a page that uses one gets its own sized copy.
+
+- **`crow-mark-set/`**: the mark and the logo as SVG, with reversed, state, palette and favicon versions.
+- **`crow-fly-logo-12122026.png`**: the flying crow logo, 12 December 2026.
+- **`crow-patterns/`**: 24 pattern tiles, 12 very rough and 12 somewhat rough.
+- **`deck-images/`**: the seed deck's cover, in black and white and in the warm tone, and the sealed-data crow forming out of noise, in three slide crops and three stages of resolution.
+
 ## The tokens
 
 Read the names and values in `tokens.css`. In short:
