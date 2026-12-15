@@ -56,7 +56,7 @@ h1 span { display: block; white-space: nowrap; }
 .mk-deal p { color: var(--ink-2); font-size: var(--size-body); line-height: var(--lead-body); } .mk-deal h3 { margin-top: 6px; font-size: 34px; line-height: 38px; letter-spacing: -.028em; text-wrap: balance; }
 .mk-sum small { display: block; color: var(--ink-2); font-size: var(--size-small); } .mk-sum b { display: block; margin-top: 2px; font-size: var(--size-display); line-height: var(--lead-display); letter-spacing: var(--track-display); }
 .mk-photo { position: relative; height: 352px; overflow: hidden; border-radius: 16px; corner-shape: squircle; background: var(--ink); isolation: isolate; }
-.mk-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; filter: grayscale(1) sepia(.14) contrast(1.04) brightness(.96); transform: scale(1.04); transition: opacity .7s ease, transform 1.6s var(--ease-move); } .mk-photo img.on { opacity: 1; }
+.mk-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.04); transition: opacity .7s ease, transform 1.6s var(--ease-move); } .mk-photo img.on { opacity: 1; }
 .mk[data-step="1"] .mk-photo img { transform: scale(1.08); } .mk[data-step="2"] .mk-photo img, .mk[data-step="3"] .mk-photo img { transform: scale(1.12); }
 .mk[data-step="4"][data-market="0"] .mk-photo img { transform: scale(1.5); } .mk[data-step="4"][data-market="1"] .mk-photo img { transform: scale(1.45); } .mk[data-step="4"][data-market="2"] .mk-photo img { transform: scale(1.4); }
 .mk-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(200deg, transparent 45%, var(--photo-shade)); pointer-events: none; }
@@ -121,7 +121,7 @@ h1 span { display: block; white-space: nowrap; }
 @media (max-width: 600px) { .mk .mk-p.in { left: 10px; right: 10px; top: auto; bottom: 10px; width: auto; max-width: none; gap: 10px; padding: 12px 14px; } .mk .in .in-sub { display: none; } .in text { font-size: 13px; } .in .tiny { font-size: 12px; } .in-nums dd { font-size: var(--size-small); } .mk-marks .chip, .mk-marks .on { display: none; } }
 .mk-marks .fan { fill: var(--on-photo); fill-opacity: .16; stroke: none; } .mk-marks .ray { stroke-width: 1.25; stroke-dasharray: 4 4; } .mk-marks .chip text { font-variant-numeric: tabular-nums; }
 .mk[data-side=right] .mk-p:not(.in) { left: auto; right: 20px; transform-origin: 80% 100%; } .mk .mk-p.in.at-left { left: 16px; right: auto; transform-origin: 0 50%; transform: translateX(-18px); } .mk .mk-scene.in .mk-p.in.at-left { transform: none; }
-.mk .mk-photo::after { background: linear-gradient(200deg, transparent 55%, var(--photo-shade)); } .mk .mk-photo img { filter: grayscale(1) sepia(.12); }
+.mk .mk-photo::after { background: linear-gradient(200deg, transparent 55%, var(--photo-shade)); }
 @media (max-width: 600px) { .mk[data-side=right] .mk-p:not(.in) { right: 12px; } .mk .mk-p.in.at-left { left: 10px; right: 10px; } }
 
 /* the closing sky: the mark again, one line and the two ways in, over crows in flight */
