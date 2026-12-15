@@ -25,20 +25,20 @@
 .ck-brand:focus-visible, .ck-nav:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (max-width: 600px) { .ck-nav { display: none; } }
 /* part: button */
-.ck-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius-field); background: var(--accent); color: var(--accent-ink); font: inherit; font-size: var(--size-body); line-height: var(--lead-body); letter-spacing: var(--track-body); font-weight: var(--weight-strong); text-decoration: none; white-space: nowrap; cursor: pointer; user-select: none; touch-action: manipulation; transition: background-color var(--time-hover) ease, border-color var(--time-hover) ease, opacity var(--time-hover) ease, transform var(--time-press) var(--ease-out); }
-@media (hover: hover) and (pointer: fine) { .ck-btn:hover { background: var(--accent-hover); } }
-.ck-btn:active { background: var(--accent-press); transform: scale(.97); }
-.ck-btn-out { border: var(--hairline) solid var(--line); background: transparent; color: var(--ink); }
-@media (hover: hover) and (pointer: fine) { .ck-btn-out:hover { background: var(--band); } }
-.ck-btn-out:active { background: var(--hair); }
+.ck-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius-field); --ck-fill: var(--accent); background: var(--ck-fill); color: var(--accent-ink); font: inherit; font-size: var(--size-body); line-height: var(--lead-body); letter-spacing: var(--track-body); font-weight: var(--weight-strong); text-decoration: none; white-space: nowrap; cursor: pointer; user-select: none; touch-action: manipulation; transition: --ck-fill var(--time-hover) ease, border-color var(--time-hover) ease, opacity var(--time-hover) ease, transform var(--time-press) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .ck-btn:hover { --ck-fill: var(--accent-hover); } }
+.ck-btn:active { --ck-fill: var(--accent-press); transform: scale(.97); }
+.ck-btn-out { border: var(--hairline) solid var(--line); --ck-fill: transparent; color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .ck-btn-out:hover { --ck-fill: var(--band); } }
+.ck-btn-out:active { --ck-fill: var(--hair); }
 .ck-btn-s { position: relative; min-height: 36px; padding: 0 var(--space-4); font-size: var(--size-small); line-height: var(--lead-small); letter-spacing: var(--track-small); }
-.ck-btn:disabled { background: var(--band); color: var(--ink-3); cursor: not-allowed; transform: none; }
-.ck-btn[aria-busy=true] { background: var(--accent-hover); color: var(--accent-ink); cursor: progress; }
+.ck-btn:disabled { --ck-fill: var(--band); color: var(--ink-3); cursor: not-allowed; transform: none; }
+.ck-btn[aria-busy=true] { --ck-fill: var(--accent-hover); color: var(--accent-ink); cursor: progress; }
 .ck-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* part: iconbutton */
-.ck-icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-field); background: none; color: var(--ink-2); cursor: pointer; touch-action: manipulation; transition: background-color var(--time-hover) ease, transform var(--time-press) var(--ease-out); }
-@media (hover: hover) and (pointer: fine) { .ck-icon-btn:hover { background: var(--band); } }
-.ck-icon-btn:active { background: var(--hair); transform: scale(.94); }
+.ck-icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-field); --ck-fill: transparent; background: var(--ck-fill); color: var(--ink-2); cursor: pointer; touch-action: manipulation; transition: --ck-fill var(--time-hover) ease, transform var(--time-press) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .ck-icon-btn:hover { --ck-fill: var(--band); } }
+.ck-icon-btn:active { --ck-fill: var(--hair); transform: scale(.94); }
 .ck-icon-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* part: field */
 .ck-label { font-size: var(--size-small); line-height: var(--lead-small); letter-spacing: var(--track-small); font-weight: var(--weight-strong); color: var(--ink); }
@@ -52,9 +52,9 @@ textarea.ck-field { display: block; min-height: 112px; resize: vertical; }
 .ck-error { margin: 0; font-size: var(--size-small); line-height: var(--lead-small); color: var(--warn); }
 .ck-error:empty { display: none; }
 /* part: pill */
-.ck-pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 10px; border: var(--hairline) solid var(--line); border-radius: var(--radius-pill); background: var(--page); font-size: var(--size-note); line-height: var(--lead-note); font-weight: var(--weight-strong); color: var(--ink); white-space: nowrap; }
-.ck-pill-paid { border-color: transparent; background: var(--paid-wash); color: var(--paid); }
-.ck-pill-warn { border-color: transparent; background: var(--warn-wash); color: var(--warn); }
+.ck-pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 10px; border: var(--hairline) solid var(--line); border-radius: var(--radius-pill); --ck-fill: var(--page); background: var(--ck-fill); font-size: var(--size-note); line-height: var(--lead-note); font-weight: var(--weight-strong); color: var(--ink); white-space: nowrap; }
+.ck-pill-paid { border-color: transparent; --ck-fill: var(--paid-wash); color: var(--paid); }
+.ck-pill-warn { border-color: transparent; --ck-fill: var(--warn-wash); color: var(--warn); }
 /* part: head */
 .ck-eyebrow { margin: 0; font-size: var(--size-note); line-height: var(--lead-note); font-weight: var(--weight-strong); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-2); }
 .ck-title { margin: 14px 0 0; font-family: var(--display); font-size: clamp(34px, 4vw, var(--size-display)); line-height: 1.084; font-weight: var(--weight-strong); letter-spacing: var(--track-display); text-wrap: balance; }
@@ -80,7 +80,7 @@ a.ck-row-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 2p
 .ck-row-line { font-size: var(--size-small); color: var(--ink-2); }
 .ck-row-end { margin-left: auto; font-size: var(--size-note); color: var(--ink-3); white-space: nowrap; }
 /* part: card */
-.ck-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 20px 44px 20px 20px; border: var(--hairline) solid var(--line); border-radius: var(--radius-card); color: var(--ink); text-decoration: none; }
+.ck-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 20px 44px 20px 20px; border: var(--hairline) solid var(--line); border-radius: var(--radius-card); --ck-fill: transparent; background: var(--ck-fill); color: var(--ink); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .ck-card:hover { border-color: var(--ink-2); } }
 .ck-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .ck-card-title { font-weight: var(--weight-strong); }
@@ -89,10 +89,10 @@ a.ck-row-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 2p
 .ck-card:active { transform: scale(.99); }
 .ck-card .ck-icon { position: absolute; right: 18px; top: 50%; width: 16px; height: 16px; margin-top: -8px; color: var(--ink-3); }
 /* part: notice */
-.ck-notice { padding: var(--space-4) var(--space-5); border-radius: var(--radius-field); background: var(--band); }
+.ck-notice { padding: var(--space-4) var(--space-5); border-radius: var(--radius-field); --ck-fill: var(--band); background: var(--ck-fill); }
 .ck-notice-title { margin: 0; font-size: var(--size-small); font-weight: var(--weight-strong); color: var(--ink); }
 .ck-notice-text { margin: var(--space-1) 0 0; font-size: var(--size-small); color: var(--ink-2); }
-.ck-notice-warn { background: var(--warn-wash); }
+.ck-notice-warn { --ck-fill: var(--warn-wash); }
 .ck-notice-warn .ck-notice-title { color: var(--warn); }
 /* part: disclosure */
 .ck-disc { border-bottom: var(--hairline) solid var(--line); }
@@ -155,3 +155,26 @@ body > .ck-foot { margin-top: auto; }
   html:has(.ck-dialog[open]) { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .ck-dialog, .ck-dialog[open], .ck-dialog::backdrop, .ck-btn, .ck-icon-btn, .ck-card { transition-property: background-color, border-color, opacity; } .ck-btn:active, .ck-icon-btn:active, .ck-card:active { transform: none; } .ck-dialog { translate: none; transform: none; } }
+/* part: curve */
+/* The corner follows secp256k1's curve, y² = x³ + 7, with x divided by the cube root of 7 and y by the square root of 7:
+   v = √(1 + u³) from u = −1 to 0, mirrored at each corner (Rafa, 2026-12-15). One cubic per corner draws it to within
+   0.01 of the corner's size. A browser that draws shape() fills the part from ::before, clipped to the curve, so the
+   part's drop shadow follows the curve; any other browser keeps the round corners above. Pills and notices sit flat
+   on a fill, because a line cannot follow the clip. A field keeps its round corner, line and focus ring: an input
+   holds no ::before, and a clipped field would clip its own focus ring */
+@property --ck-fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@supports (clip-path: shape(from 0 0, line to 0 0)) {
+  .ck-btn, .ck-icon-btn, .ck-pill, .ck-notice, .ck-card { position: relative; isolation: isolate; border: 0; corner-shape: round; background: transparent; transition-property: --ck-fill, opacity, transform, filter; transition-duration: var(--time-hover); }
+  .ck-btn::before, .ck-icon-btn::before, .ck-pill::before, .ck-notice::before, .ck-card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ck-fill);
+    clip-path: shape(from 0 var(--r), curve to var(--r) 0 with 0 0 / calc(var(--r) * .726) 0, hline to calc(100% - var(--r)), curve to 100% var(--r) with calc(100% - var(--r) * .726) 0 / 100% 0, vline to calc(100% - var(--r)), curve to calc(100% - var(--r)) 100% with 100% 100% / calc(100% - var(--r) * .726) 100%, hline to var(--r), curve to 0 calc(100% - var(--r)) with calc(var(--r) * .726) 100% / 0 100%, close); }
+  .ck-btn, .ck-icon-btn, .ck-pill { --r: var(--corner-control); border-radius: var(--corner-control); }
+  .ck-notice { --r: var(--corner-box); border-radius: var(--corner-box); }
+  .ck-card { --r: var(--corner-card); border-radius: var(--corner-card); }
+  .ck-btn { filter: var(--depth-low); }
+  .ck-btn-out { --ck-fill: var(--card); }
+  .ck-btn:disabled { filter: none; }
+  .ck-pill:not(.ck-pill-paid, .ck-pill-warn) { --ck-fill: var(--band); }
+  .ck-pill { min-height: 24px; padding: 0 var(--space-3); }
+  .ck-card { --ck-fill: var(--card); filter: var(--depth-rest); transition-property: filter, transform; transition-duration: var(--time-enter); transition-timing-function: var(--ease-out); }
+  @media (hover: hover) and (pointer: fine) { .ck-card:hover { filter: var(--depth-lift); } }
+}
