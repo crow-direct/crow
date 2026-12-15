@@ -15,6 +15,11 @@
   --on-photo: #ffffff; --photo-ink-shadow: rgba(0, 0, 0, .45); --photo-shade: rgba(18, 26, 38, .18); --photo-lift: 0 1px 2px rgba(18, 26, 38, .12), 0 12px 32px -6px rgba(18, 26, 38, .28);
   /* a card that floats over the page: six faint cool layers, and no line around it (Rafa, 2026-12-11) */
   --float: 0 0 2px rgba(18, 26, 38, .07), 0 1px 2px rgba(18, 26, 38, .04), 0 4px 8px -1px rgba(18, 26, 38, .04), 0 12px 24px -4px rgba(18, 26, 38, .05), 0 32px 56px -12px rgba(18, 26, 38, .08), 0 64px 96px -32px rgba(18, 26, 38, .08);
+  /* depth (Rafa, 2026-12-15): a drop shadow that follows a part's curved outline, offset down, with a blur deviation of
+     twice the offset. A button rests at 4 px, a card at 8 px and lifts to 12 px under the pointer; status stays flat */
+  --depth-low: drop-shadow(0 4px 8px rgba(18, 26, 38, .12)); --depth-rest: drop-shadow(0 8px 16px rgba(18, 26, 38, .10)); --depth-lift: drop-shadow(0 12px 24px rgba(18, 26, 38, .14));
+  /* the corner of a part on the curve (README.md, "The corner"), from the 3:2 scale */
+  --corner-control: 12px; --corner-box: 16px; --corner-card: 24px;
   /* one seasonal accent at a time, by the date in Berlin (Mar 1, Jun 1, Sep 1, Dec 1); a small pill, a thin rule, a
      labelled chart series or the season's drawing; never body text, a large area or a state */
   --accent-spring: #6f7a14; --accent-summer: #8f6c14; --accent-autumn: #a55a17; --accent-winter: #24466e;

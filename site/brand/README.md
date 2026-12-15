@@ -55,12 +55,22 @@ These folders keep brand source images (Rafa, 2026-12-14). No page loads them; a
 - **`crow-patterns/`**: 24 pattern tiles, 12 very rough and 12 somewhat rough.
 - **`deck-images/`**: the seed deck's cover, in black and white and in the warm tone, and the sealed-data crow forming out of noise, in three slide crops and three stages of resolution.
 
+## The corner, the scale and depth
+
+These rules give the parts one shape (Rafa, 2026-12-15). The curve and the ratio are visual choices, not security requirements.
+
+- **The corner** follows secp256k1's curve, y² = x³ + 7 ([SEC 2](https://www.secg.org/sec2-v2.pdf)). Take real coordinates, divide x by the cube root of 7 and y by the square root of 7, and draw v = √(1 + u³) from u = −1 to 0. The tangent turns from vertical to horizontal. The arc is mirrored at each corner. One cubic per corner draws it to within 1% of the corner's size (`components.css`, "part: curve"). Buttons, icon buttons and pills take a 12 px corner, notices 16 px and cards 24 px (`--corner-control`, `--corner-box`, `--corner-card`).
+- **Where it shows.** A browser that draws `clip-path: shape()` fills each part from its `::before`, clipped to the curve. Other browsers keep the round corners. A part sets its fill in `--ck-fill`, never in `background`, so the fill follows the curve in every state. A field keeps its round corner, its line and its focus ring: an input holds no `::before`, and a clipped field would clip its own focus ring.
+- **The scale.** Double a 4 px base, then add a 3:2 step between successive doubles: 8, 12, 16, 24, 32, 48, 64 and 96 px. The 3 and 2 echo the curve's exponents. Touch controls are 48 px.
+- **Depth.** The shadow follows the curve, with a blur deviation of twice its downward offset. A card rests at 8 px (`--depth-rest`) and lifts to 12 px under the pointer (`--depth-lift`), a 3:2 step. A button sits one level lower, at 4 px (`--depth-low`). Pills, notices and fields stay flat.
+
 ## The tokens
 
 Read the names and values in `tokens.css`. In short:
 
 - **Colour.** Backgrounds: `--page`, `--card`, `--band`. Text: `--ink`, `--ink-2`, `--ink-3`. Lines: `--hair`, `--line`, and `--edge` for a field under the pointer. `--paid` and `--paid-wash` mark money that moved, and nothing else. `--warn` and `--warn-wash` mark a problem. `--scrim`, `--lift` and `--lift-sheet` are the dialog's backdrop and shadows. `--float` is the shadow of a card that floats over the page.
 - **Type.** `--font`, `--display` and `--mono` are the stacks. Seven sizes, `--size-note` to `--size-hero`, each with a `--lead-` line height and a `--track-` letter spacing. One weight above regular, `--weight-strong`.
+- **Corner and depth.** `--corner-control`, `--corner-box` and `--corner-card` size the curved corner; `--depth-low`, `--depth-rest` and `--depth-lift` are the three drop shadows.
 - **Space, radius, width.** A 4 px scale, `--space-1` to `--space-10`. Four radii, `--radius-small`, `--radius-field`, `--radius-box` and `--radius-card`, and `--radius-pill`. `--hairline` is the thinnest line the screen draws. The page is `--width` wide with a `--gutter` each side.
 - **Motion.** Three curves, `--ease-out` to appear, `--ease-move` to travel, `--ease-sheet` for the phone sheet, and four durations, `--time-hover` to `--time-sheet`.
 - **The accent.** `--accent` is ink, with `--accent-hover`, `--accent-press` and `--accent-ink`, the text on it. The four seasonal tokens, `--accent-spring` to `--accent-winter`, stay for small seasonal touches (a thin rule, a chart series, a drawing).
