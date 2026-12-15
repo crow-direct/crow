@@ -21,7 +21,7 @@ export const PRINCIPLES = [
   ['Set type on a scale', 'Pick a few sizes and never use one in between. Give each its own line height and letter spacing: looser when small, tighter when large.', 'Seven sizes, with line heights on a 4 px grid.', ['bringhurst', 'inter']],
   ['Keep lines short', 'People read best at 45 to 75 characters a line, or 40 to 50 in columns.', 'A paragraph stops at 65 characters.', ['measure']],
   ['Use two weights', 'Weight shows importance, so use little of it. Never change it on hover, because the text jumps.', 'Regular and medium. A selected item changes colour, not weight.', ['rauno']],
-  ['Name colours by their job', 'Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.', 'One warm grey family, black for the one action, green and red only for results.', ['shadcn']],
+  ['Name colours by their job', 'Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.', 'One cool blue-grey family, ink for the one action, green and red only for results.', ['shadcn']],
   ['Separate with space, then a hairline', 'Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.', 'Half a pixel on a sharp screen. Only the dialog and the home page’s two floating cards have a shadow.', ['vercel']],
   ['Match the corners', 'An inner corner follows the outer one. A squircle bends gradually, with no point where the curve starts.', 'Four radii and the pill.', ['vercel']],
   ['Give every state its own look', 'Resting, hovering, pressing, focusing, loading and disabled must each be recognisable in a still picture.', 'A control ships with all of its states, shown below.', ['skills', 'base']],
@@ -189,7 +189,7 @@ ${sectionHead({ title: 'Crow design', lede: 'The current design of everything Cr
 <section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
 <ul class="pairs">${PAIRS.map(([a, b, label]) => `<li><div class="swatch on-${a}"><span>Aa</span><span>${contrast(a, b).toFixed(1)} : 1</span></div><b>${esc(label)}</b><code>--${a}</code><code>--${b}</code></li>`).join('\n')}</ul>
 <ul class="lines">${LINES.map(([n, label]) => `<li class="line-${n}"><code>--${n}</code><span>${esc(label)}</span></li>`).join('\n')}</ul></section>
-<section><h2>Photographs</h2><p>Work being done, in black and white with a warm tone, soft light and a plain background. No faces, text or logos.</p>
+<section><h2>Photographs</h2><p>Work being done, as normal colour photography, never black and white or tinted. Soft light, a plain background, and no faces, text or logos.</p>
 <ul class="photos">${PHOTOS.map(([n, alt]) => `<li><img src="${base}img/${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
 <section class="two"><div><h2>Corners</h2><p>Squircles where the browser draws them, plain rounded corners elsewhere.</p><ul class="radii">${RADII.map((n) => `<li><i class="r-${n}"></i><code>--radius-${n}</code></li>`).join('')}</ul></div>
 <div><h2>Space</h2><p>Ten steps on a 4 px grid.</p><ul class="spaces">${SPACES.map((n) => `<li><i class="w-${n}"></i><code>--${n} ${TOKENS[n]}</code></li>`).join('')}</ul></div></section>

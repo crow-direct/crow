@@ -41,7 +41,7 @@ They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus An
 
 The home page shows work being done (Rafa, 2026-12-11): a machined part, a truck, a laboratory plate, a turbine and a sky with crows. They are in `site/img/`, made for Crow, with the originals kept outside the repository.
 
-- **One look.** Black and white with a warm cream tone, soft light, a plain background and no faces, text or logos. The page greys them further so they match.
+- **Normal photography, in colour** (Rafa, 2026-12-15). Never black and white, monochrome or tinted, and the page shows each photo as it is, with no filter. Soft light, a plain background and no faces, text or logos. The photos in `site/img/` today are black and white and wait to be replaced.
 - **The subject leaves room.** The panel that floats over a photo takes the side the subject does not. The demo's code in `site/home-client.js` names the points it draws on (`PHOTOS`), so a new photo needs new points.
 - **Marks over a photo** are white with a soft shadow (`--on-photo`, `--photo-ink-shadow`); a panel over a photo lifts with `--photo-lift`.
 - **Size.** WebP, about 100 kB at 1,536 px wide.
@@ -67,7 +67,7 @@ Read the names and values in `tokens.css`. In short:
 
 ## The accent
 
-The accent marks the one thing a view asks the reader to do, and nothing else (Rafa, 2026-11-13: not on everything). It is black (Rafa, 2026-12-11).
+The accent marks the one thing a view asks the reader to do, and nothing else (Rafa, 2026-11-13: not on everything). It is the ink, #121A26 (Rafa, 2026-12-11; the ink moved from #2a2a2c on 2026-12-15).
 
 - **The filled button,** at most one per view beside the header's own.
 - **The keyboard focus ring,** where it shows only when someone tabs.
