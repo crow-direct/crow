@@ -41,7 +41,7 @@ They draw on Robert Bringhurst (through Richard Rutter's web edition), Rasmus An
 
 The home page shows work being done (Rafa, 2026-12-11): a machined part, a truck, a laboratory plate, a turbine and a sky with crows. They are in `site/img/`, made for Crow, with the originals kept outside the repository.
 
-- **Normal photography, in colour** (Rafa, 2026-12-15). Never black and white, monochrome or tinted, and the page shows each photo as it is, with no filter. Soft light, a plain background and no faces, text or logos. The photos in `site/img/` today are black and white and wait to be replaced.
+- **Normal photography, in colour** (Rafa, 2026-12-15). Never black and white, monochrome or tinted, and the page shows each photo as it is, with no filter. Soft light, a plain background and no faces, text or logos.
 - **The subject leaves room.** The panel that floats over a photo takes the side the subject does not. The demo's code in `site/home-client.js` names the points it draws on (`PHOTOS`), so a new photo needs new points.
 - **Marks over a photo** are white with a soft shadow (`--on-photo`, `--photo-ink-shadow`); a panel over a photo lifts with `--photo-lift`.
 - **Size.** WebP, about 100 kB at 1,536 px wide.

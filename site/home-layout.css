@@ -126,7 +126,7 @@ h1 span { display: block; white-space: nowrap; }
 
 /* the closing sky: the mark again, one line and the two ways in, over crows in flight */
 .sky { position: relative; width: 100vw; margin-left: calc(50% - 50vw); display: grid; place-items: center; min-height: clamp(440px, 46vw, 680px); margin-top: var(--space-9); padding: 120px var(--gutter) 96px; overflow: hidden; text-align: center; isolation: isolate; }
-.sky::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url(/img/sky.webp) center 62% / cover no-repeat; -webkit-mask: linear-gradient(transparent, black 34%); mask: linear-gradient(transparent, black 34%); }
+.sky::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url(/img/hooded-crows-flying-blue-sky.webp) center 62% / cover no-repeat; -webkit-mask: linear-gradient(transparent, black 34%); mask: linear-gradient(transparent, black 34%); }
 .sky-in { display: grid; justify-items: center; gap: var(--space-5); max-width: 640px; transform: translateY(calc(var(--lift-sky, 0) * 1px)); }
 .sky .ck-brand { gap: 14px; } .sky .ck-mark { width: 105px; height: 63px; } .sky .ck-word { width: 109px; height: 38px; }
 .sky p { font-size: var(--size-lede); line-height: var(--lead-lede); letter-spacing: var(--track-lede); color: var(--ink-2); text-wrap: balance; }
