@@ -232,7 +232,7 @@
     const INSTRUMENTS = [measuring, logger, reader, scanner];
 
     const MARKETS = [
-      { tab: 'Multi-round auction', photo: 'casting', name: '2,000 cast gearbox housings', sub: 'Direct materials', open: 214000, price: 184000,
+      { tab: 'Multi-round auction', photo: 'casting', file: 'machined-aluminium-gearbox-housing', name: '2,000 cast gearbox housings', sub: 'Direct materials', open: 214000, price: 184000,
         art: [() => request('casting', 'Drawing A-114', '2,000 units'), bids, () => hold('$184,000', 'Whimbrel', 'Limit for this buyer: $200,000'), () => sealed('Measurements', '2,000 parts'), 0, () => receipt('$184,000', 'Whimbrel', 'Measurements')],
         steps: [
           ['Out to bid', 'Six suppliers', 'POST /requests', 'Crow delivers the drawing, tolerances and volume to six suppliers, sealed to each one.', [['Sent to', 'Six suppliers'], ['Readable by', 'Each supplier only'], ['State', 'Received']]],
@@ -242,7 +242,7 @@
           ['Checked', 'Every part', 'GET /ciphertext', 'The judge checks every measurement against the signed contract, and nothing else.', [['Within 0.05 mm', '2,000 of 2,000'], ['Inspector’s signature', 'Valid'], ['AI judges', 'Agree']]],
           [PAID, 'File unlocked', 'POST /decisions', 'The contract pays Whimbrel and unlocks the file in the same step.', [[PAID, '$184,000'], ['Unlocked', 'Measurements'], ['State', 'Released', 'good']]],
         ] },
-      { tab: 'Split award', photo: 'truck', name: 'Cold-chain freight, eight lanes', sub: 'Logistics', open: 82000, price: 76000,
+      { tab: 'Split award', photo: 'truck', file: 'refrigerated-truck-alpine-motorway', name: 'Cold-chain freight, eight lanes', sub: 'Logistics', open: 82000, price: 76000,
         art: [() => request('freight', 'Lane 6 of 8', '2 to 8 °C'), share, () => hold('$76,000', 'Carriers', 'One contract for each lane', ['8 of 8', '8 of 8']), () => sealed('Trip logs', 'Eight lanes'), 1, () => receipt('$66,500', 'three carriers', 'Seven trip logs')],
         steps: [
           ['Out to bid', 'Nine carriers', 'POST /requests', 'Crow delivers the routes, volumes and temperature range to nine carriers, sealed to each one.', [['Sent to', 'Nine carriers'], ['Readable by', 'Each carrier only'], ['State', 'Received']]],
@@ -252,7 +252,7 @@
           ['Checked', 'One lane failed', 'GET /ciphertext', 'The judge checks each log against its own contract. Lane 6 went over 8 °C.', [['Stops reached', 'All'], ['Lane 6, under 8 °C', '9.4 °C', 'bad'], ['Dock signatures', 'Valid']]],
           ['Settled', 'Seven paid', 'POST /decisions', 'The contracts pay seven lanes and refund lane 6. The platform puts lane 6 out to bid again.', [[PAID, '$66,500', 'good'], ['Refunded', '$9,500', 'bad'], ['State', 'Settled']]],
         ] },
-      { tab: 'Stage gates', photo: 'plate', name: 'Binding assay, 96 proteins', sub: 'Contract research', open: 42000, price: 42000, held: 14000,
+      { tab: 'Stage gates', photo: 'plate', file: 'pipetting-robot-microplate-lab', name: 'Binding assay, 96 proteins', sub: 'Contract research', open: 42000, price: 42000, held: 14000,
         art: [() => request('assay', 'Plate layout', '384 wells'), stages, () => hold('$14,000', 'The laboratory', 'Stage one only'), () => sealed('Plate results', '384 wells'), 2, () => receipt('$14,000', 'the laboratory', 'Plate results')],
         steps: [
           ['Out to bid', 'Four laboratories', 'POST /requests', 'Crow delivers the sequences, method and controls to four laboratories, sealed to each one.', [['Sent to', 'Four laboratories'], ['Readable by', 'Each laboratory only'], ['State', 'Received']]],
@@ -262,7 +262,7 @@
           ['Checked', 'Every well', 'GET /ciphertext', 'The judge checks the proteins, repeats and controls against the signed contract.', [['Proteins', '96 of 96'], ['Controls', 'In range'], ['AI judges', 'Agree']]],
           ['Stage one paid', 'Stage two opens', 'POST /decisions', 'The contract pays the laboratory and unlocks the results. Twelve proteins go on to stage two.', [[PAID, '$14,000', 'good'], ['Going forward', '12 proteins'], ['State', 'Released']]],
         ] },
-      { tab: 'Spot price', photo: 'turbine', name: 'Robot inspection, 24 turbines', sub: 'Field robotics', open: 7600, price: 9600,
+      { tab: 'Spot price', photo: 'turbine', file: 'wind-turbine-inspection-drone', name: 'Robot inspection, 24 turbines', sub: 'Field robotics', open: 7600, price: 9600,
         art: [() => request('turbine', 'Flight plan', '24 turbines'), ticker, () => hold('$9,600', 'Skua', 'Limit for this buyer: $10,000'), () => sealed('Flight log', '72 blades'), 3, () => receipt('$9,600', 'Skua', 'Flight log')],
         steps: [
           ['Open call', 'Eleven operators', 'POST /requests', 'Crow delivers the sites, flight paths and deadline to eleven operators, sealed to each one.', [['Sent to', 'Eleven operators'], ['Readable by', 'Each operator only'], ['State', 'Received']]],
@@ -276,7 +276,7 @@
     const TIMES = [2900, 4300, 3000, 2900, 6400, 3700], BEAT = 1250;
 
     root.innerHTML = `<div class="mk-front"><div class="mk-bar"><strong>Larkspur Procure</strong><div class="mk-tabs" role="group" aria-label="Market">${MARKETS.map((m) => `<button type="button" aria-pressed="false">${m.tab}</button>`).join('')}</div><button class="ck-icon-btn mk-play" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M7 5v10M13 5v10"/><path class="resume" d="m7 5 8 5-8 5z"/></svg></button></div>
-<div class="mk-body"><div class="mk-deal mk-swap"><div><p></p><h3></h3></div><div class="mk-sum"><small></small><b></b></div></div><div class="mk-photo">${MARKETS.map((m) => `<img src="/img/${m.photo}.webp" alt="" data-p="${m.photo}">`).join('')}<div class="mk-over" aria-hidden="true"></div></div></div>
+<div class="mk-body"><div class="mk-deal mk-swap"><div><p></p><h3></h3></div><div class="mk-sum"><small></small><b></b></div></div><div class="mk-photo">${MARKETS.map((m) => `<img src="/img/${m.file}.webp" alt="" data-p="${m.photo}">`).join('')}<div class="mk-over" aria-hidden="true"></div></div></div>
 <ol class="mk-steps"></ol></div>
 <div class="mk-back"><div class="mk-row"><div class="mk-call"><span class="calls-head">${NAME}</span><code></code></div><p class="mk-say"></p><dl></dl></div></div>`;
     const q = (s) => root.querySelector(s), tabs = [...root.querySelectorAll('.mk-tabs button')], photos = [...root.querySelectorAll('.mk-photo img')], over = q('.mk-over'), back = q('.mk-back'), steps = q('.mk-steps'), playButton = q('.mk-play');
