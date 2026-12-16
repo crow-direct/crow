@@ -36,6 +36,8 @@ describe('what differs between a build and the signed list', () => {
     ['a new download', { ...set, bundles: { ...set.bundles, 'files.mjs': 'e'.repeat(64) } }, ['https://crow.direct/files.mjs: new, and the signed list does not name it (this build eeeeeeeeeeee)']],
     ['a download that is gone', { ...set, bundles: { 'buy.mjs': 'a'.repeat(64) } }, ['https://crow.direct/try.mjs: the signed list names it, and this build does not serve it']],
     ['a file another origin serves', { ...set, elsewhere: { 'https://x.test/v.mjs': 'd'.repeat(64) } }, ['https://x.test/v.mjs: changed (signed cccccccccccc, this build dddddddddddd)']],
+    ['a field this code does not know', { ...set, signers: ['x'] }, ['the field "signers": changed']],
+    ['a field that is gone', { domain: set.domain, deployment: set.deployment, bundles: set.bundles, elsewhere: set.elsewhere }, ['the npm packages buy.mjs installs: changed']],
     ['the pins', { ...set, domain: { chainId: 2 }, deployment: {}, npm: {} }, ['the EIP-712 domain: changed', 'the deployment: changed', 'the npm packages buy.mjs installs: changed']],
   ])('names %s', (_, built, expected) => {
     expect(changes(built)).toEqual(expected);

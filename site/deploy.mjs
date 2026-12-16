@@ -51,7 +51,8 @@ export async function deploy({ args, sh, probe, clean, built, signedList, signin
     const expected = built();
     digest = certifiedDigest(expected.certified);
     steps = releaseSteps(expected.certified, { commit, folder: ROOT, signingKey: signingKey(), date: startedAt.toISOString().slice(0, 10) });
-    owed = signatureOwed({ text: expected.certified, signed: await signedList(), command: COMMAND, steps });
+    const compare = async () => signatureOwed({ text: expected.certified, signed: await signedList(), command: COMMAND, steps });
+    owed = await compare();
     if (owed && !(arranged && digest.startsWith(arranged))) {
       error(`\n${[...(arranged ? [`${ARRANGED_FLAG} ${arranged} names another list: this build's list starts ${digest.slice(0, 12)}.`] : []), ...owed.lines].join('\n')}`);
       return 2;
@@ -74,6 +75,10 @@ export async function deploy({ args, sh, probe, clean, built, signedList, signin
       await sleep(POLL_MS);
     }
     log(`The live site serves the built llms.txt and the pinned try.mjs, ${Math.round((now() - (deadline - CHECK_TIMEOUT_MS)) / 1000)} s after the upload.`);
+    if (owed && !owed.owed) {
+      owed = await compare();
+      if (!owed) log('The signed list was read after the deploy, and it matches this build: no signature is owed.');
+    }
   } catch (e) {
     failure = e.message;
     error(`\nFAIL: ${failure}`);
@@ -85,8 +90,8 @@ export async function deploy({ args, sh, probe, clean, built, signedList, signin
     }
   }
 
-  log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: 'Site deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }], note: failure || !owed ? '' : owed.owed ? ` A new signed release of the certified set is owed (sha256 ${digest}).` : ' The signed certified set could not be read, so it was not compared.' })}\n`);
-  if (!failure && owed?.owed) log(`NOT FINISHED: the site serves this build, and agents stop at its downloads until the new list is signed. The key holder runs these now:\n${steps}\n`);
+  log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: 'Site deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }], note: failure || !owed ? '' : owed.owed ? ` A new signed release of the certified set is owed (sha256 ${digest}).` : ` The signed certified set could not be read, so a new signed release may be owed (sha256 ${digest}).` })}\n`);
+  if (!failure && owed) log(`NOT FINISHED: ${owed.owed ? 'the site serves this build, and agents stop at its downloads until the new list is signed. The key holder runs these now:' : `the signed list still cannot be read (${owed.unread}), so a new signed release may be owed. Compare ${CERTIFIED_URL} with site/${CERTIFIED_FILE} when GitHub answers. If they differ, the key holder runs these:`}\n${steps}\n`);
   return failure ? 1 : 0;
 }
 

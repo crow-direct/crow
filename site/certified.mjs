@@ -37,7 +37,10 @@ export function certifiedChanges(builtText, signedText) {
   };
   files(built.bundles, signed.bundles, (name) => `https://crow.direct/${name}`);
   files(built.elsewhere, signed.elsewhere, (url) => url);
-  for (const [key, what] of [['domain', 'the EIP-712 domain'], ['deployment', 'the deployment'], ['npm', 'the npm packages buy.mjs installs']]) if (!isDeepStrictEqual(built[key], signed[key])) changes.push(`${what}: changed`);
+  const named = { domain: 'the EIP-712 domain', deployment: 'the deployment', npm: 'the npm packages buy.mjs installs' };
+  for (const key of new Set([...Object.keys(named), ...Object.keys(built), ...Object.keys(signed)])) {
+    if (!['about', 'bundles', 'elsewhere'].includes(key) && !isDeepStrictEqual(built[key], signed[key])) changes.push(`${Object.hasOwn(named, key) ? named[key] : `the field "${key}"`}: changed`);
+  }
   return changes;
 }
 

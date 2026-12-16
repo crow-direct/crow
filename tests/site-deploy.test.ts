@@ -55,6 +55,7 @@ interface Stage {
   upload?: { code: number | null; out: string };
   tryMjs?: Answer[];
   signed?: { text?: string; error?: string };
+  signedAfter?: { text?: string; error?: string };
 }
 const UPLOADED = { code: 0, out: `Uploaded crow-site (2.10 sec)\nCurrent Version ID: ${AFTER}\n` };
 
@@ -89,7 +90,7 @@ async function run(stage: Stage = {}) {
       return url === SITE ? ok('<!doctype html>') : url.endsWith('/llms.txt') ? ok(LLMS) : next(tryMjs);
     },
     built: () => BUILT,
-    signedList: async () => stage.signed ?? { text: CERTIFIED },
+    signedList: async () => (commands.some((c) => / deploy /.test(c)) ? stage.signedAfter : undefined) ?? stage.signed ?? { text: CERTIFIED },
     signingKey: () => '/home/me/.ssh/id.pub',
     sleep: async (ms: number) => {
       clock += ms;
@@ -177,6 +178,18 @@ describe('pnpm site:deploy', () => {
     expect(r.code).toBe(2);
     expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK]);
     expect(r.err).toContain(says);
+  });
+
+  it.each([
+    ['still cannot be read', undefined, /NOT FINISHED: the signed list still cannot be read \(HTTP 503\), so a new signed release may be owed\.[\s\S]*git push origin refs\/tags/, 'may be owed'],
+    ['differs', { text: list('b') }, /NOT FINISHED: the site serves this build[\s\S]*git push origin refs\/tags/, 'is owed'],
+    ['matches', { text: CERTIFIED }, /The signed list was read after the deploy, and it matches this build/, null],
+  ])('reads the signed list again after a deploy that could not read it, when it %s', async (_, signedAfter, says, note) => {
+    const r = await run({ signed: { error: 'HTTP 503' }, args: ['--signature-arranged', CODE], ...(signedAfter ? { signedAfter } : {}) });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(says);
+    if (note) expect(r.record).toContain(note);
+    else expect(r.record).not.toContain('owed');
   });
 
   it('asks for no signature when the rollback put the old site back', async () => {
