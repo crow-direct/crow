@@ -104,7 +104,7 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey });
     expect(delivered.code, delivered.out).toBe(0);
     expect((await buyer.waitFor(id, ['Released', 'Refunded'])).escrowState).toBe('Released');
-    expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 0, out: expect.stringContaining('This same delivery was made already.') });
+    expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 0, out: expect.stringContaining('This same delivery was made already, and every operator you named shows it. Nothing was sent.') });
     writeFileSync(join(at, 'packed/delivery.json'), `${readFileSync(join(at, 'packed/delivery.json'), 'utf8')} `);
     expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 2, out: expect.stringContaining('the deal is Released, and a deal takes one delivery') });
     writeFileSync(join(at, `${id}.work.json`), await buyer.openDelivery(id));
