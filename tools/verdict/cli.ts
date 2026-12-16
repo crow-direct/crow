@@ -38,7 +38,7 @@ export const USAGE = [
   `  ${ME} check <verdict file> [--work <file>] [--judge <address>]`,
   '',
   'offer, sign, send and alone show what they will do and stop. Add --yes to go on.',
-  'Exit 0: done. 1: refused, or the verdict does not check out. 2: not finished; the last line says what to do. 3: stopped for your yes.',
+  'Exit 0: done. 1: refused, or the verdict does not check out. 2: not finished, such as "check" without --judge; the last line says what to do. 3: stopped for your yes.',
 ].join('\n');
 
 export const SAMPLE_REQUEST = {
@@ -58,10 +58,22 @@ class Stop extends Error {}
 
 const ANCHORS = { '0': 'Not met', '2': 'Partly met', '4': 'Fully met' };
 const MAX_WORK_CHARS = 4000;
-const shownWhole = (text: string) => {
-  const spaced = text.replace(/[\r\n\t]/g, ' ');
-  return plain(spaced, Infinity) === spaced;
-};
+const JOINED = String.raw`[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]`;
+const NEEDED = new RegExp(
+  [
+    String.raw`(?<=${JOINED})[\u200c\u200d](?!\p{Default_Ignorable_Code_Point})`,
+    String.raw`(?<=\p{Script=Mongolian})[\u180b-\u180d\u180f](?!\p{Default_Ignorable_Code_Point})`,
+    String.raw`(?<=\p{Extended_Pictographic})[\ufe0e\ufe0f](?!\p{Variation_Selector})|(?<=[0-9#*])\ufe0f(?=\u20e3)`,
+    String.raw`(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d(?=\p{Extended_Pictographic})`,
+    String.raw`[\u0600-\u0605\u06dd\u070f\u0890\u0891\u08e2\r\n\t]`,
+  ].join('|'),
+  'gu',
+);
+const NOT_SHOWN = /[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u2800]/u;
+function notShown(text: string): string | undefined {
+  const found = NOT_SHOWN.exec(text.replace(NEEDED, ' '))?.[0];
+  return found && `U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+}
 
 function firstDifference(a: unknown, b: unknown, at = ''): string | undefined {
   if (isDeepStrictEqual(a, b)) return undefined;
@@ -74,10 +86,13 @@ function firstDifference(a: unknown, b: unknown, at = ''): string | undefined {
 }
 
 function hiddenText(v: unknown, at = ''): string | undefined {
-  if (typeof v === 'string') return shownWhole(v) ? undefined : at;
+  if (typeof v === 'string') {
+    const char = notShown(v);
+    return char && `"${plain(at, 120)}" holds a character a screen does not show (${char})`;
+  }
   if (typeof v !== 'object' || v === null) return undefined;
   for (const [k, x] of Object.entries(v)) {
-    const found = shownWhole(k) ? hiddenText(x, at ? `${at}.${k}` : k) : at;
+    const found = hiddenText(k, at) ?? hiddenText(x, at ? `${at}.${k}` : k);
     if (found !== undefined) return found;
   }
   return undefined;
@@ -92,7 +107,7 @@ export function unshown(t: VerdictTerms, alone: boolean): string | undefined {
   const other = firstDifference({ deliverable: d, acceptance: a }, own);
   if (other !== undefined) return `"${plain(other, 120)}" is not as this tool writes it`;
   const hidden = hiddenText({ deliverable: d, acceptance: a });
-  return hidden === undefined ? undefined : `"${plain(hidden, 120)}" holds characters a screen does not show`;
+  return hidden;
 }
 
 export interface Io {
@@ -146,7 +161,7 @@ export function requestFrom(v: unknown): Request {
   if (typeof work !== 'string' || work.trim() === '') return bad('"work" must say what the file must be');
   if (work.length > MAX_WORK_CHARS) return bad(`"work" has ${count(work.length)} characters, and the judges take at most ${count(MAX_WORK_CHARS)}`);
   const hidden = hiddenText(v);
-  if (hidden !== undefined) return bad(`"${plain(hidden, 120)}" holds characters a screen does not show, so the other person could not see what they sign`);
+  if (hidden !== undefined) return bad(`${hidden}, so the other person could not see all they sign. Remove it`);
   if (work === SAMPLE_REQUEST.work) return bad('it still holds the example text: write what the file must be in "work"');
   if (!FORMATS.includes(format as never)) return bad(`"format" must be one of ${FORMATS.join(', ')}. The judges read text only, so no photo, video, PDF or archive`);
   if (!Array.isArray(criteria) || !criteria.every((c) => isRecord(c) && typeof c['text'] === 'string' && c['text'].trim() !== '' && Number.isInteger(c['weight']))) return bad('"criteria" must be a list of {"weight": <whole number>, "text": "<what the judges score>"}');
@@ -338,6 +353,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
   if (pending()) throw new Stop(`no verdict yet. Read it later with "${ME} read <terms file>"`);
   if (view.verdicts.length === 0) throw new Stop(`the seller has not sent the file yet. Run the same command again after "${ME} send"`);
   let ok = true;
+  let sure = true;
   for (const d of view.verdicts) {
     const file: SignedVerdictFile = await fileFor(side, f.terms, { post: { terms: undefined as never, signatures: f.signatures as never }, acceptance: view.acceptance }, view, d.work.workSha256);
     const checked = await checkFile(file, { ...(f.terms.adjudicator === judge ? { judge } : {}), ...(work && d.work.workSha256 === wait ? { work } : {}) });
@@ -347,6 +363,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
       continue;
     }
     const name = saveNew(`verdict-${id.slice(2, 10)}-attempt-${d.verdict.attempt}`, file);
+    sure &&= checked.finished;
     io.say('');
     all(io, checked.lines);
     io.say('');
@@ -355,7 +372,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
     io.say('Anyone who has both can check them offline:');
     io.say(`   ${ME} check ${name} --judge ${f.terms.adjudicator} --work <the file>`);
   }
-  return ok ? 0 : 1;
+  return ok ? (sure ? 0 : 2) : 1;
 }
 
 async function sendWork(seller: Side, f: TermsFile, judge: Judge, now: number, work: Uint8Array, io: Io): Promise<number> {
