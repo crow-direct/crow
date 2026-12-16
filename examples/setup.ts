@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Hex } from 'viem';
 import { dealRecord } from './deal-record.ts';
 import { fromParty, sleep, TEST_BUYER } from './goal-kit.ts';
 import { plain as plainLine } from './plain.ts';
+import { CHECK_EVERY_MS, RELEASE, releaseCheck, RELEASES_URL, underWay } from './release.ts';
 import { dealKeyOf, holdingKeyOf, loadConfig, startSellerAdapter, type RunningAdapter } from './seller-adapter.ts';
 import { runChecks } from './setup-check.ts';
 import { list, listingAdvice, listingOf, LISTING_URL } from './setup-list.ts';
@@ -68,6 +69,8 @@ const USAGE = [
   '  --name        the party\'s name, in the folder\'s default path and on its card. Default: seller.',
   `  --operators   two or more operator URLs, comma-separated. Default: ${CROW_OPERATORS.join(',')}.`,
   "  --buyer       the test buyer's URL. Default: " + TEST_BUYER + '.',
+  '  --releases    where first-deal and deliver read whether a newer release of this file exists, deliver at most once a day.',
+  `                Default: ${RELEASES_URL}. "off" reads nothing. It sends no address and no version, and nothing updates itself.`,
   '  --test-world  a local test world, never the live service. It needs --operators, first-deal needs --buyer and list needs --list-at; every line then says so.',
 ].join('\n');
 
@@ -77,7 +80,7 @@ export function clearAmbient(env: Record<string, string | undefined> = process.e
 
 class WrongCall extends Error {}
 
-const COMMON = { values: ['--folder', '--name', '--operators'], switches: ['--test-world'] };
+const COMMON = { values: ['--folder', '--name', '--operators', '--releases'], switches: ['--test-world'] };
 const OWN: Record<string, { values: string[]; switches: string[] }> = {
   seller: { values: ['--payout', '--card', '--template', '--file'], switches: ['--sample', '--allow-git', '--allow-synced', '--allow-served'] },
   check: { values: ['--work', '--published', '--other-origin'], switches: [] },
@@ -379,7 +382,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     const workCredential = randomBytes(24).toString('base64url');
     c.hide(workCredential, true);
     api = work ? await startWorkApi({ token: pin.token.id, price: work.price, folder: c.folder, format: work.format, credential: workCredential, port }) : await startSampleApi(pin.token.id, port);
-    adapter = await startSellerAdapter(config, { HOLDBACK_KEY: key, HOLDBACK_OPERATORS: c.operators.join(','), CROW_SETUP_QUOTE: credential, ...(work ? { [WORK_CREDENTIAL_ENV]: workCredential } : {}) });
+    adapter = await startSellerAdapter(config, { HOLDBACK_KEY: key, HOLDBACK_OPERATORS: c.operators.join(','), CROW_RELEASES_URL: 'off', CROW_SETUP_QUOTE: credential, ...(work ? { [WORK_CREDENTIAL_ENV]: workCredential } : {}) });
     c.say({ step: 'adapter', ok: true, quote: `${adapter.url}/quote`, sells: state.sells });
 
     const card = await buyerCard(buyerUrl);
@@ -497,6 +500,29 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
   }
 }
 
+function releasesOf(c: Call, command: string): string | null {
+  const given = c.flags.get('--releases');
+  if (given === 'off' || !['first-deal', 'deliver'].includes(command)) return null;
+  const url = given ?? (c.testWorld ? null : RELEASES_URL);
+  if (url === null || command !== 'deliver') return url;
+  try {
+    if (readState(c.folder) === undefined) return null;
+    const file = join(c.folder, FILES.releases);
+    if (existsSync(file) && Date.now() - statSync(file).mtimeMs < CHECK_EVERY_MS) return null;
+    writeWhole(file, `${new Date().toISOString()}\n`);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function nothingUnderWay(folder: string): boolean {
+  const file = join(folder, FILES.journal);
+  if (!existsSync(file)) return true;
+  const journal = JSON.parse(readFileSync(file, 'utf8')) as { deals?: Record<string, Parameters<typeof underWay>[0]> };
+  return !Object.values(journal.deals ?? {}).some((d) => underWay(d, Date.now()));
+}
+
 const COMMANDS: Record<string, (c: Call) => number | Promise<number>> = {
   seller: async (c) => {
     const made = await seller(c);
@@ -568,7 +594,13 @@ export async function main(argv: readonly string[]): Promise<number> {
       } catch {
       }
     }
-    return await COMMANDS[command]!({ folder, operators, testWorld, flags, say, note: (line) => console.error(json(line)), hide });
+    let named = false;
+    const call: Call = { folder, operators, testWorld, flags, say: (line) => ((named ||= line['commitmentId'] !== undefined), say(line)), note: (line) => console.error(json(line)), hide };
+    const releases = releaseCheck(releasesOf(call, command));
+    const code = await COMMANDS[command]!(call);
+    const notice = await releases.line(() => code === 0 && !(command === 'deliver' && named) && nothingUnderWay(folder));
+    if (notice) call.note({ step: 'release', release: RELEASE, detail: notice });
+    return code;
   } catch (e) {
     if (e instanceof WrongCall) {
       console.error(`setup.mjs: ${text(`${e.message}.`)}\n${text(USAGE)}`);

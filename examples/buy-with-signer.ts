@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { command, help, helpAsked } from './help.ts';
 import { keepRecords, saveWork } from './deal-files.ts';
-import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, sellerOf, type BuyerSigner, type Offer } from './buyer-signer.ts';
+import { defaultOperators, FaucetLimited, loadKeys, makeKeys, openDeals, printable, sellerOf, type BuyerSigner, type Offer } from './buyer-signer.ts';
+import { releaseCheck, releasesUrl } from './release.ts';
 import { jcs } from './verify.ts';
 const args = process.argv.slice(2), stop = args.includes('--stop-after-funding'), at = args.indexOf('--expect-terms'), termsFile = at >= 0 ? args[at + 1] : undefined, dl = args.indexOf('--delivery'), deliveryFile = dl >= 0 ? args[dl + 1] : undefined;
 const [first, store, third, fourth, defaults, options] = args.filter((a, i) => a !== '--stop-after-funding' && (at < 0 || (i !== at && i !== at + 1)) && (dl < 0 || (i !== dl && i !== dl + 1))); const usage = help('buy-with-signer', import.meta.url), asked = helpAsked(args);
 if (asked !== null || first === undefined || (first === 'resume' && !store)) { (asked === 0 ? console.log : console.error)(usage); process.exit(asked ?? 2); } else if (at >= 0 && (!termsFile || termsFile.startsWith('--'))) throw new Error('--expect-terms takes the path of your terms file'); else if (first !== 'resume' && !/^[0-9]+$/.test(fourth ?? '')) throw new Error(`the most you pay is base units as a decimal string, the fourth argument\n${usage}`);
 const say = (x: unknown) => console.error(printable(JSON.stringify(x))), records = keepRecords(say), expect = () => ({ expect: JSON.parse(process.env['CROW_EXPECT'] || '{}') }), sh = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`), approveOf = (id: string) => [...['HOLDBACK_OPERATORS', 'CROW_EXPECT'].filter((k) => process.env[k]).map((k) => `${k}=${sh(process.env[k]!)}`), command('buy-with-signer', import.meta.url), 'approve', sh(store!), id, fourth!, ...(stop ? ['--stop-after-funding'] : [])].join(' ');
+const release = releaseCheck(releasesUrl(defaultOperators(), process.env['CROW_RELEASES_URL']));
 const finish = async (s: BuyerSigner) => { const handed = deliveryFile ? JSON.parse(readFileSync(deliveryFile, 'utf8')) : undefined, done = await s.openDelivery(s.commitmentId!, { onReport: say, ...(handed ? { delivery: handed } : {}) }), deal = { store: store!, commitmentId: s.commitmentId! }, saved = await saveWork({ ...deal, work: done.work, format: s.shownOffer?.deliverable?.format, signedSha256: done.settlement?.deliveryHash ? handed.plaintextSha256 : undefined }); console.log(printable(JSON.stringify({ commitmentId: s.commitmentId, buyer: s.address, paid: s.paid?.total, outcome: done.outcome, ...(done.settlement ? { settlement: done.settlement } : {}), work: done.work, transactions: done.transactions, saved }))); records.add({ ...deal, record: () => s.record() }); };
 const testFunds = (s: BuyerSigner, amount: string) => s.testFunds(amount).then(() => true, (e: unknown) => { if (!(e instanceof FaucetLimited)) throw e; console.error(printable(`Stopped: the faucet refused a grant (429: ${e.detail}). It grants again ${e.retryAfterSec === null ? 'within the hour' : `in ${e.retryAfterSec} s`}. Nothing is signed or paid. Then, before offerExpiresAt, run: ${approveOf(s.commitmentId!)}`)); process.exitCode = 1; return false; });
 const pay = async (s: BuyerSigner, offer: Offer, budget: string) => {
@@ -40,3 +42,5 @@ if (first === 'resume') { const deals = third ? [await loadKeys(store!, third, e
     process.exitCode = 3;
   }
 } await records.end();
+const notice = await release.line(async () => !process.exitCode && (await openDeals(store!, expect())).length === 0);
+if (notice) console.error(printable(notice));
