@@ -1,4 +1,4 @@
-export const RAMP_CHAIN_IDS: ReadonlySet<number> = new Set([11155111, 31337]);
+export const RAMP_CHAIN_IDS: ReadonlySet<number> = new Set([84532, 31337]);
 
 const REQUIRED = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'RAMP_RPC_URL', 'RAMP_GAS_KEY'] as const;
 
@@ -13,6 +13,7 @@ export function envGuards(env: Readonly<Record<string, string | undefined>>): vo
   }
 }
 
-export function chainGuard(chainId: number): void {
-  if (!RAMP_CHAIN_IDS.has(chainId)) throw new Error(`refusing to start on chain ID ${chainId}: the test ramp runs only on Sepolia (11155111) or a local chain (31337); hard rule: no real money`);
+export function chainGuard(chainId: number, pinned?: number): void {
+  if (!RAMP_CHAIN_IDS.has(chainId)) throw new Error(`refusing to start on chain ID ${chainId}: the test ramp runs only on Base Sepolia (84532) or a local chain (31337); hard rule: no real money`);
+  if (pinned !== undefined && chainId !== pinned && chainId !== 31337) throw new Error(`refusing to start: the RPC answers chain ${chainId}, and the pinned Crow Vault contracts are on chain ${pinned}`);
 }

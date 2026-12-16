@@ -13,7 +13,7 @@ if (!rpc || !gasKey) throw new Error('RAMP_RPC_URL and RAMP_GAS_KEY come from th
 
 const reader = createPublicClient({ transport: http(rpc) });
 const chainId = await reader.getChainId();
-if (chainId !== 11155111 && chainId !== 31337) throw new Error(`chain ${chainId} is not Sepolia or a local chain`);
+if (chainId !== 84532 && chainId !== 31337) throw new Error(`chain ${chainId} is not Base Sepolia or a local chain`);
 const chain = { id: chainId, name: 'test', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as const;
 const wallet = (key: Hex) => createWalletClient({ account: privateKeyToAccount(key), chain, transport: http(rpc) });
 

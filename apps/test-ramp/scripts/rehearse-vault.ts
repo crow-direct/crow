@@ -1,0 +1,211 @@
+import { spawn } from 'node:child_process';
+import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Address, Hex } from 'viem';
+import { Agent } from '../../../examples/agent.ts';
+import { pinOf } from '../../../examples/verify.ts';
+import { GAS_HELPER, startWorld } from '../../../vault/client/agents/world.ts';
+import { VAULT_ABI } from '../../../vault/client/agents/principal.ts';
+import { createApp } from '../src/app.ts';
+import { HOME_PAGE } from '../src/home-page.ts';
+import { REQUEST_PAGE } from '../src/request-page.ts';
+import { memoryStore } from '../src/store.ts';
+import { challengeOf } from '../src/webauthn.ts';
+
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const FORK = process.env['BASE_SEPOLIA_RPC'] ?? 'https://sepolia.base.org';
+const PORT = Number(process.env['REHEARSAL_PORT'] ?? '8646');
+const RPC = `http://127.0.0.1:${PORT}`;
+const USD = 1_000_000n;
+const GRACE_SEC = 20;
+const WHSEC = 'whsec_rehearsal';
+const ORIGIN_HOST = '127.0.0.1';
+
+const folder = mkdtempSync(join(tmpdir(), 'vault-rehearsal-'));
+const tool = join(folder, 'vault-buy.mjs');
+copyFileSync(new URL('../src/vault-buy.mjs.txt', import.meta.url), tool);
+
+const steps: Array<{ step: string; pass: boolean; seen: string }> = [];
+const check = (step: string, pass: boolean, seen: unknown): void => {
+  steps.push({ step, pass, seen: typeof seen === 'string' ? seen : JSON.stringify(seen, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) });
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${step}: ${steps.at(-1)!.seen.slice(0, 260)}`);
+};
+const closers: Array<() => Promise<void> | void> = [() => rmSync(folder, { recursive: true, force: true })];
+
+const realFetch = globalThis.fetch;
+const stripe: string[] = [];
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (!url.startsWith('https://api.stripe.com/')) return realFetch(input as RequestInfo, init);
+  stripe.push(new URL(url).pathname);
+  return new Response(JSON.stringify({ id: `re_test_${stripe.length}`, livemode: false }), { status: 200 });
+}) as typeof fetch;
+
+function passkey() {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  return {
+    spki: Buffer.from(publicKey.export({ format: 'der', type: 'spki' })).toString('base64url'),
+    assert(hash: Hex) {
+      const authenticatorData = new Uint8Array([...createHash('sha256').update(ORIGIN_HOST).digest(), 0x05, 0, 0, 0, 1]);
+      const clientDataJSON = JSON.stringify({ type: 'webauthn.get', challenge: challengeOf(hash), origin: `http://${ORIGIN_HOST}`, crossOrigin: false });
+      const data = new Uint8Array([...authenticatorData, ...createHash('sha256').update(clientDataJSON).digest()]);
+      const b64 = (b: Uint8Array | string): string => Buffer.from(b as Uint8Array).toString('base64url');
+      return { hash, authenticatorData: b64(authenticatorData), clientDataJSON: b64(clientDataJSON), signature: b64(sign('sha256', data, { key: privateKey, dsaEncoding: 'der' })) };
+    },
+  };
+}
+
+async function serve(handle: (req: Request) => Promise<Response>): Promise<{ origin: string; close(): Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const r = await handle(new Request(`http://${req.headers.host}${req.url}`, { method: req.method ?? 'GET', headers: req.headers as Record<string, string>, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) })).catch((e: Error) => new Response(JSON.stringify({ detail: e.message }), { status: 500 }));
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(Buffer.from(await r.arrayBuffer()));
+  });
+  await new Promise<void>((done) => server.listen(0, ORIGIN_HOST, done));
+  return {
+    origin: `http://${ORIGIN_HOST}:${(server.address() as AddressInfo).port}`,
+    close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); }),
+  };
+}
+
+const run = (args: string[], env: Record<string, string>, envFile = false): Promise<{ code: number | null; out: string; err: string; json: J }> => new Promise((done) => {
+  const child = spawn(process.execPath, [...(envFile ? ['--env-file=buy.env'] : []), tool, ...args], { cwd: folder, env: { PATH: process.env['PATH'] ?? '', HOME: folder, ...env } });
+  let out = '', err = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (err += d));
+  child.on('close', (code) => {
+    const line = out.trim().split('\n').reverse().find((l) => l.startsWith('{'));
+    done({ code, out, err, json: line ? JSON.parse(line) : null });
+  });
+});
+
+async function rehearse(): Promise<void> {
+  const anvil = spawn('anvil', ['--fork-url', FORK, '--chain-id', '31337', '--port', String(PORT), '--block-time', '1', '--hardfork', 'prague', '--prune-history', '100', '--silent'], { stdio: 'ignore' });
+  closers.push(() => void anvil.kill());
+  const w = await startWorld({ rpcUrl: RPC, log: (l) => console.log(`      ${l}`) });
+  closers.push(() => w.close());
+  const firstBlock = Number(await (await realFetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }) })).json().then((r: J) => r.result));
+  const usd = (n: bigint): string => `$${Number(n) / 1e6}`;
+
+  const app: { handle?: Awaited<ReturnType<typeof createApp>> } = {};
+  const page = await serve((req) => app.handle!(req, '198.51.100.7'));
+  closers.push(() => page.close());
+  const contracts = { RAMP_FACTORY: w.factory, RAMP_TOKEN: w.token, RAMP_MODULE: w.module, RAMP_ALLOW_LIST: w.allowList, RAMP_FACTORY_FROM_BLOCK: String(firstBlock - 60) };
+  app.handle = await createApp({
+    env: { ...contracts, STRIPE_SECRET_KEY: 'sk_test_rehearsal', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_HELPER, RAMP_ORIGIN: page.origin },
+    pages: { home: HOME_PAGE, request: REQUEST_PAGE },
+    store: memoryStore(),
+    vaultIndex: { initial: [], save: () => {} },
+    requests: { initial: [], save: () => {} },
+    agentIndex: { initial: [], save: () => {} },
+  });
+  const call = async (path: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: J }> => {
+    const r = await realFetch(`${page.origin}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return { status: r.status, json: await r.json() };
+  };
+  const agentEnv = { CROW_APPROVE: page.origin, HOLDBACK_OPERATORS: w.operators.join(','), CREST_RPC: RPC, HOLDBACK_DEPLOYMENT: w.deploymentJson };
+  const codeOf = (r: J): string => String(r.url).split('/a/')[1]!;
+
+  const owner = passkey();
+  const asked = await run(['setup', '--total', '100', '--per-purchase', '20', '--per-day', '60', '--fund', '100', '--agent-name', 'Rehearsal', '--vault-name', 'Rehearsal vault'], agentEnv);
+  check('the agent asks for a budget', asked.code === 0, asked.json?.sentence ?? asked.err);
+  const sheet = await call('/r/prepare', { publicKey: owner.spki, code: codeOf(asked.json) });
+  check('the owner reads what it approves', sheet.status === 201 && sheet.json.display.every((l: string) => !/base|sepolia|chain|holdback|0\.9/i.test(l)), sheet.json.display ?? sheet.json);
+  const landed = await call('/demo/submit', owner.assert(sheet.json.hash));
+  const vault = landed.json.vault as Address;
+  check('one passkey approval sets up the vault', landed.status === 200 && Boolean(vault), landed.json);
+  const grant = (await w.read(vault, VAULT_ABI, 'getGrant', [BigInt(landed.json.grantId)])) as J;
+  check('the limits on chain are the ones approved', grant.caps.perSpend === 20n * USD && grant.caps.perPeriod === 60n * USD && grant.caps.lifetime === 100n * USD && !grant.caps.mayDelegate, grant.caps);
+
+  const event = JSON.stringify({ type: 'checkout.session.completed', livemode: false, data: { object: { id: 'cs_test_rehearsal', livemode: false, payment_status: 'paid', currency: 'usd', amount_total: 10_000, payment_intent: 'pi_test_rehearsal', metadata: { vault } } } });
+  const t = Math.floor(Date.now() / 1000);
+  await call('/webhook', event, { 'stripe-signature': `t=${t},v1=${createHmac('sha256', WHSEC).update(`${t}.${event}`).digest('hex')}` });
+  check('the test ramp pays in Crow\'s own test token', (await w.balance(vault)) === 100n * USD, usd(await w.balance(vault)));
+
+  const ready = await run(['ready'], agentEnv);
+  check('the agent finds its vault and gets test gas', ready.code === 0 && existsSync(join(folder, 'buy.env')), ready.json ?? ready.err);
+
+  const buy = async (quote: string, scope: string, most: bigint) => {
+    const stop = await run([quote, scope, String(most)], agentEnv, true);
+    const id = /approve (0x[0-9a-f]{64})/.exec(stop.err)?.[1] ?? String(stop.json?.commitmentId ?? '');
+    return { stop, id, approve: (extra: string[] = []) => run(['approve', id, String(most), ...extra], agentEnv, true) };
+  };
+  const started = Date.now();
+  const good = await buy(w.seller.quote, '{"rows":5}', 20n * USD);
+  check('a quote stops before paying', good.stop.code === 3 && good.stop.json?.vault?.check?.allows === true, good.stop.json?.fees?.total ?? good.stop.err);
+  const before = await w.balance(vault);
+  const bought = await good.approve();
+  check('a purchase inside the cap is paid and delivered', bought.code === 0 && bought.json?.outcome === 'Released' && before - (await w.balance(vault)) === BigInt(bought.json.paid), { outcome: bought.json?.outcome, paid: bought.json?.paid, seconds: Math.round((Date.now() - started) / 1000), error: bought.json ? undefined : bought.err.slice(-300) });
+
+  const v = await (await import('../../../vault/client/holdback.ts')).viem();
+  const seller = new Agent([...w.operators], v.accounts.generatePrivateKey(), crypto.getRandomValues(new Uint8Array(32)), pinOf(w.deployment).domain, pinOf(w.deployment).chain);
+  await realFetch(`${w.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ address: seller.address, amount: '1' }) });
+  const demo = (await (await realFetch(`${w.operators[0]}/.well-known/holdback.json`)).json() as J).demo;
+  const role = (r: string): string => demo.adjudicators.find((a: J) => a.role === r).address;
+  let price = 40n * USD;
+  const offers: J[] = [];
+  const shop = await serve(async (req) => {
+    const q = (await req.json()) as J;
+    const offer = await seller.offer({
+      disclosure: 'public', template: 'checks-only', clubId: demo.clubId, seller: seller.address,
+      buyer: { address: q.buyer, encryptionPublicKey: q.buyerEncryptionPublicKey }, adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
+      price: { token: pinOf(w.deployment).token.id, amount: price.toString() }, deliverable: { kind: 'dataset', description: `three customers, offer ${offers.length + 1}`, format: 'text/csv' },
+      checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }], cureCap: 0,
+      timing: { offerExpiresInSec: 120, fundWithinSec: 180, deliverWithinSec: 240, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: GRACE_SEC },
+    });
+    offers.push(offer);
+    return new Response(JSON.stringify({ commitmentId: offer.id, price: offer.terms.price, expiresAt: offer.terms.timing.offerExpiresAt }), { headers: { 'content-type': 'application/json' } });
+  });
+  closers.push(() => shop.close());
+
+  const atCap = await w.balance(vault);
+  const dear = await buy(`${shop.origin}/quote`, '{}', 60n * USD);
+  check('above the cap, the dry run says no', dear.stop.json?.vault?.check?.refused === 'OverPerSpend', dear.stop.json?.vault?.check ?? dear.stop.err);
+  const refused = await dear.approve();
+  check('above the cap, the vault refuses and nothing is paid', refused.code === 5 && refused.json?.refused === 'OverPerSpend' && (await w.balance(vault)) === atCap, refused.json?.said ?? refused.err);
+
+  price = 10n * USD;
+  const bad = await buy(`${shop.origin}/quote`, '{}', 20n * USD);
+  const following = bad.approve();
+  const offer = offers.at(-1)!;
+  await seller.waitFor(offer.id, ['Held'], 90_000);
+  const heldAt = await w.balance(vault);
+  await seller.deliver(offer.terms, new TextEncoder().encode('customer_id\n1\n'));
+  await seller.waitFor(offer.id, ['Rejected'], 90_000);
+  const hold = (await w.read(vault, VAULT_ABI, 'getOpen', [offer.id])) as J;
+  check('a reject holds the price for the grace period', (await w.balance(vault)) === heldAt && hold.amount > 0n, { vault: usd(heldAt), held: usd(price) });
+  const ended = await following;
+  const after = await w.balance(vault);
+  check('after the grace period the price is back, with nothing to sign', ended.json?.outcome === 'Refunded' && after - heldAt === price, { outcome: ended.json?.outcome, vault: usd(after), said: ended.err.split('\n').find((l) => l.includes('"rejected"'))?.slice(0, 200) });
+  const closed = (await w.read(vault, VAULT_ABI, 'getOpen', [offer.id])) as J;
+  check('the vault counts the deal as ended', closed.amount === 0n, closed);
+
+  const whole = after / USD;
+  const out = await run(['request', `action=withdraw&vault=${vault}&usd=${whole}`], agentEnv);
+  const withdraw = async (key: ReturnType<typeof passkey>) => {
+    const p = await call('/r/prepare-action', { code: codeOf(out.json) });
+    return call('/demo/submit', key.assert(p.json.hash));
+  };
+  const thief = await withdraw(passkey());
+  check('another passkey cannot withdraw', thief.status === 400 && (await w.balance(vault)) === after, thief.json.detail);
+  const paid = await withdraw(owner);
+  check('the owner withdraws with its passkey', paid.status === 200 && (await w.balance(vault)) === after - whole * USD, paid.json.payout ?? paid.json);
+
+  if (process.env['REHEARSAL_HOLD']) {
+    console.log(`The world stays up at ${RPC}. Its contracts:\n${Object.entries(contracts).map(([k, x]) => `${k}=${x}`).join(' ')}`);
+    await new Promise((done) => process.once('SIGINT', done));
+  }
+  if (w.errors.length) console.log(`operator errors: ${w.errors.slice(0, 5).join(' | ')}`);
+}
+
+await rehearse().catch((e: Error) => check('the rehearsal runs to its end', false, e.stack ?? e.message));
+for (const c of closers.reverse()) await Promise.resolve(c()).catch(() => undefined);
+console.log(`${steps.filter((s) => s.pass).length} of ${steps.length} steps passed`);
+process.exit(steps.every((s) => s.pass) ? 0 : 1);

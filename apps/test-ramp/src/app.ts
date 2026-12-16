@@ -6,7 +6,7 @@ import { envGuards, RAMP_CHAIN_IDS } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault, type Pending } from './owner.ts';
-import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
+import { PINNED_ALLOW_LIST, PINNED_CHAIN, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { cleanLabel } from './labels.ts';
 import { homeAt, type Pages } from './pages.ts';
@@ -22,7 +22,7 @@ export interface AppInput {
   pages: Pages;
   env: Env;
   store: Store;
-  vaultIndex: { initial: Address[]; save(vaults: Address[]): void };
+  vaultIndex: { initial: Address[]; save(vaults: Address[]): void; scanned?: number; saveScanned?(block: number): void };
   requests: { initial: PendingRequest[]; save(req: PendingRequest): void };
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
   gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
@@ -73,7 +73,7 @@ export async function health(env: Env, fetchImpl: typeof fetch = fetch): Promise
   const rpc = await rpcAnswer(env['RAMP_RPC_URL'], fetchImpl);
   const missing = HEALTH_SECRETS.filter((name) => !env[name]);
   const reasons = [
-    ...(rpc === 'answers' ? [] : [`the RPC ${rpc === 'not set' ? 'is not set' : rpc === 'wrong chain' ? 'serves a chain other than Sepolia' : 'does not answer'}`]),
+    ...(rpc === 'answers' ? [] : [`the RPC ${rpc === 'not set' ? 'is not set' : rpc === 'wrong chain' ? 'serves a chain other than Base Sepolia' : 'does not answer'}`]),
     ...(missing.length ? [`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set`] : []),
   ];
   return send(200, {
@@ -143,7 +143,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const factory = (env['RAMP_FACTORY'] as Address | undefined) ?? PINNED_FACTORY;
   const token = (env['RAMP_TOKEN'] as Address | undefined) ?? PINNED_TOKEN;
   const stripeKey = env['STRIPE_SECRET_KEY']!;
-  const chain = await connectChain({ rpcUrl: env['RAMP_RPC_URL']!, gasKey: (env['RAMP_MINT_KEY'] ?? env['RAMP_GAS_KEY']) as Hex, factory, token });
+  const chain = await connectChain({ rpcUrl: env['RAMP_RPC_URL']!, gasKey: (env['RAMP_MINT_KEY'] ?? env['RAMP_GAS_KEY']) as Hex, factory, token, ...(env['RAMP_FACTORY'] ? {} : { pinnedChain: PINNED_CHAIN }) });
   const owner = await connectOwner({
     rpcUrl: env['RAMP_RPC_URL']!,
     gasKey: env['RAMP_GAS_KEY'] as Hex,
@@ -171,7 +171,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     await loadKnownSellers(env['RAMP_SELLER_CARDS'], env['RAMP_DISCOVERY']);
   };
   await freshSellers();
-  const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.etherscan.io/tx/';
+  const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.basescan.org/tx/';
   const fixedOrigin = env['RAMP_ORIGIN'];
   const store = input.store;
   const book = new RequestBook(undefined, input.requests);
@@ -361,7 +361,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
             resume: `${origin}/r?action=resume&vault=${v.vault}&grant=${v.grant}`,
           },
         });
-        return send(200, { agent: ag[1], network: 'sepolia (test network only)', vaults: found.map(view) });
+        return send(200, { agent: ag[1], network: 'base-sepolia (test network only)', vaults: found.map(view) });
       }
       if (req.method === 'POST' && path === '/r/prepare') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;

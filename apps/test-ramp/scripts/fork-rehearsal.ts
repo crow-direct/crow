@@ -1,25 +1,27 @@
-import { createPublicClient, createWalletClient, encodeAbiParameters, http, keccak256, parseAbi } from 'viem';
+import { createPublicClient, createWalletClient, encodeAbiParameters, http, keccak256, parseAbi, type Address } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
-import { readFileSync } from 'node:fs';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { connectOwner } from '../src/owner.ts';
+import { PINNED_ALLOW_LIST, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_MODULE, PINNED_TOKEN } from '../src/pins.ts';
 import { challengeOf, publicKeyFromSpki } from '../src/webauthn.ts';
 import { checkRequest } from '../src/request.ts';
 
 const rpcUrl = process.env['FORK_RPC_URL'] ?? 'http://127.0.0.1:8546';
 const anvilKey = `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk').getHdKey().privateKey!).toString('hex')}` as const;
-const repo = new URL('../../../', import.meta.url);
-const vaultFactory = (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { factory: `0x${string}` }).factory;
-const token = (JSON.parse(readFileSync(new URL('contracts/deployments/sepolia.json', repo), 'utf8')) as { token: { address: `0x${string}` } }).token.address;
+const env = process.env;
+const address = (name: string, pinned: Address): Address => (env[name] as Address | undefined) ?? pinned;
+const vaultFactory = address('RAMP_FACTORY', PINNED_FACTORY);
+const token = address('RAMP_TOKEN', PINNED_TOKEN);
+const allowList = address('RAMP_ALLOW_LIST', PINNED_ALLOW_LIST);
 const owner = await connectOwner({
   rpcUrl,
   gasKey: anvilKey,
   vaultFactory,
   token,
-  module: (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { holdbackModule: `0x${string}` }).holdbackModule,
-  allowList: (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { allowList: `0x${string}` }).allowList,
+  module: address('RAMP_MODULE', PINNED_MODULE),
+  allowList,
   topUpWei: 50_000_000_000_000_000n,
-  factoryFromBlock: BigInt((JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { checkedAtBlock: number }).checkedAtBlock - 5000),
+  factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? Math.max(0, PINNED_FACTORY_CHECKED_AT - 5000)),
 });
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -87,6 +89,7 @@ console.log('agent lookup found', found.length, 'vault(s); this one:', Boolean(m
 if (!mine) { console.log('FAIL: agent lookup missed the vault'); process.exitCode = 1; }
 console.log('payments on after one-approval setup:', mine?.paymentsOn, '| sheet says so:', setup.display.some((l) => l.includes('Crow purchases')));
 if (!mine?.paymentsOn) { console.log('FAIL: setup did not turn on payments'); process.exitCode = 1; }
+owner.allowGas(AGENT);
 const gas = await owner.gasForAgent(AGENT);
 console.log('test gas for the agent:', gas.sent, 'wei sent, balance', gas.balance);
 if (gas.sent === 0n) { console.log('FAIL: no gas sent'); process.exitCode = 1; }
@@ -103,7 +106,6 @@ await owner.submit(pz.hash, signWith(pz.hash));
 console.log('paused after pause', (await owner.budget(done.vault, done.grantId!)).paused);
 
 const TEST_SELLER = '0x143688fa3886debfb55294a0d8ab12daf55ef4dc,0x7c40a6762e59a3a14f9dd9d1a3a302cf54579647,0x6d7cc8921fa0b40ea2bb8c0d10186141f18f3b44,0x0cfd32d2708d46395f680ffb704d34790648d796';
-const allowList = (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { allowList: `0x${string}` }).allowList;
 const cpOf = (e: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], e.split(',') as [`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`]));
 const reads = createPublicClient({ transport: http(rpcUrl) });
 const allowed = (grant: bigint) => reads.readContract({ address: allowList, abi: parseAbi(['function allowed(address,uint256,bytes32) view returns (bool)']), functionName: 'allowed', args: [done.vault, grant, cpOf(TEST_SELLER)] });

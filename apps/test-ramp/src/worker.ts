@@ -30,7 +30,7 @@ export interface Env {
   [key: string]: unknown;
 }
 
-const OBJECT_NAME = 'crow-approve-sepolia';
+const OBJECT_NAME = 'crow-approve-base-sepolia';
 const CLIENT = 'x-crow-approve-client';
 
 function strings(env: Env): AppEnv {
@@ -73,7 +73,7 @@ export class Ramp {
       return createApp({
         env: strings(this.env),
         store,
-        vaultIndex: { initial: (await storage.get<Address[]>('vaults')) ?? [], save: (vaults) => void storage.put('vaults', vaults) },
+        vaultIndex: { initial: (await storage.get<Address[]>('vaults')) ?? [], save: (vaults) => void storage.put('vaults', vaults), scanned: (await storage.get<number>('vaults-scanned')) ?? -1, saveScanned: (block) => void storage.put('vaults-scanned', block) },
         requests: { initial: requests, save: (req) => void storage.put(`req:${req.code}`, req) },
         agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
         gasLog: { initial: (await storage.get<Record<string, number>>('gaslog')) ?? {}, save: (log) => void storage.put('gaslog', log) },

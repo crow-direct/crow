@@ -1,7 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { Script } from 'node:vm';
 import { decodeAbiParameters } from 'viem';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chainGuard, envGuards } from './guards.ts';
 import { baseUnitsToUsd, centsToBaseUnits, usdToCents } from './money.ts';
 import { fulfil, refundable, startCheckout, type Chain, type RampDeps } from './ramp.ts';
@@ -18,6 +18,7 @@ import { HOME_PAGE } from './home-page.ts';
 import { homeAt } from './pages.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { health } from './app.ts';
+import { connectOwner } from './owner.ts';
 
 describe('passkey names', () => {
   it('names a new passkey with the local date and time, so two made a minute apart differ', () => {
@@ -100,12 +101,18 @@ describe('test-money guards', () => {
     expect(() => envGuards(okEnv)).not.toThrow();
   });
 
-  it.each([1, 10, 8453, 84532, 0])('refuses chain ID %i', (id) => {
+  it.each([1, 10, 8453, 11155111, 0])('refuses chain ID %i', (id) => {
     expect(() => chainGuard(id)).toThrow(/no real money/);
   });
 
-  it.each([11155111, 31337])('accepts chain ID %i', (id) => {
+  it.each([84532, 31337])('accepts chain ID %i', (id) => {
     expect(() => chainGuard(id)).not.toThrow();
+  });
+
+  it('refuses an RPC on another chain than the pinned contracts', () => {
+    expect(() => chainGuard(84532, 11155111)).toThrow(/pinned Crow Vault contracts are on chain 11155111/);
+    expect(() => chainGuard(84532, 84532)).not.toThrow();
+    expect(() => chainGuard(31337, 84532)).not.toThrow();
   });
 });
 
@@ -113,11 +120,11 @@ describe('/health', () => {
   const rpc = (result: string | Error) => (async () => (result instanceof Error ? Promise.reject(result) : new Response(JSON.stringify({ result })))) as unknown as typeof fetch;
   const ALL = { STRIPE_SECRET_KEY: 'present', STRIPE_WEBHOOK_SECRET: 'present', RAMP_GAS_KEY: 'present' };
   it.each([
-    ['all present', { ...okEnv, BUILD_COMMIT: 'c'.repeat(40) }, rpc('0xaa36a7'), { status: 'operational', commit: 'c'.repeat(40), rpc: 'answers', secrets: ALL }],
+    ['all present', { ...okEnv, BUILD_COMMIT: 'c'.repeat(40) }, rpc('0x14a34'), { status: 'operational', commit: 'c'.repeat(40), rpc: 'answers', secrets: ALL }],
     ['a secret missing', { ...okEnv, STRIPE_WEBHOOK_SECRET: undefined }, rpc('0x7a69'), { status: 'degraded', commit: null, rpc: 'answers', secrets: { ...ALL, STRIPE_WEBHOOK_SECRET: 'missing' }, reason: 'STRIPE_WEBHOOK_SECRET is not set' }],
     ['the RPC silent', okEnv, rpc(new Error('timeout')), { status: 'degraded', commit: null, rpc: 'no answer', secrets: ALL, reason: 'the RPC does not answer' }],
-    ['the RPC on mainnet', okEnv, rpc('0x1'), { status: 'degraded', commit: null, rpc: 'wrong chain', secrets: ALL, reason: 'the RPC serves a chain other than Sepolia' }],
-    ['nothing set', {}, rpc('0xaa36a7'), { status: 'degraded', commit: null, rpc: 'not set', secrets: { STRIPE_SECRET_KEY: 'missing', STRIPE_WEBHOOK_SECRET: 'missing', RAMP_GAS_KEY: 'missing' }, reason: 'the RPC is not set; STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RAMP_GAS_KEY are not set' }],
+    ['the RPC on mainnet', okEnv, rpc('0x1'), { status: 'degraded', commit: null, rpc: 'wrong chain', secrets: ALL, reason: 'the RPC serves a chain other than Base Sepolia' }],
+    ['nothing set', {}, rpc('0x14a34'), { status: 'degraded', commit: null, rpc: 'not set', secrets: { STRIPE_SECRET_KEY: 'missing', STRIPE_WEBHOOK_SECRET: 'missing', RAMP_GAS_KEY: 'missing' }, reason: 'the RPC is not set; STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RAMP_GAS_KEY are not set' }],
   ])('names the commit and reports the RPC and each secret by name only: %s', async (_, env, fetchImpl, want) => {
     const r = await health(env, fetchImpl);
     const body = await r.text();
@@ -667,4 +674,30 @@ describe('vault-buy wait (T-718)', () => {
       server.close();
     }
   }, 60_000);
+});
+
+describe('the vault search', () => {
+  it('starts after the last block an earlier run searched, and saves how far it got', async () => {
+    const asked: Array<[number, number]> = [];
+    const head = 1_000_000;
+    vi.stubGlobal('fetch', (async (_url: unknown, init: { body: string }) => {
+      const { id, method, params } = JSON.parse(init.body) as { id: number; method: string; params: Array<{ fromBlock: string; toBlock: string }> };
+      if (method === 'eth_getLogs') asked.push([Number(params[0]!.fromBlock), Number(params[0]!.toBlock)]);
+      const result = method === 'eth_chainId' ? '0x7a69' : method === 'eth_getCode' ? '0x01' : method === 'eth_blockNumber' ? `0x${head.toString(16)}` : [];
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch);
+    try {
+      const at = `0x${'11'.repeat(20)}` as const;
+      const saved: number[] = [];
+      const open = (scanned?: number) => connectOwner({ rpcUrl: 'http://127.0.0.1:1', gasKey: `0x${'01'.repeat(32)}`, vaultFactory: at, token: at, topUpWei: 0n, factoryFromBlock: 900_000n, vaultIndex: { initial: [], save: () => {}, ...(scanned === undefined ? {} : { scanned }), saveScanned: (b) => void saved.push(b) } });
+      await (await open()).findForAgent(at);
+      expect(asked[0]![0]).toBe(900_000);
+      expect(saved).toEqual([head]);
+      asked.length = 0;
+      await (await open(head)).findForAgent(at);
+      expect(asked).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

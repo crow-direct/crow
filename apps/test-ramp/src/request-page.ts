@@ -234,5 +234,5 @@ ${button({ label: "This isn't what I asked for", variant: 'outlined', attrs: 'id
 ${ASKS.map((a) => `<button class="ask" type="button" data-copy="${a}">“${a}”</button>`).join('\n')}
 </div></section>
 
-<p class="note" id="foot">Test money only: Stripe test mode and Crow's test dollars on Sepolia, worth nothing.</p>
+<p class="note" id="foot">Test money only: Stripe test mode and Crow's test dollars, worth nothing.</p>
 </main><script>${SCRIPT}</script></body></html>`;
