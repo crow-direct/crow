@@ -26,7 +26,7 @@ Start every new picture, drawing or layout from one of these, and show one at a 
 | Brutalist civic engineering | Hardness: heavy plain blocks, large type, few parts | The headline type and the wide panels |
 | Diffusion and encryption | Something sealed that becomes readable | The crow from noise |
 | The curves behind proofs | A measured line with a reason | The corner of a button, a notice and a card |
-| Hasenheide at sunrise | A Berlin park in low light, real trees, open air | No picture yet |
+| A city park at sunrise | Low light, real trees, open air | No picture yet |
 | Fog | Depth that fades, with no hard edge | The sky fading into the page |
 | Crows | The one living thing | The mark, and the sky |
 | Inspection robots and their sensors | Work that leaves a measurement | The photographs, with readings drawn over them |
