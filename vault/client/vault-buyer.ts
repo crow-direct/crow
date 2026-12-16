@@ -6,7 +6,7 @@ export type Hex = `0x${string}`;
 const ID = /^0x[0-9a-f]{64}$/;
 const lc = (s: unknown) => String(s ?? '').toLowerCase();
 const BEHIND_SEC = 600, AHEAD_SEC = 60;
-const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'] as const;
+const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec', 'rejectGraceSec'] as const;
 
 export function fillDefaults(node: J, scope: J): J {
   if (typeof node === 'string') {
@@ -177,6 +177,8 @@ export class VaultBuyer {
     const e = this.o.expect ?? {};
     if (lc(terms.clubId) !== lc(e.clubId ?? found.club)) refuse(`clubId is ${terms.clubId}, not ${e.clubId ?? found.club}`);
     if (!(e.settlementMode ? [e.settlementMode] : found.modes).includes(terms.settlement?.mode)) refuse(`settlement.mode is ${terms.settlement?.mode}, not one the operators list`);
+    const release = terms.settlement?.release;
+    if (release !== (e.release ?? 'on_decision_and_key')) refuse(`settlement.release is ${String(release ?? 'none').replace(/[^\x20-\x7e]/g, '?').slice(0, 40)}, not ${e.release ?? 'on_decision_and_key'}: without the key committed in the delivery, the vault could pay for work it cannot open. Accept another rule with CROW_EXPECT.release`);
     const { rulebookHash } = await agent.club(terms.clubId);
     if (lc(terms.rulebookHash) !== lc(rulebookHash)) refuse('rulebookHash is not the one every operator serves for the club');
     const a = terms.adjudication;
@@ -201,14 +203,14 @@ export class VaultBuyer {
     const t = terms.timing;
     const windows: Record<string, number> = {
       offerExpiresInSec: at(t.offerExpiresAt) - created, fundWithinSec: at(t.fundBy) - created, deliverWithinSec: at(t.deliverBy) - created,
-      judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec,
+      judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec, rejectGraceSec: t.rejectGraceSec,
     };
     const { fromNow, differencesOf } = await buyerSigner();
     const timeline = Object.fromEntries(['createdAt', 'offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => { const v = k === 'createdAt' ? terms.createdAt : t[k]; return [k, { at: v, fromNow: fromNow(at(v) - now) }]; }));
     let differences: J[] | undefined;
     if (o.defaults !== undefined) {
       const d = fillDefaults(o.defaults, o.scope ?? {});
-      const defaults = { deliverable: d.deliverable ?? {}, checks: Array.isArray(d.checks) ? d.checks : [], timing: Object.fromEntries(WINDOWS.filter((w) => d.timing?.[w] !== undefined).map((w) => [w, d.timing[w]])), ...(d.rubric ? { rubric: d.rubric } : {}), ...(d.maxSubmissions !== undefined ? { maxSubmissions: d.maxSubmissions } : {}) };
+      const defaults = { deliverable: d.deliverable ?? {}, checks: Array.isArray(d.checks) ? d.checks : [], timing: { rejectGraceSec: 0, ...Object.fromEntries(WINDOWS.filter((w) => d.timing?.[w] !== undefined).map((w) => [w, d.timing[w]])) }, ...(d.rubric ? { rubric: d.rubric } : {}), ...(d.maxSubmissions !== undefined ? { maxSubmissions: d.maxSubmissions } : {}) };
       differences = differencesOf(defaults, { deliverable: bodies.deliverable, checks: bodies.acceptance.deterministicChecks, rubric: bodies.acceptance.rubric, fees: { adjudication: adj }, windows, maxSubmissions: t.maxSubmissions, adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator } });
     }
     const hold = BigInt(price.amount) + BigInt(adj.amount);
@@ -235,6 +237,11 @@ export class VaultBuyer {
       if (Date.now() > end) throw new Error(`${id} is ${seen.join(' / ')} after ${Math.round(timeoutMs / 1000)} s, waiting for ${states.join(' or ')}`);
       await new Promise((r) => setTimeout(r, 2000));
     }
+  }
+
+  async refundAt(id: Hex): Promise<string | null> {
+    const { agent } = await this.connect();
+    return (await agent.trusted(`/v1/commitments/${id}`, (x: J) => x.deadlines?.rejectGraceEndsAt ?? null)) as string | null;
   }
 
   async fundingArgs(id: Hex, terms: J, total: bigint): Promise<{ args: J[]; agreeDigest: Hex }> {

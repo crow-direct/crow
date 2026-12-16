@@ -19,7 +19,7 @@
 //       follows each funded deal to its outcome again, after a restart.
 //
 // Environment, set by the company: HOLDBACK_ROOT (a Holdback checkout, for its buyer tools), HOLDBACK_OPERATORS,
-// HOLDBACK_DEPLOYMENT (a test chain's deployment file, as JSON) or Sepolia's pin, CREST_RPC, CREST_VAULT, CREST_MODULE,
+// HOLDBACK_DEPLOYMENT (a test chain's deployment file, as JSON) or Base Sepolia's pin, CREST_RPC, CREST_VAULT, CREST_MODULE,
 // CREST_KEY_FILE (the agent's key file: privateKey and encryptionSecretKey, kept where the agent cannot read it),
 // CREST_STORE (a folder for each purchase's key store), CREST_GAS_KEY (the helper that pays gas), CROW_EXPECT as for
 // Holdback's buy-with-signer, CROW_SELLER (the seller's signing address, as it gave it by its own channel: an offer
@@ -82,9 +82,9 @@ const ERRORS = fundingErrors();
 const rpc = env('CREST_RPC');
 const publicClient = v.createPublicClient({ transport: v.http(rpc, { retryCount: 6, retryDelay: 1500 }) });
 const chainId = await publicClient.getChainId();
-// Test chains only, by allow list: a local chain (31337) or Sepolia (11155111). The repository's mainnet list is checked too.
-const TEST_CHAINS = [31337, 11155111];
-if (MAINNET_CHAIN_IDS.includes(chainId) || !TEST_CHAINS.includes(chainId)) throw new Error(`the RPC answers chain ${chainId}: vault-buy runs only on a local chain (31337) or Sepolia (11155111)`);
+// Test chains only, by allow list: a local chain (31337) or Base Sepolia (84532). The repository's mainnet list is checked too.
+const TEST_CHAINS = [31337, 84532];
+if (MAINNET_CHAIN_IDS.includes(chainId) || !TEST_CHAINS.includes(chainId)) throw new Error(`the RPC answers chain ${chainId}: vault-buy runs only on a local chain (31337) or Base Sepolia (84532)`);
 const chain = v.defineChain({ id: chainId, name: `chain ${chainId}`, nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
 const vault = env('CREST_VAULT').toLowerCase();
 const BUYER = (process.env['CREST_BUYER'] || 'agent') as 'agent' | 'vault';
@@ -265,7 +265,7 @@ async function untilHeld(id: string, timeoutMs = 90_000): Promise<void> {
   const end = Date.now() + timeoutMs;
   for (;;) {
     const states = await Promise.all(operators.map(async (o: string) => { try { return ((await (await fetch(`${o}/v1/commitments/${id}`)).json()) as J).escrowState; } catch { return null; } }));
-    if (states.every((s) => s === 'Held' || s === 'Delivered' || s === 'Released' || s === 'Refunded' || s === 'Settled')) return;
+    if (states.every((s) => s === 'Held' || s === 'Delivered' || s === 'FallbackJudging' || s === 'Escalated' || s === 'Rejected' || s === 'Released' || s === 'Refunded' || s === 'Settled')) return;
     if (Date.now() > end) throw new Error(`the funding is on chain, but after ${timeoutMs / 1000} s the operators report ${states.join(', ')}`);
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -304,8 +304,14 @@ async function vaultMain(): Promise<void> {
   };
   const followVault = async (p: Purchase) => {
     const id = p.commitmentId!;
-    const deadline = Date.parse(String(p.terms.timing.fallbackBy)) + (Number(p.terms.timing.appealWindowSec) + Number(p.terms.timing.appealDecideSec) + 600) * 1000;
-    await vb.untilAll(id, ['Released', 'Refunded', 'Settled'], Math.max(60_000, deadline - Date.now()));
+    const deadline = Date.parse(String(p.terms.timing.fallbackBy)) + (Number(p.terms.timing.appealWindowSec) + Number(p.terms.timing.appealDecideSec) + Number(p.terms.timing.rejectGraceSec ?? 0) + 600) * 1000;
+    const left = () => Math.max(60_000, deadline - Date.now());
+    const seen = await vb.untilAll(id, ['Released', 'Refunded', 'Settled', 'Rejected'], left());
+    if (seen.includes('Rejected')) {
+      const refundAt = await vb.refundAt(id).catch(() => null);
+      say({ rejected: id, refundAt, note: `The adjudicator rejected the work and kept its fee. The price returns to the vault ${refundAt ? `after ${refundAt}` : "when the deal's grace period ends"}, with nothing to sign. Your key cannot pay for rejected work.` });
+      await vb.untilAll(id, ['Released', 'Refunded', 'Settled'], left());
+    }
     const done = await vb.outcome(id);
     let saved: string | null = null;
     if (typeof done.work === 'string') { saved = `${p.dir}/work`; if (!existsSync(saved)) writeFileSync(saved, done.work, { mode: 0o600, flag: 'wx' }); }
@@ -332,7 +338,7 @@ async function vaultMain(): Promise<void> {
     const state = String(((await (await fetch(`${operators[0]}/v1/commitments/${id}`)).json()) as J)?.escrowState ?? '');
     const { terms } = await vb.served(id);
     if ((await vb.termsHash(terms)) !== p.shown.termsHash) throw new Refused(`the operators now serve other terms for ${id} than the stop showed: nothing is signed or paid`);
-    if (['Held', 'Delivered', 'Released', 'Refunded', 'Settled'].includes(state)) throw new Refused(`${id} is already ${state} on the operators, and this vault-buy did not fund it: nothing is sent; run vault-buy resume ${id} if it did`);
+    if (['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'].includes(state)) throw new Refused(`${id} is already ${state} on the operators, and this vault-buy did not fund it: nothing is sent; run vault-buy resume ${id} if it did`);
     await vb.untilAll(id, ['AcceptedByAdjudicator'], 90_000);
     const closed = await tell(id);
     const total = BigInt(p.shown.total);
@@ -364,7 +370,7 @@ async function vaultMain(): Promise<void> {
     p.funding = { tx, gasUsed: receipt.gasUsed.toString() };
     vb.save(p);
     say({ funded: id, buyer: vault, signedBy: me, hold: total.toString(), tx, gasUsed: receipt.gasUsed.toString() });
-    const seen = await vb.untilAll(id, ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'], 180_000).catch((e: Error) => e.message);
+    const seen = await vb.untilAll(id, ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'], 180_000).catch((e: Error) => e.message);
     if (typeof seen === 'string') { out({ commitmentId: id, funded: true, buyer: vault, paidFrom: vault, tx, gasUsed: receipt.gasUsed, operators: seen, follow: `vault-buy resume ${id}` }); return; }
     if (stopAfterFunding) { out({ commitmentId: id, funded: true, buyer: vault, paidFrom: vault, tx, gasUsed: receipt.gasUsed, follow: `vault-buy resume ${id}` }); return; }
     await followVault(p);
@@ -434,7 +440,7 @@ try {
     if (signer.paid) { await follow(p); await records.end(); process.exit(0); }
     // A run that funded and then stopped before it saved: the operators record the funding, so save it and follow the deal.
     const state = String(((await (await fetch(`${operators[0]}/v1/commitments/${id}`)).json()) as J)?.escrowState ?? '');
-    if (p.saved.funding && ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'].includes(state)) { await signer.agreeAndFund(id); await follow(reload(p)); await records.end(); process.exit(0); }
+    if (p.saved.funding && ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'].includes(state)) { await signer.agreeAndFund(id); await follow(reload(p)); await records.end(); process.exit(0); }
     await signer.checkOffer(id, shown); // every operator still serves exactly this offer, and the adjudicator accepted it
     const closed = await closeEnded(id); // tells the vault about this agent's ended deals; it moves no money
     await signer.fundingFiles(id); // records the funding nonces the operators prepared; the vault signs nothing
