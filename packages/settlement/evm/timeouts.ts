@@ -132,6 +132,7 @@ export class OperatorTimeouts {
   }
 
   private ingest(): void {
+    for (const id of this.evm.takeReopened?.() ?? []) this.watched.set(id, { notBefore: 0, misses: 0 });
     if (this.evm.eventCount() <= this.seq) return;
     const log = this.evm.log();
     for (const e of log.slice(this.seq)) {

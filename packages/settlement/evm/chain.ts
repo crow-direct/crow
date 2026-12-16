@@ -78,6 +78,7 @@ export interface EvmChain {
   release?(hashes: readonly string[]): Promise<void>;
   floor?(): bigint;
   saw?(block: bigint): void;
+  rewritten?(): void;
   newest?(head?: 'now' | 'cached'): Promise<bigint>;
   pinned?<T>(read: (block: bigint) => Promise<T>, again?: (e: unknown) => boolean, head?: 'now' | 'cached'): Promise<T>;
 }

@@ -11,6 +11,9 @@ export interface Cursor {
 export const LOG_RANGE = 50_000n;
 const OVERLAP_MS = 36_000;
 const SEQUENCER_OVERLAP_MS = 180_000;
+const REWRITE_WINDOW_MS = 1_800_000;
+const REMOVED_AFTER_MS = 60_000;
+const IDLE_RANGES = 20n;
 
 export function overlapOf(chain: Pick<EvmChain, 'blockMs'>): bigint {
   const blockMs = chain.blockMs ?? 12_000;
@@ -39,6 +42,8 @@ export interface SyncReport extends ObserveReport {
   logs: number;
   txs: number;
   rpc: number;
+  more?: boolean;
+  rewritten?: boolean;
 }
 
 const MULTICALL3 = parseAbi([
@@ -254,6 +259,8 @@ export async function commitmentTxs(evm: EvmSettlement, id: Hex32, atLeast?: big
 
 export class ChainSync {
   private stored: Cursor | null;
+  private opened = true;
+  private readonly suspects = new Map<Hex32, number>();
 
   constructor(
     private readonly evm: EvmSettlement,
@@ -277,8 +284,27 @@ export class ChainSync {
     const floor = chain.floor?.() ?? 0n;
     if (head < floor) throw new Error(`the RPC node's latest block ${head} trails block ${floor}, which this node has already read the state at; the pass reads nothing until a node has it`);
     const overlap = overlapOf(chain);
-    const from = last + 1n - overlap > chain.deployment.fromBlock ? last + 1n - overlap : chain.deployment.fromBlock;
-    const { count, txs } = await read.logs(from, head, undefined, last);
+    const sequenced = (chain.blockMs ?? 12_000) < 2_000;
+    const window = BigInt(Math.ceil(REWRITE_WINDOW_MS / (chain.blockMs ?? 12_000)));
+    const rewritten = sequenced && this.stored !== null && (await read.block(last)).hash !== this.stored.hash;
+    if (rewritten) chain.rewritten?.();
+    const floorAt = (n: bigint) => (n > chain.deployment.fromBlock ? n : chain.deployment.fromBlock);
+    const from = floorAt(last + 1n - (rewritten ? window : overlap));
+    const relevant = (t: { hash: Hex; ids: Hex32[] }) => t.ids.some((id) => this.evm.follows(id) && !this.evm.applied(id, t.hash));
+    const step = from + IDLE_RANGES * LOG_RANGE - 1n;
+    let part = step < head ? await read.logs(from, step, undefined, last) : null;
+    if (part && !part.txs.some(relevant)) {
+      const unknown = new Set(part.txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
+      return {
+        cursor: { block: step.toString(), hash: (await read.block(step)).hash },
+        report: { applied: 0, seen: 0, behind: 0, retry: 0, unknown: unknown.size, from: from.toString(), to: step.toString(), logs: part.count, txs: part.txs.length, rpc: read.rpc, more: true, ...(rewritten ? { rewritten } : {}) },
+      };
+    }
+    if (part) {
+      const rest = await read.logs(step + 1n, head, undefined, last);
+      part = { count: part.count + rest.count, opened: rest.opened, txs: [...part.txs, ...rest.txs] };
+    }
+    const { count, txs } = part ?? (await read.logs(from, head, undefined, last));
     const fetched: ChainTx[] = [];
     const touched = new Set<Hex32>();
     for (const t of txs) {
@@ -287,15 +313,36 @@ export class ChainSync {
       for (const id of want) touched.add(id);
       fetched.push(await read.tx(t.hash));
     }
-    const stages = await read.stages(this.evm, touched, head);
+    const recent = sequenced ? this.evm.dealsIn(rewritten || this.opened ? floorAt(head - window) : last + 1n, head) : [];
+    const checked = new Set([...recent, ...this.suspects.keys()].filter((id) => !touched.has(id)));
+    const stages = await read.stages(this.evm, [...touched, ...checked], head);
+    const now = checked.size ? Date.parse(this.evm.now()) : 0;
+    for (const id of checked) {
+      const since = this.suspects.get(id);
+      if (this.evm.matches(id, stages.get(id)!.stage)) {
+        this.suspects.delete(id);
+        stages.delete(id);
+      } else if (since === undefined || now - since < REMOVED_AFTER_MS) {
+        this.suspects.set(id, since ?? now);
+        stages.delete(id);
+      } else {
+        this.suspects.delete(id);
+        this.evm.forgetFrom(id, floorAt(head - window));
+      }
+    }
     const { hash } = await read.block(head);
     chain.saw?.(head);
+    this.opened = false;
     const observed = await this.evm.observe(fetched, stages, mark);
     const unknown = new Set(txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
     return {
       cursor: { block: head.toString(), hash },
-      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc },
+      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc, ...(rewritten ? { rewritten } : {}) },
     };
+  }
+
+  suspected(): number {
+    return this.suspects.size;
   }
 
   commit(c: Cursor): void {

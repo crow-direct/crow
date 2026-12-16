@@ -229,6 +229,8 @@ const RECEIPT_READ_RETRY_MS = [500, 1_000, 2_000, 4_000];
 const FAST_RECEIPT_READ_RETRY_MS = [100, 200, 400, 800, 1_200, 1_600, 3_200];
 const RECEIPT_READ_BUDGET_MS = 10_000;
 const FEE_SEARCH_MS = 600_000_000;
+const SETTLED_WATCH_MS = 300_000;
+const SETTLED_WATCH_LONG_MS = 1_800_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -349,6 +351,7 @@ export class EvmSettlement implements Settlement {
   private readonly deploying = new Map<string, Promise<void>>();
   private readonly runtimes = new Map<string, Promise<Hex>>();
   private readonly struck = new Map<string, number>();
+  private readonly reopened = new Set<Hex32>();
 
   private constructor(
     readonly world: EvmChain,
@@ -1618,11 +1621,44 @@ export class EvmSettlement implements Settlement {
     }
   }
 
+  dealsIn(from: bigint, to: bigint): Hex32[] {
+    const last = new Map<Hex32, bigint>();
+    for (const e of this.log_) {
+      const b = e.payload['block'];
+      if (e.commitmentId && b !== undefined && BigInt(String(b)) > (last.get(e.commitmentId) ?? -1n)) last.set(e.commitmentId, BigInt(String(b)));
+    }
+    return [...last].filter(([id, b]) => b >= from && b <= to && !this.books.get(id)?.behind).map(([id]) => id);
+  }
+
+  takeReopened(): Hex32[] {
+    const ids = [...this.reopened];
+    this.reopened.clear();
+    return ids;
+  }
+
+  matches(id: Hex32, stage: string): boolean {
+    const book = this.books.get(id);
+    return !book || book.behind !== undefined || book.retry !== undefined || chainStageOf(book.state.kind) === stage;
+  }
+
+  forgetFrom(id: Hex32, from: bigint): void {
+    const book = this.books.get(id);
+    if (!book) return;
+    this.reopened.add(id);
+    for (const e of this.log_) if (e.commitmentId === id && typeof e.payload['tx'] === 'string' && BigInt(String(e.payload['block'] ?? 0)) >= from) this.unsee(id, e.payload['tx'], book);
+  }
+
   openDeals(): { recent: number; idle: number } {
     const now = Date.parse(this.now());
     const out = { recent: 0, idle: 0 };
     for (const b of this.books.values()) {
       const s = b.state;
+      if ((this.world.blockMs ?? 12_000) < 2_000 && !b.behind && CHAIN_FINAL.includes(s.kind)) {
+        const since = now - Date.parse(b.updatedAt);
+        if (since < SETTLED_WATCH_MS) out.recent++;
+        else if (since < SETTLED_WATCH_LONG_MS) out.idle++;
+        continue;
+      }
       if (s.kind === 'Offered' || s.kind === 'Expired' || s.kind === 'Settled' || this.finalAt(b) !== null) continue;
       const t = s.terms.timing;
       const deadlines = PRE_FUNDING.includes(s.kind) ? [Math.min(Date.parse(t.offerExpiresAt), Date.parse(t.fundBy))] : [t.deliverBy, t.judgeBy, t.fallbackBy].map(Date.parse);
