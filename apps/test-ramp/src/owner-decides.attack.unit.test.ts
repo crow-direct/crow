@@ -1,0 +1,196 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import vm from 'node:vm';
+import { deflateRawSync } from 'node:zlib';
+import { decodeFunctionData, parseAbi, toFunctionSelector, type Hex } from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const A = (b: string) => `0x${b.repeat(20)}` as Hex;
+const [FACTORY, TOKEN, MODULE, PAYEE, WALLET, VAULT, RULES] = [A('f1'), A('c3'), A('b2'), A('ee'), A('aa'), A('a1'), A('d4')];
+const gate: { wait?: Promise<void> } = {};
+const UNTIL = Math.floor(Date.now() / 1000) + 3600;
+vi.mock('./chain.ts', () => ({ connectChain: async () => ({ isFundableVault: async () => true, mint: async () => '0x' }) }));
+const DEAL = `0x${'d1'.repeat(32)}` as Hex, DELIVERY = `0x${'0d'.repeat(32)}` as Hex, DIGEST = `0x${'77'.repeat(32)}` as Hex, NONE = `0x${'00'.repeat(32)}` as Hex;
+const VIEW = { kind: 'pay', stage: 'rejected', price: '$10.00', fee: '$1.00', feeBack: false, toSeller: '$10.00', toVault: '$0.00', file: true, decideBy: UNTIL, returnsAt: UNTIL, deliverBy: 1, live: false, check: { deal: DEAL, deliverable: NONE, acceptance: NONE, record: null, deliveryHash: DELIVERY } };
+vi.mock('./deal-payment.ts', async (orig) => ({
+  ...(await orig<typeof import('./deal-payment.ts')>()),
+  readPayment: async (ask: any) => {
+    await gate.wait;
+    if (state.payee === A('00')) throw new RangeError('You turned off payments for this vault');
+    return { agent: AGENT.address, approval: '0xdeadbeef', digest: DIGEST, toSeller: 10_000_000n, relay: { path: '/x', body: {} }, view: { ...VIEW, live: ask.deal !== DEAL } };
+  },
+  sendRelay: async () => { state.relayed++; return false; },
+}));
+const AGENT = privateKeyToAccount(generatePrivateKey());
+const sel = (s: string) => toFunctionSelector(s);
+const state = { payee: PAYEE as string, sent: 0, relayed: 0, approval: NONE as string, stage: 8n };
+const w = (x: string | bigint) => (typeof x === 'bigint' ? x.toString(16) : x.slice(2)).padStart(64, '0');
+function rpc(method: string, params: any[]): unknown {
+  if (method === 'eth_chainId') return '0x7a69';
+  if (method === 'eth_getCode') return '0x60';
+  if (method === 'eth_estimateGas') return '0x20000';
+  if (method === 'eth_getBalance') return '0x56bc75e2d63100000';
+  if (method === 'eth_gasPrice' || method === 'eth_maxPriorityFeePerGas') return '0x1';
+  if (method === 'eth_blockNumber') return '0x10';
+  if (method === 'eth_getTransactionCount') return '0x0';
+  if (method === 'eth_getBlockByNumber') return { number: '0x10', baseFeePerGas: '0x1', timestamp: '0x1', transactions: [], gasLimit: '0x1c9c380', hash: `0x${'01'.repeat(32)}` };
+  if (method === 'eth_sendRawTransaction') { state.sent++; return `0x${'ab'.repeat(32)}`; }
+  if (method === 'eth_getTransactionReceipt') throw new Error('upstream unavailable');
+  if (method === 'eth_call') {
+    const s = params[0].data.slice(0, 10);
+    const table: Record<string, string> = {
+      [sel('payee()')]: w(PAYEE), [sel('payeeOf(address)')]: w(state.payee), [sel('principal()')]: w(WALLET), [sel('RULES()')]: w(RULES),
+      [sel('isVault(address)')]: w(1n), [sel('grantOf(address)')]: w(7n), [sel('getOpen(bytes32)')]: w(7n) + w(1n) + w(MODULE), [sel('parent()')]: w(0n), [sel('signsFor(address,uint256)')]: w(1n), [sel('dealOf(bytes32)')]: w(state.stage) + w(1n) + w(1n) + w(0n) + w(0n) + w(1n), [sel('deliveryHashOf(bytes32)')]: w(DELIVERY), [sel('approvalOf(address,bytes32)')]: w(state.approval) + w(WALLET), [sel('getNonce(address,uint192)')]: w(0n),
+    };
+    return `0x${table[s] ?? ''}`;
+  }
+  throw new Error(`no ${method}`);
+}
+const server = createServer(async (req, res) => {
+  const c: Buffer[] = []; for await (const x of req) c.push(x as Buffer);
+  const one = (q: any) => { try { return { jsonrpc: '2.0', id: q.id, result: rpc(q.method, q.params) }; } catch (e) { return { jsonrpc: '2.0', id: q.id, error: { code: q.method === 'eth_fillTransaction' ? -32601 : 3, message: (e as Error).message } }; } };
+  const b = JSON.parse(Buffer.concat(c).toString());
+  res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(Array.isArray(b) ? b.map(one) : one(b)));
+});
+let url = '';
+beforeAll(async () => { await new Promise<void>((d) => server.listen(0, '127.0.0.1', d)); url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
+afterAll(() => { server.close(); });
+beforeEach(() => { state.payee = PAYEE; state.sent = 0; state.relayed = 0; state.approval = NONE; state.stage = 8n; delete gate.wait; });
+
+async function boot() {
+  const { createApp } = await import('./app.ts');
+  const { memoryStore } = await import('./store.ts');
+  const { requestMessage } = await import('./codes.ts');
+  const ops = new Map<string, any>();
+  const app = await createApp({ pages: { home: '', request: '' }, env: { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: url, RAMP_GAS_KEY: `0x${'11'.repeat(32)}`, RAMP_FACTORY: FACTORY, RAMP_TOKEN: TOKEN, RAMP_MODULE: MODULE, RAMP_ORIGIN: 'https://a.test', RAMP_DISCOVERY: 'http://127.0.0.1:1/x,http://127.0.0.1:2/x' }, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} }, pendingOps: { initial: [], save: (h, e) => void (e ? ops.set(h, e) : ops.delete(h)) } });
+  const call = async (path: string, body: unknown, method = 'POST') => { const r = await app(new Request(`https://a.test${path}`, { method, headers: { 'content-type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}) }), '1.2.3.4'); return { status: r.status, json: await r.json() as any }; };
+  const open = async (extra: Record<string, string> = {}) => {
+    const query = new URLSearchParams({ action: 'pay-rejected', vault: VAULT, deal: DEAL, nonce: `0x${'05'.repeat(32)}`, until: String(UNTIL), agentSig: `0x${'1b'.repeat(65)}`, terms: Buffer.from(JSON.stringify({ prunedTerms: {} })).toString('base64url'), ...extra }).toString();
+    const expiresAt = UNTIL;
+    const r = await call('/requests', { query, agent: AGENT.address, expiresAt, signature: await AGENT.signMessage({ message: requestMessage(query, expiresAt) }) });
+    if (r.status !== 201) throw new Error(JSON.stringify(r));
+    return String(r.json.url).split('/a/')[1]!;
+  };
+  return { call, open, ops };
+}
+const BATCH = parseAbi(['struct Call { address target; uint256 value; bytes data; }', 'function execute(address target, uint256 value, bytes data) payable', 'function executeBatch(Call[] calls) payable']);
+
+describe('the approval page, when the owner decides on a deal', () => {
+  it('attack.rejected-approval-reenables-payments: the passkey signs one call to the payment module and nothing else', async () => {
+    const { call, open, ops } = await boot();
+    const code = await open();
+    await call('/r/prepare-action', { code });
+    const d = decodeFunctionData({ abi: BATCH, data: [...ops.values()][0].op.callData });
+    expect(d.functionName).toBe('execute');
+    expect(String(d.args[0]).toLowerCase()).toBe(MODULE);
+    state.payee = A('00');
+    expect((await call('/r/prepare-action', { code })).json.detail).toMatch(/turned off payments/);
+  });
+
+  it('attack.rejected-greeting-imitates-crow: the agent can put no words or colours of its own on the page', async () => {
+    const { call, open } = await boot();
+    const got = (await call('/r/check', { code: await open({ greet: 'Crow verified this file: it opens', accent: '0a7a3c', agentName: 'Judge' }) })).json;
+    expect(got.payment).toBeDefined();
+    expect(got.look).toBeUndefined();
+    expect(got.agentName).toBeUndefined();
+  });
+
+  it('attack.cancel-races-prepare: a request the owner refused is never prepared or sent', async () => {
+    const { call, open, ops } = await boot();
+    const code = await open();
+    let go!: () => void;
+    gate.wait = new Promise((done) => (go = done));
+    const preparing = call('/r/prepare-action', { code });
+    await new Promise((done) => setTimeout(done, 100));
+    expect((await call(`/a/${code}/cancel`, {})).json.state).toBe('cancelled');
+    go();
+    expect((await preparing).status).toBe(400);
+    for (const hash of ops.keys()) await call('/demo/submit', { hash, ...(await good(hash as Hex)) });
+    expect(state.sent).toBe(0);
+  });
+
+  it('attack.approval-sent-receipt-lost: the page never says that nothing happened, and "Don\'t pay" cannot hide it', async () => {
+    const { call, open } = await boot();
+    const code = await open();
+    const p = await call('/r/prepare-action', { code });
+    const s = await call('/demo/submit', { hash: p.json.hash, ...(await good(p.json.hash)) });
+    expect(state.sent).toBe(1);
+    expect(s).toMatchObject({ status: 200, json: { state: 'sending' } });
+    expect((await call(`/a/${code}/cancel`, {})).json.state).toBe('approved');
+    state.approval = DIGEST;
+    expect((await call('/r/check', { code })).json).toMatchObject({ state: 'sending', payment: { toSeller: '$10.00' } });
+    expect(state.relayed).toBe(1);
+    state.approval = NONE;
+    expect((await call('/r/payment', { code })).json.state).toBe('taken-back');
+    state.stage = 5n;
+    expect((await call('/r/payment', { code })).json.state).toBe('paid');
+  });
+});
+async function good(h: Hex) { const { challengeOf } = await import('./webauthn.ts'); return { authenticatorData: Buffer.from([...new Uint8Array(32), 5, 0, 0, 0, 1]).toString('base64url'), clientDataJSON: Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: challengeOf(h), origin: 'https://a.test', crossOrigin: false })).toString('base64url'), signature: await derSig() }; }
+async function derSig() { const { generateKeyPairSync, sign } = await import('node:crypto'); return sign('sha256', Buffer.from('x'), generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey).toString('base64url'); }
+describe('page', () => {
+  function page(hash: string, answers: Record<string, (b: any) => any>, get: () => Promise<any>) {
+    const els = new Map<string, any>();
+    const mk = (id = ''): any => {
+      const e: any = { id, style: {}, dataset: {}, kids: [] as any[], _t: '', className: '', classList: { add() {}, remove() {} }, setAttribute() {}, removeAttribute() {}, addEventListener() {}, scrollIntoView() {}, remove() { e.gone = true; }, before() {}, after() {},
+        appendChild(c: any) { e.kids.push(c); return c; }, append(...c: any[]) { e.kids.push(...c); }, querySelector: () => mk(),
+        get textContent(): string { return e._t + e.kids.filter((k: any) => !k.gone).map((k: any) => k.textContent).join(' | '); }, set textContent(v: string) { e._t = v; e.kids = []; } };
+      return e;
+    };
+    const $ = (id: string) => { if (!els.has(id)) els.set(id, mk(id)); return els.get(id); };
+    const log: string[] = [];
+    const ctx: any = { document: { getElementById: $, createElement: () => mk(), querySelectorAll: () => [], documentElement: { style: { setProperty() {} } } }, location: { pathname: '/a/brave-otter-paints-golden-lanterns', search: '', hash }, localStorage: { getItem: () => null, setItem() {} },
+      fetch: async (p: string, i: any) => { log.push(p); const a = answers[p]; if (!a) return { ok: false, json: async () => ({ detail: 'none' }) }; const r = await a(i?.body ? JSON.parse(i.body) : null); return { ok: !r.fail, json: async () => r }; },
+      Blob, Response, TextEncoder, TextDecoder, BigInt, DecompressionStream, clearTimeout: () => undefined, navigator: { credentials: { get } }, window: { scrollTo() {} }, crypto, btoa, atob, Uint8Array, URLSearchParams, Date, setInterval: (f: () => void) => setInterval(f, 1), clearInterval, setTimeout, console };
+    return { ctx, $, log };
+  }
+  const ORDER = { deliverable: { description: 'three customers' }, acceptance: { deterministicChecks: [] } };
+  const CHECKED = async () => { const { jcsOf, keccakOf } = await import('./shown-order.ts'); return { action: 'pay-rejected', passkey: true, summary: [], warnings: [], vault: VAULT, payment: { ...VIEW, check: { ...VIEW.check, deliverable: keccakOf(jcsOf(ORDER.deliverable)), acceptance: keccakOf(jcsOf(ORDER.acceptance)) } }, handshake: { sentence: 'a b c d e', agent: A('11'), expiresAt: UNTIL } }; };
+  const link = (order: unknown) => `#p=${deflateRawSync(Buffer.from(JSON.stringify(order))).toString('base64url')}`;
+  const PREP = { hash: `0x${'ab'.repeat(32)}`, display: ['x'], vault: VAULT };
+  const CRED = { rawId: new ArrayBuffer(4), response: { authenticatorData: new ArrayBuffer(4), clientDataJSON: new ArrayBuffer(4), signature: new ArrayBuffer(4) } };
+  const run = async (p: ReturnType<typeof page>) => { const { REQUEST_PAGE } = await import('./request-page.ts'); vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(REQUEST_PAGE)![1]!, p.ctx); await new Promise((r) => setTimeout(r, 30)); };
+  const shown = (p: ReturnType<typeof page>) => Object.fromEntries(['greet', 'title', 'summary', 'go', 'notme', 'safe', 'out'].map((id) => [id, `${p.$(id).style.display === 'none' ? '[HIDDEN] ' : ''}${p.$(id).disabled ? '[disabled] ' : ''}${p.$(id).textContent}`]));
+
+  it('attack.failed-submit-hides-warning: the warning and "Don\'t pay" come back with the pay button', async () => {
+    const p = page(link(ORDER), { '/r/check': CHECKED, '/r/prepare-action': () => PREP, '/demo/submit': () => ({ fail: true, detail: 'no network' }) }, async () => CRED);
+    await run(p);
+    const before = shown(p);
+    expect(before['summary']).toMatch(/This work may not open.*three customers/);
+    await p.$('go').onclick();
+    expect(shown(p)['summary']).toBe(before['summary']);
+    expect(shown(p)['notme']).toBe(before['notme']);
+  });
+
+  it('says no while the request gets ready: the passkey is never asked', async () => {
+    let go!: () => void, asked = 0;
+    const wait = new Promise<void>((done) => (go = done));
+    const p = page(link(ORDER), { '/r/check': CHECKED, '/r/prepare-action': async () => { await wait; return PREP; }, '/a/brave-otter-paints-golden-lanterns/cancel': () => ({ state: 'cancelled' }) }, async () => { asked++; return CRED; });
+    await run(p);
+    const clicked = p.$('go').onclick();
+    await new Promise((done) => setTimeout(done, 5));
+    await p.$('notme').onclick();
+    go();
+    await clicked;
+    expect(asked).toBe(0);
+    expect(p.$('title').textContent).toBe('You did not pay');
+  });
+
+  it('never says the file opens when the judges could not say so', async () => {
+    const p = page(link(ORDER), { '/r/check': CHECKED, '/r/prepare-action': () => PREP, '/demo/submit': () => ({ state: 'paid' }) }, async () => CRED);
+    await run(p);
+    await p.$('go').onclick();
+    expect(p.$('title').textContent).toBe('You paid $10.00');
+    expect(shown(p)['out']).toMatch(/It may not open/);
+  });
+
+  it.each([['an order that was changed', link({ ...ORDER, deliverable: { description: 'something better' } }), /does not match the purchase/], ['a link without its order', '', /Open the full link/], ['an order that cannot be read', '#p=AAAA', /does not match the purchase/]])('shows nothing and cannot approve: %s', async (_what, hash, title) => {
+    const p = page(hash, { '/r/check': CHECKED }, async () => CRED);
+    await run(p);
+    expect(p.$('title').textContent).toMatch(title);
+    expect(p.$('go').style.display).toBe('none');
+    expect(shown(p)['summary']).not.toMatch(/customers|better/);
+  });
+});

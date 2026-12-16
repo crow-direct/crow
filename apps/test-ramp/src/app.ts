@@ -398,7 +398,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause', ...(c.action === 'claim' ? { claim: true as const } : {}) };
         const account = await owner.principalOf(c.vault);
         const prepared = await owner.prepare(account, c.vault, act);
-        if (src.code) book.usable(src.code);
+        if (src.code && book.get(src.code)?.state !== 'pending') {
+          owner.forget(prepared.hash);
+          book.usable(src.code);
+        }
         if (c.action === 'limits' && c.usd) {
           if (fundAfter.size >= 5_000) fundAfter.delete(fundAfter.keys().next().value!);
           fundAfter.set(prepared.hash, c.usd);
