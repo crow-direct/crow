@@ -10,6 +10,7 @@ import { gte } from './money/index.js';
 import { parseCommitment, parseMessage } from './parse.js';
 import { problem, type Problem } from './problem.js';
 import { err, ok, type Result } from './result.js';
+import { instant, toTimestamp } from './timing.js';
 import type {
   AcceptanceSpec,
   Address,
@@ -113,6 +114,11 @@ export function lackingEnvelopes(c: AnyCommitment, readers: readonly Address[]):
   return readers.filter((who, i) => readers.findIndex((r) => isAddressEqual(r, who)) === i && !(holds(deliverable, who) && holds(acceptance, who)));
 }
 
+const respelled = (t: Timestamp): Timestamp => {
+  const ms = instant(t);
+  return ms === undefined ? t : toTimestamp(ms);
+};
+
 export async function openCommitment(c: AnyCommitment, recipient: Address, secretKey: Uint8Array): Promise<Result<Commitment, Problem>> {
   if (isPruned(c)) return err(problem('invalid_terms', 'the bodies of these terms were deleted when the deal reached its final state (ADR-0058)'));
   if (!isSealed(c)) return ok(c);
@@ -122,9 +128,11 @@ export async function openCommitment(c: AnyCommitment, recipient: Address, secre
   } catch (e) {
     return err(problem('invalid_terms', `the sealed terms do not open for ${recipient} to the hashes the commitment binds (${e instanceof CryptoError ? e.code : 'unreadable'})`));
   }
-  const parsed = parseCommitment({ ...terms, disclosure: { level: 'public' }, id: c.id, signatures: c.signatures });
+  const { createdAt, timing } = terms;
+  const times = Object.fromEntries(Object.entries(timing).map(([k, v]) => [k, typeof v === 'string' ? respelled(v) : v]));
+  const parsed = parseCommitment({ ...terms, createdAt: respelled(createdAt), timing: times, disclosure: { level: 'public' }, id: c.id, signatures: c.signatures });
   if (!parsed.ok) return err(problem('invalid_terms', 'the sealed terms opened, and their bodies do not fit the commitment schema'));
-  return ok({ ...parsed.value, disclosure: c.disclosure, ...(c.adjudicatorAcceptance ? { adjudicatorAcceptance: c.adjudicatorAcceptance } : {}) });
+  return ok({ ...parsed.value, createdAt, timing, disclosure: c.disclosure, ...(c.adjudicatorAcceptance ? { adjudicatorAcceptance: c.adjudicatorAcceptance } : {}) });
 }
 
 export function bodyKey(text: string): ContentKey {
