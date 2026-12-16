@@ -110,6 +110,9 @@ export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
 const PINNED_WAITS = [1, 2, 4, 8];
 const CLOCK_SLACK_MS = 5_000;
+const CLOCK_LEAD_MAX_MS = 1_860_000;
+const CLOCK_STALE_MS = 30_000;
+const CLOCK_RUN_ON_MS = 90_000;
 
 interface Pace {
   pollMs: number;
@@ -289,8 +292,13 @@ export class LiveChain implements EvmChain {
   async readClock(now: () => number = Date.now): Promise<void> {
     if (!this.ownClock) return;
     const b = await this.publicClient.getBlock({ blockNumber: await this.publicClient.getBlockNumber({ cacheTime: 0 }) });
-    if (this.head && b.number < this.head.block) return;
-    this.head = { block: b.number, chainMs: Number(b.timestamp) * 1000, readAt: now() };
+    const readAt = now();
+    const chainMs = Number(b.timestamp) * 1000;
+    if (chainMs - readAt > CLOCK_LEAD_MAX_MS) throw new Error(`a node answers block ${b.number} with a time ${Math.round((chainMs - readAt) / 1000)} s ahead of real time, more than a sequencer may stamp; the reading is not used`);
+    const held = this.head;
+    if (held && b.number < held.block && readAt - held.readAt < CLOCK_STALE_MS) return;
+    this.head = { block: b.number, chainMs, readAt };
+    if (held && b.number < held.block) throw new Error(`the newest block is ${b.number}, below block ${held.block} read ${Math.round((readAt - held.readAt) / 1000)} s ago: one of the two nodes was wrong, or the chain was rewritten. The clock follows the newer reading`);
   }
 
   clockReadAt(): number | null {
@@ -304,8 +312,9 @@ export class LiveChain implements EvmChain {
   }
 
   time(wall: number): number {
+    if (!this.head) return wall;
     const skew = this.clockSkewMs();
-    return skew === 0 ? wall : Math.min(wall + skew, this.head!.chainMs + CLOCK_SLACK_MS);
+    return Math.min(wall + skew, this.head.chainMs + (skew === 0 ? CLOCK_RUN_ON_MS : CLOCK_SLACK_MS));
   }
 
   floor(): bigint {

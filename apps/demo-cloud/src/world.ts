@@ -27,7 +27,7 @@ import {
   type TestAccount,
 } from '@holdback/operator';
 import { decodePublicKey } from '@holdback/core/crypto';
-import { ChainSync, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
+import { ChainSync, CLOCK_RETREAT_MS, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
@@ -185,6 +185,13 @@ const BASE_SEPOLIA: Network = {
   lanes: { floor: 1_000_000_000_000_000n, topUp: 4_000_000_000_000_000n },
   text: { title: 'Base Sepolia', short: 'Base Sepolia', pace: "Base makes a block every 200 ms, so each money step takes about a second. A write answers once its transaction is in a block. That is the word of Base's one sequencer until the block is final on Ethereum (about 20 minutes)." },
 };
+const onChainClock = (budget: TimeoutBudgetRows, skewMs: () => number): TimeoutBudget => ({
+  take: async (kind) => {
+    const r = await budget.take(kind);
+    return r === true ? r : { ...r, opensAt: r.opensAt + skewMs() };
+  },
+  give: (kind) => budget.give(kind),
+});
 export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
 const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
 const FAUCET_PER_CLIENT = 50;
@@ -537,6 +544,7 @@ export class PublicWorld {
   private seq = 0;
   private due = false;
   private wake: number | null = null;
+  private latestChainNow = -Infinity;
   private readonly handlers: Array<(r: Request, client?: string) => Promise<Response>>;
 
   private constructor(
@@ -573,7 +581,11 @@ export class PublicWorld {
   private wallAt(chainMs: number): number {
     const skew = this.live?.settlement.chain.clockSkewMs() ?? 0;
     const at = chainMs - skew;
-    return skew === 0 ? at : Math.min(at, Math.max(this.now(), this.live!.settlement.chain.clockReadAt()!) + SLOWEST_PASS_MS);
+    return skew === 0 ? at : Math.min(at, this.now() + (skew < 0 ? CHAIN_PASS_MS : SLOWEST_PASS_MS));
+  }
+
+  private clockKnown(): boolean {
+    return this.live?.settlement.chain.clockReadAt() !== -Infinity;
   }
 
   private async readClock(maxAgeMs: number): Promise<void> {
@@ -647,7 +659,7 @@ export class PublicWorld {
       const timeouts = new OperatorTimeouts(evm, {
         via: 'demo-op-1',
         key: (id, kind) => `operator-timeout:${canonicalKeccak({ operatorTimeout: kind, commitmentId: id, secret })}`,
-        budget: new TimeoutBudgetRows(storage, now),
+        budget: onChainClock(new TimeoutBudgetRows(storage, now), () => o.live!.chain.clockSkewMs()),
         sent: (kind) => telemetry.timeout(kind),
         ...(o.onError ? { onError: o.onError } : {}),
       });
@@ -1062,6 +1074,13 @@ export class PublicWorld {
   }
 
   private async look(): Promise<boolean> {
+    if (!this.clockKnown()) return false;
+    const at = this.chainNow();
+    if (this.latestChainNow - at > CLOCK_RETREAT_MS) {
+      this.seq = 0;
+      this.latestChainNow = at;
+    }
+    this.latestChainNow = Math.max(this.latestChainNow, at);
     const seen = this.seq;
     for await (const e of this.chain.events(this.seq)) {
       this.seq = e.seq + 1;
@@ -1177,7 +1196,7 @@ export class PublicWorld {
   }
 
   ready(): boolean {
-    return !this.live || (this.live.verified && this.live.toppedUp > 0);
+    return !this.live || (this.live.verified && this.live.toppedUp > 0 && this.clockKnown());
   }
 
   reservedJudgeCalls(opened: ReadonlyMap<Hex32, boolean> = new Map()): number {
@@ -1222,7 +1241,7 @@ export class PublicWorld {
       if (this.live.verified) await this.recoverLanes();
       if (this.live.verified) await this.syncChain();
       if (!this.ready()) {
-        if (this.live.verified) await this.closeDue();
+        if (this.live.verified && this.clockKnown()) await this.closeDue();
         await this.persist();
         await this.look();
         return;
