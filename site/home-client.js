@@ -327,7 +327,7 @@
     const wait = () => { clearTimeout(timer); if (playing && seen) timer = setTimeout(next, TIMES[step]); };
     const play = (on) => { playing = on; root.toggleAttribute('data-on', on); playButton.setAttribute('aria-label', on ? 'Pause the demo' : 'Play the demo'); wait(); };
     playButton.addEventListener('click', () => { play(!playing); if (playing) show(); });
-    tabs.forEach((b, i) => b.addEventListener('click', () => { if (!calm) play(true); turn(i); }));
+    tabs.forEach((b, i) => b.addEventListener('click', () => turn(i)));
     new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was) show(); wait(); }).observe(root);
     photos.forEach((p) => { if (!p.complete) p.addEventListener('load', () => { if (p === photos[market]) show(); }); });
     let width = 0; addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; show(); } });

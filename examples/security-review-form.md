@@ -71,8 +71,8 @@ The corpus script converts each report to the form's JSON by fixed rules written
 From a checkout, after `pnpm install --frozen-lockfile && pnpm build`, with `pdftotext` (Poppler) installed:
 
 ```
-node docs/report-corpus/fetch.mjs /Users/rafa/Documents/escrow/reports/scratch/corpus/security
-node docs/report-corpus/measure.mjs /Users/rafa/Documents/escrow/reports/scratch/corpus/security /Users/rafa/Documents/escrow/reports/scratch/corpus/converted
+node docs/report-corpus/fetch.mjs reports/scratch/corpus/security
+node docs/report-corpus/measure.mjs reports/scratch/corpus/security reports/scratch/corpus/converted
 pnpm vitest run tests/security-review-form.test.ts
 ```
 
