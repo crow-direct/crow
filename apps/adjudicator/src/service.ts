@@ -41,13 +41,14 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type LoadedFiles, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
 import { holdUntil } from './hold.js';
 import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
 import { panelSeed, roundFor } from './randomness.js';
+import { FileLane, missIsFinal, type FilesState } from './file-lane.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
 export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
@@ -88,8 +89,13 @@ export interface AdjudicatorConfig {
   domain: HoldbackDomain;
   provider: JudgeProvider;
   settlement: AdjudicatorSettlement;
-  filesTimeoutMs?: number;
-  fileReadTimeoutMs?: number;
+  files?: {
+    sellers: readonly Address[];
+    maxOpenPerSeller?: number;
+    readTimeoutMs?: number;
+    bytesPerSec?: number;
+    background?: (work: Promise<void>) => void;
+  };
   affiliations?: string[];
   offerGate?: (c: DecisionTask['commitment']) => Promise<Problem | null>;
   acceptLimit?: {
@@ -185,11 +191,9 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
   return canonicalKeccak(body);
 }
 
-const DEFAULT_FILES_TIMEOUT_MS = 45_000;
 const DEFAULT_FILE_READ_TIMEOUT_MS = 10_000;
-const FILES_PER_PASS = 2;
-const FILES_RETRY_MS = 60_000;
-const MAX_FETCHED = 32;
+const DEFAULT_OPEN_FILE_DEALS = 4;
+const DEFAULT_FILE_BYTES_PER_SEC = 1_048_576;
 
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
@@ -243,9 +247,9 @@ export class Adjudicator {
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
   readonly #stalled = new Set<Hex32>();
   readonly #issuing = new Map<Hex32, Promise<DealKey>>();
-  readonly #fetched = new Map<string, { id: Hex32; fetch: FilesFetch; last?: { loaded: LoadedFiles; lookedAt: number }; until: number }>();
-  readonly #fileTime = new Map<Hex32, number>();
-  #filesLeft: number | null = null;
+  readonly #lane: FileLane | null;
+  readonly #openFileDeals = new Map<Hex32, { seller: string; until: number }>();
+
   #timeouts = 0;
   #passWaitLeft: number | null = null;
 
@@ -287,6 +291,9 @@ export class Adjudicator {
       ...(p.dealKey ? { dealKey: (id: Hex32, a: Address) => this.#read('the deal key read', () => p.dealKey!(id, a), `dealkey|${id}|${a.toLowerCase()}`) } : {}),
       ...(p.publishDealKey ? { publishDealKey: (k: DealKey) => p.publishDealKey!(k) } : {}),
     };
+    const { file } = this.#port;
+    const { files } = cfg;
+    this.#lane = file && files && files.sellers.length > 0 ? new FileLane({ read: file, readTimeoutMs: files.readTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, now: () => Date.parse(p.now()), ...(files.background ? { background: files.background } : {}) }) : null;
   }
 
   async #read<T>(what: string, start: () => Promise<T>, key?: string): Promise<T> {
@@ -336,8 +343,7 @@ export class Adjudicator {
   }
 
   #ordered<T>(items: readonly T[], id: (x: T) => Hex32): T[] {
-    const time = (x: T) => this.#fileTime.get(id(x)) ?? 0;
-    return [...items].sort((x, y) => Number(this.#stalled.has(id(x))) - Number(this.#stalled.has(id(y))) || time(x) - time(y));
+    return [...items].sort((x, y) => Number(this.#stalled.has(id(x))) - Number(this.#stalled.has(id(y))));
   }
 
   async #list<T>(step: RunReport['unavailable'][number]['step'], report: RunReport, read: () => Promise<T[]>): Promise<T[]> {
@@ -379,12 +385,18 @@ export class Adjudicator {
       for (const key of [...map.keys()]) if (key.toLowerCase().startsWith(prefix) && map.delete(key)) dropped++;
     }
     this.#stalled.delete(commitmentId);
+    this.#lane?.drop(commitmentId);
+    this.#openFileDeals.delete(commitmentId);
     return dropped;
+  }
+
+  async filesIdle(): Promise<void> {
+    await this.#lane?.idle();
   }
 
   async runOnce(): Promise<RunReport> {
     this.#passWaitLeft = PASS_WAIT_LIMITS * this.#limitMs;
-    this.#filesLeft = null;
+    this.#lane?.prune();
     const now = Date.now();
     for (const [k, e] of this.#inflight) if (now - e.startedAt > this.#limitMs * STORE_READ_RETIRE_LIMITS) this.#inflight.delete(k);
     const seen = new Set<Hex32>();
@@ -393,8 +405,6 @@ export class Adjudicator {
     } finally {
       this.#passWaitLeft = null;
       for (const id of this.#stalled) if (!seen.has(id)) this.#stalled.delete(id);
-      for (const id of this.#fileTime.keys()) if (!seen.has(id)) this.#fileTime.delete(id);
-      for (const [key, { id }] of this.#fetched) if (!seen.has(id)) this.#fetched.delete(key);
     }
   }
 
@@ -548,8 +558,11 @@ export class Adjudicator {
       return;
     }
     const sent = await this.#port.submit(r.value.decision);
-    if (sent.ok) report.decided.push({ commitmentId: task.commitment.id, role: task.role, outcome: r.value.decision.outcome });
-    else report.refused.push({ commitmentId: task.commitment.id, problem: sent.error });
+    if (sent.ok) {
+      report.decided.push({ commitmentId: task.commitment.id, role: task.role, outcome: r.value.decision.outcome });
+      this.#lane?.drop(task.commitment.id);
+      this.#openFileDeals.delete(task.commitment.id);
+    } else report.refused.push({ commitmentId: task.commitment.id, problem: sent.error });
   }
 
   async #accept(offered: DecisionTask['commitment']): Promise<Result<AdjudicatorAcceptance, Problem>> {
@@ -564,6 +577,7 @@ export class Adjudicator {
     try {
       const r = await this.#signAccept(c);
       submitted = r.ok;
+      if (r.ok && filesChecks(c.acceptance.deterministicChecks).length > 0) this.#openFileDeals.set(c.id, { seller: c.seller.toLowerCase(), until: Date.parse(c.timing.judgeBy) });
       return r;
     } finally {
       if (!submitted) await this.#cfg.acceptLimit?.giveBack(c);
@@ -637,14 +651,32 @@ export class Adjudicator {
   }
 
   #runs(kind: DeterministicCheck['type']): boolean {
-    return CHECK_TYPES.has(kind) && (kind !== 'files_present' || this.#port.file !== undefined);
+    return CHECK_TYPES.has(kind) && (kind !== 'files_present' || this.#lane !== null);
+  }
+
+  #filesTurnedAway(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer'): string | undefined {
+    const [check] = filesChecks(c.acceptance?.deterministicChecks ?? []);
+    const { files } = this.#cfg;
+    if (!check || !files) return undefined;
+    const seller = c.seller.toLowerCase();
+    if (!files.sellers.some((s) => s.toLowerCase() === seller)) return 'it takes files only from sellers it names, and this seller is not one';
+    if (role !== 'offer') return undefined;
+    const rate = files.bytesPerSec ?? DEFAULT_FILE_BYTES_PER_SEC;
+    const window = (Date.parse(c.timing.judgeBy) - Date.parse(c.timing.deliverBy)) / 1000;
+    if (check.maxBytes > rate * window) return `it counts on ${rate} bytes a second, so ${check.maxBytes} bytes may not arrive in the ${window} s between deliverBy and judgeBy. Agree a later judgeBy or a smaller maxBytes`;
+    const now = Date.parse(this.#port.now());
+    for (const [id, d] of this.#openFileDeals) if (now >= d.until) this.#openFileDeals.delete(id);
+    const open = [...this.#openFileDeals].filter(([id, d]) => d.seller === seller && id !== c.id).length;
+    const most = files.maxOpenPerSeller ?? DEFAULT_OPEN_FILE_DEALS;
+    return open >= most ? `this seller already has ${most} deals with files open, the most it takes at once` : undefined;
   }
 
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
     const unrun = c.acceptance?.deterministicChecks?.find((k) => !this.#runs(k.type));
     if (!unrun) {
       const files = c.acceptance?.deterministicChecks ? filesProblem(c.acceptance) : undefined;
-      return files ? problem('invalid_terms', hidesBodies(c) ? `${this.#cfg.name} cannot run the files check in the sealed terms` : `${this.#cfg.name} cannot run the files check: ${files}`) : null;
+      const turned = files ?? this.#filesTurnedAway(c, role);
+      return turned ? problem(files ? 'invalid_terms' : 'adjudicator_unavailable', hidesBodies(c) ? `${this.#cfg.name} cannot run a check in the sealed terms` : `${this.#cfg.name} cannot run the files check: ${turned}`) : null;
     }
     const base = hidesBodies(c) ? `${this.#cfg.name} does not run a check kind the sealed terms name` : `${this.#cfg.name} does not run the check kind ${unrun.type}, which check ${unrun.id} names`;
     if (role === 'offer') return problem('adjudicator_unavailable', `${base}, so it declines the offer; checkKinds on its adjudicator record lists the kinds it runs`);
@@ -1048,17 +1080,11 @@ export class Adjudicator {
         return err(problem('adjudicator_unavailable', `reference files unavailable from this adjudicator's store: ${hidesBodies(commitment) ? 'a check in the sealed terms names one it cannot read' : describeUnavailable(loaded.unavailable)}${late ? ` (it did not answer within ${late.ms} ms)` : ''}; not judged, retrying (no record)`));
       }
       const references = loaded.references;
-      const fetched = held.value ? undefined : await this.#files(task, acceptance, intaken.value, references);
-      const files = fetched?.loaded;
-      if (files && 'unavailable' in files) return err(problem('adjudicator_unavailable', `${files.unavailable}; not judged, retrying (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
-      const missing = files && [...files.results.values()].some((f) => !f.ok && f.missing);
-      if (missing) {
-        const fault: DeliveryFault = { code: 'file_piece_missing', detail: 'a store the terms name holds no copy of a piece the file list names' };
-        if (appeal) return err(appealPass(fault));
-        if (this.#mayCure(task)) return ok({ defect: 'file_missing', fault });
-        const deliverBy = Date.parse(commitment.timing.deliverBy);
-        if (fetched.lookedAt < deliverBy && Date.parse(this.#port.now()) >= deliverBy) return err(problem('adjudicator_unavailable', 'a piece of the files was missing when this adjudicator looked before deliverBy; it looks again before it decides'));
-      }
+      const files: FilesState = held.value ? { kind: 'settled', results: new Map() } : this.#files(task, acceptance, intaken.value, references);
+      const waits = this.#filesWait(task, files);
+      if (!waits.ok) return waits;
+      if (waits.value?.cure) return ok({ defect: 'file_missing', fault: waits.value.fault });
+      const fileResults = files.kind === 'settled' ? files.results : new Map<string, FilesResult>(filesChecks(acceptance.deterministicChecks).map((c) => [c.id, { ok: false, detail: waits.value!.fault.detail }]));
       if (!held.value) {
         const gated = await this.#cfg.judgeGate?.(task, size);
         if (gated) return err(gated);
@@ -1083,7 +1109,7 @@ export class Adjudicator {
         sampleSeed: plan.value.sampleSeed,
         template: appeal ? 'appeal' : 'first-instance',
         references,
-        ...(files ? { files: files.results } : {}),
+        files: fileResults,
         ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
       if (!run.ok) return err(problem(run.error.type, quiet(run.error.detail)));
@@ -1113,42 +1139,34 @@ export class Adjudicator {
     return ok({ record, outcome, published: false, ...(contentKey ? { contentKey } : {}) });
   }
 
-  #mayWait(task: DecisionTask, loaded: LoadedFiles): boolean {
-    if ('results' in loaded) return this.#mayCure(task);
-    return Date.parse(task.deadline) - Date.parse(this.#port.now()) > 2 * FILES_RETRY_MS;
-  }
-
-  async #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): Promise<{ loaded: LoadedFiles; lookedAt: number }> {
-    const read = this.#port.file;
+  #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): FilesState {
+    const lane = this.#lane;
     const checks = acceptance.deterministicChecks;
-    const lookedAt = Date.parse(this.#port.now());
-    const none = { loaded: { results: new Map<string, FilesResult>() }, lookedAt };
-    if (!read || filesChecks(checks).length === 0) return none;
-    const id = task.commitment.id;
-    const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}`;
-    const known = this.#fetched.get(key);
-    if (known?.last && Date.now() < known.until && (known.until === Infinity || this.#mayWait(task, known.last.loaded))) return known.last;
+    const none: FilesState = { kind: 'settled', results: new Map() };
+    if (!lane || filesChecks(checks).length === 0) return none;
     const others = { ...acceptance, deterministicChecks: checks.filter((c) => c.type !== 'files_present') };
     if (stageOne(intaken, others, references).next === 'reject') return none;
-    const perDeal = this.#cfg.filesTimeoutMs ?? DEFAULT_FILES_TIMEOUT_MS;
-    const perRead = this.#cfg.fileReadTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS;
-    const used = this.#fileTime.get(id) ?? 0;
-    this.#filesLeft ??= perDeal * FILES_PER_PASS;
-    const timeoutMs = Math.floor(Math.min(used === 0 ? Math.min(perRead, perDeal) : perDeal, this.#filesLeft));
-    if (timeoutMs < 1) return { loaded: { unavailable: 'other deals used the time this pass gives to fetching files', storeFailed: false }, lookedAt };
-    const entry = known ?? { id, fetch: new FilesFetch(checks, intaken.raw.reveal()), until: 0 };
-    const from = performance.now();
-    const loaded = await entry.fetch.advance(read, { timeoutMs, readTimeoutMs: Math.min(perRead, timeoutMs) });
-    const spent = Math.max(1, performance.now() - from);
-    this.#filesLeft -= spent;
-    this.#fileTime.set(id, used + spent);
-    const settled = 'results' in loaded && [...loaded.results.values()].every((f) => f.ok || !f.missing);
-    const wait = settled ? Infinity : 'results' in loaded || loaded.storeFailed ? Date.now() + FILES_RETRY_MS : 0;
-    const last = { loaded, lookedAt };
-    this.#fetched.delete(key);
-    if (this.#fetched.size >= MAX_FETCHED) this.#fetched.delete(this.#fetched.keys().next().value!);
-    this.#fetched.set(key, { ...entry, last, until: wait });
-    return last;
+    return lane.look(`${judgedKey(task)}|${deliveryHash(task.delivery)}`, {
+      id: task.commitment.id,
+      endsAt: Date.parse(task.deadline),
+      notBefore: Date.parse(task.commitment.timing.deliverBy),
+      start: () => new FilesFetch(checks, intaken.raw.reveal()),
+    });
+  }
+
+  #filesWait(task: DecisionTask, state: FilesState): Result<{ cure: boolean; fault: DeliveryFault } | null, Problem> {
+    if (state.kind === 'settled') return ok(null);
+    const sealed = hidesBodies(task.commitment);
+    const wait = (why: string) => err(problem('adjudicator_unavailable', sealed ? 'the delivery is not ready to judge; not judged, retrying on each pass (no record)' : `${why}; not judged, retrying on each pass (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
+    if (state.kind === 'fetching') return wait('the files the delivery lists are being fetched and checked');
+    if (state.kind === 'no-answer') return wait('a store the terms name did not answer for a piece of the files');
+    const { miss } = state;
+    const fault: DeliveryFault = { code: 'file_piece_missing', detail: sealed ? 'a piece the delivery names is not there' : miss.detail };
+    if (task.role === 'appeal') return err(appealPass(fault));
+    if (this.#mayCure(task)) return ok({ cure: true, fault });
+    const deliverBy = Date.parse(task.commitment.timing.deliverBy);
+    if (state.kind === 'missing' && missIsFinal(miss, deliverBy, Date.parse(task.deadline))) return ok({ cure: false, fault });
+    return wait(`${miss.detail}, and this adjudicator looks again before it decides`);
   }
 
   async #open(task: DecisionTask, pre: Preflight, keep: (k: ContentKey) => void): Promise<Result<Result<Intaken, DeliveryFault>, Problem>> {
@@ -1193,7 +1211,8 @@ export class Adjudicator {
     const { defect, fault } = found;
     const until = task.commitment.timing.deliverBy;
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}`;
-    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict. ${CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
+    const named = defect === 'file_missing' && !hidesBodies(task.commitment) ? ` Found: ${fault.detail}.` : '';
+    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict.${named} ${CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
     let record = this.#cured.get(key);
     if (!record) {
       const seedFields = task.role === 'primary' ? { seedSource: 'commit-reveal' as const, seedCommitment: keccak256(pre.seed) } : { seedSource: 'beacon' as const, beaconRound: pre.beacon!.round };

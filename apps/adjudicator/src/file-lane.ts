@@ -1,0 +1,116 @@
+import type { Hex32 } from '@holdback/core';
+import type { FilesFetch, FilesResult, StoreRead } from '@holdback/judgment';
+
+export const FILES_LOOK_AGAIN_MS = 10_000;
+export const FILES_SECOND_LOOK_MS = 60_000;
+
+export interface FilesMiss {
+  detail: string;
+  at: number;
+  since: number;
+}
+
+export type FilesState =
+  | { kind: 'settled'; results: Map<string, FilesResult> }
+  | { kind: 'missing'; miss: FilesMiss }
+  | { kind: 'wrong-length'; miss: FilesMiss }
+  | { kind: 'no-answer' }
+  | { kind: 'fetching' };
+
+interface Entry {
+  id: Hex32;
+  endsAt: number;
+  fetch: FilesFetch | null;
+  state: FilesState;
+  stateTaken: number;
+  lookedAt: number;
+  running: Promise<void> | null;
+  stop: AbortController;
+}
+
+export interface FileLaneOptions {
+  read: StoreRead;
+  readTimeoutMs: number;
+  now: () => number;
+  background?: (work: Promise<void>) => void;
+}
+
+export class FileLane {
+  readonly #o: FileLaneOptions;
+  readonly #entries = new Map<string, Entry>();
+
+  constructor(o: FileLaneOptions) {
+    this.#o = o;
+  }
+
+  look(key: string, want: { id: Hex32; endsAt: number; notBefore: number; start: () => FilesFetch }): FilesState {
+    let entry = this.#entries.get(key);
+    if (!entry) {
+      entry = { id: want.id, endsAt: want.endsAt, fetch: want.start(), state: { kind: 'fetching' }, stateTaken: 0, lookedAt: -Infinity, running: null, stop: new AbortController() };
+      this.#entries.set(key, entry);
+    }
+    const now = this.#o.now();
+    const due = now - entry.lookedAt >= FILES_LOOK_AGAIN_MS || (entry.lookedAt < want.notBefore && now >= want.notBefore);
+    if (entry.state.kind !== 'settled' && !entry.running && due) this.#run(entry, now, want.notBefore);
+    return entry.running && entry.fetch && entry.fetch.taken !== entry.stateTaken ? { kind: 'fetching' } : entry.state;
+  }
+
+  #run(entry: Entry, at: number, notBefore: number): void {
+    entry.lookedAt = at;
+    const work = this.#fetch(entry, at, notBefore).finally(() => (entry.running = null));
+    entry.running = work;
+    this.#o.background?.(work);
+  }
+
+  async #fetch(entry: Entry, at: number, notBefore: number): Promise<void> {
+    const before = entry.fetch!.taken;
+    let got: Awaited<ReturnType<FilesFetch['advance']>>;
+    try {
+      got = await entry.fetch!.advance(this.#o.read, { readTimeoutMs: this.#o.readTimeoutMs, signal: entry.stop.signal });
+    } catch {
+      entry.state = { kind: 'no-answer' };
+      return;
+    }
+    if (entry.stop.signal.aborted) return;
+    if (got.kind === 'settled') {
+      entry.fetch = null;
+      entry.state = got;
+      return;
+    }
+    if (got.kind === 'no-answer') {
+      entry.state = got;
+      return;
+    }
+    const last = 'miss' in entry.state && entry.state.kind === got.kind && entry.fetch!.taken === before && entry.state.miss.since >= notBefore ? entry.state.miss : null;
+    entry.state = { kind: got.kind, miss: { detail: got.detail, at, since: last?.since ?? at } };
+    entry.stateTaken = entry.fetch!.taken;
+  }
+
+  async idle(): Promise<void> {
+    while ([...this.#entries.values()].some((e) => e.running)) await Promise.all([...this.#entries.values()].map((e) => e.running));
+  }
+
+  drop(id: Hex32): void {
+    for (const [key, e] of this.#entries) if (e.id.toLowerCase() === id.toLowerCase()) this.#remove(key, e);
+  }
+
+  prune(): void {
+    const now = this.#o.now();
+    for (const [key, e] of this.#entries) if (now >= e.endsAt) this.#remove(key, e);
+  }
+
+  get size(): number {
+    return this.#entries.size;
+  }
+
+  #remove(key: string, entry: Entry): void {
+    entry.stop.abort();
+    entry.fetch = null;
+    this.#entries.delete(key);
+  }
+}
+
+export function missIsFinal(miss: FilesMiss, deliverBy: number, deadline: number): boolean {
+  if (miss.since < deliverBy) return false;
+  return miss.at - miss.since >= FILES_SECOND_LOOK_MS || deadline - miss.at <= FILES_SECOND_LOOK_MS / 2;
+}

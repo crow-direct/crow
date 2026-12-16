@@ -7,8 +7,8 @@ export type FilesCheck = Extract<JudgmentCheck, { type: 'files_present' }>;
 
 export const FILES_LIMITS = { maxBytes: 268_435_456, maxFiles: 1000, maxPieceBytes: 8_388_608, maxPieces: 1000, maxStores: 4 } as const;
 
-export type FilesResult = { ok: true; files: number; bytes: number } | { ok: false; detail: string; missing?: true };
-export type LoadedFiles = { results: Map<string, FilesResult> } | { unavailable: string; storeFailed: boolean };
+export type FilesResult = { ok: true; files: number; bytes: number } | { ok: false; detail: string };
+export type FilesStep = { kind: 'settled'; results: Map<string, FilesResult> } | { kind: 'missing' | 'wrong-length'; detail: string } | { kind: 'no-answer' };
 
 export type StoreRead = (url: string, options: { maxBytes: number; signal: AbortSignal }) => Promise<Uint8Array | null>;
 
@@ -89,13 +89,14 @@ interface OpenCheck {
 }
 
 export interface FetchLimits {
-  timeoutMs: number;
   readTimeoutMs: number;
+  signal: AbortSignal;
 }
 
 export class FilesFetch {
   readonly #settled = new Map<string, FilesResult>();
   readonly #open: OpenCheck[] = [];
+  #taken = 0;
 
   constructor(checks: readonly JudgmentCheck[], text: string) {
     const named = filesChecks(checks);
@@ -134,55 +135,53 @@ export class FilesFetch {
     return list.ok ? { id: check.id, reader: new PackedReader(list.value), stores: [...check.stores] } : `file list: ${list.error}`;
   }
 
-  async advance(read: StoreRead, { timeoutMs, readTimeoutMs }: FetchLimits): Promise<LoadedFiles> {
-    const results = new Map(this.#settled);
-    const total = AbortSignal.timeout(timeoutMs);
+  get taken(): number {
+    return this.#taken;
+  }
+
+  async advance(read: StoreRead, { readTimeoutMs, signal }: FetchLimits): Promise<FilesStep> {
     while (this.#open.length > 0) {
+      if (signal.aborted) return { kind: 'no-answer' };
       const check = this.#open[0]!;
       const { reader } = check;
       const { list } = reader;
       if (reader.done) {
-        this.#settle({ ok: true, files: list.files.length, bytes: reader.bytes }, results);
+        this.#settle({ ok: true, files: list.files.length, bytes: reader.bytes });
         continue;
       }
-      const got = await this.#piece(check, read, total, readTimeoutMs);
-      if (got === 'missing') {
-        for (const { id, reader: r } of this.#open) results.set(id, { ok: false, missing: true, detail: `no store the terms name holds piece ${r.piece + 1} of ${r.list.pieces.length}` });
-        return { results };
-      }
-      if (got === 'failed' || got === 'out of time') {
-        const so = `${reader.piece} of ${list.pieces.length} pieces are fetched and checked`;
-        return got === 'failed' ? { unavailable: `a store the terms name did not answer with a piece of the files; ${so}`, storeFailed: true } : { unavailable: `the files did not all arrive in the time one pass gives a deal; ${so}, and the next pass goes on from there`, storeFailed: false };
-      }
+      const got = await this.#piece(check, read, signal, readTimeoutMs);
+      const name = `piece ${reader.piece + 1} of ${list.pieces.length}`;
+      if (got === 'missing') return { kind: 'missing', detail: `no store the terms name holds ${name}` };
+      if (got === 'no-answer') return { kind: 'no-answer' };
+      if (typeof got === 'number') return { kind: 'wrong-length', detail: `a store serves ${got} bytes for ${name}, and a piece has ${list.pieceBytes + PIECE_OVERHEAD_BYTES}` };
       const fault = await reader.take(got);
-      if (fault) this.#settle({ ok: false, detail: faultDetail(fault) }, results);
+      this.#taken++;
+      if (fault) this.#settle({ ok: false, detail: faultDetail(fault) });
     }
-    return { results };
+    return { kind: 'settled', results: new Map(this.#settled) };
   }
 
-  #settle(result: FilesResult, results: Map<string, FilesResult>): void {
-    const { id } = this.#open.shift()!;
-    this.#settled.set(id, result);
-    results.set(id, result);
+  #settle(result: FilesResult): void {
+    this.#settled.set(this.#open.shift()!.id, result);
   }
 
-  async #piece({ reader, stores }: OpenCheck, read: StoreRead, total: AbortSignal, readTimeoutMs: number): Promise<Uint8Array | 'missing' | 'failed' | 'out of time'> {
+  async #piece({ reader, stores }: OpenCheck, read: StoreRead, stop: AbortSignal, readTimeoutMs: number): Promise<Uint8Array | 'missing' | 'no-answer' | number> {
     const id = reader.list.pieces[reader.piece]!;
     const size = reader.list.pieceBytes + PIECE_OVERHEAD_BYTES;
-    let failed = false;
+    let silent = false;
+    let length: number | undefined;
     for (const store of [...stores]) {
-      if (total.aborted) return 'out of time';
-      let bytes: Uint8Array | null = null;
+      if (stop.aborted) return 'no-answer';
       try {
-        bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, size, total, readTimeoutMs);
-        if (bytes && bytes.length !== size) failed = true;
+        const bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, size, stop, readTimeoutMs);
+        if (bytes && bytes.length !== size) length = bytes.length;
         else if (bytes && sha256(bytes) === id) return bytes;
       } catch {
-        failed = true;
+        silent = true;
       }
       stores.push(...stores.splice(stores.indexOf(store), 1));
     }
-    return total.aborted ? 'out of time' : failed ? 'failed' : 'missing';
+    return silent ? 'no-answer' : (length ?? 'missing');
   }
 }
 

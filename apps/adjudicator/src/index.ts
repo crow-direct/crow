@@ -1,4 +1,5 @@
 export * from './drand.js';
+export * from './file-lane.js';
 export * from './file-store.js';
 export * from './policy.js';
 export * from './providers/live.js';

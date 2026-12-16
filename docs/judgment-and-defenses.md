@@ -186,12 +186,13 @@ The adjudicator fetches encrypted files from stores the signed terms name (crow-
 
 - **The key to the files never reaches a judge.** The key sits in the delivery, so an adjudicator declines terms that also carry a rubric or an optional check.
 - **One store cannot stop a deal that another store can serve.** Each read has its own time limit, and a store that fails goes last for the rest of the pieces. A single store is still a control point: if it goes quiet, the turn passes and the deal ends by its timeouts.
-- **One slow deal cannot hold up the others.** A pass gives files a fixed time, the deals that have used the least fetch time go first, and a deal's first share is short. Many new deals at once can still delay an honest one by some passes.
-- **Checked pieces are kept between passes,** in memory and for a limited number of deals, so a delivery longer than one pass finishes. A restart starts again.
-- **A reject for a missing piece rests on a fetch that started after `deliverBy`,** and on stores that answered. An error page is no answer.
-- **A host must not reach its own network.** The terms choose the address, and a public name can point at a private one. Set `file` on the settlement port only on a host that cannot reach a private network, such as a Cloudflare Worker, or with a fetcher that checks the address it connects to. No live host sets it yet.
+- **Judging never waits for a fetch.** Each deal with files has a loop of its own (`apps/adjudicator/src/file-lane.ts`), and the judging pass only reads what the loop has finished. A deal without files is judged in the same pass, whatever the file deals wait for.
+- **Deals with files share nothing,** so one cannot slow, starve or evict another. Checked pieces stay in memory until the deal ends; a restart starts again.
+- **The number of loops is limited at the offer, not by a queue.** The primary takes files only from sellers its host names, a few open deals from each, and only as many bytes as fit its window. It declines the rest before funding. After a restart the count starts at zero. The fallback and the appeal adjudicator check the seller's name only. Opening file deals to any seller needs a limit across all sellers first.
+- **A reject for a missing piece rests on two looks after `deliverBy`,** 60 s apart, on stores that answered; near the end of the turn, on one.
+- **A host must not reach its own network.** The terms choose the address, and a public name can point at a private one. Set `file` on the settlement port, and `files.sellers` in the adjudicator's configuration, only on a host that cannot reach a private network, such as a Cloudflare Worker, or with a fetcher that checks the address it connects to. No live host sets either yet. `files.background` hands the host each fetch, so a host that sleeps between requests can stay awake for it.
 
-`apps/adjudicator/src/files-present.redteam.test.ts` holds the attacks.
+`apps/adjudicator/src/files-present.redteam.test.ts` and `files-lane.redteam.test.ts` hold the attacks.
 
 ## Model registry
 

@@ -6,6 +6,7 @@ import { keccak256 } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOMAIN, makeCommitment, party, TestSettlement, tusd } from './_sim.js';
 import { httpsFileStore } from './file-store.js';
+import { turn } from './_files.js';
 import { defaultPolicy, policyHashOf } from './policy.js';
 import { Adjudicator, type AdjudicatorConfig } from './service.js';
 
@@ -41,6 +42,7 @@ function bench(p: typeof A, name: string, s: TestSettlement, over: Partial<Adjud
     provider: fakeProvider({}),
     settlement: s,
     trustedAdjudicators: [A.address, B.address, C.address],
+    files: { sellers: [SELLER.address], maxOpenPerSeller: 100 },
     ...over,
   });
   s.register({ ...adj.registration(), pool: {} as never, poolTermsHash: `0x${'00'.repeat(32)}`, status: 'active' });
@@ -94,7 +96,7 @@ const detailOf = (d: Awaited<ReturnType<typeof delivered>>) => [...d.s.records.v
 describe('files_present: the adjudicator fetches the delivered files before it accepts (ADR-0075)', () => {
   it('pays when every piece is present and whole', async () => {
     const d = await delivered();
-    const report = await d.a.runOnce();
+    const report = await turn(d.a);
     expect(report.decided).toEqual([{ commitmentId: d.c.id, role: 'primary', outcome: 'accept' }]);
     expect(d.s.state(d.c.id).kind).toBe('Released');
     expect(d.w.reads).toEqual(d.w.list.pieces.map((p) => `${STORE}${p.slice(7)}`));
@@ -104,7 +106,7 @@ describe('files_present: the adjudicator fetches the delivered files before it a
   it('takes a piece from any store the terms name, past one that serves other bytes', async () => {
     const pieces = new Map<string, Uint8Array>();
     const d = await delivered((w) => (w.pieces.forEach((p, id) => pieces.set(id, p)), { order: 7, files: w.list }), { read: async (url) => (url.startsWith(OTHER) ? pieces.get(url.slice(OTHER.length))! : new Uint8Array(540)) });
-    expect((await d.a.runOnce()).decided[0]!.outcome).toBe('accept');
+    expect((await turn(d.a)).decided[0]!.outcome).toBe('accept');
   });
 
   it.each<[string, (w: World) => unknown]>([
@@ -114,13 +116,13 @@ describe('files_present: the adjudicator fetches the delivered files before it a
     ['a path climbs out of its folder', (w) => ({ order: 7, files: { ...w.list, files: [{ ...w.list.files[0]!, path: '../x' }, w.list.files[1]!] } })],
   ])('refunds when %s', async (_name, body) => {
     const d = await delivered(body);
-    expect((await d.a.runOnce()).decided).toEqual([{ commitmentId: d.c.id, role: 'primary', outcome: 'reject' }]);
+    expect((await turn(d.a)).decided).toEqual([{ commitmentId: d.c.id, role: 'primary', outcome: 'reject' }]);
     expect(d.s.state(d.c.id).kind).toBe('Refunded');
   });
 
   it('fetches nothing when a cheaper check already fails', async () => {
     const d = await delivered((w) => ({ order: 8, files: w.list }));
-    expect((await d.a.runOnce()).decided[0]!.outcome).toBe('reject');
+    expect((await turn(d.a)).decided[0]!.outcome).toBe('reject');
     expect(d.w.reads).toEqual([]);
   });
 
@@ -128,33 +130,34 @@ describe('files_present: the adjudicator fetches the delivered files before it a
     ['removed', (w: World, id: string) => w.pieces.delete(id)],
     ['replaced by other bytes', (w: World, id: string) => w.pieces.set(id, new Uint8Array(540))],
   ])('gives the seller until deliverBy to put back a piece that was %s', async (_name, breakIt) => {
-    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
     const fixed = await delivered();
     const id = fixed.w.list.pieces[1]!.slice(7);
     const piece = fixed.w.pieces.get(id)!;
     breakIt(fixed.w, id);
     fixed.s.at(BEFORE);
-    const first = await fixed.a.runOnce();
+    const first = await turn(fixed.a);
     expect(first.cured).toMatchObject([{ defect: 'file_missing', role: 'primary' }]);
     expect(first.decided).toEqual([]);
     const reads = fixed.w.reads.length;
-    await fixed.a.runOnce();
+    await turn(fixed.a);
     expect(fixed.w.reads).toHaveLength(reads);
     fixed.w.pieces.set(id, piece);
-    vi.setSystemTime(1_061_000);
-    expect((await fixed.a.runOnce()).decided[0]!.outcome).toBe('accept');
+    fixed.s.at('2026-11-01T09:59:45Z');
+    expect((await turn(fixed.a)).decided[0]!.outcome).toBe('accept');
 
     const left = await delivered();
     breakIt(left.w, left.w.list.pieces[1]!.slice(7));
     left.s.at(AFTER);
-    expect((await left.a.runOnce()).decided[0]!.outcome).toBe('reject');
+    expect((await turn(left.a)).decided).toEqual([]);
+    left.s.at('2026-11-01T10:01:31Z');
+    expect((await turn(left.a)).decided[0]!.outcome).toBe('reject');
     expect(left.s.state(left.c.id).kind).toBe('Refunded');
   });
 
   it('decides nothing while a store is silent and no store has the piece, so the turn passes', async () => {
     const d = await delivered();
     d.w.down.add(STORE);
-    const report = await d.a.runOnce();
+    const report = await turn(d.a);
     expect(report.decided).toEqual([]);
     expect(report.refused[0]!.problem).toMatchObject({ type: 'adjudicator_unavailable', detail: expect.stringContaining('did not answer') });
     expect(d.s.state(d.c.id).kind).toBe('Delivered');
@@ -164,15 +167,15 @@ describe('files_present: the adjudicator fetches the delivered files before it a
   it('does not let one silent store stop a deal whose other store has every piece', async () => {
     const d = await delivered();
     d.w.down.add(OTHER);
-    expect((await d.a.runOnce()).decided[0]!.outcome).toBe('accept');
+    expect((await turn(d.a)).decided[0]!.outcome).toBe('accept');
   });
 
   it('stops a store that never finishes, and decides nothing', async () => {
     const hang: StoreRead = (_url, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('aborted'))));
-    const d = await delivered(undefined, { over: { filesTimeoutMs: 30 }, read: hang });
-    const report = await d.a.runOnce();
+    const d = await delivered(undefined, { over: { files: { sellers: [SELLER.address], readTimeoutMs: 30 } }, read: hang });
+    const report = await turn(d.a);
     expect(report.decided).toEqual([]);
-    expect(report.refused[0]!.problem.detail).toContain('0 of 3 pieces are fetched and checked');
+    expect(report.refused[0]!.problem.detail).toContain('did not answer');
   });
 });
 
@@ -203,6 +206,40 @@ describe('who takes a deal with files', () => {
     expect(d.report.accepted).toEqual([]);
     expect(d.report.declined[0]!.reason).toContain(why);
     expect(d.w.reads).toEqual([]);
+  });
+});
+
+describe('how many file deals it takes', () => {
+  const over = (files: Partial<NonNullable<AdjudicatorConfig['files']>>) => ({ over: { files: { sellers: [SELLER.address], ...files } } });
+
+  it('declines a seller it does not name, and lists the kind only when it names one', async () => {
+    const d = await offered([CHECK], over({ sellers: [BUYER.address] }));
+    expect(d.report.declined[0]!.reason).toContain('only from sellers it names');
+    const none = await offered([CHECK], over({ sellers: [] }));
+    expect(none.a.registration().checkKinds).not.toContain('files_present');
+  });
+
+  it('declines more bytes than it can count on fetching between deliverBy and judgeBy', async () => {
+    expect((await offered([CHECK], over({ bytesPerSec: 10 }))).report.declined[0]!.reason).toContain('may not arrive in the 120 s');
+  });
+
+  it('takes a few at once from one seller, never counts a deal with no files, and frees the place when a deal is decided', async () => {
+    const d = await offered([ORDER, CHECK], over({ maxOpenPerSeller: 1 }));
+    expect(d.report.accepted).toEqual([d.c.id]);
+    const offer = (checks: unknown[], n: number) => {
+      const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(d.a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: { deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'], format: 'application/json', timing: { appealDecideSec: 300 - n } });
+      d.s.offer(c);
+      return c.id;
+    };
+    const second = offer([CHECK], 1);
+    const plain = offer([ORDER], 2);
+    const report = await d.a.runOnce();
+    expect(report.accepted).toEqual([plain]);
+    expect(report.declined).toEqual([{ commitmentId: second, reason: expect.stringContaining('already has 1 deals with files open') }]);
+    d.s.fund(d.c.id);
+    await d.s.deliver(d.c.id, JSON.stringify({ order: 7, files: d.w.list }), [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })), (x) => ({ ...x, plaintextMime: 'application/json' }));
+    expect((await turn(d.a)).decided[0]!.outcome).toBe('accept');
+    expect(d.s.state(second).kind).toBe('AcceptedByAdjudicator');
   });
 });
 
