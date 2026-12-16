@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Hex } from 'viem';
+import { stateName, theirWords, wordsIn } from './answers.ts';
 import { dealRecord } from './deal-record.ts';
 import { fromParty, sleep, TEST_BUYER } from './goal-kit.ts';
 import { plain as plainLine } from './plain.ts';
@@ -412,7 +413,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
     let clock: { settlement: number; readAt: number } | undefined;
     const standing = async (): Promise<{ states: string[]; ended: string | undefined }> => {
-      const states = await Promise.all(reader.sources().map((op) => reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => String(s.escrowState))));
+      const states = await Promise.all(reader.sources().map((op) => reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => stateName(s.escrowState))));
       if (states.every((s) => s === states[0]) && ENDED.includes(states[0]!)) return { states, ended: states[0]! };
       const timing = deal?.terms?.timing;
       if (timing && states.every((s) => BEFORE_HOLD.includes(s))) {
@@ -451,9 +452,10 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
       const posted = await fetch(card.intake, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(30_000) });
       const taken = (await posted.json().catch(() => null)) as J;
-      const why = `${plain(taken?.error ?? taken?.detail, 300)}${taken?.rule ? ` (rule ${plain(taken.rule, 60)})` : ''}`;
-      if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}): ${why}. The offer expires by itself.`);
-      if (posted.status !== 202 && posted.status !== 200) throw new Error(`the test buyer answered ${posted.status}: ${why}${Number.isSafeInteger(taken?.retryAfterSec) ? `; it asks to wait ${taken.retryAfterSec} s` : ''}`);
+      const words = theirWords(new URL(card.intake).host, [taken?.error ?? taken?.detail, taken?.rule && `rule ${taken.rule}`].filter(Boolean).join(', '));
+      if (words && posted.status !== 202 && posted.status !== 200) c.note({ step: 'post', unchecked: words });
+      if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}). The offer expires by itself.`);
+      if (posted.status !== 202 && posted.status !== 200) throw new Error(`the test buyer answered ${posted.status}${Number.isSafeInteger(taken?.retryAfterSec) ? `; it asks to wait ${taken.retryAfterSec} s` : ''}`);
       c.say({ step: 'post', ok: true, to: urlLine(card.intake), detail: 'The test buyer took the offer: it agrees and funds once the adjudicator accepts.' });
     }
 
@@ -492,6 +494,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     return await writeRecord(c, state, id, started);
   } catch (e) {
     const offered = state.firstDeal?.commitmentId !== undefined;
+    if (wordsIn(e)) c.note({ step: 'first-deal', unchecked: wordsIn(e) });
     c.say({ step: 'first-deal', ok: false, commitmentId: state.firstDeal?.commitmentId ?? null, detail: `${plain((e as Error).message, 900)}. ${offered ? 'Run the same command again: it continues this deal and makes no second offer.' : 'No offer was made. Fix what this line names, then run the same command again.'}` });
     return 1;
   } finally {
@@ -603,6 +606,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       console.error(`setup.mjs: ${text(`${e.message}.`)}\n${text(USAGE)}`);
       return 2;
     }
+    if (wordsIn(e)) console.error(json({ step: plain(command, 40), unchecked: wordsIn(e) }));
     say({ step: plain(command, 40), ok: false, detail: plain((e as Error).message, 900) });
     return 1;
   }

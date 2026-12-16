@@ -6,6 +6,7 @@ import { decodeStandingSignature, TAKE, encodeStandingSignature, takeTerms, type
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
 import { checkDelivery } from './check-delivery.ts';
+import { stateName } from './answers.ts';
 import { plain as plainLine } from './plain.ts';
 import { reasonLine } from './seller-refusal.ts';
 import { acceptanceFor, createSellerAdapter, dealKeyOf, loadConfig, pinnedSeller, type Deal, type Journal, type SellerAdapterConfig } from './seller-adapter.ts';
@@ -132,7 +133,7 @@ async function deliverTake(c: Call, id: string, terms: J, r: StandingRecord, x: 
   const line = { step: 'deliver', commitmentId: id, take: true, seller: r.seller, offerId: plain(r.template.offerId, 80) };
   const deliverBy = plain(terms?.timing?.deliverBy, 40);
   if (r.template.delivery) return { line: { ...line, ok: true, state: 'Held', standing: true, detail: "This take's template carries the finished work: its buyer posts the standing delivery (take.mjs), and nothing is due here." } };
-  const states = await Promise.all(x.reader.sources().map((op) => x.reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => String(s.escrowState))));
+  const states = await Promise.all(x.reader.sources().map((op) => x.reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => stateName(s.escrowState))));
   const recorded = await Promise.all(x.reader.sources().map((op) => x.reader.call('GET', `/v1/commitments/${id}/events?limit=200`, undefined, op).then((e: J) => Array.isArray(e?.items) && e.items.some((i: J) => i?.type === 'delivery.submitted'), () => false)));
   if (recorded.some(Boolean)) return { line: { ...line, ok: true, state: plain(states[0], 40), detail: 'An operator already records a delivery for this take: nothing is delivered again.' } };
   if (!states.every((s) => s === 'Held')) return { failed: true, line: { ...line, ok: false, state: states.map((s) => plain(s, 40)).join(' / '), detail: 'The operators do not all show this take Held: nothing was delivered. The next pass reads it again.' } };
@@ -152,7 +153,7 @@ async function deliverTake(c: Call, id: string, terms: J, r: StandingRecord, x: 
   if (v.toSign.length !== 1 || v.toSign[0]!.slot !== 'signature') throw new Error(`the prepared delivery asks the seller contract for ${v.toSign.length} signatures, not the delivery's one`);
   v.body.signature = await agent.account.signTypedData(v.toSign[0]!.typed);
   const out: J = await agent.call('POST', v.path, v.body);
-  return { delivered: true, line: { ...line, ok: true, state: plain(out?.escrowState ?? 'Delivered', 40), detail: `Delivered ${file.bytes.length} bytes from ${plain(file.from ?? file.path, 300)}, signed by the key for its seller contract. The agreed checks and the adjudicator decide.` } };
+  return { delivered: true, line: { ...line, ok: true, state: stateName(out?.escrowState ?? 'Delivered'), detail: `Delivered ${file.bytes.length} bytes from ${plain(file.from ?? file.path, 300)}, signed by the key for its seller contract. The agreed checks and the adjudicator decide.` } };
 }
 
 const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;

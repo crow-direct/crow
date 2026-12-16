@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, recoversFrom, holdbackDomain, signTerms, STANDING_DELIVERY, standingDeliveryFor, TAKE, takeTerms, templateDigest, toTimestamp, type Address, type CommitmentTerms, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
+import { noLinks, ownValue, stateName, wordsIn } from './answers.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
 import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
-import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, servedDomain, type Pin } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, domainKey, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, servedDomain, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -24,7 +25,7 @@ const ADDRESS = /^0x[0-9a-f]{40}$/;
 const DEC = /^(0|[1-9][0-9]{0,77})$/;
 const isRecord = (x: unknown): x is Record<string, J> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const lc = (x: unknown) => String(x).toLowerCase();
-const shown = (v: unknown) => printable([...jcs(v ?? null)].slice(0, 200).join(''));
+const shown = (v: unknown) => printable(ownValue([...jcs(v ?? null)].slice(0, 200).join('')));
 const refuse = (why: string): never => {
   throw new Refusal(`refusing to sign: ${why}`);
 };
@@ -36,12 +37,19 @@ export function sellerAddressOf(key: Address, salt: Hex32): Address {
   return lc(getContractAddress({ opcode: 'CREATE2', from: DETERMINISTIC_DEPLOYER, salt, bytecode: initCode })) as Address;
 }
 
+const cardJson = (text: string): J => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('the card is not valid JSON');
+  }
+};
 export function cardFrom(text: string): J {
-  if (/^\s*\{/.test(text)) return JSON.parse(text);
+  if (/^\s*\{/.test(text)) return cardJson(text);
   const blocks = [...text.matchAll(/<script\b[^>]*?\sid\s*=\s*["']crow-agent["'][^>]*>([\s\S]*?)<\/script>/gi)];
   if (blocks.length === 0) throw new Error('the page holds no crow-agent card: no <script id="crow-agent"> block, and it is not JSON');
   if (blocks.length > 1) throw new Error(`the page holds ${blocks.length} crow-agent blocks, not one: take the card from its agent.json`);
-  return JSON.parse(blocks[0]![1]!);
+  return cardJson(blocks[0]![1]!);
 }
 
 async function capped(res: Response, max: number, what: string): Promise<Uint8Array> {
@@ -75,7 +83,7 @@ const DELIVERY_KEYS = ['ciphertext', 'plaintextSha256', 'plaintextMime', 'encryp
 
 function only(o: unknown, where: string, allowed: string[], required: string[] = allowed): Record<string, J> {
   if (!isRecord(o)) return refuse(`${where} is not an object`);
-  for (const k of Object.keys(o)) if (!allowed.includes(k)) refuse(`${where}.${printable(JSON.stringify(k.slice(0, 40)))} is not a field a standing offer holds`);
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) refuse(`${where}.${shown(k.slice(0, 40))} is not a field a standing offer holds`);
   for (const k of required) if (o[k] === undefined) refuse(`${where} has no ${k}`);
   return o;
 }
@@ -114,8 +122,8 @@ export async function checkEntry(e: StandingEntry, pin: Pin): Promise<void> {
   let digest: Hex32;
   try {
     digest = templateDigest(e.template, e.seller, e.chainId);
-  } catch (x) {
-    return refuse(`the template does not encode: ${printable(String((x as Error).message).slice(0, 200))}`);
+  } catch {
+    return refuse('the template does not encode as a standing offer');
   }
   if (!(await recoversFrom(digest, e.signature, e.key))) refuse(`the template's signature is not the key ${e.key}'s under the seller contract's domain`);
   const mime = String(e.template.delivery?.plaintextMime ?? 'text/plain');
@@ -130,11 +138,11 @@ export function takeOf(e: StandingEntry, fill: TakeFill, buyerSignature: Hex = `
   const sellerSignature = encodeStandingSignature(TAKE, e.template, e.signature, fill);
   const body = { ...terms, id, signatures: { seller: sellerSignature, buyer: buyerSignature } };
   const parsed = parseCommitment(body);
-  if (!parsed.ok) refuse(`the take does not pass the API's commitment schema: ${printable(parsed.error.detail.slice(0, 300))}`);
+  if (!parsed.ok) refuse(`the take does not pass the API's commitment schema: ${printable(noLinks(parsed.error.detail.slice(0, 300)))}`);
   const d = standingDeliveryFor(e.template, id);
   if (d) {
     const delivered = parseDelivery({ ...d, signature: encodeStandingSignature(STANDING_DELIVERY, e.template, e.signature, fill) });
-    if (!delivered.ok) refuse(`the template's standing delivery does not pass the API's delivery schema: ${printable(delivered.error.detail.slice(0, 300))}`);
+    if (!delivered.ok) refuse(`the template's standing delivery does not pass the API's delivery schema: ${printable(noLinks(delivered.error.detail.slice(0, 300)))}`);
   }
   return { terms, id, sellerSignature, body };
 }
@@ -163,7 +171,7 @@ async function connect(privateKey: Hex, encryptionSecretKey: string): Promise<{ 
   const served = await boot.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }));
   const found = served.domain;
   const pins = knownPins();
-  const pin = pins.find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...found, verifyingContract: lc(found?.verifyingContract) }));
+  const pin = pins.find((p) => domainKey(p.domain) === domainKey(found));
   if (!pin) return refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here. ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { agent: new Agent(operators(), privateKey, secret, pin.domain, pin.chain), pin };
@@ -315,7 +323,7 @@ async function relay(agent: Agent, path: string, body: J): Promise<J> {
 async function waitState(agent: Agent, id: Hex32, states: string[], until: number): Promise<string> {
   let seen: string[] = [];
   for (let pause = 400; Date.now() < until; await sleep(pause), pause = Math.min(pause * 1.5, 5000)) {
-    seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then((s: J) => String(s.escrowState), () => 'no answer')));
+    seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then((s: J) => stateName(s.escrowState), () => 'no answer')));
     if (seen.every((s) => states.includes(s))) return seen[0]!;
   }
   throw new Error(`${id} is ${seen.join(' / ')}, not ${states.join(' or ')}, by ${new Date(until).toISOString()}`);
@@ -353,7 +361,7 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
     }
   }
   const posted = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then(() => true, () => false)));
-  if (!posted.some(Boolean)) say({ posted: id, state: (await relay(agent, '/v1/commitments', body)).escrowState });
+  if (!posted.some(Boolean)) say({ posted: id, state: stateName((await relay(agent, '/v1/commitments', body)).escrowState) });
   await waitState(agent, id, ['AcceptedByAdjudicator', 'Held', 'Delivered', 'Judging', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled'], offerEnds);
   writeJson(join(store, `${r.address}.json`), { ...keyFileOf(store, r.address), commitmentId: id, checked: { terms, offer } });
   signer = await loadKeys(store, r.address);
@@ -384,7 +392,7 @@ async function deliverStanding(agent: Agent, store: string, r: TakeRecord): Prom
     try {
       const out = await agent.call('POST', `/v1/commitments/${id}/deliveries`, body, api);
       taken = true;
-      say({ delivered: id, via: new URL(api).origin, state: out.escrowState });
+      say({ delivered: id, via: new URL(api).origin, state: stateName(out.escrowState) });
     } catch (e) {
       why = String((e as Error).message ?? e).slice(0, 200);
     }
@@ -430,6 +438,7 @@ async function resume(store: string, id?: string): Promise<number> {
       await finish(s, store, r && recordOf(store, s.commitmentId!));
     } catch (e) {
       failed++;
+      if (wordsIn(e)) console.error(wordsIn(e));
       say({ error: String((e as Error).message ?? e) });
     }
   }
@@ -467,6 +476,7 @@ async function run(args: string[]): Promise<number> {
     if (!a || !b || !DEC.test(c ?? '')) return (console.error(USAGE), 2);
     return await show(first, a, b, c!);
   } catch (e) {
+    if (wordsIn(e)) console.error(wordsIn(e));
     console.error(printable(e instanceof Refusal ? `Stopped, ${e.message}. Nothing more is signed or paid.` : `Stopped: ${String((e as Error)?.message ?? e)}`));
     return 1;
   }

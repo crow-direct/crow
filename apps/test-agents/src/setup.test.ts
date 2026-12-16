@@ -338,7 +338,8 @@ describe('site/setup.mjs: seller --sample, then first-deal with Crow\'s test buy
     const refused = await node(at, ['first-deal', '--folder', at.folder, ...testWorld(standIns.refuser)]);
     expect(refused.code, refused.out + refused.err).toBe(1);
     const refusedLine = jsonLines(refused.out).at(-1);
-    expect(refusedLine).toMatchObject({ step: 'first-deal', ok: false, state: 'RefusedByBuyer', detail: expect.stringMatching(/The test buyer refused the offer \(status 422\): .*\(rule accepts\.maxPrice\).* Run first-deal --again to offer a new one\.$/) });
+    expect(refusedLine).toMatchObject({ step: 'first-deal', ok: false, state: 'RefusedByBuyer', detail: expect.stringMatching(/The test buyer refused the offer \(status 422\)\. .*Run first-deal --again to offer a new one\.$/) });
+    expect(jsonLines(refused.err).find((l) => l.step === 'post')).toMatchObject({ unchecked: expect.stringMatching(/sent these words, which nobody has checked: ".*rule accepts\.maxPrice"/) });
     const first = refusedLine.commitmentId as string;
     expect(stateOf(at.folder).firstDeal).toMatchObject({ commitmentId: first, state: 'RefusedByBuyer' });
     expect(refused.out).not.toMatch(/[‮\u{e0000}-\u{e007f}]/u);

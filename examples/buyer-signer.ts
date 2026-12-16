@@ -6,6 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
+import { ownValue, problem, stateName, theirWords, withWords } from './answers.ts';
 import { UNPINNED_HINT } from './release.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
@@ -166,13 +167,14 @@ const refuse = (why: string): never => {
 const HIDDEN = /^[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]$/u;
 export const printable = (json: string): string =>
   [...json].map((c) => (HIDDEN.test(c) ? [...Array(c.length).keys()].map((i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, '0')}`).join('') : c)).join('');
-const shown = (v: J) => printable([...jcs(lowerHex(v))].slice(0, 200).join(''));
+const shown = (v: J) => printable(ownValue([...jcs(lowerHex(v))].slice(0, 200).join('')));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class FaucetLimited extends Error {
   readonly detail: string;
   readonly retryAfterSec: number | null;
-  constructor(detail: string, retryAfterSec: number | null) {
+  constructor(retryAfterSec: number | null) {
+    const detail = 'this address or this network took its grants for now';
     super(`POST /v1/faucet: rate_limited: ${detail}`);
     this.detail = detail;
     this.retryAfterSec = retryAfterSec;
@@ -437,7 +439,7 @@ export class BuyerSigner {
       seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api)));
       if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
     }
-    throw new Error(`${id} is still ${seen.map((s) => s.escrowState).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`);
+    throw new Error(`${id} is still ${seen.map((s) => stateName(s.escrowState)).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`);
   }
 
   async quote(quoteUrl: string, scope: unknown, options?: unknown): Promise<Quote> {
@@ -471,8 +473,11 @@ export class BuyerSigner {
     }
     if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
     const q = (await res.json().catch(() => null)) as J;
-    const why = typeof q?.detail === 'string' ? `: ${q.detail.replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}` : '';
-    if (!res.ok || q === null) throw new Error(`the seller's quote route answered ${res.status}${why}`);
+    if (!res.ok || q === null) {
+      const words = theirWords(`The seller at ${u.host}`, q?.detail);
+      if (words) this.#log(words);
+      throw withWords(new Error(`the seller's quote route answered ${res.status}`), words);
+    }
     const id = String(q.commitmentId).toLowerCase() as Hex;
     if (!ID.test(id) || !isMoney(q.price) || typeof q.expiresAt !== 'string') throw new Error("the seller's quote is not {commitmentId, price, fees, expiresAt}");
     const quote: Quote = { commitmentId: id, price: { token: q.price.token, amount: q.price.amount }, fees: q.fees ?? null, expiresAt: q.expiresAt };
@@ -505,12 +510,11 @@ export class BuyerSigner {
   async #faucet(agent: Agent, body: J): Promise<J> {
     const res = await fetch(`${agent.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) });
     const out = (await res.json().catch(() => null)) as J;
-    const detail = String(out?.detail ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
     if (res.status === 429) {
       const header = res.headers.get('retry-after') ?? '', sec = /^[0-9]{1,9}$/.test(header) ? Number(header) : Number.isSafeInteger(out?.retryAfterSec) && out.retryAfterSec >= 0 ? out.retryAfterSec : null;
-      throw new FaucetLimited(detail, sec);
+      throw new FaucetLimited(sec);
     }
-    if (!res.ok || out === null) throw new Error(`POST /v1/faucet: ${out?.type}: ${detail}`);
+    if (!res.ok || out === null) throw new Error(`POST /v1/faucet: ${problem(res.status, out)}`);
     return out;
   }
 
@@ -611,7 +615,9 @@ export class BuyerSigner {
       if (typeof given === 'string') {
         const res = await fetch(given, { signal: AbortSignal.timeout(15_000) });
         if (!res.ok) throw new Error(`the seller's defaults at ${new URL(given).origin}${new URL(given).pathname.slice(0, 120)} answered ${res.status}`);
-        given = await res.json();
+        given = await res.json().catch(() => {
+          throw new Error(`the seller's defaults at ${new URL(String(options.defaults)).host} are not JSON`);
+        });
       }
       defaults = fillWith(defaultsOf(given), this.#saved.scope) as Defaults;
     }
@@ -742,11 +748,11 @@ export class BuyerSigner {
         if (fee.toString() !== fees.operator.amount) refuse(`the operator fee is now ${fee} base units, not the approved ${fees.operator.amount}`);
         held = await agent.agreeAndFund(checked.terms, BigInt(fees.total.amount));
       }
-      if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== paid.hold.amount) throw new Error(`expected Held with ${paid.hold.amount} base units, got ${held.escrowState} ${shown(held.hold?.amount ?? null)}`);
+      if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== paid.hold.amount) throw new Error(`expected Held with ${paid.hold.amount} base units, got ${stateName(held.escrowState)} ${shown(held.hold?.amount ?? null)}`);
       paid.receipt = held.receipt ?? null;
     } else {
       const funded = await agreeing(() => agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'hold.funded')));
-      if (!funded) throw new Error(`${id} is ${state} and no funding is recorded: there is nothing to fund`);
+      if (!funded) throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
     }
     this.#saved.paid = paid;
     save(this.store, this.#saved);
@@ -819,7 +825,7 @@ export class BuyerSigner {
     let seen = 'no answer';
     for (;;) {
       const views = await this.#answers(sources, `/v1/commitments/${id}`);
-      const stateOf = (v: { body: J }) => String(v.body?.escrowState);
+      const stateOf = (v: { body: J }) => stateName(v.body?.escrowState);
       const states = [...new Set(views.map(stateOf))];
       seen = states.length ? states.join(' / ') : 'no answer';
       let wake = Infinity;

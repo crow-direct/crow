@@ -116,6 +116,17 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
       expect(r.out).toMatch(/the operators serve (an|a malformed) EIP-712 domain/);
       expect(r.out).not.toMatch(/evil|moved its signed/);
     }
+    for (const [status, body] of [[400, JSON.stringify({ type: 'invalid_terms', detail: lie })], [500, JSON.stringify({ type: lie, detail: lie })], [200, lie], [502, lie]] as Array<[number, string]>) {
+      for (const at of ['/.well-known/', '/']) {
+        const s = createServer((q, res) => void res.writeHead(q.url!.startsWith(at) ? status : 404, { 'content-type': 'application/json' }).end(q.url!.startsWith(at) ? body : '{}'));
+        await new Promise<void>((done) => s.listen(0, '127.0.0.1', done));
+        const r = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey, HOLDBACK_OPERATORS: `http://127.0.0.1:${(s.address() as AddressInfo).port},${world.info.operators[1]}` });
+        s.closeAllConnections();
+        s.close();
+        expect(r.code, r.out).toBe(2);
+        expect(r.out).not.toMatch(/evil|moved its signed/);
+      }
+    }
     const list = await newerRelease();
     const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey, CROW_RELEASES_URL: list.url });
     expect(delivered.out, 'the deal comes first').not.toContain('Release 999');

@@ -10,6 +10,7 @@ import { helpAsked } from './help.ts';
 import { openFiles } from './open-files.ts';
 import { fitProblems, lookBack, overLimit, packFolder, planLines, scanFolder, type FolderFiles, type Refused } from './pack-files.ts';
 import { pinnedSeller, signerFor } from './seller-adapter-core.ts';
+import { stateName } from './answers.ts';
 import { releaseList, releaseNotice, releasesUrl } from './release.ts';
 import { linksFor, main as linksMain, signerIn } from './upload-links.ts';
 import { commitmentIdOf } from './verify.ts';
@@ -225,7 +226,7 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
   const done = () => (io.say(`Delivered. Every operator you named shows it. The adjudicator fetches the files and decides before ${plain(String(terms.timing['judgeBy']))}. Keep the files in the store until the buyer has them.`), 0);
   if (all(await shownBy())) return (io.say('This same delivery was made already, and every operator you named shows it. Nothing was sent.'), 0);
   const now = await signer.trusted<string>(`/v1/commitments/${id}`, (x) => String(x.escrowState));
-  if (now !== 'Held') throw new Stop(`the deal is ${plain(now)}, and a deal takes one delivery, while it is Held: ${['Offered', 'AcceptedByAdjudicator', 'Agreed'].includes(now) ? 'the buyer has not paid yet, so wait and run this again' : 'there is nothing to deliver now'}. Nothing was sent`);
+  if (now !== 'Held') throw new Stop(`the deal is ${stateName(now)}, and a deal takes one delivery, while it is Held: ${['Offered', 'AcceptedByAdjudicator', 'Agreed'].includes(now) ? 'the buyer has not paid yet, so wait and run this again' : 'there is nothing to deliver now'}. Nothing was sent`);
   const { prepared, intent } = await signer.prepareDelivery(plainTerms, bytes);
   const { path: to, body } = await signer.sign(prepared, intent);
   const said: string[] = [];

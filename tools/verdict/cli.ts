@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { theirWords, withWords, wordsIn } from '../../examples/answers.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { releaseList, releaseNotice, releasesUrl } from '../../examples/release.ts';
 import {
@@ -351,7 +352,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
     await new Promise((r) => setTimeout(r, io.everyMs ?? 2000));
     view = await readVerdicts(io.send, side, id, clock());
   }
-  if (view.problem) throw new Stop(`the file was not judged: ${plain(view.problem, 300)}`);
+  if (view.problem) throw withWords(new Stop('the file was not judged'), theirWords('The service', view.problem));
   if (pending()) throw new Stop(`no verdict yet. Read it later with "${ME} read <terms file>"`);
   if (view.verdicts.length === 0) throw new Stop(`the seller has not sent the file yet. Run the same command again after "${ME} send"`);
   const list = releaseList(io.releases ?? null).then((r) => r && { ...r, ends: [] });
@@ -505,8 +506,9 @@ export async function main(argv: readonly string[], io: Io = ioFrom(process.env)
   try {
     return await run(argv, io);
   } catch (e) {
+    if (wordsIn(e)) console.error(wordsIn(e));
     if (e instanceof Refused) {
-      console.error(`verdict.mjs: the service refused (${e.status} ${plain(e.type, 40)}): ${plain(e.message, 600)}`);
+      console.error(`verdict.mjs: the service refused (${e.status}, ${e.type}): ${e.message}.`);
       return 2;
     }
     console.error(`verdict.mjs: ${e instanceof Stop ? e.message : `could not finish: ${plain((e as Error)?.message, 300)}`}.`);

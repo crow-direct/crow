@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { PROBLEMS, problemType, theirWords, withWords } from './answers.ts';
 import {
   readVerdictReceipt,
   readVerdictView,
@@ -60,8 +61,8 @@ export class Refused extends Error {
   readonly status: number;
   readonly type: string;
 
-  constructor(status: number, type: string, detail: string) {
-    super(detail);
+  constructor(status: number, type: string) {
+    super(Object.hasOwn(PROBLEMS, type) ? PROBLEMS[type]! : 'the service gave no reason this tool knows');
     this.status = status;
     this.type = type;
   }
@@ -69,7 +70,7 @@ export class Refused extends Error {
 
 async function json(r: Response): Promise<unknown> {
   const body = (await r.json().catch(() => ({}))) as { type?: unknown; detail?: unknown };
-  if (!r.ok) throw new Refused(r.status, String(body.type ?? 'unknown').slice(0, 60), String(body.detail ?? 'no reason given').slice(0, 600));
+  if (!r.ok) throw withWords(new Refused(r.status, problemType(body) ?? 'unknown type'), theirWords('The service', body.detail));
   return body;
 }
 

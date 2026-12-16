@@ -230,7 +230,7 @@ describe('buy-with-signer.ts: the approval stop', () => {
       const r = await buy(['approve', store, shown.commitmentId, BUDGET], [relay.url, world.info.operators[1]!]);
       expect(r.code, r.err).toBe(1);
       expect(r.err).not.toMatch(/^\s+at /m);
-      expect(r.err.trimEnd().split('\n')).toEqual([`Stopped: the faucet refused a grant (429: too many faucet grants from this client; retry later). It grants again in 2264 s. Nothing is signed or paid. Then, before offerExpiresAt, run: HOLDBACK_OPERATORS=${relay.url},${world.info.operators[1]} node examples/buy-with-signer.ts approve ${store} ${shown.commitmentId} ${BUDGET}`]);
+      expect(r.err.trimEnd().split('\n')).toEqual([`Stopped: the faucet refused a grant (429: this address or this network took its grants for now). It grants again in 2264 s. Nothing is signed or paid. Then, before offerExpiresAt, run: HOLDBACK_OPERATORS=${relay.url},${world.info.operators[1]} node examples/buy-with-signer.ts approve ${store} ${shown.commitmentId} ${BUDGET}`]);
       expect(r.out).toBe('');
       expect(await events(shown.commitmentId)).not.toContain('hold.funded');
     } finally {

@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { concat, isAddressEqual, keccak256, recoverMessageAddress, recoverTypedDataAddress, stringToHex, type Hex } from 'viem';
 import { generatePrivateKey, toAccount } from 'viem/accounts';
 import { holdUntil, preflightDelivery } from '@holdback/judgment';
+import { refusedBy, stateName, wordsIn } from './answers.ts';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
@@ -11,7 +12,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, domainKey, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -723,7 +724,6 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('set HOLDBACK_KEY to the seller\'s signing key (0x and 64 hex characters)');
   const reader = new Agent(operators, key as Hex, new Uint8Array(32));
   reader.sources();
-  const exact = (d: J) => jcs({ ...d, verifyingContract: String(d?.verifyingContract).toLowerCase() });
   const role = (x: J, r: string) => {
     const a = Array.isArray(x?.demo?.adjudicators) ? x.demo.adjudicators.find((d: J) => d?.role === r)?.address : undefined;
     return typeof a === 'string' ? a : null;
@@ -736,7 +736,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
     faucet: x?.demo?.faucet?.path === '/v1/faucet',
   }));
   const pins = knownPins();
-  const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
+  const pin = pins.find((p) => domainKey(p.domain) === domainKey(served.domain));
   if (!pin) throw new Error(`the operators serve ${servedDomain(served.domain, pins)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { seller: new Agent(operators, key as Hex, termsKeyOf(key as Hex), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
@@ -1072,7 +1072,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const granted: J = await res.json().catch(() => ({}));
     if (!res.ok) {
       const retry = Number(res.headers.get('retry-after'));
-      throw Object.assign(new Error(`POST /v1/faucet: ${plain(String(granted?.type))}: ${plain(String(granted?.detail)).slice(0, 200)}`), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});
+      throw Object.assign(refusedBy(new URL(operators[0]!).host, 'POST /v1/faucet', res.status, granted), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});
     }
     const now = await seller.settlementNow();
     const waitFor = granted?.clubId === clubId ? 12 : 1;
@@ -1194,6 +1194,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       };
       offer = remote ? await remoteOffer(given) : await signer.offer(given);
     } catch (e) {
+      if (wordsIn(e)) log(wordsIn(e)!);
       log(`Offer failed: ${plain((e as Error).message)}.`);
       throw new Refused(502, 'offer_failed', 'the seller could not make this offer');
     }
@@ -1249,7 +1250,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const due = Date.parse(deal.terms.timing.deliverBy) <= now || (refusal.refetchEverySec !== undefined && (deal.nextFetchAt === undefined || Date.parse(deal.nextFetchAt) <= now));
       if (!due) return;
     }
-    const escrowState = () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+    const escrowState = () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
     if (deal.stage === 'offered') {
       const state = await escrowState();
       if (BEFORE_HOLD.includes(state)) return;
@@ -1456,6 +1457,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         lastError.delete(deal.id);
       } catch (e) {
         const message = plain((e as Error).message);
+        if (!closed && lastError.get(deal.id) !== message && wordsIn(e)) log(wordsIn(e)!);
         if (!closed && lastError.get(deal.id) !== message) log(`${deal.id} waits at ${deal.stage}: ${message}. The adapter tries again at the next poll.`);
         lastError.set(deal.id, message);
       } finally {
@@ -1811,7 +1813,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const cached = shareDecisions.get(id);
     if (cached && Date.now() < cached.until) return cached.ok;
     const decide = async (): Promise<boolean> => {
-      const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x?.escrowState);
+      const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
       if (state !== 'Delivered') return false;
       if (mode === 'delivered') return true;
       const terms = deal.terms;
@@ -1904,7 +1906,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         if (!/^[1-9][0-9]{0,77}$/.test(String(t.price?.amount))) return { status: 409, body: { type: 'nothing_to_refund', detail: 'the price is 0: a settlement needs a positive payout' } };
         const to = String(t.buyerPaymentAddress).toLowerCase();
         if (!isAddressText(to)) return { status: 409, body: { type: 'terms_mismatch', detail: "the terms name no buyer's payment address; nothing was signed" } };
-        const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+        const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
         if (state !== 'Held') return { status: 409, body: { type: 'not_held', detail: `every operator reads the deal ${plain(String(state))}: the seller signs a refund only while it is Held, with nothing delivered` } };
         const settlementNow = await seller.settlementNow();
         const kept = deal.refund;

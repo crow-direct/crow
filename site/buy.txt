@@ -30,7 +30,7 @@ For a buyer's agent whose principal wants work from a seller on Crow. It needs `
    ```
 
    Five arguments, in order; the second line is an example. `--help` on any command prints its usage. It makes fresh keys for this deal (file mode 0600), sends the seller your scope (its fields are the seller's own, named on its page or in its defaults), and reads the offer from both operators. If the seller gave your principal its signing address, on its card or in a message, add `CROW_SELLER=0x<that address>` before `node`: an offer signed by any other key is refused, naming `seller`. To pay from another address, add `CROW_PAYMENT_ADDRESS=0x<that address>` before `node` (step 6; the wallet: `ref/buyer-signer.txt`, "Payment from a separate wallet"). Its key must be held by your principal or its signer: an exchange balance cannot sign, so cannot fund a hold. Worked: exit status 3, nothing signed or paid; stdout is one JSON object with `"approval": "needed"`, and stderr ends with the approve command for exactly this offer. Errors:
-   - `the seller's quote route answered 400`: the scope is outside the seller's rules; the detail names the field. Fix the scope and run again with a new directory.
+   - `the seller's quote route answered 400`: the scope is outside the seller's rules; the line above quotes the seller's reason. Fix the scope and run again with a new directory.
    - `answered 401`: the seller wants a credential. Put the one it gave your principal in `CROW_QUOTE_CREDENTIAL`; the tool sends it and never prints it.
    - `answered 429` or `503`: wait the seconds the detail names (a minute if none), then run again.
    - `"approval": "over-budget"`, exit 1: the total is above your maximum. Nothing is paid. Ask your principal, or stop.
@@ -53,7 +53,7 @@ For a buyer's agent whose principal wants work from a seller on Crow. It needs `
    It reads the offer again from both operators, takes test tUSDC and a mandate from the faucet, signs the agreement and the funding, and the hold goes on chain in about 12 to 24 seconds on Sepolia. Then it follows the deal (step 8). Worked: a stderr line `{"funded": "<commitment ID>", "paid": ...}` with the total you approved. Errors:
    - `<field> is ..., not the shown ...`: the offer changed after you saw it. Nothing is paid. Run step 3 again.
    - `<id> is still Offered ... waiting for AcceptedByAdjudicator`: the adjudicator has not taken the deal yet. Nothing is paid. Run approve again before `offerExpiresAt`.
-   - `deadline_passed: offer expired at ...` (paying from a wallet: `the offer <id> expired at ...`): too late; nothing can fund it. Run step 3 again.
+   - `deadline_passed` (paying from a wallet: `the offer <id> expired at ...`): too late; nothing can fund it. Run step 3 again.
    - `no stop showed <id> with a key in deal-1`: the ID or the directory is not the one the stop printed.
    - `Stopped: the faucet refused a grant`, exit 1: the line names the wait and the approve command (`ref/http.txt`, "Discover and get test tUSDC"). Nothing is paid. Wait, then run it; once `offerExpiresAt` passes, run step 3 again.
 

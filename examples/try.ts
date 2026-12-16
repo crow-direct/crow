@@ -3,6 +3,7 @@ import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
+import { stateName, theirWords, withWords, wordsIn } from './answers.ts';
 import { finality } from './finality.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf } from './verify.ts';
 
@@ -71,7 +72,7 @@ async function until(agent: Agent, id: Hex, states: string[], timeoutMs: number)
     if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
   }
   const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
-  throw new Error(`still ${seen.map((s) => s.escrowState).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}${notices.length ? `; the operators say: ${notices.join(' | ')}` : ''}`);
+  throw withWords(new Error(`still ${seen.map((s) => stateName(s.escrowState)).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`), theirWords('The operators', notices.join(' | ')));
 }
 
 class Unavailable extends Error {}
@@ -84,8 +85,9 @@ async function fromSeller(url: string, init: RequestInit = {}): Promise<{ status
     throw new Unavailable(`${plain(url)} did not answer (${plain((e as Error).message)})`);
   }
   const body = (await res.json().catch(() => null)) as J;
-  if (res.status === 429 || res.status === 503) throw new Unavailable(`it is busy: ${plain(body?.error ?? res.status)}${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`);
-  if (!res.ok || body === null) throw new Unavailable(`${plain(url)} answered ${res.status}${body?.error ? `: ${plain(body.error)}` : ''}`);
+  const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
+  if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
+  if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
   return { status: res.status, body };
 }
 
@@ -122,14 +124,14 @@ async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller:
   let s: J;
   for (const end = Date.now() + 120_000; Date.now() < end; await sleep(1000)) {
     s = (await fromSeller(`${card.intake.status}?token=${token}`)).body;
-    if (s.status === 'failed') throw new Unavailable(`it failed the request: ${plain(s.detail)}`);
+    if (s.status === 'failed') throw withWords(new Unavailable('it failed the request'), theirWords(new URL(origin).host, s.detail));
     if (s.status === 'offered' && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? '')) {
-      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names seller ${plain(s.seller)}, not the published ${seller}`);
+      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
       say(`${short(s.commitmentId)} offered by the test seller${s.countered ? ' as a counter-offer' : ''}`);
       return { id: s.commitmentId as Hex, seller };
     }
   }
-  throw new Unavailable(`no offer within 120 s (status ${plain(s?.status ?? 'unknown')}${s?.detail ? `: ${plain(s.detail)}` : ''})`);
+  throw withWords(new Unavailable('no offer within 120 s'), theirWords(new URL(origin).host, s?.detail));
 }
 
 async function main() {
@@ -191,12 +193,13 @@ async function main() {
     say(`buyer ${short(buyer.address)}: fresh keys, held in memory only`);
     step = 'faucet';
     const grant = await buyer.call('POST', '/v1/faucet', { address: buyer.address });
-    if (grant.clubId !== found.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${found.clubId}`);
+    if (grant.clubId !== found.clubId) throw new Error(`the faucet admitted to another club, not ${found.clubId}`);
     say(`${tusd(grant.granted.amount)}, admitted to ${found.clubId}`);
     try {
       deal = await askTestSeller(buyer, PRICE);
     } catch (e) {
       if (!(e instanceof Unavailable)) throw e;
+      if (wordsIn(e)) say(wordsIn(e)!);
       say(`the test seller is unavailable: ${e.message}. Playing both sides instead`);
     }
   }
@@ -235,7 +238,7 @@ async function main() {
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary, fallback, appeal }, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING,
     });
-    say(`${short(offer.id)} ${offer.state.escrowState}: 3 rows of customer_id,email for ${tusd(PRICE.amount)}, checks ${CHECKS.map((c) => c.id).join(', ')}`);
+    say(`${short(offer.id)} ${stateName(offer.state.escrowState)}: 3 rows of customer_id,email for ${tusd(PRICE.amount)}, checks ${CHECKS.map((c) => c.id).join(', ')}`);
 
     step = 'accepted';
     await until(buyer, offer.id, ['AcceptedByAdjudicator'], 60_000);
@@ -268,7 +271,7 @@ async function main() {
   const operatorFee = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
   const hold = BigInt(PRICE.amount) + fee;
   const held = await buyer.agreeAndFund(terms, hold + operatorFee);
-  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${held.escrowState} ${jcs(held.hold?.amount ?? null)}`);
+  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${stateName(held.escrowState)} with another amount`);
   say(`Held: ${tusd(hold)} held (${units(PRICE.amount)} price + ${units(fee)} adjudication fee), operator fee ${operatorFee ? tusd(operatorFee) : 'none'}`);
 
   step = 'deliver';
@@ -278,7 +281,7 @@ async function main() {
     const { state: delivered, delivery } = await seller.deliverAndShare(terms, new TextEncoder().encode(OUTCOME === 'refund' ? BAD_CSV : CSV));
     if (!OPERATORS.some((op) => new URL(op).origin === new URL(delivery.ciphertext.uri).origin)) throw new Error(`the store answered a ciphertext URI on another host (${delivery.ciphertext.uri})`);
     storedAt = delivery.ciphertext.uri;
-    say(`${delivered.escrowState}: ${delivery.ciphertext.bytes} encrypted bytes, the key sealed to ${delivery.encryptedKeys.length - 1} adjudicators and the buyer`);
+    say(`${stateName(delivered.escrowState)}: ${delivery.ciphertext.bytes} encrypted bytes, the key sealed to ${delivery.encryptedKeys.length - 1} adjudicators and the buyer`);
   } else {
     say('the test seller delivers once every operator shows Held; waiting for the decision');
   }
@@ -355,6 +358,7 @@ try {
   process.exit(0);
 } catch (e) {
   const refused = e instanceof Refusal;
+  if (wordsIn(e)) console.error(wordsIn(e));
   console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${(e as Error).message}`);
   const limit = faucetLimits ? `the faucet funds at most ${faucetLimits.perClient} new addresses per client every ${faucetLimits.everySec % 60 === 0 ? `${faucetLimits.everySec / 60} min` : `${faucetLimits.everySec} s`}` : "the faucet's limits per client are in the operators' discovery, demo.faucet";
   if (!refused) console.error(`Nothing here is real money. Run it again for a fresh deal; ${limit}.`);

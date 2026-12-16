@@ -168,7 +168,7 @@ describe('try-sell.mjs (scenarios s3 and s6)', () => {
     const r = await node([bundle('try-sell'), '--buyer', b.url], world.urls);
     expectDone(r, 'Released');
     expect(r.out).toMatch(/^outcome +Released: checks cols pass, rows pass, uniq pass; decision accept$/m);
-    expect(r.out).toMatch(/^outcome +the test buyer reports released/m);
+    expect(r.out).toMatch(/^outcome +\S+ sent these words, which nobody has checked: "released/m);
   }, 90_000);
 
   it("sells a robot's joint log under checks that state its format (s6)", async () => {

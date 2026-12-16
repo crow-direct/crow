@@ -64,6 +64,11 @@ export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   ];
 }
 
+export function domainKey(d: unknown): string {
+  const contract = (d as { verifyingContract?: unknown } | null | undefined)?.verifyingContract;
+  return jcs(typeof contract === 'string' ? { ...(d as object), verifyingContract: contract.toLowerCase() } : (d ?? null));
+}
+
 export function servedDomain(d: unknown, pins: readonly Pin[] = []): string {
   if (typeof d !== 'object' || d === null || Array.isArray(d)) return 'a malformed EIP-712 domain';
   const { chainId, verifyingContract } = d as { chainId?: unknown; verifyingContract?: unknown };

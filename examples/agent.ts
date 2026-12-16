@@ -1,6 +1,7 @@
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { refusedBy, theirWords, withWords } from './answers.ts';
 import {
   bodiesProblem,
   commitmentIdOf,
@@ -65,7 +66,8 @@ const neverSent = (e: unknown) => {
 };
 const networkError = (e: unknown): string => {
   const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
-  return `${(e as Error)?.message ?? String(e)}${cause?.message ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ''}` : ''}`;
+  const own = cause?.message && !/^(ERR_TLS_|ERR_SSL_|HPE_)|CERT/.test(cause.code ?? '');
+  return `${(e as Error)?.message ?? String(e)}${own ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ''}` : cause?.code ? ` (${cause.code})` : ''}`;
 };
 
 export async function readTokenHeader(account: { address: string; signTypedData(typed: J): Promise<Hex> }, domain: Domain, x: { commitmentId: Hex; audience: string; nowMs: number; ttlSec?: number }): Promise<string> {
@@ -106,8 +108,10 @@ export class Agent {
         await new Promise((r) => setTimeout(r, CALL_BACKOFF_MS * attempt));
       }
     }
-    const out = (await res.json()) as J;
-    if (!res.ok) throw new Error(`${method} ${path}: ${out.type}: ${out.detail}`);
+    const out = (await res.json().catch(() => undefined)) as J;
+    const at = `${method} ${path.split('?')[0]}`, who = new URL(String(api)).host;
+    if (!res.ok) throw refusedBy(who, at, res.status, out);
+    if (out === undefined || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
     return out as T;
   }
   sources(): string[] {
@@ -122,7 +126,7 @@ export class Agent {
     return answers[0]!;
   }
   async settlementNow(): Promise<number> {
-    const times = await Promise.all(this.sources().map(async (api) => Date.parse((await (await fetch(`${api}/.well-known/holdback.json`)).json() as J).settlementTime)));
+    const times = await Promise.all(this.sources().map(async (api) => Date.parse((await this.call('GET', '/.well-known/holdback.json', undefined, api))?.settlementTime)));
     if (times.some((t) => !Number.isFinite(t)) || Math.max(...times) - Math.min(...times) > 5000) throw new Error('operators disagree on settlement-layer time; do not proceed');
     return Math.max(...times);
   }
@@ -234,14 +238,14 @@ export class Agent {
   }
   async waitFor(id: Hex, states: string[], timeoutMs = 20_000): Promise<{ escrowState: string; deadlines: Record<string, string> }> {
     let notices: string[] = [];
-    const said = () => (notices.length ? `: ${notices.join(' | ').replace(/[^\x20-\x7e]/g, '?').slice(0, 600)}` : '');
+    const ended = (how: string) => withWords(new Error(`${id} ${how} ${states.join(' | ')}${notices.length ? ', and the operator says why' : ''}`), theirWords(new URL(String(this.operators[0])).host, notices.join(' | ')));
     for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
       const s = await this.call('GET', `/v1/commitments/${id}`);
       if (states.includes(s.escrowState)) return s;
       notices = (s.notices ?? []).map(String);
-      if (s.escrowState === 'Offered' && !states.includes('Expired') && notices.some((n) => DECLINED.test(n))) throw new Error(`${id} will not reach ${states.join(' | ')}${said()}`);
+      if (s.escrowState === 'Offered' && !states.includes('Expired') && notices.some((n) => DECLINED.test(n))) throw ended('will not reach');
     }
-    throw new Error(`${id} did not reach ${states.join(' | ')}${said()}`);
+    throw ended('did not reach');
   }
   async deliver(terms: J, plaintext: Uint8Array): Promise<J> {
     return (await this.deliverAndShare(terms, plaintext)).state;

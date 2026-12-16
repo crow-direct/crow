@@ -2,6 +2,7 @@ import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
+import { stateName, theirWords, withWords, wordsIn } from './answers.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf, type Pin } from './verify.ts';
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -93,7 +94,7 @@ export async function connect(): Promise<World> {
 
 export async function faucet(w: World, a: Agent): Promise<void> {
   const grant = await a.call('POST', '/v1/faucet', { address: a.address });
-  if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${w.clubId}`);
+  if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to another club, not ${w.clubId}`);
   say(`${w.tusd(grant.granted.amount)} from the faucet, admitted to ${plain(w.clubId, 60)}`);
 }
 
@@ -105,8 +106,9 @@ export async function fromParty(url: string, init: RequestInit = {}): Promise<{ 
     throw new Unavailable(`${plain(url)} did not answer (${plain((e as Error).message)})`);
   }
   const body = (await res.json().catch(() => null)) as J;
-  if (res.status === 429 || res.status === 503) throw new Unavailable(`it is busy: ${plain(body?.error ?? body?.detail ?? res.status)}${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`);
-  if (!res.ok || body === null) throw new Unavailable(`${plain(url)} answered ${res.status}${body?.error || body?.detail ? `: ${plain(body.error ?? body.detail)}` : ''}`);
+  const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
+  if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
+  if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
   return { status: res.status, body };
 }
 
@@ -117,7 +119,7 @@ export async function until(agent: Agent, id: Hex, states: string[], timeoutMs: 
     if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
   }
   const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
-  throw new Error(`still ${seen.map((s) => s.escrowState).join(' / ')} after ${Math.round(timeoutMs / 1000)} s, waiting for ${states.join(' or ')}${notices.length ? `; the operators say: ${notices.map((n) => plain(n)).join(' | ')}` : ''}`);
+  throw withWords(new Error(`still ${seen.map((s) => stateName(s.escrowState)).join(' / ')} after ${Math.round(timeoutMs / 1000)} s, waiting for ${states.join(' or ')}`), theirWords('The operators', notices.join(' | ')));
 }
 
 export async function sellerCard(url: string): Promise<{ card: J; seller: string }> {
@@ -128,6 +130,8 @@ export async function sellerCard(url: string): Promise<{ card: J; seller: string
   if (!/^[A-Za-z0-9_-]{43}$/.test(card.intake?.encryptionPublicKey ?? '')) throw new Unavailable("the card's intake has no x25519 encryptionPublicKey");
   return { card, seller: card.seller.toLowerCase() };
 }
+
+const origin = (card: J): string => new URL(card.intake.status).host;
 
 export async function requestOffer(buyer: Agent, card: J, seller: string, proposal: J, from: string): Promise<Hex> {
   const key = crypto.getRandomValues(new Uint8Array(32));
@@ -144,14 +148,14 @@ export async function requestOffer(buyer: Agent, card: J, seller: string, propos
   let s: J;
   for (const end = Date.now() + 120_000; Date.now() < end; await sleep(1000)) {
     s = (await fromParty(`${card.intake.status}?token=${token}`)).body;
-    if (s.status === 'failed') throw new Unavailable(`it failed the request: ${plain(s.detail)}`);
+    if (s.status === 'failed') throw withWords(new Unavailable('it failed the request'), theirWords(origin(card), s.detail));
     if (s.status === 'offered' && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? '')) {
-      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names seller ${plain(s.seller)}, not the published ${seller}`);
+      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
       say(`${short(s.commitmentId)} offered by the test seller${s.countered ? ' as a counter-offer' : ''}`);
       return s.commitmentId as Hex;
     }
   }
-  throw new Unavailable(`no offer within 120 s (status ${plain(s?.status ?? 'unknown')}${s?.detail ? `: ${plain(s.detail)}` : ''})`);
+  throw withWords(new Unavailable('no offer within 120 s'), theirWords(origin(card), s?.detail));
 }
 
 export interface Want {
@@ -201,7 +205,7 @@ export async function fund(w: World, buyer: Agent, terms: J, maxTotal: bigint): 
   const hold = BigInt(terms.price.amount) + fee;
   if (hold + operatorFee > maxTotal) refuse(`the deal costs ${w.tusd(hold + operatorFee)} in all, more than the ${w.tusd(maxTotal)} this command pays`);
   const held = await buyer.agreeAndFund(terms, hold + operatorFee);
-  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${held.escrowState} ${jcs(held.hold?.amount ?? null)}`);
+  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${stateName(held.escrowState)} with another amount`);
   say(`Held: ${w.tusd(hold)} held (${units(terms.price.amount)} price + ${units(fee)} adjudication fee), operator fee ${operatorFee ? w.tusd(operatorFee) : 'none'}`);
 }
 
@@ -224,6 +228,7 @@ export async function run(main: () => Promise<void>): Promise<never> {
     process.exit(0);
   } catch (e) {
     const refused = e instanceof Refusal;
+    if (wordsIn(e)) console.error(wordsIn(e));
     console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${plain((e as Error).message, 2000)}`);
     if (!refused) console.error('Nothing here is real money. Run it again for a fresh deal; the faucet allows 10 new addresses per hour per client.');
     process.exit(refused ? 3 : 1);
