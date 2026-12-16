@@ -16,18 +16,21 @@ const NEW_MESSAGE = {
   'apps/operator/src/registrations.ts': { parseMessage: 2 },
   'apps/operator/src/server.ts': { parseAnyCommitment: 3, parseAppeal: 2, parseDisclosure: 2, parseMessage: 2 },
   'examples/setup-publish.ts': { parseCommitment: 2, parseDelivery: 2 },
+  'examples/signed-verdict.ts': { parseVerdictTerms: 1 },
   'examples/take.ts': { parseCommitment: 2, parseDelivery: 2 },
   'packages/core/src/private.ts': { parseMessage: 2, parseReadTokenHeader: 1 },
   'packages/core/src/signed-verdict.ts': { parseRules: 7, parseSignedVerdict: 1, parseVerdictPost: 1, parseVerdictRead: 2, parseVerdictReadHeader: 1, parseVerdictReceipt: 1, parseVerdictTerms: 1, parseVerdictView: 1 },
   'packages/testkit/src/fixture-files.ts': { parseCommitment: 3 },
+  'tools/verdict/cli.ts': { parseVerdictTerms: 3 },
 };
 const READ_AGAIN = {
   'apps/adjudicator/src/verdict-desk.ts': { readVerdictPost: 2 },
   'apps/operator/src/delivery-reader.ts': { readDelivery: 2 },
-  'examples/signed-verdict.ts': { readSignedVerdict: 1, readVerdictReceipt: 2, readVerdictView: 2 },
+  'examples/signed-verdict.ts': { readSignedVerdict: 1, readVerdictReceipt: 2, readVerdictTerms: 1, readVerdictView: 2 },
   'packages/core/src/private.ts': { readCommitment: 2 },
   'packages/core/src/signed-verdict.ts': { readRules: 6, readSignedVerdict: 2, readVerdictPost: 1, readVerdictReceipt: 1, readVerdictTerms: 2, readVerdictView: 1 },
   'tools/verdict/check.ts': { readSignedVerdict: 2 },
+  'tools/verdict/cli.ts': { readVerdictTerms: 2 },
 };
 const DEFINES = new Set(['packages/core/src/parse.ts', 'packages/core/src/validators.ts', 'packages/core/src/timing.ts']);
 

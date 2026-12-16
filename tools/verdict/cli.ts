@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { join } from 'node:path';
 import { plain } from '../../examples/goal-kit.ts';
 import {
-  draftTerms, fileFor, judgeLists, judgeOf, OUTSIDE_FACTS_ADVICE, outsideFacts, postTerms, postWork, preflightDelivery, readVerdicts, readVerdictTerms, Refused, sendTo, sha256, Side, signTermsAs, validateRubric, verdictTermsId, verifyVerdictTerms,
+  draftTerms, fileFor, judgeLists, judgeOf, OUTSIDE_FACTS_ADVICE, outsideFacts, parseVerdictTerms, postTerms, postWork, preflightDelivery, readVerdicts, readVerdictTerms, Refused, sendTo, sha256, Side, signTermsAs, validateRubric, verdictTermsId, verifyVerdictTerms,
   type AcceptanceSpec, type Judge, type Send, type SignedVerdictFile, type VerdictTerms,
 } from '../../examples/signed-verdict.ts';
 import { checkFile, main as checkMain } from './check.ts';
@@ -219,7 +219,7 @@ interface TermsFile {
 async function termsFileAt(path: string, needs: 'seller' | 'both'): Promise<TermsFile> {
   const f = jsonAt(path);
   if (!isRecord(f) || f['format'] !== 'verdict-terms-1' || !isRecord(f['signatures'])) throw new Stop(`${plain(path)} is not a terms file this tool made`);
-  const read = readVerdictTerms(f['terms']);
+  const read = (needs === 'seller' ? parseVerdictTerms : readVerdictTerms)(f['terms']);
   if (!read.ok) throw new Stop(`${plain(path)} holds terms that cannot be used: ${plain(read.error.detail, 300)}`);
   const signatures = f['signatures'] as TermsFile['signatures'];
   if (!(await verifyVerdictTerms(read.value, signatures.seller, 'seller'))) throw new Stop(`${plain(path)} was changed after the seller signed it, or the seller did not sign it: ask for a new one`);
@@ -263,7 +263,7 @@ async function draft(request: string, path: string, buyerOf: () => Pick<Side, 'a
   const file = fileResult(work, r, judge.maxWorkBytes);
   return { r, judge, work, file, make: () => {
     const drafted = draftTerms({ buyer: buyerOf() as Side, seller: sellerOf(), judge, now, attempts: r.attempts, minutes: r.minutes, deliverable: { kind: 'document', description: r.description, format: r.format }, acceptance: r.acceptance });
-    const read = readVerdictTerms(drafted);
+    const read = parseVerdictTerms(drafted);
     if (!read.ok) throw new Stop(`the request cannot be used: ${plain(read.error.detail, 300)}`);
     return drafted;
   } };
