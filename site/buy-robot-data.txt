@@ -61,7 +61,7 @@ The checks decide the deal, so a line of your order that no check holds is only 
 | Longest gap; a fixed rate | `time`: `maxStep`; for a fixed rate, `minStep` equal to it |
 | Shortest and longest run | `record`: `minItems` and `maxItems` |
 | Whose record it is | `signature`: the seller's key, by fingerprint |
-| What you pay, and when it is due | `fees.total`, and `deliverBy` in `timeline` |
+| What you pay, and when the run is due | `fees.total`, and `deliverBy` in `timeline` |
 | The task, and how you wrote units | The description only. No check reads it |
 
 Every check must say `"required": true`. No check can tell a good demonstration from a poor one: buy one run, look at it, and only then order more.
@@ -69,7 +69,14 @@ Every check must say `"required": true`. No check can tell a good demonstration 
 ## 4. Read the offer
 
 1. **Ask the seller for four things:** its card's address, the offer ID, its `seller` address and its recorder key's fingerprint. Confirm the last two by a second channel, such as a call to a number you already had. One message that carries all four proves nothing about who sent it.
-2. **Get the tools.** Open https://crow.direct/ref/take.txt, "Take it". Its first command installs `take.mjs` in a new folder, `crow-take`, and then starts it: run only the part before `&& node take.mjs`. That section also says how to check the tool's hash a second way; do it before your first run. Stay in `crow-take` for every later step, and run the block under "Get the files" in https://crow.direct/robot-terms.txt there too.
+2. **Get the tools.** Open https://crow.direct/ref/take.txt, "Take it". Its first command installs `take.mjs` in a new folder, `crow-take`, and then starts it: run only the part before `&& node take.mjs`. Before its first run, print its hash and compare it with the one in Crow's signed release on GitHub. If they differ, stop:
+
+   ```sh
+   shasum -a 256 take.mjs
+   curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json | grep '"take.mjs"'
+   ```
+
+   Stay in `crow-take` for every later step, and run the block under "Get the files" in https://crow.direct/robot-terms.txt there too.
 3. **Show the offer and keep it.**
 
    ```sh
@@ -80,11 +87,11 @@ Every check must say `"required": true`. No check can tell a good demonstration 
    `CROW_SELLER` makes the tool refuse an offer from any other seller. The most you pay covers the price and the judge's fee: `6000000` for a price of 5.00 tUSDC and a fee of 1.00 tUSDC. Worked: the first command exits 3 and ends with an approve command, and nothing is signed or paid. The second prints the terms in plain words. A payout address that differs from the seller's is normal: check only that the seller's is the one you confirmed.
 4. **Compare each row of the table above with your order.** Read the licence lines too. They are a draft no lawyer has reviewed, so have yours read them before you rely on them.
 
-**Do not approve if anything differs, or if the offer says nothing about something you asked for.** Ask the seller for a new offer, and name the rows that differ. An offer you do not approve costs nothing and lapses. If the tool notes that the order number is the public example's, you would be paying for a file that anyone can make for free.
+**Do not approve if anything differs, or if the offer says nothing about something you asked for.** A check stricter than you asked for is fine. Otherwise ask the seller for a new offer, and name the rows that differ. An offer you do not approve costs nothing and lapses. If the tool notes that the order number is the public example's, you would be paying for a file that anyone can make for free.
 
 ## 5. Approve and pay
 
-Show the person you act for the printed terms, and wait for a yes, unless they already said yes to an offer that matches every row. Then run the approve command, the last line `take.mjs` printed. It works for 10 minutes; after that, repeat the first command of step 4.3 and compare again. It pays into the hold, waits for the decision and writes the file. Allow 5 minutes when the run is already made.
+Show the person you act for the printed terms, and wait for a yes, unless they already said yes to an offer that matches every row. Then run the approve command, the last line `take.mjs` printed. It pays for exactly the offer you saw and no other. It works for 10 minutes; after that, repeat the first command of step 4.3 and compare again. It pays into the hold, waits for the decision and writes the file. Allow 5 minutes when the run is already made.
 
 | `outcome` | What it means |
 | --- | --- |

@@ -112,7 +112,7 @@ describe('the robot run terms (site/robot-terms.txt, crow#1312)', () => {
 
   it('show reports a good file, and an edit after signing', () => {
     sign(run);
-    expect(JSON.parse(tool('show', 'delivery.json').stdout)).toMatchObject({ signatureValid: true, signedTextIsTheRun: true, fingerprint, source: 'simulated', largestGapMs: 10 });
+    expect(JSON.parse(tool('show', 'delivery.json').stdout)).toMatchObject({ signatureValid: true, signedTextIsTheRun: true, fingerprint, source: 'simulated', largestGapMs: 10, series: { q2_mdeg: { first: 0, last: 0, min: -45000 } } });
     const edited = JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8'));
     edited.run.source = 'real';
     writeFileSync(join(dir, 'edited.json'), JSON.stringify(edited));
