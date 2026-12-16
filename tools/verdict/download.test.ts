@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startSimWorld, type SimWorld } from '../../apps/operator/dist/index.js';
-import { noticeLines, SAMPLE_REQUEST } from './cli.ts';
+import { noticeLines, requestFrom, SAMPLE_REQUEST } from './cli.ts';
 import { judgeLists, Side, signTermsAs, type VerdictTerms } from '../../examples/signed-verdict.ts';
 import { hashedVerdictTerms } from '../../packages/core/dist/index.js';
 
@@ -77,7 +77,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
 
     const [a, b] = [buyer, seller].map((p) => JSON.parse(readFileSync(join(p.dir, verdictIn(p.dir)), 'utf8')));
     expect(a.verdict).toEqual(b.verdict);
-    expect(await ok(buyer, 0, 'check', verdictIn(buyer.dir))).not.toContain('ONE PERSON');
+    expect(await ok(buyer, 0, 'check', verdictIn(buyer.dir), '--judge', a.terms.adjudicator)).not.toContain('ONE PERSON');
     expect(keysIn(buyer.dir)).toHaveLength(1);
     expect(keysIn(seller.dir)).toHaveLength(1);
     const shared = ['buyer.card.json', 'terms.json'].map((f) => readFileSync(join(buyer.dir, f), 'utf8'));
@@ -95,7 +95,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     expect((await me.run(['read', 'terms.json'])).out).toContain('ONE PERSON, BOTH KEYS');
     const nowhere = 'http://127.0.0.1:9';
     const file = verdictIn(me.dir);
-    expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 0, out: expect.stringMatching(/WAS NOT CHECKED\n {3}ONE PERSON {3}held both keys, and the signed terms say so[\s\S]*the work you gave is the work that was judged/) });
+    expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 2, out: expect.stringMatching(/NOT CHECKED: WHO THE JUDGE IS\n {3}ONE PERSON {3}held both keys, and the signed terms say so[\s\S]*the work you gave is the work that was judged/) });
     expect((await me.run(['check', file, '--work', 'other.md'], nowhere)).code).toBe(1);
     writeFileSync(join(me.dir, 'forged.json'), readFileSync(join(me.dir, file), 'utf8').replace('"outcome": "accept"', '"outcome": "reject"'));
     expect((await me.run(['check', 'forged.json'], nowhere)).code).toBe(1);
@@ -114,7 +114,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     ['the example text left in', { work: SAMPLE_REQUEST.work }, WORK, /still holds the example text/, 2],
     ['a pass mark that is not in hundredths', { passMark: 3.5 }, WORK, /300 is 3\.00 of 4/, 2],
     ['a text over the limit', { work: 'x'.repeat(4001) }, WORK, /"work" has 4,001 characters, and the judges take at most 4,000/, 2],
-    ['text with characters a screen does not show', { criteria: [{ weight: 1, text: 'ok\u200b' }] }, WORK, /"criteria\.0\.text" holds characters a screen does not show/, 2],
+    ['text with characters a screen does not show', { criteria: [{ weight: 1, text: 'ok\u200b' }] }, WORK, /"criteria\.0\.text" holds a character a screen does not show \(U\+200B\)/, 2],
     ['an unknown field', { price: 5 }, WORK, /a field this tool does not know, "price"/, 2],
     ['too many attempts', { attempts: 11 }, WORK, /at most 10/, 2],
   ])('refuses %s before anyone signs', async (_name, over, work, says, code) => {
@@ -193,6 +193,38 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     expect(JSON.parse(readFileSync(join(buyer.dir, 'terms.json'), 'utf8')).signatures.buyer).toBeUndefined();
   });
 
+  const hides = (text: string) => {
+    try {
+      requestFrom({ ...REQUEST, work: text });
+      return undefined;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  it.each([0x00ad, 0x034f, 0x061c, 0x115f, 0x17b4, 0x180e, 0x200b, 0x200e, 0x202e, 0x2028, 0x2060, 0x2800, 0x3164, 0xe000, 0xfe00, 0xfe0f, 0xfeff, 0xffa0, 0xfff9, 0x1d173, 0xe0041, 0xe0101, 0xe01ef, 0x0378])('refuses the character U+%s, which a screen does not show, and names it', (cp) => {
+    const name = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+    for (const text of [`a${String.fromCodePoint(cp)}b`, `漢${String.fromCodePoint(cp)}字`, `${String.fromCodePoint(cp)}`.padStart(9, 'a')]) expect(hides(text), name).toContain(`(${name})`);
+  });
+  it('refuses a sentence hidden in joiners or selectors after an emoji or a letter that may carry one', () => {
+    for (const text of ['\u0645\u200c\u200d\u200c\u06cc', '\u2764\ufe0f\ufe0f', '\u2764\ufe0f\u{e0101}', 'a\u200db', '\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}']) expect(hides(text), JSON.stringify(text)).toMatch(/does not show/);
+  });
+  it.each([
+    ['Persian', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'],
+    ['Hindi', '\u0915\u094d\u200d\u0937 \u0939\u093f\u0928\u094d\u0926\u0940'],
+    ['Sinhala', '\u0dc1\u0dca\u200d\u0dbb\u0dd3 \u0dbd\u0d82\u0d9a\u0dcf'],
+    ['Mongolian', '\u1820\u180b\u1828'],
+    ['Arabic, with a verse mark', '\u0627\u0644\u0639\u0631\u0628\u064a\u0629 \u06dd\u0661'],
+    ['Hebrew, Thai and Korean', '\u05e2\u05d1\u05e8\u05d9\u05ea \u0e44\u0e17\u0e22 \ud55c\uad6d\uc5b4'],
+    ['Japanese and Chinese', '\u65e5\u672c\u8a9e\u3000\u4e2d\u6587\u3002'],
+    ['French and Vietnamese', 'D\u00e9j\u00e0 vu\u00a0: ti\u00ea\u0301ng Vi\u1ec7t'],
+    ['emoji', '\u2764\ufe0f \u{1f468}\u200d\u{1f469}\u200d\u{1f467} 1\ufe0f\u20e3 \u{1f44d}\u{1f3fd} \u{1f1e7}\u{1f1f7}'],
+  ])('takes ordinary %s text, and shows it as it was signed', async (_name, text) => {
+    expect(hides(text)).toBeUndefined();
+    const { buyer, terms, hand } = await offered({ criteria: [{ weight: 1, text }] });
+    await hand(terms);
+    expect(flat((await buyer.run(['sign', 'terms.json'])).out)).toContain(flat(text));
+  }, 30_000);
+
   it('check says what it cannot know: who held the keys when the text is gone, and who the judge is', async () => {
     const me = person('me', { 'request.json': request(), 'work.md': WORK });
     expect((await me.run(['alone', 'request.json', 'work.md', '--yes'])).code).toBe(0);
@@ -200,12 +232,18 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     writeFileSync(join(me.dir, 'hashed.json'), JSON.stringify({ ...f, terms: hashedVerdictTerms(f.terms) }));
     const hashed = await me.run(['check', 'hashed.json', '--judge', f.terms.adjudicator]);
     expect(hashed.code, hashed.out).toBe(0);
+    expect(hashed.out.split('\n')[0]).toBe('THE SIGNATURES IN THIS FILE MATCH. NOT CHECKED: WHETHER ONE PERSON HELD BOTH KEYS, WHICH FILE WAS JUDGED');
     expect(hashed.out.replace(/\s+/g, ' ')).toMatch(/not known whether one person held both keys: this file holds only a hash of the terms/);
     expect(hashed.out).not.toContain('both sides signed');
     const nobody = await me.run(['check', verdictIn(me.dir)]);
     expect(nobody.out).not.toContain('CHECKS OUT');
-    expect(nobody.out.split('\n')[0]).toBe('THE SIGNATURES IN THIS FILE MATCH. WHO THE JUDGE IS WAS NOT CHECKED');
-    expect((await me.run(['check', verdictIn(me.dir), '--judge', f.terms.adjudicator])).out.split('\n')[0]).toBe('THIS VERDICT CHECKS OUT');
+    expect(nobody.code).toBe(2);
+    expect(nobody.out.split('\n')[0]).toBe('THE SIGNATURES IN THIS FILE MATCH. NOT CHECKED: WHO THE JUDGE IS, WHICH FILE WAS JUDGED');
+    expect(nobody.out.trim().split('\n').at(-1)).toMatch(/^Not finished: run it again with --judge <address>/);
+    const judge = ['--judge', f.terms.adjudicator];
+    const some = await me.run(['check', verdictIn(me.dir), ...judge]);
+    expect(some).toMatchObject({ code: 0, out: expect.stringMatching(/^THE SIGNATURES IN THIS FILE MATCH\. NOT CHECKED: WHICH FILE WAS JUDGED\n/) });
+    expect(await me.run(['check', verdictIn(me.dir), ...judge, '--work', 'work.md'])).toMatchObject({ code: 0, out: expect.stringMatching(/^THIS VERDICT CHECKS OUT\n/) });
   }, 60_000);
 
   it('never says it saved a verdict over, or instead of, another file', async () => {
