@@ -10,6 +10,7 @@ const MENTIONS_ONLY: Record<string, string> = {
   'apps/demo/src/transcript/honesty.test.ts': 'names docs/neutrality.md in a test title only',
   'apps/operator/src/operator.test.ts': 'names docs/team.md in a describe title only',
   'tests/audit-report-template.test.ts': 'README.md is a file name in test data',
+  'tests/strict-date-readers.test.ts': 'lists code directories with ls-files, no docs',
   'tests/ci-gated.test.ts': 'lists code directories with ls-files, no docs',
   'tests/health.test.ts': 'docs/api.md is a path string in test data',
   'tests/infra-party.test.ts': 'lists infra/ and config/ with ls-files, no docs',
