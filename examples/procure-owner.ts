@@ -9,7 +9,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Caps = { perSpend: string; perPeriod: string; lifetime: string; maxOpen: number; period: number; expiresAt: number; mayDelegate: boolean; list: string };
 type Step = { call: 'setCaps'; grant: string; caps: Caps } | { call: 'grant'; agent: string; caps: Caps; salt: string } | { call: 'list'; grant: string; counterparty: string } | { call: 'close'; grant: string };
 
-const TEST_CHAINS = [31337, 11155111];
+const TEST_CHAINS = [31337, 84532];
 const VAULT = parseAbi([
   'function principal() view returns (address)',
   'function grantOf(address) view returns (uint256)',
@@ -31,7 +31,7 @@ export function ownerChain(o: { vault: string; folder: string; rpc?: string }) {
   const vault = o.vault as `0x${string}`;
   const chainId = async () => {
     const id = await pub.getChainId();
-    if (!TEST_CHAINS.includes(id)) throw new Error(`the RPC answers chain ${id}: the owner signer runs only on a local chain or Sepolia`);
+    if (!TEST_CHAINS.includes(id)) throw new Error(`the RPC answers chain ${id}: the owner signer runs only on a local chain or Base Sepolia`);
     return id;
   };
   return {

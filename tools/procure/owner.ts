@@ -840,7 +840,7 @@ export async function adoptVault(dir: string, folder: string, chain: SetupChain,
   if (salt !== s.rec.rules) return { status: 'refused', why: "the new agent folder's rules file changed since the setup" };
   if (cur!.vault !== ZERO_ADDRESS) return { status: 'refused', why: 'the new agent folder already names a vault' };
   const id = await chain.chainId();
-  if (id !== 11155111 && id !== 31337) throw new Error(`the RPC answers chain ${id}: only Sepolia or a local chain`);
+  if (id !== 84532 && id !== 31337) throw new Error(`the RPC answers chain ${id}: only Base Sepolia or a local chain`);
   const list = lc(await chain.allowList());
   if (!ADDRESS.test(list) || list === ZERO_ADDRESS) throw new Error("the deployment names no seller list, so a budget's list cannot be checked");
   const ok: Candidate[] = [];

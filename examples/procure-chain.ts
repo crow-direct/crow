@@ -69,10 +69,10 @@ export function newAgentKeys(): { agent: { privateKey: string; encryptionSecretK
 
 export const addressOfKey = (privateKey: string): string => privateKeyToAccount(privateKey as `0x${string}`).address.toLowerCase();
 
-export const TEST_CHAINS = [31337, 11155111] as const;
+export const TEST_CHAINS = [31337, 84532] as const;
 
 export function testChainProblem(answered: number, expected: number): string | null {
-  if (!(TEST_CHAINS as readonly number[]).includes(answered)) return `the RPC answers chain ${answered}: the procurement agent runs only on a local chain (31337) or Sepolia (11155111)`;
+  if (!(TEST_CHAINS as readonly number[]).includes(answered)) return `the RPC answers chain ${answered}: the procurement agent runs only on a local chain (31337) or Base Sepolia (84532)`;
   if (answered !== expected) return `the RPC answers chain ${answered}, but agent.json names chain ${expected}`;
   return null;
 }

@@ -38,7 +38,7 @@ EOF
 tar -C "$work/app" -cf "$IN/slack-app.tar" .
 echo stub > "$IN/slack-app-commit"
 echo '{"teamId":"T0TEST","channels":["C0TEST"],"requesters":["U0TEST"],"approvers":["U0TEST"],"folder":"/srv/crow/agent","runner":["sudo","-n","-u","crow-runner","/usr/local/lib/crow/procure.sh"]}' > "$IN/slack-config.json"
-printf '{"version":1,"agent":"0x0000000000000000000000000000000000000001","vault":"0x0000000000000000000000000000000000000002","module":"0x0000000000000000000000000000000000000003","chainId":11155111,"rpc":"https://ethereum-sepolia-rpc.publicnode.com","operators":["https://api.crow.direct"],"buyer":{"vendor":"anthropic","model":"claude-opus-5-5"},"classifier":{"vendor":"deepseek","model":"deepseek-v4-pro"},"vaultClient":{"dir":"/Users/someone/vault-client","commit":"%s"}}\n' "$VAULT_COMMIT" > "$work/agent/agent.json"
+printf '{"version":1,"agent":"0x0000000000000000000000000000000000000001","vault":"0x0000000000000000000000000000000000000002","module":"0x0000000000000000000000000000000000000003","chainId":84532,"rpc":"https://ethereum-sepolia-rpc.publicnode.com","operators":["https://api.crow.direct"],"buyer":{"vendor":"anthropic","model":"claude-opus-5-5"},"classifier":{"vendor":"deepseek","model":"deepseek-v4-pro"},"vaultClient":{"dir":"/Users/someone/vault-client","commit":"%s"}}\n' "$VAULT_COMMIT" > "$work/agent/agent.json"
 echo '{"version":1,"vendors":[],"tasks":[]}' > "$work/agent/rules.json"
 tar -C "$work/agent" -cf "$IN/agent.tar" .
 mkdir "$work/staged"
