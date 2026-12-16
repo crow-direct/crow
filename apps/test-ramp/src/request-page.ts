@@ -109,7 +109,7 @@ function follow(state){
   if(state==='paid')line(out,x.toSeller+' went to the seller'+(x.toVault==='$0.00'?'. ':' and '+x.toVault+' came back to your vault. ')+file,'ck-notice done paid');
   if(state==='unseen')say('Your approval has not arrived on the network','Nothing can be paid until it does. Look again in a minute. If it never arrives, ask your agent for a new request.');
   if(state==='taking-back')say('Crow cannot see yet whether it went through','Crow has stopped sending the payment. Until your approval is gone, your agent could still send it. Look again in a minute.');
-  if(state==='stands')say('Taking it back did not go through','Crow has stopped sending the payment, but your agent can still send it until '+when(x.decideBy)+'. Take your approval back again.','ck-notice-warn');
+  if(state==='stands')say('Crow has stopped sending this payment','Your agent can still send it until '+when(x.decideBy)+'. Take your approval back, or it can still be paid.','ck-notice-warn');
   if(state==='replaced')say('A later approval for this purchase took the place of this one','Open the link of the later request to see it, or to take it back.');
   if(state==='settled')say('It may not be the split you approved here','Ask your agent who got what.');
   if(state==='taken-back')say('Nothing was paid, and nobody can use your approval now',back(x)+' If you change your mind, ask your agent for a new request.');

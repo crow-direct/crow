@@ -131,7 +131,7 @@ describe('the approval page, when the owner decides on a deal', () => {
     expect((await call('/r/check', { code })).json).toMatchObject({ state: 'sending', payment: { toSeller: '$10.00' } });
     expect(state.relayed).toBe(1);
     state.approval = NONE;
-    expect((await call('/r/payment', { code })).json.state).toBe('taken-back');
+    expect((await call('/r/payment', { code })).json.state).toBe('unseen');
     [state.approval, state.stage] = [DIGEST, 5n];
     expect((await call('/r/payment', { code })).json.state).toBe('paid');
   });

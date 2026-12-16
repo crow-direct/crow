@@ -209,6 +209,7 @@ export async function readPayment(ask: PaymentAsk, r: DealReads, nowS = Math.flo
 
 export type PaymentState = 'sending' | 'unseen' | 'waiting' | 'paused' | 'paid' | 'taken-back' | 'taking-back' | 'stands' | 'replaced' | 'returned' | 'settled' | 'finished' | 'ended';
 export const APPROVAL_LANDS_S = 900;
+export const CONFIRM_S = 30;
 
 export interface StoredPayment {
   vault: Address;
@@ -220,8 +221,13 @@ export interface StoredPayment {
   view: PaymentView;
   approvedAt: number;
   seen: boolean;
+  op: Hex;
   stoppedAt?: number;
+  stoppedBy?: 'take-back' | 'newer';
+  withdrawn?: true;
+  goneAt?: number;
 }
+export type SignedPayment = Omit<StoredPayment, 'op' | 'approvedAt' | 'seen'>;
 
 export function paymentState(p: StoredPayment, now: DealOnChain, agentLive: boolean, nowS = Math.floor(Date.now() / 1000)): PaymentState {
   const live = now.approval.toLowerCase() === p.digest.toLowerCase();
@@ -229,10 +235,12 @@ export function paymentState(p: StoredPayment, now: DealOnChain, agentLive: bool
   if (now.stage === 'Settled') return 'settled';
   if (now.stage === 'Refunded') return 'returned';
   if (!live && now.approval !== ZERO) return 'replaced';
-  if (!live && p.seen) return 'taken-back';
+  const takingBack = p.stoppedBy === 'take-back';
+  if (!live && p.seen) return p.withdrawn || (p.goneAt !== undefined && nowS - p.goneAt >= CONFIRM_S) ? 'taken-back' : takingBack ? 'taking-back' : 'unseen';
   if (!live && nowS - p.approvedAt >= APPROVAL_LANDS_S) return 'ended';
   if (nowS >= p.view.decideBy) return 'ended';
   if ((p.view.stage !== 'rejected' && now.stage === 'Rejected') || now.deliveryHash !== (p.view.check.deliveryHash ?? ZERO)) return 'ended';
+  if (p.stoppedAt !== undefined && (live || takingBack)) return !live || (takingBack && nowS * 1000 - p.stoppedAt < 60_000) ? 'taking-back' : 'stands';
   if (live && !agentLive) return 'paused';
   if (nowS - p.approvedAt < 45) return 'sending';
   return live ? 'waiting' : 'unseen';
@@ -265,7 +273,7 @@ export async function settledAsApproved(p: StoredPayment, operators: string[], f
   return false;
 }
 
-export async function sendRelay(relay: Relay, operators: string[], idempotencyKey: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+export async function sendRelay(relay: Relay, operators: Iterable<string>, idempotencyKey: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
   for (const api of operators) {
     try {
       const res = await fetchImpl(`${api}${relay.path}`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey }, body: JSON.stringify(relay.body), signal: AbortSignal.timeout(60_000) });

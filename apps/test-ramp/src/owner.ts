@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { concat, createPublicClient, parseAbiItem, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, stringToHex, type Address, type Hex } from 'viem';
+import { concat, createPublicClient, parseAbiItem, createWalletClient, decodeAbiParameters, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, stringToHex, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
 import { chainGuard } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT, usdToCents } from './money.ts';
-import { PAYMENT_ABI, stageOf, type DealOnChain, type DealReads, type StoredPayment } from './deal-payment.ts';
+import { PAYMENT_ABI, stageOf, type DealOnChain, type DealReads, type SignedPayment } from './deal-payment.ts';
 import { sellerLines, type SetupRequest } from './request.ts';
-import { ownerBytes, wrapSignature, type Assertion } from './webauthn.ts';
+import { challengeOf, ownerBytes, verifyAssertion, wrapSignature, type Assertion } from './webauthn.ts';
 
 export const COINBASE_WALLET_FACTORY: Address = '0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a';
 export const PAYOUT_SINK: Address = '0x000000000000000000000000000000000000dEaD';
@@ -52,6 +52,11 @@ const MODULE_ABI = parseAbi(['function payee() view returns (address)', 'functio
 const RULES_ABI = parseAbi(['struct Deal { uint8 stage; uint8 attempt; uint40 t1; uint144 seedTag; uint8 reason; uint8 decider; }', 'function dealOf(bytes32 id) view returns (Deal)', 'function deliveryHashOf(bytes32 id) view returns (bytes32)', 'function returnedOf(bytes32 id, bytes32 deliveryHash) view returns (bool)']);
 
 export class SentUnknown extends RangeError {}
+
+export interface SubmitSteps {
+  signed?(): void;
+  sending?(): void;
+}
 const ALLOW_LIST_ABI = parseAbi(['function set(address vault, uint256 grant, bytes32 counterparty, bool ok, bytes note)']);
 const VAULT_CREATED = parseAbiItem('event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)');
 const LOG_SPAN = 49_000n;
@@ -74,7 +79,7 @@ export type Action =
   | { kind: 'pause'; grant: bigint; paused: boolean; claim?: true }
   | { kind: 'budget'; agent: Address; rules?: Hex; from?: bigint; limits?: { perPurchase: string; perDay: string; total: string; days: string }; close: boolean; sellers: string[] }
   | { kind: 'sellers'; grant: bigint; add: string[]; remove: string[] }
-  | { kind: 'deal-payment'; approval: Hex; display: string[]; baseUnits: bigint; payment: StoredPayment }
+  | { kind: 'deal-payment'; approval: Hex; display: string[]; baseUnits: bigint; payment: SignedPayment }
   | { kind: 'take-back'; deal: Hex; display: string[] };
 
 type Call = { target: Address; value: bigint; data: Hex };
@@ -169,7 +174,7 @@ export interface OwnerChain {
   walletOf(publicKey: { x: bigint; y: bigint }): Promise<Address>;
   prepare(account: Address, vault: Address, action: Action): Promise<Prepared>;
   setup(publicKey: { x: bigint; y: bigint }, request: SetupRequest): Promise<Prepared>;
-  submit(hash: Hex, assertion: Assertion, onSent?: () => void, onSigned?: () => void): Promise<Submitted>;
+  submit(hash: Hex, assertion: Assertion, on?: SubmitSteps): Promise<Submitted>;
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
   principalOf(vault: Address): Promise<Address>;
@@ -316,6 +321,17 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     const have = await reader.getBalance({ address: account });
     if (have >= need) return;
     await send(account, '0x', need - have);
+  };
+
+  const passkeySigned = async (account: Address, assertion: Assertion, hash: Hex): Promise<boolean | undefined> => {
+    let key: { x: bigint; y: bigint };
+    try {
+      const [x, y] = decodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], await reader.readContract({ address: account, abi: WALLET_ABI, functionName: 'ownerAtIndex', args: [0n] }));
+      key = { x, y };
+    } catch {
+      return undefined;
+    }
+    return verifyAssertion(key, assertion, challengeOf(hash), null);
   };
 
   const opFees = async () => {
@@ -562,7 +578,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       return { hash: hold(op, entry), display };
     },
 
-    async submit(hash, assertion, onSent, onSigned) {
+    async submit(hash, assertion, on = {}) {
       const p = pending.get(hash);
       if (!p) throw new RangeError('This approval is unknown or already used.');
       if (Date.now() > p.expires) {
@@ -571,6 +587,9 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       }
       const op = { ...p.op, signature: wrapSignature(assertion, hash) };
       const need = (op.callGasLimit + op.verificationGasLimit + op.preVerificationGas) * op.maxFeePerGas;
+      const signed = await passkeySigned(op.sender, assertion, hash);
+      if (signed === false) throw new RangeError('Your passkey signature was not accepted. Nothing was sent.');
+      if (signed || p.action.kind === 'take-back') on.signed?.();
       try {
         await reader.simulateContract({ account: relayer, address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], stateOverride: [{ address: op.sender, balance: need * 4n + 10n ** 18n }] });
       } catch {
@@ -578,12 +597,15 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       }
       if (pending.get(hash) !== p) throw new RangeError('This approval is unknown or already used.');
       keep(hash, null);
-      onSigned?.();
+      on.sending?.();
       await ensureFunded(op.sender, need);
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
-      const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas });
-      onSent?.();
-      const receipt = await reader.waitForTransactionReceipt({ hash: tx }).catch(() => { throw new SentUnknown('This was sent, and Crow cannot see yet whether it went through. Do not assume that nothing happened. Check your vault again in a minute, before you approve anything else.'); });
+      const data = encodeFunctionData({ abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address] });
+      const request = await writer.prepareTransactionRequest({ to: entryPoint06Address, data, gas, chain: null });
+      const raw = await relayer.signTransaction({ ...request, chainId, type: 'eip1559' } as Parameters<typeof relayer.signTransaction>[0]);
+      const tx = keccak256(raw);
+      const answered = await writer.sendRawTransaction({ serializedTransaction: raw }).then(() => true, () => false);
+      const receipt = await reader.waitForTransactionReceipt({ hash: tx, ...(answered ? {} : { timeout: 15_000 }) }).catch(() => { throw new SentUnknown('This was sent, and Crow cannot see yet whether it went through. Do not assume that nothing happened. Check your vault again in a minute, before you approve anything else.'); });
       const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
       remember(p.vault);

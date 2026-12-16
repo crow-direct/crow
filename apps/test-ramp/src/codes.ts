@@ -172,6 +172,14 @@ export class RequestBook {
     }
   }
 
+  reopen(input: string): void {
+    const req = this.get(input);
+    if (req?.state !== 'approved') return;
+    req.state = 'pending';
+    delete req.approvedAt;
+    this.save(req);
+  }
+
   private sweep(): void {
     const t = this.now();
     for (const [code, req] of this.byCode) if (req.expiresAt + 86_400 < t) this.byCode.delete(code);

@@ -746,7 +746,8 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 3. The order and the judges' record travel after the "#" of the link, which a browser never sends. The owner's browser checks them against the hashes in the terms and the record's hash, which the adjudicator signed. If one does not match, the page shows none of it and cannot approve.
 4. The owner's passkey moves the owner's wallet, which calls `approveAccept` or `approveMutual` with the full message. The module stores the approval for that deal, only when the caller is the principal at the top of the vault's tree.
 5. An operator sends the payment, with the agent's signature beside it. `principalAcceptMessage` and `principalMutualMessage` answer yes only for the one digest approved for that deal, by whoever is the principal at that moment.
-6. The page's server keeps the approved message and keeps sending it until it is paid, the deal ends or its end time passes, with no page open and across restarts: every 20 s at first, then less often, up to once an hour after a day. Once the owner's passkey signs a withdrawal, the server never sends that payment again, even if the withdrawal itself fails. The agent can still send it until the withdrawal lands, and the page says so.
+6. The page's server keeps the approved message and keeps sending it until it is paid, the deal ends or its end time passes, with no page open and across restarts: every 20 s at first, then less often, up to once an hour after a day.
+7. **The server sends only the latest thing the owner signed for a deal** (`apps/test-ramp/src/approvals.ts`). It checks the passkey's signature itself. A withdrawal, or another approval, then stops every earlier approval of that deal for good, before anything is rehearsed or broadcast. If the new one fails, the earlier one stays stopped. The agent can still send an earlier one until the chain holds the change, and the page says so.
 
 **Why the module stores the approval.** Paying for work shows the buyer's key. Building the payment inside the owner's own transaction would hand the page that key first, so the work could be opened without paying. The operators hold the key and send it only with the payment.
 
@@ -766,6 +767,8 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 **Red team (2026-12-16, first pass).** No way was found to make, change, redirect or reuse an approval in the contract. Four Medium, eight Low and one Info finding, all but one in the page and its server, are fixed or answered; the attacks are kept in `apps/test-ramp/src/owner-decides.attack.unit.test.ts`. One approval for each deal came from it.
 
 **Second pass, on the changes.** Nothing in the contract. Two Medium and seven Low points in the page and its server, each fixed with a test. The two: a split could pay for work the judges had sent back without saying so, and a worthless request could remove the owner's "take back" button. Left as it is: the agent's own command still needs both operators to ask.
+
+**Third pass, on the resending.** No path pays without the owner's approval of that exact deal, amount and split. Five Medium and five Low points in the page's server: a withdrawal could be blocked, or fail to stop the sending, and an earlier approval could be sent after a newer one. Rule 7 replaced the separate checks, and all ten attacks are kept in `apps/test-ramp/src/resend.attack.unit.test.ts`.
 
 **The tests:** `test/redteam/OwnerApproval.t.sol` has one attack for each way to make, reuse, change, redirect or outlive an approval. `apps/test-ramp/scripts/rehearse-vault.ts` runs all of it on a fork of Base Sepolia.
 

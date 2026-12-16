@@ -1,7 +1,7 @@
 import { formatEther, type Address, type Hex } from 'viem';
 import { agentsTxt } from './agents.ts';
 import { connectChain } from './chain.ts';
-import { LookupLimiter, RateLimit, RequestBook, showCode, visitorOf, type PendingRequest } from './codes.ts';
+import { LookupLimiter, normalizeCode, RateLimit, RequestBook, showCode, visitorOf, type PendingRequest } from './codes.ts';
 import { envGuards, RAMP_CHAIN_IDS } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
@@ -11,7 +11,8 @@ import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type 
 import { cleanLabel } from './labels.ts';
 import { homeAt, type Pages } from './pages.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
-import { nextSendMs, paymentState, readPayment, sendRelay, settledAsApproved, stateWithout, type DealPayment, type PaymentState, type StoredPayment } from './deal-payment.ts';
+import { Approvals, type DealRef } from './approvals.ts';
+import { nextSendMs, readPayment, sendRelay, settledAsApproved, stateWithout, type DealPayment, type PaymentState, type StoredPayment } from './deal-payment.ts';
 import { checkLink, checkRequest, knownSellers, type CheckedLink } from './request.ts';
 import { FundGate, gateCheckout, UNSIGNED_FUND } from './fund-gate.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
@@ -42,6 +43,7 @@ const HOST = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 const HASH = /^0x[0-9a-f]{64}$/;
+const DEAL_ACTIONS = new Set(['pay-rejected', 'split']);
 
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'";
@@ -99,6 +101,7 @@ const CODE_LIFE_MS = 15 * 60_000;
 
 export interface OpCode {
   code: string;
+  also?: string[];
   expires: number;
   passkey?: string;
 }
@@ -197,10 +200,19 @@ export async function createApp(input: AppInput): Promise<App> {
   const setCode = (hash: string, code: string | null, passkey?: string): void => {
     const now = Date.now();
     for (const [h, c] of opCode) if (c.expires < now && h !== hash) { opCode.delete(h); input.opCodes?.save(h, null); }
-    const entry = code === null ? null : { code, expires: now + CODE_LIFE_MS, ...(passkey ? { passkey } : {}) };
+    const was = opCode.get(hash);
+    const also = was && code !== null ? [was.code, ...(was.also ?? [])].filter((c) => c !== code) : [];
+    const entry = code === null ? null : { code, ...(also.length ? { also } : {}), expires: now + CODE_LIFE_MS, ...(passkey ? { passkey } : {}) };
     if (entry) opCode.set(hash, entry);
     else opCode.delete(hash);
     input.opCodes?.save(hash, entry);
+  };
+  const preparedBy = (c: OpCode, code: string): boolean => c.code === code || (c.also ?? []).includes(code);
+  const dropCode = (hash: string, code: string): void => {
+    const left = [opCode.get(hash)!.code, ...(opCode.get(hash)!.also ?? [])].filter((c) => c !== code);
+    if (left.length === 0) owner.forget(hash as Hex);
+    setCode(hash, null);
+    for (const c of left) setCode(hash, c);
   };
   const keepCodes = (): void => {
     if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
@@ -222,18 +234,9 @@ export async function createApp(input: AppInput): Promise<App> {
   };
 
   const operators = (env['RAMP_DISCOVERY'] ?? '').split(',').map((u) => u.trim()).filter(Boolean).map((u) => new URL(u).origin);
-  const payments = new Map<string, StoredPayment>(input.payments?.initial ?? []);
-  const keepPayment = (code: string, p: StoredPayment | null): void => {
-    const nowS = Math.floor(Date.now() / 1000);
-    for (const [c, old] of payments) if (old.view.decideBy + 2 * 86_400 < nowS) { payments.delete(c); input.payments?.save(c, null); }
-    if (p) payments.set(code, p);
-    else payments.delete(code);
-    input.payments?.save(code, p);
-  };
+  const approvals = new Approvals(input.payments);
   const relayedAt = new Map<string, number>();
-  const stopSending = (ask: { vault: Address; deal: Hex }, at: number): void => {
-    for (const [code, p] of payments) if (p.deal.toLowerCase() === ask.deal.toLowerCase() && p.vault.toLowerCase() === ask.vault.toLowerCase()) keepPayment(code, { ...p, stoppedAt: at });
-  };
+  const ended = new Set<string>();
   const readDeal = async (c: CheckedLink, asker: string): Promise<DealPayment> => {
     if (!paymentModule) throw new RangeError('This server cannot read purchases, so it cannot approve this.');
     const { chainId, rules } = await owner.rules();
@@ -244,45 +247,60 @@ export async function createApp(input: AppInput): Promise<App> {
     if (found.agent.toLowerCase() !== asker.toLowerCase()) throw new RangeError('This request was not signed by the agent that bought this. Nothing can be paid here.');
     return found;
   };
+  const dealOf = (found: PendingRequest): DealRef | undefined => {
+    const q = new URLSearchParams(found.query);
+    const [vault, deal] = [q.get('vault') ?? '', (q.get('deal') ?? '').toLowerCase()];
+    return DEAL_ACTIONS.has(q.get('action') ?? '') && ADDRESS.test(vault) && HASH.test(deal) ? { vault: vault as Address, deal: deal as Hex } : undefined;
+  };
   const paymentNow = async (code: string, sent?: Promise<unknown>[]): Promise<PaymentState | 'live' | null> => {
     const found = book.get(code);
-    const ask = payments.get(code) ?? (found ? checkLink(new URLSearchParams(found.query)).ask : undefined);
+    const ask = approvals.get(code) ?? (found ? dealOf(found) : undefined);
     if (!ask) return null;
     const now = await owner.deal(ask.vault, ask.deal);
-    let p = payments.get(code);
-    if (!p) return stateWithout(now);
-    if (!p.seen && now.approval.toLowerCase() === p.digest.toLowerCase()) keepPayment(code, (p = { ...p, seen: true }));
-    const state = paymentState(p, now, await owner.signsFor(p.vault, p.agent, BigInt(p.grant)));
+    const asked = approvals.get(code);
+    if (!asked) return stateWithout(now);
+    const agentLive = await owner.signsFor(asked.vault, asked.agent, BigInt(asked.grant));
+    const p = approvals.get(code);
+    if (p?.op !== asked.op) return paymentNow(code, sent);
+    const state = approvals.see(code, now, agentLive);
     if (state === 'settled') return (await settledAsApproved(p, operators)) ? 'paid' : 'settled';
-    const stoppedAt = payments.get(code)?.stoppedAt;
-    if (stoppedAt !== undefined && ['sending', 'waiting', 'paused', 'unseen'].includes(state)) return !p.seen || Date.now() - stoppedAt < 60_000 ? 'taking-back' : 'stands';
-    if (['sending', 'waiting'].includes(state) && p.seen && Date.now() - (relayedAt.get(code) ?? 0) > 20_000) {
+    if (['sending', 'waiting'].includes(state) && now.approval.toLowerCase() === p.digest.toLowerCase() && approvals.wanted(code, p.op) && Date.now() - (relayedAt.get(code) ?? 0) > 20_000) {
       relayedAt.set(code, Date.now());
-      const sending = sendRelay(p.relay, operators, `owner-${p.digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`).catch(() => false);
+      const stillWanted = function* (): Generator<string> {
+        for (const api of operators) {
+          if (!approvals.wanted(code, p.op)) return;
+          yield api;
+        }
+      };
+      const sending = sendRelay(p.relay, stillWanted(), `owner-${p.digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`).catch(() => false);
       if (sent) sent.push(sending);
       else void sending;
     }
     return state;
   };
   const sendApproved = async (): Promise<number | null> => {
-    const due: number[] = [];
-    const open = [...payments].filter(([, p]) => p.stoppedAt === undefined && p.view.decideBy > Date.now() / 1000);
+    const open = approvals.open();
     for (let i = 0; i < open.length; i += 10) {
       const sent: Promise<unknown>[] = [];
-      await Promise.all(open.slice(i, i + 10).map(async ([code, p]) => {
-        const state = await paymentNow(code, sent).catch(() => 'unknown');
-        if (!['paid', 'returned', 'settled', 'finished'].includes(state ?? '')) due.push(nextSendMs(p.approvedAt));
+      await Promise.all(open.slice(i, i + 10).map(async ([code]) => {
+        if (['paid', 'returned', 'settled', 'finished'].includes((await paymentNow(code, sent).catch(() => null)) ?? '')) ended.add(code);
       }));
       await Promise.all(sent);
     }
+    const due = approvals.open().filter(([code]) => !ended.has(code)).map(([, p]) => nextSendMs(p.approvedAt));
     return due.length ? Math.min(...due) : null;
   };
-  const codeFor = (given: unknown, client: string): PendingRequest => {
+  const lookUp = (given: string, client: string): PendingRequest | null => {
+    const found = book.get(given);
+    if (found && approvals.get(found.code)) return found;
     limiter.check(visitorOf(client));
-    const found = book.get(str(given, 'code'));
-    if (found) return found;
-    limiter.miss(visitorOf(client));
-    throw new RangeError("This sentence is not known. Check it against your agent's message, or ask your agent for a new one.");
+    if (!found) limiter.miss(visitorOf(client));
+    return found;
+  };
+  const codeFor = (given: unknown, client: string): PendingRequest => {
+    const found = lookUp(str(given, 'code'), client);
+    if (!found) throw new RangeError("This sentence is not known. Check it against your agent's message, or ask your agent for a new one.");
+    return found;
   };
 
   const originOf = (req: Request): string => {
@@ -303,13 +321,7 @@ export async function createApp(input: AppInput): Promise<App> {
 
   function queryFrom(input: Record<string, unknown>, who: string): { query: string; code?: string } {
     if (typeof input['code'] === 'string' && input['code']) {
-      limiter.check(visitorOf(who));
-      const found = book.get(input['code']);
-      if (!found) {
-        limiter.miss(visitorOf(who));
-        throw new RangeError("This sentence is not known. Check it against your agent's message, or ask your agent for a new one.");
-      }
-      const req = book.usable(input['code']);
+      const req = book.usable(codeFor(input['code'], who).code);
       return { query: req.query, code: req.code };
     }
     return { query: str(input['query'], 'query') };
@@ -340,31 +352,24 @@ export async function createApp(input: AppInput): Promise<App> {
       }
       const rq = req.method === 'GET' && path.match(/^\/requests\/([a-z-]{7,60})$/);
       if (rq) {
-        limiter.check(visitorOf(client));
-        const found = book.get(rq[1]!);
-        if (!found) limiter.miss(visitorOf(client));
+        const found = lookUp(rq[1]!, client);
         return found ? send(200, { state: found.state, expiresAt: found.expiresAt, ...(found.approvedAt ? { approvedAt: found.approvedAt } : {}), ...(found.passkey ? { passkey: found.passkey } : {}) }) : send(404, { type: 'not_found' });
       }
       const cx = req.method === 'POST' && path.match(/^\/a\/([a-z-]{7,60})\/cancel$/);
       if (cx) {
-        limiter.check(visitorOf(client));
-        const found = book.get(cx[1]!);
-        if (!found) {
-          limiter.miss(visitorOf(client));
-          return send(404, { type: 'not_found' });
-        }
+        const found = lookUp(cx[1]!, client);
+        if (!found) return send(404, { type: 'not_found' });
         book.mark(found.code, 'cancelled');
-        for (const [h, c] of opCode) if (c.code === found.code) { owner.forget(h as Hex); setCode(h, null); }
-        const ask = checkLink(new URLSearchParams(found.query)).ask;
+        for (const [h, c] of opCode) if (preparedBy(c, found.code)) dropCode(h, found.code);
+        const ask = dealOf(found);
         if (!ask) return send(200, { state: found.state });
-        const justNow = [...payments.values()].some((p) => p.deal === ask.deal && p.vault.toLowerCase() === ask.vault.toLowerCase() && !p.seen && p.approvedAt > Date.now() / 1000 - 900);
         const now = await owner.deal(ask.vault, ask.deal).then(stateWithout, () => 'unknown' as const);
-        return send(200, { state: found.state, deal: justNow && now === 'taken-back' ? 'live' : now });
+        return send(200, { state: found.state, deal: approvals.mayStand(ask) && now === 'taken-back' ? 'live' : now });
       }
       if (req.method === 'POST' && path === '/r/check') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const earlier = typeof input['code'] === 'string' ? book.get(input['code']) : null;
-        const approved = earlier ? payments.get(earlier.code) : undefined;
+        const approved = earlier ? approvals.get(earlier.code) : undefined;
         if (earlier && approved) {
           reads.take(visitorOf(client));
           return send(200, { action: approved.view.kind === 'pay' ? 'pay-rejected' : 'split', passkey: true, summary: [], warnings: [], vault: approved.vault, payment: approved.view, state: await paymentNow(earlier.code) });
@@ -401,12 +406,12 @@ export async function createApp(input: AppInput): Promise<App> {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         if (input['takeBack'] === true) {
           const found = codeFor(input['code'], client);
-          const c = checkLink(new URLSearchParams(found.query));
-          if (!c.ask) throw new RangeError('There is no approval to take back here.');
+          const ask = dealOf(found);
+          if (!ask) throw new RangeError('There is no approval to take back here.');
           const display = ['Take back your approval for this purchase. Nothing can be paid with it after that'];
-          const prepared = await owner.prepare(await owner.principalOf(c.ask.vault), c.ask.vault, { kind: 'take-back', deal: c.ask.deal, display });
+          const prepared = await owner.prepare(await owner.principalOf(ask.vault), ask.vault, { kind: 'take-back', deal: ask.deal, display });
           setCode(prepared.hash, found.code);
-          return send(201, { ...prepared, vault: c.ask.vault });
+          return send(201, { ...prepared, vault: ask.vault });
         }
         const src = queryFrom(input, client);
         await freshSellers();
@@ -423,7 +428,7 @@ export async function createApp(input: AppInput): Promise<App> {
           const until = new Date(view.decideBy * 1000).toUTCString().slice(5, 22);
           act = {
             kind: 'deal-payment', approval, baseUnits: toSeller,
-            payment: { vault: c.ask.vault, deal: c.ask.deal, agent, grant: grant.toString(), digest, relay, view, approvedAt: 0, seen: false },
+            payment: { vault: c.ask.vault, deal: c.ask.deal, agent, grant: grant.toString(), digest, relay, view },
             display: [
               view.kind === 'pay' ? `Pay the seller ${view.toSeller} for work the judges rejected` : `Split ${view.price}: ${view.toSeller} to the seller, ${view.toVault} back to your vault`,
               view.file ? 'You get the file as it was delivered' : 'You do not get the file',
@@ -527,37 +532,54 @@ export async function createApp(input: AppInput): Promise<App> {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const hash = str(input['hash'], 'hash');
         if (!HASH.test(hash)) throw new RangeError('hash must be 32 bytes of hex');
-        const asked = opCode.get(hash)?.code;
+        const prepared = opCode.get(hash);
+        const given = typeof input['code'] === 'string' ? normalizeCode(input['code']) : null;
+        if (prepared && given && !preparedBy(prepared, given)) throw new RangeError('You said no to this request, or it has changed. Nothing was sent. Open the link again.');
+        const asked = prepared && given ? given : prepared?.code;
         if (asked && book.get(asked)?.state === 'cancelled') {
           owner.forget(hash as Hex);
           throw new RangeError('You said no to this request, so nothing was sent.');
         }
         const act = owner.actionOf(hash as Hex);
+        if (!asked && (act?.kind === 'deal-payment' || act?.kind === 'take-back')) throw new RangeError('This request is too old. Nothing was sent. Open the link again.');
         const paying = asked && act?.kind === 'deal-payment' ? act.payment : undefined;
-        const taking = asked && act?.kind === 'take-back';
-        const taken = taking ? checkLink(new URLSearchParams(book.get(asked)!.query)).ask : undefined;
+        const taken = asked && act?.kind === 'take-back' ? dealOf(book.get(asked)!) : undefined;
         if (paying && book.get(asked!)?.state !== 'pending') throw new RangeError('This request was already approved. Open the link again to see what happened, or to take your approval back.');
-        let signed = false;
+        const notRefused = (): void => {
+          if (asked && book.get(asked)?.state === 'cancelled') throw new RangeError('You said no to this request, so nothing was sent.');
+        };
+        let [signed, sending] = [false, false];
         const done = await owner.submit(hash as Hex, {
           authenticatorData: b64urlToBytes(str(input['authenticatorData'], 'authenticatorData')),
           clientDataJSON: new TextDecoder().decode(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))),
           signature: b64urlToBytes(str(input['signature'], 'signature')),
-        }, () => {
-          if (!paying) return;
-          book.mark(asked!, 'approved');
-          keepPayment(asked!, { ...paying, approvedAt: Math.floor(Date.now() / 1000) });
-        }, () => {
-          signed = true;
-          if (taken) stopSending(taken, Date.now());
+        }, {
+          signed: () => {
+            notRefused();
+            signed = true;
+            if (taken) approvals.stop(taken, 'take-back');
+            if (paying) approvals.stop(paying, 'newer');
+          },
+          sending: () => {
+            notRefused();
+            sending = true;
+            if (!paying) return;
+            if (book.get(asked!)?.state !== 'pending') throw new RangeError('This request was already approved. Open the link again to see what happened, or to take your approval back.');
+            book.mark(asked!, 'approved');
+            approvals.sign(asked!, hash as Hex, paying);
+          },
         }).catch((e: unknown) => {
-          if (e instanceof SentUnknown && (paying || taking)) return null;
+          if (e instanceof SentUnknown && (paying || taken)) return null;
           if (e instanceof SentUnknown && asked) book.mark(asked, 'approved');
-          if (paying && payments.get(asked!)?.digest === paying.digest && payments.get(asked!)?.seen === false) keepPayment(asked!, null);
-          if (taken && signed) stopSending(taken, 0);
+          if (paying && sending) {
+            approvals.forget(asked!, hash as Hex);
+            book.reopen(asked!);
+          }
+          if (taken && signed) approvals.stop(taken, 'take-back', 0);
           throw e;
         });
         if (done === null) return send(200, { vault: paying?.vault, state: paying ? 'sending' : 'taking-back' });
-        const fromCode = opCode.get(hash)?.code;
+        const fromCode = asked;
         const usedLabel = opCode.get(hash)?.passkey;
         setCode(hash, null);
         if (done.action.kind === 'setup') {
@@ -580,7 +602,7 @@ export async function createApp(input: AppInput): Promise<App> {
           }
         }
         if (fromCode) {
-          if (!paying) book.mark(fromCode, taking ? 'cancelled' : 'approved', usedLabel ?? (await ownerLabel(input['credentialId'], done.vault)));
+          if (!paying) book.mark(fromCode, taken ? 'cancelled' : 'approved', usedLabel ?? (await ownerLabel(input['credentialId'], done.vault)));
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);
         }
         const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
@@ -590,10 +612,9 @@ export async function createApp(input: AppInput): Promise<App> {
         if (done.agent) out['agent'] = done.agent;
         if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
         if (paying) out['state'] = (await paymentNow(asked!).catch(() => 'sending')) ?? 'sending';
-        if (taking) {
-          const held = payments.get(asked);
-          if (held) keepPayment(asked, { ...held, seen: true });
-          out['state'] = (await paymentNow(asked).catch(() => 'taking-back')) ?? 'taken-back';
+        if (taken) {
+          approvals.withdrawn(taken);
+          out['state'] = (await paymentNow(asked!).catch(() => 'taking-back')) ?? 'taken-back';
         }
         if (done.action.kind === 'withdraw') {
           const source = refundable(store, done.vault, done.baseUnits);
