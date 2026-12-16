@@ -106,6 +106,15 @@ steps:
     expect(() => parseScenario(minimal('steps:\n  - operator_refuses: { operator: op-9 }\n'), 't')).toThrow(/op-9/);
   });
 
+  it('a sequencer leaves out the named actors\' steps until it includes every step again (crow#1145)', () => {
+    const n = (body: string) => minimal(body).replace('name: t', 'name: neutrality.t');
+    const s = parseScenario(n('fails: sequencer\nsteps:\n  - sequencer_withholds: { from: [p] }\n  - sequencer_includes: {}\n'), 'neutrality.t');
+    expect(s.fails).toBe('sequencer');
+    expect(s.steps).toEqual([{ kind: 'sequencer_withholds', from: ['p'] }, { kind: 'sequencer_includes' }]);
+    expect(() => parseScenario(n('fails: sequencer\nsteps:\n  - sequencer_withholds: { from: [] }\n'), 'neutrality.t')).toThrow(/at least one actor/);
+    expect(() => parseScenario(n('fails: sequencer\nsteps:\n  - sequencer_withholds: { from: [ghost] }\n'), 'neutrality.t')).toThrow(/ghost/);
+  });
+
   it('outside: names actors outside the protocol, which fails:, offline and refuses may name (T-558)', () => {
     const n = (body: string) => minimal(body).replace('name: t', 'name: neutrality.t');
     const s = parseScenario(n('outside: [ramp-a, ramp-b]\nfails: ramp-a\nsteps:\n  - refuses: { actor: ramp-a }\n  - offline: { actor: ramp-b }\n'), 'neutrality.t');

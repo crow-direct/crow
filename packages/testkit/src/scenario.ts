@@ -24,6 +24,8 @@ export type StepBody =
   | { kind: 'mutual_settle'; via: Via; payouts: Record<string, string>; releaseKey: boolean; signer?: string; carry?: string; names?: string }
   | { kind: 'offline'; actor: string }
   | { kind: 'operator_refuses'; operator: string }
+  | { kind: 'sequencer_withholds'; from: string[] }
+  | { kind: 'sequencer_includes' }
   | { kind: 'refuses'; actor: string }
   | { kind: 'top_up'; from: string; to: string; amount: string }
   | { kind: 'restart_adjudicators'; screenVersion?: string; registry?: string }
@@ -117,6 +119,8 @@ const STEP_KINDS = [
   'offer',
   'adjudicator_accept',
   'agree_and_fund',
+  'sequencer_withholds',
+  'sequencer_includes',
   'deliver',
   'advance_clock',
   'judge',
@@ -290,6 +294,17 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
       if (!operators.includes(op)) fail(`${p}.operator`, `operator "${op}" is not in operators [${operators.join(', ')}]`);
       return { kind, operator: op };
     }
+    case 'sequencer_withholds': {
+      const o = object(body, p, ['from'], ['from']);
+      if (!Array.isArray(o.from) || o.from.length === 0) fail(`${p}.from`, 'must list at least one actor whose steps the sequencer leaves out');
+      const from = (o.from as unknown[]).map((a, i) => name(a, `${p}.from[${i}]`));
+      for (const a of from) if (!actors.includes(a)) fail(`${p}.from`, `"${a}" is not a party, adjudicator or operator of this scenario`);
+      return { kind, from };
+    }
+    case 'sequencer_includes': {
+      object(body ?? {}, p, []);
+      return { kind };
+    }
     case 'restart_adjudicators': {
       const o = object(body, p, ['screen', 'registry']);
       if (!('screen' in o) && !('registry' in o)) fail(p, 'name the new default: screen, registry or both');
@@ -418,7 +433,7 @@ export function parseScenario(source: string, fileName: string): Scenario {
   if (top.fails !== undefined) {
     if (prefix !== 'neutrality') fail('fails', 'only neutrality. fixtures name a failing actor');
     const failing = name(top.fails, 'fails');
-    if (!actors.includes(failing) && !outside.includes(failing)) fail('fails', `"${failing}" is not a party, adjudicator, operator or outside actor of this scenario`);
+    if (failing !== 'sequencer' && !actors.includes(failing) && !outside.includes(failing)) fail('fails', `"${failing}" is not a party, adjudicator, operator or outside actor of this scenario`);
     scenario.fails = failing;
   } else if (prefix === 'neutrality') {
     fail('fails', 'neutrality. fixtures must name the actor that refuses or disappears, e.g. "fails: bench-a"');
