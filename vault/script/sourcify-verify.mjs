@@ -1,12 +1,12 @@
-// Source verification of Crest's Sepolia deployment on Sourcify, through its API v2: no key and no account. forge
+// Source verification of Crest's Base Sepolia deployment on Sourcify, through its API v2: no key and no account. forge
 // 1.0.0's `verify-contract` calls Sourcify's removed API v1, so this sends the compile job itself (the same routes as
 // Holdback's scripts/sourcify-verify.mjs).
 //
 //   node script/sourcify-verify.mjs              check only: each deployed address's code against this checkout's build
 //   node script/sourcify-verify.mjs --submit     then send each contract's standard JSON input, and read back the match
 //
-// It reads the addresses from deployments/11155111.json and each creation transaction from broadcast/, and refuses any
-// chain but Sepolia. The input for each contract is `forge verify-contract --show-standard-json-input`, from this
+// It reads the addresses from deployments/84532.json and each creation transaction from broadcast/, and refuses any
+// chain but Base Sepolia. The input for each contract is `forge verify-contract --show-standard-json-input`, from this
 // checkout, whose build must be the one deployed. The vault implementation is created inside the factory's constructor,
 // so its creation transaction is the factory's. The RPC URL is never printed.
 //   POST /v2/verify/{chainId}/{address}   {stdJsonInput, compilerVersion, contractIdentifier, creationTransactionHash}
@@ -18,9 +18,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SEPOLIA = 11155111;
+const CHAIN = 84532;
 const SOURCIFY = 'https://sourcify.dev/server';
-const RPC = process.env.CREST_SEPOLIA_RPC || 'https://ethereum-sepolia-rpc.publicnode.com';
+const RPC = process.env.CREST_BASE_SEPOLIA_RPC || 'https://sepolia.base.org';
 const COMPILER = '0.8.28+commit.7893614a';
 const submit = process.argv.includes('--submit');
 
@@ -29,10 +29,10 @@ const rpc = async (method, params) => {
   if (r.error) throw new Error(`${method}: ${r.error.message}`);
   return r.result;
 };
-if (Number(await rpc('eth_chainId', [])) !== SEPOLIA) throw new Error('the RPC is not Sepolia: nothing is sent');
+if (Number(await rpc('eth_chainId', [])) !== CHAIN) throw new Error('the RPC is not Base Sepolia: nothing is sent');
 
-const record = JSON.parse(readFileSync(join(ROOT, 'deployments', `${SEPOLIA}.json`), 'utf8'));
-const broadcast = JSON.parse(readFileSync(join(ROOT, 'broadcast', 'Deploy.s.sol', String(SEPOLIA), 'run-latest.json'), 'utf8'));
+const record = JSON.parse(readFileSync(join(ROOT, 'deployments', `${CHAIN}.json`), 'utf8'));
+const broadcast = JSON.parse(readFileSync(join(ROOT, 'broadcast', 'Deploy.s.sol', String(CHAIN), 'run-latest.json'), 'utf8'));
 const txOf = (name) => broadcast.transactions.find((t) => t.contractName === name && t.hash)?.hash;
 const contracts = [
   { name: 'CrestFactory', id: 'src/CrestFactory.sol:CrestFactory', address: record.factory, tx: txOf('CrestFactory') },
@@ -56,10 +56,10 @@ if (!submit) { console.log('Check only. Run with --submit to send to Sourcify.')
 
 let all = true;
 for (const c of contracts) {
-  const input = JSON.parse(execFileSync('forge', ['verify-contract', c.address, c.id, '--show-standard-json-input', '--chain', 'sepolia'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+  const input = JSON.parse(execFileSync('forge', ['verify-contract', c.address, c.id, '--show-standard-json-input', '--chain', 'base-sepolia'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
   let res, body;
   for (let i = 0; i < 5; i++) {
-    res = await fetch(`${SOURCIFY}/v2/verify/${SEPOLIA}/${c.address}`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'crest-sourcify-verify' }, body: JSON.stringify({ stdJsonInput: input, compilerVersion: COMPILER, contractIdentifier: c.id, creationTransactionHash: c.tx }) });
+    res = await fetch(`${SOURCIFY}/v2/verify/${CHAIN}/${c.address}`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'crest-sourcify-verify' }, body: JSON.stringify({ stdJsonInput: input, compilerVersion: COMPILER, contractIdentifier: c.id, creationTransactionHash: c.tx }) });
     body = await res.json().catch(() => ({}));
     if (res.status !== 429 && res.status < 500) break;
     await new Promise((r) => setTimeout(r, 5000 * (i + 1)));
@@ -71,7 +71,7 @@ for (const c of contracts) {
       if (job.isJobCompleted) { if (job.error) console.log(`${c.name}: Sourcify refused: ${job.error.customCode ?? ''} ${job.error.message ?? ''}`); break; }
     }
   } else if (res.status !== 409) console.log(`${c.name}: Sourcify answered ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
-  const held = await (await fetch(`${SOURCIFY}/v2/contract/${SEPOLIA}/${c.address}`)).json();
+  const held = await (await fetch(`${SOURCIFY}/v2/contract/${CHAIN}/${c.address}`)).json();
   const exact = held.runtimeMatch === 'exact_match';
   if (!exact) all = false;
   console.log(`${c.name} ${c.address}: runtime ${held.runtimeMatch ?? 'none'}, creation ${held.creationMatch ?? 'none'}`);

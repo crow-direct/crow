@@ -13,24 +13,27 @@ import {HoldbackModule} from "../src/modules/holdback/HoldbackModule.sol";
 /// @title Deploy
 /// @notice Deploys Crest on a test network: the factory, whose constructor deploys the vault implementation, and the
 ///         Holdback module for one Holdback rules deployment, both through the public CREATE2 deployer so their
-///         addresses follow from the code alone. Refuses any chain but Sepolia and a local chain. `run` deploys
+///         addresses follow from the code alone. Refuses any chain but Base Sepolia and a local chain,
+///         and any rules contract that does not sign as Holdback 0.9. `run` deploys
 ///         whatever is not yet at its address and checks it all; `verify`, run without `--broadcast` once the deploy
 ///         is mined, checks the contracts the chain holds and only then writes `deployments/<chain id>.json`.
 /// @dev The chain is the one the RPC answers for, which is where forge signs and sends. Forge's simulated
 ///      `block.chainid` reads `chain_id` from foundry.toml (31337) whatever the RPC, so the script never trusts it
-///      [measured, 2026-11-19, forge 1.0.0]. On Sepolia the rules contract is the one in Holdback's own record at the
-///      commit the submodule pins; on a local chain it is `HOLDBACK_RULES`. `CREST_RECORD`, optional, moves the
-///      record, so a rehearsal never writes `deployments/11155111.json`. The factory's fee comes from
+///      [measured, 2026-11-19, forge 1.0.0]. On Base Sepolia the rules contract is the one in this repository's own
+///      record, `contracts/deployments/base-sepolia.json`; on a local chain it is `HOLDBACK_RULES`. `CREST_RECORD`,
+///      optional, moves the record, so a rehearsal never writes `deployments/84532.json`. The factory's fee comes from
 ///      `CREST_FEE_BPS` and `CREST_FEE_SWEEPER`, both 0 when unset; a rate above 0 needs a sweeper contract. The module
 ///      takes only the vault as the buyer (`VAULT_IS_BUYER`), and `check` refuses one that does not.
-///      Gas: on Sepolia, contract creation costs about 7 times a local or anvil-fork estimate [measured, 2026-11-19: the
-///      factory took 28.3 million gas against 4.1 million estimated]. Estimate each creation with `cast estimate`
+///      Gas: on Ethereum Sepolia, contract creation cost about 7 times a local or anvil-fork estimate [measured,
+///      2026-11-19: the factory took 28.3 million gas against 4.1 million estimated]; on Base Sepolia it is not measured. Estimate each creation with `cast estimate`
 ///      against the live RPC, which sends nothing, and pass forge a `--gas-estimate-multiplier` that covers it.
 contract Deploy is Script {
-    uint256 internal constant SEPOLIA = 11_155_111;
+    uint256 internal constant BASE_SEPOLIA = 84_532;
     uint256 internal constant LOCAL = 31_337;
     bytes32 internal constant SALT = keccak256("crest v01");
-    string internal constant HOLDBACK_SEPOLIA_RECORD = "lib/holdback/contracts/deployments/sepolia.json";
+    string internal constant RULES_RECORD = "../contracts/deployments/base-sepolia.json";
+    bytes32 internal constant RULES_NAME = keccak256("Holdback");
+    bytes32 internal constant RULES_VERSION = keccak256("0.9");
 
     error NotATestNetwork(uint256 chainId);
     error CheckFailed(string what);
@@ -51,9 +54,10 @@ contract Deploy is Script {
     function deploy(HoldbackRules rules) public returns (CrestFactory factory, HoldbackModule module) {
         uint256 chainId = _testNetwork();
         if (address(rules).code.length == 0) revert CheckFailed("no rules contract at HOLDBACK_RULES");
-        if (chainId == SEPOLIA && address(rules) != address(rulesFor(SEPOLIA))) {
-            revert CheckFailed("not the rules contract in Holdback's Sepolia record");
+        if (chainId == BASE_SEPOLIA && address(rules) != address(rulesFor(BASE_SEPOLIA))) {
+            revert CheckFailed("not the rules contract in the Base Sepolia record");
         }
+        _checkVersion(rules);
         (uint256 feeBps, address feeSweeper) = feeOf();
         if (feeBps != 0 && feeSweeper.code.length == 0) revert CheckFailed("a fee needs a sweeper contract");
         if (feeBps != 0) {
@@ -93,8 +97,8 @@ contract Deploy is Script {
     }
 
     function rulesFor(uint256 chainId) public view virtual returns (HoldbackRules) {
-        if (chainId == SEPOLIA) {
-            return HoldbackRules(vm.parseJsonAddress(vm.readFile(HOLDBACK_SEPOLIA_RECORD), ".rules"));
+        if (chainId == BASE_SEPOLIA) {
+            return HoldbackRules(vm.parseJsonAddress(vm.readFile(RULES_RECORD), ".rules"));
         }
         return HoldbackRules(vm.envOr("HOLDBACK_RULES", address(0)));
     }
@@ -131,10 +135,23 @@ contract Deploy is Script {
         if (implementation.FEE_BPS() != feeBps || implementation.FEE_SWEEPER() != feeSweeper) {
             revert CheckFailed("the factory's fee is not the one asked");
         }
+        _checkVersion(rules);
         if (address(module.RULES()) != address(rules)) revert CheckFailed("the module names another rules contract");
         if (module.payee() != rules.ERC3009_COLLECTOR()) revert CheckFailed("the module pays another collector");
         if (module.escrow() != address(rules.ESCROW())) revert CheckFailed("the module names another escrow");
         if (!module.VAULT_IS_BUYER()) revert CheckFailed("the module lets an agent's key be the buyer");
+    }
+
+    /// The module rebuilds the signed messages and the hold's expiry of one build of the rules, so it serves no other.
+    /// The version alone does not name that build: the messages changed under "0.9" before its first deploy.
+    function _checkVersion(HoldbackRules rules) internal view {
+        (, string memory name, string memory version,,,,) = rules.eip712Domain();
+        if (keccak256(bytes(name)) != RULES_NAME || keccak256(bytes(version)) != RULES_VERSION) {
+            revert CheckFailed("the rules contract is not Holdback 0.9");
+        }
+        if (address(rules).code.length != vm.getDeployedCode("HoldbackRules.sol:HoldbackRules").length) {
+            revert CheckFailed("the rules contract is not the one this module is built against");
+        }
     }
 
     function recordPath(uint256 chainId) public view virtual returns (string memory) {
@@ -143,7 +160,7 @@ contract Deploy is Script {
 
     function _testNetwork() internal returns (uint256 chainId) {
         chainId = rpcChainId();
-        if (chainId != SEPOLIA && chainId != LOCAL) revert NotATestNetwork(chainId);
+        if (chainId != BASE_SEPOLIA && chainId != LOCAL) revert NotATestNetwork(chainId);
     }
 
     function _record(CrestFactory factory, HoldbackModule module, uint256 chainId) internal {

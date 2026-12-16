@@ -315,7 +315,9 @@ contract HoldbackModuleTest is CrestBase {
         H.Terms memory t = _vterms(address(vault), buyer);
         _fundVia(t, BUYER_PK);
         uint256 afterFunding = usdc.balanceOf(address(vault));
-        vm.warp(uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         vault.reclaim(address(module), _pi(t));
         assertEq(usdc.balanceOf(address(vault)) - afterFunding, HOLD);
         module.close(t);

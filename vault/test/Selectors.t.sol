@@ -79,7 +79,7 @@ contract SelectorsTest is CrestBase {
     function test_theModulesFunctions_areExactlyTheReviewedList() public view {
         string[] memory got =
             vm.parseJsonKeys(vm.readFile("out/HoldbackModule.sol/HoldbackModule.json"), ".methodIdentifiers");
-        string[12] memory start = [
+        string[14] memory start = [
             "RULES()",
             "VAULT_IS_BUYER()",
             "agreeAndFund(",
@@ -87,10 +87,12 @@ contract SelectorsTest is CrestBase {
             "buyerMessage(bytes)",
             "close(",
             "counterpartyOf(address,address,address,address)",
-            "earlyAcceptMessage(bytes32,address,(uint8,bytes32,bytes32,uint64,bytes))",
+            "earlyAcceptMessage(bytes32,address,(uint8,bytes32,bool,bytes32,uint64,bytes))",
             "escrow()",
             "mutualMessage(",
             "payee()",
+            "principalAcceptMessage(bytes32,address,(uint8,bytes32,bool,bytes32,uint64,bytes))",
+            "principalMutualMessage(",
             "termsMessage("
         ];
         assertEq(got.length, start.length, "the module's function count changed");

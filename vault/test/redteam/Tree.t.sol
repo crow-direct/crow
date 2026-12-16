@@ -305,7 +305,10 @@ contract RedTeamTreeTest is RedTeamBase {
         assertEq(_grantOf(vault, ROOT).open, 1);
 
         H.Terms memory never = _vterms(address(vault), buyer);
-        vm.warp(uint256(never.timing.fallbackBy) + never.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(never.timing.fallbackBy) + never.timing.appealDecideSec + never.timing.rejectGraceSec
+                + rules.EXPIRY_MARGIN()
+        );
         vm.expectRevert(ICrestVault.NotOpen.selector);
         module.close(never);
         assertEq(_grantOf(vault, agentGrant).open, 1);

@@ -40,7 +40,7 @@ contract RedTeamNeutralityTest is RedTeamBase {
         H.Payout[] memory toAgent = new H.Payout[](1);
         toAgent[0] = H.Payout(buyer, PRICE);
         H.Mutual memory m = _mutualAsAgent(t, id, toAgent);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.mutualSettle(t, m, _noDelivery(), none);
 
@@ -78,7 +78,9 @@ contract RedTeamNeutralityTest is RedTeamBase {
         H.Terms memory t = _vterms(address(vault), buyer);
         bytes32 id = _fundVia(t, BUYER_PK);
         _deliver(t, id);
-        vm.warp(uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         uint256 vaultBefore = usdc.balanceOf(address(vault));
         uint256 strangerBefore = usdc.balanceOf(stranger);
 
@@ -127,7 +129,9 @@ contract RedTeamNeutralityTest is RedTeamBase {
         bytes32 id = _fundVia(t, BUYER_PK);
         vm.prank(principal);
         vault.setModule(address(module), address(0), "");
-        vm.warp(uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         uint256 vaultBefore = usdc.balanceOf(address(vault));
 
         AuthCaptureEscrow.PaymentInfo memory pi = _pi(t);
