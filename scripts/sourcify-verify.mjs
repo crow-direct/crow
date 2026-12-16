@@ -5,6 +5,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SEPOLIA = 11155111;
+export const BASE_SEPOLIA = 84532;
+const NETWORKS = { [SEPOLIA]: 'Sepolia', [BASE_SEPOLIA]: 'Base Sepolia' };
 export const LOCAL = 31337;
 export const SOURCIFY = 'https://sourcify.dev/server';
 export const USER_AGENT = 'sourcify-v2-verify/1.0';
@@ -190,19 +192,21 @@ export async function main(argv, { log = console.log, fetchImpl = fetch, pause =
     return 1;
   }
   if (chainId !== Number(record.chainId)) return say(`the RPC serves chain ${chainId}, but the record is for chain ${record.chainId}`), 1;
-  const fork = chainId === SEPOLIA && isDevNode(client);
+  const net = NETWORKS[chainId];
+  const fork = net !== undefined && isDevNode(client);
+  const contracts = CONTRACTS.filter((c) => !record.existing?.[c.name]);
   if (chainId === LOCAL && !LOOPBACK.test(a.rpc)) return say(`chain ${LOCAL} is a rehearsal on this machine only; the RPC URL is not a local RPC (http://127.0.0.1 or http://localhost)`), 1;
-  if (chainId !== SEPOLIA && chainId !== LOCAL) return say(`chain ${chainId} is not Sepolia (${SEPOLIA}), nor the local chain (${LOCAL}) for a rehearsal`), 1;
+  if (!net && chainId !== LOCAL) return say(`chain ${chainId} is not Sepolia (${SEPOLIA}) or Base Sepolia (${BASE_SEPOLIA}), nor the local chain (${LOCAL}) for a rehearsal`), 1;
   let base = SOURCIFY;
   if (a.sourcify !== undefined) {
     if (chainId !== LOCAL || !LOOPBACK.test(a.sourcify)) return say(`--sourcify names a stand-in server, on this machine and for the local chain only; Sepolia goes to ${SOURCIFY}`), 1;
     base = a.sourcify.replace(/\/$/, '');
   }
-  if (a.submit && fork) return say('this RPC is a development node forking Sepolia: its contracts do not exist on Sepolia, so nothing is sent; run without --submit'), 1;
+  if (a.submit && fork) return say(`this RPC is a development node forking ${net}: its contracts do not exist on ${net}, so nothing is sent; run without --submit`), 1;
   if (a.submit && chainId === LOCAL && a.sourcify === undefined) return say('no explorer serves the local chain: a rehearsal submits only to a stand-in named by --sourcify'), 1;
 
   if (!buildInfo) {
-    const problems = checkoutProblems(root, record.commit, { needAllSubmodules: chainId === SEPOLIA && !fork });
+    const problems = checkoutProblems(root, record.commit, { needAllSubmodules: net !== undefined && !fork });
     if (problems.length) {
       for (const p of problems) say(p);
       return 1;
@@ -217,9 +221,9 @@ export async function main(argv, { log = console.log, fetchImpl = fetch, pause =
   const built = builtFrom(buildInfo);
   const input = { language: buildInfo.input.language, sources: buildInfo.input.sources, settings: buildInfo.input.settings };
 
-  say(`checking the ${CONTRACTS.length} contracts of the record at ${record.commit} against the chain (${chainId}); nothing is sent`);
+  say(`checking the ${contracts.length} contracts of the record at ${record.commit} against the chain (${chainId}); nothing is sent`);
   const rows = [];
-  for (const c of CONTRACTS) {
+  for (const c of contracts) {
     const at = c.at(record);
     if (!at?.address || !at?.tx) return say(`the record has no address or creation transaction for ${c.name}`), 1;
     const [runtime, txn, receipt] = await Promise.all([rpc(a.rpc, 'eth_getCode', [at.address, 'latest']), rpc(a.rpc, 'eth_getTransactionByHash', [at.tx]), rpc(a.rpc, 'eth_getTransactionReceipt', [at.tx])]);

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Deploys the reviewed Holdback settlement contracts to Ethereum Sepolia, one `forge create --broadcast` per contract
-# (no `forge script`, no `cast send`), checks the deployment, and writes contracts/deployments/sepolia.json.
+# Deploys the reviewed Holdback settlement contracts to a test network, one `forge create --broadcast` per contract
+# (no `forge script`, no `cast send`), checks the deployment, and writes the network's record:
+#   Ethereum Sepolia (11155111): five contracts, contracts/deployments/sepolia.json;
+#   Base Sepolia (84532): three contracts on Coinbase's deployed escrow 1.1.0 and ERC-3009 collector, whose code must
+#   hash to the values below, contracts/deployments/base-sepolia.json (crow-spec ADR-0070).
 # With --check it deploys nothing: it re-derives the record from the chain and this checkout's build, read-only, and
-# fails unless the result equals contracts/deployments/sepolia.json.
+# fails unless the result equals the network's record.
 #
-# Refuses any chain but Sepolia (11155111): no real money, and no mainnet at any point (hard rule; D4). The deployer
+# Refuses any other chain: no real money, and no mainnet at any point (hard rule; D4). The deployer
 # is a throwaway key with no authority on chain (the contracts have no admin keys); it pays gas and nothing else.
 #
 # Usage: DEPLOY_CROSSCHECK_RPC=<second-rpc-url> contracts/script/deploy-sepolia.sh <rpc-url> <keystore-file> <password-file>
@@ -44,7 +47,16 @@
 set -euo pipefail
 
 SEPOLIA=11155111
+BASE_SEPOLIA=84532
 LOCAL=31337
+
+# Coinbase's deployment of the pinned contracts/lib/commerce-payments, version 1.1.0: every executable byte equals that
+# commit's `deploy` profile build; only the metadata hash differs (measured 2026-12-12 and 2026-12-16). The pinned
+# copy's README lists 0xBdEA0D1bcC5966192B070Fdf62aB4EF5b4420cff, which is version 1.0.0: never use it.
+COINBASE_ESCROW=0xf96815976523E00e65Be8f34cA5e64b4f41EB19c
+COINBASE_ESCROW_CODEHASH=0x33558f6cb34733174fdd6ec5ca8257834a8e4302abc08a4542f73ddf07d8702a
+COINBASE_C3009=0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88
+COINBASE_C3009_CODEHASH=0xe27322c83d2cb91d01f59fc5c86512f4ecb5e9f300ed17120d78c55fbc5fb62f
 
 # Phase one funds by ERC-3009 only (ADR-0031 §3): no Permit2 and no Permit2 collector. Multicall3 stays: the ERC-3009
 # collector is built with it, for its ERC-6492 path.
@@ -52,7 +64,8 @@ MULTICALL3=0xcA11bde05977b3631167028862bE2a173976CA11
 MULTICALL3_CODEHASH=0xd5c15df687b16f2ff992fc8d767b4216323184a2bbc6ee2f9c398c318e770891
 EXPIRY_MARGIN=86400 # T-206 review §7: one day, the value the local EVM world and the tests use
 # ADR-0032: the fallback's and the escalation's panel rounds are taken this many seconds after the last moment a
-# choice can still be made, two block slots on Sepolia. The constructor refuses 0 on any chain but the local one. This
+# choice can still be made, two block slots on Ethereum Sepolia. Base keeps 29 s: there it must exceed the chain's
+# everyday lag and the second block.timestamp cuts off, about 2 s, and the rest covers a short stall. The constructor refuses 0 on any chain but the local one. This
 # is the one place the script names it: the create line, the creation-code check, the wiring check and the record.
 BEACON_MARGIN=29
 # The gas the beacon forwards to the pairing precompile, its one constructor argument (T-528). Two pairs cost 102,900
@@ -67,7 +80,7 @@ INVALID_SIGNATURE=0x8baa579f # DrandQuicknetBeacon's InvalidSignature()
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SEPOLIA_RECORD="$ROOT/deployments/sepolia.json"
-OUT="${DEPLOY_RECORD:-$SEPOLIA_RECORD}"
+BASE_SEPOLIA_RECORD="$ROOT/deployments/base-sepolia.json"
 # The one token Crow's operators accept on each chain (T-383). A rehearsal may name another table; Sepolia may not.
 REPO_TABLE="$ROOT/../packages/settlement/evm/accepted-tokens.json"
 TABLE="${ACCEPTED_TOKENS:-$REPO_TABLE}"
@@ -199,21 +212,35 @@ rehearsal_record() {
   deployments_dir="$(cd "$ROOT/deployments" && pwd -P)" || fail "contracts/deployments is missing"
   [ "$out_dir" != "$deployments_dir" ] || fail "a rehearsal must not write or check a record in $deployments_dir; name a scratch file in DEPLOY_RECORD"
   [ ! "$OUT" -ef "$SEPOLIA_RECORD" ] || fail "a rehearsal must not write or check $SEPOLIA_RECORD"
+  [ ! "$OUT" -ef "$BASE_SEPOLIA_RECORD" ] || fail "a rehearsal must not write or check $BASE_SEPOLIA_RECORD"
 }
 
 CHAIN="$(cast chain-id --rpc-url "$RPC")" || fail "reading the chain id failed"
 # The node's own name: on chain 11155111 a development node is a fork of Sepolia, not Sepolia.
 CLIENT="$(cast client --rpc-url "$RPC" 2>/dev/null)" || CLIENT=""
 REHEARSAL=no
+NET=Sepolia
+LIVE_RECORD="$SEPOLIA_RECORD"
+FINALITY_TEXT="about 13 minutes"
+OWN_ESCROW=yes
+CREATIONS=five
+if [ "$CHAIN" = "$BASE_SEPOLIA" ]; then
+  NET="Base Sepolia"
+  LIVE_RECORD="$BASE_SEPOLIA_RECORD"
+  FINALITY_TEXT="about 22 minutes"
+  OWN_ESCROW=no
+  CREATIONS=three
+fi
+OUT="${DEPLOY_RECORD:-$LIVE_RECORD}"
 case "$CHAIN" in
-"$SEPOLIA")
+"$SEPOLIA" | "$BASE_SEPOLIA")
   if [[ "$CLIENT" =~ ^([Aa]nvil|[Hh]ardhat|[Gg]anache) ]]; then
     REHEARSAL=yes
-    rehearsal_record "a fork of Sepolia ($CLIENT)"
+    rehearsal_record "a fork of $NET ($CLIENT)"
   else
-    # A Sepolia run writes and checks the one Sepolia record.
-    [ "$OUT" = "$SEPOLIA_RECORD" ] || fail "on Sepolia the record is $SEPOLIA_RECORD; unset DEPLOY_RECORD"
-    [ "$TABLE" = "$REPO_TABLE" ] || fail "on Sepolia the accepted-token table is $REPO_TABLE; unset ACCEPTED_TOKENS"
+    # A live run writes and checks its network's one record.
+    [ "$OUT" = "$LIVE_RECORD" ] || fail "on $NET the record is $LIVE_RECORD; unset DEPLOY_RECORD"
+    [ "$TABLE" = "$REPO_TABLE" ] || fail "on $NET the accepted-token table is $REPO_TABLE; unset ACCEPTED_TOKENS"
   fi
   ;;
 "$LOCAL")
@@ -223,12 +250,12 @@ case "$CHAIN" in
   REHEARSAL=yes
   rehearsal_record "the local chain"
   ;;
-*) fail "chain id $CHAIN is not Sepolia ($SEPOLIA), nor the local chain ($LOCAL) for a rehearsal" ;;
+*) fail "chain id $CHAIN is not Sepolia ($SEPOLIA) or Base Sepolia ($BASE_SEPOLIA), nor the local chain ($LOCAL) for a rehearsal" ;;
 esac
 # The stand-ins and the knobs a rehearsal may set; Sepolia takes none of them.
 if [ "$REHEARSAL" = no ]; then
   for knob in DEPLOY_FORGE DEPLOY_FINALITY DEPLOY_POLL_SEC DEPLOY_FINALITY_WAIT_SEC SOURCIFY_URL; do
-    [ -z "${!knob:-}" ] || fail "on Sepolia $knob is not taken; unset it"
+    [ -z "${!knob:-}" ] || fail "on $NET $knob is not taken; unset it"
   done
 fi
 FORGE="${DEPLOY_FORGE:-forge}"
@@ -247,16 +274,16 @@ if [ -n "$CROSSCHECK" ]; then
   [ "$CROSS_CHAIN" = "$CHAIN" ] || fail "DEPLOY_CROSSCHECK_RPC answers chain $CROSS_CHAIN, not $CHAIN"
   CROSS_CLIENT="$(cast client --rpc-url "$CROSSCHECK" 2>/dev/null)" || CROSS_CLIENT=""
   if [ "$REHEARSAL" = no ] && [[ "$CROSS_CLIENT" =~ ^([Aa]nvil|[Hh]ardhat|[Gg]anache) ]]; then
-    fail "DEPLOY_CROSSCHECK_RPC is a development node ($CROSS_CLIENT), not Sepolia"
+    fail "DEPLOY_CROSSCHECK_RPC is a development node ($CROSS_CLIENT), not $NET"
   fi
 elif [ "$REHEARSAL" = no ] && [ "$MODE" = deploy ]; then
-  fail "a deploy on Sepolia needs DEPLOY_CROSSCHECK_RPC, a second RPC from another provider, to confirm each creation is final before the record is written"
+  fail "a deploy on $NET needs DEPLOY_CROSSCHECK_RPC, a second RPC from another provider, to confirm each creation is final before the record is written"
 fi
 # forge and cast read FOUNDRY_* and DAPP_* settings from the environment, which would build another bytecode than the
 # checkout's foundry.toml gives (red team of T-410, L5); on Sepolia none may be set but the chain id the script sets.
 if [ "$REHEARSAL" = no ]; then
   for v in $(compgen -e); do
-    case "$v" in FOUNDRY_CHAIN_ID) ;; FOUNDRY_* | DAPP_*) fail "on Sepolia $v is not taken: the build follows contracts/foundry.toml; unset it" ;; esac
+    case "$v" in FOUNDRY_CHAIN_ID) ;; FOUNDRY_* | DAPP_*) fail "on $NET $v is not taken: the build follows contracts/foundry.toml; unset it" ;; esac
   done
 fi
 # On Sepolia the checkout holds every submodule, recursively: forge's remappings come from the folders under lib, and
@@ -287,6 +314,13 @@ DIRTY="$(git -C "$ROOT" status --porcelain --untracked-files=all -- "${BUILD_INP
 
 MULTICALL3_GOT="$(codehash "$MULTICALL3")"
 [ "$MULTICALL3_GOT" = "$MULTICALL3_CODEHASH" ] || fail "unexpected code at Multicall3"
+
+if [ "$OWN_ESCROW" = no ]; then
+  for pinned in "$COINBASE_ESCROW=$COINBASE_ESCROW_CODEHASH" "$COINBASE_C3009=$COINBASE_C3009_CODEHASH"; do
+    PINNED_GOT="$(codehash "${pinned%%=*}")" || fail "hashing the code at ${pinned%%=*} failed"
+    [ "$PINNED_GOT" = "${pinned#*=}" ] || fail "the code at ${pinned%%=*} is not Coinbase's version 1.1.0: it hashes to $PINNED_GOT, expected ${pinned#*=}"
+  done
+fi
 
 # nonce_at <latest|pending>: the deployer's nonce at that block tag, in decimal.
 nonce_at() {
@@ -427,7 +461,7 @@ orphans() {
   if [ -n "$ERRFILE" ]; then rm -f "$ERRFILE"; fi
   if [ -n "${TMP_RECORD:-}" ] && [ "$RECORD_WRITTEN" = no ]; then rm -f "$TMP_RECORD"; fi
   if [ "$MODE" = deploy ] && [ "$RECORD_WRITTEN" = no ] && { [ -n "$CREATED_LIST" ] || [ -n "$IN_FLIGHT" ]; }; then
-    echo "deploy-sepolia: the run stopped before the record was written; nothing was written to $OUT. These contracts are on chain $CHAIN and unused (orphans); a rerun deploys all five anew:" >&2
+    echo "deploy-sepolia: the run stopped before the record was written; nothing was written to $OUT. These contracts are on chain $CHAIN and unused (orphans); a rerun deploys all $CREATIONS anew:" >&2
     for item in $CREATED_LIST; do echo "deploy-sepolia:   ${item%%=*} ${item#*=}" | sed 's/@/ in /' >&2; done
     # A send that had not settled may still be mined: its address follows from the deployer and the nonce.
     if [ -n "$IN_FLIGHT" ]; then echo "deploy-sepolia:   possibly, once mined: $IN_FLIGHT; its send had not settled" >&2; fi
@@ -450,10 +484,14 @@ if [ "$MODE" = deploy ]; then
   settle_nonce "$START_NONCE"
   NEXT_NONCE="$START_NONCE"
   LAST_BLOCK=0
-  create AuthCaptureEscrow "$ESCROW_ID"
-  ESCROW="$CREATED_ADDRESS" ESCROW_TX="$CREATED_TX"
-  create ERC3009PaymentCollector "$C3009_ID" 'constructor(address,address)' "$ESCROW" "$MULTICALL3"
-  C3009="$CREATED_ADDRESS" C3009_TX="$CREATED_TX"
+  if [ "$OWN_ESCROW" = yes ]; then
+    create AuthCaptureEscrow "$ESCROW_ID"
+    ESCROW="$CREATED_ADDRESS" ESCROW_TX="$CREATED_TX"
+    create ERC3009PaymentCollector "$C3009_ID" 'constructor(address,address)' "$ESCROW" "$MULTICALL3"
+    C3009="$CREATED_ADDRESS" C3009_TX="$CREATED_TX"
+  else
+    ESCROW="$COINBASE_ESCROW" C3009="$COINBASE_C3009"
+  fi
   create DrandQuicknetBeacon "$BEACON_ID" 'constructor(uint256)' "$PAIRING_GAS"
   BEACON="$CREATED_ADDRESS" BEACON_TX="$CREATED_TX"
   # The demo's open-mint test token. A deployment serves one token, fixed in the rules contract's constructor
@@ -463,7 +501,7 @@ if [ "$MODE" = deploy ]; then
   create HoldbackRules "$RULES_ID" 'constructor(address,address,uint64,address,address,uint64)' "$ESCROW" "$C3009" "$EXPIRY_MARGIN" "$BEACON" "$TOKEN" "$BEACON_MARGIN"
   RULES="$CREATED_ADDRESS" RULES_TX="$CREATED_TX"
   # The record pins these five, so it waits until the chain cannot drop them: the last creation's block finalized.
-  echo "deploy-sepolia: waiting until block $LAST_BLOCK is $FINALITY before the checks and the record (about 13 minutes on Sepolia)"
+  echo "deploy-sepolia: waiting until block $LAST_BLOCK is $FINALITY before the checks and the record ($FINALITY_TEXT on $NET)"
   WAIT_UNTIL=$((SECONDS + FINALITY_WAIT_SEC))
   NEXT_NOTE=$((SECONDS + 60))
   while :; do
@@ -502,12 +540,16 @@ if [ "$MODE" = deploy ]; then
         fail "the second RPC does not show $c_tx creating $c_address; nothing was written"
     fi
   done
-  if [ -n "$CROSSCHECK" ]; then echo "deploy-sepolia: the second RPC holds all five creations in the same blocks, at or below its $FINALITY block"; fi
+  if [ -n "$CROSSCHECK" ]; then echo "deploy-sepolia: the second RPC holds all $CREATIONS creations in the same blocks, at or below its $FINALITY block"; fi
 else
-  ESCROW="$(field .contracts.AuthCaptureEscrow.address)"
-  ESCROW_TX="$(field .contracts.AuthCaptureEscrow.tx)"
-  C3009="$(field .contracts.ERC3009PaymentCollector.address)"
-  C3009_TX="$(field .contracts.ERC3009PaymentCollector.tx)"
+  if [ "$OWN_ESCROW" = yes ]; then
+    ESCROW="$(field .contracts.AuthCaptureEscrow.address)"
+    ESCROW_TX="$(field .contracts.AuthCaptureEscrow.tx)"
+    C3009="$(field .contracts.ERC3009PaymentCollector.address)"
+    C3009_TX="$(field .contracts.ERC3009PaymentCollector.tx)"
+  else
+    ESCROW="$COINBASE_ESCROW" C3009="$COINBASE_C3009"
+  fi
   BEACON="$(field .contracts.DrandQuicknetBeacon.address)"
   BEACON_TX="$(field .contracts.DrandQuicknetBeacon.tx)"
   RULES="$(field .contracts.HoldbackRules.address)"
@@ -519,18 +561,25 @@ else
 fi
 
 # Each transaction succeeded, came from the deployer, and carried this build's creation code and arguments.
-ESCROW_BLOCK="$(mined "$ESCROW_TX" "$ESCROW")"
-C3009_BLOCK="$(mined "$C3009_TX" "$C3009")"
 BEACON_BLOCK="$(mined "$BEACON_TX" "$BEACON")"
+FIRST_BLOCK="$BEACON_BLOCK"
+ESCROW_BLOCK="" C3009_BLOCK=""
+if [ "$OWN_ESCROW" = yes ]; then
+  ESCROW_BLOCK="$(mined "$ESCROW_TX" "$ESCROW")"
+  C3009_BLOCK="$(mined "$C3009_TX" "$C3009")"
+  FIRST_BLOCK="$ESCROW_BLOCK"
+fi
 RULES_BLOCK="$(mined "$RULES_TX" "$RULES")"
 if [ "$MODE" = deploy ]; then
   # Read again after the wait: each creation sits at or below the finalized block, where the record will pin it.
-  for b in "$ESCROW_BLOCK" "$C3009_BLOCK" "$BEACON_BLOCK" "$RULES_BLOCK"; do
+  for b in $ESCROW_BLOCK $C3009_BLOCK "$BEACON_BLOCK" "$RULES_BLOCK"; do
     [ "$b" -le "$FINAL_BLOCK" ] || fail "a creation now sits in block $b, past the $FINALITY block $FINAL_BLOCK: the chain moved under the run; nothing was written"
   done
 fi
-creation_matches "$ESCROW_ID" "$ESCROW_TX"
-creation_matches "$C3009_ID" "$C3009_TX" 'constructor(address,address)' "$ESCROW" "$MULTICALL3"
+if [ "$OWN_ESCROW" = yes ]; then
+  creation_matches "$ESCROW_ID" "$ESCROW_TX"
+  creation_matches "$C3009_ID" "$C3009_TX" 'constructor(address,address)' "$ESCROW" "$MULTICALL3"
+fi
 creation_matches "$BEACON_ID" "$BEACON_TX" 'constructor(uint256)' "$PAIRING_GAS"
 creation_matches "$RULES_ID" "$RULES_TX" 'constructor(address,address,uint64,address,address,uint64)' \
   "$ESCROW" "$C3009" "$EXPIRY_MARGIN" "$BEACON" "$TOKEN" "$BEACON_MARGIN"
@@ -551,9 +600,13 @@ expect "rules curesOf" 0 call "$RULES" 'curesOf(bytes32)(uint32)' 0x000000000000
 TOKEN_CODE="$(cast code "$TOKEN" --rpc-url "$RPC")" || fail "reading the code at the token $TOKEN failed"
 [ "$TOKEN_CODE" != 0x ] || fail "no contract at the token address $TOKEN: no deal could fund"
 TABLE_TOKEN="$(jq -r --arg chain "$CHAIN" 'if has($chain) then (.[$chain].address // "none") else "" end' "$TABLE")" || fail "reading the accepted-token table $TABLE failed"
-# Only a chain with no entry skips the table, and Sepolia must have one (review of PR 423, M4).
+# Only the local chain may have no entry (review of PR 423, M4), and a network whose first deployment creates the token
+# the entry will name.
 ADDRESS_FORM='^0x[0-9a-fA-F]{40}$'
-if [ "$CHAIN" = "$SEPOLIA" ] && [ -z "$TABLE_TOKEN" ]; then fail "the accepted-token table $TABLE has no entry for Sepolia"; fi
+if [ "$CHAIN" != "$LOCAL" ] && [ -z "$TABLE_TOKEN" ]; then
+  if [ "$MODE" = check ] || [ -e "$LIVE_RECORD" ]; then fail "the accepted-token table $TABLE has no entry for $NET"; fi
+  echo "deploy-sepolia: the accepted-token table has no entry for $NET yet; add $TOKEN under \"$CHAIN\" in $TABLE before --check"
+fi
 if [ -n "$TABLE_TOKEN" ] && ! [[ "$TABLE_TOKEN" =~ $ADDRESS_FORM ]]; then fail "the accepted-token table's entry for chain $CHAIN names no address"; fi
 TOKEN_LOWER="$(tr '[:upper:]' '[:lower:]' <<<"$TOKEN")"
 TABLE_LOWER="$(tr '[:upper:]' '[:lower:]' <<<"$TABLE_TOKEN")"
@@ -613,21 +666,36 @@ fi
 
 # When the deployment happened: the first creation's block time, in UTC. The dated copy of this record is named by it
 # (scripts/record-copies.mjs keep), so two deployments on one day get two names.
-DEPLOYED_TS="$(cast block "$ESCROW_BLOCK" --field timestamp --rpc-url "$RPC")" || fail "reading block $ESCROW_BLOCK failed"
+DEPLOYED_TS="$(cast block "$FIRST_BLOCK" --field timestamp --rpc-url "$RPC")" || fail "reading block $FIRST_BLOCK failed"
 DEPLOYED_TS="$(cast to-dec "$DEPLOYED_TS")" || fail "bad block time $DEPLOYED_TS"
 DEPLOYED_AT="$(jq -rn --argjson t "$DEPLOYED_TS" '$t | todate')" || fail "formatting the block time failed"
 
 SETTINGS_RAW="$(forge config --root "$ROOT" --json)"
 SETTINGS="$(jq -e '{solc: .solc, viaIR: .via_ir, optimizer: .optimizer, optimizerRuns: .optimizer_runs, evmVersion: .evm_version}' <<<"$SETTINGS_RAW")"
 
+if [ "$OWN_ESCROW" = yes ]; then
+  ESCROW_JSON="$(jq -n --arg escrow "$ESCROW" --arg escrowTx "$ESCROW_TX" --argjson escrowBlock "$ESCROW_BLOCK" \
+    --arg tokenStoreImplementation "$TOKEN_STORE_IMPL" --arg multicall "$MULTICALL3" \
+    --arg c3009 "$C3009" --arg c3009Tx "$C3009_TX" --argjson c3009Block "$C3009_BLOCK" \
+    '{contracts: {
+      AuthCaptureEscrow: {address: $escrow, tx: $escrowTx, block: $escrowBlock, args: [],
+        tokenStoreImplementation: $tokenStoreImplementation},
+      ERC3009PaymentCollector: {address: $c3009, tx: $c3009Tx, block: $c3009Block, args: [$escrow, $multicall]}}}')"
+else
+  ESCROW_JSON="$(jq -n --arg escrow "$ESCROW" --arg escrowHash "$COINBASE_ESCROW_CODEHASH" \
+    --arg tokenStoreImplementation "$TOKEN_STORE_IMPL" --arg c3009 "$C3009" --arg c3009Hash "$COINBASE_C3009_CODEHASH" \
+    '{contracts: {}, existing: {
+      AuthCaptureEscrow: {address: $escrow, codeHash: $escrowHash, deployedBy: "Coinbase", version: "1.1.0",
+        tokenStoreImplementation: $tokenStoreImplementation},
+      ERC3009PaymentCollector: {address: $c3009, codeHash: $c3009Hash, deployedBy: "Coinbase", version: "1.1.0"}}}')"
+fi
+
 RECORD="$(jq -n \
   --arg commit "$COMMIT" \
   --arg deployer "$DEPLOYER" \
   --argjson compiler "$SETTINGS" \
-  --argjson fromBlock "$ESCROW_BLOCK" --arg deployedAt "$DEPLOYED_AT" \
-  --arg escrow "$ESCROW" --arg escrowTx "$ESCROW_TX" --argjson escrowBlock "$ESCROW_BLOCK" \
-  --arg tokenStoreImplementation "$TOKEN_STORE_IMPL" \
-  --arg c3009 "$C3009" --arg c3009Tx "$C3009_TX" --argjson c3009Block "$C3009_BLOCK" \
+  --argjson fromBlock "$FIRST_BLOCK" --arg deployedAt "$DEPLOYED_AT" \
+  --arg escrow "$ESCROW" --arg c3009 "$C3009" --argjson escrowJson "$ESCROW_JSON" \
   --arg beacon "$BEACON" --arg beaconTx "$BEACON_TX" --argjson beaconBlock "$BEACON_BLOCK" \
   --arg rules "$RULES" --arg rulesTx "$RULES_TX" --argjson rulesBlock "$RULES_BLOCK" \
   --arg value1000 "$VALUE_1000" --arg beaconCodeHash "$BEACON_CODEHASH" \
@@ -659,15 +727,12 @@ RECORD="$(jq -n \
       beaconRefusesOutsideG1: true,
       beaconRefusesAnotherRound: true
     },
-    contracts: {
-      AuthCaptureEscrow: {address: $escrow, tx: $escrowTx, block: $escrowBlock, args: [],
-        tokenStoreImplementation: $tokenStoreImplementation},
-      ERC3009PaymentCollector: {address: $c3009, tx: $c3009Tx, block: $c3009Block, args: [$escrow, $multicall]},
+    contracts: ($escrowJson.contracts + {
       DrandQuicknetBeacon: {address: $beacon, tx: $beaconTx, block: $beaconBlock, args: [($pairingGas | tostring)]},
       HoldbackRules: {address: $rules, tx: $rulesTx, block: $rulesBlock,
         args: [$escrow, $c3009, ($expiryMarginSec | tostring), $beacon, $tokenAddress, ($beaconMarginSec | tostring)]}
-    }
-  }')"
+    })
+  } + ($escrowJson | del(.contracts))')"
 
 # verify_all: the five contracts on Sourcify, through its API v2, by the committed tool (T-410). It checks each
 # contract against the chain first and sends nothing unless all five are exact; VERIFY_DRY_RUN=1 stops it there. A
@@ -685,8 +750,8 @@ verify_all() {
   if [ "$CHAIN" = "$LOCAL" ] && [ -z "${SOURCIFY_URL:-}" ]; then
     fail "no explorer serves the local chain; a rehearsal runs --verify with VERIFY_DRY_RUN=1, or SOURCIFY_URL names a stand-in"
   fi
-  node "$tool" "${args[@]}" --submit || fail "Sourcify verification did not end in five exact matches: read the lines above"
-  echo "deploy-sepolia: the five contracts are an exact match on Sourcify"
+  node "$tool" "${args[@]}" --submit || fail "Sourcify verification did not end in $CREATIONS exact matches: read the lines above"
+  echo "deploy-sepolia: the $CREATIONS contracts are an exact match on Sourcify"
 }
 
 if [ "$MODE" = check ]; then
