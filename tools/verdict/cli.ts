@@ -6,7 +6,7 @@ import {
   type AcceptanceSpec, type Judge, type Send, type SignedVerdictFile, type VerdictTerms,
 } from '../../examples/signed-verdict.ts';
 import { checkFile, main as checkMain } from './check.ts';
-import { mark, row } from './show.ts';
+import { ALONE_NOTE, madeAlone, mark, row } from './show.ts';
 
 const ME = 'node verdict.mjs';
 const LIVE_API = 'https://api.crow.direct';
@@ -41,7 +41,7 @@ export const USAGE = [
 ].join('\n');
 
 export const SAMPLE_REQUEST = {
-  work: 'Say here what the file must be, so that a reader who sees only this text and the file can judge it. Example: a written summary of the attached meeting notes, at most one page.',
+  work: 'Say here what the file must be, so that a reader who sees only this text and the file can judge it. Example: a written summary of the meeting notes below, at most one page. The notes: <paste them here>',
   format: 'text/markdown',
   criteria: [
     { weight: 60, text: 'Say here one thing the judges score. Example: the summary names every decision in the notes.' },
@@ -172,6 +172,7 @@ function termsLines(t: VerdictTerms): string[] {
     ...row('Judge', t.adjudicator),
     ...row('Buyer', t.buyer),
     ...row('Seller', t.seller),
+    ...(t.deliverable.notes === undefined ? [] : row('Note', t.deliverable.notes)),
     ...facts.flatMap((f) => row('Warning', `${f.where}: ${f.why}.`)),
     ...(facts.length ? row('', OUTSIDE_FACTS_ADVICE) : []),
   ];
@@ -205,9 +206,9 @@ function keyFor(role: Role): Side {
 
 const ALONE = 'ONE PERSON, BOTH KEYS. You are trying it alone, so the verdict shows what the judges said. It does not show that two people agreed.';
 const PAIR = (role: Role) => `TWO PEOPLE. You are the ${role}, and you hold the ${role}'s key only. The other person holds theirs.`;
-const modeLine = (t: Pick<VerdictTerms, 'buyer' | 'seller'>, role: Role) => {
+const modeLine = (t: VerdictTerms, role: Role) => {
   const mine = new Set(heldKeys().map((h) => h.side.address));
-  return mine.has(t.buyer) && mine.has(t.seller) ? ALONE : PAIR(role);
+  return madeAlone({ terms: t }) || (mine.has(t.buyer) && mine.has(t.seller)) ? ALONE : PAIR(role);
 };
 
 interface TermsFile {
@@ -255,14 +256,14 @@ function stopForYes(io: Io, argv: readonly string[], what: string): number {
   return 3;
 }
 
-async function draft(request: string, path: string, buyerOf: () => Pick<Side, 'address' | 'encryptionPublicKey'>, sellerOf: () => Side, io: Io) {
+async function draft(request: string, path: string, buyerOf: () => Pick<Side, 'address' | 'encryptionPublicKey'>, sellerOf: () => Side, io: Io, notes?: string) {
   const r = requestFrom(jsonAt(request));
   const { judge, now } = await service(io);
   if (r.attempts > judge.maxAttempts) throw new Stop(`the request asks for ${r.attempts} attempts, and the service takes at most ${judge.maxAttempts}: lower "attempts"`);
   const work = bytesAt(path);
   const file = fileResult(work, r, judge.maxWorkBytes);
   return { r, judge, work, file, make: () => {
-    const drafted = draftTerms({ buyer: buyerOf() as Side, seller: sellerOf(), judge, now, attempts: r.attempts, minutes: r.minutes, deliverable: { kind: 'document', description: r.description, format: r.format }, acceptance: r.acceptance });
+    const drafted = draftTerms({ buyer: buyerOf() as Side, seller: sellerOf(), judge, now, attempts: r.attempts, minutes: r.minutes, deliverable: { kind: 'document', description: r.description, format: r.format, ...(notes === undefined ? {} : { notes }) }, acceptance: r.acceptance });
     const read = parseVerdictTerms(drafted);
     if (!read.ok) throw new Stop(`the request cannot be used: ${plain(read.error.detail, 300)}`);
     return drafted;
@@ -402,7 +403,7 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
   if (name === 'alone' && takes(2)) {
     if (yes && existsSync('terms.json')) throw new Stop('terms.json is there already: to send the same file again use "send", or move it away for new terms');
     if (heldKeys().length === 1) throw new Stop(`${KEYS} here holds the key of one side of a two-person verdict: try it alone in a new folder`);
-    const d = await draft(a!, b!, () => (yes ? keyFor('buyer') : new Side()), () => (yes ? keyFor('seller') : new Side()), io);
+    const d = await draft(a!, b!, () => (yes ? keyFor('buyer') : new Side()), () => (yes ? keyFor('seller') : new Side()), io, ALONE_NOTE);
     if (!d.file.ok) return (all(io, d.file.lines), 1);
     const terms = d.make();
     io.say(ALONE);

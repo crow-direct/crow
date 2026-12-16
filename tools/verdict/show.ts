@@ -43,4 +43,7 @@ export function judgeLines(f: Pick<SignedVerdictFile, 'record' | 'terms'>): stri
   return out;
 }
 
+export const ALONE_NOTE = 'One person held both keys. They made this verdict alone, to try the tool.';
+export const madeAlone = (f: Pick<SignedVerdictFile, 'terms'>): boolean => 'deliverable' in f.terms && f.terms.deliverable.notes === ALONE_NOTE;
+
 export const standIns = (f: Pick<SignedVerdictFile, 'record'>): boolean => f.record.panel.members.some((m) => m.model.startsWith('placeholder-'));

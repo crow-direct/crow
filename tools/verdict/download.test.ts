@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startSimWorld, type SimWorld } from '../../apps/operator/src/index.ts';
+import { startSimWorld, type SimWorld } from '../../apps/operator/dist/index.js';
 import { noticeLines, SAMPLE_REQUEST } from './cli.ts';
 import { judgeLists } from '../../examples/signed-verdict.ts';
 
@@ -76,6 +76,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
 
     const [a, b] = [buyer, seller].map((p) => JSON.parse(readFileSync(join(p.dir, verdictIn(p.dir)), 'utf8')));
     expect(a.verdict).toEqual(b.verdict);
+    expect(await ok(buyer, 0, 'check', verdictIn(buyer.dir))).not.toContain('ONE PERSON');
     expect(keysIn(buyer.dir)).toHaveLength(1);
     expect(keysIn(seller.dir)).toHaveLength(1);
     const shared = ['buyer.card.json', 'terms.json'].map((f) => readFileSync(join(buyer.dir, f), 'utf8'));
@@ -93,10 +94,14 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     expect((await me.run(['read', 'terms.json'])).out).toContain('ONE PERSON, BOTH KEYS');
     const nowhere = 'http://127.0.0.1:9';
     const file = verdictIn(me.dir);
-    expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 0, out: expect.stringMatching(/CHECKS OUT[\s\S]*the work you gave is the work that was judged/) });
+    expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 0, out: expect.stringMatching(/CHECKS OUT\n {3}ONE PERSON {3}held both keys, and the signed terms say so[\s\S]*the work you gave is the work that was judged/) });
     expect((await me.run(['check', file, '--work', 'other.md'], nowhere)).code).toBe(1);
     writeFileSync(join(me.dir, 'forged.json'), readFileSync(join(me.dir, file), 'utf8').replace('"outcome": "accept"', '"outcome": "reject"'));
     expect((await me.run(['check', 'forged.json'], nowhere)).code).toBe(1);
+    const unmarked = JSON.parse(readFileSync(join(me.dir, file), 'utf8'));
+    delete unmarked.terms.deliverable.notes;
+    writeFileSync(join(me.dir, 'unmarked.json'), JSON.stringify(unmarked));
+    expect(await me.run(['check', 'unmarked.json'], nowhere)).toMatchObject({ code: 1, out: expect.stringContaining('did not sign these terms') });
   }, 60_000);
 
   it.each<[string, object, string | Uint8Array, RegExp, number]>([
