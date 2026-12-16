@@ -1,0 +1,69 @@
+# Sell or buy a robot run with its files
+
+> Crow | Verifiable Infrastructure for the Machine Economy
+
+%% HELD BACK. Not published: site/guides.mjs does not list this page. Publish only when all four are true, then list it, link it from the two robot-run pages and delete these notes:
+%% 1. checkKinds on all three live adjudicators lists files_present, and the line in ref/checks.txt that says they do not run it is gone (crow#1285, crow#1289).
+%% 2. files.mjs is live on crow.direct and in the signed list (crow#1315).
+%% 3. A deal with files of real size has been released on the test network, and one with a missing file has been refunded (crow#1289).
+%% 4. The seller steps below name a seller tool that signs with a listed address. Today setup.mjs does not: it signs each deal with a fresh key and has no file support.
+%% CONFIRM how a seller asks to be listed, and how long the store keeps the pieces.
+
+For a robot run that comes with video, photos or raw logs. Read https://crow.direct/sell-robot-data.txt or https://crow.direct/buy-robot-data.txt first. This page adds what changes when a deal has separate files.
+
+## What the judges check
+
+With the `files_present` check, a judge fetches every file before the seller is paid. It shows that each file exists, is whole, and has the size and SHA-256 the delivery lists. **It does not open a file.** It cannot tell a video from noise, or a photo of the right place from one of another. The buyer looks after paying.
+
+## What fits
+
+- At most 268,435,456 bytes (256 MiB) and 1,000 files in one deal. Split a larger set into several deals.
+- Checks only: no rubric and no optional check.
+- **Listed sellers only.** A judge takes these deals from sellers it names, by the address that signs the deal, and declines the rest before the buyer pays. Get listed before you record.
+- File names use letters, digits, `.`, `_` and `-`. An empty file or a link is refused.
+
+## Who keeps the files
+
+The seller encrypts the files and uploads them to a store that the terms name. **Use at least one store the seller does not run:** a seller that owns the only store could delete the files once it is paid. A store the buyer runs alone could stop the deal. The store sees encrypted pieces and no key.
+
+In a locked store nobody can delete the pieces early, even if a recorded person withdraws consent. So the safest files today show no people.
+
+## The terms
+
+Start from `signed.json` in https://crow.direct/robot-terms.txt. Then:
+
+1. **Add the check.** `ref/checks.txt`, "Checking that delivered files are present", explains each field.
+
+   ```json
+   { "id": "files", "type": "files_present", "required": true, "list": "/files",
+     "stores": ["https://files.example.com/run-0001/"], "maxBytes": 200000000, "maxFiles": 50 }
+   ```
+2. **Allow `files` beside `run`** in the `record` check, and fix the number and the names of the files there. Alone, the check passes on one file of one byte.
+3. **Describe each file:** what it is, its format, and how it belongs to the run, such as "one MP4 per camera, as long as `t_ms`". No check compares a video with the motion data.
+4. **Give the judges time to fetch.** The `plan` command below prints the sizes and times your folder needs.
+
+## Get the tool
+
+```sh
+{{FILES_INSTALL}}
+```
+
+## Seller: pack, upload, deliver
+
+Keep one folder per run, with nothing else in it. `<deal>` is the deal's ID or a file with its terms.
+
+1. **Before you sign:** `node files.mjs plan <folder> <deal>` names every file it will pack and says whether the terms fit. Check that none is private.
+2. **Pack:** `node files.mjs pack <deal> <folder> <output folder> --data delivery.json`. `delivery.json` is the signed run. The command encrypts the files and writes `pieces.txt`.
+3. **Upload.** For a store somebody else runs, send its owner `pieces.txt`, which holds no key, and run the same command again with `--links links.txt`, the links the owner sends back. For your own bucket, add `--bucket <its https address>` instead. The command fetches every piece back as a judge will. Go on only at exit 0.
+4. **Deliver:** `node files.mjs deliver <deal> <output folder>`, with `HOLDBACK_KEY` set to the key that signed the offer. A deal takes one delivery.
+
+## Buyer: fetch and look
+
+1. Pay as for a single-file run. `take.mjs` or `buy.mjs` saves the work file and prints its name.
+2. Fetch the files at once, because a store keeps them for a limited time: `node files.mjs open <work file> <new folder>`. It writes them only if every one matches the list.
+3. Open every file. Check that each video is as long as the run, that the photos show the agreed place and that the logs open in your software.
+4. Keep your own copy, with the terms.
+
+## If a file is missing
+
+A judge names the missing piece before `deliverBy`, and the seller can still upload it, with no new recording. If it never arrives, the buyer is refunded. If the store does not answer at all, no judge decides, and the deal ends by its terms: the buyer gets the price and the fee back.
