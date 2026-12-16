@@ -83,7 +83,7 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc' });
     const d = anvil.deployment;
     chain = new LiveChain({
-      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin) },
+      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure },
       rpcUrls: [anvil.rpcUrl], relayerKey: testActor('rewrite-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50,
     });
     const estimate = chain.publicClient.estimateGas;
