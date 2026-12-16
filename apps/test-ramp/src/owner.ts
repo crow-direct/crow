@@ -125,7 +125,7 @@ export interface OwnerConfig {
   topUpWei: bigint;
   hourlyCapWei?: bigint;
   factoryFromBlock?: bigint;
-  vaultIndex?: { initial: Address[]; save(vaults: Address[]): void };
+  vaultIndex?: { initial: Address[]; save(vaults: Address[]): void; scanned?: number; saveScanned?(block: number): void };
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
   agentGasWei?: bigint;
   gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
@@ -243,7 +243,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     else pending.delete(hash);
     cfg.pendingOps?.save(hash, entry);
   };
-  const known = { vaults: new Set<Address>(cfg.vaultIndex?.initial ?? []), scanned: (cfg.factoryFromBlock ?? 0n) - 1n };
+  const known = { vaults: new Set<Address>(cfg.vaultIndex?.initial ?? []), scanned: BigInt(Math.max(cfg.vaultIndex?.scanned ?? -1, Number(cfg.factoryFromBlock ?? 0n) - 1)) };
 
   const agents = new Set<string>((cfg.agentIndex?.initial ?? []).map((a) => a.toLowerCase()));
   const lastGas = new Map<string, number>(Object.entries(cfg.gasLog?.initial ?? {}));
@@ -256,6 +256,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   };
 
   const vaultsFromFactory = async (): Promise<Address[]> => {
+    const before = known.scanned;
     const head = await reader.getBlockNumber().catch(() => known.scanned);
     for (let from = known.scanned + 1n; from <= head; from += LOG_SPAN) {
       const to = from + LOG_SPAN - 1n > head ? head : from + LOG_SPAN - 1n;
@@ -268,6 +269,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       for (const l of logs) if (l.args.vault && l.args.token?.toLowerCase() === cfg.token.toLowerCase()) remember(l.args.vault);
       known.scanned = to;
     }
+    if (known.scanned > before) cfg.vaultIndex?.saveScanned?.(Number(known.scanned));
     return [...known.vaults];
   };
 

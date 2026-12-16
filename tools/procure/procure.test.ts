@@ -498,10 +498,10 @@ describe('setup', () => {
 
 describe('test chains only', () => {
   it('refuses an RPC that answers mainnet, Gnosis or a chain agent.json does not name', () => {
-    expect(testChainProblem(1, 11155111)).toMatch(/runs only on a local chain/);
-    expect(testChainProblem(100, 11155111)).toMatch(/runs only on a local chain/);
-    expect(testChainProblem(31337, 11155111)).toMatch(/agent.json names chain 11155111/);
-    expect(testChainProblem(11155111, 11155111)).toBeNull();
+    expect(testChainProblem(1, 84532)).toMatch(/runs only on a local chain/);
+    expect(testChainProblem(100, 84532)).toMatch(/runs only on a local chain/);
+    expect(testChainProblem(31337, 84532)).toMatch(/agent.json names chain 84532/);
+    expect(testChainProblem(84532, 84532)).toBeNull();
     expect(testChainProblem(31337, 31337)).toBeNull();
   });
 });
@@ -1965,7 +1965,7 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
   const accounts = (): Promise<J> => import(req.resolve('viem/accounts'));
   const VAULT = '0x65cc00000000000000000000000000000000a241';
   const TOKEN = `0x${'7c'.repeat(20)}`;
-  const DOMAIN = { name: 'Holdback' as const, version: '0.9', chainId: 11155111, verifyingContract: `0x${'4b'.repeat(20)}` as `0x${string}` };
+  const DOMAIN = { name: 'Holdback' as const, version: '0.9', chainId: 84532, verifyingContract: `0x${'4b'.repeat(20)}` as `0x${string}` };
   const SELLER_KEY = `0x${'51'.repeat(32)}` as const;
   const OTHER_KEY = `0x${'52'.repeat(32)}` as const;
   const NOW_MS = Date.parse('2026-12-10T12:00:00Z');
@@ -2005,7 +2005,7 @@ describe('a refund by agreement before delivery (interim for crow#1159)', () => 
       ['a released key', async () => ({ d: await deal({ releaseKey: true }) }), /^key: /],
       ['a named delivery', async () => ({ d: await deal({ deliveryHash: `0x${'de'.repeat(32)}` }) }), /^delivery: /],
       ['a wrong signer', async () => ({ d: await deal({ key: OTHER_KEY }) }), /^signer: the seller's signature recovers to 0x[0-9a-f]{40}, not the terms' seller/],
-      ['a wrong domain', async () => ({ d: await deal({ domain: { ...DOMAIN, chainId: 1 } }) }), /^signer: .*under the pinned domain \(chain 11155111/],
+      ['a wrong domain', async () => ({ d: await deal({ domain: { ...DOMAIN, chainId: 1 } }) }), /^signer: .*under the pinned domain \(chain 84532/],
       ['a wrong digest: a field changed after the seller signed', async () => ({ d: await deal({ edit: (s) => { s.expiresAt = '2026-12-11T11:00:01Z'; } }) }), /^signer: /],
       ['a deal that is not Held', async () => ({ d: other, s: { states: ['Held', 'Delivered'] } }), /^state: the operators read Held, Delivered, not Held at each of 2/],
       ['an operator that cannot be read', async () => ({ d: other, s: { states: ['Held'], terms: [other.terms] } }), /^state: .*not Held at each of 2/],

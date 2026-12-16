@@ -64,7 +64,7 @@ async function setup() {
   const rpc = env('CREST_RPC');
   const pub = v.createPublicClient({ transport: v.http(rpc, { retryCount: 6, retryDelay: 1500 }) });
   const chainId = await pub.getChainId();
-  if (![31337, 11155111].includes(chainId)) throw new Error(`the RPC answers chain ${chainId}: this runs only on a local chain (31337) or Sepolia (11155111)`);
+  if (![31337, 84532].includes(chainId)) throw new Error(`the RPC answers chain ${chainId}: this runs only on a local chain (31337) or Base Sepolia (84532)`);
   if (process.env['CREST_BUYER'] !== 'vault') throw new Error('CREST_BUYER must be vault: the vault is the deal\'s buyer');
   const keyFile = JSON.parse(readFileSync(env('CREST_KEY_FILE'), 'utf8')) as { privateKey: `0x${string}` };
   const dealSecret = String(JSON.parse(readFileSync(env('CREST_DEAL_KEY_FILE'), 'utf8')).encryptionSecretKey ?? '');

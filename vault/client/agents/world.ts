@@ -53,7 +53,7 @@ export interface LocalWorld {
 
 const crestArtifact = (name: string): { abi: J[]; bytecode: { object: string } } => JSON.parse(readFileSync(new URL(`../../out/${name}.sol/${name}.json`, import.meta.url), 'utf8'));
 
-export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l: string) => void } = {}): Promise<LocalWorld> {
+export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l: string) => void; rpcUrl?: string } = {}): Promise<LocalWorld> {
   const root = holdbackRoot();
   const say = o.log ?? (() => {});
   const v = await viem();
@@ -67,7 +67,7 @@ export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l:
   const errors: string[] = [];
   try {
     say('Starting anvil with Holdback\'s contracts.');
-    const anvil = await EvmWorld.start(`${root}/`, { blockTimeSec: 1, token: 'test-usdc' });
+    const anvil = await EvmWorld.start(`${root}/`, { blockTimeSec: 1, token: 'test-usdc', ...(o.rpcUrl ? { rpcUrl: o.rpcUrl } : {}) });
     closers.push(() => anvil.stop());
     if (MAINNET_CHAIN_IDS.includes(anvil.chainId)) throw new Error('a mainnet chain ID: refused');
     const d = anvil.deployment;
@@ -129,7 +129,7 @@ export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l:
     // Since Crest PR 8 the factory takes a fee rate and a sweeper: no fee here (rate 0, no sweeper). An older build takes none.
     const factoryInputs = (crestArtifact('CrestFactory').abi.find((x: J) => x.type === 'constructor')?.inputs ?? []).length;
     const factory = await deploy('CrestFactory', factoryInputs === 2 ? [0, '0x0000000000000000000000000000000000000000'] : []);
-    const module = await deploy('HoldbackModule', [d.rules]);
+    const module = await deploy('HoldbackModule', [d.rules, true]);
     const allowList = await deploy('CrestAllowList', []);
     say(`Crest: factory ${factory.address} (${factory.gas} gas), module ${module.address} (${module.gas} gas).`);
 

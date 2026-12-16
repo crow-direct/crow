@@ -1,5 +1,7 @@
 # Test ramp: test fiat in, test tUSDC in a Crow Vault out
 
+**This branch is for Holdback 0.9 on Base Sepolia and is not deployed.** The live page still serves Ethereum Sepolia; the results below dated before 2026-12-16 are from there. `vault/docs/switch-to-0-9.md` has the switch's steps and the rehearsal, `scripts/rehearse-vault.ts`.
+
 **State:** demo (T-710), live at https://approve.crow.direct as a Cloudflare Worker since 2026-12-05. Test money only: a Stripe test-mode card payment, and Crow's open-mint tUSDC on Sepolia, which is worth nothing.
 
 The test ramp is the onboarding step before a Crow deal. A principal pays with a Stripe test card; once Stripe confirms the payment, the ramp mints the same amount of tUSDC into the principal's Crow Vault (1 test USD = 1 tUSDC = 1,000,000 base units). An agent then spends from the vault within the grants the principal sets. The plan and the provider research are in crow-ops-private `research/2026-12-04-fiat-to-vault.md`.
@@ -17,7 +19,7 @@ The test ramp is the onboarding step before a Crow deal. A principal pays with a
 Each guarantee has a test in `src/ramp.test.ts`.
 
 - Refuses to start unless `STRIPE_SECRET_KEY` starts with `sk_test_` and `STRIPE_WEBHOOK_SECRET` with `whsec_`; refuses any live Stripe key in a `STRIPE_*` variable.
-- Refuses to start, and to mint, unless the RPC answers chain ID 11155111 (Sepolia) or 31337 (a local chain).
+- Refuses to start, and to mint, unless the RPC answers chain ID 84532 (Base Sepolia) or 31337 (a local chain), or when the pinned contracts are on another chain.
 - Refuses any Stripe event not marked `livemode: false`.
 - Mints only into a vault from the pinned factory whose token is tUSDC.
 - Money is integers only: whole test dollars in, base units out.
@@ -112,9 +114,9 @@ The coordinator's red team of crow-direct/crow#963 found one high and four mediu
 `src/app.ts` holds every route as a web-standard `Request → Response` handler. Two adapters run it:
 
 - `src/server.ts`, the Node server for local runs (state in files);
-- `src/worker.ts`, a Cloudflare Worker that sends every request to one Durable Object, `Ramp`, named `crow-approve-sepolia`. The object keeps mint records (`mint:<session>`), pending requests (`req:<code>`) and the vault index (`vaults`) in its storage, so they survive restarts and deploys. One object means one writer: two Stripe retries cannot mint twice.
+- `src/worker.ts`, a Cloudflare Worker that sends every request to one Durable Object, `Ramp`, named `crow-approve-base-sepolia`. The object keeps mint records (`mint:<session>`), pending requests (`req:<code>`) and the vault index (`vaults`, and `vaults-scanned`, the last block searched for new vaults) in its storage, so they survive restarts and deploys. One object means one writer: two Stripe retries cannot mint twice.
 
-`wrangler.jsonc` sets the custom domain approve.crow.direct, `RAMP_ORIGIN` and a public Sepolia RPC. Three secrets come from Worker secrets: `STRIPE_SECRET_KEY` (`sk_test_…`), `STRIPE_WEBHOOK_SECRET` (`whsec_…`, from the webhook endpoint registered in the Stripe sandbox for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`) and `RAMP_GAS_KEY` (Sepolia only). The start-up guards are the same as the Node server's: a live Stripe key or a non-test chain stops the object, and the Worker answers a calm 503.
+`wrangler.jsonc` sets the custom domain approve.crow.direct, `RAMP_ORIGIN` and a public Base Sepolia RPC (one that answers log searches over 49,000 blocks; `sepolia.base.org` allows 200). Three secrets come from Worker secrets: `STRIPE_SECRET_KEY` (`sk_test_…`), `STRIPE_WEBHOOK_SECRET` (`whsec_…`, from the webhook endpoint registered in the Stripe sandbox for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`) and `RAMP_GAS_KEY` (Base Sepolia only). The start-up guards are the same as the Node server's: a live Stripe key or a non-test chain stops the object, and the Worker answers a calm 503.
 
 **Live check** [measured, 2026-12-05, approve.crow.direct]: the same handshake run passed: request opened ("proud marmot bakes teacups"), tampered copy refused (400), cancelled, bad webhook refused (400), every page 200.
 

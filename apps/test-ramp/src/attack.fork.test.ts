@@ -12,6 +12,8 @@ const RPC = process.env['FORK_RPC_URL'] ?? 'http://127.0.0.1:8547';
 const GAS_KEY = `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: 5 }).getHdKey().privateKey!).toString('hex')}` as Hex;
 const RELAYER = privateKeyToAccount(GAS_KEY).address;
 const WHSEC = 'whsec_redteam';
+const CONTRACTS = Object.fromEntries(['RAMP_FACTORY', 'RAMP_TOKEN', 'RAMP_MODULE', 'RAMP_ALLOW_LIST', 'RAMP_FACTORY_FROM_BLOCK'].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
+const TOKEN = (process.env['RAMP_TOKEN'] ?? PINNED_TOKEN) as Address;
 const reader = createPublicClient({ transport: http(RPC) });
 const forkReady = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }) }).then((r) => r.ok).catch(() => false);
 const forked = describe.skipIf(!forkReady);
@@ -72,7 +74,7 @@ beforeAll(async () => {
   if (!forkReady) return;
   await rpc('anvil_setBalance', [RELAYER, `0x${parseEther('0.045').toString(16)}`]);
   app = await createApp({
-    env: { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
+    env: { ...CONTRACTS, STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
     store: memoryStore(),
     vaultIndex: { initial: [], save: () => {} },
     requests: { initial: [], save: () => {} },
@@ -144,7 +146,7 @@ forked('attack: a withdrawal refunds someone else\'s deposit', () => {
     const attacker = await setupVault(privateKeyToAccount(generatePrivateKey()).address);
     const mintAbi = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [] }] as const;
     const anyone = createWalletClient({ account: privateKeyToAccount(GAS_KEY), transport: http(RPC) });
-    const h = await anyone.writeContract({ address: PINNED_TOKEN, abi: mintAbi, functionName: 'mint', args: [attacker.vault, 500_000_000n], chain: null });
+    const h = await anyone.writeContract({ address: TOKEN, abi: mintAbi, functionName: 'mint', args: [attacker.vault, 500_000_000n], chain: null });
     await reader.waitForTransactionReceipt({ hash: h });
 
     const prep = await call('POST', '/r/prepare-action', { query: `action=withdraw&vault=${attacker.vault}&usd=500` });
@@ -177,7 +179,7 @@ forked('a restart between the confirm sheet and the passkey signature', () => {
     const ops = new Map<Hex, unknown>();
     const codes = new Map<string, string>();
     const restartable = () => createApp({
-      env: { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
+      env: { ...CONTRACTS, STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
       store: memoryStore(),
       vaultIndex: { initial: [], save: () => {} },
       requests: { initial: [], save: () => {} },
@@ -206,7 +208,7 @@ forked('attack: a stranger lists a vault under the agent\'s own vault name', () 
   const identity = (v: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(v).filter(([k]) => !SHOWN.includes(k))));
   beforeAll(async () => {
     app = await createApp({
-      env: { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
+      env: { ...CONTRACTS, STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
       store: memoryStore(),
       vaultIndex: { initial: [], save: () => {} },
       requests: { initial: [], save: () => {} },
@@ -276,7 +278,7 @@ forked('attack: a seller the card no longer lists keeps the checked label', () =
       if (url === 'https://ops.example/.well-known/holdback.json') return new Response(JSON.stringify({ demo: { adjudicators: Object.entries(adj).map(([role, address]) => ({ role, address })) } }));
       return before(input as RequestInfo, init);
     }) as typeof fetch;
-    const env = { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct', RAMP_SELLER_CARDS: 'https://cards.example/agent.json', RAMP_DISCOVERY: 'https://ops.example/.well-known/holdback.json' };
+    const env = { ...CONTRACTS, STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct', RAMP_SELLER_CARDS: 'https://cards.example/agent.json', RAMP_DISCOVERY: 'https://ops.example/.well-known/holdback.json' };
     const boot = () => createApp({ env, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} } });
     try {
       knownSellers.clear();

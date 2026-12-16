@@ -52,7 +52,7 @@ function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: b
   const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, parent: '1', caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
   const sent: Step[] = [];
   const chain: OwnerChain = {
-    chainId: async () => 11155111,
+    chainId: async () => 84532,
     grantOf: async (a) => grants.get(a) ?? null,
     counterpartyOf: async (payout, a) => `0x${payout.slice(2, 10)}${a.primary.slice(2, 10)}`.padEnd(66, '0'),
     send: async (step) => { sent.push(step); if (step.call === 'setCaps') grants.get(OLD)!.caps = step.caps; return `0x${String(sent.length).padStart(64, '0')}`; },
@@ -626,7 +626,7 @@ describe('a new vault owned by a passkey, set up from chat', () => {
     const reads: string[] = [];
     const missing = new Set<string>();
     const chain: SetupChain = {
-      chainId: async () => 11155111,
+      chainId: async () => 84532,
       isVault: async (v) => { reads.push(v); return factory.has(v); },
       principalOf: async (v) => principals.get(v) ?? ZERO_ADDRESS,
       isContract: async (a) => contracts.has(a),

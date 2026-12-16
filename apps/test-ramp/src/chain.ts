@@ -12,13 +12,14 @@ export interface ChainConfig {
   gasKey: Hex;
   factory: Address;
   token: Address;
+  pinnedChain?: number;
 }
 
 export async function connectChain(cfg: ChainConfig): Promise<Chain> {
   const transport = http(cfg.rpcUrl);
   const reader = createPublicClient({ transport });
   const chainId = await reader.getChainId();
-  chainGuard(chainId);
+  chainGuard(chainId, cfg.pinnedChain);
   const account = privateKeyToAccount(cfg.gasKey);
   const writer = createWalletClient({ account, transport });
 

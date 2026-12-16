@@ -12,7 +12,7 @@ vault-buy request '<request text>': sign any request (a link's query, such as ac
 
 const APPROVE = (process.env['CROW_APPROVE'] || 'https://approve.crow.direct').replace(/\/+$/, '');
 const OPERATORS = process.env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct';
-const RPC = process.env['CREST_RPC'] || 'https://ethereum-sepolia-rpc.publicnode.com';
+const RPC = process.env['CREST_RPC'] || 'https://sepolia.base.org';
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const WHOLE = /^[1-9][0-9]{0,9}$/;
 const FLAGS: Record<string, string> = { '--total': 'total', '--per-purchase': 'perPurchase', '--per-day': 'perDay', '--days': 'days', '--fund': 'fund', '--vault-name': 'vaultName', '--agent-name': 'agentName', '--org': 'org' };
@@ -149,7 +149,7 @@ async function ready(args: string[]): Promise<void> {
   if (typeof vault.vault !== 'string' || !ADDRESS.test(vault.vault) || typeof vault.module !== 'string' || !ADDRESS.test(vault.module)) fail('the lookup did not answer a vault and a payment module as addresses: nothing written', 1);
   const client = v.createPublicClient({ transport: v.http(RPC, { retryCount: 4, retryDelay: 1000 }) });
   const chainId = await client.getChainId();
-  if (chainId !== 11155111 && chainId !== 31337) fail(`CREST_RPC answers chain ${chainId}: only Sepolia or a local chain`, 1);
+  if (chainId !== 84532 && chainId !== 31337) fail(`CREST_RPC answers chain ${chainId}: only Base Sepolia or a local chain`, 1);
   const grant = (await client.readContract({ address: vault.vault, abi: VAULT_ABI, functionName: 'grantOf', args: [address] }).catch(() => 0n)) as bigint;
   const payee = (await client.readContract({ address: vault.vault, abi: VAULT_ABI, functionName: 'payeeOf', args: [vault.module] }).catch(() => '0x0000000000000000000000000000000000000000')) as string;
   if (grant === 0n) fail(`the chain shows no budget for ${address} in ${vault.vault}: nothing written`, 1);

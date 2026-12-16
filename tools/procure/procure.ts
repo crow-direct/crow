@@ -54,7 +54,7 @@ export function checkAgentFile(a: J): AgentFile {
   const bad = (why: string) => { throw new Error(`agent.json: ${why}`); };
   if (a?.version !== 1) bad('version is 1');
   for (const k of ['agent', 'vault', 'module']) if (!ADDRESS.test(String(a[k]))) bad(`${k} is an address`);
-  if (a.chainId !== 31337 && a.chainId !== 11155111) bad('chainId is 31337 (a local chain) or 11155111 (Sepolia): test chains only');
+  if (a.chainId !== 31337 && a.chainId !== 84532) bad('chainId is 31337 (a local chain) or 84532 (Base Sepolia): test chains only');
   if (!Array.isArray(a.operators) || a.operators.length === 0) bad('operators lists the operator nodes');
   for (const w of ['buyer', 'classifier'] as const) { const p = modelProblem(a[w] ?? {}, w); if (p) bad(p); }
   if (family(a.buyer.vendor, a.buyer.model) === family(a.classifier.vendor, a.classifier.model)) bad('the classifier is from the same model family as the buyer; pick another family');
@@ -84,7 +84,7 @@ export function setupLines(agent: AgentFile, rules: Rules, rulesBytes: Buffer, g
   for (const v of rules.vendors.filter((x) => x.policy !== 'refuse')) for (const a of rules.acceptAdjudicators) {
     lines.push(`  cast send $LIST "set(address,uint256,bytes32,bool,bytes)" $VAULT $GRANT $(cast call $MODULE "counterpartyOf(address,address,address,address)(bytes32)" ${v.seller} ${a.primary} ${a.fallback} ${a.appeal}) true 0x   # ${v.id}`);
   }
-  lines.push(`  a little Sepolia ETH for the gas helper ${gas}, which pays each funding and gains nothing.`);
+  lines.push(`  a little Base Sepolia ETH for the gas helper ${gas}, which pays each funding and gains nothing.`);
   lines.push(`Then: node tools/procure/procure.ts check <folder>`);
   return lines;
 }
@@ -92,7 +92,7 @@ export function setupLines(agent: AgentFile, rules: Rules, rulesBytes: Buffer, g
 function setup(argv: string[]): number {
   const [folderRaw, ...rest] = argv;
   const flag = (name: string) => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
-  if (!folderRaw) throw new Error('setup <folder> --vault 0x… --module 0x… --rules <file> --vault-client <dir>@<commit> [--model anthropic:claude-opus-5-5] [--classifier deepseek:deepseek-v4-pro] [--chain-id 11155111] [--rpc <url>] [--operators <url,url>]');
+  if (!folderRaw) throw new Error('setup <folder> --vault 0x… --module 0x… --rules <file> --vault-client <dir>@<commit> [--model anthropic:claude-opus-5-5] [--classifier deepseek:deepseek-v4-pro] [--chain-id 84532] [--rpc <url>] [--operators <url,url>]');
   const folder = resolve(folderRaw);
   if (existsSync(join(folder, 'agent-key.json'))) throw new Error(`${folder} already holds an agent key: setup never replaces one`);
   const [dir, commit] = (flag('vault-client') ?? '').split('@');
@@ -103,7 +103,7 @@ function setup(argv: string[]): number {
   const keys = newAgentKeys();
   const agent = checkAgentFile({
     version: 1, agent: keys.agent.address, vault: String(flag('vault') ?? '').toLowerCase(), module: String(flag('module') ?? '').toLowerCase(),
-    chainId: Number(flag('chain-id') ?? 11155111), rpc: flag('rpc') ?? 'https://ethereum-sepolia-rpc.publicnode.com',
+    chainId: Number(flag('chain-id') ?? 84532), rpc: flag('rpc') ?? 'https://sepolia.base.org',
     operators: (flag('operators') ?? 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim()),
     buyer: parseModel(flag('model') ?? 'anthropic:claude-opus-5-5', '--model'), classifier: parseModel(flag('classifier') ?? 'deepseek:deepseek-v4-pro', '--classifier'),
     vaultClient: { dir: resolve(dir ?? ''), commit: commit ?? '' },

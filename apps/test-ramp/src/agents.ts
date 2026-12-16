@@ -1,4 +1,4 @@
-const RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
+const RPC = 'https://sepolia.base.org';
 
 function toolSteps(origin: string, sha: string | undefined): string {
   if (!sha) return 'The buying tool is not on this server.\n';
@@ -24,7 +24,7 @@ Your vault pays sellers on Crow; you sign each purchase with your key, after the
 3. Ask the person with the purchase text under "Ready-made text". Go on only after a yes:
     node --env-file=buy.env vault-buy.mjs approve <commitment ID> <the same most you pay>
    It pays the hold from the vault, waits for the delivery and the judgment (a few minutes), and prints the outcome ("Released" or a refund), the work (over 4 KB: its size, its start and the file it is saved in), the transactions and the deal's record.
-4. Tell the person the outcome, what was paid, Etherscan links (https://sepolia.etherscan.io/tx/<hash>) and what is left (\`node --env-file=buy.env vault-buy.mjs limits\`).
+4. Tell the person the outcome, what was paid, Basescan links (https://sepolia.basescan.org/tx/<hash>) and what is left (\`node --env-file=buy.env vault-buy.mjs limits\`).
 
 - Exit status 5: the vault refused (over a limit, a seller not on the list, too little money, or a pause). Nothing was paid. Tell the person with the refusal text under "Ready-made text", and send the one link that fixes it (change limits with money, approved sellers, add money, or resume). Do not try another way.
 - Node needs network access to ${RPC} and Crow's operators.
@@ -35,7 +35,7 @@ export function agentsTxt(origin: string, vaultBuySha?: string): string {
   return `# Crow Vault setup: instructions for AI agents
 
 Crow Vault holds a company's money for AI agents that buy through Crow. The person approves once with a passkey; agents then spend only within the limits approved.
-TEST NETWORK ONLY: Stripe test mode and test dollars on Sepolia. No real money moves.
+TEST NETWORK ONLY: Stripe test mode and test dollars on Base Sepolia. No real money moves.
 
 ## Your job
 Help the person set up a vault for a buying agent and fund it, with ONE approval.
@@ -120,9 +120,9 @@ ${buySection(origin, vaultBuySha)}
 Keep every message to the person short: one to three lines, plain words, what is happening now and what you need from them. Fill in the numbers and use these as written:
 - The offer and the vault (one message, then wait for the yes): "<Seller> sells <what> for **$<total>** (<price> plus a <fee> checking fee), with play money on a test network. To pay, I'll set up a vault named **<name>**: **$<total budget>** in all, at most **$<per purchase>** a purchase<, only this seller>. You approve it once with your passkey. OK?"
 - The link (with the hand-off block): "Tap the link, approve with your passkey, then add **$<fund>** of play money. I'll keep going on my own."
-- A purchase: "Buy <what> now for **$<total>** from your vault? If it fails its checks, the <price> comes back."
+- A purchase: "Buy <what> now for **$<total>** from your vault? If it fails its checks, the <price> comes back<, after a wait of <grace period> if the offer's rejectGraceSec is above 0>."
 - Paying: "Paid **$<total>** into a hold. The seller delivers, the checks decide; a minute or two."
-- Done: "Done: <what> received, checks passed. **$<left>** left in your budget. <Etherscan link>"
+- Done: "Done: <what> received, checks passed. **$<left>** left in your budget. <Basescan link>"
 - A purchase the vault refuses: "That's **$<total>**, over your <limit> / more than the vault holds / not an approved seller. One tap fixes it:" and the link.
 
 ## Personalize (optional)
