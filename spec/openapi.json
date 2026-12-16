@@ -8,7 +8,7 @@
     "license": {
       "name": "Unlicensed prototype; no real money"
     },
-    "x-holdback-schema-version": "0.27"
+    "x-holdback-schema-version": "0.28"
   },
   "externalDocs": {
     "description": "The agent guide's front door: it links the buyer's page, the seller's page and the reference files, which hold one deal over HTTP, every encoding and what to verify before you sign each message",
@@ -8246,7 +8246,7 @@
       "ReadToken": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.",
+        "description": "Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key, or its contract's ERC-1271 bytes since v0.28) or an involved adjudicator's key. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.",
         "required": [
           "type",
           "viewer",
@@ -8275,7 +8275,11 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "signature": {
-            "$ref": "#/components/schemas/Signature"
+            "type": "string",
+            "pattern": "^0x([0-9a-f]{2})+$",
+            "maxLength": 4098,
+            "x-holdback-untrusted": true,
+            "description": "The viewer's signature, at most 2,048 bytes (since v0.28). From a key: 65 bytes. From a buyer or a seller that is a contract: the bytes its ERC-1271 isValidSignature takes. An adjudicator signs with its key"
           }
         }
       },
@@ -9903,6 +9907,10 @@
               },
               "writes": {
                 "$ref": "#/components/schemas/RateLimit"
+              },
+              "contractReads": {
+                "$ref": "#/components/schemas/RateLimit",
+                "description": "Private reads whose ReadToken a contract signed (since v0.28). Each one also counts as a read. Absent when this node does not throttle or takes no contract signature"
               },
               "maxCiphertextBytes": {
                 "type": "integer",
