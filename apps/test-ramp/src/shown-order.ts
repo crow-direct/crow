@@ -103,7 +103,7 @@ export function shownOrder(given: J, want: ShownHashes): ShownOrder | null {
     if (failed) {
       for (const id of failed[1]!.split(', ')) {
         const place = /^check-([0-9]+)$/.exec(id);
-        const check = checks.find((c) => c.id === id) ?? (place ? checks[Number(place[1]) - 1] : undefined);
+        const check = given.acceptance.salt === undefined ? checks.find((c) => c.id === id) : checks[Number(place?.[1] ?? 0) - 1];
         reasons.push(words[String(check?.type)] ?? 'It failed a check that the order required.');
       }
     } else if (judges) reasons.push(`${judges[1]} of ${judges[2]} judges found that it is not what was ordered.`);

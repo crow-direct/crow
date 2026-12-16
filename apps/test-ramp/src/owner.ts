@@ -49,7 +49,7 @@ const VAULT_ABI = parseAbi([
   'function parent() view returns (address)',
 ]);
 const MODULE_ABI = parseAbi(['function payee() view returns (address)', 'function RULES() view returns (address)', 'function approvalOf(address vault, bytes32 commitment) view returns (bytes32 digest, address principal)']);
-const RULES_ABI = parseAbi(['struct Deal { uint8 stage; uint8 attempt; uint40 t1; uint144 seedTag; uint8 reason; uint8 decider; }', 'function dealOf(bytes32 id) view returns (Deal)', 'function deliveryHashOf(bytes32 id) view returns (bytes32)']);
+const RULES_ABI = parseAbi(['struct Deal { uint8 stage; uint8 attempt; uint40 t1; uint144 seedTag; uint8 reason; uint8 decider; }', 'function dealOf(bytes32 id) view returns (Deal)', 'function deliveryHashOf(bytes32 id) view returns (bytes32)', 'function returnedOf(bytes32 id, bytes32 deliveryHash) view returns (bool)']);
 
 export class SentUnknown extends RangeError {}
 const ALLOW_LIST_ABI = parseAbi(['function set(address vault, uint256 grant, bytes32 counterparty, bool ok, bytes note)']);
@@ -169,7 +169,7 @@ export interface OwnerChain {
   walletOf(publicKey: { x: bigint; y: bigint }): Promise<Address>;
   prepare(account: Address, vault: Address, action: Action): Promise<Prepared>;
   setup(publicKey: { x: bigint; y: bigint }, request: SetupRequest): Promise<Prepared>;
-  submit(hash: Hex, assertion: Assertion): Promise<Submitted>;
+  submit(hash: Hex, assertion: Assertion, onSent?: () => void): Promise<Submitted>;
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
   principalOf(vault: Address): Promise<Address>;
@@ -562,7 +562,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       return { hash: hold(op, entry), display };
     },
 
-    async submit(hash, assertion) {
+    async submit(hash, assertion, onSent) {
       const p = pending.get(hash);
       if (!p) throw new RangeError('This approval is unknown or already used.');
       if (Date.now() > p.expires) {
@@ -581,6 +581,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       await ensureFunded(op.sender, need);
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
       const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas });
+      onSent?.();
       const receipt = await reader.waitForTransactionReceipt({ hash: tx }).catch(() => { throw new SentUnknown('This was sent, and Crow cannot see yet whether it went through. Do not assume that nothing happened. Check your vault again in a minute, before you approve anything else.'); });
       const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
@@ -654,7 +655,8 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         reader.readContract({ address: cfg.module!, abi: MODULE_ABI, functionName: 'approvalOf', args: [vault, deal] }),
         reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
       ]);
-      return { stage: stageOf(d.stage), attempt: d.attempt, t1: Number(d.t1), decider: d.decider, deliveryHash, approval: principal.toLowerCase() === owner.toLowerCase() ? digest : (`0x${'00'.repeat(32)}` as Hex) };
+      const sentBack = d.stage === 1 && !/^0x0{64}$/.test(deliveryHash) && (await reader.readContract({ address: rules, abi: RULES_ABI, functionName: 'returnedOf', args: [deal, deliveryHash] }));
+      return { sentBack, stage: stageOf(d.stage), attempt: d.attempt, t1: Number(d.t1), decider: d.decider, deliveryHash, approval: principal.toLowerCase() === owner.toLowerCase() ? digest : (`0x${'00'.repeat(32)}` as Hex) };
     },
 
     signsFor: (vault, who, grant) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'signsFor', args: [who, grant] }),

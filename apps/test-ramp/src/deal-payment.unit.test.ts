@@ -3,7 +3,7 @@ import { decodeFunctionData, keccak256, parseAbi, toBytes, type Hex } from 'viem
 import { describe, expect, it } from 'vitest';
 import { commitmentIdOf, jcsHash, typedOf, type Domain } from '../../../examples/verify.ts';
 import { exactUsd } from './money.ts';
-import { paymentAsk, paymentState, readPayment, sendRelay, type DealOnChain, type DealReads, type PaymentAsk, type StoredPayment } from './deal-payment.ts';
+import { paymentAsk, paymentState, readPayment, sendRelay, settledAsApproved, type DealOnChain, type DealReads, type PaymentAsk, type StoredPayment } from './deal-payment.ts';
 import { checkLink } from './request.ts';
 import { jcsOf, keccakOf, plainWords, shownOrder, type ShownHashes } from './shown-order.ts';
 
@@ -50,7 +50,7 @@ function reads(o: Partial<DealOnChain> & { module?: Hex; top?: boolean; payments
   return {
     domain: DOMAIN, module: MODULE, token: TOKEN,
     open: async () => ({ grant: 7n, module: o.module ?? MODULE, amount: o.amount ?? 11_000_000n, top: o.top ?? true, paymentsOn: o.paymentsOn ?? true }),
-    deal: async () => ({ stage: o.stage ?? 'Rejected', attempt: 1, t1: NOW, decider: 1, deliveryHash: o.deliveryHash ?? DELIVERY, approval: o.approval ?? NONE }),
+    deal: async () => ({ stage: o.stage ?? 'Rejected', attempt: 1, t1: NOW, decider: 1, deliveryHash: o.deliveryHash ?? DELIVERY, sentBack: o.sentBack ?? false, approval: o.approval ?? NONE }),
     signsFor: async (_v, who) => who === agentKey.address,
   };
 }
@@ -75,6 +75,7 @@ describe('an owner pays for rejected work, or agrees a split', () => {
   it.each<[string, Want, Partial<DealOnChain>, string]>([
     ['before a delivery', { delivered: false, file: false, afterReject: false }, { stage: 'Held', deliveryHash: NONE }, 'waiting'],
     ['while the judges decide', { afterReject: false }, { stage: 'Delivered' }, 'judging'],
+    ['after the judges sent the work back', { afterReject: false }, { stage: 'Held', sentBack: true }, 'sent-back'],
     ['after an escalation', { afterReject: false }, { stage: 'Escalated' }, 'judging'],
   ])('takes a split %s, and the fee comes back', async (_when, want, chain, stage) => {
     expect((await readPayment(await ask('split', want), reads(chain), NOW)).view).toMatchObject({ stage, feeBack: true, returnsAt: null });
@@ -104,13 +105,17 @@ describe('an owner pays for rejected work, or agrees a split', () => {
 
 describe('what happened to an approval', () => {
   const stored = (o: Partial<StoredPayment> = {}): StoredPayment => ({ vault: VAULT, deal: DEAL, agent: agentKey.address, grant: '7', digest: word('77'), relay: { path: '', body: {} }, approvedAt: NOW, seen: true, view: { kind: 'pay', stage: 'rejected', decideBy: ENDS, check: { deliveryHash: DELIVERY } } as J, ...o });
-  const chain = (o: Partial<DealOnChain> = {}): DealOnChain => ({ stage: 'Rejected', attempt: 1, t1: NOW, decider: 1, deliveryHash: DELIVERY, approval: word('77'), ...o });
+  const chain = (o: Partial<DealOnChain> = {}): DealOnChain => ({ stage: 'Rejected', attempt: 1, t1: NOW, decider: 1, deliveryHash: DELIVERY, sentBack: false, approval: word('77'), ...o });
   it.each<[string, StoredPayment, DealOnChain, boolean, number, string]>([
     ['just approved', stored(), chain(), true, NOW + 5, 'sending'],
     ['nobody sends it', stored(), chain(), true, NOW + 60, 'waiting'],
     ['the agent was paused', stored(), chain(), false, NOW + 5, 'paused'],
     ['taken back', stored(), chain({ approval: NONE }), true, NOW + 5, 'taken-back'],
-    ['replaced by another approval', stored(), chain({ approval: word('78') }), true, NOW + 5, 'taken-back'],
+    ['replaced by another approval', stored(), chain({ approval: word('78') }), true, NOW + 5, 'replaced'],
+    ['paid by something else', stored(), chain({ stage: 'Released', approval: NONE }), true, NOW + 5, 'finished'],
+    ['a split landed', stored({ view: { ...stored().view, kind: 'split' } }), chain({ stage: 'Settled' }), true, NOW + 5, 'settled'],
+    ['it never reached the network', stored({ seen: false }), chain({ approval: NONE }), true, NOW + 60, 'unseen'],
+    ['it never will', stored({ seen: false }), chain({ approval: NONE }), true, NOW + 900, 'ended'],
     ['paid', stored(), chain({ stage: 'Released' }), true, NOW + 5, 'paid'],
     ['the money went back', stored(), chain({ stage: 'Refunded' }), true, NOW + 5, 'returned'],
     ['its time is over', stored(), chain(), true, ENDS, 'ended'],
@@ -118,6 +123,17 @@ describe('what happened to an approval', () => {
     ['a split, and then the judges accepted', stored({ view: { ...stored().view, kind: 'split', stage: 'judging' } }), chain({ stage: 'Released' }), true, NOW + 5, 'finished'],
     ['another delivery arrived', stored(), chain({ deliveryHash: word('0e') }), true, NOW + 5, 'ended'],
   ])('%s', (_what, p, now, live, at_, want) => expect(paymentState(p, now, live, at_)).toBe(want));
+});
+
+describe('whose split it was', () => {
+  const split = (): StoredPayment => ({ vault: VAULT, deal: DEAL, agent: agentKey.address, grant: '7', digest: word('77'), relay: { path: '', body: message('split') }, approvedAt: NOW, seen: true, view: { kind: 'split', file: true } as J });
+  const answers = (payouts: J, keyReleased = true) => (async () => new Response(JSON.stringify({ items: [{ type: 'commitment.settled', payload: { payouts, keyReleased } }] }))) as unknown as typeof fetch;
+  it('is the owner\'s only when the amounts and the file are the ones approved', async () => {
+    expect(await settledAsApproved(split(), ['https://a'], answers(message('split').payouts))).toBe(true);
+    expect(await settledAsApproved(split(), ['https://a'], answers(message('split').payouts, false))).toBe(false);
+    expect(await settledAsApproved(split(), ['https://a'], answers([{ to: VAULT, amount: usd('10000000') }], false))).toBe(false);
+    expect(await settledAsApproved(split(), [], answers([]))).toBe(false);
+  });
 });
 
 describe('what the owner\'s browser shows', () => {
@@ -131,6 +147,11 @@ describe('what the owner\'s browser shows', () => {
   });
 
   it('names a check by its place, as a private record does', () => expect(shownOrder(given, want)).toEqual({ ordered: 'Three customers', reasons: ['It has the wrong number of rows.'], opens: 'yes' }));
+
+  it('attack.check-named-after-a-place: a seller cannot rename its checks to change the reason', () => {
+    const acceptance = { ...ACCEPTANCE, deterministicChecks: [{ id: 'check-2', type: 'hidden_characters_max' }, { id: 'x', type: 'row_count_range' }] };
+    expect(shownOrder({ ...given, acceptance }, { ...want, acceptance: keccakOf(jcsOf(acceptance)) })?.reasons).toEqual(['It has the wrong number of rows.']);
+  });
 
   it.each<[string, J, ShownHashes]>([
     ['another order', { ...given, deliverable: { ...ORDER, description: 'better' } }, want],
@@ -164,6 +185,8 @@ describe('the link and the amounts', () => {
     expect(checkLink(q).ask).toMatchObject({ kind: 'pay', deal: DEAL });
     for (const k of ['deal', 'nonce', 'until', 'agentSig', 'terms']) { const less = new URLSearchParams(q); less.delete(k); expect(() => checkLink(less)).toThrow(/not complete/); }
     q.set('terms', b64({ ...TERMS, deliverable: ORDER }));
+    expect(() => checkLink(q)).toThrow(/not complete/);
+    q.set('terms', b64({ ...TERMS, remedy: { onReject: 'full_refund', note: 'readable' } }));
     expect(() => checkLink(q)).toThrow(/not complete/);
     q.set('terms', b64(TERMS));
     expect(() => paymentAsk(q, 'split', VAULT)).toThrow(/seller's signature/);

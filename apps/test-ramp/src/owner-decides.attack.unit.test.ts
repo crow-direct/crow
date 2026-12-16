@@ -13,6 +13,13 @@ const gate: { wait?: Promise<void> } = {};
 const UNTIL = Math.floor(Date.now() / 1000) + 3600;
 vi.mock('./chain.ts', () => ({ connectChain: async () => ({ isFundableVault: async () => true, mint: async () => '0x' }) }));
 const DEAL = `0x${'d1'.repeat(32)}` as Hex, DELIVERY = `0x${'0d'.repeat(32)}` as Hex, DIGEST = `0x${'77'.repeat(32)}` as Hex, NONE = `0x${'00'.repeat(32)}` as Hex;
+const COIN = { token: 't', amount: '1' };
+const PRUNED = {
+  schemaVersion: 'x', clubId: 'x', rulebookHash: 'x', buyer: 'x', seller: 'x', buyerPaymentAddress: 'x', sellerPayoutAddress: 'x', price: COIN, prunedTerms: { deliverableHash: 'x', acceptanceHash: 'x' },
+  adjudication: { adjudicator: 'x', fallbackAdjudicator: 'x', appealAdjudicator: 'x', policyId: 'x', fee: COIN, registryHash: 'x', policyHash: 'x' },
+  timing: { offerExpiresAt: 'x', fundBy: 'x', deliverBy: 'x', judgeBy: 'x', fallbackBy: 'x', appealWindowSec: 0, appealDecideSec: 1, rejectGraceSec: 1, maxSubmissions: 1 },
+  settlement: { mode: 'x', token: 'x', release: 'x' }, remedy: { onReject: 'x' }, disclosure: { level: 'x' }, buyerEncryptionPublicKey: 'x', nonce: 'x', createdAt: 'x',
+};
 const VIEW = { kind: 'pay', stage: 'rejected', price: '$10.00', fee: '$1.00', feeBack: false, toSeller: '$10.00', toVault: '$0.00', file: true, decideBy: UNTIL, returnsAt: UNTIL, deliverBy: 1, live: false, check: { deal: DEAL, deliverable: NONE, acceptance: NONE, record: null, deliveryHash: DELIVERY } };
 vi.mock('./deal-payment.ts', async (orig) => ({
   ...(await orig<typeof import('./deal-payment.ts')>()),
@@ -25,14 +32,14 @@ vi.mock('./deal-payment.ts', async (orig) => ({
 }));
 const AGENT = privateKeyToAccount(generatePrivateKey());
 const sel = (s: string) => toFunctionSelector(s);
-const state = { payee: PAYEE as string, sent: 0, relayed: 0, approval: NONE as string, stage: 8n };
+const state = { payee: PAYEE as string, sent: 0, relayed: 0, fee: 1n, approval: NONE as string, stage: 8n };
 const w = (x: string | bigint) => (typeof x === 'bigint' ? x.toString(16) : x.slice(2)).padStart(64, '0');
 function rpc(method: string, params: any[]): unknown {
   if (method === 'eth_chainId') return '0x7a69';
   if (method === 'eth_getCode') return '0x60';
   if (method === 'eth_estimateGas') return '0x20000';
   if (method === 'eth_getBalance') return '0x56bc75e2d63100000';
-  if (method === 'eth_gasPrice' || method === 'eth_maxPriorityFeePerGas') return '0x1';
+  if (method === 'eth_gasPrice' || method === 'eth_maxPriorityFeePerGas') return `0x${state.fee.toString(16)}`;
   if (method === 'eth_blockNumber') return '0x10';
   if (method === 'eth_getTransactionCount') return '0x0';
   if (method === 'eth_getBlockByNumber') return { number: '0x10', baseFeePerGas: '0x1', timestamp: '0x1', transactions: [], gasLimit: '0x1c9c380', hash: `0x${'01'.repeat(32)}` };
@@ -42,7 +49,7 @@ function rpc(method: string, params: any[]): unknown {
     const s = params[0].data.slice(0, 10);
     const table: Record<string, string> = {
       [sel('payee()')]: w(PAYEE), [sel('payeeOf(address)')]: w(state.payee), [sel('principal()')]: w(WALLET), [sel('RULES()')]: w(RULES),
-      [sel('isVault(address)')]: w(1n), [sel('grantOf(address)')]: w(7n), [sel('getOpen(bytes32)')]: w(7n) + w(1n) + w(MODULE), [sel('parent()')]: w(0n), [sel('signsFor(address,uint256)')]: w(1n), [sel('dealOf(bytes32)')]: w(state.stage) + w(1n) + w(1n) + w(0n) + w(0n) + w(1n), [sel('deliveryHashOf(bytes32)')]: w(DELIVERY), [sel('approvalOf(address,bytes32)')]: w(state.approval) + w(WALLET), [sel('getNonce(address,uint192)')]: w(0n),
+      [sel('isVault(address)')]: w(1n), [sel('grantOf(address)')]: w(7n), [sel('getOpen(bytes32)')]: w(7n) + w(1n) + w(MODULE), [sel('parent()')]: w(0n), [sel('signsFor(address,uint256)')]: w(1n), [sel('dealOf(bytes32)')]: w(state.stage) + w(1n) + w(1n) + w(0n) + w(0n) + w(1n), [sel('deliveryHashOf(bytes32)')]: w(DELIVERY), [sel('returnedOf(bytes32,bytes32)')]: w(0n), [sel('approvalOf(address,bytes32)')]: w(state.approval) + w(WALLET), [sel('getNonce(address,uint192)')]: w(0n),
     };
     return `0x${table[s] ?? ''}`;
   }
@@ -67,13 +74,14 @@ async function boot() {
   const app = await createApp({ pages: { home: '', request: '' }, env: { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: url, RAMP_GAS_KEY: `0x${'11'.repeat(32)}`, RAMP_FACTORY: FACTORY, RAMP_TOKEN: TOKEN, RAMP_MODULE: MODULE, RAMP_ORIGIN: 'https://a.test', RAMP_DISCOVERY: 'http://127.0.0.1:1/x,http://127.0.0.1:2/x' }, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} }, pendingOps: { initial: [], save: (h, e) => void (e ? ops.set(h, e) : ops.delete(h)) } });
   const call = async (path: string, body: unknown, method = 'POST') => { const r = await app(new Request(`https://a.test${path}`, { method, headers: { 'content-type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}) }), '1.2.3.4'); return { status: r.status, json: await r.json() as any }; };
   const open = async (extra: Record<string, string> = {}) => {
-    const query = new URLSearchParams({ action: 'pay-rejected', vault: VAULT, deal: DEAL, nonce: `0x${'05'.repeat(32)}`, until: String(UNTIL), agentSig: `0x${'1b'.repeat(65)}`, terms: Buffer.from(JSON.stringify({ prunedTerms: {} })).toString('base64url'), ...extra }).toString();
+    const query = new URLSearchParams({ action: 'pay-rejected', vault: VAULT, deal: DEAL, nonce: `0x${'05'.repeat(32)}`, until: String(UNTIL), agentSig: `0x${'1b'.repeat(65)}`, terms: Buffer.from(JSON.stringify(PRUNED)).toString('base64url'), ...extra }).toString();
     const expiresAt = UNTIL;
     const r = await call('/requests', { query, agent: AGENT.address, expiresAt, signature: await AGENT.signMessage({ message: requestMessage(query, expiresAt) }) });
     if (r.status !== 201) throw new Error(JSON.stringify(r));
     return String(r.json.url).split('/a/')[1]!;
   };
-  return { call, open, ops };
+  const raw = (path: string) => app(new Request(`https://a.test${path}`), '1.2.3.4');
+  return { call, open, ops, raw };
 }
 const BATCH = parseAbi(['struct Call { address target; uint256 value; bytes data; }', 'function execute(address target, uint256 value, bytes data) payable', 'function executeBatch(Call[] calls) payable']);
 
@@ -124,12 +132,65 @@ describe('the approval page, when the owner decides on a deal', () => {
     expect(state.relayed).toBe(1);
     state.approval = NONE;
     expect((await call('/r/payment', { code })).json.state).toBe('taken-back');
-    state.stage = 5n;
+    [state.approval, state.stage] = [DIGEST, 5n];
     expect((await call('/r/payment', { code })).json.state).toBe('paid');
   });
 });
 async function good(h: Hex) { const { challengeOf } = await import('./webauthn.ts'); return { authenticatorData: Buffer.from([...new Uint8Array(32), 5, 0, 0, 0, 1]).toString('base64url'), clientDataJSON: Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: challengeOf(h), origin: 'https://a.test', crossOrigin: false })).toString('base64url'), signature: await derSig() }; }
 async function derSig() { const { generateKeyPairSync, sign } = await import('node:crypto'); return sign('sha256', Buffer.from('x'), generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey).toString('base64url'); }
+describe('what the server says about an approval', () => {
+  const approve = async (call: Awaited<ReturnType<typeof boot>>['call'], code: string) => {
+    const p = await call('/r/prepare-action', { code });
+    return call('/demo/submit', { hash: p.json.hash, ...(await good(p.json.hash)) });
+  };
+
+  it('attack.bad-submit-erases-approval: a second, worthless submit leaves the approval in view', async () => {
+    const { call, open } = await boot();
+    const code = await open();
+    const spare = await call('/r/prepare-action', { code });
+    state.fee += 1n;
+    await approve(call, code);
+    state.approval = DIGEST;
+    const bad = await call('/demo/submit', { hash: spare.json.hash, ...(await good(spare.json.hash)) });
+    expect(bad).toMatchObject({ status: 400, json: { detail: expect.stringMatching(/already approved/) } });
+    expect((await call('/r/check', { code })).json).toMatchObject({ state: 'sending', payment: { toSeller: '$10.00' } });
+  });
+
+  it('attack.no-in-a-stale-tab: saying no to one request tells the owner that an earlier approval stands', async () => {
+    const { call, open } = await boot();
+    const [first, second] = [await open(), await open({ nonce: `0x${'06'.repeat(32)}` })];
+    await approve(call, first);
+    expect((await call(`/a/${second}/cancel`, {})).json).toEqual({ state: 'cancelled', deal: 'live' });
+    state.approval = DIGEST;
+    const third = await open({ nonce: `0x${'07'.repeat(32)}` });
+    expect((await call(`/a/${third}/cancel`, {})).json).toEqual({ state: 'cancelled', deal: 'live' });
+  });
+
+  it('a withdrawal from another request never says that nothing was paid once the deal was paid', async () => {
+    const { call, open } = await boot();
+    const other = await open();
+    [state.approval, state.stage] = [NONE, 5n];
+    expect((await call('/r/payment', { code: other })).json.state).toBe('finished');
+  });
+
+  it('a withdrawal whose receipt is lost is not called approved, nor done', async () => {
+    const { call, open } = await boot();
+    const code = await open();
+    state.approval = DIGEST;
+    const p = await call('/r/prepare-action', { code, takeBack: true });
+    expect((await call('/demo/submit', { hash: p.json.hash, ...(await good(p.json.hash)) })).json).toMatchObject({ state: 'taking-back' });
+    expect((await call(`/requests/${code}`, null, 'GET')).json.state).toBe('pending');
+    expect((await call('/r/payment', { code })).json.state).toBe('live');
+  });
+
+  it('attack.guess-codes-on-payment: wrong codes run out of tries', async () => {
+    const { call } = await boot();
+    const said = new Set<string>();
+    for (let i = 0; i < 40; i++) said.add(String((await call('/r/payment', { code: `brave-otter-paints-golden-lantern${i}` })).json.detail).slice(0, 12));
+    expect(said.size).toBe(2);
+  });
+});
+
 describe('page', () => {
   function page(hash: string, answers: Record<string, (b: any) => any>, get: () => Promise<any>) {
     const els = new Map<string, any>();
@@ -162,6 +223,41 @@ describe('page', () => {
     await p.$('go').onclick();
     expect(shown(p)['summary']).toBe(before['summary']);
     expect(shown(p)['notme']).toBe(before['notme']);
+  });
+
+  it('attack.order-text-leaves-the-browser: no request, stored value, log, address or history entry holds it, whatever the owner decides', async () => {
+    const SECRET = { deliverable: { description: 'zebra forty seven' }, acceptance: { deterministicChecks: [], note: 'zebra rubric' } };
+    const { jcsOf, keccakOf } = await import('./shown-order.ts');
+    const base = await CHECKED();
+    const asked = { ...base, payment: { ...base.payment, check: { ...base.payment.check, deliverable: keccakOf(jcsOf(SECRET.deliverable)), acceptance: keccakOf(jcsOf(SECRET.acceptance)) } } };
+    const encoded = link(SECRET).slice(3);
+    for (const how of ['pays', 'says no', 'fails', 'takes back'] as const) {
+      const out: string[] = [];
+      const p = page(link(SECRET), { '/r/check': () => asked, '/r/prepare-action': () => PREP, '/demo/submit': () => (how === 'fails' ? { fail: true, detail: 'no network' } : { state: how === 'takes back' ? 'sending' : 'paid' }), '/a/brave-otter-paints-golden-lanterns/cancel': () => ({ state: 'cancelled', deal: 'taken-back' }) }, async () => CRED);
+      const spied = (f: (...a: any[]) => any) => (...a: any[]) => { out.push(JSON.stringify(a)); return f(...a); };
+      p.ctx.fetch = spied(p.ctx.fetch);
+      p.ctx.localStorage = { getItem: () => null, setItem: spied(() => undefined) };
+      p.ctx.console = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map((k) => [k, spied(() => undefined)]));
+      p.ctx.history = { replaceState: spied(() => undefined), pushState: spied(() => undefined) };
+      await run(p);
+      expect(p.$('summary').textContent).toContain('zebra forty seven');
+      await p.$(how === 'says no' ? 'notme' : 'go').onclick();
+      if (how === 'takes back') await p.$('out').kids.find((k: any) => k.textContent === 'Take back my approval').onclick();
+      expect(out.length).toBeGreaterThan(1);
+      expect(out.join('\n')).not.toMatch(/zebra/);
+      expect(out.join('\n')).not.toContain(encoded);
+      if (how !== 'fails') expect(out).toContain(JSON.stringify([null, '', '/a/brave-otter-paints-golden-lanterns']));
+    }
+    const app = await boot();
+    const served = await app.raw(`/a/${await app.open()}`);
+    expect(served.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('attack.split-for-a-returned-delivery: work the judges sent back carries a warning before the owner can pay', async () => {
+    const base = await CHECKED();
+    const p = page(link(ORDER), { '/r/check': () => ({ ...base, action: 'split', payment: { ...base.payment, kind: 'split', stage: 'sent-back', toSeller: '$4.00', toVault: '$6.00', feeBack: true, returnsAt: null } }) }, async () => CRED);
+    await run(p);
+    expect(shown(p)['summary']).toMatch(/The judges sent this work back.*may not open/);
   });
 
   it('attack.approve-before-the-check: until the browser has checked the order, nothing is shown and pay does nothing', async () => {

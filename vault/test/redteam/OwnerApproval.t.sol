@@ -308,6 +308,19 @@ contract OwnerApprovalTest is VaultBuyerBase {
         signature = _wrap(abi.encodeCall(module.readMessage, (r)), digest, pk);
     }
 
+    /// A read request wrapped around the digest of a payment says nothing about the payment.
+    function test_attack_aReadRequestAroundAPaymentsDigest_refused() public {
+        (H.Terms memory t, bytes32 id) = _rejected();
+        H.Mutual memory m = _split(t, id, PRICE / 4);
+        bytes32 digest = _mutualDigest(t, id, m);
+        IHoldbackModule.ReadToken memory r = IHoldbackModule.ReadToken(
+            address(vault), id, true, relayer, keccak256("read"), uint64(block.timestamp + 300)
+        );
+        m.buyerSignature = _wrap(abi.encodeCall(module.readMessage, (r)), digest, BUYER_PK);
+        m.sellerSignature = _sign(SELLER_PK, hx.mutual(id, t.token, m));
+        _expectSettleRefused(t, m, IHoldbackRules.BadSignature.selector);
+    }
+
     function test_theAgentReadsItsVaultsPrivateDeal_andNoOneElse() public {
         (, bytes32 id) = _rejected();
         (bytes32 digest, bytes memory signature) = _readToken(address(vault), id, BUYER_PK);

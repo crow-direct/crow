@@ -764,6 +764,8 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 
 **Red team (2026-12-16, first pass).** No way was found to make, change, redirect or reuse an approval in the contract. Four Medium, eight Low and one Info finding, all but one in the page and its server, are fixed or answered; the attacks are kept in `apps/test-ramp/src/owner-decides.attack.unit.test.ts`. One approval for each deal came from it.
 
+**Second pass, on the changes.** Nothing in the contract. Two Medium and seven Low points in the page and its server, each fixed with a test. The two: a split could pay for work the judges had sent back without saying so, and a worthless request could remove the owner's "take back" button. Left as it is: the agent's own command still needs both operators to ask.
+
 **The tests:** `test/redteam/OwnerApproval.t.sol` has one attack for each way to make, reuse, change, redirect or outlive an approval. `apps/test-ramp/scripts/rehearse-vault.ts` runs all of it on a fork of Base Sepolia.
 
 ## Open, for the maintainer

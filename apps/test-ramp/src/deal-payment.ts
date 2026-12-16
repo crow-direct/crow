@@ -42,7 +42,7 @@ export interface PaymentAsk {
 
 export interface PaymentView {
   kind: 'pay' | 'split';
-  stage: 'waiting' | 'late' | 'judging' | 'rejected';
+  stage: 'waiting' | 'late' | 'judging' | 'sent-back' | 'rejected';
   price: string;
   fee: string;
   feeBack: boolean;
@@ -76,6 +76,7 @@ export interface DealOnChain {
   t1: number;
   decider: number;
   deliveryHash: Hex;
+  sentBack: boolean;
   approval: Hex;
 }
 
@@ -90,6 +91,20 @@ export interface DealReads {
 
 const incomplete = (): never => { throw new RangeError('This request is not complete. Ask your agent for a new one.'); };
 
+type Fields = { [key: string]: true | Fields };
+const MONEY: Fields = { token: true, amount: true };
+const TERMS_FIELDS: Fields = {
+  schemaVersion: true, clubId: true, rulebookHash: true, buyer: true, seller: true, buyerPaymentAddress: true, sellerPayoutAddress: true, price: MONEY,
+  prunedTerms: { deliverableHash: true, acceptanceHash: true },
+  adjudication: { adjudicator: true, fallbackAdjudicator: true, appealAdjudicator: true, policyId: true, fee: MONEY, registryHash: true, policyHash: true },
+  timing: { offerExpiresAt: true, fundBy: true, deliverBy: true, judgeBy: true, fallbackBy: true, appealWindowSec: true, appealDecideSec: true, rejectGraceSec: true, maxSubmissions: true },
+  settlement: { mode: true, token: true, release: true }, remedy: { onReject: true }, disclosure: { level: true }, buyerEncryptionPublicKey: true, nonce: true, createdAt: true,
+};
+export function onlyKnown(x: J, fields: Fields): boolean {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  return Object.keys(x).length === Object.keys(fields).length && Object.entries(fields).every(([k, f]) => (f === true ? ['string', 'number'].includes(typeof x[k]) : onlyKnown(x[k], f)));
+}
+
 export function paymentAsk(params: URLSearchParams, kind: 'pay' | 'split', vault: Address): PaymentAsk {
   const deal = (params.get('deal') ?? '').toLowerCase();
   const nonce = (params.get('nonce') ?? '').toLowerCase();
@@ -102,7 +117,7 @@ export function paymentAsk(params: URLSearchParams, kind: 'pay' | 'split', vault
   } catch {
     incomplete();
   }
-  if (!terms || typeof terms !== 'object' || !terms.prunedTerms || terms.deliverable !== undefined || terms.acceptance !== undefined) incomplete();
+  if (!onlyKnown(terms, TERMS_FIELDS)) incomplete();
   const ask: PaymentAsk = { kind, vault, deal: deal as Hex, nonce: nonce as Hex, until: Number(until), agentSignature: agentSignature as Hex, terms };
   const recordHash = (params.get('record') ?? '').toLowerCase(), recordSignature = params.get('recordSig') ?? '';
   if (recordHash || recordSignature) {
@@ -184,7 +199,7 @@ export async function readPayment(ask: PaymentAsk, r: DealReads, nowS = Math.flo
     relay: { path: `/v1/commitments/${ask.deal}/${pay ? 'accept' : 'settlements'}`, body: pay ? { ...message, signature } : { ...message, buyerSignature: signature, sellerSignature: ask.sellerSignature } },
     view: {
       kind: ask.kind,
-      stage: rejected ? 'rejected' : now.stage !== 'Held' ? 'judging' : nowS >= deliverBy ? 'late' : 'waiting',
+      stage: rejected ? 'rejected' : now.sentBack ? 'sent-back' : now.stage !== 'Held' ? 'judging' : nowS >= deliverBy ? 'late' : 'waiting',
       price: exactUsd(price), fee: exactUsd(fee), feeBack: !rejected, toSeller: exactUsd(toSeller), toVault: exactUsd(price - toSeller), file,
       decideBy: ask.until, returnsAt, deliverBy, live: now.approval !== ZERO,
       check: { deal: ask.deal, deliverable: lc(terms.prunedTerms.deliverableHash), acceptance: lc(terms.prunedTerms.acceptanceHash), record, deliveryHash: posted ? now.deliveryHash : null },
@@ -192,7 +207,8 @@ export async function readPayment(ask: PaymentAsk, r: DealReads, nowS = Math.flo
   };
 }
 
-export type PaymentState = 'sending' | 'waiting' | 'paused' | 'paid' | 'taken-back' | 'returned' | 'finished' | 'ended';
+export type PaymentState = 'sending' | 'unseen' | 'waiting' | 'paused' | 'paid' | 'taken-back' | 'taking-back' | 'replaced' | 'returned' | 'settled' | 'finished' | 'ended';
+export const APPROVAL_LANDS_S = 900;
 
 export interface StoredPayment {
   vault: Address;
@@ -204,19 +220,43 @@ export interface StoredPayment {
   view: PaymentView;
   approvedAt: number;
   seen: boolean;
-  takenBack?: boolean;
 }
 
 export function paymentState(p: StoredPayment, now: DealOnChain, agentLive: boolean, nowS = Math.floor(Date.now() / 1000)): PaymentState {
-  if (now.stage === (p.view.kind === 'pay' ? 'Released' : 'Settled')) return 'paid';
-  if (now.stage === 'Refunded') return 'returned';
-  if (now.stage === 'Released' || now.stage === 'Settled') return 'finished';
   const live = now.approval.toLowerCase() === p.digest.toLowerCase();
-  if (!live && (p.seen || p.takenBack)) return 'taken-back';
+  if (now.stage === 'Released') return p.view.kind === 'pay' && live ? 'paid' : 'finished';
+  if (now.stage === 'Settled') return 'settled';
+  if (now.stage === 'Refunded') return 'returned';
+  if (!live && now.approval !== ZERO) return 'replaced';
+  if (!live && p.seen) return 'taken-back';
+  if (!live && nowS - p.approvedAt >= APPROVAL_LANDS_S) return 'ended';
   if (nowS >= p.view.decideBy) return 'ended';
   if ((p.view.stage !== 'rejected' && now.stage === 'Rejected') || now.deliveryHash !== (p.view.check.deliveryHash ?? ZERO)) return 'ended';
   if (live && !agentLive) return 'paused';
-  return nowS - p.approvedAt < 45 ? 'sending' : 'waiting';
+  if (nowS - p.approvedAt < 45) return 'sending';
+  return live ? 'waiting' : 'unseen';
+}
+
+export function stateWithout(now: DealOnChain): PaymentState | 'live' {
+  if (now.stage === 'Released' || now.stage === 'Settled') return 'finished';
+  if (now.stage === 'Refunded') return 'returned';
+  return now.approval === ZERO ? 'taken-back' : 'live';
+}
+
+export async function settledAsApproved(p: StoredPayment, operators: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if (p.view.kind !== 'split') return false;
+  const want = p.relay.body.payouts as Array<{ to: string; amount: { amount: string } }>;
+  const key = (list: J[]): string => list.map((x) => `${String(x?.to).toLowerCase()}:${String(x?.amount?.amount)}`).sort().join();
+  for (const api of operators) {
+    try {
+      const res = await fetchImpl(`${api}/v1/commitments/${p.deal}/events?limit=200`, { signal: AbortSignal.timeout(10_000) });
+      const done = ((await res.json()) as J).items?.filter((e: J) => e.type === 'commitment.settled').at(-1)?.payload;
+      if (done) return key(done.payouts) === key(want) && (done.keyReleased === true) === p.view.file;
+    } catch {
+      continue;
+    }
+  }
+  return false;
 }
 
 export async function sendRelay(relay: Relay, operators: string[], idempotencyKey: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
