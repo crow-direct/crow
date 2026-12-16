@@ -14,6 +14,8 @@ const SEQUENCER_OVERLAP_MS = 180_000;
 const REWRITE_WINDOW_MS = 1_800_000;
 const REMOVED_AFTER_MS = 60_000;
 const IDLE_RANGES = 20n;
+const HEAD_LEAD_MAX_MS = 1_860_000;
+const HEAD_DRIFT_MAX_MS = 3_600_000;
 
 export function overlapOf(chain: Pick<EvmChain, 'blockMs'>): bigint {
   const blockMs = chain.blockMs ?? 12_000;
@@ -44,6 +46,7 @@ export interface SyncReport extends ObserveReport {
   rpc: number;
   more?: boolean;
   rewritten?: boolean;
+  rolledBack?: number;
 }
 
 const MULTICALL3 = parseAbi([
@@ -259,7 +262,7 @@ export async function commitmentTxs(evm: EvmSettlement, id: Hex32, atLeast?: big
 
 export class ChainSync {
   private stored: Cursor | null;
-  private opened = true;
+  private recheckFrom: bigint | null | undefined;
   private readonly suspects = new Map<Hex32, number>();
 
   constructor(
@@ -286,9 +289,11 @@ export class ChainSync {
     const overlap = overlapOf(chain);
     const sequenced = (chain.blockMs ?? 12_000) < 2_000;
     const window = BigInt(Math.ceil(REWRITE_WINDOW_MS / (chain.blockMs ?? 12_000)));
-    const rewritten = sequenced && this.stored !== null && (await read.block(last)).hash !== this.stored.hash;
-    if (rewritten) chain.rewritten?.();
     const floorAt = (n: bigint) => (n > chain.deployment.fromBlock ? n : chain.deployment.fromBlock);
+    const rewritten = sequenced && this.stored !== null && (await read.block(last)).hash !== this.stored.hash;
+    if (sequenced && this.stored !== null) await this.checkHead(read, last, head, chain.blockMs!);
+    if (rewritten) chain.rewritten?.();
+    if (sequenced && this.stored !== null && (rewritten || this.recheckFrom === undefined)) this.recheckFrom = [this.recheckFrom ?? last, floorAt(last - window)].reduce((a, b) => (a < b ? a : b));
     const from = floorAt(last + 1n - (rewritten ? window : overlap));
     const relevant = (t: { hash: Hex; ids: Hex32[] }) => t.ids.some((id) => this.evm.follows(id) && !this.evm.applied(id, t.hash));
     const step = from + IDLE_RANGES * LOG_RANGE - 1n;
@@ -313,32 +318,47 @@ export class ChainSync {
       for (const id of want) touched.add(id);
       fetched.push(await read.tx(t.hash));
     }
-    const recent = sequenced ? this.evm.dealsIn(rewritten || this.opened ? floorAt(head - window) : last + 1n, head) : [];
+    const recent = sequenced ? this.evm.dealsIn(this.recheckFrom ?? last + 1n, head) : [];
     const checked = new Set([...recent, ...this.suspects.keys()].filter((id) => !touched.has(id)));
     const stages = await read.stages(this.evm, [...touched, ...checked], head);
-    const now = checked.size ? Date.parse(this.evm.now()) : 0;
-    for (const id of checked) {
-      const since = this.suspects.get(id);
-      if (this.evm.matches(id, stages.get(id)!.stage)) {
-        this.suspects.delete(id);
-        stages.delete(id);
-      } else if (since === undefined || now - since < REMOVED_AFTER_MS) {
-        this.suspects.set(id, since ?? now);
-        stages.delete(id);
-      } else {
-        this.suspects.delete(id);
-        this.evm.forgetFrom(id, floorAt(head - window));
-      }
-    }
+    const held = new Map([...checked].map((id) => [id, stages.get(id)!.stage] as const));
+    for (const id of checked) stages.delete(id);
     const { hash } = await read.block(head);
     chain.saw?.(head);
-    this.opened = false;
     const observed = await this.evm.observe(fetched, stages, mark);
+    this.recheckFrom = null;
+    const rolledBack = await this.settleSuspects(held);
     const unknown = new Set(txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
     return {
       cursor: { block: head.toString(), hash },
-      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc, ...(rewritten ? { rewritten } : {}) },
+      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc, ...(rewritten ? { rewritten } : {}), ...(rolledBack ? { rolledBack } : {}) },
     };
+  }
+
+  private async checkHead(read: Reader, last: bigint, head: bigint, blockMs: number): Promise<void> {
+    const [a, b] = [await read.block(last), await read.block(head)];
+    const lead = b.timestamp * 1000 - Date.parse(this.evm.now());
+    const drift = Number(head - last) * blockMs - (b.timestamp - a.timestamp) * 1000;
+    if (lead <= HEAD_LEAD_MAX_MS && drift <= HEAD_DRIFT_MAX_MS) return;
+    throw new Error(`a node answers newest block ${head}, ${lead > HEAD_LEAD_MAX_MS ? `${Math.round(lead / 1000)} s ahead of the time` : `${head - last} blocks on while its time moved ${b.timestamp - a.timestamp} s`}: this pass reads nothing and keeps its place at block ${last}`);
+  }
+
+  private async settleSuspects(held: ReadonlyMap<Hex32, string>): Promise<number> {
+    const now = held.size ? Date.parse(this.evm.now()) : 0;
+    let rolledBack = 0;
+    for (const [id, stage] of held) {
+      const since = this.suspects.get(id);
+      if (this.evm.matches(id, stage)) this.suspects.delete(id);
+      else if (since === undefined) {
+        this.suspects.set(id, now);
+        this.evm.world.rewritten?.();
+      }
+      else if (now - since >= REMOVED_AFTER_MS && (await this.evm.rollBack(id, stage))) {
+        this.suspects.delete(id);
+        rolledBack++;
+      }
+    }
+    return rolledBack;
   }
 
   missing(minAgeMs: number): Hex32[] {

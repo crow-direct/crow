@@ -158,6 +158,8 @@ const CATCH_UP_SPEED = 20;
 const CLOCK_REQUEST_WAIT_MS = 1_000;
 const IDLE_READS_PER_PASS = 10;
 const RESEND_AFTER_MS = 5_000;
+const RESENDS_MAX = 3;
+const FINAL_LATE_MS = 3_600_000;
 const FINAL_CHECK_MS = 60_000;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
@@ -547,6 +549,9 @@ export class PublicWorld {
   private readonly commitments = new Set<Hex32>();
   private readonly toRetire = new Set<Hex32>();
   private readonly unfinal = new Map<Hex32, number>();
+  private readonly resends = new Map<Hex32, number>();
+  private reopenedAt = 0;
+  private finalLateAt = 0;
   private seq = 0;
   private due = false;
   private wake: number | null = null;
@@ -854,6 +859,8 @@ export class PublicWorld {
         if (holds) return [holds];
         const behind = live?.evm.lag(about.commitmentId);
         if (behind) return [behind];
+        const taken = live?.evm.takenBack(about.commitmentId);
+        if (taken) return [taken];
         const gone = deletions.log?.get(about.commitmentId);
         if (gone) return [`Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).`];
         return [];
@@ -1277,6 +1284,7 @@ export class PublicWorld {
       if (this.live.verified) await this.recoverLanes();
       if (this.live.verified) await this.syncChain();
       if (this.live.verified) await this.resendMissing(this.live);
+      this.reopenDeals(this.live);
       if (!this.ready()) {
         if (this.live.verified && this.clockKnown()) await this.closeDue();
         await this.persist();
@@ -1396,12 +1404,36 @@ export class PublicWorld {
       this.o.onError?.(new Error(`whether ${id} is final could not be read, so its readable content is kept for now: ${(e as Error).message}`));
       return false;
     });
-    if (!good) this.unfinal.set(id, this.now() + FINAL_CHECK_MS);
+    if (!good) {
+      this.unfinal.set(id, this.now() + FINAL_CHECK_MS);
+      const settled = (this.chain as EvmSettlement).finality(id)?.settledAt;
+      if (settled && this.now() - Date.parse(settled) > FINAL_LATE_MS && this.now() >= this.finalLateAt) {
+        this.finalLateAt = this.now() + FINAL_LATE_MS;
+        this.o.onError?.(new Error(`Ethereum has not made the block that settled ${id} at ${settled} final for over an hour: the deal's readable content is kept until it does`));
+      }
+    }
     return good;
   }
 
+  private reopenDeals(l: LiveWorld): void {
+    const { ids, next } = l.evm.reopenedSince(this.reopenedAt);
+    this.reopenedAt = next;
+    for (const id of ids) {
+      this.commitments.add(id);
+      this.toRetire.delete(id);
+      this.unfinal.delete(id);
+      for (const op of this.operators) op.reopen(id);
+      this.o.onError?.(new Error(`the chain took back steps of ${id}; its record is set back to the contract's: ${l.evm.behindStage(id)?.stage ?? l.evm.escrowState(id)?.kind}`));
+    }
+  }
+
   private async resendMissing(l: LiveWorld): Promise<void> {
-    for (const id of l.sync.missing(RESEND_AFTER_MS)) {
+    const missing = l.sync.missing(RESEND_AFTER_MS);
+    for (const id of this.resends.keys()) if (!missing.includes(id)) this.resends.delete(id);
+    for (const id of missing) {
+      const tries = this.resends.get(id) ?? 0;
+      if (tries >= RESENDS_MAX) continue;
+      this.resends.set(id, tries + 1);
       try {
         const sent = await l.evm.resend(id);
         if (sent.length) this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
