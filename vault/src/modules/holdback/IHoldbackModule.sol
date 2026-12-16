@@ -21,10 +21,19 @@ import {ICrestBuyerModule} from "../../ICrestVault.sol";
 ///         the vault: its signature is the vault's buyer signature, `abi.encode(module, message, ecdsa)`, where
 ///         `message` is this module's `agreeMessage` call for the deal and `ecdsa` the agent's signature of the
 ///         agreement's digest. The module charges the grant of the key that `ecdsa` recovers, and the rules contract
-///         then asks the vault through ERC-1271. The four message views below rebuild the digests of the buyer
-///         messages: the terms, the agreement, an early accept, and the buyer's half of a settlement. The terms and
-///         the agreement views refuse terms that name one party as both buyer and seller, since the terms digest is
-///         also the one Holdback asks its seller to sign.
+///         then asks the vault through ERC-1271. The message views below rebuild the digests of the buyer messages:
+///         the terms, the agreement, an early accept, and the buyer's half of a settlement. The terms and the agreement
+///         views refuse terms that name one party as both buyer and seller, since the terms digest is also the one
+///         Holdback asks its seller to sign.
+///
+///         What only the principal may sign. After funding, two messages can pay the seller although no adjudicator
+///         accepted the work and no delivery was accepted early: an accept after a reject, and a settlement that pays
+///         the seller. `earlyAcceptMessage` refuses the first and `mutualMessage` the second, whoever signs, so an agent's
+///         settlement only ever returns the whole price to the vault. `principalAcceptMessage` and
+///         `principalMutualMessage` rebuild the same two digests, and answer only when the message carries the
+///         signature of the principal at the top of the vault's tree. A grant above the agent's is not enough: an
+///         agent that may delegate can pay through a second key of its own, and would then sign from above. An early
+///         accept before any reject stays the agent's to sign, as before.
 ///
 ///         Why an approved merchant holds through the escrow: Holdback pays a hold out only to the terms' payout
 ///         address or back to the payment address. So a vault that lists a payout address knows the money can reach
@@ -39,6 +48,7 @@ interface IHoldbackModule {
     error NotABuyerMessage();
     error BadBuyerSignature();
     error BuyerNotTheVault();
+    error OnlyThePrincipal();
 
     /// @notice Fixed when the module is deployed. True: the module pays only deals that name the paying vault as the
     ///         buyer too, so a stop on an agent always reaches its signature on deals already funded, and an agent
@@ -90,15 +100,32 @@ interface IHoldbackModule {
         view
         returns (ICrestBuyerModule.BuyerMessage memory);
 
-    /// @notice The buyer's early accept on commitment `id`, for `buyer`.
+    /// @notice The buyer's early accept on commitment `id`, for `buyer`, before any reject. Refuses one for after a
+    ///         reject (`afterReject`) with `OnlyThePrincipal`.
     function earlyAcceptMessage(bytes32 id, address buyer, H.EarlyAccept calldata m)
         external
         view
         returns (ICrestBuyerModule.BuyerMessage memory);
 
-    /// @notice The buyer's half of a settlement on commitment `id`. Holdback's settlement digest does not name the
-    ///         buyer; `buyer` says which vault is asked.
+    /// @notice The buyer's half of a settlement on commitment `id` whose every payout goes to `buyer`; any other
+    ///         settlement is refused with `OnlyThePrincipal`. Holdback's settlement digest does not name the buyer;
+    ///         `buyer` says which vault is asked.
     function mutualMessage(bytes32 id, address buyer, H.Mutual calldata m)
+        external
+        view
+        returns (ICrestBuyerModule.BuyerMessage memory);
+
+    /// @notice Any accept by the buyer on commitment `id`, for `buyer`, one after a reject included. `m.signature` is the
+    ///         65-byte ECDSA signature of the message's digest by the principal at the top of `buyer`'s tree; anything
+    ///         else is refused with `OnlyThePrincipal`.
+    function principalAcceptMessage(bytes32 id, address buyer, H.EarlyAccept calldata m)
+        external
+        view
+        returns (ICrestBuyerModule.BuyerMessage memory);
+
+    /// @notice The buyer's half of any settlement on commitment `id`, one that pays the seller included.
+    ///         `m.buyerSignature` is the principal's signature, as in `principalAcceptMessage`.
+    function principalMutualMessage(bytes32 id, address buyer, H.Mutual calldata m)
         external
         view
         returns (ICrestBuyerModule.BuyerMessage memory);

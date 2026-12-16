@@ -17,6 +17,11 @@ import {CrestBase} from "./CrestBase.sol";
 contract DeployHarness is Deploy {
     uint256 public chain = 31_337;
     HoldbackRules public localRules;
+    HoldbackRules public recorded;
+
+    function setRecorded(HoldbackRules rules_) external {
+        recorded = rules_;
+    }
 
     function set(uint256 chain_, HoldbackRules localRules_) external {
         (chain, localRules) = (chain_, localRules_);
@@ -29,7 +34,7 @@ contract DeployHarness is Deploy {
     }
 
     function rulesFor(uint256 chainId) public view override returns (HoldbackRules) {
-        return chainId == 11_155_111 ? super.rulesFor(chainId) : localRules;
+        return chainId == 84_532 ? recorded : localRules;
     }
 
     function recordPath(uint256) public pure override returns (string memory) {
@@ -43,7 +48,7 @@ contract DeployHarness is Deploy {
 }
 
 /// The deploy script on Holdback's test world: it deploys at the CREATE2 addresses its code gives, checks itself,
-/// completes a partial deploy on a rerun, records only what is on chain, refuses every chain but Sepolia and a local
+/// completes a partial deploy on a rerun, records only what is on chain, refuses every chain but Base Sepolia and a local
 /// one on every public path, and what it deploys pays a deal.
 contract DeployTest is CrestBase {
     DeployHarness internal script;
@@ -127,20 +132,52 @@ contract DeployTest is CrestBase {
         real.deploy(rules);
     }
 
-    function test_attack_onMainnet_everyPathRefused() public {
-        script.set(1, rules);
-        vm.expectRevert(abi.encodeWithSelector(Deploy.NotATestNetwork.selector, 1));
-        script.run();
-        vm.expectRevert(abi.encodeWithSelector(Deploy.NotATestNetwork.selector, 1));
-        script.deploy(rules);
-        vm.expectRevert(abi.encodeWithSelector(Deploy.NotATestNetwork.selector, 1));
-        script.verify();
+    function test_attack_onMainnetsAndEthereumSepolia_refused() public {
+        uint256[3] memory chains = [uint256(1), 8453, 11_155_111];
+        for (uint256 i; i < chains.length; ++i) {
+            script.set(chains[i], rules);
+            vm.expectRevert(abi.encodeWithSelector(Deploy.NotATestNetwork.selector, chains[i]));
+            script.run();
+            vm.expectRevert(abi.encodeWithSelector(Deploy.NotATestNetwork.selector, chains[i]));
+            script.deploy(rules);
+            vm.expectRevert(abi.encodeWithSelector(Deploy.NotATestNetwork.selector, chains[i]));
+            script.verify();
+        }
     }
 
-    function test_attack_onSepolia_aRulesContractOutsideHoldbacksRecord_refused() public {
-        script.set(11_155_111, rules);
+    function test_attack_aRulesContractOfAnotherVersion_refused() public {
+        vm.mockCall(
+            address(rules),
+            abi.encodeWithSelector(rules.eip712Domain.selector),
+            abi.encode(bytes1(0x0f), "Holdback", "0.8", block.chainid, address(rules), bytes32(0), new uint256[](0))
+        );
+        vm.expectRevert(abi.encodeWithSelector(Deploy.CheckFailed.selector, "the rules contract is not Holdback 0.9"));
+        script.run();
+    }
+
+    function test_attack_anotherBuildOfTheSameVersion_refused() public {
+        bytes memory other = bytes.concat(address(rules).code, hex"00");
+        vm.etch(address(rules), other);
         vm.expectRevert(
-            abi.encodeWithSelector(Deploy.CheckFailed.selector, "not the rules contract in Holdback's Sepolia record")
+            abi.encodeWithSelector(
+                Deploy.CheckFailed.selector, "the rules contract is not the one this module is built against"
+            )
+        );
+        script.run();
+    }
+
+    function test_onBaseSepolia_theRecordedRulesContract_deploys() public {
+        script.set(84_532, rules);
+        script.setRecorded(rules);
+        (, HoldbackModule m) = script.run();
+        assertEq(address(m.RULES()), address(rules));
+    }
+
+    function test_attack_onBaseSepolia_aRulesContractOutsideTheRecord_refused() public {
+        script.set(84_532, rules);
+        script.setRecorded(HoldbackRules(makeAddr("the recorded rules contract")));
+        vm.expectRevert(
+            abi.encodeWithSelector(Deploy.CheckFailed.selector, "not the rules contract in the Base Sepolia record")
         );
         script.deploy(rules);
     }

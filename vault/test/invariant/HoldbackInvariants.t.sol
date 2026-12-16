@@ -49,10 +49,10 @@ abstract contract HoldbackChecks is Test {
         }
     }
 
-    /// The escrow holds exactly one hold for every funded deal not yet released, refunded, settled or reclaimed:
+    /// The escrow holds exactly the hold of every funded deal not yet closed, less the fee a reject with grace paid:
     /// nothing the vault, its principal or its agents do takes money out of a hold.
     function check_theEscrowHoldsExactlyTheOpenHolds() internal view {
-        assertEq(IERC20(h.token()).balanceOf(h.store()), h.inEscrowCount() * h.hold());
+        assertEq(IERC20(h.token()).balanceOf(h.store()), h.heldTotal());
     }
 
     /// The vault counts as open exactly the deals whose commitment it has not ended.
@@ -142,6 +142,10 @@ contract HoldbackSimulationTest is HoldbackChecks {
         assertGe(h.released(), 3, "the simulation releases");
         assertGt(h.refunded(), 3, "the simulation refunds");
         assertGt(h.settled(), 0, "the simulation settles");
+        console.log("rejected with grace", h.rejectedWithGrace(), "paid after a reject", h.paidAfterReject());
+        console.log("settled to the seller", h.settledToTheSeller());
+        assertGt(h.rejectedWithGrace(), 0, "the simulation rejects with a grace period");
+        assertGt(h.settledToTheSeller(), 0, "the principal settles to the seller");
         assertGt(h.steppedIn(), 0, "authority above signs in a stopped grant's place");
     }
 

@@ -254,7 +254,9 @@ contract RedTeamFeeTest is RedTeamBase {
         H.Terms memory t2 = _vterms(address(fv), buyer);
         bytes32 id2 = _fundVia(t2, BUYER_PK);
         _deliver(t2, id2);
-        vm.warp(uint256(t2.timing.fallbackBy) + t2.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t2.timing.fallbackBy) + t2.timing.appealDecideSec + t2.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         uint256 before = usdc.balanceOf(address(fv));
         vm.prank(stranger);
         fv.reclaim(address(module), _pi(t2));

@@ -89,6 +89,8 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         if (
             view_ != IHoldbackModule.termsMessage.selector && view_ != IHoldbackModule.agreeMessage.selector
                 && view_ != IHoldbackModule.earlyAcceptMessage.selector && view_ != IHoldbackModule.mutualMessage.selector
+                && view_ != IHoldbackModule.principalAcceptMessage.selector
+                && view_ != IHoldbackModule.principalMutualMessage.selector
         ) revert NotABuyerMessage();
         (bool ok, bytes memory ret) = address(this).staticcall(message);
         if (!ok) revert NotABuyerMessage();
@@ -111,18 +113,63 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
     function earlyAcceptMessage(bytes32 id, address buyer, H.EarlyAccept calldata m)
         external
         view
-        returns (BuyerMessage memory b)
+        returns (BuyerMessage memory)
     {
-        (b.digest, b.commitment, b.buyer) = (RULES.typedDataHash(H.earlyAcceptHash(id, buyer, m)), id, buyer);
+        if (m.afterReject) revert OnlyThePrincipal();
+        return _earlyAccept(id, buyer, m);
     }
 
     /// @inheritdoc IHoldbackModule
     function mutualMessage(bytes32 id, address buyer, H.Mutual calldata m)
         external
         view
+        returns (BuyerMessage memory)
+    {
+        for (uint256 i; i < m.payouts.length; ++i) {
+            if (m.payouts[i].to != buyer) revert OnlyThePrincipal();
+        }
+        return _mutual(id, buyer, m);
+    }
+
+    /// @inheritdoc IHoldbackModule
+    function principalAcceptMessage(bytes32 id, address buyer, H.EarlyAccept calldata m)
+        external
+        view
         returns (BuyerMessage memory b)
     {
+        b = _earlyAccept(id, buyer, m);
+        _requirePrincipal(buyer, b.digest, m.signature);
+    }
+
+    /// @inheritdoc IHoldbackModule
+    function principalMutualMessage(bytes32 id, address buyer, H.Mutual calldata m)
+        external
+        view
+        returns (BuyerMessage memory b)
+    {
+        b = _mutual(id, buyer, m);
+        _requirePrincipal(buyer, b.digest, m.buyerSignature);
+    }
+
+    function _earlyAccept(bytes32 id, address buyer, H.EarlyAccept calldata m)
+        internal
+        view
+        returns (BuyerMessage memory b)
+    {
+        (b.digest, b.commitment, b.buyer) = (RULES.typedDataHash(H.earlyAcceptHash(id, buyer, m)), id, buyer);
+    }
+
+    function _mutual(bytes32 id, address buyer, H.Mutual calldata m) internal view returns (BuyerMessage memory b) {
         (b.digest, b.commitment, b.buyer) = (RULES.typedDataHash(H.mutualHash(id, H.tokenIdHash(TOKEN), m)), id, buyer);
+    }
+
+    /// Requires `signature` to be the key of the principal at the top of `vault`'s tree.
+    function _requirePrincipal(address vault, bytes32 digest, bytes calldata signature) internal view {
+        for (address up = ICrestVault(vault).parent(); up != address(0); up = ICrestVault(vault).parent()) {
+            vault = up;
+        }
+        address signer = signature.length == 65 ? ECDSA.tryRecoverCalldata(digest, signature) : address(0);
+        if (signer == address(0) || signer != ICrestVault(vault).principal()) revert OnlyThePrincipal();
     }
 
     function _beforeFunding(H.Terms calldata t, bytes32 id, bytes32 digest)
@@ -151,7 +198,7 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
     }
 
     function _expiry(H.Terms calldata t) internal view returns (uint256) {
-        return uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + EXPIRY_MARGIN;
+        return uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + EXPIRY_MARGIN;
     }
 
     function _nonce(H.Terms calldata t, bytes32 id) internal view returns (bytes32) {

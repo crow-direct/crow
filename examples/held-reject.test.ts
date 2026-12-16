@@ -77,8 +77,9 @@ describe('examples/held-reject.ts (ADR-0051)', () => {
   }, 60_000);
 
   it('attack.reject-for-a-bad-key-then-pay: says the key failed before the buyer signs, and refuses the accept that would pay for it', async () => {
-    const { offer, buyer, view, file } = await rejected({ judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 }, undefined, true);
-    expect(view).toMatchObject({ escrowState: 'Rejected', held: true, keyFailed: true });
+    const { offer, buyer, file } = await rejected({ judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 }, undefined, true);
+    await buyer.agent.waitFor(offer.id, ['Rejected']);
+    expect(await heldView(buyer.agent, offer.id)).toMatchObject({ escrowState: 'Rejected', held: true, keyFailed: true });
     const said: string[] = [];
     const [error, log] = [console.error, console.log];
     console.error = (x: string) => void said.push(x);
