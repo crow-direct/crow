@@ -151,7 +151,7 @@ describe('page', () => {
   const link = (order: unknown) => `#p=${deflateRawSync(Buffer.from(JSON.stringify(order))).toString('base64url')}`;
   const PREP = { hash: `0x${'ab'.repeat(32)}`, display: ['x'], vault: VAULT };
   const CRED = { rawId: new ArrayBuffer(4), response: { authenticatorData: new ArrayBuffer(4), clientDataJSON: new ArrayBuffer(4), signature: new ArrayBuffer(4) } };
-  const run = async (p: ReturnType<typeof page>) => { const { REQUEST_PAGE } = await import('./request-page.ts'); vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(REQUEST_PAGE)![1]!, p.ctx); await new Promise((r) => setTimeout(r, 30)); };
+  const run = async (p: ReturnType<typeof page>) => { const { REQUEST_PAGE } = await import('./request-page.ts'); vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(REQUEST_PAGE)![1]!, p.ctx); await vi.waitFor(() => expect(p.$('summary').textContent).not.toBe(''), { timeout: 10_000, interval: 5 }); };
   const shown = (p: ReturnType<typeof page>) => Object.fromEntries(['greet', 'title', 'summary', 'go', 'notme', 'safe', 'out'].map((id) => [id, `${p.$(id).style.display === 'none' ? '[HIDDEN] ' : ''}${p.$(id).disabled ? '[disabled] ' : ''}${p.$(id).textContent}`]));
 
   it('attack.failed-submit-hides-warning: the warning and "Don\'t pay" come back with the pay button', async () => {
