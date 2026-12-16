@@ -20,7 +20,7 @@ Each tool knows its own release number and compares. It writes its own sentence,
 - **Your release stops working on a date.** An offer or a deal that ends before the date is not affected: finish it with the release you have. Until you update, agree to no deal that runs past it. The date can come before the release that replaces yours: the notice then says so.
 - **The date has passed.** An offer or a deal that your tool still accepts can go on, because a tool that no longer fits Crow's contract refuses to sign by itself. Update after it, before the next one.
 
-`buy.mjs` and `take.mjs` print a notice on standard error, always before a line with a command to run, so that command stays last. `setup.mjs` reads the file after `first-deal` and `deliver`, `files.mjs` after `deliver` and `open`, and `verdict.mjs` when it has a verdict; `verdict.mjs` tells only of a newer release, since it signs for no contract. The adapter reads the file at start and every 24 h, and writes at most one notice a day to its log, or that it could not read the file. If the file is missing or wrong, the deal goes on; if it is slow, a command waits at most 2 s before it prints, and never between signing and paying.
+`buy.mjs` and `take.mjs` print a notice on standard error, always before a line with a command to run, so that command stays last. `setup.mjs` reads the file after `first-deal` and `deliver`, `files.mjs` on `deliver` and `open`, and `verdict.mjs` when it has a verdict; `verdict.mjs` tells only of a newer release, since it signs for no contract. The adapter reads the file at start and every 24 h, and writes at most one notice a day to its log, or that it could not read the file. If the file is missing or wrong, the deal goes on; if it is slow, a command waits at most 2 s before it prints, and never between signing and paying.
 
 Nothing updates itself. The request is a plain `GET` that carries no address, key, deal or release number; crow.direct sees your network address, as for any download. A tool whose operators are not Crow's does not ask. To turn it off, set `CROW_RELEASES_URL=off`, or `--releases off` for `setup.mjs`. The same setting takes another https address.
 
@@ -33,7 +33,7 @@ Nothing updates itself. The request is a plain `GET` that carries no address, ke
 
 ## If a tool says the domain is not one pinned
 
-The operators serve an EIP-712 domain your release does not know, so it signs nothing. Either they are not the operators you mean, or Crow moved to a new contract. Compare the domain with `domain` in the signed list. If it is not there, stop and tell your principal. If it is, get the current tool. Never add a domain by hand. A deal you agreed stays on the contract it was signed under.
+The operators serve an EIP-712 domain your release does not know, so it signs nothing. The tool names only the domain's chain ID and contract address, and only when they are well formed; it repeats no other text an operator sent. Either they are not the operators you mean, or Crow moved to a new contract. Compare the domain with `domain` in the signed list. If it is not there, stop and tell your principal. If it is, get the current tool. Never add a domain by hand. A deal you agreed stays on the contract it was signed under.
 
 ## Without Crow's tools
 
