@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -292,6 +292,7 @@ describe('the SETTLEMENT variable (T-313)', () => {
     expect(body.detail).toMatch(/SETTLEMENT/);
     expect(body.detail).toMatch(/`sim`/);
     expect(body.detail).toMatch(/`sepolia`/);
+    expect(body.detail).toMatch(/`base-sepolia`/);
     return body;
   };
 
@@ -306,11 +307,24 @@ describe('the SETTLEMENT variable (T-313)', () => {
     }
   });
 
-  it('a missing or unknown value answers 500, names the variable and its two values, and forwards nothing', async () => {
+  it('`base-sepolia` is a world of its own, named by its own record; a build without that record serves nothing (crow#1147)', async () => {
+    const record = new URL('../../../contracts/deployments/base-sepolia.json', import.meta.url);
+    const b = binding();
+    const r = await worker.fetch(new Request('https://api.crow.direct/v1/status'), b.env('base-sepolia'));
+    if (existsSync(record)) {
+      expect(b.names).toEqual([`holdback-public-demo-base-sepolia-${(JSON.parse(readFileSync(record, 'utf8')) as { rules: string }).rules.toLowerCase()}`]);
+      return;
+    }
+    expect(r.status).toBe(500);
+    expect(((await r.json()) as J).detail).toMatch(/settles on base-sepolia, and its build holds no usable deployment record/);
+    expect([b.names, b.forwarded]).toEqual([[], []]);
+  });
+
+  it('a missing or unknown value answers 500, names the variable and its values, and forwards nothing', async () => {
     for (const value of [undefined, '', 'Sepolia', 'sepolia ', 'sepola', 'simchain', 'testnet', 'mainnet']) {
       const b = binding();
       const body = await refused(await worker.fetch(new Request('https://api.crow.direct/v1/status'), b.env(value)));
-      expect(body.detail).toMatch(value === undefined ? /is not set/ : /is neither/);
+      expect(body.detail).toMatch(value === undefined ? /is not set/ : /is none of/);
       expect([b.names, b.forwarded]).toEqual([[], []]);
     }
     const b = binding();

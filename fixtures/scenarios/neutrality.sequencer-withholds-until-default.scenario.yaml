@@ -1,0 +1,45 @@
+# @settlement sim @judges recorded @mode guaranteed_on_decision @seed 41
+name: neutrality.sequencer-withholds-until-default
+description: >-
+  The chain's one sequencer leaves out every decision until fallbackBy passes: Bench A's accept, then Bench B's.
+  Anyone triggers the timeouts once blocks take them, and the default outcome returns Atlas its $2,050. The deal
+  still settles by its terms, and the sequencer took nothing. But it turned an accept into a refund by delay alone
+  (docs/neutrality.md, residual 2); a window that leaves room to send a step through Ethereum is the defence.
+fails: sequencer
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:               { by: seller, via: op-1 }
+  - adjudicator_accept:  { via: op-1 }
+  - agree_and_fund:      { by: buyer, via: op-1 }
+  - deliver:             { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv }
+  - sequencer_withholds: { from: [bench-a, bench-b] }
+  - judge:               { adjudicator: bench-a }
+  - advance_clock:       { seconds: 172920 }
+  - trigger_fallback:    { via: op-2 }
+  - judge:               { adjudicator: bench-b }
+  - advance_clock:       { seconds: 120 }
+  - sequencer_includes:  {}
+  - trigger_default:     { via: op-2 }
+  - apply_default_outcome: { via: op-2 }
+expect:
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    bench-b: "25000000000"
+    escrow: "0"

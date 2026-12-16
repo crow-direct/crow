@@ -1,4 +1,4 @@
-import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toFunctionSelector, type AbiFunction, type Address, type Hex, type RpcLog } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Address, type Hex, type RpcLog } from 'viem';
 import type { Hex32 } from '@holdback/core';
 import type { EvmChain } from './chain.js';
 import type { EvmSettlement, ObserveReport } from './evm-settlement.js';
@@ -9,7 +9,9 @@ export interface Cursor {
 }
 
 export const LOG_RANGE = 50_000n;
-export const OVERLAP = 3n;
+const OVERLAP_MS = 36_000;
+
+export const overlapOf = (chain: Pick<EvmChain, 'blockMs'>): bigint => BigInt(Math.ceil(OVERLAP_MS / (chain.blockMs ?? 12_000)));
 
 export interface ChainTx {
   hash: Hex;
@@ -45,7 +47,7 @@ const MULTICALL3 = parseAbi([
 ]);
 
 const lc = (a: string) => a.toLowerCase();
-const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limit exceeded|exceeds? (the )?(max|limit)/i;
+const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
 const RATED = /too many requests|rate.?limit|status:?\s*(429|5\d\d)\b/i;
 const MAX_HALVINGS = 16;
 
@@ -139,7 +141,10 @@ export function idsOf(chain: Pick<EvmChain, 'deployment'>, logs: ReadonlyArray<{
 class Reader {
   rpc = 0;
   private readonly times = new Map<bigint, { timestamp: number; hash: Hex }>();
-  constructor(private readonly chain: EvmChain) {}
+  private readonly opening: Hex;
+  constructor(private readonly chain: EvmChain) {
+    this.opening = toEventSelector(chain.abis.rules.find((x): x is AbiEvent => x.type === 'event' && x.name === 'JobCreated')!);
+  }
 
   head(): Promise<bigint> {
     this.rpc++;
@@ -156,7 +161,8 @@ class Reader {
     return out;
   }
 
-  async logs(from: bigint, to: bigint, id?: Hex32, after = from - 1n): Promise<{ count: number; txs: Array<{ hash: Hex; block: bigint; ids: Hex32[] }> }> {
+  async logs(from: bigint, to: bigint, id?: Hex32, after = from - 1n): Promise<{ count: number; opened: boolean; txs: Array<{ hash: Hex; block: bigint; ids: Hex32[] }> }> {
+    let opened = false;
     const byTx = new Map<Hex, { order: [bigint, number]; logs: Array<{ address: Address; topics: Hex[] }> }>();
     let count = 0;
     const read = async (start: bigint, end: bigint, depth = 0): Promise<RpcLog[]> => {
@@ -175,6 +181,7 @@ class Reader {
       for (const l of logs) {
         if (l.removed) continue;
         if (BigInt(l.blockNumber!) > after) count++;
+        if (l.topics[0] === this.opening) opened = true;
         const hash = l.transactionHash as Hex;
         const entry = byTx.get(hash) ?? { order: [BigInt(l.blockNumber!), Number(l.transactionIndex)], logs: [] };
         entry.logs.push({ address: getAddress(l.address), topics: l.topics as Hex[] });
@@ -184,7 +191,7 @@ class Reader {
     const txs = [...byTx.entries()]
       .sort(([, a], [, b]) => (a.order[0] === b.order[0] ? a.order[1] - b.order[1] : a.order[0] < b.order[0] ? -1 : 1))
       .map(([hash, e]) => ({ hash, block: e.order[0], ids: idsOf(this.chain, e.logs) }));
-    return { count, txs };
+    return { count, opened, txs };
   }
 
   private range(start: bigint, end: bigint, id?: Hex32): Promise<RpcLog[]> {
@@ -225,10 +232,19 @@ export async function commitmentTxs(evm: EvmSettlement, id: Hex32, atLeast?: big
   const read = new Reader(evm.world);
   const head = await read.head();
   if (atLeast !== undefined && head < atLeast) throw new Error(`the RPC node's latest block ${head} trails block ${atLeast}`);
-  const { txs } = await read.logs(evm.world.deployment.fromBlock, head, id);
+  const stages = await read.stages(evm, [id], head);
+  if (stages.get(id)?.stage === 'None') return { txs: [], stages };
+  const { fromBlock } = evm.world.deployment;
+  const txs: Array<{ hash: Hex }> = [];
+  for (let end = head, opened = false; !opened && end >= fromBlock; end -= LOG_RANGE) {
+    const start = end - LOG_RANGE + 1n > fromBlock ? end - LOG_RANGE + 1n : fromBlock;
+    const part = await read.logs(start, end, id);
+    txs.unshift(...part.txs);
+    opened = part.opened;
+  }
   const out: ChainTx[] = [];
   for (const t of txs) if (!evm.applied(id, t.hash)) out.push(await read.tx(t.hash));
-  return { txs: out, stages: await read.stages(evm, [id], head) };
+  return { txs: out, stages };
 }
 
 export class ChainSync {
@@ -255,7 +271,8 @@ export class ChainSync {
     if (last >= head) return null;
     const floor = chain.floor?.() ?? 0n;
     if (head < floor) throw new Error(`the RPC node's latest block ${head} trails block ${floor}, which this node has already read the state at; the pass reads nothing until a node has it`);
-    const from = last + 1n - OVERLAP > chain.deployment.fromBlock ? last + 1n - OVERLAP : chain.deployment.fromBlock;
+    const overlap = overlapOf(chain);
+    const from = last + 1n - overlap > chain.deployment.fromBlock ? last + 1n - overlap : chain.deployment.fromBlock;
     const { count, txs } = await read.logs(from, head, undefined, last);
     const fetched: ChainTx[] = [];
     const touched = new Set<Hex32>();

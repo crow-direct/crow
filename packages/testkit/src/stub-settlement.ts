@@ -209,6 +209,7 @@ export class StubSettlement {
   private readonly outages: Outage[] = [];
   private readonly offline = new Set<string>();
   private readonly refusingOperators = new Set<string>();
+  private readonly withheld = new Set<string>();
   private readonly refusingOutside = new Set<string>();
   private readonly states: EscrowStateKind[] = [];
 
@@ -567,6 +568,11 @@ export class StubSettlement {
       this.row(party.actor, call, party.via, `${party.via} is offline (not relayed)`);
       return true;
     }
+    if (this.withheld.has(party.actor)) {
+      this.outages.push({ step: this.stepNo, actor: 'sequencer', kind: 'sequencer_withheld' });
+      this.row(party.actor, call, party.via, 'left out by the sequencer');
+      return true;
+    }
     if (this.refusingOutside.has(party.actor)) {
       this.outages.push({ step: this.stepNo, actor: party.actor, kind: 'refused' });
       this.row(party.actor, call, party.via, 'refused (no call)');
@@ -628,6 +634,12 @@ export class StubSettlement {
       case 'operator_refuses':
         this.refusingOperators.add(s.operator);
         return this.row(s.operator, 'starts refusing to relay', 'direct', 'ok');
+      case 'sequencer_withholds':
+        for (const a of s.from) this.withheld.add(a);
+        return this.row('sequencer', `starts leaving out steps from ${s.from.join(', ')}`, 'direct', 'ok');
+      case 'sequencer_includes':
+        this.withheld.clear();
+        return this.row('sequencer', 'includes every step again', 'direct', 'ok');
       case 'restart_adjudicators': {
         this.build = { versions: { ...this.build.versions, ...(s.screenVersion ? { screenVersion: s.screenVersion } : {}) }, registryFile: s.registry ?? this.build.registryFile };
         const what = [`default ${this.build.versions.screenVersion}`, `registry ${this.build.registryFile} ${this.registry.hash.slice(0, 6)}...${this.registry.hash.slice(-4)}`];

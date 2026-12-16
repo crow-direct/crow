@@ -15,3 +15,4 @@ examples/deal-record-chain.test.ts
 apps/demo-cloud/src/private.anvil.test.ts
 apps/demo-cloud/src/untaken-offers.anvil.test.ts
 apps/demo-cloud/src/signed-verdict.anvil.test.ts
+apps/demo-cloud/src/chain-clock.anvil.test.ts

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { PROBLEM_BASE, PROBLEMS } from '@holdback/operator';
-import { LiveChain, SEPOLIA_PUBLIC_RPCS, type DeploymentFile } from '@holdback/settlement/live';
-import { PublicWorld, type LiveSettlement, type Via } from './world.js';
+import { BASE_SEPOLIA_PUBLIC_RPCS, LiveChain, SEPOLIA_PUBLIC_RPCS, type DeploymentFile } from '@holdback/settlement/live';
+import { networkOf, PublicWorld, type LiveNetwork, type LiveSettlement, type Via } from './world.js';
 import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
 import type { WorldStorage } from './storage.js';
@@ -32,19 +32,27 @@ export interface Env {
   SEPOLIA_RELAYER_KEY?: string;
   SEPOLIA_RPC_URLS?: string;
   SEPOLIA_MAX_FEE_GWEI?: string;
+  BASE_SEPOLIA_RELAYER_KEY?: string;
+  BASE_SEPOLIA_RPC_URLS?: string;
+  BASE_SEPOLIA_MAX_FEE_GWEI?: string;
   FLOOD?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   CF_VERSION_METADATA?: { id?: string; timestamp?: string };
   [name: string]: unknown;
 }
 
-const WORLD_NAMES = {
-  sim: 'holdback-public-demo-sim-2026-11-12',
-  get sepolia(): string {
-    return `holdback-public-demo-sepolia-${sepoliaDeployment().rules.toLowerCase()}`;
-  },
-};
-const sepoliaDeployment = (): DeploymentFile => JSON.parse(readFileSync(new URL('../../../contracts/deployments/sepolia.json', import.meta.url), 'utf8')) as DeploymentFile;
-type Settlement = keyof typeof WORLD_NAMES;
+type Settlement = 'sim' | LiveNetwork;
+const SETTLEMENTS: readonly Settlement[] = ['sim', 'sepolia', 'base-sepolia'];
+const LIVE = {
+  sepolia: { env: 'SEPOLIA', rpcs: SEPOLIA_PUBLIC_RPCS },
+  'base-sepolia': { env: 'BASE_SEPOLIA', rpcs: BASE_SEPOLIA_PUBLIC_RPCS },
+} as const;
+
+function deploymentOn(network: LiveNetwork): DeploymentFile {
+  const d = JSON.parse(readFileSync(new URL(`../../../contracts/deployments/${network}.json`, import.meta.url), 'utf8')) as DeploymentFile;
+  if (networkOf(d.chainId).name !== network) throw new Error(`contracts/deployments/${network}.json is for chain ${d.chainId}, another network`);
+  return d;
+}
+const worldName = (s: Settlement): string => (s === 'sim' ? 'holdback-public-demo-sim-2026-11-12' : `holdback-public-demo-${s}-${deploymentOn(s).rules.toLowerCase()}`);
 const RETRY_MS = 1000;
 const QUICK_RETRIES = 4;
 const NODE = 'x-holdback-node';
@@ -61,12 +69,21 @@ function deployTime(env: Env): string | null {
 const isLocal = (host: string): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
 
 const strings = (env: Env): Record<string, string> => Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
-const settlementOf = (v: unknown): Settlement | null => (v === 'sim' || v === 'sepolia' ? v : null);
+const settlementOf = (v: unknown): Settlement | null => SETTLEMENTS.find((s) => s === v) ?? null;
 
 function unconfigured(set: boolean): Response {
-  const state = set ? 'is neither `sim` nor `sepolia`' : 'is not set';
-  const detail = "This node's SETTLEMENT variable " + state + '. It must be exactly `sim` or `sepolia`, so the node forwards nothing until its operator sets it and deploys again.';
+  const state = set ? 'is none of `sim`, `sepolia` and `base-sepolia`' : 'is not set';
+  const detail = "This node's SETTLEMENT variable " + state + '. It must be exactly `sim`, `sepolia` or `base-sepolia`, so the node forwards nothing until its operator sets it and deploys again.';
   console.error(`demo world: ${detail}`);
+  return new Response(JSON.stringify({ type: 'internal', title: PROBLEMS.internal.title, status: 500, detail }), {
+    status: 500,
+    headers: { 'content-type': 'application/problem+json', link: `<${PROBLEM_BASE}internal>; rel="type"` },
+  });
+}
+
+function undeployed(settlement: Settlement, e: Error): Response {
+  const detail = `This node settles on ${settlement}, and its build holds no usable deployment record for that network, so it serves nothing until its operator deploys a build that does.`;
+  console.error(`demo world: ${detail} ${e.message}`);
   return new Response(JSON.stringify({ type: 'internal', title: PROBLEMS.internal.title, status: 500, detail }), {
     status: 500,
     headers: { 'content-type': 'application/problem+json', link: `<${PROBLEM_BASE}internal>; rel="type"` },
@@ -75,7 +92,7 @@ function unconfigured(set: boolean): Response {
 
 function redact(message: string, env: Env): string {
   let out = message;
-  for (const u of (env.SEPOLIA_RPC_URLS ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+  for (const u of `${env.SEPOLIA_RPC_URLS ?? ''},${env.BASE_SEPOLIA_RPC_URLS ?? ''}`.split(',').map((s) => s.trim()).filter(Boolean)) {
     const origin = URL.canParse(u) ? new URL(u).origin : 'a keyed RPC';
     out = out.split(u).join(`${origin}/…`);
   }
@@ -84,13 +101,14 @@ function redact(message: string, env: Env): string {
 
 const hostsOnly = (line: string): string => line.replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, (u) => (URL.canParse(u) ? `${new URL(u).origin}/…` : 'a URL'));
 
-function sepolia(env: Env): LiveSettlement {
-  const key = env.SEPOLIA_RELAYER_KEY;
-  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('SEPOLIA_RELAYER_KEY is not set: it is a Worker secret on holdback-op1 (apps/demo-cloud/scripts/relayer.mjs)');
-  const deployment = sepoliaDeployment();
-  const keyed = (env.SEPOLIA_RPC_URLS ?? '').split(',').map((u) => u.trim()).filter(Boolean);
-  const maxFee = Number(env.SEPOLIA_MAX_FEE_GWEI);
-  return { chain: new LiveChain({ deployment, rpcUrls: [...keyed, ...SEPOLIA_PUBLIC_RPCS], relayerKey: key as `0x${string}`, ...(maxFee > 0 ? { maxFeeGwei: maxFee } : {}) }) };
+function liveOn(network: LiveNetwork, env: Env): LiveSettlement {
+  const { env: prefix, rpcs } = LIVE[network];
+  const key = env[`${prefix}_RELAYER_KEY`];
+  if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error(`${prefix}_RELAYER_KEY is not set: it is a Worker secret on the first operator (apps/demo-cloud/scripts/relayer.mjs)`);
+  const deployment = deploymentOn(network);
+  const keyed = String(env[`${prefix}_RPC_URLS`] ?? '').split(',').map((u) => u.trim()).filter(Boolean);
+  const maxFee = Number(env[`${prefix}_MAX_FEE_GWEI`]);
+  return { chain: new LiveChain({ deployment, rpcUrls: [...keyed, ...rpcs], relayerKey: key as `0x${string}`, ...(maxFee > 0 ? { maxFeeGwei: maxFee } : {}) }) };
 }
 
 export class World {
@@ -114,7 +132,7 @@ export class World {
         deployedAt: deployTime(this.env),
         ...(this.env.MIN_WINDOW_SEC ? { minWindowSec: Number(this.env.MIN_WINDOW_SEC) } : {}),
         ...(this.env.FEEDBACK ? { feedbackStore: new KvFeedbackStore(this.env.FEEDBACK) } : {}),
-        ...(kind === 'sepolia' ? { live: sepolia(this.env) } : {}),
+        ...(kind === 'sim' ? {} : { live: liveOn(kind, this.env) }),
         onError: (e) => console.error(`demo world: ${redact(e.message, this.env)}`),
       });
     });
@@ -210,6 +228,12 @@ async function forward(request: Request, env: Env): Promise<Response> {
   const headers = new Headers(request.headers);
   const settlement = settlementOf(env.SETTLEMENT);
   if (!settlement) return unconfigured(env.SETTLEMENT !== undefined);
+  let name: string;
+  try {
+    name = worldName(settlement);
+  } catch (e) {
+    return undeployed(settlement, e as Error);
+  }
   const client = clientKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (env.FLOOD && !(await admitted(env.FLOOD, client))) return flooded();
   const refused = emptySegment(url) ?? oversized(request, url.pathname);
@@ -223,6 +247,6 @@ async function forward(request: Request, env: Env): Promise<Response> {
   headers.set(CLIENT, client);
   headers.set(SETTLEMENT, settlement);
   headers.delete(DEPLOYED);
-  const stub = env.WORLD.get(env.WORLD.idFromName(WORLD_NAMES[settlement]));
+  const stub = env.WORLD.get(env.WORLD.idFromName(name));
   return stub.fetch(new Request(request, { headers }));
 }

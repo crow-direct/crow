@@ -1,0 +1,43 @@
+# @settlement sim @judges recorded @mode guaranteed_on_decision @seed 23
+name: neutrality.sequencer-withholds-primary
+description: >-
+  The chain's one sequencer leaves every step from Bench A out of its blocks until judgeBy passes. Bench A's
+  accept is signed and valid, and no route reaches the chain. After judgeBy anyone (here via op-2) triggers the
+  fallback; Bench B decides accept, and $2,000 releases to Tidewater with the key to Atlas. The sequencer moved
+  no funds and changed no term: it chose, by delay, which adjudicator decided (docs/neutrality.md, residual 2).
+fails: sequencer
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:               { by: seller, via: op-1 }
+  - adjudicator_accept:  { via: op-1 }
+  - agree_and_fund:      { by: buyer, via: op-1 }
+  - deliver:             { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv }
+  - sequencer_withholds: { from: [bench-a] }
+  - judge:               { adjudicator: bench-a }
+  - advance_clock:       { seconds: 172920 }
+  - sequencer_includes:  {}
+  - trigger_fallback:    { via: op-2 }
+  - judge:               { adjudicator: bench-b }
+  - verify_key_release:  { by: buyer, via: op-2 }
+expect:
+  terminal: Released
+  balances:
+    atlas-buyer: "7950000000"
+    tidewater-seller: "2000000000"
+    bench-a: "25000000000"
+    bench-b: "25050000000"
+    escrow: "0"
