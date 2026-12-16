@@ -368,6 +368,14 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
       for (const name of ['judgeWithinSec', 'fallbackWithinSec']) expect(timing[name]).toBeGreaterThanOrEqual(filesWindowSec(maxBytes));
     });
 
+    it('robot-files.txt is held back: no build serves it, lists it or links to it', async () => {
+      // @ts-expect-error plain JavaScript module with no declarations
+      const site = await import('../site/build.mjs');
+      const guides: Map<string, string> = site.publishedGuides({ op1: 'https://a.example', op2: 'https://b.example' });
+      expect([...guides.keys(), ...site.ASSETS, ...site.sitemapPaths()]).not.toContain('robot-files.txt');
+      for (const [name, text] of [...guides, ['reference.txt', site.referenceText(guides)], ['index.html', site.page()]] as [string, string][]) expect(text.includes('robot-files'), name).toBe(false);
+    });
+
     it('is signed.json with one more check, which the library accepts', () => {
       const { checks } = filesOffer();
       for (const c of checks as JudgmentCheck[]) expect([c.id, c.required, validateCheck(c)]).toEqual([c.id, true, undefined]);
