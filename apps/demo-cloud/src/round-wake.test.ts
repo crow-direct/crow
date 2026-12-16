@@ -40,6 +40,17 @@ describe('the round wake (ADR-0032 §3.5, T-378 part 6)', () => {
     expect(workAt(short, ours(fallback), Date.parse(fallbackBy), 29)).toBeNull();
   });
 
+  it("a chain stamped 30 minutes ahead leaves no round before a short fallback window ends; a window above 30 minutes does (docs/neutrality.md, residual 2)", () => {
+    const at = (windowSec: number) => {
+      const fallbackBy = new Date(judgeBy + windowSec * 1000).toISOString().replace('.000Z', 'Z');
+      const [wake] = workAt(state({ kind: 'FallbackJudging', terms: { ...terms, timing: { ...terms.timing, fallbackBy } } }), ours(fallback), judgeBy, 29, undefined, false, 1_800_000)!;
+      return wake! - Date.parse(fallbackBy);
+    };
+    expect(at(120)).toBeGreaterThan(0);
+    expect(at(1_800)).toBeGreaterThan(0);
+    expect(at(2_100)).toBeLessThan(0);
+  });
+
   it('wakes the appeal adjudicator when the escalation round is public, not at once', () => {
     const at = '2026-11-02T10:00:00Z';
     const s = state({ kind: 'Escalated', escalation: { by: 'primary', at, appealDecideBy: '2026-11-02T10:05:00Z' } });

@@ -562,7 +562,7 @@ export class StubSettlement {
       this.row(party.actor, call, party.via, `${party.via} is offline (not relayed)`);
       return true;
     }
-    if (this.withheld.has(party.actor)) {
+    if (this.withheld.has(party.actor) && s.kind !== 'judge') {
       this.outages.push({ step: this.stepNo, actor: 'sequencer', kind: 'sequencer_withheld' });
       this.row(party.actor, call, party.via, 'left out by the sequencer');
       return true;
@@ -990,6 +990,12 @@ export class StubSettlement {
       ...(outcome === 'escalate' ? { encryptedKeys: [{ recipient: c.terms.adjudication.appealAdjudicator, ...envelope(c.terms.adjudication.appealAdjudicator) }] } : {}),
     } as const;
     const decision = (await this.sign(name, unsigned as UnsignedMessage & { type: 'Decision' })) as Decision;
+    if (this.withheld.has(name)) {
+      const would = await this.sim.validate({ kind: 'decide', message: decision });
+      if (!would.ok) return this.refuse(name, decided, 'direct', would.problem);
+      this.outages.push({ step: this.stepNo, actor: 'sequencer', kind: 'sequencer_withheld' });
+      return this.row(name, decided, 'direct', 'signed, and settlement would take it; left out by the sequencer');
+    }
     if (!(await this.submit(name, decided, 'direct', { kind: 'decide', message: decision }))) return;
     this.decision = decision;
     const next = this.state!;
