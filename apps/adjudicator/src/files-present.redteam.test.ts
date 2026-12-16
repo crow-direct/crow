@@ -132,6 +132,7 @@ describe('faults the red team found, now closed', () => {
     const asked: string[] = [];
     const read: StoreRead = (url, o) => (asked.push(url), url.startsWith(STORE) ? hang(url, o) : serve(pieces)(url, o));
     const d = await delivered((w) => ((pieces = w.pieces), { order: 7, files: w.list }), { read, over: { filesTimeoutMs: 2000, fileReadTimeoutMs: 20 } });
+    expect((await d.a.runOnce()).decided).toEqual([]);
     expect((await d.a.runOnce()).decided[0]!.outcome).toBe('accept');
     expect(asked.filter((u) => u.startsWith(STORE))).toHaveLength(1);
   });
@@ -184,6 +185,86 @@ describe('faults the red team found, now closed', () => {
     expect(reads[0]!.startsWith(STORE)).toBe(true);
     expect(reads.filter((u) => u.startsWith(OTHER)).length).toBeLessThanOrEqual(3);
     expect(report.refused.some((x) => x.problem.detail.includes('other deals used the time'))).toBe(true);
+  });
+
+  it('attack.files-slow-no: deals whose stores say "not held" just under the read limit do not keep an honest deal waiting', async () => {
+    const s = new TestSettlement();
+    const { list, pieces } = await packed();
+    const slowNo: StoreRead = () => new Promise((yes) => setTimeout(() => yes(null), 35));
+    s.file = (url, o) => (url.startsWith(STORE) ? serve(pieces)(url, o) : slowNo(url, o));
+    const a = bench(A, 'bench-a', s, { filesTimeoutMs: 120, fileReadTimeoutMs: 40 });
+    bench(B, 'bench-b', s);
+    bench(C, 'bench-c', s);
+    const ids: string[] = [];
+    for (const [n, stores] of [[1, ['a', 'b', 'c', 'd']], [2, ['e', 'f', 'g', 'h']], [3, null]] as const) {
+      s.at('2026-11-01T09:00:00Z');
+      const acceptance = { deterministicChecks: [{ ...CHECK, stores: stores ? stores.map((x) => `https://${x}.example.org/`) : [STORE] }], rubric: { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'];
+      const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance, format: 'application/json', timing: { appealDecideSec: 300 + n } });
+      s.offer(c);
+      await a.runOnce();
+      s.fund(c.id);
+      s.at('2026-11-01T09:59:00Z');
+      await s.deliver(c.id, JSON.stringify({ files: list }), recipients, (x) => ({ ...x, plaintextMime: 'application/json' }));
+      ids.push(c.id);
+    }
+    const decided: string[] = [];
+    for (let pass = 0; pass < 2 && !decided.includes(ids[2]!); pass++) decided.push(...(await a.runOnce()).decided.map((x) => x.commitmentId));
+    expect(decided).toContain(ids[2]);
+  });
+
+  it('attack.files-late-no: a piece uploaded in time is not rejected on a "not held" from before deliverBy', async () => {
+    const pieces = new Map<string, Uint8Array>();
+    let gone = '';
+    let clock: (t: string) => void = () => {};
+    let first = true;
+    const read: StoreRead = async (url, o) => {
+      const id = url.slice(url.lastIndexOf('/') + 1);
+      if (!first || id !== gone) return url.startsWith(STORE) ? serve(pieces)(url, o) : null;
+      if (url.startsWith(STORE)) return null;
+      first = false;
+      clock('2026-11-01T10:00:05Z');
+      return null;
+    };
+    const d = await delivered((w) => (w.pieces.forEach((v, k) => pieces.set(k, v)), (gone = w.list.pieces[1]!.slice(7)), { order: 7, files: w.list }), { read });
+    clock = (t) => d.s.at(t);
+    d.s.at('2026-11-01T09:59:58Z');
+    const report = await d.a.runOnce();
+    expect(first).toBe(false);
+    expect(report.decided).toEqual([]);
+    expect(report.refused[0]!.problem.detail).toContain('looks again before it decides');
+    expect((await d.a.runOnce()).decided[0]!.outcome).toBe('accept');
+  });
+
+  it('attack.files-too-big-for-a-pass: checked pieces are kept, so a delivery longer than one pass finishes', async () => {
+    const content = Uint8Array.from({ length: 320 }, (_, i) => i & 0xff);
+    const made = craft(Array.from({ length: 20 }, (_, i) => content.subarray(i * 16, i * 16 + 16)), [fileOf('a.bin', content)]);
+    const asked: string[] = [];
+    const read: StoreRead = async (url, o) => (await new Promise((yes) => setTimeout(yes, 10)), asked.push(url), serve(made.pieces)(url, o));
+    const d = await delivered(() => ({ order: 7, files: made.list }), { read, over: { filesTimeoutMs: 80, fileReadTimeoutMs: 60 } });
+    let passes = 0;
+    let decided: string[] = [];
+    while (decided.length === 0 && passes < 40) {
+      passes++;
+      decided = (await d.a.runOnce()).decided.map((x) => x.outcome);
+    }
+    expect(decided).toEqual(['accept']);
+    expect(passes).toBeGreaterThan(1);
+    expect(asked.length).toBeLessThan(20 + 2 * passes);
+  });
+
+  it('attack.files-outage-page: a page sent with status 200 after deliverBy is no answer, so it refunds nobody', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
+    const d = await delivered();
+    const real = d.s.file!;
+    const page = new TextEncoder().encode('<html>Back soon</html>');
+    const e = await delivered(undefined, { read: async (url, o) => (Date.now() < 1_061_000 ? page : real(url, o)) });
+    e.w.pieces.forEach((piece, id) => d.w.pieces.set(id, piece));
+    e.s.at('2026-11-01T10:00:30Z');
+    const report = await e.a.runOnce();
+    expect(report.decided).toEqual([]);
+    expect(report.refused[0]!.problem.detail).toContain('did not answer with a piece');
+    vi.setSystemTime(1_062_000);
+    expect((await e.a.runOnce()).decided[0]!.outcome).toBe('accept');
   });
 
   it('attack.files-hidden-limit: a list over the 1,000 pieces packed-files-1 allows is refused, as the guide says', async () => {

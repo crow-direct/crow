@@ -172,7 +172,7 @@ describe('files_present: the adjudicator fetches the delivered files before it a
     const d = await delivered(undefined, { over: { filesTimeoutMs: 30 }, read: hang });
     const report = await d.a.runOnce();
     expect(report.decided).toEqual([]);
-    expect(report.refused[0]!.problem.detail).toContain('did not arrive within 30 ms');
+    expect(report.refused[0]!.problem.detail).toContain('0 of 3 pieces are fetched and checked');
   });
 });
 
@@ -218,9 +218,9 @@ describe('the https file reader', () => {
     expect(calls[0]).toMatchObject({ redirect: 'manual', signal: o.signal });
   });
 
-  it('takes 404 and 410 as "not held", an answer over the limit as not the piece, and anything else as silence', async () => {
+  it('takes 404 and 410 as "not held", and an answer over the limit or any other status as no answer', async () => {
     for (const status of [404, 410]) expect(await answer(status)('https://x.example/', options())).toBeNull();
-    expect(await answer(200, 'abcde')('https://x.example/', options())).toBeNull();
+    await expect(answer(200, 'abcde')('https://x.example/', options())).rejects.toThrow('more bytes');
     for (const status of [302, 401, 403, 429, 500, 503]) await expect(answer(status, undefined, { location: 'https://y.example/' })('https://x.example/', options())).rejects.toThrow(String(status));
   });
 });

@@ -41,7 +41,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, intake, loadFiles, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type LoadedFiles, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type LoadedFiles, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -185,11 +185,11 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
   return canonicalKeccak(body);
 }
 
-const DEFAULT_FILES_TIMEOUT_MS = 60_000;
-const DEFAULT_FILE_READ_TIMEOUT_MS = 15_000;
+const DEFAULT_FILES_TIMEOUT_MS = 45_000;
+const DEFAULT_FILE_READ_TIMEOUT_MS = 10_000;
 const FILES_PER_PASS = 2;
 const FILES_RETRY_MS = 60_000;
-const MAX_FETCHED = 500;
+const MAX_FETCHED = 32;
 
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
@@ -243,7 +243,8 @@ export class Adjudicator {
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
   readonly #stalled = new Set<Hex32>();
   readonly #issuing = new Map<Hex32, Promise<DealKey>>();
-  readonly #fetched = new Map<string, { loaded: LoadedFiles; settled: boolean; until: number }>();
+  readonly #fetched = new Map<string, { id: Hex32; fetch: FilesFetch; last?: { loaded: LoadedFiles; lookedAt: number }; until: number }>();
+  readonly #fileTime = new Map<Hex32, number>();
   #filesLeft: number | null = null;
   #timeouts = 0;
   #passWaitLeft: number | null = null;
@@ -335,7 +336,8 @@ export class Adjudicator {
   }
 
   #ordered<T>(items: readonly T[], id: (x: T) => Hex32): T[] {
-    return [...items].sort((x, y) => Number(this.#stalled.has(id(x))) - Number(this.#stalled.has(id(y))));
+    const time = (x: T) => this.#fileTime.get(id(x)) ?? 0;
+    return [...items].sort((x, y) => Number(this.#stalled.has(id(x))) - Number(this.#stalled.has(id(y))) || time(x) - time(y));
   }
 
   async #list<T>(step: RunReport['unavailable'][number]['step'], report: RunReport, read: () => Promise<T[]>): Promise<T[]> {
@@ -391,6 +393,8 @@ export class Adjudicator {
     } finally {
       this.#passWaitLeft = null;
       for (const id of this.#stalled) if (!seen.has(id)) this.#stalled.delete(id);
+      for (const id of this.#fileTime.keys()) if (!seen.has(id)) this.#fileTime.delete(id);
+      for (const [key, { id }] of this.#fetched) if (!seen.has(id)) this.#fetched.delete(key);
     }
   }
 
@@ -1044,13 +1048,16 @@ export class Adjudicator {
         return err(problem('adjudicator_unavailable', `reference files unavailable from this adjudicator's store: ${hidesBodies(commitment) ? 'a check in the sealed terms names one it cannot read' : describeUnavailable(loaded.unavailable)}${late ? ` (it did not answer within ${late.ms} ms)` : ''}; not judged, retrying (no record)`));
       }
       const references = loaded.references;
-      const files = held.value ? undefined : await this.#files(task, acceptance, intaken.value, references);
+      const fetched = held.value ? undefined : await this.#files(task, acceptance, intaken.value, references);
+      const files = fetched?.loaded;
       if (files && 'unavailable' in files) return err(problem('adjudicator_unavailable', `${files.unavailable}; not judged, retrying (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
       const missing = files && [...files.results.values()].some((f) => !f.ok && f.missing);
       if (missing) {
         const fault: DeliveryFault = { code: 'file_piece_missing', detail: 'a store the terms name holds no copy of a piece the file list names' };
         if (appeal) return err(appealPass(fault));
         if (this.#mayCure(task)) return ok({ defect: 'file_missing', fault });
+        const deliverBy = Date.parse(commitment.timing.deliverBy);
+        if (fetched.lookedAt < deliverBy && Date.parse(this.#port.now()) >= deliverBy) return err(problem('adjudicator_unavailable', 'a piece of the files was missing when this adjudicator looked before deliverBy; it looks again before it decides'));
       }
       if (!held.value) {
         const gated = await this.#cfg.judgeGate?.(task, size);
@@ -1111,34 +1118,37 @@ export class Adjudicator {
     return Date.parse(task.deadline) - Date.parse(this.#port.now()) > 2 * FILES_RETRY_MS;
   }
 
-  async #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): Promise<LoadedFiles> {
+  async #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): Promise<{ loaded: LoadedFiles; lookedAt: number }> {
     const read = this.#port.file;
     const checks = acceptance.deterministicChecks;
-    if (!read || filesChecks(checks).length === 0) return { results: new Map() };
+    const lookedAt = Date.parse(this.#port.now());
+    const none = { loaded: { results: new Map<string, FilesResult>() }, lookedAt };
+    if (!read || filesChecks(checks).length === 0) return none;
+    const id = task.commitment.id;
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}`;
     const known = this.#fetched.get(key);
-    const wasSlow = known !== undefined && 'unavailable' in known.loaded && known.loaded.slow === true;
-    if (known && Date.now() < known.until && (known.settled || this.#mayWait(task, known.loaded))) {
-      if (wasSlow) this.#timeouts++;
-      return known.loaded;
-    }
+    if (known?.last && Date.now() < known.until && (known.until === Infinity || this.#mayWait(task, known.last.loaded))) return known.last;
     const others = { ...acceptance, deterministicChecks: checks.filter((c) => c.type !== 'files_present') };
-    if (stageOne(intaken, others, references).next === 'reject') return { results: new Map() };
-    const full = this.#cfg.filesTimeoutMs ?? DEFAULT_FILES_TIMEOUT_MS;
-    this.#filesLeft ??= full * FILES_PER_PASS;
-    const timeoutMs = Math.floor(Math.min(full, this.#filesLeft));
-    if (timeoutMs < 1) {
-      if (wasSlow) this.#timeouts++;
-      return { unavailable: 'other deals used the time this pass gives to fetching files' };
-    }
+    if (stageOne(intaken, others, references).next === 'reject') return none;
+    const perDeal = this.#cfg.filesTimeoutMs ?? DEFAULT_FILES_TIMEOUT_MS;
+    const perRead = this.#cfg.fileReadTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS;
+    const used = this.#fileTime.get(id) ?? 0;
+    this.#filesLeft ??= perDeal * FILES_PER_PASS;
+    const timeoutMs = Math.floor(Math.min(used === 0 ? Math.min(perRead, perDeal) : perDeal, this.#filesLeft));
+    if (timeoutMs < 1) return { loaded: { unavailable: 'other deals used the time this pass gives to fetching files', storeFailed: false }, lookedAt };
+    const entry = known ?? { id, fetch: new FilesFetch(checks, intaken.raw.reveal()), until: 0 };
     const from = performance.now();
-    const loaded = await loadFiles(checks, intaken.raw.reveal(), read, { timeoutMs, readTimeoutMs: Math.min(this.#cfg.fileReadTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, timeoutMs) });
-    this.#filesLeft -= performance.now() - from;
-    if ('unavailable' in loaded && loaded.slow) this.#timeouts++;
+    const loaded = await entry.fetch.advance(read, { timeoutMs, readTimeoutMs: Math.min(perRead, timeoutMs) });
+    const spent = Math.max(1, performance.now() - from);
+    this.#filesLeft -= spent;
+    this.#fileTime.set(id, used + spent);
     const settled = 'results' in loaded && [...loaded.results.values()].every((f) => f.ok || !f.missing);
-    if (this.#fetched.size >= MAX_FETCHED) this.#fetched.clear();
-    this.#fetched.set(key, { loaded, settled, until: settled ? Infinity : Date.now() + FILES_RETRY_MS });
-    return loaded;
+    const wait = settled ? Infinity : 'results' in loaded || loaded.storeFailed ? Date.now() + FILES_RETRY_MS : 0;
+    const last = { loaded, lookedAt };
+    this.#fetched.delete(key);
+    if (this.#fetched.size >= MAX_FETCHED) this.#fetched.delete(this.#fetched.keys().next().value!);
+    this.#fetched.set(key, { ...entry, last, until: wait });
+    return last;
   }
 
   async #open(task: DecisionTask, pre: Preflight, keep: (k: ContentKey) => void): Promise<Result<Result<Intaken, DeliveryFault>, Problem>> {

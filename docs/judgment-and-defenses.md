@@ -186,8 +186,9 @@ The adjudicator fetches encrypted files from stores the signed terms name (crow-
 
 - **The key to the files never reaches a judge.** The key sits in the delivery, so an adjudicator declines terms that also carry a rubric or an optional check.
 - **One store cannot stop a deal that another store can serve.** Each read has its own time limit, and a store that fails goes last for the rest of the pieces. A single store is still a control point: if it goes quiet, the turn passes and the deal ends by its timeouts.
-- **One slow deal cannot hold up the others.** A pass gives files a fixed time, and a deal that ran out of time goes last in the next pass.
-- **A reject for a missing piece rests on a fresh fetch,** never on an earlier one.
+- **One slow deal cannot hold up the others.** A pass gives files a fixed time, the deals that have used the least fetch time go first, and a deal's first share is short. Many new deals at once can still delay an honest one by some passes.
+- **Checked pieces are kept between passes,** in memory and for a limited number of deals, so a delivery longer than one pass finishes. A restart starts again.
+- **A reject for a missing piece rests on a fetch that started after `deliverBy`,** and on stores that answered. An error page is no answer.
 - **A host must not reach its own network.** The terms choose the address, and a public name can point at a private one. Set `file` on the settlement port only on a host that cannot reach a private network, such as a Cloudflare Worker, or with a fetcher that checks the address it connects to. No live host sets it yet.
 
 `apps/adjudicator/src/files-present.redteam.test.ts` holds the attacks.

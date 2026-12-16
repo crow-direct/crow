@@ -21,7 +21,7 @@ export function httpsFileStore(fetcher: typeof fetch = fetch): StoreRead {
       if (done) break;
       if (size + value.length > maxBytes) {
         await reader.cancel();
-        return null;
+        throw new Error('the store sent more bytes than a piece holds');
       }
       out.set(value, size);
       size += value.length;

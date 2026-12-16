@@ -1,5 +1,4 @@
-import type { Sha256 } from '@holdback/core';
-import { openPackedFiles, parsePackedList, sha256, type PackedLimits } from '@holdback/core/crypto';
+import { PackedReader, parsePackedList, PIECE_OVERHEAD_BYTES, sha256, type PackedFault, type PackedLimits } from '@holdback/core/crypto';
 import { hasShape, isPointer, resolve } from './checks/signature-valid.js';
 import { hasRepeatedKey } from './json-keys.js';
 import type { JudgmentCheck } from './terms.js';
@@ -9,7 +8,7 @@ export type FilesCheck = Extract<JudgmentCheck, { type: 'files_present' }>;
 export const FILES_LIMITS = { maxBytes: 268_435_456, maxFiles: 1000, maxPieceBytes: 8_388_608, maxPieces: 1000, maxStores: 4 } as const;
 
 export type FilesResult = { ok: true; files: number; bytes: number } | { ok: false; detail: string; missing?: true };
-export type LoadedFiles = { results: Map<string, FilesResult> } | { unavailable: string; slow?: true };
+export type LoadedFiles = { results: Map<string, FilesResult> } | { unavailable: string; storeFailed: boolean };
 
 export type StoreRead = (url: string, options: { maxBytes: number; signal: AbortSignal }) => Promise<Uint8Array | null>;
 
@@ -57,8 +56,6 @@ export function filesProblem(acceptance: { deterministicChecks: readonly Judgmen
   return undefined;
 }
 
-class StoreSilent extends Error {}
-
 async function within(read: StoreRead, url: string, maxBytes: number, total: AbortSignal, readTimeoutMs: number): Promise<Uint8Array | null> {
   const signal = AbortSignal.any([total, AbortSignal.timeout(readTimeoutMs)]);
   signal.throwIfAborted();
@@ -74,79 +71,119 @@ async function within(read: StoreRead, url: string, maxBytes: number, total: Abo
   }
 }
 
-async function checkFiles(check: FilesCheck, document: unknown, read: StoreRead, signal: AbortSignal, readTimeoutMs: number): Promise<FilesResult> {
-  const named = resolve(document, check.list);
-  if (!named) return { ok: false, detail: 'no file list at the pointer' };
-  const limits: PackedLimits = {
-    maxBytes: Math.min(check.maxBytes, FILES_LIMITS.maxBytes),
-    maxFiles: Math.min(check.maxFiles, FILES_LIMITS.maxFiles),
-    maxPieceBytes: FILES_LIMITS.maxPieceBytes,
-    maxPieces: FILES_LIMITS.maxPieces,
-  };
-  const list = parsePackedList(named.value, limits);
-  if (!list.ok) return { ok: false, detail: `file list: ${list.error}` };
-  const order = [...check.stores];
-  const fetchPiece = async (id: Sha256, maxBytes: number): Promise<Uint8Array | null> => {
-    let silent = false;
-    for (const store of [...order]) {
-      let bytes: Uint8Array | null;
-      try {
-        bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, maxBytes, signal, readTimeoutMs);
-      } catch {
-        silent = true;
-        order.push(...order.splice(order.indexOf(store), 1));
-        continue;
-      }
-      if (bytes && sha256(bytes) === id) return bytes;
-    }
-    if (silent) throw new StoreSilent();
-    return null;
-  };
-  const opened = await openPackedFiles(list.value, fetchPiece);
-  if (opened.ok) return { ok: true, files: list.value.files.length, bytes: opened.value.bytes };
-  const { error } = opened;
+function faultDetail(error: PackedFault): string {
   switch (error.code) {
-    case 'piece_missing':
-      return { ok: false, missing: true, detail: `no store the terms name holds piece ${error.piece + 1} of ${list.value.pieces.length}` };
     case 'file_hash_mismatch':
-      return { ok: false, detail: `file ${error.file + 1} does not match its SHA-256` };
+      return `file ${error.file + 1} does not match its SHA-256`;
     case 'padding_not_zero':
-      return { ok: false, detail: 'the pieces hold bytes that no listed file covers' };
+      return 'the pieces hold bytes that no listed file covers';
     default:
-      return { ok: false, detail: `the key in the list does not open piece ${error.piece + 1}` };
+      return `the key in the list does not open piece ${error.piece + 1}`;
   }
 }
 
-export async function loadFiles(checks: readonly JudgmentCheck[], text: string, read: StoreRead, { timeoutMs, readTimeoutMs }: { timeoutMs: number; readTimeoutMs: number }): Promise<LoadedFiles> {
-  const results = new Map<string, FilesResult>();
-  const named = filesChecks(checks);
-  if (named.length === 0) return { results };
-  let document: unknown;
-  try {
-    document = JSON.parse(text);
-  } catch {
-    for (const c of named) results.set(c.id, { ok: false, detail: 'not a JSON document' });
-    return { results };
-  }
-  if (hasRepeatedKey(text)) {
-    for (const c of named) results.set(c.id, { ok: false, detail: 'the delivery repeats a key, so it has more than one reading' });
-    return { results };
-  }
-  const signal = AbortSignal.timeout(timeoutMs);
-  for (const check of named) {
-    const invalid = validateFilesPresent(check);
-    if (invalid) {
-      results.set(check.id, { ok: false, detail: `check invalid: ${invalid}` });
-      continue;
-    }
+interface OpenCheck {
+  id: string;
+  reader: PackedReader;
+  stores: string[];
+}
+
+export interface FetchLimits {
+  timeoutMs: number;
+  readTimeoutMs: number;
+}
+
+export class FilesFetch {
+  readonly #settled = new Map<string, FilesResult>();
+  readonly #open: OpenCheck[] = [];
+
+  constructor(checks: readonly JudgmentCheck[], text: string) {
+    const named = filesChecks(checks);
+    if (named.length === 0) return;
+    const refuse = (detail: string) => named.forEach((c) => this.#settled.set(c.id, { ok: false, detail }));
+    let document: unknown;
     try {
-      results.set(check.id, await checkFiles(check, document, read, signal, readTimeoutMs));
-    } catch (e) {
-      if (!(e instanceof StoreSilent)) throw e;
-      return { unavailable: signal.aborted ? `the files did not arrive within ${timeoutMs} ms` : 'a store the terms name did not answer for a piece of the files', slow: true };
+      document = JSON.parse(text);
+    } catch {
+      refuse('not a JSON document');
+      return;
+    }
+    if (hasRepeatedKey(text)) {
+      refuse('the delivery repeats a key, so it has more than one reading');
+      return;
+    }
+    for (const check of named) {
+      const started = this.#start(check, document);
+      if (typeof started === 'string') this.#settled.set(check.id, { ok: false, detail: started });
+      else this.#open.push(started);
     }
   }
-  return { results };
+
+  #start(check: FilesCheck, document: unknown): OpenCheck | string {
+    const invalid = validateFilesPresent(check);
+    if (invalid) return `check invalid: ${invalid}`;
+    const named = resolve(document, check.list);
+    if (!named) return 'no file list at the pointer';
+    const limits: PackedLimits = {
+      maxBytes: Math.min(check.maxBytes, FILES_LIMITS.maxBytes),
+      maxFiles: Math.min(check.maxFiles, FILES_LIMITS.maxFiles),
+      maxPieceBytes: FILES_LIMITS.maxPieceBytes,
+      maxPieces: FILES_LIMITS.maxPieces,
+    };
+    const list = parsePackedList(named.value, limits);
+    return list.ok ? { id: check.id, reader: new PackedReader(list.value), stores: [...check.stores] } : `file list: ${list.error}`;
+  }
+
+  async advance(read: StoreRead, { timeoutMs, readTimeoutMs }: FetchLimits): Promise<LoadedFiles> {
+    const results = new Map(this.#settled);
+    const total = AbortSignal.timeout(timeoutMs);
+    while (this.#open.length > 0) {
+      const check = this.#open[0]!;
+      const { reader } = check;
+      const { list } = reader;
+      if (reader.done) {
+        this.#settle({ ok: true, files: list.files.length, bytes: reader.bytes }, results);
+        continue;
+      }
+      const got = await this.#piece(check, read, total, readTimeoutMs);
+      if (got === 'missing') {
+        for (const { id, reader: r } of this.#open) results.set(id, { ok: false, missing: true, detail: `no store the terms name holds piece ${r.piece + 1} of ${r.list.pieces.length}` });
+        return { results };
+      }
+      if (got === 'failed' || got === 'out of time') {
+        const so = `${reader.piece} of ${list.pieces.length} pieces are fetched and checked`;
+        return got === 'failed' ? { unavailable: `a store the terms name did not answer with a piece of the files; ${so}`, storeFailed: true } : { unavailable: `the files did not all arrive in the time one pass gives a deal; ${so}, and the next pass goes on from there`, storeFailed: false };
+      }
+      const fault = await reader.take(got);
+      if (fault) this.#settle({ ok: false, detail: faultDetail(fault) }, results);
+    }
+    return { results };
+  }
+
+  #settle(result: FilesResult, results: Map<string, FilesResult>): void {
+    const { id } = this.#open.shift()!;
+    this.#settled.set(id, result);
+    results.set(id, result);
+  }
+
+  async #piece({ reader, stores }: OpenCheck, read: StoreRead, total: AbortSignal, readTimeoutMs: number): Promise<Uint8Array | 'missing' | 'failed' | 'out of time'> {
+    const id = reader.list.pieces[reader.piece]!;
+    const size = reader.list.pieceBytes + PIECE_OVERHEAD_BYTES;
+    let failed = false;
+    for (const store of [...stores]) {
+      if (total.aborted) return 'out of time';
+      let bytes: Uint8Array | null = null;
+      try {
+        bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, size, total, readTimeoutMs);
+        if (bytes && bytes.length !== size) failed = true;
+        else if (bytes && sha256(bytes) === id) return bytes;
+      } catch {
+        failed = true;
+      }
+      stores.push(...stores.splice(stores.indexOf(store), 1));
+    }
+    return total.aborted ? 'out of time' : failed ? 'failed' : 'missing';
+  }
 }
 
 export function evaluateFilesPresent(check: FilesCheck, files: ReadonlyMap<string, FilesResult> | undefined): { passed: boolean; detail: string } {
