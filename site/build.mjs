@@ -788,6 +788,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (sourceProblem) throw new Error(`site/try.mjs: ${sourceProblem}; commit, then publish`);
     if (readFileSync(here('buy.mjs'), 'utf8') !== buy) throw new Error('site/buy.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
     for (const [name, code] of Object.entries(goals)) if (readFileSync(here(`${name}.mjs`), 'utf8') !== code) throw new Error(`site/${name}.mjs is stale against examples/: run node site/build.mjs, commit, then publish`);
+    writeFileSync(here(CERTIFIED_FILE), await certified());
     const guides = publishedGuides({ op1: arg('op1'), op2: arg('op2') });
     mkdirSync(join(out, 'ref'), { recursive: true });
     for (const [path, text] of guides) writeFileSync(join(out, path), text);

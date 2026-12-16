@@ -14,7 +14,10 @@ const SITE = 'https://crow.direct/';
 const LLMS = Buffer.from('# Crow\n\nOP1=https://api.crow.direct\nOP2=https://api2.crow.direct\n');
 const TRY = Buffer.from('// try.mjs: one test deal\n');
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-const BUILT = { llms: LLMS, trySha256: sha256(TRY) };
+const list = (buy: string) => `${JSON.stringify({ bundles: { 'buy.mjs': buy.repeat(64), 'take.mjs': 'c'.repeat(64) } })}\n`;
+const CERTIFIED = list('a');
+const CODE = sha256(Buffer.from(CERTIFIED)).slice(0, 12);
+const BUILT = { llms: LLMS, trySha256: sha256(TRY), certified: CERTIFIED };
 
 type Answer = { status: number; body: Buffer; type?: string };
 const ok = (body: Buffer | string = ''): Answer => ({ status: 200, body: Buffer.from(body) });
@@ -51,6 +54,7 @@ interface Stage {
   live?: (string | null)[];
   upload?: { code: number | null; out: string };
   tryMjs?: Answer[];
+  signed?: { text?: string; error?: string };
 }
 const UPLOADED = { code: 0, out: `Uploaded crow-site (2.10 sec)\nCurrent Version ID: ${AFTER}\n` };
 
@@ -85,6 +89,8 @@ async function run(stage: Stage = {}) {
       return url === SITE ? ok('<!doctype html>') : url.endsWith('/llms.txt') ? ok(LLMS) : next(tryMjs);
     },
     built: () => BUILT,
+    signedList: async () => stage.signed ?? { text: CERTIFIED },
+    signingKey: () => '/home/me/.ssh/id.pub',
     sleep: async (ms: number) => {
       clock += ms;
     },
@@ -118,7 +124,7 @@ describe('pnpm site:deploy', () => {
     const args = await run({ args: ['--dry-run'] });
     expect(args.code).toBe(2);
     expect(args.commands).toEqual([]);
-    expect(args.err).toBe('Refused: pnpm site:deploy takes no arguments (got --dry-run), and it deploys for real.');
+    expect(args.err).toBe('Refused: pnpm site:deploy takes no arguments but --signature-arranged <the code a stopped deploy printed> (got --dry-run), and it deploys for real.');
     const changed = await run({ status: ' M site/llms.txt\n' });
     expect(changed.code).toBe(2);
     expect(changed.ran).toEqual([]);
@@ -139,6 +145,45 @@ describe('pnpm site:deploy', () => {
     expect(tsc.code).toBe(1);
     expect(tsc.ran).toEqual([CLEAN, TSC]);
     expect(tsc.record).toContain('FAIL, tsc -b failed, so nothing was built or uploaded.**');
+  });
+
+  it('stops before the upload when a download differs from the signed list, and names the change, the signature owed and the steps', async () => {
+    const r = await run({ signed: { text: list('b') } });
+    expect(r.code).toBe(2);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK]);
+    expect(r.err).toContain('STOP: a new signed release is owed.');
+    expect(r.err).toContain('  - https://crow.direct/buy.mjs: changed (signed bbbbbbbbbbbb, this build aaaaaaaaaaaa)');
+    expect(r.err).not.toContain('take.mjs');
+    expect(r.err).toContain(`Then run: pnpm site:deploy --signature-arranged ${CODE}`);
+    expect(r.err).toContain('user.signingkey=/home/me/.ssh/id.pub tag -s certified-2026-11-11-016c28e');
+    expect(r.err).toContain('gh release create certified-2026-11-11-016c28e site/certified.json');
+    expect(r.record).toBeUndefined();
+  });
+
+  it("deploys once the code of this build's list is given, and repeats the steps and the debt at the end", async () => {
+    const r = await run({ signed: { text: list('b') }, args: ['--signature-arranged', CODE] });
+    expect(r.code).toBe(0);
+    expect(r.ran).toContain(UPLOAD);
+    expect(r.record).toContain(`A new signed release of the certified set is owed (sha256 ${sha256(Buffer.from(CERTIFIED))}).`);
+    expect(r.out).toMatch(/NOT FINISHED: [\s\S]*git push origin refs\/tags\/certified-2026-11-11-016c28e/);
+  });
+
+  it.each([
+    ['a code for another list', ['--signature-arranged', '0'.repeat(12)], { text: list('b') }, `--signature-arranged 000000000000 names another list: this build's list starts ${CODE}.`],
+    ['a signed list that does not answer', [], { error: 'HTTP 503' }, 'could not be read (HTTP 503), so this deploy cannot tell whether a new signature is owed'],
+    ['a signed list that is not JSON', [], { text: '<html>' }, 'could not be read (it is not the JSON file this build writes)'],
+  ])('uploads nothing with %s', async (_, args, signed, says) => {
+    const r = await run({ args, signed });
+    expect(r.code).toBe(2);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK]);
+    expect(r.err).toContain(says);
+  });
+
+  it('asks for no signature when the rollback put the old site back', async () => {
+    const r = await run({ signed: { text: list('b') }, args: ['--signature-arranged', CODE], tryMjs: [{ status: 404, body: Buffer.alloc(0) }], live: [BEFORE, AFTER, BEFORE] });
+    expect(r.code).toBe(1);
+    expect(r.record).not.toContain('is owed');
+    expect(r.out).not.toContain('NOT FINISHED');
   });
 
   it('uploads nothing when wrangler cannot say which version is live', async () => {
@@ -176,7 +221,7 @@ describe('pnpm site:deploy', () => {
       }
       const r = spawnSync(process.execPath, [fileURLToPath(new URL('../site/deploy.mjs', import.meta.url)), '--force'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`, HOME: bin }, timeout: 60_000 });
       expect(r.status).toBe(2);
-      expect(r.stderr.trim()).toBe('Refused: pnpm site:deploy takes no arguments (got --force), and it deploys for real.');
+      expect(r.stderr.trim()).toBe('Refused: pnpm site:deploy takes no arguments but --signature-arranged <the code a stopped deploy printed> (got --force), and it deploys for real.');
       expect(r.stdout).toBe('');
     } finally {
       rmSync(bin, { recursive: true, force: true });

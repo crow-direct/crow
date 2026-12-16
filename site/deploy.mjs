@@ -3,7 +3,9 @@ import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { checkout, finishDeploy, liveVersion, recordLine, rollback, sh } from '../scripts/deploy-lib.mjs';
 import { SITE_URL, TRY_URL, trySha256 } from './build.mjs';
+import { ARRANGED_FLAG, CERTIFIED_FILE, CERTIFIED_URL, certifiedDigest, gitSigningKey, releaseSteps, signatureOwed } from './certified.mjs';
 
+const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '');
 const WORKER = 'crow-site';
 const COMMAND = 'pnpm site:deploy';
 const OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
@@ -12,6 +14,7 @@ const LLMS_URL = `${SITE_URL}llms.txt`;
 const CHECK_TIMEOUT_MS = 120_000;
 const POLL_MS = 5_000;
 const PROBE_TIMEOUT_MS = 10_000;
+const SIGNED_LIST_TIMEOUT_MS = 30_000;
 
 export function siteProblem({ home, llms, tryMjs }, built) {
   const not200 = (url, a) => (a.status === 200 ? null : `${url} did not answer 200 (last answer: ${a.status === 0 ? 'no answer' : `HTTP ${a.status}`})`);
@@ -23,9 +26,10 @@ export function siteProblem({ home, llms, tryMjs }, built) {
   return not200(TRY_URL, tryMjs) ?? (sha === built.trySha256 ? null : `${TRY_URL} answered 200, but its SHA-256 starts ${sha.slice(0, 12)}, and the build pinned ${built.trySha256.slice(0, 12)}`);
 }
 
-export async function deploy({ args, sh, probe, clean, built, sleep, now, log, error }) {
-  if (args.length > 0) {
-    error(`Refused: ${COMMAND} takes no arguments (got ${args.join(' ')}), and it deploys for real.`);
+export async function deploy({ args, sh, probe, clean, built, signedList, signingKey, sleep, now, log, error }) {
+  const arranged = args.length === 2 && args[0] === ARRANGED_FLAG && /^[0-9a-f]{12,64}$/.test(args[1]) ? args[1] : null;
+  if (args.length > 0 && !arranged) {
+    error(`Refused: ${COMMAND} takes no arguments but ${ARRANGED_FLAG} <the code a stopped deploy printed> (got ${args.join(' ')}), and it deploys for real.`);
     return 2;
   }
   const { refused, branch, commit } = await checkout(COMMAND, sh);
@@ -37,7 +41,7 @@ export async function deploy({ args, sh, probe, clean, built, sleep, now, log, e
     throw new Error(why);
   };
   const startedAt = new Date(now());
-  let before = null, version = null, uploaded = false, failure = null, rolledBack;
+  let before = null, version = null, uploaded = false, failure = null, rolledBack, owed = null, steps = '', digest = '';
 
   try {
     clean();
@@ -45,6 +49,14 @@ export async function deploy({ args, sh, probe, clean, built, sleep, now, log, e
     if ((await sh(process.execPath, ['site/build.mjs', '--op1', OPERATORS[0], '--op2', OPERATORS[1], '--out', OUT])).code !== 0) fail('the build failed, so nothing was uploaded');
     if ((await sh(process.execPath, ['site/check.mjs'])).code !== 0) fail('site/check.mjs failed, so nothing was uploaded');
     const expected = built();
+    digest = certifiedDigest(expected.certified);
+    steps = releaseSteps(expected.certified, { commit, folder: ROOT, signingKey: signingKey(), date: startedAt.toISOString().slice(0, 10) });
+    owed = signatureOwed({ text: expected.certified, signed: await signedList(), command: COMMAND, steps });
+    if (owed && !(arranged && digest.startsWith(arranged))) {
+      error(`\n${[...(arranged ? [`${ARRANGED_FLAG} ${arranged} names another list: this build's list starts ${digest.slice(0, 12)}.`] : []), ...owed.lines].join('\n')}`);
+      return 2;
+    }
+    if (owed) log(owed.owed ? `\nA new signed release is owed for ${owed.changes.length} ${owed.changes.length === 1 ? 'change' : 'changes'}, and ${ARRANGED_FLAG} says it is arranged:\n${owed.changes.map((c) => `  - ${c}`).join('\n')}` : `\nThe signed list could not be read (${owed.unread}), and ${ARRANGED_FLAG} says the signature is arranged.`);
     before = (await liveVersion(WORKER, sh)) ?? fail(`wrangler cannot read ${WORKER}'s live version (is it logged in?), so nothing was uploaded`);
     log(`${WORKER} serves \`${before}\` now: the rollback target. Uploading.`);
     uploaded = true;
@@ -73,8 +85,18 @@ export async function deploy({ args, sh, probe, clean, built, sleep, now, log, e
     }
   }
 
-  log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: 'Site deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }] })}\n`);
+  log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: 'Site deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }], note: failure || !owed ? '' : owed.owed ? ` A new signed release of the certified set is owed (sha256 ${digest}).` : ' The signed certified set could not be read, so it was not compared.' })}\n`);
+  if (!failure && owed?.owed) log(`NOT FINISHED: the site serves this build, and agents stop at its downloads until the new list is signed. The key holder runs these now:\n${steps}\n`);
   return failure ? 1 : 0;
+}
+
+async function signedList() {
+  try {
+    const r = await fetch(CERTIFIED_URL, { signal: AbortSignal.timeout(SIGNED_LIST_TIMEOUT_MS) });
+    return r.ok ? { text: await r.text() } : { error: `HTTP ${r.status}` };
+  } catch {
+    return { error: 'no answer' };
+  }
 }
 
 async function probe(url, timeoutMs) {
@@ -93,7 +115,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       sh,
       probe,
       clean: () => rmSync(new URL(`../${OUT}`, import.meta.url), { recursive: true, force: true }),
-      built: () => ({ llms: readFileSync(new URL(`../${OUT}/llms.txt`, import.meta.url)), trySha256: trySha256() }),
+      signedList,
+      signingKey: gitSigningKey,
+      built: () => ({ certified: readFileSync(new URL(CERTIFIED_FILE, import.meta.url), 'utf8'), llms: readFileSync(new URL(`../${OUT}/llms.txt`, import.meta.url)), trySha256: trySha256() }),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       now: Date.now,
       log: console.log,
