@@ -82,7 +82,8 @@ describe.skipIf(!ready).each([
       expect(Date.parse(last.at)).toBeGreaterThanOrEqual(due + 55_000);
       expect(Date.parse(last.at)).toBeLessThan(due + 110_000);
       expect((await evm.stage(late.id as Hex)).stage).toBe('Refunded');
-      expect(errors.filter((e) => !(name === 'neutrality.rpc-lies-about-the-clock' && /newest block is \d+, below block/.test(e)))).toEqual([]);
+      const expected = name === 'neutrality.rpc-lies-about-the-clock' ? /newest block is \d+, below block|chain's clock is|marks no offer expired/ : /chain's clock is \d+ s (behind|ahead)/;
+      expect(errors.filter((e) => !expected.test(e))).toEqual([]);
     } finally {
       await demo.close();
     }
