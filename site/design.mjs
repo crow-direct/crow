@@ -48,10 +48,10 @@ const PAIRS = [
   ['warn-wash', 'warn', 'A problem'],
 ];
 const PHOTOS = [
-  ['casting', 'A machined metal part on a plain background'],
-  ['truck', 'A truck on a mountain road'],
-  ['plate', 'A laboratory machine filling a sample plate'],
-  ['turbine', 'A drone beside a wind turbine'],
+  ['machined-aluminium-gearbox-housing', 'A machined metal part on a plain background'],
+  ['refrigerated-truck-alpine-motorway', 'A truck on a mountain road'],
+  ['pipetting-robot-microplate-lab', 'A laboratory machine filling a sample plate'],
+  ['wind-turbine-inspection-drone', 'A drone beside a wind turbine'],
 ];
 const LINES = [['hair', 'Dividers and card edges'], ['line', 'Fields and outlined buttons'], ['edge', 'A field’s edge on hover'], ['ink', 'The focus ring']];
 const RADII = ['small', 'field', 'box', 'card'];

@@ -36,7 +36,9 @@ export const UNTRUSTED = 'x-holdback-untrusted';
 const UINT32_MAX = 2 ** 32 - 1;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-function walk(value: unknown, signed: boolean, path = ''): string | undefined {
+const isCheckSchema = (parent: object, key: string): boolean => key === 'schema' && (parent as { type?: unknown }).type === 'json_schema';
+
+function walk(value: unknown, signed: boolean, path = '', money = true): string | undefined {
   if (typeof value === 'number') {
     return Number.isInteger(value) && !Number.isSafeInteger(value) ? `${path || '/'} is not an exact integer` : undefined;
   }
@@ -45,7 +47,7 @@ function walk(value: unknown, signed: boolean, path = ''): string | undefined {
   }
   if (Array.isArray(value)) {
     for (const [i, v] of value.entries()) {
-      const bad = walk(v, signed, `${path}/${i}`);
+      const bad = walk(v, signed, `${path}/${i}`, money);
       if (bad) return bad;
     }
     return undefined;
@@ -53,12 +55,12 @@ function walk(value: unknown, signed: boolean, path = ''): string | undefined {
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value);
     const keys = entries.map(([k]) => k).sort();
-    if (keys.length === 2 && keys[0] === 'amount' && keys[1] === 'token') {
+    if (money && keys.length === 2 && keys[0] === 'amount' && keys[1] === 'token') {
       const { token, amount } = value as { token: string; amount: string };
       if (!tokenAmount(token, amount).ok) return `${path}/amount ${amount} is not a uint256 base-units amount`;
     }
     for (const [k, v] of entries) {
-      const bad = walk(v, signed, `${path}/${k}`);
+      const bad = walk(v, signed, `${path}/${k}`, money && !isCheckSchema(value, k));
       if (bad) return bad;
     }
   }

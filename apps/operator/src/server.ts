@@ -1213,8 +1213,8 @@ export class Operator {
     if (ctx.method === 'GET') {
       this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
       const { viewer } = await this.listViewerOf(ctx);
-      const page = paginate(await inbox!.list(viewer, this.inboxNow()), (r) => r.seq, ctx.url.searchParams);
-      return this.send(ctx, this.ok({ items: page.items.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.nextCursor }));
+      const page = await inbox!.page(viewer, this.inboxNow(), pageWindow(ctx.url.searchParams));
+      return this.send(ctx, this.ok({ items: page.rows.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.next === null ? null : encodeCursor(page.next) }));
     }
     if (ctx.method !== 'POST') fail('not_found', `no route ${ctx.method} ${ctx.url.pathname}`);
     const budget = this.o.rateLimit?.writes ?? 0;

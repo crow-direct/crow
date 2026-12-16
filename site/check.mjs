@@ -59,6 +59,8 @@ expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
   at('six uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){6}<\/ul>/);
   at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
   at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
+  expect(HOME_CSS.includes('.mk-steps li:not(.now) .mk-swap { opacity: 0; pointer-events: none; }'), "on a phone the demo's hidden step labels lie over the visible one: they must take no taps (crow-ops-private#190)");
+  expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
   expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
   expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
   for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
@@ -354,6 +356,27 @@ for (const [title] of design.PRINCIPLES) expect(read('brand/README.md').includes
 const SCALE = new Set([...read('brand/tokens.css').matchAll(/--size-[a-z]+: (\d+)px/g)].map((m) => m[1]));
 for (const [file, css] of [['site/brand/components.css', read('brand/components.css')], ['site/design.css', design.DESIGN_CSS]]) for (const m of css.matchAll(/font(?:-size)?: (\d+(?:\.\d+)?)px/g)) expect(SCALE.has(m[1]), `${file} sets type at ${m[1]}px, which is not one of the sizes in site/brand/tokens.css`);
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
+{
+  const served = new Set([...published, ...guides.keys(), ...ICON_FILES, ...SHEETS, ...FACES.map(([file]) => `fonts/${file}`), ...built.keys(), 'trust.txt', 'legal.txt', 'status.json']);
+  const pageOf = (path) => (path === '' || path.endsWith('/') ? `${path}index.html` : `${path}.html`);
+  const isServed = (path) => served.has(path) || built.has(pageOf(path)) || `/${path}` === STATUS_PATH || path === '.well-known/security.txt' || /^agents\/test-(seller|buyer)(\/(agent\.json|health))?$/.test(path);
+  const own = (u, at) => {
+    const url = URL.canParse(u, `${SITE_URL}${at}`) ? new URL(u, `${SITE_URL}${at}`) : undefined;
+    return url?.host === new URL(SITE_URL).host && /^https?:$/.test(url.protocol) ? [decodeURIComponent(url.pathname).slice(BASE.length)] : [];
+  };
+  const inHtml = (h) => [...h.matchAll(/\s(?:src|href|poster|content)="([^"]+)"/g)].map((m) => m[1]).filter((u) => /^(?:\/|https:\/\/|[\w./-]+\.[a-z0-9]+$)/.test(u));
+  const inCss = (css) => [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((m) => m[1]);
+  const inJs = (js) => [
+    ...[...js.matchAll(/["'`](\/[\w./-]+\.(?:webp|png|jpe?g|svg|gif|ico|woff2|css|js))["'`]/g)].map((m) => m[1]),
+    ...[...js.matchAll(/(\/img\/)\$\{\w+\.(\w+)\}(\.\w+)/g)].flatMap(([, dir, key, ext]) => {
+      const names = [...js.matchAll(new RegExp(`\\b${key}: ?["'\`]([a-z0-9-]+)["'\`]`, 'g'))].map((m) => `${dir}${m[1]}${ext}`);
+      return names.length > 0 ? names : [`${dir}(no ${key} found)${ext}`];
+    }),
+  ];
+  const sources = [...[...built].map(([path, h]) => [path, [...inHtml(h), ...inCss(h)]]), ['home.css', inCss(HOME_CSS)], ['design.css', inCss(design.DESIGN_CSS)], ['pages.css', inCss(trust.PAGES_CSS ?? '')], ['the font rules', inCss(fontFaceCss())], ['home.js', inJs(HOME_JS)]];
+  for (const [at, urls] of sources) for (const u of urls) for (const path of own(u, at)) expect(isServed(path), `${at} names ${u}, which the site does not serve: fix the name, or add the file to ASSETS in site/build.mjs`);
+  for (const f of ASSETS) expect(existsSync(here(f)), `ASSETS in site/build.mjs names ${f}, which is not in site/`);
+}
 for (const [path, h] of built) {
   for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
 }
