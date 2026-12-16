@@ -111,6 +111,23 @@ contract PrincipalOnlyTest is VaultBuyerBase {
         _expectNoPaymentToTheSeller(t, id, BUYER_PK);
     }
 
+    /// The seller's payout address differs from the vault's in one bit, or is another vault of the same principal: the
+    /// rules contract would pay it, so only the module stands in the way.
+    function test_attack_aPayoutAddressThatLooksLikeTheVault_refused() public {
+        _setAgentCaps(_wide());
+        address[3] memory lookalikes = [
+            address(uint160(address(vault)) ^ uint160(1) << 80),
+            address(uint160(address(vault)) ^ 1),
+            factory.create(principal, address(usdc), bytes32("the principal's other vault"))
+        ];
+        for (uint256 i; i < lookalikes.length; ++i) {
+            H.Terms memory t = _gracedTerms();
+            t.sellerPayoutAddress = lookalikes[i];
+            bytes32 id = _fundAs(t, BUYER_PK);
+            _expectNoPaymentToTheSeller(t, id, BUYER_PK);
+        }
+    }
+
     function test_theAgentsFullRefund_landsBeforeADeliveryAndAfterAReject() public {
         (H.Terms memory t, bytes32 id) = _fundedWithGrace();
         uint256 before = usdc.balanceOf(address(vault));
@@ -168,6 +185,16 @@ contract PrincipalOnlyTest is VaultBuyerBase {
         rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), _noDelivery(), "");
         vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
         rules.earlyAccept(t, e.m, e.d, e.dsig, e.k);
+    }
+
+    function test_attack_theAgentSignsAnAfterRejectAcceptBeforeTheReject_refused() public {
+        (H.Terms memory t, bytes32 id) = _fundedWithGrace();
+        _deliverTo(t, id);
+        Early memory e = _lateAccept(t, id);
+        bytes32 digest = _earlyDigest(t, id, e.m);
+        e.m.signature = _wrap(abi.encodeCall(module.earlyAcceptMessage, (id, t.buyer, e.m)), digest, BUYER_PK);
+        rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), _noDelivery(), "");
+        _expectEarlyRefused(t, e);
     }
 
     function test_thePrincipalAcceptsRejectedWork_itsApprovalCarriedByEitherKey() public {
