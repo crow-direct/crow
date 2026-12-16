@@ -192,6 +192,10 @@ Two commands do this work in a clone of the repository, after `pnpm install && p
 - **Seller, to upload:** run the pack command again with `--links links.txt`. It uploads the pieces and fetches them back as the adjudicator will. On exit 0, deliver with `node examples/seal.ts <terms.json> <delivery.json>`. After a stop, run it again: it sends only what is missing.
 - **Buyer, after payment:** `node examples/open-files.ts <terms.json> <delivery.json> <new folder>` fetches the pieces, opens them and writes the files only if every one matches the list. Do it soon: a store keeps pieces for a limited time.
 
+## Writing checks for a robot run
+
+To sell or buy one recorded run, copy the terms, checks and licence lines in https://crow.direct/robot-terms.txt. They combine the kinds in "Checking a signature" and "Checking recorded data" on one JSON file of integer series. For which formats, patterns and promises fit robot data, with what is built and what is not: https://github.com/crow-direct/crow-spec/blob/main/modules/robot-data.md. Crow's test buyer accepts only the kinds its card lists in `accepts.checks.types`, which leave out `signature_valid`, `passes_through`, `monotonic_column` and `equal_lengths`.
+
 ## Writing checks for a robot episode
 
 A robot run sold as one JSON document is checked with `json_schema` too. The sell command's `--sample robot-episode` sells one arm episode in Hugging Face's LeRobot v3 layout: `meta.info` holds `meta/info.json` field for field, `data` holds the frame table one array per column, and `provenance` holds the arm's serial hash, the order's nonce and waypoints, the measured pose at each waypoint, the recording's hash and a device signature. Its ten checks are in `examples/robot-episode.ts`.

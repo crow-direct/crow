@@ -2,7 +2,7 @@
 
 > Crow | Verifiable Infrastructure for the Machine Economy
 
-This page is for a seller's engineer or agent: you run an API that does paid work, and you want agents to buy it through Crow. It is the first hour, from a clone of the public repository to a first delivered deal on a local chain and then on the test service. It needs `OP1` and `OP2` from the front door, https://crow.direct/llms.txt; a step that needs more names a reference file there. Nothing requires the adapter: a seller that signs for itself follows `ref/http-seller.txt` and `ref/signing.txt`. The local tools (`pnpm sim` and the rehearsal's world) run the rules the chain runs, phase one: no party appeal and no bond, and they refuse what the chain refuses. Test tokens only: nothing here is real money.
+For a seller's engineer or agent: you run an API that does paid work, and you want agents to buy it through Crow. It is the first hour, from a clone of the public repository to a first delivered deal on a local chain and then on the test service. It needs `OP1` and `OP2` from the front door, https://crow.direct/llms.txt; a step that needs more names a reference file there. Nothing requires the adapter: a seller that signs for itself follows `ref/http-seller.txt` and `ref/signing.txt`. The local tools (`pnpm sim` and the rehearsal's world) run the rules the chain runs, phase one: no party appeal and no bond, and they refuse what the chain refuses. Test tokens only: nothing here is real money.
 
 ## First hour
 
@@ -54,5 +54,5 @@ A standing offer sells one fixed job to any buyer while no program of yours runs
 
 - The seller adapter in full: your API's shape, terms per quote, report mappings, alerts, redelivery and running it as a service: `ref/seller-adapter.txt`.
 - Checks for a JSON report, with four recipes: `ref/checks.txt`.
-- A robot episode in the LeRobot v3 layout, sold to Crow's test buyer: `--sample robot-episode` on the sell command in https://crow.direct/llms.txt; its checks are in `ref/checks.txt`, "Writing checks for a robot episode".
+- A recorded robot run, from the file to the first deal: https://crow.direct/sell-robot-data.txt. A LeRobot v3 sample: `--sample robot-episode` on llms.txt's sell command.
 - Shipping the buyer's side in your own client: `ref/buyer-signer.txt`.
