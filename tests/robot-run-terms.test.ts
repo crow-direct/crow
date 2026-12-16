@@ -361,6 +361,10 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
       const { timing, template, disclosure } = JSON.parse(readFileSync(join(dir, 'seller.json'), 'utf8'));
       const { maxBytes } = JSON.parse(source('with-files.json')).checks.find((c: J) => c.id === 'files');
       expect({ template, disclosure }).toEqual({ template: 'with-files.json', disclosure: 'public' });
+      const { quoteAuth } = JSON.parse(source('seller.json'));
+      expect(quoteAuth, 'with no credential a stranger takes the one place for file deals').toEqual({ kind: 'bearer', env: 'QUOTE_CREDENTIAL' });
+      expect(filesPage).toContain('QUOTE_CREDENTIAL="$(cat buyer.credential)"');
+      expect(filesPage).toContain('CROW_QUOTE_CREDENTIAL=');
       for (const name of ['judgeWithinSec', 'fallbackWithinSec']) expect(timing[name]).toBeGreaterThanOrEqual(filesWindowSec(maxBytes));
     });
 
@@ -407,6 +411,57 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
       expect(r.short).not.toContain(FILES_MATCH);
       expect(r.short.split('Warnings:')[1]).toMatch(says);
       expect(r.status).toBe(1);
+    });
+
+    const impossible: [string, RegExp, (o: J) => void][] = [
+      ...['http://files.example.com/a/', 'https://localhost/a/', 'https://files.local/a/', 'https://127.0.0.1/a/', 'https://10.0.0.4/a/', 'https://store.internal/a/', 'https://files.example.com/a', 'https://files.example.com:8443/a/', 'https://me@files.example.com/a/', 'https://files.example.com/a/?x=/', 'https://files.example.com/../a/', 'Ask the seller for the files.', ''].map((store): [string, RegExp, (o: J) => void] => [`the store ${JSON.stringify(store)}`, /no judge can fetch from the store/, (o) => (byId(o, 'files').stores = [store])]),
+      ['one good store and one bad', /no judge can fetch from the store "http:/, (o) => byId(o, 'files').stores.push('http://b.example.com/')],
+      ['the same store twice', /1 to 4 different stores/, (o) => byId(o, 'files').stores.push(byId(o, 'files').stores[0])],
+      ['five stores', /1 to 4 different stores/, (o) => (byId(o, 'files').stores = [1, 2, 3, 4, 5].map((n) => `https://s${n}.example.com/`))],
+      ...[0, -1, 268_435_457].map((n): [string, RegExp, (o: J) => void] => [`maxBytes ${n}`, /files\.maxBytes is .*from 1 to 268435456/, (o) => (byId(o, 'files').maxBytes = n)]),
+      ...[0, -1].map((n): [string, RegExp, (o: J) => void] => [`maxFiles ${n}`, /files\.maxFiles/, (o) => (byId(o, 'files').maxFiles = n)]),
+      ['maxFiles below the number of names', /files\.maxFiles is 1, and 2 files are named, so no delivery can pass/, (o) => (byId(o, 'files').maxFiles = 1)],
+      ...['One video of the run, please', '../x.mp4', '/x.mp4', '.hidden', 'a//b', 'x.', '', 'x'.repeat(256)].map((name): [string, RegExp, (o: J) => void] => [`the file name ${JSON.stringify(name)}`, /cannot be a file's name, so no delivery can pass/, (o) => (listed(o).items.properties.path.enum[0] = name)]),
+      ['two names that differ only by case', /cannot be a file's name|differ only by case/, (o) => (listed(o).items.properties.path.enum = ['a.log', 'A.log'])],
+      ['a name that is a file and a folder', /both a file and a folder/, (o) => (listed(o).items.properties.path.enum = ['a', 'a/b'])],
+    ];
+    for (const [what, says, f] of impossible) it(`terms warns about ${what} (second review of crow#1319)`, () => {
+      const r = filesOffer(f);
+      expect(r.short).not.toContain(FILES_MATCH);
+      expect(r.short.split('Warnings:')[1]).toMatch(says);
+      expect(r.status).toBe(1);
+    });
+
+    it('terms warns about every store and size the judges refuse, and about none they take', () => {
+      const stores = ['https://files.crow.direct/run-1/', 'https://a.b-c.example/', 'https://a.example/x_1/y~z/', 'https://a.example//', 'https://A.example/', 'https://a_b.example/', 'https://a.example/%20/', 'https://example/', 'https://1.2.3.4/', 'https://a.home.arpa/', 'https://-a.example/', 'ftp://a.example/', `https://a.example/${'x'.repeat(1010)}/`];
+      for (const store of stores) {
+        const r = filesOffer((o) => (byId(o, 'files').stores = [store]));
+        const taken = validateCheck(byId(r, 'files') as JudgmentCheck) === undefined;
+        expect(/no judge can fetch/.test(r.short), store.slice(0, 60)).toBe(!taken);
+      }
+    });
+
+    it('show never prints the key to the files, wherever the file holds it (second review of crow#1319)', () => {
+      const KEY = 'Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyMTI';
+      const inside = sign(changed((r) => { r.files = { format: 'packed-files-1', dataKey: KEY, files: [{ path: 'raw.log', bytes: 1 }] }; r.deep = [{ note: `the key is ${KEY}`, dataKey: KEY }]; r[KEY] = 1; t(r)[KEY] = [1, 2]; }));
+      const out = showOf(inside);
+      expect(out.stdout + out.stderr).not.toContain(KEY);
+      expect(out.says).toContain('"dataKey": "(not shown: it opens the files)"');
+      const outside = sign(changed((r) => (r.task = KEY)));
+      outside.files = { dataKey: KEY, files: [{ path: KEY, bytes: 1 }] };
+      expect(showOf(outside).stdout).not.toContain(KEY);
+      const quoted = sign(changed((r) => { r.files = { dataKey: 'a"b\\c' }; r.task = 'see a"b\\c'; }));
+      expect(showOf(quoted).stdout).not.toMatch(/a\\?"b/);
+    });
+
+    it('show: a key cannot blank out what the tool worked out', () => {
+      for (const word of ['NOT VALID', 'DIFFERS FROM THE RUN', 'DO NOT RELY ON THIS FILE', 'e']) {
+        const evil = sign(run);
+        evil.run.files = { dataKey: word };
+        evil.signature = Buffer.from('junk').toString('base64');
+        const { checked } = showOf(evil);
+        expect(checked).toContain('Signature: NOT VALID\nSigned text: DIFFERS FROM THE RUN\nDO NOT RELY ON THIS FILE: nothing shows who made what it says.');
+      }
     });
 
     it('show counts the separate files, says that it did not check them, and keeps their key to itself', () => {

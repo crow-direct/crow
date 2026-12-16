@@ -1,8 +1,9 @@
 {
   "port": 8942,
   "disclosure": "public",
+  "quoteAuth": { "kind": "bearer", "env": "QUOTE_CREDENTIAL" },
   "template": "with-files.json",
   "scope": {},
   "sellerApi": { "quote": "http://127.0.0.1:8941/quote", "start": "http://127.0.0.1:8941/jobs", "result": "http://127.0.0.1:8941/jobs/{jobId}/result" },
-  "timing": { "offerExpiresInSec": 600, "fundWithinSec": 900, "deliverWithinSec": 86400, "judgeWithinSec": 360, "fallbackWithinSec": 360 }
+  "timing": { "offerExpiresInSec": 600, "fundWithinSec": 720, "deliverWithinSec": 86400, "judgeWithinSec": 360, "fallbackWithinSec": 360 }
 }

@@ -2,10 +2,8 @@
 
 > Crow | Verifiable Infrastructure for the Machine Economy
 
-%% HELD BACK. Not published: site/guides.mjs does not list this page. Publish only when both are true, then list it, link it from the two robot-run pages and delete these notes:
-%% 1. The live rehearsal has passed: a deal with files of real size released on the test network, and one with a missing file refunded (crow#1289).
-%% 2. files.mjs is live on crow.direct and in the signed list (crow#1315).
-%% Tried on a local chain on 2026-12-16 with the built downloads: serve.mjs, files.mjs and buy.mjs, two files, 2,800,000 bytes, Released, and the buyer's files equal the seller's.
+%% HELD BACK. Not published: site/guides.mjs does not list this page, and tests/robot-run-terms.test.ts fails if a build serves it. To publish it, wait until files.mjs is live on crow.direct and in the signed list (crow#1315), try the page with a new agent, then list it, link it from the two robot-run pages, delete these notes, change that test, and let site/check.mjs take this page's 127.0.0.1 addresses, as it does for sell.txt.
+%% Tried on a local chain on 2026-12-16 with the built downloads: serve.mjs, files.mjs and buy.mjs, two files, 2,800,000 bytes, Released, and the buyer's files equal the seller's. Tried again after the credential was added: a buyer without it gets no offer.
 %% setup.mjs cannot sell files: it gives the judges 60 s, less than any file deal needs, and its check and deliver cannot fetch files.
 
 For a robot run that comes with video, photos or raw logs. Read https://crow.direct/sell-robot-data.txt or https://crow.direct/buy-robot-data.txt first. This page adds what changes when a deal has separate files.
@@ -102,7 +100,14 @@ The seller steps here need more than a single-file run:
    ```sh
    (umask 077; printf '0x%s' "$(openssl rand -hex 32)" > seller.key)
    ```
-3. **Look at the two small files.** `api.mjs` answers the adapter's questions: the price, and "still working", because you deliver with `files.mjs`. Set your price in it, in base units. `seller.json` sets the deadlines.
+3. **Make a credential for your buyer.** Without one, anyone who finds your address gets a signed offer. Crow's judges take one file deal at a time, so a stranger could hold that place again and again and never pay.
+
+   ```sh
+   (umask 077; openssl rand -hex 24 > buyer.credential)
+   ```
+
+   Make a new one for each buyer. Send it by a private channel, and never put it on a page or in the terms. `seller.json` names the variable that carries it, `QUOTE_CREDENTIAL`.
+4. **Look at the two small files.** `api.mjs` answers the adapter's questions: the price, and "still working", because you deliver with `files.mjs`. Set your price in it, in base units. `seller.json` sets the deadlines.
 
    ```file api.mjs
    // api.mjs: answers the seller adapter for one run with files. Change the price. It listens on this machine only.
@@ -123,25 +128,27 @@ The seller steps here need more than a single-file run:
    {
      "port": 8942,
      "disclosure": "public",
+     "quoteAuth": { "kind": "bearer", "env": "QUOTE_CREDENTIAL" },
      "template": "with-files.json",
      "scope": {},
      "sellerApi": { "quote": "http://127.0.0.1:8941/quote", "start": "http://127.0.0.1:8941/jobs", "result": "http://127.0.0.1:8941/jobs/{jobId}/result" },
-     "timing": { "offerExpiresInSec": 600, "fundWithinSec": 900, "deliverWithinSec": 86400, "judgeWithinSec": 360, "fallbackWithinSec": 360 }
+     "timing": { "offerExpiresInSec": 600, "fundWithinSec": 720, "deliverWithinSec": 86400, "judgeWithinSec": 360, "fallbackWithinSec": 360 }
    }
    ```
-4. **Set the two judging times** in `seller.json`, `judgeWithinSec` and `fallbackWithinSec`: two minutes plus a second for each MiB of `maxBytes`. Keep `fundWithinSec` short, because an accepted offer holds the one place until then, even if nobody pays.
-5. **Start both,** each in its own terminal:
+5. **Set the two judging times** in `seller.json`, `judgeWithinSec` and `fallbackWithinSec`: two minutes plus a second for each MiB of `maxBytes`. Keep `fundWithinSec` short, because an accepted offer holds the one place until then, even if nobody pays.
+6. **Start both,** each in its own terminal:
 
    ```sh
    node api.mjs
    ```
 
    ```sh
-   HOLDBACK_KEY="$(cat seller.key)" HOLDBACK_OPERATORS=https://api.crow.direct,https://api2.crow.direct node serve.mjs seller.json
+   HOLDBACK_KEY="$(cat seller.key)" QUOTE_CREDENTIAL="$(cat buyer.credential)" HOLDBACK_OPERATORS=https://api.crow.direct,https://api2.crow.direct node serve.mjs seller.json
    ```
 
-   Worked: a line `Seller adapter for 0x<your address> serves POST ...`. That address is the one to send to Crow under "ask to be named".
-6. **Open it to the buyer.** Let your https address pass `/quote` and `/defaults` to this machine's port 8942, and nothing else. Send the buyer both addresses, your seller address and your recorder key's fingerprint, the last two by a second channel.
+   Worked: a line `Seller adapter for 0x<your address> serves POST ...`, and one that says the quote route takes a bearer credential. That address is the one to send to Crow under "ask to be named".
+7. **Open it to the buyer.** Let your https address pass `/quote` and `/defaults` to this machine's port 8942, and nothing else. Send the buyer both addresses, the credential, your seller address and your recorder key's fingerprint, the last two by a second channel.
+8. **After the sale,** stop `serve.mjs`, or start it again with a new credential. The old one gives its holder a new offer each time.
 
 ## Seller: pack, upload, deliver
 
@@ -161,7 +168,7 @@ The terms are public, as `seller.json` sets them: `files.mjs` reads them by the 
 
 ## Buyer: order and pay
 
-Follow https://crow.direct/buy.txt with the seller's two addresses and the scope `'{}'`, and put `CROW_SELLER=0x<the seller address>` before `node`. Save what step 3 there prints as `offer.json`, and read it with `node robot-run.mjs terms offer.json` before you approve.
+Follow https://crow.direct/buy.txt with the seller's two addresses and the scope `'{}'`, and put `CROW_SELLER=0x<the seller address> CROW_QUOTE_CREDENTIAL=<the credential>` before `node`. `answered 401` means that the credential is missing or wrong. Ask for an offer only when you are ready to pay: it holds the one place for file deals until its time to fund ends. Save what step 3 there prints as `offer.json`, and read it with `node robot-run.mjs terms offer.json` before you approve.
 
 ## Buyer: fetch and look
 
