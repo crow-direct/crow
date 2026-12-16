@@ -10,6 +10,7 @@ import { helpAsked } from './help.ts';
 import { openFiles } from './open-files.ts';
 import { fitProblems, lookBack, overLimit, packFolder, planLines, scanFolder, type FolderFiles, type Refused } from './pack-files.ts';
 import { pinnedSeller, signerFor } from './seller-adapter-core.ts';
+import { releaseNotice, releasesUrl } from './release.ts';
 import { linksFor, main as linksMain, signerIn } from './upload-links.ts';
 import { commitmentIdOf } from './verify.ts';
 
@@ -300,6 +301,12 @@ async function pack([deal, folder, out]: string[], given: Map<string, string[]>,
   return code;
 }
 
+async function toldAfter(code: number, dealOver: boolean, io: Io): Promise<number> {
+  const line = await releaseNotice(releasesUrl(operatorsIn(io.env), io.env['CROW_RELEASES_URL']), () => dealOver && code === 0);
+  if (line) io.err(line);
+  return code;
+}
+
 export async function main(argv: readonly string[], io: Io = { fetch, env: process.env, say: console.log, err: console.error }): Promise<number> {
   const asked = helpAsked(argv);
   if (asked !== null) {
@@ -313,8 +320,8 @@ export async function main(argv: readonly string[], io: Io = { fetch, env: proce
     const n = p?.args.length;
     if (p && name === 'plan' && (n === 1 || n === 2)) return await plan(p.args[0]!, p.args[1], io);
     if (p && name === 'pack' && n === 3) return await pack(p.args, p.given, io);
-    if (p && name === 'deliver' && n === 2) return await deliver(p.args[0]!, p.args[1]!, io);
-    if (p && name === 'open' && n === 2) return await open(p.args[0]!, p.args[1]!, p.given.get('--deal')?.[0], io);
+    if (p && name === 'deliver' && n === 2) return await toldAfter(await deliver(p.args[0]!, p.args[1]!, io), false, io);
+    if (p && name === 'open' && n === 2) return await toldAfter(await open(p.args[0]!, p.args[1]!, p.given.get('--deal')?.[0], io), true, io);
     io.err(USAGE);
     return 2;
   } catch (e) {

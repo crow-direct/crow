@@ -6,7 +6,7 @@ import type { Hex } from 'viem';
 import { dealRecord } from './deal-record.ts';
 import { fromParty, sleep, TEST_BUYER } from './goal-kit.ts';
 import { plain as plainLine } from './plain.ts';
-import { CHECK_EVERY_MS, RELEASE, releaseNotice, RELEASES_URL, underWay } from './release.ts';
+import { dueAgain, RELEASE, releaseList, releaseNotice, RELEASES_URL, releasesUrl, underWay } from './release.ts';
 import { dealKeyOf, holdingKeyOf, loadConfig, startSellerAdapter, type RunningAdapter } from './seller-adapter.ts';
 import { runChecks } from './setup-check.ts';
 import { list, listingAdvice, listingOf, LISTING_URL } from './setup-list.ts';
@@ -500,20 +500,18 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
   }
 }
 
-function releasesOf(c: Call, command: string): string | null {
-  const given = c.flags.get('--releases');
-  if (given === 'off' || !['first-deal', 'deliver'].includes(command) || c.flags.has('--preview') || c.flags.has('--schedule')) return null;
-  const url = given ?? (c.testWorld ? null : RELEASES_URL);
-  if (url === null || !existsSync(join(c.folder, FILES.state))) return null;
+export function releasesOf(c: Pick<Call, 'folder' | 'operators' | 'testWorld' | 'flags'>, command: string): string | null {
+  if (!['first-deal', 'deliver'].includes(command) || c.flags.has('--preview') || c.flags.has('--schedule') || !existsSync(join(c.folder, FILES.state))) return null;
+  const url = releasesUrl(c.testWorld ? [] : c.operators, c.flags.get('--releases'));
   if (command === 'first-deal') return existsSync(join(c.folder, FILES.marker)) ? url : null;
-  try {
-    const file = join(c.folder, FILES.releases);
-    if (existsSync(file) && Date.now() - statSync(file).mtimeMs < CHECK_EVERY_MS) return null;
-    writeWhole(file, `${new Date().toISOString()}\n`);
-    return url;
-  } catch {
-    return null;
-  }
+  const checked = join(c.folder, FILES.releases);
+  return existsSync(checked) && !dueAgain(statSync(checked).mtimeMs, Date.now()) ? null : url;
+}
+
+async function listFor(c: Call, command: string) {
+  const list = await releaseList(releasesOf(c, command));
+  if (list && command === 'deliver') writeWhole(join(c.folder, FILES.releases), `${new Date().toISOString()}\n`);
+  return list;
 }
 
 function nothingUnderWay(folder: string): boolean {
@@ -597,7 +595,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     let named = false;
     const call: Call = { folder, operators, testWorld, flags, say: (line) => ((named ||= line['commitmentId'] !== undefined), say(line)), note: (line) => console.error(json(line)), hide };
     const code = await COMMANDS[command]!(call);
-    const notice = await releaseNotice(releasesOf(call, command), () => code === 0 && !(command === 'deliver' && named) && nothingUnderWay(folder));
+    const notice = await releaseNotice(listFor(call, command).catch(() => null), () => code === 0 && !(command === 'deliver' && named) && nothingUnderWay(folder));
     if (notice) call.note({ step: 'release', release: RELEASE, detail: notice });
     return code;
   } catch (e) {

@@ -276,6 +276,13 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
     const list = createServer((_q, res) => res.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}'));
     await new Promise<void>((r) => list.listen(0, '127.0.0.1', r));
     const told = { ...env, CROW_RELEASES_URL: `http://127.0.0.1:${(list.address() as AddressInfo).port}/` }, newer = "Release 999 of Crow's tools is out";
+    const ends = createServer((_q, res) => res.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[{"before":999,"at":"2000-01-01T00:00:00Z"}]}'));
+    await new Promise<void>((r) => ends.listen(0, '127.0.0.1', r));
+    const dated = await run([cardUrl, 'customers-2', store, '100000000'], { ...env, CROW_RELEASES_URL: `http://127.0.0.1:${(ends.address() as AddressInfo).port}/` });
+    ends.closeAllConnections();
+    ends.close();
+    expect(dated.err).toContain('2000-01-01T00:00:00Z');
+    expect(dated.err.trim().split('\n').at(-1), 'the last line is the command to run').toBe(JSON.parse(dated.out).approve);
     const shown = await run([cardUrl, 'customers-2', store, '100000000'], told);
     expect(shown.code, shown.err).toBe(3);
     const id = JSON.parse(shown.out).commitmentId;

@@ -12,6 +12,19 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 export const VAULT_BUY_URL = 'https://approve.crow.direct/vault-buy.mjs';
 
+export async function releasesProblem(text) {
+  const { MAX_BYTES, parseReleases, RELEASE } = await import('../examples/release.ts');
+  const read = parseReleases(text);
+  if (!read) return 'the tools would read it as no list';
+  if (Buffer.byteLength(text) > MAX_BYTES) return `it is larger than the ${MAX_BYTES} bytes the tools read`;
+  if (read.current.release !== RELEASE) return `its current release is ${read.current.release}, and the tools in this build say ${RELEASE}`;
+  const ends = JSON.parse(text).ends;
+  if (read.ends.length !== ends.length) return `the tools would drop ${ends.length - read.ends.length} of its end dates: each needs "before", a release number, and "at", a time such as 2027-02-01T00:00:00Z`;
+  const named = (d) => d?.name === 'Holdback' && typeof d.version === 'string' && Number.isSafeInteger(d.chainId) && /^0x[0-9a-f]{40}$/.test(d.verifyingContract ?? '');
+  if (!ends.every((e) => named(e.domain))) return 'an end date names no "domain" (name, version, chainId, verifyingContract in lowercase), which agents without our tools compare with theirs';
+  return null;
+}
+
 export function certifiedText({ release, domain, deployment, npm, bundles, elsewhere = new Map() }) {
   const set = {
     name: 'Crow certified set',

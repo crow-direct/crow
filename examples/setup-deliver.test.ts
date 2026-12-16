@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -338,9 +338,11 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
       expect(notice(told)).toEqual([expect.objectContaining({ detail: expect.stringContaining("Release 999 of Crow's tools is out") })]);
       expect(jsonLines(told.out)).toEqual([expect.objectContaining({ step: 'deliver', ok: true })]);
       expect(notice(await pass(...releases)), 'the same day').toEqual([]);
+      utimesSync(join(at.folder, 'releases.checked'), new Date('2999-01-01'), new Date('2999-01-01'));
+      expect(notice(await pass(...releases)), 'a clock that was ahead hides nothing').toHaveLength(1);
       rmSync(join(at.folder, 'releases.checked'));
       for (const off of [['--releases', 'off'], []]) expect(notice(await pass(...off))).toEqual([]);
-      expect(reads).toBe(2);
+      expect(reads).toBe(3);
     } finally {
       list.closeAllConnections();
       list.close();
