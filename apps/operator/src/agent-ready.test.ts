@@ -189,7 +189,7 @@ describe('one discovery document (Simplify 1, F8, F9)', () => {
     const root = (await http('GET', `${api}/`)).body;
     expect({ ...root, settlementTime: null, head: null }).toEqual({ ...d, settlementTime: null, head: null });
     const t = (await http('GET', `${throttled.url}/.well-known/holdback.json`)).body;
-    expect(t.limits).toEqual({ reads: { limit: 100, windowSec: 60, per: 'client' }, writes: { limit: 2, windowSec: 60, per: 'signer' }, maxJudgedPlaintextBytes: 1_048_576, idempotency: { replays: 'success-only', retention: 'process' } });
+    expect(t.limits).toEqual({ reads: { limit: 100, windowSec: 60, per: 'client' }, writes: { limit: 2, windowSec: 60, per: 'signer' }, contractReads: { limit: 60, windowSec: 60, per: 'client' }, maxJudgedPlaintextBytes: 1_048_576, idempotency: { replays: 'success-only', retention: 'process' } });
     expect(t.demo).toBeUndefined();
   });
 

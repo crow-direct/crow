@@ -2952,7 +2952,7 @@
         "name": "Authorization",
         "in": "header",
         "required": false,
-        "description": "ADR-0024 §3: `Holdback-ReadToken <base64url of the JSON of a signed ReadToken>` (messages.schema.json `ReadToken`), signed by a party (its per-deal key) or an involved adjudicator, naming this commitment, unexpired, and with `audience` (when present) equal to this operator's `receiptSigner`. Absent: you read as anyone does. A token that fails any check: 401 `unauthorized`.",
+        "description": "ADR-0024 §3: `Holdback-ReadToken <base64url of the JSON of a signed ReadToken>` (messages.schema.json `ReadToken`), signed by a party (its per-deal key, or its contract's ERC-1271 bytes) or an involved adjudicator, naming this commitment, unexpired, and with `audience` (when present) equal to this operator's `receiptSigner`. Absent: you read as anyone does. A token that fails any check: 401 `unauthorized`.",
         "schema": {
           "type": "string",
           "pattern": "^Holdback-ReadToken [A-Za-z0-9_-]{1,8192}$"
@@ -3244,7 +3244,7 @@
         }
       },
       "Problem429": {
-        "description": "Throttled: rate_limited, with `retryAfterSec`. Reads are limited per client; writes per signer once the settlement layer verified the signature, and per client before (discovery `limits`).",
+        "description": "Throttled: rate_limited, with `retryAfterSec`. Reads are limited per client, and private reads that a contract signed also have their own limit per client, per deal and at once; writes per signer once the settlement layer verified the signature, and per client before (discovery `limits`).",
         "headers": {
           "Request-Id": {
             "$ref": "#/components/headers/RequestId"

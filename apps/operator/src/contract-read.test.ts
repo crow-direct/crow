@@ -1,7 +1,7 @@
 import { holdbackDomain, readTokenHeader, sealTerms, signMessage, signTerms, type Address, type AnyCommitment, type ReadToken, type SignerCheck } from '@holdback/core';
 import { encryptionKeyPairFromSecretKey } from '@holdback/core/crypto';
 import { Deal, SimChain, simActor, simCast, simClub, simGenesis, type Cast } from '@holdback/settlement/sim';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adjudicatorsOf, START } from './_world.js';
 import { simRegistry, startOperator, type OperatorOptions, type RunningOperator } from './index.js';
 import { CONTRACT_READS } from './server.js';
@@ -97,17 +97,61 @@ describe('a contract buyer reads its own private deal', () => {
     expect(found.limits['contractReads']).toEqual({ limit: CONTRACT_READS.perClient, windowSec: 60, per: 'client' });
   });
 
-  it('attack.slow-contract: a fixed number of checks run at once, and the place is free again afterwards', async () => {
-    const op = await operator();
+  const holding = () => {
     let finish!: () => void;
     const held = new Promise<void>((done) => (finish = done));
     answer = (real) => async (...a) => { await held; return real(...a); };
+    return finish;
+  };
+  const until = async (n: number) => { while (asked < n) await new Promise((done) => setTimeout(done, 5)); };
+
+  it('attack.one-client-takes-every-contract-read-place: a client holds two at most, and they are free again afterwards', async () => {
+    const op = await operator();
+    const finish = holding();
     const t = await token(agent.key);
-    const waiting = Array.from({ length: CONTRACT_READS.atOnce }, () => read(op, t));
-    while (asked < CONTRACT_READS.atOnce) await new Promise((done) => setTimeout(done, 5));
+    const waiting = Array.from({ length: CONTRACT_READS.atOncePerClient }, () => read(op, t));
+    await until(CONTRACT_READS.atOncePerClient);
     expect(await read(op, t)).toMatchObject({ status: 429, retryAfter: '1' });
+    expect(CONTRACT_READS.atOncePerClient * 3).toBeLessThanOrEqual(CONTRACT_READS.atOncePerDeal);
+    expect(CONTRACT_READS.atOncePerDeal * 2).toBeLessThan(CONTRACT_READS.atOnce);
     finish();
     expect((await Promise.all(waiting)).map((r) => r.status)).toEqual(waiting.map(() => 200));
+    expect((await read(op, t)).status).toBe(200);
+  });
+
+  it('attack.many-clients-on-one-deal: one deal holds six places at most', async () => {
+    const op = await operator();
+    let n = 0;
+    vi.spyOn(op.operator as unknown as { client(): string }, 'client').mockImplementation(() => `client-${n++}`);
+    const finish = holding();
+    const t = await token(agent.key);
+    const waiting = Array.from({ length: CONTRACT_READS.atOncePerDeal }, () => read(op, t));
+    await until(CONTRACT_READS.atOncePerDeal);
+    expect((await read(op, t)).status).toBe(429);
+    finish();
+    expect((await Promise.all(waiting)).map((r) => r.status)).toEqual(waiting.map(() => 200));
+  });
+
+  it('attack.busy-refusals-spend-the-vaults-budget: a refusal because the operator is busy is not counted', async () => {
+    const op = await operator({ rateLimit: { reads: 1000, writes: 10, windowMs: 60_000 } });
+    const finish = holding();
+    const t = await token(agent.key);
+    const waiting = Array.from({ length: CONTRACT_READS.atOncePerClient }, () => read(op, t));
+    await until(CONTRACT_READS.atOncePerClient);
+    for (let i = 0; i < CONTRACT_READS.perClient; i++) expect((await read(op, t)).retryAfter).toBe('1');
+    finish();
+    await Promise.all(waiting);
+    expect((await read(op, t)).status).toBe(200);
+  });
+
+  it('attack.silent-node-holds-contract-read-places: the answer comes in time, and the place stays taken until the call ends', async () => {
+    const op = await operator({ contractReadMs: 50 });
+    const finish = holding();
+    const t = await token(agent.key);
+    for (let i = 0; i < CONTRACT_READS.atOncePerClient; i++) expect((await read(op, t)).status).toBe(500);
+    expect((await read(op, t)).status).toBe(429);
+    finish();
+    await new Promise((done) => setTimeout(done, 20));
     expect((await read(op, t)).status).toBe(200);
   });
 
@@ -115,7 +159,7 @@ describe('a contract buyer reads its own private deal', () => {
     const op = await operator();
     answer = () => async () => { throw new Error('https://rpc.example/SECRET down'); };
     const t = await token(agent.key);
-    for (let i = 0; i <= CONTRACT_READS.atOnce; i++) {
+    for (let i = 0; i <= CONTRACT_READS.atOncePerClient; i++) {
       const r = await read(op, t);
       expect(r.status).toBeGreaterThanOrEqual(500);
       expect(r.text).not.toMatch(/ciphertext|SECRET/);

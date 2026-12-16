@@ -121,7 +121,7 @@ export interface InternalFailure {
 }
 
 const RETRY_UNSENT_SEC = 5;
-export const CONTRACT_READS = { perClient: 60, atOnce: 8 } as const;
+export const CONTRACT_READS = { perClient: 60, atOnce: 16, atOncePerDeal: 6, atOncePerClient: 2, waitMs: 5_000 } as const;
 
 export type QuotaSubject = { client: string } & (
   | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation }
@@ -146,6 +146,7 @@ export interface OperatorOptions {
   operatorId: string;
   env: Readonly<Record<string, string | undefined>>;
   rateLimit?: RateLimit;
+  contractReadMs?: number;
   quota?: (about: QuotaSubject) => Promise<QuotaTake>;
   log?: (entry: LogEntry) => void;
   onInternal?: (failure: InternalFailure) => void;
@@ -409,7 +410,7 @@ export class Operator {
   private readonly disclosures = new Map<Hex32, Published>();
   private readonly receipts = new Map<Hex32, Map<number, Receipt>>();
   private readonly windows = new Map<string, { start: number; count: number }>();
-  private contractReads = 0;
+  private readonly contractReads = new Map<string, number>();
   private readonly streams = new Set<ServerResponse>();
   private readonly lastUsed = new Map<string, Timestamp>();
   private head = -1;
@@ -1061,17 +1062,24 @@ export class Operator {
     return this.o.registry.now?.() ?? (new Date(Math.floor(this.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') as Timestamp);
   }
 
-  private async contractRead(ctx: Ctx, ...asked: Parameters<SignerCheck>): Promise<boolean> {
+  private async contractRead(ctx: Ctx, commitmentId: Hex32, ...asked: Parameters<SignerCheck>): Promise<boolean> {
     const check = this.o.settlement.signerCheck?.();
     if (!check) return false;
-    this.throttle(`c:${this.client(ctx)}`, CONTRACT_READS.perClient);
-    if (this.contractReads >= CONTRACT_READS.atOnce) fail('rate_limited', 'this operator is checking as many contract signatures as it takes at once; retry later or use another operator', { retryAfterSec: 1 });
-    this.contractReads++;
-    try {
-      return await check(...asked);
-    } finally {
-      this.contractReads--;
-    }
+    const client = `c:${this.client(ctx)}`;
+    this.admit(client, CONTRACT_READS.perClient);
+    const places = [['all', CONTRACT_READS.atOnce], [client, CONTRACT_READS.atOncePerClient], [commitmentId, CONTRACT_READS.atOncePerDeal]] as const;
+    const held = (place: string) => this.contractReads.get(place) ?? 0;
+    if (places.some(([place, most]) => held(place) >= most)) fail('rate_limited', 'this operator is checking as many contract signatures as it takes at once; retry later or use another operator', { retryAfterSec: 1 });
+    this.charge(client);
+    for (const [place] of places) this.contractReads.set(place, held(place) + 1);
+    const answer = check(...asked).finally(() => {
+      for (const [place] of places) if (held(place) > 1) this.contractReads.set(place, held(place) - 1); else this.contractReads.delete(place);
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new HttpProblem({ type: 'internal', detail: 'the chain did not say in time whether this contract accepts the signature; retry, or use another operator' })), this.o.contractReadMs ?? CONTRACT_READS.waitMs);
+    });
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
   }
 
   private async readerFor(ctx: Ctx, c: AnyCommitment): Promise<Reader> {
@@ -1084,7 +1092,7 @@ export class Operator {
       commitmentId: c.id,
       parties: { buyer: c.buyer, seller: c.seller, adjudicator: a.adjudicator, fallbackAdjudicator: a.fallbackAdjudicator, appealAdjudicator: a.appealAdjudicator },
       state: await this.o.settlement.state(c.id),
-      contractCheck: (digest, signature, signer) => this.contractRead(ctx, digest, signature, signer),
+      contractCheck: (digest, signature, signer) => this.contractRead(ctx, c.id, digest, signature, signer),
     });
     if (!r.ok) fail(r.problem.type, r.problem.detail);
     return (r as Extract<typeof r, { ok: true }>).reader;
