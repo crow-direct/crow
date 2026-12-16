@@ -127,7 +127,7 @@ export function paceOf(blockMs: number, pollMs?: number): Pace {
     const poll = pollMs ?? 2_000;
     return { pollMs: poll, patienceMs: 5 * poll, readWaits: PINNED_WAITS.map((q) => (q * poll) / 4), blockWaits: [poll, poll, poll, poll], rebroadcastMs: 36_000, feeCacheMs: 12_000, headCacheMs: 1_000, minTip: MIN_TIP };
   }
-  const waits = [100, 200, 400, 800, 1_600, 3_200];
+  const waits = [100, 200, 400, 800, 1_200, 1_600, 3_200];
   return { pollMs: pollMs ?? Math.max(250, blockMs), patienceMs: 10_000, readWaits: waits, blockWaits: waits, rebroadcastMs: 6_000, feeCacheMs: 2_000, headCacheMs: blockMs, minTip: GWEI / 1_000n };
 }
 

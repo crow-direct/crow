@@ -80,7 +80,7 @@ import { missingBlock, problemFromRevert, revertData, revertName, transportFaile
 import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
-import { commitmentTxs, embeddedCalls, feeLegs, idsOf, LOG_RANGE, rulesCalls, type ChainTx, type RulesCall } from './sync.js';
+import { commitmentTxs, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, rulesCalls, type ChainTx, type RulesCall } from './sync.js';
 import type { EvmWorld } from './world.js';
 
 export interface EvmSubmitOptions extends SubmitOptions {
@@ -223,7 +223,7 @@ const PRE_FUNDING: readonly EscrowStateKind[] = ['Offered', 'AcceptedByAdjudicat
 const chainStageOf = (kind: EscrowStateKind): string => (PRE_FUNDING.includes(kind) || kind === 'Expired' ? 'None' : kind);
 const BALANCE_TTL_MS = 4000;
 const RECEIPT_READ_RETRY_MS = [500, 1_000, 2_000, 4_000];
-const FAST_RECEIPT_READ_RETRY_MS = [100, 200, 400, 800, 1_600, 3_200];
+const FAST_RECEIPT_READ_RETRY_MS = [100, 200, 400, 800, 1_200, 1_600, 3_200];
 const RECEIPT_READ_BUDGET_MS = 10_000;
 const FEE_SEARCH_MS = 600_000_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
@@ -1273,7 +1273,7 @@ export class EvmSettlement implements Settlement {
     let at: { transactionHash: Hex | null; logIndex: number | null } | undefined;
     for (let end = latest; !at && end >= from; end -= LOG_RANGE) {
       const start = end - LOG_RANGE + 1n > from ? end - LOG_RANGE + 1n : from;
-      [at] = await this.world.publicClient.getLogs({ address: token, event, args: { authorizer: getAddress(fee.from), nonce: fee.nonce }, fromBlock: start, toBlock: end });
+      [at] = await halving(start, end, (a, b) => this.world.publicClient.getLogs({ address: token, event, args: { authorizer: getAddress(fee.from), nonce: fee.nonce }, fromBlock: a, toBlock: b }));
     }
     if (!at) return false;
     const receipt = await this.world.publicClient.getTransactionReceipt({ hash: at.transactionHash! });
