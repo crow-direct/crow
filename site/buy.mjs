@@ -89,7 +89,6 @@ var init_answers = __esmMin((() => {
 		invalid_state: "the deal's state does not take this call",
 		submission_limit_reached: "no more deliveries are allowed",
 		adjudicator_unavailable: "the adjudicator cannot take this",
-		coverage_exceeded: "the adjudicator's bond does not cover this price",
 		adjudicator_affiliated: "the adjudicator is affiliated with a party",
 		mime_not_allowed: "the delivery's media type is not allowed",
 		payload_too_large: "the body is too large",
