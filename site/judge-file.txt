@@ -145,6 +145,8 @@ The check itself needs no network and no account. It checks both signatures on t
 curl -fsSL https://api.crow.direct/.well-known/holdback.json | node -p 'JSON.parse(require("fs").readFileSync(0)).signedVerdicts.adjudicator'
 ```
 
+**A verdict without the line "ONE PERSON" is no proof of two people.** One person can also run the two-person steps in two folders. Ask who holds each key.
+
 The lines about a "seed" mean that the judge fixed how its panel is picked before it saw the file.
 
 `check` prints the scores in the order of the lines. The lines themselves, their weights and the pass mark are in the verdict file, under `terms`, so send it only to people who may read them.
@@ -158,7 +160,7 @@ You can conclude:
 
 You cannot conclude:
 
-- **that two people agreed.** You hold both keys. The tool says so on your screen, but the saved verdict does not, so tell anyone you send it to;
+- **that two people agreed.** You hold both keys. A verdict made with `alone` says so in its signed terms, and `check` prints "ONE PERSON held both keys";
 - **how often the judges are right.** A handful of files you chose yourself cannot show that, and this page makes no claim about it;
 - **that new terms would give the same answer.** A verdict does not show how many other terms somebody tried first.
 
