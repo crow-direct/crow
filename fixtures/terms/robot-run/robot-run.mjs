@@ -1,0 +1,28 @@
+// robot-run.mjs: packs one robot run as one signed JSON file. Uses only Node 22. Sends nothing.
+import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+const [command, file] = process.argv.slice(2), KEY = 'recorder.key.pem';
+const fingerprint = (key) => `sha256:${createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('hex')}`;
+const save = (name, value) => writeFileSync(name, `${JSON.stringify(value)}\n`);
+if (command === 'example') {
+  const points = [[0, 0], [10000, -45000], [30000, -20000], [0, 0]], telemetry = { t_ms: [], q1_mdeg: [], q2_mdeg: [] };
+  for (let i = 0; i <= 600; i++) {
+    const leg = Math.min(Math.floor(i / 200), 2), part = (i - leg * 200) / 200, at = (joint) => Math.round(points[leg][joint] + (points[leg + 1][joint] - points[leg][joint]) * part);
+    telemetry.t_ms.push(i * 10); telemetry.q1_mdeg.push(at(0)); telemetry.q2_mdeg.push(at(1));
+  }
+  save('run.json', { format: 'robot-run/1', run_id: 'run-0001', order_number: '00000000000000000000000000000001', robot_type: 'two-joint arm', source: 'simulated', controlled_by: 'program', task: 'Start at (0, 0), pass (10000, -45000), then (30000, -20000), and return.', recorded_at: new Date().toISOString(), rights: { licence: 'robot-run-licence-draft-1', permitted_use: 'train-and-evaluate-models', exclusive: false, people: 'none-recorded' }, telemetry });
+  console.log('Wrote run.json: a computed run, marked "simulated".');
+} else if (command === 'sign' && file) {
+  if (!existsSync(KEY)) writeFileSync(KEY, generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const key = readFileSync(KEY), publicKey = createPublicKey(key), run = JSON.parse(readFileSync(file, 'utf8')), run_text = JSON.stringify(run);
+  save('delivery.json', { run, run_text, signature: sign('sha256', Buffer.from(run_text), key).toString('base64'), public_key: publicKey.export({ type: 'spki', format: 'pem' }) });
+  console.log(`Wrote delivery.json, ${readFileSync('delivery.json').length} bytes (the limit is 1048576).\nYour recorder key's fingerprint: ${fingerprint(publicKey)}`);
+} else if (command === 'show' && file) {
+  const { run, run_text, signature, public_key } = JSON.parse(readFileSync(file, 'utf8')), key = createPublicKey(public_key), { telemetry, ...facts } = run, t = telemetry.t_ms;
+  const series = Object.fromEntries(Object.entries(telemetry).map(([name, v]) => [name, { samples: v.length, min: v.reduce((a, b) => Math.min(a, b)), max: v.reduce((a, b) => Math.max(a, b)) }]));
+  console.log(JSON.stringify({ signatureValid: verify('sha256', Buffer.from(run_text), key, Buffer.from(signature, 'base64')), signedTextIsTheRun: isDeepStrictEqual(JSON.parse(run_text), run), fingerprint: fingerprint(key), ...facts, largestGapMs: t.slice(1).reduce((gap, x, i) => Math.max(gap, x - t[i]), 0), series }, null, 2));
+} else {
+  console.error('usage: node robot-run.mjs example | sign <run.json> | show <delivery.json>');
+  process.exitCode = 2;
+}
