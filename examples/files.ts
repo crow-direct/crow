@@ -50,10 +50,11 @@ export interface Io {
 
 const operatorsIn = (env: Io['env']) => (env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 
+const unsigned = (doc: J): J => Object.fromEntries(Object.entries(doc as object).filter(([k]) => !['id', 'signatures', 'adjudicatorAcceptance'].includes(k)));
+
 function isTermsOf(id: string, doc: J): boolean {
   try {
-    const terms = Object.fromEntries(Object.entries(doc as object).filter(([k]) => !['id', 'signatures', 'adjudicatorAcceptance'].includes(k)));
-    return commitmentIdOf(terms).toLowerCase() === id;
+    return commitmentIdOf(unsigned(doc)).toLowerCase() === id;
   } catch {
     return false;
   }
@@ -149,8 +150,7 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
     return checked.exitCode;
   }
   const operators = operatorsIn(io.env);
-  const signed = JSON.parse(textOf(path)) as J;
-  const { id: _id, signatures: _signatures, adjudicatorAcceptance: _acceptance, ...plainTerms } = signed;
+  const plainTerms = unsigned(JSON.parse(textOf(path)));
   const { pin } = await pinnedSeller(operators, key);
   const signer = signerFor(key as Hex, operators, pin, plainTerms);
   const now = await signer.trusted<string>(`/v1/commitments/${commitmentIdOf(plainTerms)}`, (x) => String(x.escrowState));
