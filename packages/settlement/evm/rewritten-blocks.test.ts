@@ -23,7 +23,7 @@ describe('a long idle gap is read in steps that are kept (crow#1304)', () => {
       blockMs, deployment: { rules: RULES, fromBlock: 1n }, abis: LIVE_ABIS,
       publicClient: {
         getBlockNumber: async () => head,
-        getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({ timestamp: 0n, hash: hash(blockNumber) }),
+        getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({ timestamp: 1_700_000_000n + blockNumber / 5n, hash: hash(blockNumber) }),
         getTransaction: async ({ hash: h }: { hash: Hex }) => ({ hash: h, from: RULES, to: RULES, input: '0x' }),
         getTransactionReceipt: async ({ hash: h }: { hash: Hex }) => ({ blockNumber: BigInt(h), gasUsed: 1n, logs: [] }),
         request: async ({ params }: { params: [{ fromBlock: Hex; toBlock: Hex }] }) => {
@@ -127,7 +127,6 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     const faults: string[] = [];
     const timeouts = new OperatorTimeouts(s, { via: 'op-1', key: (id, kind) => `rewrite/${id}/${kind}`, graceMs: 0, onError: (e) => faults.push(e.message) });
     expect(timeouts.nextAt()).toBeNull();
-    s.pruneSettled(deal.id);
     await past();
     expect((await s.stage(deal.id)).stage).toBe('Delivered');
     expect(s.openDeals().recent).toBe(1);
@@ -135,15 +134,16 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect(sync.suspected()).toBe(1);
     skew += 61_000;
     await sleep(500);
-    expect((await sync.pass())!.behind).toBe(1);
-    expect(s.behindStage(deal.id)).toEqual({ stage: 'Delivered' });
-    expect(s.lag(deal.id)).toMatch(/Delivered/);
+    expect((await sync.pass())!.rolledBack).toBe(1);
+    expect(s.behindStage(deal.id)).toBeNull();
+    expect(await s.state(deal.id)).toMatchObject({ escrowState: 'Delivered', settledAt: null, finalAt: null });
+    expect(s.takenBack(deal.id)).toMatch(/held it Delivered/);
 
     const due = (Date.parse(deal.terms.timing.fallbackBy) - Date.now()) / 1000 + 5;
     skew += due * 1000;
     await anvil.rpc('evm_increaseTime', [Math.ceil(due + 61)]);
     await sleep(1_000);
-    for (let i = 0; i < 4 && s.behindStage(deal.id)?.stage !== 'Refunded'; i++) {
+    for (let i = 0; i < 4 && s.escrowState(deal.id)!.kind !== 'Refunded'; i++) {
       await timeouts.run();
       await sleep(500);
     }
@@ -210,6 +210,26 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect(await s.settledForGood(deal.id)).toBe(true);
   }, 120_000);
 
+  it('a rewrite above the saved position also resets the relayer, so its next transaction does not wait behind a gap (crow#1304)', async () => {
+    const s = await EvmSettlement.restore(chain, { ...genesis.genesis, simSeed: `0x${'00'.repeat(32)}` }, undefined, wall);
+    const deal = new EvmDeal(s, cast, genesis.club, 'relayer-gap');
+    const submit = async (sub: Parameters<EvmSettlement['submit']>[0]) => expect((await s.submit(sub, { via: 'op-1' })).ok).toBe(true);
+    for (const step of [() => deal.offer(), () => deal.accept(), () => deal.agreeAndFund(), () => deal.deliver()]) await submit(await step());
+    const head = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    const sync = new ChainSync(s, { block: head.toString(), hash: (await chain.publicClient.getBlock({ blockNumber: head })).hash! });
+    const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+    await submit(await deal.decide('primary', 'accept'));
+    const top = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    expect(await anvil.rpc<boolean>('evm_revert', [snapshot])).toBe(true);
+    while ((await chain.publicClient.getBlockNumber({ cacheTime: 0 })) <= top + 1n) await sleep(100);
+    expect((await sync.pass())!.rewritten).toBeUndefined();
+    expect(sync.suspected()).toBe(1);
+    const from = performance.now();
+    expect(await s.resend(deal.id)).toHaveLength(1);
+    expect(performance.now() - from).toBeLessThan(10_000);
+    expect((await s.stage(deal.id)).stage).toBe('Released');
+  }, 60_000);
+
   it('a restart after the rewrite finds it too', async () => {
     const { s, deal, past } = await released('rewrite-restart');
     await past();
@@ -223,6 +243,6 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     skew += 61_000;
     await sleep(500);
     await sync.pass();
-    expect(again.behindStage(deal.id)).toEqual({ stage: 'Delivered' });
+    expect((await again.state(deal.id))!.escrowState).toBe('Delivered');
   }, 120_000);
 });

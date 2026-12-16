@@ -68,4 +68,18 @@ describe('IdempotencyStore', () => {
       { numRuns: 200 },
     );
   });
+
+  it('a deal whose steps the chain took back runs its keys again; another deal\'s keys still replay (crow#1304)', async () => {
+    const store = new IdempotencyStore();
+    const [deal, other] = [`0x${'aa'.repeat(32)}`, `0x${'bb'.repeat(32)}`] as const;
+    let runs = 0;
+    const post = (key: string, step: `0x${string}`) => store.run(key, fingerprint('POST', '/v1/x', { key }), async () => okResponse(++runs), undefined, step as never);
+    await post('k1', deal);
+    await post('k2', other);
+    expect((await post('k1', deal)).kind).toBe('replay');
+    store.reopen(deal as never);
+    expect((await post('k1', deal)).kind).toBe('fresh');
+    expect((await post('k2', other)).kind).toBe('replay');
+    expect(runs).toBe(3);
+  });
 });

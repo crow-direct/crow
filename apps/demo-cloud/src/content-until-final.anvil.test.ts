@@ -1,7 +1,8 @@
+import { canonicalKeccak } from '@holdback/core';
 import type { Hex } from 'viem';
 import { LiveChain, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CSV, deploymentOf, ENV, estimateShim, lc, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth, type J } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
 
@@ -10,68 +11,136 @@ const MARKER = 'customers of the marmalade works';
 describe.skipIf(!ready)(`a settled deal's readable content on a chain with a sequencer (crow#1304)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
   let anvil: EvmWorld;
   let shim: Awaited<ReturnType<typeof estimateShim>>;
-  beforeAll(async () => {
-    anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc' });
+  beforeEach(async () => {
+    anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc', beaconMarginSec: 29 });
     shim = await estimateShim(anvil.rpcUrl);
   }, 120_000);
-  afterAll(async () => {
+  afterEach(async () => {
     await shim?.close();
     await anvil?.stop();
   });
 
-  it('is kept until the block is final, so a release the chain takes back is sent again and paid, and is deleted then', async () => {
-    const deployment = deploymentOf(anvil);
+  async function operators(storage = new MemoryStorage(), clock = { ahead: 0 }) {
+    const deployment = { ...deploymentOf(anvil), beaconMarginSec: 29 };
     const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
     const errors: string[] = [];
-    let ahead = 0;
-    const storage = new MemoryStorage();
-    const world = await PublicWorld.open({ storage, env: ENV, live: { chain }, minWindowSec: 5, now: () => Date.now() + ahead, onError: (e) => errors.push(e.message) });
+    const world = await PublicWorld.open({ storage, env: ENV, live: { chain, beacon: 'sim' }, minWindowSec: 5, faucetPerClient: 100, now: () => Date.now() + clock.ahead, onError: (e) => errors.push(e.message) });
+    await anvil.fresh(canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start: (await storage.get<{ start: string }>('meta'))!.start }));
     const demo = await serve(world);
-    const height = () => anvil.publicClient.getBlockNumber({ cacheTime: 0 });
+    for (const end = Date.now() + 90_000; !world.ready() && Date.now() < end; ) await sleep(250);
+    return { deployment, chain, errors, world, demo, evm: world.chain as EvmSettlement, clock, storage };
+  }
+  async function held(w: Awaited<ReturnType<typeof operators>>, timing: Record<string, number> = {}) {
+    const d = (await (await fetch(`${w.demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
+    const role = (r: string) => d.demo.adjudicators.find((x: J) => x.role === r).address as string;
+    const [buyer, seller] = [party(w.demo.urls, w.deployment), party(w.demo.urls, w.deployment)];
+    for (const x of [buyer.agent, seller.agent]) await x.call('POST', '/v1/faucet', { address: x.address });
+    const offer = await seller.agent.offer({
+      adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
+      disclosure: 'public', template: 'checks-only', clubId: d.demo.clubId, seller: seller.agent.address,
+      buyer: { address: buyer.agent.address, encryptionPublicKey: buyer.agent.encryptionPublicKey },
+      price: { token: lc(w.deployment.token.address), amount: PRICE },
+      deliverable: { kind: 'dataset', description: MARKER, format: 'text/csv' },
+      checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
+      timing: { offerExpiresInSec: 600, fundWithinSec: 700, deliverWithinSec: 800, judgeWithinSec: 900, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, ...timing },
+    });
+    await untilBoth(buyer.agent, offer.id, ['AcceptedByAdjudicator'], 30_000);
+    await buyer.agent.agreeAndFund(offer.terms, 40_000_000n);
+    const id = offer.id as Hex;
+    return {
+      id, offer, buyer: buyer.agent, seller: seller.agent,
+      content: async () => JSON.stringify(await w.storage.get(`b:${id}`)).includes(MARKER),
+      deleted: async () => (await fetch(`${w.demo.urls[0]}/v1/commitments/${id}/deletion`)).status === 200,
+    };
+  }
+  const height = () => anvil.publicClient.getBlockNumber({ cacheTime: 0 });
+  async function takeBack(snapshot: Hex) {
+    const top = await height();
+    expect(await anvil.rpc<boolean>('evm_revert', [snapshot])).toBe(true);
+    while ((await height()) <= top + 2n) await sleep(100);
+  }
+  const until = async (what: () => Promise<boolean>, ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) if (await what()) return true;
+    return false;
+  };
+
+  it('is kept until the block is final: a release the chain takes back is sent again, the wait starts over, and then it is deleted', async () => {
+    const w = await operators();
     try {
-      for (const end = Date.now() + 90_000; !world.ready() && Date.now() < end; ) await sleep(250);
-      const d = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
-      const role = (r: string) => d.demo.adjudicators.find((x: J) => x.role === r).address as string;
-      const [buyer, seller] = [party(demo.urls, deployment), party(demo.urls, deployment)];
-      for (const x of [buyer.agent, seller.agent]) await x.call('POST', '/v1/faucet', { address: x.address });
-      const offer = await seller.agent.offer({
-        adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
-        disclosure: 'public', template: 'checks-only', clubId: d.demo.clubId, seller: seller.agent.address,
-        buyer: { address: buyer.agent.address, encryptionPublicKey: buyer.agent.encryptionPublicKey },
-        price: { token: lc(deployment.token.address), amount: PRICE },
-        deliverable: { kind: 'dataset', description: MARKER, format: 'text/csv' },
-        checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
-        timing: { offerExpiresInSec: 600, fundWithinSec: 700, deliverWithinSec: 800, judgeWithinSec: 900, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 },
-      });
-      await untilBoth(buyer.agent, offer.id, ['AcceptedByAdjudicator'], 30_000);
-      await buyer.agent.agreeAndFund(offer.terms, 40_000_000n);
-      const evm = world.chain as EvmSettlement;
-      const held = async () => JSON.stringify(await storage.get(`b:${offer.id}`)).includes(MARKER);
-      const deletion = async () => (await fetch(`${demo.urls[0]}/v1/commitments/${offer.id}/deletion`)).status;
-
+      const d = await held(w);
       const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
-      await seller.agent.deliver(offer.terms, new TextEncoder().encode(CSV));
-      await untilBoth(buyer.agent, offer.id, ['Released'], 60_000);
+      await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
+      await untilBoth(d.buyer, d.id, ['Released'], 60_000);
       await sleep(2_000);
-      expect([await held(), await deletion()]).toEqual([true, 404]);
+      expect([await d.content(), await d.deleted()]).toEqual([true, false]);
 
-      const top = await height();
-      expect(await anvil.rpc<boolean>('evm_revert', [snapshot])).toBe(true);
-      expect((await evm.stage(offer.id as Hex, await height())).stage).toBe('Held');
-      while ((await height()) <= top + 2n) await sleep(100);
-      for (const end = Date.now() + 60_000; (await evm.stage(offer.id as Hex)).stage !== 'Released' && Date.now() < end; ) await sleep(250);
-      expect((await evm.stage(offer.id as Hex)).stage, errors.join('\n')).toBe('Released');
-      expect(errors.join('\n')).toMatch(/sent the same signed message again/);
-      expect(evm.behindStage(offer.id as Hex)).toBeNull();
-      expect(await held()).toBe(true);
+      await takeBack(snapshot);
+      expect(await until(async () => (await w.evm.stage(d.id)).stage === 'Released', 60_000), w.errors.join('\n')).toBe(true);
+      expect(w.errors.join('\n')).toMatch(/sent the same signed message again/);
+      w.clock.ahead += 61_000;
+      await sleep(3_000);
+      expect([await d.content(), await d.deleted()]).toEqual([true, false]);
 
-      await sleep(18_000);
-      ahead += 61_000;
-      for (const end = Date.now() + 30_000; (await deletion()) !== 200 && Date.now() < end; ) await sleep(250);
-      expect([await held(), await deletion()]).toEqual([false, 200]);
-      expect((await buyer.agent.call('GET', `/v1/commitments/${offer.id}`)).escrowState).toBe('Released');
+      await sleep(16_000);
+      w.clock.ahead += 61_000;
+      expect(await until(d.deleted, 30_000)).toBe(true);
+      expect(await d.content()).toBe(false);
+      expect((await d.buyer.call('GET', `/v1/commitments/${d.id}`)).escrowState).toBe('Released');
     } finally {
-      await demo.close();
+      await w.demo.close();
+    }
+  }, 300_000);
+
+  it('a refund waits too, and is deleted after a restart with nobody reading the deal', async () => {
+    const w = await operators();
+    let id: Hex;
+    try {
+      const d = await held(w);
+      id = d.id;
+      await d.seller.deliver(d.offer.terms, new TextEncoder().encode('wrong,columns\n1,2\n'));
+      await untilBoth(d.buyer, d.id, ['Refunded'], 60_000);
+      await sleep(1_500);
+      expect([await d.content(), await d.deleted()]).toEqual([true, false]);
+    } finally {
+      await w.demo.close();
+    }
+    const deployment = { ...deploymentOf(anvil), beaconMarginSec: 29 };
+    const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
+    const world = await PublicWorld.open({ storage: w.storage, env: ENV, live: { chain, beacon: 'sim' }, minWindowSec: 5, now: () => Date.now() + w.clock.ahead, onError: () => undefined });
+    await sleep(16_000);
+    for (let i = 0; i < 40 && JSON.stringify(await w.storage.get(`b:${id}`)).includes(MARKER); i++) {
+      const next = world.nextPass();
+      expect(next).not.toBeNull();
+      w.clock.ahead += Math.max(0, next! - Date.now() - w.clock.ahead);
+      await world.work();
+    }
+    expect(JSON.stringify(await w.storage.get(`b:${id}`)).includes(MARKER)).toBe(false);
+  }, 300_000);
+
+  it('a release that cannot be sent again in time goes to the fallback, which judges the content still held', async () => {
+    const w = await operators();
+    try {
+      const d = await held(w, { deliverWithinSec: 705, judgeWithinSec: 60, fallbackWithinSec: 600 });
+      await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
+      const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+      await untilBoth(d.buyer, d.id, ['Released'], 60_000);
+      const primary = w.evm.log().filter((e) => e.commitmentId === d.id && e.type === 'judgment.decided').length;
+      await w.demo.close();
+      await takeBack(snapshot);
+      const late = Math.ceil((Date.parse(d.offer.terms.timing.judgeBy) - Date.now()) / 1000) + 10;
+      await anvil.rpc('evm_increaseTime', [late]);
+      w.clock.ahead += late * 1000;
+      await sleep(1_000);
+      for (const end = Date.now() + 150_000; (await w.evm.stage(d.id)).stage !== 'Released' && Date.now() < end; await sleep(500)) await w.world.work();
+      expect((await w.evm.stage(d.id)).stage, w.errors.join('\n')).toBe('Released');
+      expect(w.errors.join('\n')).toMatch(/its record is set back to the contract's: Delivered/);
+      const decided = w.evm.log().filter((e) => e.commitmentId === d.id && e.type === 'judgment.decided');
+      expect([primary, decided.length, decided.at(-1)!.payload['role']]).toEqual([1, 2, 'fallback']);
+      expect((await w.evm.state(d.id))!.escrowState).toBe('Released');
+      const read = (await (await w.world.fetch(new Request(`${w.demo.urls[0]}/v1/commitments/${d.id}`), { node: 0, origin: w.demo.urls[0]!, client: 'test' })).json()) as J;
+      expect(read.notices.join(' ')).toMatch(/The chain took back this deal's last steps/);
+    } finally {
+      await w.demo.close().catch(() => undefined);
     }
   }, 300_000);
 });
