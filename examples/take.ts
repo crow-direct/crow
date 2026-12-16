@@ -6,6 +6,7 @@ import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem'
 import { Agent } from './agent.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
+import { releaseCheck, releasesUrl, UNPINNED_HINT } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
 import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
 
@@ -162,7 +163,7 @@ async function connect(privateKey: Hex, encryptionSecretKey: string): Promise<{ 
   const served = await boot.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }));
   const found = served.domain;
   const pin = knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...found, verifyingContract: lc(found?.verifyingContract) }));
-  if (!pin) return refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here`);
+  if (!pin) return refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here. ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { agent: new Agent(operators(), privateKey, secret, pin.domain, pin.chain), pin };
 }
@@ -426,6 +427,15 @@ const USAGE = `usage:
   node take.mjs resume <key store directory> [<commitment ID>]   follow each funded take to its outcome`;
 
 export async function main(args: string[]): Promise<number> {
+  const deal = args.length > 1;
+  const check = releaseCheck(deal ? releasesUrl(operators(), process.env['CROW_RELEASES_URL']) : null);
+  const code = await run(args);
+  const line = deal && code !== 2 ? await check.line(async () => code === 0 && (await openDeals(args[1]!)).length === 0) : null;
+  if (line) console.error(printable(line));
+  return code;
+}
+
+async function run(args: string[]): Promise<number> {
   const [first, a, b, c] = args;
   try {
     if (first === undefined || first === '--help' || first === '-h') {

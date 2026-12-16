@@ -6,6 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
+import { UNPINNED_HINT } from './release.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -274,7 +275,7 @@ const OFFER_FIELDS: Array<[string, (o: Offer) => J]> = [
 ];
 const SIGNED_FIELDS = OFFER_FIELDS.filter(([f]) => ['settlement.mode', 'disclosure.level', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'maxSubmissions'].includes(f));
 const sha256 = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
-const defaultOperators = () => (process.env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+export const defaultOperators = () => (process.env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 
 const EXPECT_KEYS = ['settlementMode', 'clubId', 'rulebookHash', 'policyId', 'policyHash', 'registryHash', 'disclosure'];
 function expectOf(e: unknown): Expect {
@@ -368,7 +369,7 @@ export class BuyerSigner {
       const served = await this.#agreed(boot.sources(), '/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }), false, !funded);
       const found = served.domain;
       const pins = knownPins();
-      const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+      const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
       checkServedSettlement(pin, served.settlement);
       const domain = jcs(lowerHex(pin.domain));
       if (this.#saved.domain !== undefined && this.#saved.domain !== domain) refuse(`the operators serve EIP-712 domain ${shown(found)}, and this key agreed on ${this.#saved.domain}`);
