@@ -83,11 +83,32 @@ describe('the robot run terms (site/robot-terms.txt, crow#1312)', () => {
     ['record', 'a joint past its range', () => sign(changed((r) => (t(r).q1_mdeg[300] = 180_001)))],
     ['lengths', 'one series short by a sample', () => sign(changed((r) => t(r).t_ms.pop()))],
     ['time', 'a gap of 60 ms', () => sign(changed((r) => (t(r).t_ms = t(r).t_ms.map((x: number, i: number) => (i > 400 ? x + 50 : x)))))],
+    ['record', 'an existing run sold as made for the order', () => sign(changed((r) => (r.made_for_this_order = true)))],
+    ['route', 'a run that stops at the last point and does not return', () => sign(changed((r) => { for (const q of ['q1_mdeg', 'q2_mdeg']) t(r)[q] = t(r)[q].map((x: number, i: number) => (i > 400 ? t(r)[q][400] : x)); }))],
     ['route', 'a run that stays at the start', () => sign(changed((r) => (t(r).q1_mdeg = t(r).q1_mdeg.map(() => 0))))],
     ['signature', 'a value edited after signing', () => { const d = sign(run); d.run.telemetry.q1_mdeg[5] += 1; return d; }],
     ['hidden', 'an invisible character in the task', () => sign(changed((r) => (r.task += '​')))],
   ];
   for (const [id, what, make] of cases) it(`signed.json refuses ${what} by ${id}`, () => expect(failed(signed, make())).toContain(id));
+
+  it('accepts a run whose recording time is unknown', () => expect(failed(signed, sign(changed((r) => (r.recorded_at = 'unknown'))))).toEqual([]));
+
+  it('terms prints a template or an offer for a person, marks the public example, and passes no control character on', () => {
+    expect(tool('terms', 'mine.json').stdout).toMatch(/^Price: 5 tUSDC, plus the judge's fee\n[\s\S]*\| 1\. Licence\.[\s\S]*NOTE: this is the order number of the public example/);
+    expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in \/run\/telemetry\/t_ms: 1 to 50\nroute: passes in order \(10000, -45000\), \(30000, -20000\), \(0, 0\), each value within 500\n/);
+    expect(tool('terms', 'mine.json').stdout).toContain(`record: run.source is "simulated"`);
+    const loose = JSON.parse(source('signed.json'));
+    loose.checks[0].schema.properties.run.required = loose.checks[0].schema.properties.run.required.filter((x: string) => x !== 'source');
+    writeFileSync(join(dir, 'loose.json'), JSON.stringify(loose));
+    expect(tool('terms', 'loose.json').stdout).toContain('record: run.source is "simulated" (but source MAY BE MISSING)');
+    expect(tool('terms', 'mine.json').stdout).not.toContain('MAY BE MISSING');
+    const offer = { price: { amount: '5000000' }, fees: { total: { amount: '6000000' } }, timeline: { deliverBy: { at: '2026-12-17T00:00:00Z', fromNow: 'in 1 d' } }, deliverable: { description: 'a\u001b[2Jb\nThe checks:' }, checks: [] };
+    writeFileSync(join(dir, 'offer.json'), JSON.stringify(offer));
+    const out = tool('terms', 'offer.json').stdout;
+    expect(out).toContain('You pay in all: 6 tUSDC\ndeliverBy: 2026-12-17T00:00:00Z (in 1 d)');
+    expect(out).toContain('| a?[2Jb\n| The checks:');
+    expect(out).not.toMatch(/\u001b|NOTE/);
+  });
 
   it('show reports a good file, and an edit after signing', () => {
     sign(run);

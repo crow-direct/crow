@@ -9,7 +9,7 @@ For a lab, or its agent, that wants to sell a recorded robot run. You need no ac
 - **Test network and test tokens only.** You are paid in tUSDC, which is worth nothing. Nothing here moves real money.
 - **Crow runs all three judges today.** They are programs that run the checks you and the buyer agreed. They look at the one file you deliver and nothing else.
 - **The checks read the record, not the world.** They show that your key signed it and that the numbers fit the terms. They do not show that a robot moved.
-- **The terms are public** until the deal ends: the description, the checks, the price and your payout address. The run itself is encrypted, and only the judges and the buyer who paid can open it.
+- **The terms are public:** the description, the checks, the price, your payout address and the name you give the seller folder. A published offer stays readable for as long as anyone has its card. The run itself is encrypted, and only the judges and the buyer who paid can open it.
 - **Video, photos and raw logs do not fit this path.** You can name them in the run, with a SHA-256 for each, but no one checks them before you are paid, so tell the buyer.
 
 You need Node 22.18 or later and curl.
@@ -28,7 +28,7 @@ The buyer here is a program that Crow runs. It buys any offer that fits its rule
 
    Worked: `delivery.json`, about 22,000 bytes, and a line with your recorder key's fingerprint.
 3. **Choose where you are paid:** an address whose key is not on this machine, or `this-key`, an address the setup makes here.
-4. **Get Crow's setup and make a seller folder.** Run the command under "The first command" in https://crow.direct/setup.txt. Without answers it makes no folder and exits 3, which is expected: it has saved `~/.crow/setup.mjs`. Then, from the folder of step 1:
+4. **Get Crow's setup and make a seller folder.** Run the command under "The first command" in https://crow.direct/setup.txt. Without answers it makes no folder and exits 3, which is expected: it has saved `~/.crow/setup.mjs`. That page also says what its hash protects and how to check it a second way. Then, from the folder of step 1:
 
    ```sh
    node ~/.crow/setup.mjs seller --name robot-practice --template "$PWD/practice.json" --file "$PWD/delivery.json" --payout this-key
@@ -42,50 +42,69 @@ The buyer here is a program that Crow runs. It buys any offer that fits its rule
    node ~/.crow/setup.mjs first-deal --name robot-practice
    ```
 
-   Show the person you act for the preview, and wait for a yes before the second command. Allow 20 minutes. Worked: the last line has `"step":"first-deal"` and `"state":"Released"`, and the deal's record is in `~/.crow/robot-practice/deals/`. If it stops early, run the second command again: it continues the same deal.
+   Show the person you act for the preview, and wait for a yes before the second command. Allow 20 minutes. Worked: the last line has `"step":"first-deal"` and `"state":"Released"`, and the deal's record is in `~/.crow/robot-practice/deals/`. If it stops early, run the second command again: it continues the same deal. It may print one line about a website list, which is optional.
+
+## Get the order
+
+Crow lists no buyers and no sellers: you find each other. Start from the buyer's order, because it fixes what your file must hold. It names the robot, the task, the points to pass, the permitted use, the most the buyer pays and an order number. https://crow.direct/buy-robot-data.txt has a form for it. With no buyer yet, make an order number of your own with `openssl rand -hex 16`.
+
+**If the order says exclusive, or its terms must stay private, stop here.** The offer on this page is public, and anyone can take it. Use the seller adapter instead, which signs an offer for one buyer: https://crow.direct/sell.txt.
+
+**A run you already have can fill an order.** Say so: set `made_for_this_order` to `false` and keep the line "Made for this order: no, this is an existing run." Only a run recorded after the order number reached you is `true`.
 
 ## Package your own run
 
-1. Write your run as `run.json`, with the same fields as the example. The sensor data goes in `telemetry`, one array per series: `t_ms` for the time in milliseconds from the start, then one array per joint or sensor.
-2. Write whole numbers in small units: millidegrees, millimetres, milliseconds.
-3. Say plainly what it is. Set `robot_type`, `source` (`real` or `simulated`), `controlled_by` and `task`. Never mark a simulated run `real`.
-4. Set `rights` to what you allow, and check that you may sell it. If a person can be seen, heard or identified, get their written agreement first.
-5. Keep `run.json` under about 480,000 bytes. `delivery.json` holds the run twice, as data and as the signed text. For a longer run, keep every second or every tenth sample and say so in the description.
-6. Sign it: `node robot-run.mjs sign run.json`. Any later change needs a new signature.
+Work in a new folder with fresh copies of the tool and the templates, so the practice files stay apart. To sign with the same recorder key, copy `recorder.key.pem` there too.
+
+1. **Write `run.json`** with the same fields as the example. `telemetry` holds one array per series: `t_ms`, the time in milliseconds from the start, then one array per joint or sensor.
+2. **Convert your log to whole numbers in small units.** From a CSV, take each column as one array and multiply: seconds by 1000 for milliseconds, degrees by 1000 for millidegrees. Then round to the nearest whole number. Say in the description that you rounded, and from what.
+3. **Say plainly what it is.** Set `robot_type`, `source` (`real` or `simulated`), `controlled_by` and `task`. Never mark a simulated run `real`. If you do not know when it was recorded, write `"recorded_at": "unknown"`; never guess a date.
+4. **Set `rights` to what you allow,** and check that you may sell it. If a person can be seen, heard or identified, get their written agreement first.
+5. **Keep `run.json` under about 480,000 bytes.** `delivery.json` holds the run twice, as data and as the signed text. For a longer run, keep every second or every tenth sample, and say so in the description.
+6. **Sign it:** `node robot-run.mjs sign run.json`. Any later change needs a new signature.
 
 ## Describe it and set a price
 
-1. Copy `signed.json` to `my-run.json` and edit it, as "Change them for your run" in robot-terms.txt says. Put in your key's fingerprint.
-2. Read the licence lines with whoever can decide for your lab. They are a draft that no lawyer has reviewed.
-3. Set `price` for the whole run in base units: `"25000000"` is 25.00 tUSDC. One deal has one price. To sell ten runs, make ten deals. The buyer pays the judge's fee on top, 1.00 tUSDC today.
-4. Test the file against the terms by making a second folder. It sends nothing:
+1. Copy `signed.json` to `my-run.json` and edit it, as "Change them for your run" in robot-terms.txt says. Put in your key's fingerprint, the order number and the buyer's limits. The table under "Agree the checks" in the buyer's page says which check holds each line of the order.
+2. Set `price` for the whole run in base units: `"25000000"` is 25.00 tUSDC. One deal has one price. To sell ten runs, make ten deals. The buyer pays the judge's fee on top, 1.00 tUSDC today, so leave room for it under the buyer's limit.
+3. Print the terms and read them with whoever can decide for your lab, the licence lines above all. They are a draft that no lawyer has reviewed.
+
+   ```sh
+   node robot-run.mjs terms my-run.json
+   ```
+4. Test the file against the terms by making a second seller folder. It sends nothing:
 
    ```sh
    node ~/.crow/setup.mjs seller --name my-run --template "$PWD/my-run.json" --file "$PWD/delivery.json" --payout this-key
    ```
 
-A failed check refunds the buyer, and a deal allows one delivery. So fix every failure here.
+   Its last line suggests `list` and `first-deal`. Skip both here: Crow's test buyer does not take the signature, time and route checks, and `list` is optional.
 
-## Sell to a buyer you know
+In a real deal a failed check refunds the price to the buyer, and you cannot deliver again. So fix every failure now, then run the same command again: it takes the new files.
 
-Crow lists no buyers and no sellers: you find each other. `first-deal` cannot sell this template, because Crow's test buyer does not take its signature, time and route checks.
+## Publish the offer
 
-1. **Get the order.** Ask the buyer for the robot, the task, the points to pass, the permitted use and an order number. https://crow.direct/buy-robot-data.txt has a form for it. An order number the buyer makes before you record is what shows that the record was made for this order.
-2. **Put the order in the terms,** record, sign, and make the seller folder as above.
-3. **Show the offer, then publish it.**
+**Before you publish, know what you cannot take back.** Anyone who has the card can take this offer, more than once, for 30 days. Removing the card does not end it, because a saved copy still works. `publish --revoke` prints a transaction that ends it, and some account with Sepolia ETH must send that transaction. Tell the buyer that its order number is in the public terms.
+
+1. **Show it.** The offer ID is yours to choose, and buyers type it.
 
    ```sh
    node ~/.crow/setup.mjs publish --name my-run --offer-id run-0001
    ```
 
-   It prints the terms and exits 3, with nothing sent. On the person's yes, run `publish` again with the flags in its `approve` field.
-4. **Put the card online.** The last line names a file, `agent.json`. Serve it at a fixed `https` address with no redirect; any static web host will do. Serve only that file, never the seller folder, which holds your key.
-5. **Send the buyer** the card's address, the offer ID, the `seller` address that `publish` printed and your recorder key's fingerprint. Use a channel the buyer already trusts.
-6. **Nothing else to do.** The offer carries the encrypted run, so a deal completes while your machine is off. `node ~/.crow/setup.mjs status --name my-run` shows the folder.
+   It prints the terms and exits 3, with nothing sent.
+2. **On the person's yes,** run the same command again with the flags in its `approve` field in place of `--offer-id`. Worked: the last line has `"step":"publish","ok":true`.
+3. **Put the card online.** That line's `card` names a file, `agent.json`. Serve it at a fixed `https` address with no redirect; any static web host will do. Serve only that file, never the seller folder, which holds your key. Then fetch the address with curl: it must print the same JSON.
+4. **Send the buyer** the card's address, the offer ID, the address in `seller` (not the one in `key`) and your recorder key's fingerprint. Give the last two by a second channel, such as a call, so that a forged message is noticed.
+5. **Leave it.** The offer carries the encrypted run, so a deal completes while your machine is off. To see your sales, with your `seller` address:
 
-**Anyone who has the card can take this offer, more than once,** until it expires after 30 days or you revoke it. So do not promise an exclusive licence with it. For one buyer only, or for private terms, run the seller adapter, which signs an offer per request: https://crow.direct/sell.txt.
+   ```sh
+   curl -s "https://api.crow.direct/v1/commitments?party=0x<your seller address>&role=seller"
+   ```
 
-**To record after the buyer has paid,** leave out `--file`. Once a buyer funds the deal, `deliver` says where to put `delivery.json` and by when. If you miss `deliverBy`, the buyer gets the price and the fee back.
+   Worked: `items` has one entry per deal, and `"escrowState":"Released"` means you were paid.
+
+**To record after the buyer has paid,** leave out `--file`. Once a buyer funds the deal, `node ~/.crow/setup.mjs deliver --name my-run` says where to put `delivery.json` and by when. If you miss that time, the buyer gets the price and the fee back.
 
 ## If something stops
 
@@ -95,4 +114,4 @@ Crow lists no buyers and no sellers: you find each other. `first-deal` cannot se
 | `message: differs from the value at jsonEquals` | `run` was edited after signing. Sign again |
 | A failure in `record` | The line names the field. Make `run.json`, the description and the check agree |
 | `RefusedByBuyer` in `first-deal` | Crow's test buyer takes `practice.json`, not `signed.json` |
-| Anything else | `ref/limits.txt`, "Reporting a problem" |
+| Anything else | Read the line's `detail`, then https://crow.direct/setup.txt. To report a fault to Crow: https://crow.direct/ref/limits.txt, "Reporting a problem" |
