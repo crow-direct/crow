@@ -29,9 +29,9 @@ The chain's one sequencer leaves out every decision until fallbackBy passes: Ben
 | 00:03.000 | 3 | atlas-buyer | fund | op-1 | ok | Held |
 | 00:04.000 | 4 | tidewater-seller | deliver (attempt 1) | op-1 | ok | Delivered |
 | 00:05.000 | 5 | sequencer | starts leaving out steps from bench-a, bench-b | direct | ok | Delivered |
-| 00:06.000 | 6 | bench-a | decide | direct | left out by the sequencer | Delivered |
+| 00:06.000 | 6 | bench-a | decide: accept | direct | signed, and settlement would take it; left out by the sequencer | Delivered |
 | 2882:07.000 | 8 | anyone | trigger_fallback | op-2 | ok | FallbackJudging |
-| 2882:08.000 | 9 | bench-b | decide | direct | left out by the sequencer | FallbackJudging |
+| 2882:08.000 | 9 | bench-b | decide: accept | direct | signed, and settlement would take it; left out by the sequencer | FallbackJudging |
 | 2884:09.000 | 11 | sequencer | includes every step again | direct | ok | FallbackJudging |
 | 2884:10.000 | 12 | anyone | trigger_default | op-2 | ok | Defaulted |
 | 2884:11.000 | 13 | anyone | apply_default_outcome | op-2 | ok | Refunded |
@@ -53,7 +53,29 @@ Outages:
 
 ## Judgment
 
-- No judgment ran.
+### bench-a (primary), attempt 1
+
+- **Intake:** plaintext 0x1939…87e5 · text/csv · 511912 bytes (fixtures/data/dataset-cleaning/customers.clean.csv) · hash verified ✓ · normalized
+- **Deterministic checks:** cols ✓ · rows ✓ · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
+- **Screen:** clean
+- **Panel:** 3 judges from 2 families (policy: 3 seats, at least 2 families) · first-instance template 0xf65c…d11f · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0xe3d4…2036, seed 0x947a…d2f4, recomputed: match)
+  - claude-b · anthropic/claude · placeholder-claude-b-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0xdeba…0079
+  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x923a…c616
+  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x0485…5895
+- **Aggregate:** accept (weighted score 4.00; 3 pass, 0 fail of 3 valid; pass families claude, gpt). Reasons: 3 of 3 valid verdicts pass, from 2 families, score at or above 3.
+- **Signed:** accept.
+
+### bench-b (fallback), attempt 1
+
+- **Intake:** plaintext 0x1939…87e5 · text/csv · 511912 bytes (fixtures/data/dataset-cleaning/customers.clean.csv) · hash verified ✓ · normalized
+- **Deterministic checks:** cols ✓ · rows ✓ · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
+- **Screen:** clean
+- **Panel:** 3 judges from 2 families (policy: 3 seats, at least 2 families) · first-instance template 0xf65c…d11f · rubric 0x4201…7925 · seed source: beacon round 1767398520 (seed 0x69e3…de28)
+  - claude-a · anthropic/claude · placeholder-claude-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x7b1b…2a82
+  - gpt-b · openai-compatible/gpt · placeholder-gpt-b-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x9355…b6a0
+  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x3af6…2036
+- **Aggregate:** accept (weighted score 4.00; 3 pass, 0 fail of 3 valid; pass families claude, gpt). Reasons: 3 of 3 valid verdicts pass, from 2 families, score at or above 3.
+- **Signed:** accept.
 
 ## Receipts and log
 
