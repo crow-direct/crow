@@ -9,7 +9,7 @@
     { "pattern": "api.escrow.stream", "custom_domain": true }
   ],
   "preview_urls": false,
-  "vars": { "OPERATOR_URLS": "https://api.crow.direct,https://api2.crow.direct", "NODE_INDEX": "0", "SETTLEMENT": "sepolia", "MIN_WINDOW_SEC": "60", "OPERATOR_FEE_BPS": "0", "OPERATOR_FEE_MIN": "0", "OPERATOR_FEE_GAS": "0", "RATE_READS_PER_MIN": "1200", "RATE_WRITES_PER_MIN": "120", "FUNDED_DEALS_PER_CLIENT_PER_DAY": "100", "LIVE_JUDGE_CALLS_PER_DAY": "100", "JUDGED_DEALS_PER_PAIR_PER_DAY": "3", "FUNDED_DEALS_PER_DAY": "200", "CIPHERTEXT_BYTES_PER_CLIENT_PER_DAY": "268435456", "FILES_SELLERS": "0x143688fa3886debfb55294a0d8ab12daf55ef4dc" },
+  "vars": { "OPERATOR_URLS": "https://api.crow.direct,https://api2.crow.direct", "NODE_INDEX": "0", "SETTLEMENT": "sepolia", "MIN_WINDOW_SEC": "60", "OPERATOR_FEE_BPS": "0", "OPERATOR_FEE_MIN": "0", "OPERATOR_FEE_GAS": "0", "RATE_READS_PER_MIN": "1200", "RATE_WRITES_PER_MIN": "120", "FUNDED_DEALS_PER_CLIENT_PER_DAY": "100", "LIVE_JUDGE_CALLS_PER_DAY": "100", "JUDGED_DEALS_PER_PAIR_PER_DAY": "3", "FUNDED_DEALS_PER_DAY": "200", "CIPHERTEXT_BYTES_PER_CLIENT_PER_DAY": "268435456", "FILES_SELLERS": "" },
   "ratelimits": [{ "name": "FLOOD", "namespace_id": "4221", "simple": { "limit": 500, "period": 10 } }],
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "kv_namespaces": [{ "binding": "FEEDBACK", "id": "dc6ab7d9243c4d129c7e2ad908c02324" }],

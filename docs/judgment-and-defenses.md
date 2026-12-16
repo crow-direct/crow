@@ -197,11 +197,13 @@ The adjudicator fetches encrypted files from stores the signed terms name (crow-
 
 **Crow's hosted judges** (crow-direct/crow#1309, `apps/demo-cloud/src/files.ts`):
 
-- **One setting turns it on.** `FILES_SELLERS` in `apps/demo-cloud/wrangler.op1.jsonc` names the sellers, by the address that signs the deal. Empty, missing or holding anything but addresses, it leaves the check off on all three judges. `pnpm demo-cloud:dev` clears it, because a developer's machine can reach a private network.
+- **One setting turns it on.** `FILES_SELLERS` in `apps/demo-cloud/wrangler.op1.jsonc` names the sellers, by the address that signs the deal. Empty (as it ships), missing or holding anything but addresses, it leaves the check off on all three judges. `pnpm demo-cloud:dev` clears it, because a developer's machine can reach a private network.
 - **All three judges run the check,** so a fallback never meets a check it cannot run.
 - **One open file deal at a time, for the whole host** (`HOST_OPEN_FILE_DEALS`). The three judges share one Durable Object with 128 MB (122 MiB) of memory. The limit counts the named sellers' deals on the settlement layer, over all three judges, so it holds after a restart and a stranger's deal takes no place. An offer that is accepted and not funded keeps the place until `fundBy`, so a seller keeps `fundWithinSec` short. The next offer waits unaccepted, with nothing paid, until the place is free or the offer expires.
 - **Each piece's buffers are freed as soon as it is checked,** not when the runtime collects them. Measured in the Workers runtime on 2026-12-16, from a world that starts at 20 MiB, with 255 MiB of files in 8 MiB pieces: one deal peaked at 115 MiB before this and 80 to 83 MiB after, two at once at 144 MiB and 104 MiB. So two do not fit safely yet. What is left is one copy of each piece in `PackedReader.take` (`packages/core`); with that freed too, two peaked at 70 MiB.
+- **A fetch that keeps killing the server is given up.** A deal that pushed the object over its memory would reset it, and the next pass would fetch again. So each fetch is counted in storage before it starts and cleared when it ends. After three that never ended (`UNFINISHED_FETCHES`), no judge on this host fetches that deal's files again, and it refunds by its timeouts.
 - **To turn it off,** empty the setting and deploy. A file deal that is open then has no judge and refunds by its timeouts, so check first that none is open.
+- **Live rehearsal:** `apps/demo-cloud/scripts/files-live.ts` runs one deal on Sepolia as the named seller; `files-seller-key.ts` makes that seller's key on the machine that runs it and prints only the address.
 - **Measure** with `node apps/demo-cloud/scripts/files-rehearsal.ts`: it runs the built Worker in the Workers runtime on this machine, with files near the size limit and a stand-in store.
 
 ## Model registry

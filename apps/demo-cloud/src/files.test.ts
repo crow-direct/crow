@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { adjudicatorTyped, recordFor, registrationMessageOf } from '../../../examples/e2e-adjudicator.ts';
 import { jcsHash } from '../../../examples/verify.ts';
-import { fileSellers, HOST_OPEN_FILE_DEALS } from './files.js';
+import { fileSellers, HOST_OPEN_FILE_DEALS, UNFINISHED_FETCHES } from './files.js';
 import { MemoryStorage } from './storage.js';
 import worker, { World, type Env } from './worker.js';
 
@@ -37,9 +37,11 @@ async function host(sellers: string | null = SELLER) {
   restart();
   const store = new Map<string, Uint8Array>();
   const asked: string[] = [];
+  const silent = { on: false };
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     if (!input.startsWith(STORE)) return worker.fetch(new Request(input, init), envs[input.startsWith(URLS[1]!) ? 1 : 0]!);
     asked.push(input);
+    if (silent.on) return new Promise<Response>(() => undefined);
     const piece = store.get(input.slice(STORE.length));
     return piece ? new Response(Uint8Array.from(piece)) : new Response(null, { status: 404 });
   });
@@ -51,6 +53,15 @@ async function host(sellers: string | null = SELLER) {
       await Promise.all(fetches.splice(0));
     }
     vi.setSystemTime(Math.max(until, Date.now()));
+  };
+  const dieWhileFetching = async () => {
+    const before = asked.length;
+    vi.setSystemTime(Math.max(alarm.at!, Date.now()));
+    alarm.at = null;
+    await object.alarm();
+    await vi.waitFor(() => expect(asked.length).toBe(before + 1));
+    fetches.length = 0;
+    restart();
   };
   const facts = ((await (await fetch(`${URLS[0]}/`)).json()) as J).demo;
   const agent = async (key = generatePrivateKey()) => {
@@ -79,7 +90,7 @@ async function host(sellers: string | null = SELLER) {
     await d.buyer.agreeAndFund(d.terms, 10_000_000n);
     return d;
   };
-  return { facts, alarm, store, asked, fire, restart, agent, offer, sold };
+  return { facts, storage, alarm, store, asked, silent, fire, restart, dieWhileFetching, agent, offer, sold };
 }
 
 async function packed() {
@@ -109,9 +120,9 @@ describe("the files check on Crow's hosted judges (crow#1309)", () => {
     expect(said).toHaveBeenCalledWith(expect.stringContaining('FILES_SELLERS'));
   });
 
-  it("the live setting names Crow's test seller, and a local run clears it", () => {
+  it('the live setting holds at most one address, and a local run clears it', () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
-    expect(fileSellers((JSON.parse(read('../wrangler.op1.jsonc')) as J).vars.FILES_SELLERS)).toEqual(['0x143688fa3886debfb55294a0d8ab12daf55ef4dc']);
+    expect(fileSellers((JSON.parse(read('../wrangler.op1.jsonc')) as J).vars.FILES_SELLERS).length).toBeLessThanOrEqual(1);
     expect(read('../scripts/dev.mjs')).toContain("'--var', 'FILES_SELLERS:'");
   });
 
@@ -158,6 +169,41 @@ describe("the files check on Crow's hosted judges (crow#1309)", () => {
     await judge.call('POST', `/v1/commitments/${squat.id}/acceptance`, { ...accept, signature: await signed(accept) });
     expect(await squat.state()).toBe('AcceptedByAdjudicator');
     await h.sold(await h.agent(sellerKey));
+  });
+
+  it('stops fetching a deal after the server died three times in the middle of it, and refunds it by the timeouts', async () => {
+    const h = await host();
+    const seller = await h.agent(sellerKey);
+    const d = await h.sold(seller);
+    const { pieces, text } = await packed();
+    for (const [k, p] of pieces) h.store.set(k, p);
+    h.silent.on = true;
+    await seller.deliver(d.terms, text);
+    for (let i = 0; i < UNFINISHED_FETCHES; i++) {
+      await h.dieWhileFetching();
+      await d.state();
+    }
+    h.silent.on = false;
+    await h.fire(Date.now() + MINUTE);
+    expect(await d.says()).toContain('so it does not fetch them again');
+    await h.fire(Date.parse(d.terms.timing.fallbackBy) - 1_000);
+    expect([h.asked.length, await d.state()]).toEqual([UNFINISHED_FETCHES, 'FallbackJudging']);
+  });
+
+  it('a fetch the server died in once starts again, and the deal is paid', async () => {
+    const h = await host();
+    const seller = await h.agent(sellerKey);
+    const d = await h.sold(seller);
+    const { pieces, text } = await packed();
+    for (const [k, p] of pieces) h.store.set(k, p);
+    h.silent.on = true;
+    await seller.deliver(d.terms, text);
+    await h.dieWhileFetching();
+    h.silent.on = false;
+    await d.state();
+    await h.fire(Date.now() + MINUTE);
+    expect(await d.state()).toBe('Released');
+    expect((await h.storage.list({ prefix: 'fs:' })).size).toBe(0);
   });
 
   it.each([

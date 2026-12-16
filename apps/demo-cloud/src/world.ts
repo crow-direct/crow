@@ -32,7 +32,7 @@ import { ChainSync, CLOCK_RETREAT_MS, EvmSettlement, OperatorTimeouts, rebindTok
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
-import { HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, type HostFiles } from './files.js';
+import { fetchStarts, HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, type HostFiles } from './files.js';
 import { StorageInbox } from './inbox-store.js';
 import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
@@ -979,7 +979,7 @@ export class PublicWorld {
           dealKeys: dealKeysOf,
           ...(files ? { file: files.read } : {}),
         },
-        ...(files ? { files: { sellers: files.sellers, maxOpenPerSeller: HOST_OPEN_FILE_DEALS, ...(files.background ? { background: files.background } : {}) } } : {}),
+        ...(files ? { files: { sellers: files.sellers, maxOpenPerSeller: HOST_OPEN_FILE_DEALS, starts: fetchStarts(storage), ...(files.background ? { background: files.background } : {}) } } : {}),
         dealKeys: {
           get: (id) => storage.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`),
           put: (id, secret) => storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret }),

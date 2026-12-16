@@ -16,7 +16,13 @@ export type FilesState =
   | { kind: 'missing'; miss: FilesMiss }
   | { kind: 'wrong-length'; miss: FilesMiss }
   | { kind: 'no-answer' }
+  | { kind: 'given-up' }
   | { kind: 'fetching' };
+
+export interface FetchStarts {
+  begin(id: Hex32): Promise<boolean>;
+  end(id: Hex32): Promise<void>;
+}
 
 interface Entry {
   id: Hex32;
@@ -34,6 +40,7 @@ export interface FileLaneOptions {
   read: StoreRead;
   readTimeoutMs: number;
   now: () => number;
+  starts?: FetchStarts;
   background?: (work: Promise<void>) => void;
 }
 
@@ -53,15 +60,29 @@ export class FileLane {
     }
     const now = this.#o.now();
     const due = now - entry.lookedAt >= FILES_LOOK_AGAIN_MS || (entry.lookedAt < want.notBefore && now >= want.notBefore);
-    if (entry.state.kind !== 'settled' && !entry.running && due) this.#run(entry, now, want.notBefore);
+    if (entry.state.kind !== 'settled' && entry.state.kind !== 'given-up' && !entry.running && due) this.#run(entry, now, want.notBefore);
     return entry.running && entry.fetch && entry.fetch.taken !== entry.stateTaken ? { kind: 'fetching' } : entry.state;
   }
 
   #run(entry: Entry, at: number, notBefore: number): void {
     entry.lookedAt = at;
-    const work = this.#fetch(entry, at, notBefore).finally(() => (entry.running = null));
+    const work = this.#counted(entry, at, notBefore).finally(() => (entry.running = null));
     entry.running = work;
     this.#o.background?.(work);
+  }
+
+  async #counted(entry: Entry, at: number, notBefore: number): Promise<void> {
+    const { starts } = this.#o;
+    try {
+      if (starts && !(await starts.begin(entry.id))) {
+        entry.state = { kind: 'given-up' };
+        return;
+      }
+      await this.#fetch(entry, at, notBefore);
+      await starts?.end(entry.id);
+    } catch {
+      entry.state = { kind: 'no-answer' };
+    }
   }
 
   async #fetch(entry: Entry, at: number, notBefore: number): Promise<void> {
@@ -110,6 +131,7 @@ export class FileLane {
     const waits = [...this.#entries.values()].flatMap((e) => {
       if (e.running) return [FILES_POLL_MS];
       if (e.state.kind === 'settled') return [0];
+      if (e.state.kind === 'given-up') return [];
       if (now < e.notBefore) return e.state.kind === 'no-answer' ? [FILES_SECOND_LOOK_MS] : [];
       return [Math.max(0, e.lookedAt + FILES_LOOK_AGAIN_MS - now)];
     });

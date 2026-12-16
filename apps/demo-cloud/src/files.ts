@@ -1,8 +1,10 @@
 import { isPruned, problem, type Address, type EscrowState, type Hex32, type Problem } from '@holdback/core';
-import type { AdjudicatorConfig } from '@holdback/adjudicator';
+import type { AdjudicatorConfig, FetchStarts } from '@holdback/adjudicator';
 import type { StoreRead } from '@holdback/judgment';
+import type { WorldStorage } from './storage.js';
 
 export const HOST_OPEN_FILE_DEALS = 1;
+export const UNFINISHED_FETCHES = 3;
 
 export interface HostFiles {
   read: StoreRead;
@@ -15,6 +17,21 @@ export function fileSellers(setting: string | undefined): Address[] {
   const wrong = named.filter((s) => !/^0x[0-9a-fA-F]{40}$/.test(s));
   if (wrong.length > 0) throw new RangeError(`FILES_SELLERS holds ${wrong.length === 1 ? 'an entry that is' : `${wrong.length} entries that are`} not an address, so no judge takes files from anyone`);
   return [...new Set(named.map((s) => s.toLowerCase() as Address))];
+}
+
+export function fetchStarts(storage: WorldStorage): FetchStarts {
+  const row = (id: Hex32) => `fs:${id.toLowerCase()}`;
+  return {
+    async begin(id) {
+      const unfinished = (await storage.get<number>(row(id))) ?? 0;
+      if (unfinished >= UNFINISHED_FETCHES) return false;
+      await storage.put({ [row(id)]: unfinished + 1 });
+      return true;
+    },
+    async end(id) {
+      await storage.delete([row(id)]);
+    },
+  };
 }
 
 export function fetchesUntil(s: EscrowState): number | null {

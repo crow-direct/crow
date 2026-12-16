@@ -48,7 +48,7 @@ import { quicknetValue } from './drand.js';
 import { holdUntil } from './hold.js';
 import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
 import { panelSeed, roundFor } from './randomness.js';
-import { FileLane, missIsFinal, type FilesState } from './file-lane.js';
+import { FileLane, missIsFinal, type FetchStarts, type FilesState } from './file-lane.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
 export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
@@ -95,6 +95,7 @@ export interface AdjudicatorConfig {
     readTimeoutMs?: number;
     bytesPerSec?: number;
     pieceMs?: number;
+    starts?: FetchStarts;
     background?: (work: Promise<void>) => void;
   };
   affiliations?: string[];
@@ -294,7 +295,7 @@ export class Adjudicator {
     };
     const { file } = this.#port;
     const { files } = cfg;
-    this.#lane = file && files && files.sellers.length > 0 ? new FileLane({ read: file, readTimeoutMs: files.readTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, now: () => Date.parse(p.now()), ...(files.background ? { background: files.background } : {}) }) : null;
+    this.#lane = file && files && files.sellers.length > 0 ? new FileLane({ read: file, readTimeoutMs: files.readTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, now: () => Date.parse(p.now()), ...(files.starts ? { starts: files.starts } : {}), ...(files.background ? { background: files.background } : {}) }) : null;
   }
 
   async #read<T>(what: string, start: () => Promise<T>, key?: string): Promise<T> {
@@ -1179,6 +1180,7 @@ export class Adjudicator {
     const sealed = hidesBodies(task.commitment);
     const wait = (why: string) => err(problem('adjudicator_unavailable', sealed ? 'the delivery is not ready to judge; not judged, retrying on each pass (no record)' : `${why}; not judged, retrying on each pass (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
     if (state.kind === 'fetching') return wait('the files the delivery lists are being fetched and checked');
+    if (state.kind === 'given-up') return wait('this adjudicator stopped more than once while it fetched the files of this deal, so it does not fetch them again');
     if (state.kind === 'no-answer') return wait('a store the terms name did not answer for a piece of the files');
     const { miss } = state;
     const fault: DeliveryFault = { code: 'file_piece_missing', detail: sealed ? 'a piece the delivery names is not there' : miss.detail };
