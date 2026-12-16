@@ -80,7 +80,8 @@ export type DeterministicCheck =
   | (CheckBase & SignatureValidParams)
   | (CheckBase & { type: 'passes_through'; series: CheckSeries[]; waypoints: number[][]; tolerance: number })
   | (CheckBase & { type: 'monotonic_column'; series: CheckSeries; minStep?: number; maxStep?: number })
-  | (CheckBase & { type: 'equal_lengths'; series: { pointer: string }[] });
+  | (CheckBase & { type: 'equal_lengths'; series: { pointer: string }[] })
+  | (CheckBase & { type: 'files_present'; list: string; stores: string[]; maxBytes: number; maxFiles: number });
 
 export type CheckSeries = { pointer: string } | { column: string };
 

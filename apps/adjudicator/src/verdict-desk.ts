@@ -255,7 +255,7 @@ export class VerdictDesk {
     if (changed) return changed;
     const { deterministicChecks: checks, rubric, sealedChecks } = t.acceptance;
     if (checks.some((c) => !CHECK_TYPES.has(c.type))) return problem('adjudicator_unavailable', `${name} does not run a check kind these terms name`);
-    if (checks.some((c) => c.type === 'reference_row_match_min') || sealedChecks) return problem('adjudicator_unavailable', `${name} runs no check in a signed verdict that needs a second file`);
+    if (checks.some((c) => c.type === 'reference_row_match_min' || c.type === 'files_present') || sealedChecks) return problem('adjudicator_unavailable', `${name} runs no check in a signed verdict that needs a second file`);
     const badRubric = validateRubric(rubric);
     if (badRubric) return problem('invalid_terms', 'the rubric cannot be scored as written');
     const seats = selectPanel({ registry, seed: id, commitmentId: id, size: policy.panelSize, minFamilies: policy.minFamilies });

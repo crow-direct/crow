@@ -70,7 +70,7 @@ describe("an adjudicator's checkKinds (ADR-0045 §8)", () => {
   it('lists exactly the kinds stage 1 runs: the nine of schema v0.12, signature_valid (ADR-0045) and the three data kinds (ADR-0047)', () => {
     const adj = bench(A, 'bench-a', new TestSettlement());
     const listed = adj.registration().checkKinds!;
-    expect(listed).toEqual([...CHECK_TYPES]);
+    expect(listed).toEqual([...CHECK_TYPES].filter((k) => k !== 'files_present'));
     expect([...listed].sort()).toEqual([...NINE, 'signature_valid', 'passes_through', 'monotonic_column', 'equal_lengths'].sort());
   });
 

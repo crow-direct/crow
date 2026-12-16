@@ -12,6 +12,7 @@ import { BudgetExhausted, compileSafeRegex, countsAsMatch, MAX_SUBJECT_CHARS, St
 import { evaluateSignatureValid, validateSignatureCheck, type ParsedDelivery } from './signature-valid.js';
 import { evaluateEqualLengths, validateEqualLengths } from './equal-lengths.js';
 import { evaluateMonotonicColumn, validateMonotonicColumn } from './monotonic-column.js';
+import { evaluateFilesPresent, validateFilesPresent, type FilesResult } from '../files.js';
 import { evaluatePassesThrough, validatePassesThrough } from './passes-through.js';
 import { cellAt, cellText, isNonScalar, jsonTable, toTable, type Cell, type Table } from './table.js';
 
@@ -28,6 +29,7 @@ export interface CheckInput {
   data: UntrustedData;
   mime: MimeType;
   references?: ReadonlyMap<string, Uint8Array>;
+  files?: ReadonlyMap<string, FilesResult>;
 }
 
 export interface CheckRun {
@@ -49,6 +51,7 @@ const REGISTRY = {
   passes_through: true,
   monotonic_column: true,
   equal_lengths: true,
+  files_present: true,
 } as const satisfies Record<CheckType, true>;
 export const CHECK_TYPES: ReadonlySet<CheckType> = new Set(Object.keys(REGISTRY) as CheckType[]);
 
@@ -139,6 +142,8 @@ function prepare(check: JudgmentCheck): Prepared {
       return reason(validateMonotonicColumn(check));
     case 'equal_lengths':
       return reason(validateEqualLengths(check));
+    case 'files_present':
+      return reason(validateFilesPresent(check));
     default:
       return {};
   }
@@ -279,6 +284,7 @@ function evaluate(check: JudgmentCheck, prepared: Prepared, run: Run): Outcome {
   if (check.type === 'passes_through') return evaluatePassesThrough(check, run, budget);
   if (check.type === 'monotonic_column') return evaluateMonotonicColumn(check, run, budget);
   if (check.type === 'equal_lengths') return evaluateEqualLengths(check, run, budget);
+  if (check.type === 'files_present') return evaluateFilesPresent(check, input.files);
   if (check.type === 'hidden_characters_max') {
     budget.spend(1);
     const counts = run.hidden();

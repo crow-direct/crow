@@ -1,3 +1,4 @@
+import type { StoreRead } from '@holdback/judgment';
 import {
   beaconRoundFor,
   type BeaconFact,
@@ -127,6 +128,7 @@ export interface CommitmentOver {
   timing?: Partial<Timing>;
   fee?: TokenAmount;
   acceptance?: Commitment['acceptance'];
+  format?: Commitment['deliverable']['format'];
 }
 export function makeCommitment(o: CommitmentOver): Commitment {
   const rest: Omit<Commitment, 'id' | 'signatures' | 'adjudicatorAcceptance'> & Partial<Commitment> = { ...EXAMPLE };
@@ -152,6 +154,7 @@ export function makeCommitment(o: CommitmentOver): Commitment {
     buyerEncryptionPublicKey: encodePublicKey(o.buyer.enc.publicKey),
     createdAt: T0,
     ...(o.acceptance ? { acceptance: o.acceptance } : {}),
+    ...(o.format ? { deliverable: { ...rest.deliverable, format: o.format } } : {}),
   };
   const id = commitmentId(termsOf({ ...terms, id: `0x${'00'.repeat(32)}`, signatures: { seller: '0x' } } as Commitment));
   return { ...terms, id, signatures: { seller: `0x${'aa'.repeat(65)}` } } as Commitment;
@@ -293,6 +296,12 @@ export class TestSettlement implements AdjudicatorSettlement {
 
   async triggerFallback(id: Hex32) {
     return this.apply(this.get(id), { type: 'trigger_fallback', at: this.now() });
+  }
+
+  file: StoreRead | undefined = undefined;
+
+  stage(id: Hex32) {
+    return this.cases.get(id)?.state.kind ?? null;
   }
 
   async ciphertext(uri: string) {

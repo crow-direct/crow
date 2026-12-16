@@ -46,7 +46,8 @@
     "signature_valid",
     "passes_through",
     "monotonic_column",
-    "equal_lengths"
+    "equal_lengths",
+    "files_present"
   ],
   "fee": {
     "min": {
@@ -85,7 +86,7 @@
   "poolTermsHash": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
   "registration": {
     "keyId": "bench-a/2026-11",
-    "bodyHash": "0xdea9e15d7757ddbeaafca01bee49b7bf7fa9bc4c0f2dffcf973ce960940e6785",
+    "bodyHash": "0x984d5dadd932b729cff3a1d251f800a6bcba07930104fa5bb7a6a31fda5589b7",
     "issuedAt": "2026-11-01T00:00:00Z",
     "nonce": "0x2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d",
     "expiresAt": "2027-11-01T00:00:00Z",
