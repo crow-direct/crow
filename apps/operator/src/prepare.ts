@@ -88,6 +88,7 @@ export interface PrepareContext {
   contracts?: ReadonlyArray<{ name: string; address: Address }>;
   token?: AcceptedToken;
   beaconMarginSec?: number;
+  blockSec?: number;
 }
 
 export interface Erc3009Signing {
@@ -334,7 +335,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     }
   }
   const notices = [
-    ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0),
+    ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0, ctx.blockSec),
     ...addressDefaultNotices(terms, { payment: buyer!['paymentAddress'] === undefined, payout: input['sellerPayoutAddress'] === undefined }),
     ...(input['deliverable'] !== PLACEHOLDER_BODY.deliverable && (input['deliverable'] as { sellerEncryptionPublicKey?: unknown }).sellerEncryptionPublicKey === undefined ? [SELLER_KEY_NOTICE] : []),
     ...moneyAddressNotices(ctx, terms),
@@ -405,17 +406,17 @@ export const escalationFloorSec = (marginSec: number, periodSec: number, blockSe
 
 export const fallbackFloorSec = (marginSec: number, periodSec: number, blockSec = CHAIN_BLOCK_SEC): number => marginSec + periodSec + blockSec;
 
-export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCommitmentTerms, 'timing'>, marginSec: number): string[] {
+export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCommitmentTerms, 'timing'>, marginSec: number, blockSec = CHAIN_BLOCK_SEC): string[] {
   if (!(marginSec > 0)) return [];
   const clock = beaconClockOf(club.rulebook.randomness?.source);
   if (!clock) return [];
   const out: string[] = [];
-  const esc = escalationFloorSec(marginSec, clock.period);
+  const esc = escalationFloorSec(marginSec, clock.period, blockSec);
   const w = t.timing.appealDecideSec;
   if (w < esc) {
     out.push(`timing.appealDecideSec is ${w} s, below the ${esc} s the appeal adjudicator needs on this deployment to decide an escalation after the beacon's round is public (its beacon margin is ${marginSec} s, ADR-0032): every escalation under these terms would end in the default outcome, a refund. A panel needs more; the repository's terms use 300 s. You may still choose it`);
   }
-  const fb = fallbackFloorSec(marginSec, clock.period);
+  const fb = fallbackFloorSec(marginSec, clock.period, blockSec);
   const fw = (Date.parse(t.timing.fallbackBy) - Date.parse(t.timing.judgeBy)) / 1000;
   if (fw < fb) {
     out.push(`the fallback window (fallbackBy − judgeBy) is ${fw} s, below the ${fb} s that can always be decided on this deployment once the beacon's round is public (its beacon margin is ${marginSec} s, ADR-0032): a fallback decision may not fit, and the deal would take its default outcome. The repository's terms use 120 s. You may still choose it`);

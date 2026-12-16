@@ -17,7 +17,7 @@ import {
   type PublicClient,
 } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
-import { holdbackDomain, type HoldbackDomain } from '@holdback/core';
+import { holdbackDomain, TEST_CHAINS, type HoldbackDomain } from '@holdback/core';
 import abisJson from './abis.json' with { type: 'json' };
 import acceptedTokensJson from './accepted-tokens.json' with { type: 'json' };
 import { RelayRefused, type Abis, type Deployment, type EvmChain, type LaneRow, type Mined, type RelayNote } from './chain.js';
@@ -57,7 +57,7 @@ export const ACCEPTED_TOKENS: Readonly<Record<string, AcceptedToken>> = Object.f
 
 export function tokenMismatch(chainId: number, file: string, onChain: string, table: Readonly<Record<string, AcceptedToken>> = ACCEPTED_TOKENS): string | null {
   const entry = table[String(chainId)];
-  if (!entry && chainId === 11155111) return `Crow's operators accept no token on chain ${chainId}: packages/settlement/evm/accepted-tokens.json has no entry for it`;
+  if (!entry && TEST_CHAINS[chainId]) return `Crow's operators accept no token on chain ${chainId}: packages/settlement/evm/accepted-tokens.json has no entry for it`;
   if (entry && !/^0x[0-9a-fA-F]{40}$/.test(String(entry.address))) return `the accepted-token table's entry for chain ${chainId} names no address (packages/settlement/evm/accepted-tokens.json)`;
   if (entry && lc(entry.address) !== lc(file)) return `the deployment file's token is ${file}, but Crow's operators accept ${entry.address} (${entry.symbol}) on chain ${chainId} (packages/settlement/evm/accepted-tokens.json)`;
   if (lc(onChain) !== lc(file)) return `the rules contract's TOKEN() is ${onChain}, the deployment file says ${file}`;
@@ -66,9 +66,11 @@ export function tokenMismatch(chainId: number, file: string, onChain: string, ta
 
 export const LIVE_ABIS = abisJson as unknown as Abis;
 
-export const LIVE_CHAIN_IDS: ReadonlySet<number> = new Set([11155111, 31337]);
+export const LIVE_CHAIN_IDS: ReadonlySet<number> = new Set([...Object.keys(TEST_CHAINS).map(Number), 31337]);
 
 export const SEPOLIA_PUBLIC_RPCS: readonly string[] = ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.gateway.tenderly.co'];
+
+export const BASE_SEPOLIA_PUBLIC_RPCS: readonly string[] = ['https://base-sepolia-rpc.publicnode.com', 'https://base-sepolia.gateway.tenderly.co'];
 
 export const DEAL_LANES = 3;
 export const FUNDING_LANE = 'funding';
@@ -90,6 +92,7 @@ export interface LiveChainOptions {
   rpcUrls: readonly string[];
   relayerKey: Hex;
   maxFeeGwei?: number;
+  blockMs?: number;
   pollMs?: number;
   rebroadcastMs?: number;
   receiptTimeoutMs?: number;
@@ -105,6 +108,26 @@ const MAX_TIP = 2n * GWEI;
 export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
 const PINNED_WAITS = [1, 2, 4, 8];
+
+interface Pace {
+  pollMs: number;
+  patienceMs: number;
+  readWaits: readonly number[];
+  blockWaits: readonly number[];
+  rebroadcastMs: number;
+  feeCacheMs: number;
+  headCacheMs: number;
+  minTip: bigint;
+}
+
+export function paceOf(blockMs: number, pollMs?: number): Pace {
+  if (blockMs >= 2_000) {
+    const poll = pollMs ?? 2_000;
+    return { pollMs: poll, patienceMs: 5 * poll, readWaits: PINNED_WAITS.map((q) => (q * poll) / 4), blockWaits: [poll, poll, poll, poll], rebroadcastMs: 36_000, feeCacheMs: 12_000, headCacheMs: 1_000, minTip: MIN_TIP };
+  }
+  const waits = [100, 200, 400, 800, 1_600, 3_200];
+  return { pollMs: pollMs ?? Math.max(250, blockMs), patienceMs: 10_000, readWaits: waits, blockWaits: waits, rebroadcastMs: 6_000, feeCacheMs: 2_000, headCacheMs: blockMs, minTip: GWEI / 1_000n };
+}
 
 export function laneKey(relayerKey: Hex, i: number): Hex {
   return keccak256(concat([relayerKey, stringToHex(`holdback/relayer-lane/${i}`)]));
@@ -148,6 +171,7 @@ const refused = (e: unknown): boolean => e instanceof RelayRefused || REFUSED.te
 
 export class LiveChain implements EvmChain {
   readonly clock = 'wall' as const;
+  readonly blockMs: number;
   readonly chainId: number;
   readonly deployment: Deployment;
   readonly abis: Abis = LIVE_ABIS;
@@ -160,8 +184,9 @@ export class LiveChain implements EvmChain {
   readonly lanes: readonly PrivateKeyAccount[];
   private readonly keys: readonly Hex[];
   private readonly maxFee: bigint;
-  private readonly pollMs: number;
+  private readonly pace: Pace;
   private readonly rebroadcastMs: number;
+  private readonly orphanMs: number;
   private readonly timeoutMs: number;
   private readonly mintBatchMs: number;
   private readonly nonces = new Map<string, number>();
@@ -180,7 +205,7 @@ export class LiveChain implements EvmChain {
   constructor(o: LiveChainOptions) {
     const id = o.deployment.chainId;
     assertSafeChain(id);
-    if (!LIVE_CHAIN_IDS.has(id)) throw new RangeError(`a live settlement runs on Sepolia (11155111) only, not chain id ${id} (hard rule: no real money)`);
+    if (!LIVE_CHAIN_IDS.has(id)) throw new RangeError(`a live settlement runs on a test network only (${Object.entries(TEST_CHAINS).map(([n, c]) => `${c.name} ${n}`).join(', ')}), not chain id ${id} (hard rule: no real money)`);
     if (o.rpcUrls.length === 0) throw new RangeError('a live chain needs at least one JSON-RPC URL');
     for (const u of o.rpcUrls) if (!u.startsWith('https://') && !LOCAL.test(u)) throw new RangeError('an RPC URL is neither https nor a local node');
     this.chainId = id;
@@ -196,15 +221,17 @@ export class LiveChain implements EvmChain {
     this.keys = [o.relayerKey, ...Array.from({ length: DEAL_LANES }, (_, i) => laneKey(o.relayerKey, i + 1))];
     this.lanes = this.keys.map((k) => privateKeyToAccount(k));
     this.maxFee = parseGwei(String(o.maxFeeGwei ?? 20));
-    this.pollMs = o.pollMs ?? 2000;
-    this.rebroadcastMs = o.rebroadcastMs ?? 36_000;
+    this.blockMs = o.blockMs ?? TEST_CHAINS[id]?.blockMs ?? 12_000;
+    this.pace = paceOf(this.blockMs, o.pollMs);
+    this.rebroadcastMs = o.rebroadcastMs ?? this.pace.rebroadcastMs;
+    this.orphanMs = o.rebroadcastMs ?? 36_000;
     this.timeoutMs = o.receiptTimeoutMs ?? 180_000;
     this.mintBatchMs = o.mintBatchMs ?? 1000;
     const transport = fallback(
       o.rpcUrls.map((u) => http(u, { batch: { wait: 10 }, retryCount: 1, timeout: 8_000 })),
       { rank: false, retryCount: 2, retryDelay: 150 },
     );
-    this.publicClient = createPublicClient({ transport, cacheTime: 1000 }) as PublicClient;
+    this.publicClient = createPublicClient({ transport, cacheTime: this.pace.headCacheMs }) as PublicClient;
   }
 
   secretsForTest(): readonly Hex[] {
@@ -268,13 +295,12 @@ export class LiveChain implements EvmChain {
   }
 
   async pinned<T>(read: (block: bigint) => Promise<T>, again: (e: unknown) => boolean = askAgain, head: 'now' | 'cached' = 'cached'): Promise<T> {
-    const deadline = Date.now() + 5 * this.pollMs;
+    const deadline = Date.now() + this.pace.patienceMs;
     for (let tries = 0; ; tries++) {
       try {
         return await read(await this.newest(head));
       } catch (e) {
-        const quarters = PINNED_WAITS[tries];
-        const ms = quarters === undefined ? Infinity : (quarters * this.pollMs) / 4;
+        const ms = this.pace.readWaits[tries] ?? Infinity;
         if (!again(e) || Date.now() + ms > deadline) throw e;
         await sleep(ms);
       }
@@ -376,7 +402,7 @@ export class LiveChain implements EvmChain {
       hashes: [...row.hashes],
       start: now,
       checkpoint: 0,
-      deadline: Math.max(row.sentAt + this.timeoutMs, now + this.rebroadcastMs),
+      deadline: Math.max(row.sentAt + this.timeoutMs, now + this.orphanMs),
       row,
     };
     try {
@@ -532,14 +558,14 @@ export class LiveChain implements EvmChain {
       }
       const now = Date.now();
       if (!failed) failingSince = undefined;
-      else if (now - (failingSince ??= now) >= 5 * this.pollMs || now > f.deadline) throw failed.error;
+      else if (now - (failingSince ??= now) >= this.pace.patienceMs || now > f.deadline) throw failed.error;
       if (now > f.deadline) throw new GaveUp(`a transaction from ${f.from} (nonce ${f.nonce}) was not mined within ${Math.round(this.timeoutMs / 1000)} s: ${f.hashes.join(', ')}`);
       if (now - f.checkpoint > this.rebroadcastMs) {
         f.checkpoint = now;
         if (account && f.hashes.length < 2 && now - f.start > 2 * this.rebroadcastMs && f.fee.max < this.maxFee) await this.bump(account, f);
         else await this.broadcast(f.raw, f.from).catch(() => undefined);
       }
-      await sleep(this.pollMs);
+      await sleep(this.pace.pollMs);
     }
   }
 
@@ -581,11 +607,12 @@ export class LiveChain implements EvmChain {
   }
 
   private async feesNow(): Promise<{ max: bigint; tip: bigint }> {
-    if (!this.fees || Date.now() - this.fees.at > 12_000) {
+    const { minTip } = this.pace;
+    if (!this.fees || Date.now() - this.fees.at > this.pace.feeCacheMs) {
       const h = await this.pinned(() => this.publicClient.getFeeHistory({ blockCount: 20, rewardPercentiles: [50] }));
       const tips = (h.reward ?? []).map((r) => r[0] ?? 0n).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      const median = tips.length ? tips[Math.floor(tips.length / 2)]! : MIN_TIP;
-      const tip = median < MIN_TIP ? MIN_TIP : median > MAX_TIP ? MAX_TIP : median;
+      const median = tips.length ? tips[Math.floor(tips.length / 2)]! : minTip;
+      const tip = median < minTip ? minTip : median > MAX_TIP ? MAX_TIP : median;
       this.fees = { at: Date.now(), base: h.baseFeePerGas.at(-1) ?? 0n, tip };
     }
     const { base, tip } = this.fees;
@@ -598,11 +625,12 @@ export class LiveChain implements EvmChain {
     const hit = this.blockTimes.get(n);
     if (hit !== undefined) return hit;
     let block: { timestamp: bigint } | undefined;
-    const until = Date.now() + 5 * this.pollMs;
-    for (let tries = 1; !block; tries++) {
+    const until = Date.now() + this.pace.patienceMs;
+    for (let tries = 0; !block; tries++) {
       block = await this.publicClient.getBlock({ blockNumber: n }).catch(async (e: unknown) => {
-        if (tries >= 5 || (!(e instanceof BlockNotFoundError) && Date.now() >= until)) throw e;
-        await sleep(this.pollMs);
+        const ms = this.pace.blockWaits[tries];
+        if (ms === undefined || (!(e instanceof BlockNotFoundError) && Date.now() >= until)) throw e;
+        await sleep(ms);
         return undefined;
       });
     }

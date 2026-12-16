@@ -145,6 +145,13 @@ describe('the escalation and fallback windows below what the deployment can deci
     expect(escalationFloorSec(41, 3)).toBe(49);
   });
 
+  it('on a chain with 200 ms blocks the floors are 34 s and 33 s, and the notices follow them (crow#1146)', () => {
+    expect([escalationFloorSec(29, 3, 1), fallbackFloorSec(29, 3, 1)]).toEqual([34, 33]);
+    const fast = (appealDecideSec: number, fallbackSec: number) => beaconWindowNotices(drand, { timing: timing(appealDecideSec, fallbackSec) }, 29, 1);
+    expect(fast(34, 33)).toEqual([]);
+    expect(fast(33, 32)).toEqual([expect.stringMatching(/below the 34 s/), expect.stringMatching(/below the 33 s/)]);
+  });
+
   it('warns below the floors the margin of the deployment gives, not at them, and not at a margin of 0', () => {
     expect(at(drand, 36, 29)).toEqual([expect.stringMatching(/^timing\.appealDecideSec is 36 s, below the 37 s .*its beacon margin is 29 s.* You may still choose it$/)]);
     expect(at(drand, 37, 29)).toEqual([]);
