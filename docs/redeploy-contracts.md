@@ -6,7 +6,7 @@ This runbook moves Crow's live test service to a new deployment of the phase-one
 
 ## What binds
 
-**Sepolia only.** Every chain step runs on Ethereum Sepolia, chain ID 11155111. Before any step that names an RPC, run `cast chain-id --rpc-url <rpc-url>`; if it prints anything else, stop. No line of this page may be adapted to a mainnet chain ID: a mainnet deploy needs an audit, Rafa's written approval and its own checklist ([`operations.md`](operations.md), Gates). `contracts/script/deploy-sepolia.sh` and the operators' chain client refuse any other chain, except a local rehearsal that never writes the Sepolia record.
+**Test networks only.** The steps below are written for Ethereum Sepolia, chain ID 11155111. The first deployment on Base Sepolia, chain ID 84532, follows them with the differences in [Base Sepolia](#base-sepolia). Before any step that names an RPC, run `cast chain-id --rpc-url <rpc-url>`; if it prints anything else, stop. No line of this page may be adapted to a mainnet chain ID: a mainnet deploy needs an audit, Rafa's written approval and its own checklist ([`operations.md`](operations.md), Gates). `contracts/script/deploy-sepolia.sh` and the operators' chain client refuse any other chain, except a local rehearsal that never writes the Sepolia record.
 
 **Rafa's gates.** One go-ahead covers one step. These are his, always:
 
@@ -29,6 +29,32 @@ This runbook moves Crow's live test service to a new deployment of the phase-one
 **Both protected branches take only pull requests:** `main` and the contract lane, `contracts-audit-ready`. Each needs `check` and `gitleaks` to pass and allows no force push.
 
 **Labels.** Write each result to `/Users/rafa/Documents/escrow/reports/<the cutover's folder>/` as you go, marked measured, documented, inferred or guessed.
+
+## Base Sepolia
+
+The next contract version deploys here and never on Ethereum Sepolia (crow-spec ADR-0070; Rafa, 2026-12-12). State, 2026-12-16: rehearsed on a local fork, not deployed. Where a step below names a value, use this table's.
+
+| Step | On Base Sepolia |
+| --- | --- |
+| The lane | `contracts-next`. Merge it into `main` only together with the new record, or the operators refuse to start |
+| The terminal | `R=https://base-sepolia-rpc.publicnode.com D=https://base-sepolia.gateway.tenderly.co`. Do not use `https://sepolia.base.org`: it allows log searches over 200 blocks only [measured, 2026-12-16] |
+| 0.7, test ETH | The deployer needs about 0.0001 ETH at today's 0.005 gwei; keep 0.01. The three creations use 6,738,488 gas [measured on the fork, and the same on Base's own node], and the largest, 5,098,741, is under Base's limit of 16,777,216 for one transaction |
+| 0.8, the relayer | A new key: `node apps/demo-cloud/scripts/relayer.mjs --network base-sepolia --worker <name>`. Its funding lane needs about 0.02 ETH |
+| 1.2, the rehearsal | `BASE_SEPOLIA_FORK_RPC=$R pnpm exec vitest run examples/base-fork.test.ts`. It deploys with this script, checks the record, settles the four kinds of deal and asks Base's own node for the gas. It sends nothing to the network |
+| 2.2, keep the record | Skip it: there is no earlier record |
+| 2.3, deploy | The same command. The script sees chain 84532, checks Coinbase's escrow 1.1.0 and its collector by code hash, and creates three contracts: the beacon, the test token and the rules. It then waits about 22 minutes for the block to be final on Ethereum, and writes `contracts/deployments/base-sepolia.json` |
+| 2.4 | Reads "Holdback" and `0.9`. `jq .appliesCure` on the record prints `true` |
+| 3.1, the copies | `scripts/record-copies.mjs` moves one network's record to the next and does not cover a first deployment. Add the token under `"84532"` in `packages/settlement/evm/accepted-tokens.json`: the script prints it. The agents' and the site's pins are crow-direct/crow#1149 |
+| 3.2 and 3.3 | The same commands. Three contracts are checked and sent to Sourcify; Coinbase's two are not ours to verify |
+| 4, the fork suites | The walkthrough must fork Base Sepolia. That changes `.github/workflows/walkthrough.yml`, which waits for Rafa's yes |
+| 7, the live rounds | Rounds 13 (a delivery returned and delivered again) and 14 (a reject accepted in a short grace period) join the list |
+
+**The escrow.** `0xf96815976523E00e65Be8f34cA5e64b4f41EB19c`, with the ERC-3009 collector `0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88`. Every executable byte equals the build of our pinned commit [measured, 2026-12-16]. The README in the pinned copy lists `0xBdEA0D1bcC5966192B070Fdf62aB4EF5b4420cff`, which is version 1.0.0: never use it.
+
+**The margins** (ADR-0034, section 9.4; ADR-0032, BR-7). Both are seconds of chain time.
+
+- **Beacon, 29 s.** On Ethereum Sepolia it is two 12 s slots and a little more. That formula gives less than nothing for 200 ms blocks, so Base needs its own reason. The margin must exceed how far the chain's clock lags real time, plus the second that `block.timestamp` cuts off. The lag was at most 0.14 s over 203 readings [measured, 2026-12-12], so 2 s would do, and the other 27 s cover a short stall. No margin covers a halt of hours: [`neutrality.md`](neutrality.md), residual 2.
+- **Expiry, one day.** It is the time left to settle after a deal's last deadline before the escrow lets the buyer reclaim. A halt moves the deadline and the expiry together, so the day stays a day.
 
 ## The day's terminal
 
