@@ -15,7 +15,7 @@ Crow's adjudicators now judge `private` deals, and the client helpers offer at t
 
 - **What the operators store:** ciphertext and hashes while the deal is open, and only hashes once it is final. No log line or stored row holds readable terms (measured on the local chain, over every row).
 - **What the separation does not protect.** Crow runs its adjudicators and its operators as one service. Whoever controls that service while a deal is open can read it, because the service holds the adjudicators' keys. Deleted rows stay recoverable for 30 days through Cloudflare's point-in-time recovery. An adjudicator run by someone else would give stronger protection.
-- **An offer nobody takes** loses its terms 60 s after it expires (measured), replaced offers included. At `private` a stranger never reads them.
+- **An offer nobody takes** loses its terms 60 s after it expires (measured), replaced offers included. On Base it loses them about 25 minutes after it expires, once no rewrite can bring a funding back. At `private` a stranger never reads them.
 - **A reference file** a check reads is stored in the clear until the deal ends. Whoever learns its hash can read it; the operators publish that hash nowhere for a private deal.
 
 - **How long Crow's servers keep readable content** (Rafa, 2026-12-16; crow-spec D146). It is deleted once the settlement is final: at once on Ethereum Sepolia, and about 25 minutes after it on Base, whose sequencer can still take back its newest blocks. This covers the terms' bodies, the adjudicators' copies and the keys that open them, for refunds as for payments. If Ethereum stops making blocks final, the content stays until it does, and the operators log it every hour.
