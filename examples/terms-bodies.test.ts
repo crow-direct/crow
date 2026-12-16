@@ -23,6 +23,7 @@ const CHECKS: J[] = [
   { id: 'path', type: 'passes_through', required: true, series: [{ column: 'x' }, { pointer: '/track/y' }], waypoints: [[0, 1], [5, 6]], tolerance: 1 },
   { id: 'steps', type: 'monotonic_column', required: true, series: { column: 'a' }, minStep: 0, maxStep: 5 },
   { id: 'lengths', type: 'equal_lengths', required: true, series: [{ pointer: '/a' }, { pointer: '/b' }] },
+  { id: 'files', type: 'files_present', required: true, list: '/files', stores: ['https://files.example/a/'], maxBytes: 100, maxFiles: 3 },
   SIGNATURE,
 ];
 const BODIES = {

@@ -154,41 +154,81 @@ export async function packFiles(
   return { format: PACKED_FILES_FORMAT, pieceBytes, dataKey: Buffer.from(dataKey).toString('base64url'), pieces, files };
 }
 
-export async function openPackedFiles(list: PackedList, fetchPiece: PieceFetcher, sink?: FileSink): Promise<Result<{ bytes: number }, PackedFault>> {
-  const raw = keyBytes(list.dataKey);
-  if (!raw) throw new RangeError('parse the list with parsePackedList first');
-  const key = await importKey(raw, 'decrypt');
-  let file = 0;
-  let left = list.files[0]!.bytes;
-  let hash = createHash('sha256');
-  let bytes = 0;
-  for (let i = 0; i < list.pieces.length; i++) {
-    const id = list.pieces[i]!;
-    const piece = await fetchPiece(id, list.pieceBytes + PIECE_OVERHEAD_BYTES);
-    if (piece === null) return err({ code: 'piece_missing', piece: i });
-    if (piece.length !== list.pieceBytes + PIECE_OVERHEAD_BYTES || sha256(piece) !== id) return err({ code: 'piece_hash_mismatch', piece: i });
+export class PackedReader {
+  readonly list: PackedList;
+  readonly #rawKey: Uint8Array<ArrayBuffer>;
+  readonly #sink: FileSink | undefined;
+  #key: webcrypto.CryptoKey | undefined;
+  #hash = createHash('sha256');
+  #piece = 0;
+  #file = 0;
+  #left: number;
+  #bytes = 0;
+  #fault: PackedFault | undefined;
+
+  constructor(list: PackedList, sink?: FileSink) {
+    const raw = keyBytes(list.dataKey);
+    if (!raw) throw new RangeError('parse the list with parsePackedList first');
+    this.list = list;
+    this.#rawKey = raw;
+    this.#sink = sink;
+    this.#left = list.files[0]!.bytes;
+  }
+
+  get piece(): number {
+    return this.#piece;
+  }
+
+  get done(): boolean {
+    return this.#fault === undefined && this.#piece === this.list.pieces.length;
+  }
+
+  get bytes(): number {
+    return this.#bytes;
+  }
+
+  async take(piece: Uint8Array): Promise<PackedFault | undefined> {
+    if (this.#fault) return this.#fault;
+    const { list } = this;
+    const index = this.#piece;
+    const id = list.pieces[index];
+    if (id === undefined) throw new RangeError('every piece was taken');
+    if (piece.length !== list.pieceBytes + PIECE_OVERHEAD_BYTES || sha256(piece) !== id) return { code: 'piece_hash_mismatch', piece: index };
+    this.#key ??= await importKey(this.#rawKey, 'decrypt');
     let plain: Uint8Array;
     try {
       const sealed = Uint8Array.from(piece);
-      plain = new Uint8Array(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.subarray(0, NONCE_BYTES), additionalData: pieceData(i) }, key, sealed.subarray(NONCE_BYTES)));
+      plain = new Uint8Array(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.subarray(0, NONCE_BYTES), additionalData: pieceData(index) }, this.#key, sealed.subarray(NONCE_BYTES)));
     } catch {
-      return err({ code: 'piece_decrypt_failed', piece: i });
+      return (this.#fault = { code: 'piece_decrypt_failed', piece: index });
     }
     let at = 0;
-    while (at < plain.length && file < list.files.length) {
-      const chunk = plain.subarray(at, at + Math.min(left, plain.length - at));
-      hash.update(chunk);
-      if (sink) await sink(file, chunk);
+    while (at < plain.length && this.#file < list.files.length) {
+      const chunk = plain.subarray(at, at + Math.min(this.#left, plain.length - at));
+      this.#hash.update(chunk);
+      if (this.#sink) await this.#sink(this.#file, chunk);
       at += chunk.length;
-      left -= chunk.length;
-      bytes += chunk.length;
-      if (left > 0) continue;
-      if (`sha256:${hash.digest('hex')}` !== list.files[file]!.sha256) return err({ code: 'file_hash_mismatch', file });
-      file++;
-      left = list.files[file]?.bytes ?? 0;
-      hash = createHash('sha256');
+      this.#left -= chunk.length;
+      this.#bytes += chunk.length;
+      if (this.#left > 0) continue;
+      if (`sha256:${this.#hash.digest('hex')}` !== list.files[this.#file]!.sha256) return (this.#fault = { code: 'file_hash_mismatch', file: this.#file });
+      this.#file++;
+      this.#left = list.files[this.#file]?.bytes ?? 0;
+      this.#hash = createHash('sha256');
     }
-    if (plain.subarray(at).some((b) => b !== 0)) return err({ code: 'padding_not_zero' });
+    if (plain.subarray(at).some((b) => b !== 0)) return (this.#fault = { code: 'padding_not_zero' });
+    this.#piece++;
+    return undefined;
   }
-  return ok({ bytes });
+}
+
+export async function openPackedFiles(list: PackedList, fetchPiece: PieceFetcher, sink?: FileSink): Promise<Result<{ bytes: number }, PackedFault>> {
+  const reader = new PackedReader(list, sink);
+  while (!reader.done) {
+    const piece = await fetchPiece(list.pieces[reader.piece]!, list.pieceBytes + PIECE_OVERHEAD_BYTES);
+    if (piece === null) return err({ code: 'piece_missing', piece: reader.piece });
+    const fault = await reader.take(piece);
+    if (fault) return err(fault);
+  }
+  return ok({ bytes: reader.bytes });
 }

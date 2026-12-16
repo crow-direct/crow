@@ -1,3 +1,4 @@
+import type { FilesResult } from './files.js';
 import type { Hex32, MimeType, PanelMember, PanelNumbers, Problem, Result } from '@holdback/core';
 import { canonicalKeccak, err, ok, problem } from '@holdback/core';
 import { preDecision, type Aggregate, type PanelVerdict, type PreDecision } from './aggregate.js';
@@ -57,6 +58,7 @@ export interface PipelineInput {
   template?: PromptTemplateKind;
   criteriaFor?: (seat: PanelSeat, index: number) => readonly JudgmentCriterion[];
   references?: ReadonlyMap<string, Uint8Array>;
+  files?: ReadonlyMap<string, FilesResult>;
   maxDataChars?: number;
   maxOutputTokens?: number;
 }
@@ -173,11 +175,13 @@ export function stageOne(
   acceptance: JudgmentAcceptance,
   references?: ReadonlyMap<string, Uint8Array>,
   aggregation: Pick<AggregationImpl, 'preDecision'> = { preDecision },
+  files?: ReadonlyMap<string, FilesResult>,
 ): StageOne {
   const { outcomes: deterministic, inconclusive } = runChecks(acceptance.deterministicChecks, {
     data: intake.raw,
     mime: intake.mime,
     ...(references ? { references } : {}),
+    ...(files ? { files } : {}),
   });
   return { deterministic, inconclusive, next: aggregation.preDecision(deterministic, acceptance.rubric, inconclusive) };
 }
@@ -196,7 +200,7 @@ export async function runPipeline(input: PipelineInput): Promise<Result<Judgment
     return err(problem('mime_not_allowed', `delivered ${input.intake.mime}; the commitment agreed ${input.deliverable.format}`));
   }
 
-  const { deterministic, inconclusive, next } = stageOne(input.intake, acceptance, input.references, aggregation);
+  const { deterministic, inconclusive, next } = stageOne(input.intake, acceptance, input.references, aggregation, input.files);
   const screened = screener.screen({ data: input.intake.data, hiddenTagText: input.intake.hiddenTagText, removed: input.intake.removed, mime: input.intake.mime });
   const termSignals = screener.screenTerms(termsTexts(acceptance, input.deliverable.description));
   const baseScreen: ScreenResult = { flagged: screened.flagged || termSignals.length > 0, signals: [...screened.signals, ...termSignals].slice(0, 20) };
