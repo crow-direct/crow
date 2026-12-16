@@ -207,7 +207,7 @@ export async function readPayment(ask: PaymentAsk, r: DealReads, nowS = Math.flo
   };
 }
 
-export type PaymentState = 'sending' | 'unseen' | 'waiting' | 'paused' | 'paid' | 'taken-back' | 'taking-back' | 'replaced' | 'returned' | 'settled' | 'finished' | 'ended';
+export type PaymentState = 'sending' | 'unseen' | 'waiting' | 'paused' | 'paid' | 'taken-back' | 'taking-back' | 'stands' | 'replaced' | 'returned' | 'settled' | 'finished' | 'ended';
 export const APPROVAL_LANDS_S = 900;
 
 export interface StoredPayment {
@@ -220,6 +220,7 @@ export interface StoredPayment {
   view: PaymentView;
   approvedAt: number;
   seen: boolean;
+  stoppedAt?: number;
 }
 
 export function paymentState(p: StoredPayment, now: DealOnChain, agentLive: boolean, nowS = Math.floor(Date.now() / 1000)): PaymentState {
@@ -235,6 +236,11 @@ export function paymentState(p: StoredPayment, now: DealOnChain, agentLive: bool
   if (live && !agentLive) return 'paused';
   if (nowS - p.approvedAt < 45) return 'sending';
   return live ? 'waiting' : 'unseen';
+}
+
+export function nextSendMs(approvedAt: number, nowS = Math.floor(Date.now() / 1000)): number {
+  const age = nowS - approvedAt;
+  return 1000 * (age < 120 ? 20 : age < 3600 ? 60 : age < 86_400 ? 300 : 3600);
 }
 
 export function stateWithout(now: DealOnChain): PaymentState | 'live' {

@@ -746,6 +746,7 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 3. The order and the judges' record travel after the "#" of the link, which a browser never sends. The owner's browser checks them against the hashes in the terms and the record's hash, which the adjudicator signed. If one does not match, the page shows none of it and cannot approve.
 4. The owner's passkey moves the owner's wallet, which calls `approveAccept` or `approveMutual` with the full message. The module stores the approval for that deal, only when the caller is the principal at the top of the vault's tree.
 5. An operator sends the payment, with the agent's signature beside it. `principalAcceptMessage` and `principalMutualMessage` answer yes only for the one digest approved for that deal, by whoever is the principal at that moment.
+6. The page's server keeps the approved message and keeps sending it until it is paid, the deal ends or its end time passes, with no page open and across restarts: every 20 s at first, then less often, up to once an hour after a day. Once the owner's passkey signs a withdrawal, the server never sends that payment again, even if the withdrawal itself fails. The agent can still send it until the withdrawal lands, and the page says so.
 
 **Why the module stores the approval.** Paying for work shows the buyer's key. Building the payment inside the owner's own transaction would hand the page that key first, so the work could be opened without paying. The operators hold the key and send it only with the payment.
 

@@ -59,13 +59,14 @@ const when=t=>new Date(t*1000).toLocaleString(undefined,{weekday:'long',day:'num
 const back=x=>x.returnsAt?x.price+' comes back to your vault by itself after '+when(x.returnsAt)+'.':'Nothing changes: the purchase goes on as before.';
 function notice(el,title,text,cls){const d=document.createElement('div');d.className='ck-notice'+(cls?' '+cls:'');line(d,title,'ck-notice-title');if(text)line(d,text,'ck-notice-text');el.appendChild(d);return d}
 async function sent(){const m=location.hash.match(/^#p=([A-Za-z0-9_-]+)$/);if(!m)return undefined;try{return JSON.parse(await new Response(new Blob([fromB64u(m[1])]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text())}catch{return null}}
-function cannot(title,text){$('title').textContent=title;$('summary').textContent='';line($('summary'),text,'ck-error');$('go').style.display='none';$('safe').style.display='none';$('more').style.display='none'}
+function cannot(title,text){$('handshake').style.display='none';$('notme').style.display='none';$('title').textContent=title;$('summary').textContent='';line($('summary'),text,'ck-error');$('go').style.display='none';$('safe').style.display='none';$('more').style.display='none'}
 async function payment(x){
   const h=C.handshake;if(h)$('hs-agent').textContent='Requested by your agent';
   const given=await sent();O=given?shownOrder(given,x.check):null;
   if(C.state){follow(C.state);return}
+  if(typeof DecompressionStream==='undefined'){cannot('Open this link in a newer browser','This browser cannot check what was ordered, so nothing can be paid from it. Update it, or open the link on another device that has your passkey. Nothing has changed.');return}
   if(given===undefined){cannot('Open the full link','Crow never sees what you ordered, so this page needs the whole link your agent sent. The five words alone are not enough here. Nothing has changed.');return}
-  if(!O){cannot('This request does not match the purchase','What your agent sent is not what was ordered, so Crow shows none of it, and nothing can be paid here. Ask your agent for a new request. Nothing has changed.');return}
+  if(!O){cannot('This request does not match the purchase','What your agent sent is not what was ordered, so Crow shows none of it, and nothing can be paid here. Nothing has changed. Cancel this request, then ask your agent for a new one.');const n=$('notme');n.textContent='Cancel this request';n.style.display='';return}
   const rej=x.stage==='rejected',pay=x.kind==='pay',s=$('summary');s.textContent='';
   if(rej&&O.opens==='yes')notice(s,'The judges rejected this work','You do not have to pay for it.','ck-notice-warn').setAttribute('role','alert');
   else if(rej)notice(s,'This work may not open',O.opens==='key-failed'?'The judges rejected it because the key that opens the file did not pass its check. If you pay, you may get a file that you cannot open.':'The judges rejected it, and Crow cannot read why. If you pay, you may get a file that is wrong or that you cannot open.','ck-notice-warn').setAttribute('role','alert');
@@ -99,24 +100,25 @@ function follow(state){
   const x=C.payment,out=$('out'),pay=x.kind==='pay';fold(true);$('go').style.display='none';$('more').style.display='none';out.textContent='';clearTimeout(POLL);
   const file=!x.file?'You do not get the file.':O&&O.opens==='yes'?'Your agent can now open the file.':x.stage==='rejected'?'You get the file as it was delivered. It may not open.':'You get the file as it was delivered.';
   if(state==='live')state='waiting';
-  const T={sending:['On its way','Approved, and on its way'],unseen:['Not confirmed','Crow cannot see your approval yet'],'taking-back':['Not confirmed','Taking your approval back'],replaced:['Replaced','You approved something else'],settled:['Finished','This purchase ended with a split'],waiting:['Approved','Approved, not paid yet'],paused:['Approved','Your agent is paused'],paid:['Finished',pay?'You paid '+x.toSeller:'You split the money'],'taken-back':['Not paid','You took your approval back'],returned:['Not paid','The money came back'],finished:['Finished','This purchase is finished'],ended:['Not paid','Your approval has ended']}[state]||['Approved','Approved'];
+  const T={sending:['On its way','Approved, and on its way'],unseen:['Not confirmed','Crow cannot see your approval yet'],'taking-back':['Not confirmed','Taking your approval back'],replaced:['Replaced','You approved something else'],settled:['Finished','This purchase ended with a split'],waiting:['Approved','Approved, not paid yet'],paused:['Approved','Your agent is paused'],paid:['Finished',pay?'You paid '+x.toSeller:'You split the money'],stands:['Approved','Your approval still stands'],'taken-back':['Not paid','You took your approval back'],returned:['Not paid','The money came back'],finished:['Finished','This purchase is finished'],ended:['Not paid','Your approval has ended']}[state]||['Approved','Approved'];
   label(T[0]);$('title').textContent=T[1];
   const say=(a,b,c)=>notice(out,a,b,c);
   if(state==='sending')say(x.toSeller+' is going to the seller now','This usually takes less than a minute. Until the money goes out, you can change your mind.');
-  if(state==='waiting')say('Nobody has sent the payment yet','Crow tries again while this page is open, and your agent can send it too, until '+when(x.decideBy)+'. If it never goes out, nothing is paid. '+back(x));
-  if(state==='paused')say('The payment cannot go out while your agent is paused','Ask your agent for the link that lets it spend again, or take your approval back. '+back(x),'ck-notice-warn');
+  if(state==='waiting')say('The payment has not gone out yet','Crow keeps trying until '+when(x.decideBy)+', even if you close this page. Your agent can send it too. If it never goes out, nothing is paid. '+back(x));
+  if(state==='paused')say('The payment cannot go out while your agent is paused','Ask your agent for the link that lets it spend again, and Crow sends the payment. Or take your approval back. '+back(x),'ck-notice-warn');
   if(state==='paid')line(out,x.toSeller+' went to the seller'+(x.toVault==='$0.00'?'. ':' and '+x.toVault+' came back to your vault. ')+file,'ck-notice done paid');
   if(state==='unseen')say('Your approval has not arrived on the network','Nothing can be paid until it does. Look again in a minute. If it never arrives, ask your agent for a new request.');
-  if(state==='taking-back')say('Crow cannot see yet whether it went through','Until then, the payment may still go out. This page keeps looking.');
+  if(state==='taking-back')say('Crow cannot see yet whether it went through','Crow has stopped sending the payment. Until your approval is gone, your agent could still send it. Look again in a minute.');
+  if(state==='stands')say('Taking it back did not go through','Crow has stopped sending the payment, but your agent can still send it until '+when(x.decideBy)+'. Take your approval back again.','ck-notice-warn');
   if(state==='replaced')say('A later approval for this purchase took the place of this one','Open the link of the later request to see it, or to take it back.');
   if(state==='settled')say('It may not be the split you approved here','Ask your agent who got what.');
   if(state==='taken-back')say('Nothing was paid, and nobody can use your approval now',back(x)+' If you change your mind, ask your agent for a new request.');
   if(state==='returned')say(x.price+' is back in your vault','Nothing was paid to the seller.');
   if(state==='finished')say('It ended another way before your payment went out','Ask your agent what happened.');
   if(state==='ended')say('It was not paid with your approval','The purchase changed, or the time was over. '+back(x));
-  if(['sending','waiting','paused','unseen','taking-back'].includes(state)){
+  if(['sending','waiting','paused','unseen','taking-back','stands'].includes(state)){
     const b=document.createElement('button');b.className='ck-btn ck-btn-out';b.textContent='Take back my approval';b.onclick=()=>takeBack(b);if(state!=='taking-back')out.appendChild(b);
-    line(out,'You can close this page. Open the same link to see what happened.','note');
+    line(out,(state==='stands'?'':'You can close this page. ')+'Open the same link to see what happened.','note');
     const look=async()=>{let next=state;try{next=(await post('/r/payment',{code:CODE})).state}catch{}if(b.disabled)return;if(next!==state)follow(next);else POLL=setTimeout(look,state==='sending'?3000:8000)};POLL=setTimeout(look,3000);
   }else status();
 }
@@ -273,7 +275,7 @@ async function poll(session){if(!session||!/^cs_test_[A-Za-z0-9]+$/.test(session
   if(j.state==='failed'){ARRIVING=false;arriving(0,j.usd,'');$('inc-amt').textContent='The payment did not go through';$('inc-steps').textContent='';$('inc-note').textContent=(j.error||'')+' Nothing was taken from your vault. Ask your agent for a new link to try again.';status();return}}else{arriving(0)}}catch{}setTimeout(poll,3000,session)}
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)}catch{}});
 $('notme').onclick=async()=>{
-  if(DEAL()&&C.payment.live){takeBack($('notme'));return}
+  if(DEAL()&&O&&C.payment.live){takeBack($('notme'));return}
   if(DEAL()){
     const b=$('notme');busy(b,true);DECLINED=true;
     let said={};try{said=await post('/a/'+CODE+'/cancel',{})}catch{}

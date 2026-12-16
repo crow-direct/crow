@@ -11,7 +11,7 @@ import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type 
 import { cleanLabel } from './labels.ts';
 import { homeAt, type Pages } from './pages.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
-import { paymentState, readPayment, sendRelay, settledAsApproved, stateWithout, type DealPayment, type PaymentState, type StoredPayment } from './deal-payment.ts';
+import { nextSendMs, paymentState, readPayment, sendRelay, settledAsApproved, stateWithout, type DealPayment, type PaymentState, type StoredPayment } from './deal-payment.ts';
 import { checkLink, checkRequest, knownSellers, type CheckedLink } from './request.ts';
 import { FundGate, gateCheckout, UNSIGNED_FUND } from './fund-gate.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
@@ -36,6 +36,7 @@ export interface AppInput {
 }
 
 export type Handler = (req: Request, client: string) => Promise<Response>;
+export type App = Handler & { sendApproved(): Promise<number | null> };
 
 const HOST = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -139,7 +140,7 @@ async function loadKnownSellers(cards: string | undefined, discovery: string | u
   }
 }
 
-export async function createApp(input: AppInput): Promise<Handler> {
+export async function createApp(input: AppInput): Promise<App> {
   const env = input.env;
   envGuards(env);
   const factory = (env['RAMP_FACTORY'] as Address | undefined) ?? PINNED_FACTORY;
@@ -230,7 +231,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
     input.payments?.save(code, p);
   };
   const relayedAt = new Map<string, number>();
-  const takingBack = new Map<string, number>();
+  const stopSending = (ask: { vault: Address; deal: Hex }, at: number): void => {
+    for (const [code, p] of payments) if (p.deal.toLowerCase() === ask.deal.toLowerCase() && p.vault.toLowerCase() === ask.vault.toLowerCase()) keepPayment(code, { ...p, stoppedAt: at });
+  };
   const readDeal = async (c: CheckedLink, asker: string): Promise<DealPayment> => {
     if (!paymentModule) throw new RangeError('This server cannot read purchases, so it cannot approve this.');
     const { chainId, rules } = await owner.rules();
@@ -241,9 +244,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
     if (found.agent.toLowerCase() !== asker.toLowerCase()) throw new RangeError('This request was not signed by the agent that bought this. Nothing can be paid here.');
     return found;
   };
-  const paymentNow = async (code: string): Promise<PaymentState | 'live' | null> => {
+  const paymentNow = async (code: string, sent?: Promise<unknown>[]): Promise<PaymentState | 'live' | null> => {
     const found = book.get(code);
-    const ask = found ? checkLink(new URLSearchParams(found.query)).ask : undefined;
+    const ask = payments.get(code) ?? (found ? checkLink(new URLSearchParams(found.query)).ask : undefined);
     if (!ask) return null;
     const now = await owner.deal(ask.vault, ask.deal);
     let p = payments.get(code);
@@ -251,12 +254,28 @@ export async function createApp(input: AppInput): Promise<Handler> {
     if (!p.seen && now.approval.toLowerCase() === p.digest.toLowerCase()) keepPayment(code, (p = { ...p, seen: true }));
     const state = paymentState(p, now, await owner.signsFor(p.vault, p.agent, BigInt(p.grant)));
     if (state === 'settled') return (await settledAsApproved(p, operators)) ? 'paid' : 'settled';
-    if (['sending', 'waiting'].includes(state) && Date.now() - (takingBack.get(code) ?? 0) < 60_000) return 'taking-back';
+    const stoppedAt = payments.get(code)?.stoppedAt;
+    if (stoppedAt !== undefined && ['sending', 'waiting', 'paused', 'unseen'].includes(state)) return !p.seen || Date.now() - stoppedAt < 60_000 ? 'taking-back' : 'stands';
     if (['sending', 'waiting'].includes(state) && p.seen && Date.now() - (relayedAt.get(code) ?? 0) > 20_000) {
       relayedAt.set(code, Date.now());
-      void sendRelay(p.relay, operators, `owner-${p.digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`).catch(() => false);
+      const sending = sendRelay(p.relay, operators, `owner-${p.digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`).catch(() => false);
+      if (sent) sent.push(sending);
+      else void sending;
     }
     return state;
+  };
+  const sendApproved = async (): Promise<number | null> => {
+    const due: number[] = [];
+    const open = [...payments].filter(([, p]) => p.stoppedAt === undefined && p.view.decideBy > Date.now() / 1000);
+    for (let i = 0; i < open.length; i += 10) {
+      const sent: Promise<unknown>[] = [];
+      await Promise.all(open.slice(i, i + 10).map(async ([code, p]) => {
+        const state = await paymentNow(code, sent).catch(() => 'unknown');
+        if (!['paid', 'returned', 'settled', 'finished'].includes(state ?? '')) due.push(nextSendMs(p.approvedAt));
+      }));
+      await Promise.all(sent);
+    }
+    return due.length ? Math.min(...due) : null;
   };
   const codeFor = (given: unknown, client: string): PendingRequest => {
     limiter.check(visitorOf(client));
@@ -296,7 +315,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     return { query: str(input['query'], 'query') };
   }
 
-  return async (req: Request, client: string): Promise<Response> => {
+  const handle = async (req: Request, client: string): Promise<Response> => {
     try {
       const origin = originOf(req);
       const url = new URL(req.url);
@@ -516,21 +535,25 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const act = owner.actionOf(hash as Hex);
         const paying = asked && act?.kind === 'deal-payment' ? act.payment : undefined;
         const taking = asked && act?.kind === 'take-back';
+        const taken = taking ? checkLink(new URLSearchParams(book.get(asked)!.query)).ask : undefined;
         if (paying && book.get(asked!)?.state !== 'pending') throw new RangeError('This request was already approved. Open the link again to see what happened, or to take your approval back.');
+        let signed = false;
         const done = await owner.submit(hash as Hex, {
           authenticatorData: b64urlToBytes(str(input['authenticatorData'], 'authenticatorData')),
           clientDataJSON: new TextDecoder().decode(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))),
           signature: b64urlToBytes(str(input['signature'], 'signature')),
         }, () => {
-          if (taking) takingBack.set(asked, Date.now());
           if (!paying) return;
           book.mark(asked!, 'approved');
           keepPayment(asked!, { ...paying, approvedAt: Math.floor(Date.now() / 1000) });
+        }, () => {
+          signed = true;
+          if (taken) stopSending(taken, Date.now());
         }).catch((e: unknown) => {
           if (e instanceof SentUnknown && (paying || taking)) return null;
           if (e instanceof SentUnknown && asked) book.mark(asked, 'approved');
           if (paying && payments.get(asked!)?.digest === paying.digest && payments.get(asked!)?.seen === false) keepPayment(asked!, null);
-          if (taking) takingBack.delete(asked);
+          if (taken && signed) stopSending(taken, 0);
           throw e;
         });
         if (done === null) return send(200, { vault: paying?.vault, state: paying ? 'sending' : 'taking-back' });
@@ -568,7 +591,6 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
         if (paying) out['state'] = (await paymentNow(asked!).catch(() => 'sending')) ?? 'sending';
         if (taking) {
-          takingBack.delete(asked);
           const held = payments.get(asked);
           if (held) keepPayment(asked, { ...held, seen: true });
           out['state'] = (await paymentNow(asked).catch(() => 'taking-back')) ?? 'taken-back';
@@ -599,4 +621,5 @@ export async function createApp(input: AppInput): Promise<Handler> {
       return send(500, { type: 'error', detail: friendly(err) });
     }
   };
+  return Object.assign(handle, { sendApproved });
 }

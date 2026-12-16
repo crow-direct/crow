@@ -66,12 +66,12 @@ beforeAll(async () => { await new Promise<void>((d) => server.listen(0, '127.0.0
 afterAll(() => { server.close(); });
 beforeEach(() => { state.payee = PAYEE; state.sent = 0; state.relayed = 0; state.approval = NONE; state.stage = 8n; delete gate.wait; });
 
-async function boot() {
+async function boot(payments?: { initial: Array<[string, any]>; save(code: string, p: any): void }) {
   const { createApp } = await import('./app.ts');
   const { memoryStore } = await import('./store.ts');
   const { requestMessage } = await import('./codes.ts');
   const ops = new Map<string, any>();
-  const app = await createApp({ pages: { home: '', request: '' }, env: { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: url, RAMP_GAS_KEY: `0x${'11'.repeat(32)}`, RAMP_FACTORY: FACTORY, RAMP_TOKEN: TOKEN, RAMP_MODULE: MODULE, RAMP_ORIGIN: 'https://a.test', RAMP_DISCOVERY: 'http://127.0.0.1:1/x,http://127.0.0.1:2/x' }, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} }, pendingOps: { initial: [], save: (h, e) => void (e ? ops.set(h, e) : ops.delete(h)) } });
+  const app = await createApp({ ...(payments ? { payments } : {}), pages: { home: '', request: '' }, env: { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: url, RAMP_GAS_KEY: `0x${'11'.repeat(32)}`, RAMP_FACTORY: FACTORY, RAMP_TOKEN: TOKEN, RAMP_MODULE: MODULE, RAMP_ORIGIN: 'https://a.test', RAMP_DISCOVERY: 'http://127.0.0.1:1/x,http://127.0.0.1:2/x' }, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} }, pendingOps: { initial: [], save: (h, e) => void (e ? ops.set(h, e) : ops.delete(h)) } });
   const call = async (path: string, body: unknown, method = 'POST') => { const r = await app(new Request(`https://a.test${path}`, { method, headers: { 'content-type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}) }), '1.2.3.4'); return { status: r.status, json: await r.json() as any }; };
   const open = async (extra: Record<string, string> = {}) => {
     const query = new URLSearchParams({ action: 'pay-rejected', vault: VAULT, deal: DEAL, nonce: `0x${'05'.repeat(32)}`, until: String(UNTIL), agentSig: `0x${'1b'.repeat(65)}`, terms: Buffer.from(JSON.stringify(PRUNED)).toString('base64url'), ...extra }).toString();
@@ -81,7 +81,7 @@ async function boot() {
     return String(r.json.url).split('/a/')[1]!;
   };
   const raw = (path: string) => app(new Request(`https://a.test${path}`), '1.2.3.4');
-  return { call, open, ops, raw };
+  return { call, open, ops, raw, sendApproved: app.sendApproved };
 }
 const BATCH = parseAbi(['struct Call { address target; uint256 value; bytes data; }', 'function execute(address target, uint256 value, bytes data) payable', 'function executeBatch(Call[] calls) payable']);
 
@@ -181,6 +181,39 @@ describe('what the server says about an approval', () => {
     expect((await call('/demo/submit', { hash: p.json.hash, ...(await good(p.json.hash)) })).json).toMatchObject({ state: 'taking-back' });
     expect((await call(`/requests/${code}`, null, 'GET')).json.state).toBe('pending');
     expect((await call('/r/payment', { code })).json.state).toBe('live');
+  });
+
+  it('keeps sending an approved payment with no page open, until it is paid', async () => {
+    const kept = new Map<string, any>();
+    const save = (code: string, p: any) => void (p ? kept.set(code, p) : kept.delete(code));
+    const { call, open } = await boot({ initial: [], save });
+    const code = await open();
+    await approve(call, code);
+    const restarted = await boot({ initial: [...kept], save });
+    expect(await restarted.sendApproved()).toBe(20_000);
+    expect(state.relayed).toBe(0);
+    state.approval = DIGEST;
+    await restarted.sendApproved();
+    expect(state.relayed).toBe(1);
+    state.stage = 5n;
+    expect(await restarted.sendApproved()).toBeNull();
+    expect(state.relayed).toBe(1);
+  });
+
+  it('attack.sent-after-take-back: once the passkey signs the withdrawal, Crow never sends the payment again', async () => {
+    const kept = new Map<string, any>();
+    const save = (code: string, p: any) => void (p ? kept.set(code, p) : kept.delete(code));
+    const { call, open } = await boot({ initial: [], save });
+    const [code, other] = [await open(), await open({ nonce: `0x${'06'.repeat(32)}` })];
+    await approve(call, code);
+    state.approval = DIGEST;
+    const p = await call('/r/prepare-action', { code: other, takeBack: true });
+    await call('/demo/submit', { hash: p.json.hash, ...(await good(p.json.hash)) });
+    const restarted = await boot({ initial: [...kept].map(([c, x]) => [c, { ...x, stoppedAt: x.stoppedAt - 61_000 }]), save });
+    expect(await restarted.sendApproved()).toBeNull();
+    expect((await call('/r/payment', { code })).json.state).toBe('taking-back');
+    expect(state.relayed).toBe(0);
+    expect(kept.get(code).stoppedAt).toBeGreaterThan(0);
   });
 
   it('attack.guess-codes-on-payment: wrong codes run out of tries', async () => {
@@ -297,6 +330,32 @@ describe('page', () => {
     await clicked;
     expect(asked).toBe(0);
     expect(p.$('title').textContent).toBe('You did not pay');
+  });
+
+  it('a request that does not match offers one way out, and no question', async () => {
+    const p = page(link({ ...ORDER, deliverable: { description: 'other' } }), { '/r/check': CHECKED, '/a/brave-otter-paints-golden-lanterns/cancel': () => ({ state: 'cancelled', deal: 'taken-back' }) }, async () => CRED);
+    await run(p);
+    expect([p.$('handshake').style.display, p.$('go').style.display]).toEqual(['none', 'none']);
+    expect(shown(p)['notme']).toBe('Cancel this request');
+    await p.$('notme').onclick();
+    expect(p.$('title').textContent).toBe('You did not pay');
+  });
+
+  it('a browser too old to check the order says so, and does not blame the agent', async () => {
+    const p = page(link(ORDER), { '/r/check': CHECKED }, async () => CRED);
+    delete p.ctx.DecompressionStream;
+    await run(p);
+    expect(shown(p)['title']).toMatch(/newer browser/);
+    expect(p.$('go').style.display).toBe('none');
+  });
+
+  it.each(['sending', 'waiting', 'paused', 'unseen', 'taking-back', 'stands'])('never tells the owner both to close the page and to keep it open: %s', async (is) => {
+    const p = page('', { '/r/check': async () => ({ ...(await CHECKED()), state: is }) }, async () => CRED);
+    const { REQUEST_PAGE } = await import('./request-page.ts');
+    vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(REQUEST_PAGE)![1]!, p.ctx);
+    await vi.waitFor(() => expect(shown(p)['out']).toMatch(/Open the same link/));
+    expect(shown(p)['out']).not.toMatch(/page is open|page keeps/);
+    if (is === 'waiting') expect(shown(p)['out']).toMatch(/keeps trying until .* even if you close this page/);
   });
 
   it('never says the file opens when the judges could not say so', async () => {

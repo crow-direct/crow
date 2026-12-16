@@ -169,7 +169,7 @@ export interface OwnerChain {
   walletOf(publicKey: { x: bigint; y: bigint }): Promise<Address>;
   prepare(account: Address, vault: Address, action: Action): Promise<Prepared>;
   setup(publicKey: { x: bigint; y: bigint }, request: SetupRequest): Promise<Prepared>;
-  submit(hash: Hex, assertion: Assertion, onSent?: () => void): Promise<Submitted>;
+  submit(hash: Hex, assertion: Assertion, onSent?: () => void, onSigned?: () => void): Promise<Submitted>;
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
   principalOf(vault: Address): Promise<Address>;
@@ -562,7 +562,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       return { hash: hold(op, entry), display };
     },
 
-    async submit(hash, assertion, onSent) {
+    async submit(hash, assertion, onSent, onSigned) {
       const p = pending.get(hash);
       if (!p) throw new RangeError('This approval is unknown or already used.');
       if (Date.now() > p.expires) {
@@ -578,6 +578,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       }
       if (pending.get(hash) !== p) throw new RangeError('This approval is unknown or already used.');
       keep(hash, null);
+      onSigned?.();
       await ensureFunded(op.sender, need);
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
       const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas });
