@@ -3,6 +3,7 @@ import type { FilesFetch, FilesResult, StoreRead } from '@holdback/judgment';
 
 export const FILES_LOOK_AGAIN_MS = 10_000;
 export const FILES_SECOND_LOOK_MS = 60_000;
+export const FILES_POLL_MS = 5_000;
 
 export interface FilesMiss {
   detail: string;
@@ -15,11 +16,18 @@ export type FilesState =
   | { kind: 'missing'; miss: FilesMiss }
   | { kind: 'wrong-length'; miss: FilesMiss }
   | { kind: 'no-answer' }
+  | { kind: 'given-up' }
   | { kind: 'fetching' };
+
+export interface FetchStarts {
+  begin(id: Hex32): Promise<boolean>;
+  end(id: Hex32): Promise<void>;
+}
 
 interface Entry {
   id: Hex32;
   endsAt: number;
+  notBefore: number;
   fetch: FilesFetch | null;
   state: FilesState;
   stateTaken: number;
@@ -32,6 +40,7 @@ export interface FileLaneOptions {
   read: StoreRead;
   readTimeoutMs: number;
   now: () => number;
+  starts?: FetchStarts;
   background?: (work: Promise<void>) => void;
 }
 
@@ -46,20 +55,38 @@ export class FileLane {
   look(key: string, want: { id: Hex32; endsAt: number; notBefore: number; start: () => FilesFetch }): FilesState {
     let entry = this.#entries.get(key);
     if (!entry) {
-      entry = { id: want.id, endsAt: want.endsAt, fetch: want.start(), state: { kind: 'fetching' }, stateTaken: 0, lookedAt: -Infinity, running: null, stop: new AbortController() };
+      entry = { id: want.id, endsAt: want.endsAt, notBefore: want.notBefore, fetch: want.start(), state: { kind: 'fetching' }, stateTaken: 0, lookedAt: -Infinity, running: null, stop: new AbortController() };
       this.#entries.set(key, entry);
     }
     const now = this.#o.now();
     const due = now - entry.lookedAt >= FILES_LOOK_AGAIN_MS || (entry.lookedAt < want.notBefore && now >= want.notBefore);
-    if (entry.state.kind !== 'settled' && !entry.running && due) this.#run(entry, now, want.notBefore);
+    if (entry.state.kind !== 'settled' && entry.state.kind !== 'given-up' && !entry.running && due) this.#run(entry, now, want.notBefore);
     return entry.running && entry.fetch && entry.fetch.taken !== entry.stateTaken ? { kind: 'fetching' } : entry.state;
   }
 
   #run(entry: Entry, at: number, notBefore: number): void {
     entry.lookedAt = at;
-    const work = this.#fetch(entry, at, notBefore).finally(() => (entry.running = null));
+    const work = this.#counted(entry, at, notBefore).finally(() => (entry.running = null));
     entry.running = work;
     this.#o.background?.(work);
+  }
+
+  async #counted(entry: Entry, at: number, notBefore: number): Promise<void> {
+    const { starts } = this.#o;
+    try {
+      if (starts && !(await starts.begin(entry.id))) {
+        entry.state = { kind: 'given-up' };
+        return;
+      }
+    } catch {
+      entry.state = { kind: 'no-answer' };
+      return;
+    }
+    try {
+      if (entry.fetch) await this.#fetch(entry, at, notBefore);
+    } finally {
+      await starts?.end(entry.id).catch(() => undefined);
+    }
   }
 
   async #fetch(entry: Entry, at: number, notBefore: number): Promise<void> {
@@ -101,6 +128,18 @@ export class FileLane {
   prune(): void {
     const now = this.#o.now();
     for (const [key, e] of this.#entries) if (now >= e.endsAt) this.#remove(key, e);
+  }
+
+  dueIn(): number | null {
+    const now = this.#o.now();
+    const waits = [...this.#entries.values()].flatMap((e) => {
+      if (e.running) return [FILES_POLL_MS];
+      if (e.state.kind === 'settled') return [0];
+      if (e.state.kind === 'given-up') return [];
+      if (now < e.notBefore) return e.state.kind === 'no-answer' ? [FILES_SECOND_LOOK_MS] : [];
+      return [Math.max(0, e.lookedAt + FILES_LOOK_AGAIN_MS - now)];
+    });
+    return waits.length > 0 ? Math.min(...waits) : null;
   }
 
   get size(): number {

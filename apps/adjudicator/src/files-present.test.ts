@@ -234,7 +234,7 @@ describe('how many file deals it takes', () => {
     const plain = offer([ORDER], 2);
     const report = await d.a.runOnce();
     expect(report.accepted).toEqual([plain]);
-    expect(report.declined).toEqual([{ commitmentId: second, reason: expect.stringContaining('already has 1 deals with files open') }]);
+    expect(report.declined).toEqual([{ commitmentId: second, reason: expect.stringContaining('already has 1 deal with files open') }]);
     d.s.fund(d.c.id);
     await d.s.deliver(d.c.id, JSON.stringify({ order: 7, files: d.w.list }), [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })), (x) => ({ ...x, plaintextMime: 'application/json' }));
     expect((await turn(d.a)).decided[0]!.outcome).toBe('accept');
