@@ -1,4 +1,4 @@
-import { parseSignedVerdict, parseVerdictReceipt, parseVerdictView, verdictNotesOf, verdictSeedOf, verifySignedVerdict, type Hex32, type SignedVerdictFile } from '@holdback/core';
+import { parseSignedVerdict, parseVerdictReceipt, parseVerdictView, readVerdictReceipt, readVerdictView, verdictNotesOf, verdictSeedOf, verifySignedVerdict, type Hex32, type SignedVerdictFile } from '@holdback/core';
 import { checkDraw } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
 import { accepted, BUYER, counted, deskOf, JUDGE, judged, NOW, SELLER, signedTerms, STRANGER, termsFor, tokenOf, withWork } from './_verdicts.js';
@@ -219,6 +219,10 @@ describe('attack.impossible-date-stored-verdict-terms (crow#1255)', () => {
     expect(await desk.post(stored.post)).toMatchObject({ ok: true, value: { state: 'accepted' } });
     const { view } = await judged(desk, stored, GOOD);
     expect(view.verdicts[0]!.verdict.outcome).toBe('accept');
+    const served = { ...view, acceptance: { ...view.acceptance, acceptedAt: OLD } };
+    expect([parseVerdictView(served).ok, readVerdictView(served).ok]).toEqual([false, true]);
+    const receipt = { termsId: a.id, state: 'accepted', acceptance: { ...a.acceptance, acceptedAt: OLD } };
+    expect([parseVerdictReceipt(receipt).ok, readVerdictReceipt(receipt).ok]).toEqual([false, true]);
     expect(await verifySignedVerdict(fileOf(stored, view), { adjudicator: JUDGE.address })).toEqual({ ok: true, value: true });
   });
 });

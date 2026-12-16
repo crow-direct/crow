@@ -3,8 +3,7 @@ import { DRAND_QUICKNET_CHAIN_HASH } from './beacon.js';
 import { tokenAmount } from './money/index.js';
 import { problem, type Problem } from './problem.js';
 import { err, ok, type Result } from './result.js';
-import { instant, toTimestamp } from './timing.js';
-import { plainValidators, signedValidators, type SchemaValidator } from './validators.js';
+import { plainValidators, signedValidators, storedValidators, type SchemaValidator } from './validators.js';
 import type {
   AdjudicatorRegistration,
   AgentRegistration,
@@ -80,12 +79,13 @@ function messageError(validators: Record<string, SchemaValidator>, value: unknow
   return own(value) ? undefined : errorText(own.errors?.[0]);
 }
 
-function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string | undefined, label = key): Parser<T> {
+function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string | undefined, label = key, stored = false): Parser<T> {
   const validators = signed ? signedValidators : plainValidators;
-  const validate = Object.hasOwn(validators, key) ? validators[key] : undefined;
-  if (!validate) throw new Error(`spec/schemas/${key}.schema.json not found`);
+  const strict = Object.hasOwn(validators, key) ? validators[key] : undefined;
+  if (!strict) throw new Error(`spec/schemas/${key}.schema.json not found`);
   const name = label;
   return (json) => {
+    const validate = stored ? storedValidators()[key]! : strict;
     let copy: unknown;
     try {
       copy = structuredClone(json);
@@ -103,31 +103,7 @@ function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string
 }
 
 export const parseRules = <T>(key: string, label: string, extra?: (value: T) => string | undefined): Parser<T> => parserFor<T>(key, true, extra, label);
-
-const LOOSE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-
-function realTimes(v: unknown): unknown {
-  if (typeof v === 'string') {
-    const ms = LOOSE_TIME.test(v) ? instant(v) : undefined;
-    return ms === undefined ? v : toTimestamp(ms);
-  }
-  if (Array.isArray(v)) return v.map(realTimes);
-  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, realTimes(x)]));
-  return v;
-}
-
-export const readAgain = <T>(parse: Parser<T>): Parser<T> => (json) => {
-  let copy: unknown;
-  let respelled: unknown;
-  try {
-    copy = structuredClone(json);
-    respelled = realTimes(copy);
-  } catch {
-    return parse(json);
-  }
-  const r = parse(respelled);
-  return r.ok ? ok(copy as T) : r;
-};
+export const readRules = <T>(key: string, label: string, extra?: (value: T) => string | undefined): Parser<T> => parserFor<T>(key, true, extra, label, true);
 
 export function repeatedCheckId(checks: ReadonlyArray<{ id: string }> | undefined): string | undefined {
   const seen = new Set<string>();
@@ -221,16 +197,17 @@ export const parseAppeal = parserFor<Appeal>('appeal', true);
 export const parseClub = parserFor<Club>('club', false, clubRules);
 export const parseCommitmentState = parserFor<CommitmentStateView>('commitment-state', false);
 export const parseAnyCommitment = parserFor<AnyCommitment>('commitment', true, commitmentRules);
-export const parseCommitment: Parser<Commitment> = (json) => {
-  const r = parseAnyCommitment(json);
+const plaintextOf = (parse: Parser<AnyCommitment>): Parser<Commitment> => (json) => {
+  const r = parse(json);
   if (r.ok && 'privateTerms' in r.value) return err(problem('invalid_terms', 'commitment: this reader needs the plaintext bodies; open privateTerms first (ADR-0024)'));
   return r as Result<Commitment, Problem>;
 };
-export const readCommitment = readAgain(parseCommitment);
+export const parseCommitment = plaintextOf(parseAnyCommitment);
+export const readCommitment: Parser<Commitment> = plaintextOf(readRules<AnyCommitment>('commitment', 'commitment', commitmentRules));
 export const parseDisclosure = parserFor<DisclosureBody>('disclosure', true);
 export const parseProjection = parserFor<SettlementProjection>('projection', false);
 export const parseDelivery = parserFor<Delivery>('delivery', true, (d) => unlockRule(d.encryptedKeys));
-export const readDelivery = readAgain(parseDelivery);
+export const readDelivery = readRules<Delivery>('delivery', 'delivery', (d) => unlockRule(d.encryptedKeys));
 export const parseEvent = parserFor<SettlementEvent>('event', false);
 export const parseJudgeVerdict = parserFor<JudgeVerdict>('judge-verdict#prose', false, undefined, 'judge-verdict');
 export const parseCodedJudgeVerdict = parserFor<CodedJudgeVerdict>('judge-verdict#coded', false, undefined, 'judge-verdict');

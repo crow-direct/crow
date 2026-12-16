@@ -1,7 +1,6 @@
 import {
   realInstant,
   deliveryHash,
-  parseDelivery,
   parseCommitment,
   plusSeconds,
   wholeSecond,
@@ -45,6 +44,7 @@ import {
   PHASE_ONE_NO_APPEAL,
 } from '@holdback/core';
 import { validateCheck, type JudgmentCheck } from '@holdback/judgment';
+import { deliveryIn } from './delivery-reader.js';
 import type { ApiProblem } from './problems.js';
 import { checksOnlyTerms, completeTerms, defaultTerms, type AdjudicatorSlate, type RelativeTiming, type TermsDraft } from './terms.js';
 import { amountTokenRefusal, tokenRefusal, type AcceptedToken } from './token.js';
@@ -657,7 +657,7 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
 
 function lateDeliveryIn(c: AnyCommitment, v: unknown): Delivery | undefined {
   if (v === undefined) return undefined;
-  const r = parseDelivery(v);
+  const r = deliveryIn(v);
   if (!r.ok) return bad(`delivery is the seller-signed delivery you hold (delivery.schema.json): ${r.error.detail}`, 'delivery');
   const d = r.value;
   if (lc(d.commitmentId) !== lc(c.id)) bad(`delivery is for ${d.commitmentId}, not ${c.id}`, 'delivery.commitmentId');

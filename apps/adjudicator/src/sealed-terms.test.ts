@@ -196,3 +196,28 @@ describe('attack.impossible-date-sealed-deal (crow#1255): a private deal stored 
     expect(decided).toHaveLength(1);
   });
 });
+
+describe('what the reader of stored terms still holds (crow#1255)', () => {
+  it('attack.sealed-text-skips-its-limit: declines a private offer whose criterion is a time with 5,000 zeros', async () => {
+    const s = new TestSettlement();
+    const { adj, calls } = bench(A, 'bench-a', s);
+    const long = { ...ACCEPTANCE, rubric: { ...ACCEPTANCE.rubric, criteria: [{ ...ACCEPTANCE.rubric.criteria[0]!, description: `2027-03-01T00:00:00.${'0'.repeat(5_000)}Z` }] } };
+    s.offer((await sealedOffer(adj, { acceptance: long })).c);
+    expect((await adj.runOnce()).accepted).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('attack.last-second-of-9999: accepts and judges a private deal whose last date falls in year 10000 in UTC', async () => {
+    const s = new TestSettlement();
+    const { adj } = bench(A, 'bench-a', s);
+    bench(B, 'bench-b', s);
+    bench(C, 'bench-c', s);
+    const { c, id } = await sealedOffer(adj, { timing: { fallbackBy: '9999-12-31T23:59:59-00:01' } });
+    s.offer(c);
+    expect((await adj.runOnce()).accepted).toEqual([id]);
+    s.fund(id);
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(id, CSV, readersOf([A, B, C, BUYER]));
+    expect((await adj.runOnce()).decided).toHaveLength(1);
+  });
+});
