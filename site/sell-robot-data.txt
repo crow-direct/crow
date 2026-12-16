@@ -67,7 +67,7 @@ Work in a new folder with fresh copies of the tool and the templates, so the pra
 
 1. Copy `signed.json` to `my-run.json` and edit it, as "Change them for your run" in robot-terms.txt says. Put in your key's fingerprint, the order number and the buyer's limits. The table under "Agree the checks" in the buyer's page says which check holds each line of the order.
 2. Set `price` for the whole run in base units: `"25000000"` is 25.00 tUSDC. One deal has one price. To sell ten runs, make ten deals. The buyer pays the judge's fee on top, 1.00 tUSDC today, so leave room for it under the buyer's limit.
-3. Print the terms and read them with whoever can decide for your lab, the licence lines above all. Buyers see the same print, so clear each WARNING or be ready to explain it. They are a draft that no lawyer has reviewed.
+3. Print the terms and read them with whoever can decide for your lab, the licence lines above all. Buyers see the same print, so clear every WARNING: the buyer's page says not to pay for an offer that has one. They are a draft that no lawyer has reviewed.
 
    ```sh
    node robot-run.mjs terms my-run.json
@@ -78,7 +78,7 @@ Work in a new folder with fresh copies of the tool and the templates, so the pra
    node ~/.crow/setup.mjs seller --name my-run --template "$PWD/my-run.json" --file "$PWD/delivery.json" --payout this-key
    ```
 
-   Its last line suggests `list` and `first-deal`. Skip both here: Crow's test buyer does not take the signature, time and route checks, and `list` is optional.
+   Its first line suggests `list` and `first-deal`. Skip both here: Crow's test buyer does not take the signature, time and route checks, and `list` is optional.
 
 In a real deal a failed check refunds the price to the buyer, and you cannot deliver again. So fix every failure now, then run the same command again: it takes the new files.
 
@@ -92,8 +92,8 @@ In a real deal a failed check refunds the price to the buyer, and you cannot del
    node ~/.crow/setup.mjs publish --name my-run --offer-id run-0001
    ```
 
-   It prints the terms and exits 3, with nothing sent.
-2. **On the person's yes,** run the same command again with the flags in its `approve` field in place of `--offer-id`. Worked: the last line has `"step":"publish","ok":true`.
+   It prints one long line of JSON and exits 3, with nothing sent. For a person, print the same terms with `node robot-run.mjs terms my-run.json`. To end the offer sooner than 30 days, add a date, such as `--expires 2027-01-05T00:00:00Z`.
+2. **On the person's yes,** run the same command again with the flags in its `approve` field in place of the ones you gave. Worked: the last line has `"step":"publish","ok":true`.
 3. **Put the card online.** That line's `card` names a file, `agent.json`. Serve it at a fixed `https` address with no redirect; any static web host will do. Serve only that file, never the seller folder, which holds your key. Then fetch the address with curl: it must print the same JSON.
 4. **Send the buyer** the card's address, the offer ID, the address in `seller` (not the one in `key`) and your recorder key's fingerprint. Give the last two by a second channel, such as a call, so that a forged message is noticed.
 5. **Leave it.** The offer carries the encrypted run, so a deal completes while your machine is off. To see your sales, with your `seller` address:

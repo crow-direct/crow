@@ -268,6 +268,9 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
     flat.run = changed((r) => { r.extra = { a: t(run).q1_mdeg, b: t(run).q2_mdeg }; for (const q of ['q1_mdeg', 'q2_mdeg']) t(r)[q] = t(r)[q].map(() => 0); });
     expect(failed({ ...signed, checks }, flat)).toEqual([]);
     expect(short).toMatch(/^3 WARNINGS, listed below/);
+    expect(short).toContain('So an unsigned run can stand beside a text the seller did sign.');
+    expect(tool('terms', 'their.json').status).toBe(1);
+    expect(tool('terms', 'mine.json').status).toBe(0);
     for (const name of ['run.additionalProperties', 'signature.message.jsonEquals', 'route.series']) expect(short).toContain(`WARNING: ${name}`);
   });
 

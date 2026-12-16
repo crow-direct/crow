@@ -97,13 +97,21 @@ function published(checks, warn) {
   for (const [id, make] of Object.entries(others)) if (check(id).id) want.push(make()); else warn(`there is no check "${id}"`);
   return want;
 }
+// What a changed rule lets a seller do. The first that fits the changed place is printed with it.
+const MEANS = [
+  [/additionalProperties$/, 'the file may carry fields nobody agreed on'],
+  [/jsonEquals$/, 'an unsigned run can stand beside a text the seller did sign'],
+  [/^signature\./, 'the signature may not cover this run'],
+  [/\.required$/, 'something agreed may be missing, or its check may be ignored'],
+  [/\.series/, "the check may read other numbers than the run's own"],
+];
 // Lists whose order says nothing are sorted before they are compared.
 const ordered = (x, at) => (Array.isArray(x) && /\.required$|^lengths\.series$/.test(at) ? x.map(json).sort() : x);
 function differences(want, got, at) {
   [want, got] = [ordered(want, at), ordered(got, at)];
   const open = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
   if (open(want) && open(got)) return [...new Set([...Object.keys(want), ...Object.keys(got)])].flatMap((name) => differences(Object.hasOwn(want, name) ? want[name] : undefined, Object.hasOwn(got, name) ? got[name] : undefined, `${at}.${name}`));
-  return isDeepStrictEqual(want, got) ? [] : [`${at.replace(/^record\.schema\.properties\./, '').replaceAll('.properties.', '.')} is ${got === undefined ? 'missing' : json(got)}; the template has ${want === undefined ? 'nothing there' : json(want)}`];
+  return isDeepStrictEqual(want, got) ? [] : [`${at.replace(/^record\.schema\.properties\./, '').replaceAll('.properties.', '.')} is ${got === undefined ? 'missing' : json(got)}; the template has ${want === undefined ? 'nothing there' : json(want)}. ${MEANS.find(([place]) => place.test(at))?.[1].replace(/^/, 'So ') ?? 'So this rule is not the published one'}.`];
 }
 
 function terms() {
@@ -137,12 +145,13 @@ function terms() {
   };
   const short = (c) => { try { return words[c.type](c); } catch { return ['not a check this tool can put in words: read it below']; } };
   const found = [...new Set(warnings)];
+  if (found.length) process.exitCode = 1;
   print([
     ...(found.length ? [`${found.length} ${found.length === 1 ? 'WARNING' : 'WARNINGS'}, listed below: these are not the published checks.`, ''] : []),
     `Price: ${tokens(price?.amount ?? price)}${fees ? `. You pay in all: ${tokens(fees.total.amount)}` : ', plus the judge\'s fee'}`,
     ...(seller ? [`Seller: ${seller}. Paid to: ${sellerPayoutAddress}`, `Judges: ${Object.entries(adjudicators ?? {}).map(([role, address]) => `${role} ${address}`).join(', ')}`] : []),
     ...Object.entries(timeline ?? {}).map(([name, t]) => `${name}: ${t.at} (${t.fromNow})`),
-    '', "The seller's description:", ...quote(String(deliverable.description)),
+    '', "The seller's description, which nobody enforces. The checks below decide:", ...quote(String(deliverable.description)),
     '', 'The checks, in short:', ...checks.flatMap((c) => short(c).map((line) => `${c?.id}${c?.required === true ? '' : ' (NOT REQUIRED)'}: ${line}`)),
     '', 'Warnings:', ...(found.length ? found.map((line) => `WARNING: ${line}`) : ['None. The checks are the published signed.json with the values above.']),
     ...(/"order_number":\{"const":"0{31}1"/.test(json(checks)) ? ['NOTE: this is the order number of the public example, not one a buyer made.'] : []),

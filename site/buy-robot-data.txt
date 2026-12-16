@@ -87,7 +87,7 @@ Every check must say `"required": true`. No check can tell a good demonstration 
    ```
 
    `CROW_SELLER` makes the tool refuse an offer from any other seller. The most you pay covers the price and the judge's fee: `6000000` for a price of 5.00 tUSDC and a fee of 1.00 tUSDC. Worked: the first command exits 3 and ends with an approve command, and nothing is signed or paid. The second prints the terms in plain words, and a WARNING for each check that is not the published one. A payout address that differs from the seller's is normal: check only that the seller's is the one you confirmed.
-4. **Read the warnings first.** A changed or missing rule can let a wrong file through, however good the description sounds. Do not pay for an offer with a warning unless the seller has explained it and you accept what it lets through.
+4. **Read the warnings first.** A changed or missing rule can let a wrong file through, however good the description sounds. Do not pay for an offer with a warning: ask the seller for the published rule. The one exception is a missing `route` or `start-end` that your order did not ask for.
 5. **Compare each row of the table above with your order.** Go by the checks, not by the description, which is the seller's text. Read the licence lines too. They are a draft no lawyer has reviewed, so have yours read them before you rely on them.
 
 **Do not approve if anything differs, or if the offer says nothing about something you asked for.** A check stricter than you asked for is fine. Otherwise ask the seller for a new offer, and name the rows that differ. An offer you do not approve costs nothing and lapses. If the tool notes that the order number is the public example's, you would be paying for a file that anyone can make for free.
