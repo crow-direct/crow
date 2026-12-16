@@ -1,0 +1,163 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { wholeSecond, type Address } from '@holdback/core';
+import type { Hex } from 'viem';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EvmSettlement } from './evm-settlement.js';
+import { LIVE_ABIS, LiveChain } from './live.js';
+import { ChainSync, LOG_RANGE, type Cursor } from './sync.js';
+import { evmCast, evmGenesis, EvmDeal, testActor } from './testing.js';
+import { anvilAvailable, EvmWorld } from './world.js';
+
+const root = join(import.meta.dirname, '..', '..', '..');
+const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+
+describe('a long idle gap is read in steps that are kept (crow#1304)', () => {
+  const RULES = `0x${'b'.repeat(40)}` as Address;
+  const hash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
+  const stub = (head: bigint, blockMs: number, logAt?: bigint) => {
+    let calls = 0;
+    const world = {
+      blockMs, deployment: { rules: RULES, fromBlock: 1n }, abis: LIVE_ABIS,
+      publicClient: {
+        getBlockNumber: async () => head,
+        getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({ timestamp: 0n, hash: hash(blockNumber) }),
+        getTransaction: async ({ hash: h }: { hash: Hex }) => ({ hash: h, from: RULES, to: RULES, input: '0x' }),
+        getTransactionReceipt: async ({ hash: h }: { hash: Hex }) => ({ blockNumber: BigInt(h), gasUsed: 1n, logs: [] }),
+        request: async ({ params }: { params: [{ fromBlock: Hex; toBlock: Hex }] }) => {
+          calls++;
+          return logAt !== undefined && logAt >= BigInt(params[0].fromBlock) && logAt <= BigInt(params[0].toBlock) ? [{ address: RULES, topics: [hash(1n), hash(7n)], blockNumber: `0x${logAt.toString(16)}`, transactionIndex: '0x0', transactionHash: hash(logAt) }] : [];
+        },
+      },
+    };
+    const evm = { world, eventCount: () => 0, now: () => '2027-01-04T12:00:00Z', follows: () => true, applied: () => false, dealsIn: () => [], matches: () => true, stage: async () => ({ stage: 'Held' }), observe: async (txs: unknown[]) => ({ applied: txs.length, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
+    return { evm, calls: () => calls };
+  };
+  const at = (n: bigint): Cursor => ({ block: n.toString(), hash: hash(n) });
+
+  it('thirty idle days on Base: at most 20 searches a step, and the position moves with each', async () => {
+    const { evm, calls } = stub(13_000_000n, 200);
+    const sync = new ChainSync(evm, at(40_000n));
+    const steps: string[] = [];
+    for (let r = await sync.read(); r; r = await sync.read()) {
+      steps.push(r.cursor.block);
+      sync.commit(r.cursor);
+      if (!r.report.more) break;
+    }
+    expect(steps.length).toBeGreaterThan(10);
+    expect(calls()).toBeLessThanOrEqual(steps.length * 20);
+    expect(steps.at(-1)).toBe('13000000');
+  });
+
+  it('a step that touches a deal is never skipped over', async () => {
+    const { evm } = stub(13_000_000n, 200, 6_000_000n);
+    const sync = new ChainSync(evm, at(40_000n));
+    let applied = 0;
+    for (let i = 0; i < 20; i++) {
+      const r = await sync.read();
+      if (!r) break;
+      applied += r.report.applied;
+      sync.commit(r.cursor);
+      if (!r.report.more) break;
+    }
+    expect(applied).toBe(1);
+    expect(sync.cursor!.block).toBe('13000000');
+  });
+
+  it('a gap Ethereum Sepolia can have is read in one pass, as before', async () => {
+    const { evm } = stub(18n * LOG_RANGE, 12_000);
+    expect((await new ChainSync(evm, at(40_000n)).read())!.report.more).toBeUndefined();
+  });
+});
+
+describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  let anvil: EvmWorld;
+  let chain: LiveChain;
+  let skew = 0;
+  const wall = () => Date.now() + skew;
+  const cast = evmCast();
+  let genesis: Awaited<ReturnType<typeof evmGenesis>>;
+  beforeAll(async () => {
+    anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc' });
+    const d = anvil.deployment;
+    chain = new LiveChain({
+      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin) },
+      rpcUrls: [anvil.rpcUrl], relayerKey: testActor('rewrite-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50,
+    });
+    for (const l of chain.lanes) await anvil.rpc('anvil_setBalance', [l.address, '0x56bc75e2d63100000']);
+    genesis = await evmGenesis({ cast, token: d.token.toLowerCase(), chainId: anvil.chainId, rules: d.rules, start: wholeSecond(Date.now()), buyer: 0n });
+    await chain.mint(cast.buyer.address, 10n ** 12n);
+  }, 180_000);
+  afterAll(async () => {
+    await anvil?.stop();
+  });
+
+  async function released(tag: string) {
+    const s = await EvmSettlement.restore(chain, { ...genesis.genesis, simSeed: `0x${'00'.repeat(32)}` }, undefined, wall);
+    const head = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    const sync = new ChainSync(s, { block: head.toString(), hash: (await chain.publicClient.getBlock({ blockNumber: head })).hash! });
+    const deal = new EvmDeal(s, cast, genesis.club, tag);
+    const submit = async (sub: Parameters<EvmSettlement['submit']>[0]) => {
+      const r = await s.submit(sub, { via: 'op-1' });
+      if (!r.ok) throw new Error(`${r.problem.type}: ${r.problem.detail}`);
+      return r;
+    };
+    for (const step of [() => deal.offer(), () => deal.accept(), () => deal.agreeAndFund(), () => deal.deliver()]) await submit(await step());
+    const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+    const done = await submit(await deal.decide('primary', 'accept'));
+    await sleep(500);
+    await sync.pass();
+    const tx = done.events.map((e) => e.payload['tx']).find(Boolean) as Hex;
+    const raw = await anvil.rpc<Hex>('eth_getRawTransactionByHash', [tx]);
+    expect((await s.state(deal.id))!.escrowState).toBe('Released');
+    const top = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    expect(await anvil.rpc<boolean>('evm_revert', [snapshot])).toBe(true);
+    const past = async () => {
+      while ((await chain.publicClient.getBlockNumber({ cacheTime: 0 })) <= top + 1n) await sleep(100);
+    };
+    return { s, sync, deal, raw, past };
+  }
+
+  it('a release that a rewrite removed: the operator shows what the contract holds once a minute has passed', async () => {
+    const { s, sync, deal, past } = await released('rewrite-removed');
+    await past();
+    expect((await s.stage(deal.id)).stage).toBe('Delivered');
+    expect(s.openDeals().recent).toBe(1);
+    expect((await sync.pass())!.rewritten).toBe(true);
+    expect(sync.suspected()).toBe(1);
+    skew += 61_000;
+    await sleep(500);
+    expect((await sync.pass())!.behind).toBe(1);
+    expect(s.behindStage(deal.id)).toEqual({ stage: 'Delivered' });
+    expect(s.lag(deal.id)).toMatch(/Delivered/);
+  }, 120_000);
+
+  it('a release that a rewrite moved to a later block stays Released', async () => {
+    const { s, sync, deal, raw, past } = await released('rewrite-moved');
+    await past();
+    await sync.pass();
+    expect(sync.suspected()).toBe(1);
+    await anvil.rpc('eth_sendRawTransaction', [raw]);
+    await sleep(1_000);
+    skew += 61_000;
+    expect((await sync.pass())!.behind).toBe(0);
+    expect([sync.suspected(), s.behindStage(deal.id), (await s.state(deal.id))!.escrowState]).toEqual([0, null, 'Released']);
+  }, 120_000);
+
+  it('a restart after the rewrite finds it too', async () => {
+    const { s, deal, past } = await released('rewrite-restart');
+    await past();
+    const { books, events, mandates } = s.drain();
+    const again = await EvmSettlement.restore(chain, { ...genesis.genesis, simSeed: `0x${'00'.repeat(32)}` }, { books, events, mandates }, wall);
+    const head = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    const sync = new ChainSync(again, { block: head.toString(), hash: (await chain.publicClient.getBlock({ blockNumber: head })).hash! });
+    await sleep(500);
+    await sync.pass();
+    expect(sync.suspected()).toBe(1);
+    skew += 61_000;
+    await sleep(500);
+    await sync.pass();
+    expect(again.behindStage(deal.id)).toEqual({ stage: 'Delivered' });
+  }, 120_000);
+});

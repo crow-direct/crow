@@ -151,6 +151,7 @@ const PASS_MS = 1000;
 const CHAIN_PASS_MS = 2000;
 const SLOWEST_PASS_MS = 60_000;
 const CURSOR_EVERY_BLOCKS = 300n;
+const IDLE_READS_PER_PASS = 10;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
 const TIMEOUTS_PER_DAY = 200;
@@ -1102,18 +1103,24 @@ export class PublicWorld {
   private async syncChain(): Promise<void> {
     const l = this.live!;
     try {
-      const r = await l.sync.read();
-      if (!r) return;
-      await this.persist();
-      if (r.report.logs > 0 || !l.cursor || BigInt(r.cursor.block) - BigInt(l.cursor.block) >= CURSOR_EVERY_BLOCKS) {
-        await this.telemetry.storage.put({ cursor: r.cursor });
-        l.cursor = r.cursor;
-      }
-      l.sync.commit(r.cursor);
-      l.lastSync = r.report;
+      for (let i = 0; i < IDLE_READS_PER_PASS; i++) if (!(await this.syncOnce(l))) return;
     } catch (e) {
       this.o.onError?.(e as Error);
     }
+  }
+
+  private async syncOnce(l: LiveWorld): Promise<boolean> {
+    const r = await l.sync.read();
+    if (!r) return false;
+    if (r.report.rewritten) this.o.onError?.(new Error(`the chain was rewritten below block ${r.cursor.block}: this pass reads the last half hour again and checks each deal settled in it`));
+    await this.persist();
+    if (r.report.logs > 0 || !l.cursor || BigInt(r.cursor.block) - BigInt(l.cursor.block) >= CURSOR_EVERY_BLOCKS) {
+      await this.telemetry.storage.put({ cursor: r.cursor });
+      l.cursor = r.cursor;
+    }
+    l.sync.commit(r.cursor);
+    l.lastSync = r.report;
+    return r.report.more === true;
   }
 
   private async recoverLanes(): Promise<void> {
