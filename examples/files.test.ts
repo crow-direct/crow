@@ -36,6 +36,11 @@ const CHECK = { id: 'files', type: 'files_present', required: true, list: '/file
 
 const newWorld = () => startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
 
+const freshWorld = async () => {
+  await world.close();
+  world = await newWorld();
+};
+
 beforeAll(async () => {
   store = await lockedStore();
   world = await newWorld();
@@ -222,6 +227,8 @@ async function bought(tool: 'buy' | 'take') {
 }
 
 describe('after the operators delete the terms of a finished deal (ADR-0058)', () => {
+  beforeAll(freshWorld);
+
   it.each(['buy', 'take'] as const)('a buyer in a folder of their own opens the files where %s.mjs saved the work', async (tool) => {
     const b = await bought(tool);
     const r = await run(['open', b.work, 'got'], {}, b.home);
@@ -266,17 +273,14 @@ describe('after the operators delete the terms of a finished deal (ADR-0058)', (
 
   it('refuses another deal\'s work, by the hash the operators recorded', async () => {
     const b = await bought('buy');
-    writeFileSync(b.work, readFileSync(b.work, 'utf8').replace('{', '{ '));
+    writeFileSync(b.work, `${readFileSync(b.work, 'utf8')} `);
     expect(await run(['open', b.work, 'got'], {}, b.home)).toMatchObject({ code: 1, out: expect.stringContaining('is not the file that was delivered in this deal') });
     expect(existsSync(join(b.home, 'got'))).toBe(false);
   }, 60_000);
 });
 
 describe('an operator that lies', () => {
-  beforeAll(async () => {
-    await world.close();
-    world = await newWorld();
-  });
+  beforeAll(freshWorld);
 
   it('cannot pass made-up checks off as the terms of the deal', async () => {
     const { id } = await fundedDeal();
