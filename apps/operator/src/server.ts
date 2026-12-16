@@ -52,7 +52,7 @@ import { commitmentIdOf, operationOf, previewSubmission, submissionKeys, submiss
 import type { PolicyContext, RelayPolicy } from './policy.js';
 import { MAX_PARTY_SIGNATURE_BYTES, NothingSent, oversizedPartySignature, type DryRunSubmission, type Settlement, type SubmitResult } from '@holdback/settlement';
 import { privateKeyToAccount } from 'viem/accounts';
-import type { Sha256, Signature, Timestamp, TokenAmount } from '@holdback/core';
+import type { Sha256, Signature, SignerCheck, Timestamp, TokenAmount } from '@holdback/core';
 import { CryptoError, sha256 } from '@holdback/core/crypto';
 import { MAX_CIPHERTEXT_BYTES, StoreError, type CiphertextStore } from '@holdback/core/store';
 import { JUDGED_MAX_PLAINTEXT_BYTES, listedNumbers } from '@holdback/judgment';
@@ -72,7 +72,7 @@ import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.27';
+export const SCHEMA_VERSION = '0.29';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -121,6 +121,7 @@ export interface InternalFailure {
 }
 
 const RETRY_UNSENT_SEC = 5;
+export const CONTRACT_READS = { perClient: 60, atOnce: 16, atOncePerDeal: 6, atOncePerClient: 2, waitMs: 5_000 } as const;
 
 export type QuotaSubject = { client: string } & (
   | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation }
@@ -145,6 +146,7 @@ export interface OperatorOptions {
   operatorId: string;
   env: Readonly<Record<string, string | undefined>>;
   rateLimit?: RateLimit;
+  contractReadMs?: number;
   quota?: (about: QuotaSubject) => Promise<QuotaTake>;
   log?: (entry: LogEntry) => void;
   onInternal?: (failure: InternalFailure) => void;
@@ -408,6 +410,7 @@ export class Operator {
   private readonly disclosures = new Map<Hex32, Published>();
   private readonly receipts = new Map<Hex32, Map<number, Receipt>>();
   private readonly windows = new Map<string, { start: number; count: number }>();
+  private readonly contractReads = new Map<string, number>();
   private readonly streams = new Set<ServerResponse>();
   private readonly lastUsed = new Map<string, Timestamp>();
   private head = -1;
@@ -1059,6 +1062,26 @@ export class Operator {
     return this.o.registry.now?.() ?? (new Date(Math.floor(this.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') as Timestamp);
   }
 
+  private async contractRead(ctx: Ctx, commitmentId: Hex32, ...asked: Parameters<SignerCheck>): Promise<boolean> {
+    const check = this.o.settlement.signerCheck?.();
+    if (!check) return false;
+    const client = `c:${this.client(ctx)}`;
+    this.admit(client, CONTRACT_READS.perClient);
+    const places = [['all', CONTRACT_READS.atOnce], [client, CONTRACT_READS.atOncePerClient], [commitmentId, CONTRACT_READS.atOncePerDeal]] as const;
+    const held = (place: string) => this.contractReads.get(place) ?? 0;
+    if (places.some(([place, most]) => held(place) >= most)) fail('rate_limited', 'this operator is checking as many contract signatures as it takes at once; retry later or use another operator', { retryAfterSec: 1 });
+    this.charge(client);
+    for (const [place] of places) this.contractReads.set(place, held(place) + 1);
+    const answer = check(...asked).finally(() => {
+      for (const [place] of places) if (held(place) > 1) this.contractReads.set(place, held(place) - 1); else this.contractReads.delete(place);
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new HttpProblem({ type: 'internal', detail: 'the chain did not say in time whether this contract accepts the signature; retry, or use another operator' })), this.o.contractReadMs ?? CONTRACT_READS.waitMs);
+    });
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+  }
+
   private async readerFor(ctx: Ctx, c: AnyCommitment): Promise<Reader> {
     const header = ctx.req.headers['authorization'];
     const a = c.adjudication;
@@ -1069,6 +1092,7 @@ export class Operator {
       commitmentId: c.id,
       parties: { buyer: c.buyer, seller: c.seller, adjudicator: a.adjudicator, fallbackAdjudicator: a.fallbackAdjudicator, appealAdjudicator: a.appealAdjudicator },
       state: await this.o.settlement.state(c.id),
+      contractCheck: (digest, signature, signer) => this.contractRead(ctx, c.id, digest, signature, signer),
     });
     if (!r.ok) fail(r.problem.type, r.problem.detail);
     return (r as Extract<typeof r, { ok: true }>).reader;
@@ -1440,7 +1464,7 @@ export class Operator {
     const r = this.o.rateLimit;
     const windowSec = r ? Math.round(r.windowMs / 1000) : 0;
     const limits = {
-      ...(r ? { reads: { limit: r.reads, windowSec, per: 'client' }, writes: { limit: r.writes, windowSec, per: 'signer' } } : {}),
+      ...(r ? { reads: { limit: r.reads, windowSec, per: 'client' }, writes: { limit: r.writes, windowSec, per: 'signer' }, ...(this.o.settlement.signerCheck ? { contractReads: { limit: CONTRACT_READS.perClient, windowSec, per: 'client' } } : {}) } : {}),
       ...(this.o.store ? { maxCiphertextBytes: this.maxCiphertextBytes } : {}),
       ...(this.o.inbox ? { requests: { ...(this.o.inboxLimits ?? INBOX_LIMITS) } } : {}),
       maxJudgedPlaintextBytes: JUDGED_MAX_PLAINTEXT_BYTES,
