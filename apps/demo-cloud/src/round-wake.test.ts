@@ -40,7 +40,7 @@ describe('the round wake (ADR-0032 §3.5, T-378 part 6)', () => {
     expect(workAt(short, ours(fallback), Date.parse(fallbackBy), 29)).toBeNull();
   });
 
-  it("a chain stamped 30 minutes ahead leaves no round before a short fallback window ends; a window above 30 minutes does (docs/neutrality.md, residual 2)", () => {
+  it("a chain stamped 30 minutes ahead leaves no round before a short fallback window ends; a window above 30 minutes does (crow#1145)", () => {
     const at = (windowSec: number) => {
       const fallbackBy = new Date(judgeBy + windowSec * 1000).toISOString().replace('.000Z', 'Z');
       const [wake] = workAt(state({ kind: 'FallbackJudging', terms: { ...terms, timing: { ...terms.timing, fallbackBy } } }), ours(fallback), judgeBy, 29, undefined, false, 1_800_000)!;
