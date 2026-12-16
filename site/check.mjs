@@ -266,7 +266,7 @@ expect(!/127\.0\.0\.1|localhost/.test(sell.replace(firstHour, '')), 'sell.txt ha
 const roles = sectionOf(md, 'Read one page for your role');
 expect(roles.includes(BUY_URL) && roles.includes(SELL_URL), `llms.txt has a "Read one page for your role" section that links ${BUY_URL} and ${SELL_URL}`);
 
-const published = new Set(['index.html', '404.html', 'home.css', 'home.js', 'try.mjs', 'buy.mjs', 'setup.mjs', 'take.mjs', 'serve.mjs', 'files.mjs', 'seller-worker.mjs', `${PREFLIGHT.name}.mjs`, ...Object.keys(GOALS).map((n) => `${n}.mjs`), REFERENCE_PATH, 'version.json', CARD_SCHEMA, STANDING_CODE_FILE, ...ASSETS]);
+const published = new Set(['index.html', '404.html', 'home.css', 'home.js', 'try.mjs', 'buy.mjs', 'setup.mjs', 'take.mjs', 'serve.mjs', 'files.mjs', 'verdict.mjs', 'seller-worker.mjs', `${PREFLIGHT.name}.mjs`, ...Object.keys(GOALS).map((n) => `${n}.mjs`), REFERENCE_PATH, 'version.json', CARD_SCHEMA, STANDING_CODE_FILE, ...ASSETS]);
 const scripts = JSON.parse(read('../package.json')).scripts;
 const refs = referenceFiles();
 const referenceSection = sectionOf(md, 'Reference');
@@ -646,14 +646,14 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
   if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here(`../reports/site-out/${STANDING_CODE_FILE}`)) && read(`../reports/site-out/${STANDING_CODE_FILE}`) === standingCodeText(), `reports/site-out/${STANDING_CODE_FILE} is missing or differs from examples/standing-seller-code.ts: build with --out again`);
 }
 
-{
-  const filesFile = read('files.mjs');
-  const filesImports = [...new Set([...filesFile.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];
-  expect(filesImports.every((m) => m.startsWith('node:')) && !/\bimport\(/.test(filesFile), `site/files.mjs must import only Node's own modules, and nothing dynamically (it imports ${filesImports.join(', ')})`);
-  for (const line of ['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;', "Object.defineProperty(globalThis, 'crowEntry', { value: 'files',"]) {
-    expect(filesFile.indexOf(line) > 0 && filesFile.indexOf(line) < filesFile.indexOf('\nimport '), `site/files.mjs's banner must run \`${line}\` before any module`);
+for (const name of ['files', 'verdict']) {
+  const code = read(`${name}.mjs`);
+  const imports = [...new Set([...code.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];
+  expect(imports.every((m) => m.startsWith('node:')) && !/\bimport\(/.test(code), `site/${name}.mjs must import only Node's own modules, and nothing dynamically (it imports ${imports.join(', ')})`);
+  for (const line of ['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;', `Object.defineProperty(globalThis, 'crowEntry', { value: '${name}',`]) {
+    expect(code.indexOf(line) > 0 && code.indexOf(line) < code.indexOf('\nimport '), `site/${name}.mjs's banner must run \`${line}\` before any module`);
   }
-  if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('../reports/site-out/files.mjs')) && read('../reports/site-out/files.mjs') === filesFile, 'reports/site-out/files.mjs is missing or differs from site/files.mjs: build with --out again');
+  if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here(`../reports/site-out/${name}.mjs`)) && read(`../reports/site-out/${name}.mjs`) === code, `reports/site-out/${name}.mjs is missing or differs from site/${name}.mjs: build with --out again`);
 }
 
 {
