@@ -17,3 +17,8 @@ export function baseUnitsToUsd(baseUnits: bigint): string {
   const dollars = (cents / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return `$${dollars}.${(cents % 100n).toString().padStart(2, '0')}`;
 }
+
+export function exactUsd(baseUnits: bigint): string {
+  const rest = (baseUnits % BASE_UNITS_PER_CENT).toString().padStart(4, '0').replace(/0+$/, '');
+  return `${baseUnitsToUsd(baseUnits)}${rest}`;
+}

@@ -271,6 +271,7 @@ export class VaultBuyer {
     const transactions = items.filter((e) => typeof e.payload?.tx === 'string').map((e) => ({ step: e.type, tx: e.payload.tx }));
     let work: string | null = null;
     if (state === 'Released') work = await agent.openDelivery(id);
+    else if (state === 'Settled') work = await agent.openDelivery(id).catch(() => null);
     return { outcome: state, transactions, work };
   }
 }

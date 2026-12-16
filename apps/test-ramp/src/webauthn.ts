@@ -28,11 +28,11 @@ export function onP256({ x, y }: { x: bigint; y: bigint }): boolean {
 
 const be32 = (v: bigint): Uint8Array => Uint8Array.from(Buffer.from(v.toString(16).padStart(64, '0'), 'hex'));
 
-export async function verifyAssertion(key: { x: bigint; y: bigint }, a: Assertion, challenge: string, origin: string): Promise<boolean> {
+export async function verifyAssertion(key: { x: bigint; y: bigint }, a: Assertion, challenge: string, origin: string | null): Promise<boolean> {
   if (!onP256(key)) return false;
   let client: { type?: unknown; challenge?: unknown; origin?: unknown };
   try { client = JSON.parse(a.clientDataJSON); } catch { return false; }
-  if (client.type !== 'webauthn.get' || client.challenge !== challenge || client.origin !== origin) return false;
+  if (client.type !== 'webauthn.get' || client.challenge !== challenge || (origin !== null && client.origin !== origin)) return false;
   if (a.authenticatorData.length < 37 || (a.authenticatorData[32]! & 0x01) === 0) return false;
   let rs: { r: bigint; s: bigint };
   try { rs = parseDer(a.signature); } catch { return false; }

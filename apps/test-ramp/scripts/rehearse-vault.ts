@@ -1,18 +1,20 @@
 import { spawn } from 'node:child_process';
 import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 import type { Address, Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
-import { pinOf } from '../../../examples/verify.ts';
+import { pinOf, typedOf } from '../../../examples/verify.ts';
 import { GAS_HELPER, startWorld } from '../../../vault/client/agents/world.ts';
 import { VAULT_ABI } from '../../../vault/client/agents/principal.ts';
 import { createApp } from '../src/app.ts';
 import { HOME_PAGE } from '../src/home-page.ts';
 import { REQUEST_PAGE } from '../src/request-page.ts';
+import { shownOrder } from '../src/shown-order.ts';
 import { memoryStore } from '../src/store.ts';
 import { challengeOf } from '../src/webauthn.ts';
 
@@ -39,8 +41,10 @@ const closers: Array<() => Promise<void> | void> = [() => rmSync(folder, { recur
 
 const realFetch = globalThis.fetch;
 const stripe: string[] = [];
+const outage = { on: false };
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
+  if (outage.on && /\/(accept|settlements)$/.test(url)) throw new Error('the rehearsal stopped the operators from sending payments');
   if (!url.startsWith('https://api.stripe.com/')) return realFetch(input as RequestInfo, init);
   stripe.push(new URL(url).pathname);
   return new Response(JSON.stringify({ id: `re_test_${stripe.length}`, livemode: false }), { status: 200 });
@@ -99,7 +103,7 @@ async function rehearse(): Promise<void> {
   closers.push(() => page.close());
   const contracts = { RAMP_FACTORY: w.factory, RAMP_TOKEN: w.token, RAMP_MODULE: w.module, RAMP_ALLOW_LIST: w.allowList, RAMP_FACTORY_FROM_BLOCK: String(firstBlock - 60) };
   app.handle = await createApp({
-    env: { ...contracts, STRIPE_SECRET_KEY: 'sk_test_rehearsal', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_HELPER, RAMP_ORIGIN: page.origin },
+    env: { ...contracts, STRIPE_SECRET_KEY: 'sk_test_rehearsal', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_HELPER, RAMP_ORIGIN: page.origin, RAMP_DISCOVERY: w.operators.map((o) => `${o}/.well-known/holdback.json`).join(',') },
     pages: { home: HOME_PAGE, request: REQUEST_PAGE },
     store: memoryStore(),
     vaultIndex: { initial: [], save: () => {} },
@@ -111,7 +115,8 @@ async function rehearse(): Promise<void> {
     return { status: r.status, json: await r.json() };
   };
   const agentEnv = { CROW_APPROVE: page.origin, HOLDBACK_OPERATORS: w.operators.join(','), CREST_RPC: RPC, HOLDBACK_DEPLOYMENT: w.deploymentJson };
-  const codeOf = (r: J): string => String(r.url).split('/a/')[1]!;
+  const codeOf = (r: J): string => String(r.url).split('/a/')[1]!.split('#')[0]!;
+  const sentIn = (r: J): J => JSON.parse(inflateRawSync(Buffer.from(String(r.url).split('#p=')[1] ?? '', 'base64url')).toString('utf8'));
 
   const owner = passkey();
   const asked = await run(['setup', '--total', '100', '--per-purchase', '20', '--per-day', '60', '--fund', '100', '--agent-name', 'Rehearsal', '--vault-name', 'Rehearsal vault'], agentEnv);
@@ -150,18 +155,20 @@ async function rehearse(): Promise<void> {
   const demo = (await (await realFetch(`${w.operators[0]}/.well-known/holdback.json`)).json() as J).demo;
   const role = (r: string): string => demo.adjudicators.find((a: J) => a.role === r).address;
   let price = 40n * USD;
+  let graceSec = GRACE_SEC;
+  let disclosure = 'public';
   const offers: J[] = [];
   const shop = await serve(async (req) => {
     const q = (await req.json()) as J;
     const offer = await seller.offer({
-      disclosure: 'public', template: 'checks-only', clubId: demo.clubId, seller: seller.address,
+      disclosure, template: 'checks-only', clubId: demo.clubId, seller: seller.address,
       buyer: { address: q.buyer, encryptionPublicKey: q.buyerEncryptionPublicKey }, adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
       price: { token: pinOf(w.deployment).token.id, amount: price.toString() }, deliverable: { kind: 'dataset', description: `three customers, offer ${offers.length + 1}`, format: 'text/csv' },
       checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }], cureCap: 0,
-      timing: { offerExpiresInSec: 120, fundWithinSec: 180, deliverWithinSec: 240, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: GRACE_SEC },
+      timing: { offerExpiresInSec: 120, fundWithinSec: 180, deliverWithinSec: 240, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: graceSec },
     });
     offers.push(offer);
-    return new Response(JSON.stringify({ commitmentId: offer.id, price: offer.terms.price, expiresAt: offer.terms.timing.offerExpiresAt }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ commitmentId: offer.id, price: offer.terms.price, expiresAt: offer.terms.timing.offerExpiresAt, ...(disclosure === 'public' ? {} : { sealed: (offer as J).posted }) }), { headers: { 'content-type': 'application/json' } });
   });
   closers.push(() => shop.close());
 
@@ -187,16 +194,111 @@ async function rehearse(): Promise<void> {
   const closed = (await w.read(vault, VAULT_ABI, 'getOpen', [offer.id])) as J;
   check('the vault counts the deal as ended', closed.amount === 0n, closed);
 
-  const whole = after / USD;
+  graceSec = 600;
+  const funded = async () => {
+    const deal = await buy(`${shop.origin}/quote`, '{}', 20n * USD);
+    const held = await deal.approve(['--stop-after-funding']);
+    const made = offers.at(-1)!;
+    if (held.code !== 0) throw new Error(`the deal was not funded: ${deal.stop.err.slice(-300)} ${held.err.slice(-300)}`);
+    await seller.waitFor(made.id, ['Held'], 90_000);
+    return made;
+  };
+  const rejectedDeal = async () => {
+    const made = await funded();
+    await seller.deliver(made.terms, new TextEncoder().encode('customer_id\n1\n'));
+    await seller.waitFor(made.id, ['Rejected'], 90_000);
+    return made;
+  };
+  const decide = async (asked: J, key: ReturnType<typeof passkey>, takeBack = false) => {
+    const p = await call('/r/prepare-action', { code: codeOf(asked), ...(takeBack ? { takeBack } : {}) });
+    return p.status === 201 ? call('/demo/submit', key.assert(p.json.hash)) : p;
+  };
+  const paidIn = async (asked: J, want = 'paid'): Promise<string> => {
+    let state = '';
+    for (const end = Date.now() + 90_000; Date.now() < end && state !== want; await new Promise((done) => setTimeout(done, 1000))) state = (await call('/r/payment', { code: codeOf(asked) })).json.state;
+    return state;
+  };
+  const toSellerOf = (made: J) => w.balance(made.terms.sellerPayoutAddress);
+  const splitOf = async (id: string, toSeller: bigint, extra: string[] = [], signer = seller.account) => {
+    const proposed = await run(['split', id, String(toSeller), ...extra], agentEnv, true);
+    const proposal = JSON.parse(readFileSync(proposed.json.forTheSeller, 'utf8'));
+    const { buyerSignature: _b, sellerSignature: _s, ...split } = proposal; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const signed = join(folder, `signed-${Date.now()}.json`);
+    writeFileSync(signed, JSON.stringify({ ...proposal, sellerSignature: await signer.signTypedData(typedOf('MutualSettlement', split, seller.domain)) }));
+    return run(['split', id, signed], agentEnv, true);
+  };
+
+  const first = await rejectedDeal();
+  const wanted = await run(['pay-rejected', first.id], agentEnv, true);
+  const seen = (await call('/r/check', { code: codeOf(wanted.json ?? { url: wanted.err }) })).json;
+  const shown = shownOrder(sentIn(wanted.json), seen.payment.check);
+  check('the server never holds the order, and the browser can check it', !JSON.stringify(seen).includes('customers') && shown?.ordered === 'three customers, offer 3' && shown.reasons.join() === 'It has the wrong number of rows.' && shown.opens === 'yes', shown);
+  const lied = sentIn(wanted.json);
+  lied.deliverable.description = 'a better description';
+  check('an order the agent changed is not shown', shownOrder(lied, seen.payment.check) === null, 'nothing shown');
+  check('another passkey cannot approve it', (await decide(wanted.json, passkey())).status === 400, 'refused');
+  const was = await toSellerOf(first);
+  const early = await run(['send-approved', first.id], agentEnv, true);
+  check('the agent cannot send it without the owner', early.code === 5 && (await toSellerOf(first)) === was, early.err.slice(0, 120));
+  const yes = await decide(wanted.json, owner);
+  const state = await paidIn(wanted.json);
+  const followed = await run(['resume', first.id], agentEnv, true);
+  check('the owner pays for rejected work with the passkey', yes.json.state !== undefined && state === 'paid' && (await toSellerOf(first)) - was === price && followed.json?.outcome === 'Released' && /customer_id/.test(String(followed.json?.work)), { first: yes.json.state, then: state, outcome: followed.json?.outcome, work: followed.json?.work, detail: yes.json.detail });
+  check('the same request works once', (await decide(wanted.json, owner)).status === 400, 'refused');
+
+  const second = await rejectedDeal();
+  const lie = await splitOf(second.id, 4n * USD, [], v.accounts.privateKeyToAccount(v.accounts.generatePrivateKey()));
+  check('a split the seller did not sign is refused', lie.code === 1, lie.err.trim().slice(0, 200));
+  const offered = await splitOf(second.id, 4n * USD);
+  const shares = (await call('/r/check', { code: codeOf(offered.json ?? { url: offered.err }) })).json.payment;
+  const [vaultWas, sellerWas] = [await w.balance(vault), await toSellerOf(second)];
+  await decide(offered.json, owner);
+  const splitState = await paidIn(offered.json);
+  check('the owner splits the money after a reject', shares.toSeller === '$4.00' && shares.toVault === '$6.00' && shares.file === true && splitState === 'paid' && (await toSellerOf(second)) - sellerWas === 4n * USD && (await w.balance(vault)) - vaultWas === 6n * USD, { shown: [shares.toSeller, shares.toVault], state: splitState });
+
+  const late = await funded();
+  const soon = await splitOf(late.id, 3n * USD);
+  const before2 = [await w.balance(vault), await toSellerOf(late)] as const;
+  const waiting = (await call('/r/check', { code: codeOf(soon.json ?? { url: soon.err }) })).json.payment;
+  await decide(soon.json, owner);
+  const lateState = await paidIn(soon.json);
+  check('the owner splits before anything is delivered, and the fee comes back', waiting.stage === 'waiting' && waiting.file === false && waiting.feeBack === true && lateState === 'paid' && (await toSellerOf(late)) - before2[1] === 3n * USD && (await w.balance(vault)) - before2[0] === 8n * USD, { stage: waiting.stage, file: waiting.file, state: lateState });
+
+  disclosure = 'private';
+  const secret = await rejectedDeal();
+  const asked2 = await run(['pay-rejected', secret.id], agentEnv, true);
+  const hidden = (await call('/r/check', { code: codeOf(asked2.json ?? { url: asked2.err }) })).json;
+  const order = shownOrder(sentIn(asked2.json), hidden.payment.check);
+  check('a private deal shows its order in the browser only', !JSON.stringify(hidden).includes('customers') && order !== null && /three customers/.test(order.ordered), { ...order, note: asked2.err.trim().slice(0, 160) });
+  const secretWas = await toSellerOf(secret);
+  outage.on = true;
+  await decide(asked2.json, owner);
+  const unsent = (await call('/r/payment', { code: codeOf(asked2.json) })).json.state;
+  const back = await decide(asked2.json, owner, true);
+  const gone = await paidIn(asked2.json, 'taken-back');
+  outage.on = false;
+  const tried = await run(['send-approved', secret.id], agentEnv, true);
+  check('the owner takes an approval back, and then nobody can send it', ['sending', 'waiting'].includes(unsent) && gone === 'taken-back' && tried.code === 5 && (await toSellerOf(secret)) === secretWas, { unsent, gone, agent: tried.err.slice(0, 100), detail: back.json.detail });
+  const secondAsk = await run(['pay-rejected', secret.id], agentEnv, true);
+  outage.on = true;
+  await decide(secondAsk.json, owner);
+  const byAgent = await run(['send-approved', secret.id], agentEnv, true);
+  outage.on = false;
+  check('the agent sends what the owner approved when the page cannot', byAgent.code === 0 && byAgent.json?.sent === true, byAgent.json ?? byAgent.err.slice(0, 300));
+  const privatePaid = await paidIn(secondAsk.json);
+  check('the owner pays for rejected work in a private deal', privatePaid === 'paid' && (await toSellerOf(secret)) - secretWas === price, privatePaid);
+
+  const left = await w.balance(vault);
+  const whole = left / USD;
   const out = await run(['request', `action=withdraw&vault=${vault}&usd=${whole}`], agentEnv);
   const withdraw = async (key: ReturnType<typeof passkey>) => {
     const p = await call('/r/prepare-action', { code: codeOf(out.json) });
     return call('/demo/submit', key.assert(p.json.hash));
   };
   const thief = await withdraw(passkey());
-  check('another passkey cannot withdraw', thief.status === 400 && (await w.balance(vault)) === after, thief.json.detail);
+  check('another passkey cannot withdraw', thief.status === 400 && (await w.balance(vault)) === left, thief.json.detail);
   const paid = await withdraw(owner);
-  check('the owner withdraws with its passkey', paid.status === 200 && (await w.balance(vault)) === after - whole * USD, paid.json.payout ?? paid.json);
+  check('the owner withdraws with its passkey', paid.status === 200 && (await w.balance(vault)) === left - whole * USD, paid.json.payout ?? paid.json);
 
   if (process.env['REHEARSAL_HOLD']) {
     console.log(`The world stays up at ${RPC}. Its contracts:\n${Object.entries(contracts).map(([k, x]) => `${k}=${x}`).join(' ')}`);

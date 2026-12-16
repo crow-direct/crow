@@ -1,8 +1,9 @@
 import type { Address, Hex } from 'viem';
 import HOME_PAGE from '../dist/pages/home.html';
 import REQUEST_PAGE from '../dist/pages/request.html';
-import { createApp, health, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
+import { createApp, health, type App, type Env as AppEnv, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
+import type { DealRecord } from './deal-book.ts';
 import type { Pending } from './owner.ts';
 import type { IssuedToken, Registration, StoredPasskey } from './register.ts';
 import type { MintRecord, Store } from './ramp.ts';
@@ -13,6 +14,8 @@ interface DurableStorage {
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<boolean>;
   list<T = unknown>(options: { prefix: string }): Promise<Map<string, T>>;
+  getAlarm(): Promise<number | null>;
+  setAlarm(at: number): Promise<void>;
 }
 
 interface DurableState {
@@ -42,14 +45,14 @@ function strings(env: Env): AppEnv {
 export class Ramp {
   private readonly state: DurableState;
   private readonly env: Env;
-  private app: Promise<Handler> | undefined;
+  private app: Promise<App> | undefined;
 
   constructor(state: DurableState, env: Env) {
     this.state = state;
     this.env = env;
   }
 
-  private open(): Promise<Handler> {
+  private open(): Promise<App> {
     this.app ??= this.state.blockConcurrencyWhile(async () => {
       const storage = this.state.storage;
       const mints = new Map<string, MintRecord>();
@@ -69,6 +72,8 @@ export class Ramp {
       const tokens = [...(await storage.list<IssuedToken>({ prefix: 'owner-token:' }))].map(([k, v]): [string, IssuedToken] => [k.slice(12), v]);
       const passkeys = [...(await storage.list<StoredPasskey>({ prefix: 'passkey:' }))].map(([k, v]): [string, StoredPasskey] => [k.slice(8), v]);
       const nonces = [...(await storage.list<number>({ prefix: 'prune-nonce:' }))].map(([k, v]): [string, number] => [k.slice(12), v]);
+      const deals = [...(await storage.list<DealRecord>({ prefix: 'deal:' }))].map(([k, v]): [string, DealRecord] => [k.slice(5), v]);
+      if (deals.length) await this.wakeIn(20_000);
       const metas = [...(await storage.list<VaultMeta>({ prefix: 'vault:' }))].map(([k, v]): [string, VaultMeta] => [k.slice(6), v]);
       return createApp({
         env: strings(this.env),
@@ -78,6 +83,11 @@ export class Ramp {
         agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
         gasLog: { initial: (await storage.get<Record<string, number>>('gaslog')) ?? {}, save: (log) => void storage.put('gaslog', log) },
         pendingOps: { initial: ops, save: (hash, entry) => void (entry ? storage.put(`op:${hash}`, entry) : storage.delete(`op:${hash}`)) },
+        deals: { initial: deals, save: (key, record) => {
+          if (!record) return void storage.delete(`deal:${key}`);
+          void storage.put(`deal:${key}`, record);
+          void this.wakeIn(20_000);
+        } },
         vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },
         opCodes: { initial: codes, save: (hash, code) => void (code === null ? storage.delete(`opcode:${hash}`) : storage.put(`opcode:${hash}`, code)) },
         vaultBuy: VAULT_BUY,
@@ -91,9 +101,22 @@ export class Ramp {
     return this.app;
   }
 
+  private async wakeIn(ms: number): Promise<void> {
+    const set = await this.state.storage.getAlarm();
+    if (set === null || set > Date.now() + ms) await this.state.storage.setAlarm(Date.now() + ms);
+  }
+
   async fetch(request: Request): Promise<Response> {
     const handle = await this.open();
     return handle(request, request.headers.get(CLIENT) ?? 'unknown');
+  }
+
+  async alarm(): Promise<void> {
+    const next = await this.open().then((app) => app.sendApproved()).catch((e: unknown) => {
+      console.error(`crow-approve: approved payments not sent: ${e instanceof Error ? e.message : String(e)}`);
+      return 60_000;
+    });
+    if (next !== null) await this.wakeIn(next);
   }
 }
 

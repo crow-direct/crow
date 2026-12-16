@@ -164,7 +164,7 @@ export class RequestBook {
 
   mark(input: string, state: 'approved' | 'cancelled', passkey?: string): void {
     const req = this.get(input);
-    if (req && req.state === 'pending') {
+    if (req && (req.state === 'pending' || (state === 'approved' && req.state === 'expired'))) {
       req.state = state;
       if (state === 'approved') req.approvedAt = this.now();
       if (state === 'approved' && passkey) req.passkey = passkey;
@@ -172,8 +172,16 @@ export class RequestBook {
     }
   }
 
+  reopen(input: string): void {
+    const req = this.get(input);
+    if (req?.state !== 'approved') return;
+    req.state = 'pending';
+    delete req.approvedAt;
+    this.save(req);
+  }
+
   private sweep(): void {
     const t = this.now();
-    for (const [code, req] of this.byCode) if (req.expiresAt + 86_400 < t) this.byCode.delete(code);
+    for (const [code, req] of this.byCode) if (Math.max(req.expiresAt, (req.approvedAt ?? 0) + 30 * 86_400) + 86_400 < t) this.byCode.delete(code);
   }
 }

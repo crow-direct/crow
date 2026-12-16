@@ -34,6 +34,7 @@ const USAGE = `vault-buy: buy from a seller on Crow, paid from your company's Cr
   vault-buy <quote URL> <scope, as JSON> <the most you pay, base units> [<defaults URL>]   quote, check, show; stops (exit 3) before paying
   vault-buy approve <commitment ID> <the most you pay, base units> [--stop-after-funding]    fund that offer from the vault, follow it to its outcome, save its record
   vault-buy setup --total <dollars> ... | vault-buy wait | vault-buy ready                  make your key and the setup link; wait for the approval; write buy.env
+  vault-buy pay-rejected <commitment ID> | vault-buy split <commitment ID> ...              ask your principal to pay for rejected work, or to split the price (see pay-rejected --help)
   vault-buy limits                                                                           your grant's limits, what is used, and the vault's balance
   vault-buy resume [<commitment ID>]                                                         follow funded deals again
 Example: vault-buy https://seller.example/quote '{"rows": 5}' 2000000
@@ -309,7 +310,7 @@ async function vaultMain(): Promise<void> {
     const seen = await vb.untilAll(id, ['Released', 'Refunded', 'Settled', 'Rejected'], left());
     if (seen.includes('Rejected')) {
       const refundAt = await vb.refundAt(id).catch(() => null);
-      say({ rejected: id, refundAt, note: `The adjudicator rejected the work and kept its fee. The price returns to the vault ${refundAt ? `after ${refundAt}` : "when the deal's grace period ends"}, with nothing to sign. Your key cannot pay for rejected work.` });
+      say({ rejected: id, refundAt, note: `The adjudicator rejected the work and kept its fee. The price returns to the vault ${refundAt ? `after ${refundAt}` : "when the deal's grace period ends"}, with nothing to sign. Your key cannot pay for rejected work; your principal can, with vault-buy pay-rejected or split.` });
       await vb.untilAll(id, ['Released', 'Refunded', 'Settled'], left());
     }
     const done = await vb.outcome(id);

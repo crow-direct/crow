@@ -18,6 +18,7 @@ import { HOME_PAGE } from './home-page.ts';
 import { homeAt } from './pages.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { health } from './app.ts';
+import { PINNED_CHAIN } from './pins.ts';
 import { connectOwner } from './owner.ts';
 
 describe('passkey names', () => {
@@ -120,8 +121,9 @@ describe('/health', () => {
   const rpc = (result: string | Error) => (async () => (result instanceof Error ? Promise.reject(result) : new Response(JSON.stringify({ result })))) as unknown as typeof fetch;
   const ALL = { STRIPE_SECRET_KEY: 'present', STRIPE_WEBHOOK_SECRET: 'present', RAMP_GAS_KEY: 'present' };
   it.each([
-    ['all present', { ...okEnv, BUILD_COMMIT: 'c'.repeat(40) }, rpc('0x14a34'), { status: 'operational', commit: 'c'.repeat(40), rpc: 'answers', secrets: ALL }],
-    ['a secret missing', { ...okEnv, STRIPE_WEBHOOK_SECRET: undefined }, rpc('0x7a69'), { status: 'degraded', commit: null, rpc: 'answers', secrets: { ...ALL, STRIPE_WEBHOOK_SECRET: 'missing' }, reason: 'STRIPE_WEBHOOK_SECRET is not set' }],
+    ['the contracts on another chain', okEnv, rpc('0x14a34'), { status: 'degraded', commit: null, rpc: 'not the pinned chain', secrets: ALL, reason: `the RPC serves another chain than the Vault contracts this page is built for (${PINNED_CHAIN}), so the page does not start` }],
+    ['all present', { ...okEnv, RAMP_FACTORY: `0x${'f1'.repeat(20)}`, BUILD_COMMIT: 'c'.repeat(40) }, rpc('0x14a34'), { status: 'operational', commit: 'c'.repeat(40), rpc: 'answers', secrets: ALL }],
+    ['a secret missing', { ...okEnv, RAMP_FACTORY: `0x${'f1'.repeat(20)}`, STRIPE_WEBHOOK_SECRET: undefined }, rpc('0x7a69'), { status: 'degraded', commit: null, rpc: 'answers', secrets: { ...ALL, STRIPE_WEBHOOK_SECRET: 'missing' }, reason: 'STRIPE_WEBHOOK_SECRET is not set' }],
     ['the RPC silent', okEnv, rpc(new Error('timeout')), { status: 'degraded', commit: null, rpc: 'no answer', secrets: ALL, reason: 'the RPC does not answer' }],
     ['the RPC on mainnet', okEnv, rpc('0x1'), { status: 'degraded', commit: null, rpc: 'wrong chain', secrets: ALL, reason: 'the RPC serves a chain other than Base Sepolia' }],
     ['nothing set', {}, rpc('0x14a34'), { status: 'degraded', commit: null, rpc: 'not set', secrets: { STRIPE_SECRET_KEY: 'missing', STRIPE_WEBHOOK_SECRET: 'missing', RAMP_GAS_KEY: 'missing' }, reason: 'the RPC is not set; STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RAMP_GAS_KEY are not set' }],
@@ -677,7 +679,7 @@ describe('vault-buy wait (T-718)', () => {
 });
 
 describe('the vault search', () => {
-  it('starts after the last block an earlier run searched, and saves how far it got', async () => {
+  it('searches the last 300 blocks of an earlier run again, and saves how far it got', async () => {
     const asked: Array<[number, number]> = [];
     const head = 1_000_000;
     vi.stubGlobal('fetch', (async (_url: unknown, init: { body: string }) => {
@@ -695,7 +697,8 @@ describe('the vault search', () => {
       expect(saved).toEqual([head]);
       asked.length = 0;
       await (await open(head)).findForAgent(at);
-      expect(asked).toEqual([]);
+      expect(asked).toEqual([[head - 299, head]]);
+      expect(saved).toEqual([head]);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -41,3 +41,5 @@ createServer(async (req, res) => {
   res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
   res.end(Buffer.from(await response.arrayBuffer()));
 }).listen(port, () => console.log(`test ramp listening on http://localhost:${port}; agents read /agents.txt; people start from their agent. Stripe test mode only, tUSDC worth nothing`));
+
+setInterval(() => void handle.sendApproved().catch(() => null), 20_000).unref();

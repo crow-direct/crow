@@ -17,6 +17,8 @@ This part is written for the owner. Test money only, before and after.
 **New: what happens when work is rejected.**
 - Today the price comes back at once. On some purchases it will now wait for a set time first, usually a day. It then comes back to your vault by itself.
 - Your agent cannot pay for rejected work, and it cannot agree with a seller to pay them outside the checks.
+- **You can.** If you still want the work, or want to share the cost with the seller, your agent sends you a link. The page shows what was ordered, why it was rejected, who gets how much and whether you get the file. You approve with your passkey, or you press "Don't pay" and the money comes back. Until the payment goes out, you can take your approval back on the same page.
+- **Your agent must be active for this.** If you paused it, let it spend again first.
 - If a delivery has a fault that can be fixed in time, the seller may fix it and send it again. You do nothing.
 
 ## What has to happen, in order
@@ -43,6 +45,6 @@ HOLDBACK_ROOT=$PWD node apps/test-ramp/scripts/rehearse-vault.ts
 
 It starts a local copy of Base Sepolia, deploys the 0.9 rules and the Vault there, and runs Crow's operators, the test seller, the approval page and the buyer tool that agents download. The passkey is a key made in Node, checked by the passkey wallet that is already on Base Sepolia.
 
-**Result** [measured, 2026-12-16]: 15 of 15 steps passed in 2 min 28 s. One approval set up the vault; the ramp paid in $100; a $2 purchase was delivered and paid in 10 s; the vault refused a $41 purchase above its $20 cap; a rejected $10 purchase came back after a 20 s wait, less the $1 checking fee; another passkey could not withdraw, and the owner could.
+**Result** [measured, 2026-12-16]: 28 of 28 steps passed. One approval set up the vault; the ramp paid in $100; a $2 purchase was delivered and paid; the vault refused a $41 purchase above its $20 cap; a rejected $10 purchase came back after a 20 s wait, less the $1 checking fee. The owner then paid $10 for a rejected delivery; split another, $4 and $6; split a third before anything was delivered, $3 and $7, with the fee back; and, on a private deal, took an approval back while no operator would send it, after which nobody could. Another passkey could approve nothing, and only the owner could withdraw.
 
 **What it does not cover:** a real passkey on a phone, Stripe itself, the real 0.9 contracts (it uses a stand-in with the same code, a local judge clock and chain ID 31337), and gas on the live network.

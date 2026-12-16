@@ -38,6 +38,7 @@ vi.mock('./owner.ts', () => ({
         vault: g.vault as Address, grant: g.grant.toString(), balance: 0n, total: 10_000_000n, spent: 0n, perPurchase: 1_000_000n, perDay: 2_000_000n, expiresAt: 4_000_000_000, paused: false, closed: false, paymentsOn: true,
       })),
       forget: () => {},
+      actionOf: () => undefined,
       allowGas: () => {},
       gasAllowed: () => false,
     };
