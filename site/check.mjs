@@ -59,6 +59,8 @@ expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
   at('six uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){6}<\/ul>/);
   at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
   at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
+  expect(HOME_CSS.includes('.mk-steps li:not(.now) .mk-swap { opacity: 0; pointer-events: none; }'), "on a phone the demo's hidden step labels lie over the visible one: they must take no taps (crow-ops-private#190)");
+  expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
   expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
   expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
   for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
