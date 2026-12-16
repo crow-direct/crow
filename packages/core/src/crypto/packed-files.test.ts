@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { openPackedFiles, packFiles, parsePackedList, sha256, type FileSource, type PackedList } from './index.js';
@@ -33,6 +34,19 @@ describe('packed files', () => {
       }),
       { numRuns: 100 },
     );
+  });
+
+  it('writes the published test vector and opens it', async () => {
+    const v = JSON.parse(readFileSync(new URL('../../../../fixtures/data/packed-files/vector.json', import.meta.url), 'utf8')) as { files: { path: string; utf8: string }[]; noncesHex: string[]; list: PackedList; pieces: { sha256: string; hex: string }[] };
+    const drawn = [Buffer.from(v.list.dataKey, 'base64url'), ...v.noncesHex.map((n) => Buffer.from(n, 'hex'))];
+    const out: { sha256: string; hex: string }[] = [];
+    const list = await packFiles(v.files.map((f) => source(f.path, Buffer.from(f.utf8))), { pieceBytes: v.list.pieceBytes, random: () => drawn.shift()!, put: async (id, piece) => void out.push({ sha256: id, hex: Buffer.from(piece).toString('hex') }) });
+    expect(list).toEqual(v.list);
+    expect(out).toEqual(v.pieces);
+    const text = v.files.map(() => '');
+    const opened = await openPackedFiles(v.list, async (id) => Buffer.from(v.pieces.find((p) => p.sha256 === id)!.hex, 'hex'), (f, chunk) => void (text[f] += Buffer.from(chunk).toString('utf8')));
+    expect(opened.ok).toBe(true);
+    expect(text).toEqual(v.files.map((f) => f.utf8));
   });
 
   it('never uses a nonce twice and hides equal pieces', async () => {

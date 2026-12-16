@@ -41,7 +41,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, FILES_LIMITS, filesChecks, filesProblem, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, FILES_TIME, filesChecks, filesProblem, filesWindowSec, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -194,8 +194,6 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
 
 const DEFAULT_FILE_READ_TIMEOUT_MS = 10_000;
 const DEFAULT_OPEN_FILE_DEALS = 4;
-const DEFAULT_FILE_BYTES_PER_SEC = 1_048_576;
-const DEFAULT_FILE_PIECE_MS = 100;
 
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
@@ -671,9 +669,7 @@ export class Adjudicator {
     const seller = c.seller.toLowerCase();
     if (!files.sellers.some((s) => s.toLowerCase() === seller)) return 'it takes files only from sellers it names, by the address that signs the deal, and this seller is not one. A per-deal key counts as its own address';
     if (role !== 'offer') return undefined;
-    const rate = files.bytesPerSec ?? DEFAULT_FILE_BYTES_PER_SEC;
-    const perPieceMs = files.pieceMs ?? DEFAULT_FILE_PIECE_MS;
-    const needs = Math.ceil((check.maxBytes + FILES_LIMITS.maxPieceBytes) / rate + (Math.min(FILES_LIMITS.maxPieces, check.maxBytes) * perPieceMs) / 1000);
+    const needs = filesWindowSec(check.maxBytes, { bytesPerSec: files.bytesPerSec ?? FILES_TIME.bytesPerSec, pieceMs: files.pieceMs ?? FILES_TIME.pieceMs });
     const { deliverBy, judgeBy, fallbackBy } = c.timing;
     for (const [from, to, name] of [[deliverBy, judgeBy, 'between deliverBy and judgeBy'], [judgeBy, fallbackBy, 'between judgeBy and fallbackBy']] as const) {
       const window = (Date.parse(to) - Date.parse(from)) / 1000;

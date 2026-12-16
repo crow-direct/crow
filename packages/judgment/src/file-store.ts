@@ -1,4 +1,4 @@
-import type { StoreRead } from '@holdback/judgment';
+import type { StoreRead } from './files.js';
 
 const ABSENT = new Set([404, 410]);
 

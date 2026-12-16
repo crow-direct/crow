@@ -1,4 +1,5 @@
-import { PackedReader, parsePackedList, PIECE_OVERHEAD_BYTES, sha256, type PackedFault, type PackedLimits } from '@holdback/core/crypto';
+import { PackedReader, parsePackedList, PIECE_OVERHEAD_BYTES, sha256, type PackedFault, type PackedLimits, type PackedList } from '@holdback/core/crypto';
+import { err, ok, type Result } from '@holdback/core';
 import { hasShape, isPointer, resolve } from './checks/signature-valid.js';
 import { hasRepeatedKey } from './json-keys.js';
 import type { JudgmentCheck } from './terms.js';
@@ -6,6 +7,12 @@ import type { JudgmentCheck } from './terms.js';
 export type FilesCheck = Extract<JudgmentCheck, { type: 'files_present' }>;
 
 export const FILES_LIMITS = { maxBytes: 268_435_456, maxFiles: 1000, maxPieceBytes: 8_388_608, maxPieces: 1000, maxStores: 4 } as const;
+
+export const FILES_TIME = { bytesPerSec: 1_048_576, pieceMs: 100 } as const;
+
+export function filesWindowSec(maxBytes: number, { bytesPerSec, pieceMs }: { bytesPerSec: number; pieceMs: number } = FILES_TIME): number {
+  return Math.ceil((maxBytes + FILES_LIMITS.maxPieceBytes) / bytesPerSec + (Math.min(FILES_LIMITS.maxPieces, maxBytes) * pieceMs) / 1000);
+}
 
 export type FilesResult = { ok: true; files: number; bytes: number } | { ok: false; detail: string };
 export type FilesStep = { kind: 'settled'; results: Map<string, FilesResult> } | { kind: 'missing' | 'wrong-length'; detail: string } | { kind: 'no-answer' };
@@ -71,7 +78,24 @@ async function within(read: StoreRead, url: string, maxBytes: number, total: Abo
   }
 }
 
-function faultDetail(error: PackedFault): string {
+export async function readPiece(read: StoreRead, stores: string[], id: string, size: number, { readTimeoutMs, signal }: FetchLimits): Promise<Uint8Array | 'missing' | 'no-answer' | number> {
+  let silent = false;
+  let length: number | undefined;
+  for (const store of [...stores]) {
+    if (signal.aborted) return 'no-answer';
+    try {
+      const bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, size, signal, readTimeoutMs);
+      if (bytes && bytes.length !== size) length = bytes.length;
+      else if (bytes && sha256(bytes) === id) return bytes;
+    } catch {
+      silent = true;
+    }
+    stores.push(...stores.splice(stores.indexOf(store), 1));
+  }
+  return silent ? 'no-answer' : (length ?? 'missing');
+}
+
+export function faultDetail(error: PackedFault): string {
   switch (error.code) {
     case 'file_hash_mismatch':
       return `file ${error.file + 1} does not match its SHA-256`;
@@ -80,6 +104,36 @@ function faultDetail(error: PackedFault): string {
     default:
       return `the key in the list does not open piece ${error.piece + 1}`;
   }
+}
+
+function documentIn(text: string): Result<unknown, string> {
+  let document: unknown;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    return err('not a JSON document');
+  }
+  return hasRepeatedKey(text) ? err('the delivery repeats a key, so it has more than one reading') : ok(document);
+}
+
+function listAt(check: FilesCheck, document: unknown): Result<PackedList, string> {
+  const invalid = validateFilesPresent(check);
+  if (invalid) return err(`check invalid: ${invalid}`);
+  const named = resolve(document, check.list);
+  if (!named) return err('no file list at the pointer');
+  const limits: PackedLimits = {
+    maxBytes: Math.min(check.maxBytes, FILES_LIMITS.maxBytes),
+    maxFiles: Math.min(check.maxFiles, FILES_LIMITS.maxFiles),
+    maxPieceBytes: FILES_LIMITS.maxPieceBytes,
+    maxPieces: FILES_LIMITS.maxPieces,
+  };
+  const list = parsePackedList(named.value, limits);
+  return list.ok ? list : err(`file list: ${list.error}`);
+}
+
+export function fileListIn(check: FilesCheck, text: string): Result<PackedList, string> {
+  const document = documentIn(text);
+  return document.ok ? listAt(check, document.value) : document;
 }
 
 interface OpenCheck {
@@ -102,37 +156,21 @@ export class FilesFetch {
     const named = filesChecks(checks);
     if (named.length === 0) return;
     const refuse = (detail: string) => named.forEach((c) => this.#settled.set(c.id, { ok: false, detail }));
-    let document: unknown;
-    try {
-      document = JSON.parse(text);
-    } catch {
-      refuse('not a JSON document');
-      return;
-    }
-    if (hasRepeatedKey(text)) {
-      refuse('the delivery repeats a key, so it has more than one reading');
+    const document = documentIn(text);
+    if (!document.ok) {
+      refuse(document.error);
       return;
     }
     for (const check of named) {
-      const started = this.#start(check, document);
+      const started = this.#start(check, document.value);
       if (typeof started === 'string') this.#settled.set(check.id, { ok: false, detail: started });
       else this.#open.push(started);
     }
   }
 
   #start(check: FilesCheck, document: unknown): OpenCheck | string {
-    const invalid = validateFilesPresent(check);
-    if (invalid) return `check invalid: ${invalid}`;
-    const named = resolve(document, check.list);
-    if (!named) return 'no file list at the pointer';
-    const limits: PackedLimits = {
-      maxBytes: Math.min(check.maxBytes, FILES_LIMITS.maxBytes),
-      maxFiles: Math.min(check.maxFiles, FILES_LIMITS.maxFiles),
-      maxPieceBytes: FILES_LIMITS.maxPieceBytes,
-      maxPieces: FILES_LIMITS.maxPieces,
-    };
-    const list = parsePackedList(named.value, limits);
-    return list.ok ? { id: check.id, reader: new PackedReader(list.value), stores: [...check.stores] } : `file list: ${list.error}`;
+    const list = listAt(check, document);
+    return list.ok ? { id: check.id, reader: new PackedReader(list.value), stores: [...check.stores] } : list.error;
   }
 
   get taken(): number {
@@ -149,7 +187,7 @@ export class FilesFetch {
         this.#settle({ ok: true, files: list.files.length, bytes: reader.bytes });
         continue;
       }
-      const got = await this.#piece(check, read, signal, readTimeoutMs);
+      const got = await readPiece(read, check.stores, list.pieces[reader.piece]!, list.pieceBytes + PIECE_OVERHEAD_BYTES, { readTimeoutMs, signal });
       const name = `piece ${reader.piece + 1} of ${list.pieces.length}`;
       if (got === 'missing') return { kind: 'missing', detail: `no store the terms name holds ${name}` };
       if (got === 'no-answer') return { kind: 'no-answer' };
@@ -163,25 +201,6 @@ export class FilesFetch {
 
   #settle(result: FilesResult): void {
     this.#settled.set(this.#open.shift()!.id, result);
-  }
-
-  async #piece({ reader, stores }: OpenCheck, read: StoreRead, stop: AbortSignal, readTimeoutMs: number): Promise<Uint8Array | 'missing' | 'no-answer' | number> {
-    const id = reader.list.pieces[reader.piece]!;
-    const size = reader.list.pieceBytes + PIECE_OVERHEAD_BYTES;
-    let silent = false;
-    let length: number | undefined;
-    for (const store of [...stores]) {
-      if (stop.aborted) return 'no-answer';
-      try {
-        const bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, size, stop, readTimeoutMs);
-        if (bytes && bytes.length !== size) length = bytes.length;
-        else if (bytes && sha256(bytes) === id) return bytes;
-      } catch {
-        silent = true;
-      }
-      stores.push(...stores.splice(stores.indexOf(store), 1));
-    }
-    return silent ? 'no-answer' : (length ?? 'missing');
   }
 }
 

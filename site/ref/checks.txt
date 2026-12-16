@@ -182,6 +182,14 @@ A complete commitment with these checks, the full report schema and an optional 
 - **Pick a store that neither side runs.** The buyer gets the key with the payment and fetches the files after it, so a seller's store could delete them or refuse the buyer. A buyer's store could stop the deal.
 - **Say how many files you expect.** Alone, the check passes on one file of one byte. Fix the number and the names with `json_schema` on the list.
 - **Sign the list.** Add `signature_valid` with `message.jsonEquals` naming an object that holds it, when the files must come from one known key.
+- **Test vector,** to write the format in another language: https://github.com/crow-direct/crow/blob/main/fixtures/data/packed-files/vector.json. In Python, with `AESGCM` from `cryptography`, piece `i` is `nonce + AESGCM(key).encrypt(nonce, padded, f"packed-files-1:{i}".encode())`.
+
+Two commands do this work in a clone of the repository, after `pnpm install && pnpm build`:
+
+- **Seller, before signing:** `node examples/pack-files.ts plan <folder> [<terms.json>]` prints the `maxFiles`, `maxBytes` and judging times the folder needs, and says whether the terms fit.
+- **Seller, to deliver:** `node examples/pack-files.ts <terms.json> <folder> <new output folder> --data <work.json>` encrypts the files, uploads them, fetches them back as the adjudicator will, and writes `delivery.json`, which is `work.json` plus the list. It refuses terms the files do not fit. Deliver that file only on exit 0. After a stop, run it again: it sends only what is missing.
+- **Upload links.** Set `HOLDBACK_UPLOAD_LINKS` in the environment to one link per store. The command sends `PUT <link path><SHA-256 in hex>?<link query>`, and needs no right to read, list or delete. Anyone who has the link can upload with it. Without a link it leaves the upload to you, and the second run checks it.
+- **Buyer, after payment:** `node examples/open-files.ts <terms.json> <delivery.json> <new folder>` fetches the pieces, opens them and writes the files only if every one matches the list. Do it soon: a store keeps pieces for a limited time.
 
 ## Writing checks for a robot episode
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { preflightDelivery, referenceLookups, SAMPLE_HEAD, SAMPLE_TAIL, type JudgmentAcceptance, type JudgmentCheck, type PanelRead, type Preflight, type PreflightInput } from '@holdback/judgment';
+import { preflightDelivery, referenceLookups, SAMPLE_HEAD, SAMPLE_TAIL, filesChecks, type FilesResult, type JudgmentAcceptance, type JudgmentCheck, type PanelRead, type Preflight, type PreflightInput } from '@holdback/judgment';
 import { plain, safeJson } from '@holdback/testkit';
 
 type Mime = PreflightInput['mime'];
@@ -11,6 +11,7 @@ export interface CheckDeliveryOptions {
   file: string;
   mime?: string;
   references?: string[];
+  files?: ReadonlyMap<string, FilesResult>;
 }
 
 export interface CheckDeliveryResult {
@@ -109,12 +110,15 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
     if (!refChecks.some((c) => committed(c) === hash)) throw new UsageError(`the reference file ${plain(path)} hashes to ${hash}, which no reference check in the terms commits to`);
     if (loadable.has(hash)) references.set(hash, bytes);
   }
-  const preflight = preflightDelivery({ plaintext, mime: mime as Mime, format: format as Mime, acceptance, references });
+  const preflight = preflightDelivery({ plaintext, mime: mime as Mime, format: format as Mime, acceptance, references, ...(options.files ? { files: options.files } : {}) });
 
   const open = new Set(preflight.inconclusive);
   const unloadable = refChecks.filter((c) => !loadable.has(committed(c))).map((c) => c.id);
   const missing = refChecks.filter((c) => loadable.has(committed(c)) && !references.has(committed(c))).map((c) => c.id);
-  const unknown = !preflight.refused && missing.length > 0;
+  const unfetched = options.files ? [] : filesChecks(acceptance.deterministicChecks).map((c) => c.id);
+  const refusedAnyway = preflight.deterministic.some((o) => o.required && !o.passed && !open.has(o.checkId) && !unfetched.includes(o.checkId));
+  const filesUnknown = !preflight.refused && unfetched.length > 0 && !refusedAnyway;
+  const unknown = filesUnknown || (!preflight.refused && missing.length > 0);
   const judged = acceptance.rubric.criteria.length > 0 || preflight.result === 'panel';
   const read = !preflight.refused && judged ? preflight.panelRead : undefined;
   const notes = preflight.refused
@@ -129,13 +133,15 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
         ...(read ? [panelReadNote(read)] : []),
       ];
   const lines = [
-    unknown
+    filesUnknown
+      ? `Result: not known. The check ${list(unfetched)} fetches the files this delivery lists, and this command does not go online. Run examples/pack-files.ts, which fetches them as the adjudicator will.`
+      : unknown
       ? `Result: not known. The terms name a reference file for ${list(missing)}, and the adjudicator judges only once it has that file; download it from the URI in the terms and pass it with --reference <file>.`
       : headline(preflight, acceptance.rubric.criteria.length === 0),
     `File: ${plain(options.file)}, ${count(preflight.bytes)} bytes, ${preflight.plaintextSha256}, checked as ${plain(mime)} (agreed: ${plain(format)}).`,
     ...(preflight.deterministic.length ? ['Checks:'] : []),
     ...preflight.deterministic.map((o) => {
-      const state = open.has(o.checkId) ? 'OPEN' : o.passed ? 'pass' : 'FAIL';
+      const state = open.has(o.checkId) || unfetched.includes(o.checkId) ? 'OPEN' : o.passed ? 'pass' : 'FAIL';
       return `  ${state}  ${plain(o.checkId)} (${o.required ? 'required' : 'optional'})${o.detail === undefined ? '' : `: ${plain(o.detail)}`}`;
     }),
     ...notes,
