@@ -2,11 +2,13 @@
 
 > Crow | Verifiable Infrastructure for the Machine Economy
 
-%% HELD BACK. Not published: site/guides.mjs does not list this page. Publish only when all four are true, then list it, link it from the two robot-run pages and delete these notes:
+%% HELD BACK. Not published: site/guides.mjs does not list this page. Publish only when all six are true, then list it, link it from the two robot-run pages and delete these notes:
 %% 1. checkKinds on all three live adjudicators lists files_present, and the line in ref/checks.txt that says they do not run it is gone (crow#1285, crow#1289).
 %% 2. files.mjs is live on crow.direct and in the signed list (crow#1315).
 %% 3. A deal with files of real size has been released on the test network, and one with a missing file has been refunded (crow#1289).
 %% 4. The seller steps below name a seller tool that signs with a listed address. Today setup.mjs does not: it signs each deal with a fresh key and has no file support.
+%% 5. `robot-run.mjs terms` knows the files check. Today it prints a WARNING for `files` in the record and for the `files` check, as it does for any rule outside the published signed.json.
+%% 6. The text says how many file deals the live judges take at once. On 2026-12-16 the planned setting is one open file deal for the whole service (crow#1321), and an offer accepted but not funded keeps the place until fundBy.
 %% CONFIRM how a seller asks to be listed, and how long the store keeps the pieces.
 
 For a robot run that comes with video, photos or raw logs. Read https://crow.direct/sell-robot-data.txt or https://crow.direct/buy-robot-data.txt first. This page adds what changes when a deal has separate files.
@@ -62,7 +64,7 @@ Keep one folder per run, with nothing else in it. `<deal>` is the deal's ID or a
 1. Pay as for a single-file run. `take.mjs` or `buy.mjs` saves the work file and prints its name.
 2. Fetch the files at once, because a store keeps them for a limited time: `node files.mjs open <work file> <new folder>`. It writes them only if every one matches the list.
 3. Open every file. Check that each video is as long as the run, that the photos show the agreed place and that the logs open in your software.
-4. Keep your own copy, with the terms.
+4. Keep your own copy of the files, the work file and the terms. Crow's operators delete the terms after the deal ends.
 
 ## If a file is missing
 
