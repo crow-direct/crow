@@ -1,5 +1,5 @@
 import {
-  instant,
+  realInstant,
   deliveryHash,
   parseDelivery,
   parseCommitment,
@@ -188,7 +188,7 @@ export const amountText = (a: TokenAmount) => {
 
 function timestamp(v: unknown, name: string): Timestamp | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== 'string' || !RFC3339.test(v) || instant(v.replace(/\.\d+/, '')) === undefined) bad(`${name} must be an RFC 3339 timestamp, e.g. 2026-11-01T09:00:00Z`, name);
+  if (typeof v !== 'string' || !RFC3339.test(v) || realInstant(v.replace(/\.\d+/, '')) === undefined) bad(`${name} must be an RFC 3339 timestamp of a real date, e.g. 2026-11-01T09:00:00Z`, name);
   return wholeSecond(Date.parse(v as Timestamp));
 }
 function nonceIn(v: unknown, name: string): Hex32 {

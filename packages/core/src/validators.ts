@@ -1,11 +1,11 @@
 import formatsModule from 'ajv-formats/dist/formats.js';
-import { instant } from './timing.js';
+import { realInstant } from './timing.js';
 import { schemaValidators, type SchemaValidator } from './validators.generated.js';
 
 export type { SchemaValidator };
 
 export function signedTimestamp(s: string): boolean {
-  const ms = instant(s);
+  const ms = realInstant(s);
   return ms !== undefined && ms >= 0;
 }
 

@@ -157,9 +157,10 @@ describe('the precompiled validators', () => {
     expect(Number(typedDataOf({ ...request, expiresAt: t } as never).message['expiresAt'])).toBe(Date.parse(t) / 1000);
   });
 
-  it('refuses to encode a date that does not exist (crow#1255)', () => {
+  it('still hashes a stored message whose date does not exist, to the second it was signed for (crow#1255)', () => {
     const request = JSON.parse(readFileSync(new URL('messages.request.example.json', EXAMPLES), 'utf8')) as Record<string, unknown>;
-    expect(() => requestId(holdbackDomain(31337), { ...request, expiresAt: '2026-02-29T00:00:00Z' } as never)).toThrow(/cannot encode timestamp/);
+    const id = (expiresAt: string) => requestId(holdbackDomain(31337), { ...request, expiresAt } as never);
+    expect(id('2026-02-29T00:00:00Z')).toBe(id('2026-03-01T00:00:00Z'));
   });
 
   it('read date-time differently in the two sets, as before', () => {
