@@ -164,6 +164,21 @@ describe('page', () => {
     expect(shown(p)['notme']).toBe(before['notme']);
   });
 
+  it('attack.approve-before-the-check: until the browser has checked the order, nothing is shown and pay does nothing', async () => {
+    let finish!: () => void;
+    const slow = new Promise<void>((done) => (finish = done));
+    const p = page(link(ORDER), { '/r/check': CHECKED, '/r/prepare-action': () => PREP }, async () => CRED);
+    p.ctx.Response = class { async text() { await slow; return JSON.stringify(ORDER); } };
+    const ready = run(p);
+    await vi.waitFor(() => expect(p.$('title').textContent).toMatch(/Pay for work/));
+    expect(p.$('summary').textContent).toBe('');
+    await p.$('go').onclick();
+    expect(p.log).not.toContain('/r/prepare-action');
+    finish();
+    await ready;
+    expect(shown(p)['summary']).toMatch(/three customers/);
+  });
+
   it('says no while the request gets ready: the passkey is never asked', async () => {
     let go!: () => void, asked = 0;
     const wait = new Promise<void>((done) => (go = done));
