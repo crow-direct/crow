@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -250,6 +250,29 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     await expect(pack()).rejects.toThrow(/does not hold what .* holds now, so nothing was sent/);
     expect((await pack({ data: undefined as never })).code).toBe(0);
     expect(JSON.parse(readFileSync(file, 'utf8')).signature).toBe('x');
+  });
+
+  it('refuses an output folder packed for other terms, so no two deals share a key', async () => {
+    ready();
+    expect((await pack()).code).toBe(0);
+    termsFile({ check: { stores: [STORE, 'https://copy.example.org/'] } });
+    await expect(pack()).rejects.toThrow(/was packed for other terms/);
+  });
+
+  it('keeps nothing when a file changes while it is packed', async () => {
+    termsFile({ check: { maxBytes: 20_000_000 }, primarySec: 200, fallbackSec: 200 });
+    dataFile();
+    const file = join(folder({ 'a.bin': Buffer.alloc(20_000_000, 1) }), 'a.bin');
+    const fd = openSync(file, 'r+');
+    let tick = 0;
+    const writer = setInterval(() => writeSync(fd, Buffer.from(String(++tick).padStart(8, '0')), 0, 8, 19_999_000), 1);
+    try {
+      await expect(pack({ links: 'none' })).rejects.toThrow(/a file changed while it was being packed/);
+    } finally {
+      clearInterval(writer);
+      closeSync(fd);
+    }
+    expect(readdirSync(at).filter((f) => f.startsWith('packed'))).toEqual([]);
   });
 
   it('cleans up the opened files a stopped run left, and nothing else', async () => {

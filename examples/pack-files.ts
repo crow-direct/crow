@@ -314,7 +314,7 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
 
   const references = o.references ? { references: o.references } : {};
   const before = checkDelivery({ terms: o.terms, file: deliveryFile, ...references });
-  if (before.preflight.refused || before.exitCode === 1 || before.preflight.inconclusive.length > 0 || before.needsReference) {
+  if (before.exitCode === 1 || before.preflight.inconclusive.length > 0 || before.needsReference) {
     for (const line of before.lines) say(line);
     say('Nothing was uploaded.');
     return before.exitCode === 1 ? 1 : 2;
