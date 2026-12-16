@@ -29,7 +29,8 @@ describe('a chain sets its own pace (crow#1144)', () => {
   it('Base polls often, and is as patient with a lagging node as Ethereum Sepolia', () => {
     const p = paceOf(BASE);
     expect(p).toMatchObject({ pollMs: 250, patienceMs: 10_000, minTip: 1_000_000n });
-    expect(p.readWaits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(p.patienceMs);
+    const total = (waits: readonly number[]) => waits.reduce((a, b) => a + b, 0);
+    expect(total(p.readWaits)).toBe(total(paceOf(SEPOLIA).readWaits));
     expect(paceOf(BASE, 100)).toMatchObject({ pollMs: 100, patienceMs: 10_000 });
   });
 
@@ -98,8 +99,8 @@ describe('reads cover time, not a count of blocks (crow#1144)', () => {
 
   it.each([
     ['Ethereum Sepolia', SEPOLIA, 3n],
-    ['Base Sepolia', BASE, 180n],
-  ])('a pass on %s reads the last 36 s again', async (_name, blockMs, blocks) => {
+    ['Base Sepolia, past what its sequencer can still rewrite', BASE, 900n],
+  ])('a pass on %s reads its last blocks again', async (_name, blockMs, blocks) => {
     const { evm, ranges } = stub({ head: 10_000n, fromBlock: 1n, blockMs });
     await new ChainSync(evm, { block: '9000', hash: ID }).pass();
     expect(ranges).toEqual([[9001n - blocks, 10_000n]]);
@@ -115,7 +116,7 @@ describe('reads cover time, not a count of blocks (crow#1144)', () => {
 describe('a fee paid earlier is found by time (crow#1144)', () => {
   const hash = `0x${'77'.repeat(32)}` as Hex;
   const now = Date.parse('2027-01-04T12:00:00Z');
-  const search = async (blockMs: number | undefined, paidAgoMs: number, sinceAgoMs: number) => {
+  const search = async (blockMs: number | undefined, paidAgoMs: number, sinceAgoMs: number, most = LOG_RANGE) => {
     const head = 500_000_000n;
     const paidAt = head - BigInt(Math.floor(paidAgoMs / (blockMs ?? 12_000)));
     const ranges: Array<[bigint, bigint]> = [];
@@ -130,6 +131,7 @@ describe('a fee paid earlier is found by time (crow#1144)', () => {
         publicClient: {
           getBlockNumber: async () => head,
           getLogs: async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+            if (toBlock - fromBlock + 1n > most) throw new Error('query exceeds max block range');
             ranges.push([fromBlock, toBlock]);
             return paidAt >= fromBlock && paidAt <= toBlock ? [{ transactionHash: hash, logIndex: 0 }] : [];
           },
@@ -153,6 +155,10 @@ describe('a fee paid earlier is found by time (crow#1144)', () => {
     expect(found).toBe(true);
     expect(ranges).toHaveLength(calls);
     expect(ranges.every(([a, b]) => b - a + 1n <= LOG_RANGE)).toBe(true);
+  });
+
+  it('is found through a node that allows 10,000 blocks a search (red team, F6)', async () => {
+    expect((await search(BASE, 60 * MIN, 61 * MIN, 10_000n)).found).toBe(true);
   });
 
   it("Ethereum Sepolia's range is today's: the elapsed blocks and 50 more, at most 50,000", async () => {

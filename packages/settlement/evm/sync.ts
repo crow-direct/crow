@@ -10,8 +10,12 @@ export interface Cursor {
 
 export const LOG_RANGE = 50_000n;
 const OVERLAP_MS = 36_000;
+const SEQUENCER_OVERLAP_MS = 180_000;
 
-export const overlapOf = (chain: Pick<EvmChain, 'blockMs'>): bigint => BigInt(Math.ceil(OVERLAP_MS / (chain.blockMs ?? 12_000)));
+export function overlapOf(chain: Pick<EvmChain, 'blockMs'>): bigint {
+  const blockMs = chain.blockMs ?? 12_000;
+  return BigInt(Math.ceil((blockMs < 2_000 ? SEQUENCER_OVERLAP_MS : OVERLAP_MS) / blockMs));
+}
 
 export interface ChainTx {
   hash: Hex;
@@ -50,6 +54,17 @@ const lc = (a: string) => a.toLowerCase();
 const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
 const RATED = /too many requests|rate.?limit|status:?\s*(429|5\d\d)\b/i;
 const MAX_HALVINGS = 16;
+
+export async function halving<T>(start: bigint, end: bigint, range: (start: bigint, end: bigint) => Promise<T[]>, depth = 0): Promise<T[]> {
+  try {
+    return await range(start, end);
+  } catch (e) {
+    const text = `${(e as Error).message} ${String((e as { details?: unknown }).details ?? '')}`;
+    if (end <= start || depth >= MAX_HALVINGS || !CAPPED.test(text) || RATED.test(text)) throw e;
+    const mid = start + (end - start) / 2n;
+    return [...(await halving(start, mid, range, depth + 1)), ...(await halving(mid + 1n, end, range, depth + 1))];
+  }
+}
 
 export function rulesCalls(chain: Pick<EvmChain, 'deployment' | 'abis'>, tx: Pick<ChainTx, 'to' | 'input'>): RulesCall[] | null {
   const { rules, multicall, token } = chain.deployment;
@@ -165,19 +180,9 @@ class Reader {
     let opened = false;
     const byTx = new Map<Hex, { order: [bigint, number]; logs: Array<{ address: Address; topics: Hex[] }> }>();
     let count = 0;
-    const read = async (start: bigint, end: bigint, depth = 0): Promise<RpcLog[]> => {
-      try {
-        return await this.range(start, end, id);
-      } catch (e) {
-        const text = `${(e as Error).message} ${String((e as { details?: unknown }).details ?? '')}`;
-        if (end <= start || depth >= MAX_HALVINGS || !CAPPED.test(text) || RATED.test(text)) throw e;
-        const mid = start + (end - start) / 2n;
-        return [...(await read(start, mid, depth + 1)), ...(await read(mid + 1n, end, depth + 1))];
-      }
-    };
     for (let start = from; start <= to; start += LOG_RANGE) {
       const end = start + LOG_RANGE - 1n < to ? start + LOG_RANGE - 1n : to;
-      const logs = await read(start, end);
+      const logs = await halving(start, end, (a, b) => this.range(a, b, id));
       for (const l of logs) {
         if (l.removed) continue;
         if (BigInt(l.blockNumber!) > after) count++;
