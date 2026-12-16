@@ -185,7 +185,8 @@ export class SettlementAdapter implements AdjudicatorSettlement {
   }
 
   get file(): StoreRead | undefined {
-    return this.#o.store.file;
+    const { store } = this.#o;
+    return store.file ? (url, options) => store.file!(url, options) : undefined;
   }
 
   publishRecord(record: Judgment): Promise<string> {

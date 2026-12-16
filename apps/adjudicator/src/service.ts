@@ -41,7 +41,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, intake, loadFiles, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type FilesResult, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, intake, loadFiles, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type LoadedFiles, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -89,6 +89,7 @@ export interface AdjudicatorConfig {
   provider: JudgeProvider;
   settlement: AdjudicatorSettlement;
   filesTimeoutMs?: number;
+  fileReadTimeoutMs?: number;
   affiliations?: string[];
   offerGate?: (c: DecisionTask['commitment']) => Promise<Problem | null>;
   acceptLimit?: {
@@ -185,6 +186,8 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
 }
 
 const DEFAULT_FILES_TIMEOUT_MS = 60_000;
+const DEFAULT_FILE_READ_TIMEOUT_MS = 15_000;
+const FILES_PER_PASS = 2;
 const FILES_RETRY_MS = 60_000;
 const MAX_FETCHED = 500;
 
@@ -240,7 +243,8 @@ export class Adjudicator {
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
   readonly #stalled = new Set<Hex32>();
   readonly #issuing = new Map<Hex32, Promise<DealKey>>();
-  readonly #fetched = new Map<string, { loaded: { results: Map<string, FilesResult> } | { unavailable: string }; until: number }>();
+  readonly #fetched = new Map<string, { loaded: LoadedFiles; settled: boolean; until: number }>();
+  #filesLeft: number | null = null;
   #timeouts = 0;
   #passWaitLeft: number | null = null;
 
@@ -264,7 +268,7 @@ export class Adjudicator {
       tasks: (a) => this.#read('the task list', () => p.tasks(a)),
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
-      ...(p.file ? { file: p.file } : {}),
+      ...(p.file ? { file: (url, options) => p.file!(url, options) } : {}),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
       ...(p.policy ? { policy: (h: Hex32) => this.#read('the policy read', () => p.policy!(h), `policy|${h}`) } : {}),
       ...(p.signerCheck
@@ -378,6 +382,7 @@ export class Adjudicator {
 
   async runOnce(): Promise<RunReport> {
     this.#passWaitLeft = PASS_WAIT_LIMITS * this.#limitMs;
+    this.#filesLeft = null;
     const now = Date.now();
     for (const [k, e] of this.#inflight) if (now - e.startedAt > this.#limitMs * STORE_READ_RETIRE_LIMITS) this.#inflight.delete(k);
     const seen = new Set<Hex32>();
@@ -1101,19 +1106,38 @@ export class Adjudicator {
     return ok({ record, outcome, published: false, ...(contentKey ? { contentKey } : {}) });
   }
 
-  async #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): Promise<{ results: Map<string, FilesResult> } | { unavailable: string }> {
+  #mayWait(task: DecisionTask, loaded: LoadedFiles): boolean {
+    if ('results' in loaded) return this.#mayCure(task);
+    return Date.parse(task.deadline) - Date.parse(this.#port.now()) > 2 * FILES_RETRY_MS;
+  }
+
+  async #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): Promise<LoadedFiles> {
     const read = this.#port.file;
     const checks = acceptance.deterministicChecks;
     if (!read || filesChecks(checks).length === 0) return { results: new Map() };
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}`;
     const known = this.#fetched.get(key);
-    if (known && Date.now() < known.until) return known.loaded;
+    const wasSlow = known !== undefined && 'unavailable' in known.loaded && known.loaded.slow === true;
+    if (known && Date.now() < known.until && (known.settled || this.#mayWait(task, known.loaded))) {
+      if (wasSlow) this.#timeouts++;
+      return known.loaded;
+    }
     const others = { ...acceptance, deterministicChecks: checks.filter((c) => c.type !== 'files_present') };
     if (stageOne(intaken, others, references).next === 'reject') return { results: new Map() };
-    const loaded = await loadFiles(checks, intaken.raw.reveal(), read, this.#cfg.filesTimeoutMs ?? DEFAULT_FILES_TIMEOUT_MS);
+    const full = this.#cfg.filesTimeoutMs ?? DEFAULT_FILES_TIMEOUT_MS;
+    this.#filesLeft ??= full * FILES_PER_PASS;
+    const timeoutMs = Math.floor(Math.min(full, this.#filesLeft));
+    if (timeoutMs < 1) {
+      if (wasSlow) this.#timeouts++;
+      return { unavailable: 'other deals used the time this pass gives to fetching files' };
+    }
+    const from = performance.now();
+    const loaded = await loadFiles(checks, intaken.raw.reveal(), read, { timeoutMs, readTimeoutMs: Math.min(this.#cfg.fileReadTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, timeoutMs) });
+    this.#filesLeft -= performance.now() - from;
+    if ('unavailable' in loaded && loaded.slow) this.#timeouts++;
     const settled = 'results' in loaded && [...loaded.results.values()].every((f) => f.ok || !f.missing);
     if (this.#fetched.size >= MAX_FETCHED) this.#fetched.clear();
-    this.#fetched.set(key, { loaded, until: settled ? Infinity : Date.now() + FILES_RETRY_MS });
+    this.#fetched.set(key, { loaded, settled, until: settled ? Infinity : Date.now() + FILES_RETRY_MS });
     return loaded;
   }
 

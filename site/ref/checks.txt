@@ -171,13 +171,14 @@ A complete commitment with these checks, the full report schema and an optional 
 ```
 
 - **`list`** points at the file list in the delivery: `{"format": "packed-files-1", "pieceBytes", "dataKey", "pieces": ["sha256:..."], "files": [{"path", "bytes", "sha256"}]}`, with exactly these fields.
-- **Pieces.** Join the files in list order, pad the end with zero bytes to a whole piece, and cut into pieces of `pieceBytes`. Piece `i`, from 0, is `nonce (12 random bytes) || AES-256-GCM ciphertext || tag (16)` under `dataKey` (32 random bytes, base64url without padding), with the UTF-8 text `packed-files-1:<i>` as associated data. Use a fresh `dataKey` for each deal.
+- **Pieces.** At most 1,000, each of at most 8,388,608 bytes (8 MiB). Join the files in list order, pad the end with zero bytes to a whole piece, and cut into pieces of `pieceBytes`. Piece `i`, from 0, is `nonce (12 random bytes) || AES-256-GCM ciphertext || tag (16)` under `dataKey` (32 random bytes, base64url without padding), with the UTF-8 text `packed-files-1:<i>` as associated data. Use a fresh `dataKey` for each deal.
 - **Stores,** 1 to 4: `https`, a named public host, no port, ending in `/`. A piece is served at the store's address followed by its SHA-256 in lowercase hex. Any one store that returns the right bytes is enough.
 - **Paths** are relative and use letters, digits, `.`, `_`, `-` and `/`. No part starts or ends with `.`, and no two paths differ only by case. A file holds 1 byte or more.
 - **It passes** when every piece is there, opens with `dataKey`, and every file matches its size and SHA-256. It does not read what the files hold, so it does not tell a photo from noise.
-- **A missing piece** can be uploaded until `deliverBy`; after that the deal refunds. **A store that does not answer** leaves the deal undecided, and it ends by the terms.
-- **No rubric.** The delivery holds the key to the files, and a rubric would send it to the judges.
-- **Pick a store the seller cannot delete from.** The buyer gets the key with the payment and fetches the files after it.
+- **A missing piece** can be uploaded until `deliverBy`; after that the deal refunds. The store says so with 404 or 410; any other error counts as no answer, 403 among them. **A store that does not answer** leaves the deal undecided, and it ends by the terms.
+- **No rubric and no optional check.** The delivery holds the key to the files, and either one could send it to the judges. An adjudicator declines such terms. Crow's also decline more than 268,435,456 bytes or 1,000 files.
+- **Pick a store that neither side runs.** The buyer gets the key with the payment and fetches the files after it, so a seller's store could delete them or refuse the buyer. A buyer's store could stop the deal.
+- **Say how many files you expect.** Alone, the check passes on one file of one byte. Fix the number and the names with `json_schema` on the list.
 - **Sign the list.** Add `signature_valid` with `message.jsonEquals` naming an object that holds it, when the files must come from one known key.
 
 ## Writing checks for a robot episode

@@ -1,6 +1,7 @@
 import type { Sha256 } from '@holdback/core';
 import { openPackedFiles, parsePackedList, sha256, type PackedLimits } from '@holdback/core/crypto';
 import { hasShape, isPointer, resolve } from './checks/signature-valid.js';
+import { hasRepeatedKey } from './json-keys.js';
 import type { JudgmentCheck } from './terms.js';
 
 export type FilesCheck = Extract<JudgmentCheck, { type: 'files_present' }>;
@@ -8,7 +9,7 @@ export type FilesCheck = Extract<JudgmentCheck, { type: 'files_present' }>;
 export const FILES_LIMITS = { maxBytes: 268_435_456, maxFiles: 1000, maxPieceBytes: 8_388_608, maxPieces: 1000, maxStores: 4 } as const;
 
 export type FilesResult = { ok: true; files: number; bytes: number } | { ok: false; detail: string; missing?: true };
-export type LoadedFiles = { results: Map<string, FilesResult> } | { unavailable: string };
+export type LoadedFiles = { results: Map<string, FilesResult> } | { unavailable: string; slow?: true };
 
 export type StoreRead = (url: string, options: { maxBytes: number; signal: AbortSignal }) => Promise<Uint8Array | null>;
 
@@ -47,6 +48,7 @@ export function filesProblem(acceptance: { deterministicChecks: readonly Judgmen
   const checks = filesChecks(acceptance.deterministicChecks);
   if (checks.length === 0) return undefined;
   if (checks.length > 1) return 'terms take one files_present check';
+  if (acceptance.deterministicChecks.some((c) => c.required !== true)) return 'files_present needs every check in the terms to be required: a failed optional check would send the delivery, and the key to the files in it, to the judges';
   if ((acceptance.rubric?.criteria?.length ?? 0) > 0) return 'files_present needs terms with no rubric: the delivery holds the key to the files, and a rubric would send it to the judges';
   const check = checks[0]!;
   const invalid = validateFilesPresent(check);
@@ -57,7 +59,22 @@ export function filesProblem(acceptance: { deterministicChecks: readonly Judgmen
 
 class StoreSilent extends Error {}
 
-async function checkFiles(check: FilesCheck, document: unknown, read: StoreRead, signal: AbortSignal): Promise<FilesResult> {
+async function within(read: StoreRead, url: string, maxBytes: number, total: AbortSignal, readTimeoutMs: number): Promise<Uint8Array | null> {
+  const signal = AbortSignal.any([total, AbortSignal.timeout(readTimeoutMs)]);
+  signal.throwIfAborted();
+  let stop: () => void = () => {};
+  const late = new Promise<never>((_, reject) => {
+    stop = () => reject(new Error('the store did not answer in time'));
+    signal.addEventListener('abort', stop, { once: true });
+  });
+  try {
+    return await Promise.race([read(url, { maxBytes, signal }), late]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+async function checkFiles(check: FilesCheck, document: unknown, read: StoreRead, signal: AbortSignal, readTimeoutMs: number): Promise<FilesResult> {
   const named = resolve(document, check.list);
   if (!named) return { ok: false, detail: 'no file list at the pointer' };
   const limits: PackedLimits = {
@@ -68,15 +85,16 @@ async function checkFiles(check: FilesCheck, document: unknown, read: StoreRead,
   };
   const list = parsePackedList(named.value, limits);
   if (!list.ok) return { ok: false, detail: `file list: ${list.error}` };
+  const order = [...check.stores];
   const fetchPiece = async (id: Sha256, maxBytes: number): Promise<Uint8Array | null> => {
     let silent = false;
-    for (const store of check.stores) {
+    for (const store of [...order]) {
       let bytes: Uint8Array | null;
       try {
-        signal.throwIfAborted();
-        bytes = await read(`${store}${id.slice('sha256:'.length)}`, { maxBytes, signal });
+        bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, maxBytes, signal, readTimeoutMs);
       } catch {
         silent = true;
+        order.push(...order.splice(order.indexOf(store), 1));
         continue;
       }
       if (bytes && sha256(bytes) === id) return bytes;
@@ -99,7 +117,7 @@ async function checkFiles(check: FilesCheck, document: unknown, read: StoreRead,
   }
 }
 
-export async function loadFiles(checks: readonly JudgmentCheck[], text: string, read: StoreRead, timeoutMs: number): Promise<LoadedFiles> {
+export async function loadFiles(checks: readonly JudgmentCheck[], text: string, read: StoreRead, { timeoutMs, readTimeoutMs }: { timeoutMs: number; readTimeoutMs: number }): Promise<LoadedFiles> {
   const results = new Map<string, FilesResult>();
   const named = filesChecks(checks);
   if (named.length === 0) return { results };
@@ -110,6 +128,10 @@ export async function loadFiles(checks: readonly JudgmentCheck[], text: string, 
     for (const c of named) results.set(c.id, { ok: false, detail: 'not a JSON document' });
     return { results };
   }
+  if (hasRepeatedKey(text)) {
+    for (const c of named) results.set(c.id, { ok: false, detail: 'the delivery repeats a key, so it has more than one reading' });
+    return { results };
+  }
   const signal = AbortSignal.timeout(timeoutMs);
   for (const check of named) {
     const invalid = validateFilesPresent(check);
@@ -118,10 +140,10 @@ export async function loadFiles(checks: readonly JudgmentCheck[], text: string, 
       continue;
     }
     try {
-      results.set(check.id, await checkFiles(check, document, read, signal));
+      results.set(check.id, await checkFiles(check, document, read, signal, readTimeoutMs));
     } catch (e) {
       if (!(e instanceof StoreSilent)) throw e;
-      return { unavailable: signal.aborted ? `the files did not arrive within ${timeoutMs} ms` : 'a store the terms name did not answer for a piece of the files' };
+      return { unavailable: signal.aborted ? `the files did not arrive within ${timeoutMs} ms` : 'a store the terms name did not answer for a piece of the files', slow: true };
     }
   }
   return { results };

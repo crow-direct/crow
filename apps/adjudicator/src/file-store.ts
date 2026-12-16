@@ -14,24 +14,18 @@ export function httpsFileStore(fetcher: typeof fetch = fetch): StoreRead {
       throw new Error(`the store answered ${res.status}`);
     }
     const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
+    const out = new Uint8Array(maxBytes);
     let size = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.length;
-      if (size > maxBytes) {
+      if (size + value.length > maxBytes) {
         await reader.cancel();
         return null;
       }
-      chunks.push(value);
+      out.set(value, size);
+      size += value.length;
     }
-    const out = new Uint8Array(size);
-    let at = 0;
-    for (const c of chunks) {
-      out.set(c, at);
-      at += c.length;
-    }
-    return out;
+    return out.slice(0, size);
   };
 }

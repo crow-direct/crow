@@ -180,6 +180,18 @@ Background on the defense designs:
 - CaMeL's split between control flow and untrusted data (Debenedetti et al. 2025);
 - NIST CAISI's agent-hijacking evaluations: new attacks raised success from 11% to 81%, and 25 retries raised average success from 57% to 80%.
 
+### Files a delivery lists (`files_present`)
+
+The adjudicator fetches encrypted files from stores the signed terms name (crow-spec ADR-0075). These rules hold:
+
+- **The key to the files never reaches a judge.** The key sits in the delivery, so an adjudicator declines terms that also carry a rubric or an optional check.
+- **One store cannot stop a deal that another store can serve.** Each read has its own time limit, and a store that fails goes last for the rest of the pieces. A single store is still a control point: if it goes quiet, the turn passes and the deal ends by its timeouts.
+- **One slow deal cannot hold up the others.** A pass gives files a fixed time, and a deal that ran out of time goes last in the next pass.
+- **A reject for a missing piece rests on a fresh fetch,** never on an earlier one.
+- **A host must not reach its own network.** The terms choose the address, and a public name can point at a private one. Set `file` on the settlement port only on a host that cannot reach a private network, such as a Cloudflare Worker, or with a fetcher that checks the address it connects to. No live host sets it yet.
+
+`apps/adjudicator/src/files-present.redteam.test.ts` holds the attacks.
+
 ## Model registry
 
 `config/judges.yaml`, versioned. Every promotion is an ADR-lite entry in `docs/decisions/registry-log.md`.
