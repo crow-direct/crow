@@ -341,6 +341,12 @@ export class ChainSync {
     };
   }
 
+  missing(minAgeMs: number): Hex32[] {
+    if (!this.suspects.size) return [];
+    const now = Date.parse(this.evm.now());
+    return [...this.suspects].filter(([, since]) => now - since >= minAgeMs).map(([id]) => id);
+  }
+
   suspected(): number {
     return this.suspects.size;
   }

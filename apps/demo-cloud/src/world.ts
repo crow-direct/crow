@@ -156,6 +156,8 @@ const CURSOR_EVERY_MS = 3_600_000;
 const CLOCK_READ_MS = 5_000;
 const CLOCK_REQUEST_WAIT_MS = 1_000;
 const IDLE_READS_PER_PASS = 10;
+const RESEND_AFTER_MS = 5_000;
+const FINAL_CHECK_MS = 60_000;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
 const TIMEOUTS_PER_DAY = 200;
@@ -546,6 +548,7 @@ export class PublicWorld {
   private readonly listsDown = new Set<string>();
   private readonly commitments = new Set<Hex32>();
   private readonly toRetire = new Set<Hex32>();
+  private readonly unfinal = new Map<Hex32, number>();
   private seq = 0;
   private due = false;
   private wake: number | null = null;
@@ -1094,7 +1097,8 @@ export class PublicWorld {
     const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due, wait) : this.now() + wait;
     const sweep = this.verdicts?.nextSweep() ?? null;
     const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
-    const at = Math.min(erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
+    const keep = this.unfinal.size ? Math.max(Math.min(...this.unfinal.values()), this.now() + wait) : Infinity;
+    const at = Math.min(keep, erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
     return at === Infinity ? null : at;
   }
 
@@ -1276,6 +1280,7 @@ export class PublicWorld {
       }
       if (this.live.verified) await this.recoverLanes();
       if (this.live.verified) await this.syncChain();
+      if (this.live.verified) await this.resendMissing(this.live);
       if (!this.ready()) {
         if (this.live.verified && this.clockKnown()) await this.closeDue();
         await this.persist();
@@ -1374,8 +1379,11 @@ export class PublicWorld {
     }
     for (const id of [...this.toRetire]) {
       if (retired >= RETIRE_PER_PASS) return true;
-      this.toRetire.delete(id);
+      if ((this.unfinal.get(id) ?? 0) > this.now()) continue;
       const final = await this.finalOf(id);
+      if (final && this.chain instanceof EvmSettlement && !(await this.forGood(id))) continue;
+      this.toRetire.delete(id);
+      this.unfinal.delete(id);
       if (!final) continue;
       try {
         await this.retirement.retire(id, final);
@@ -1385,6 +1393,27 @@ export class PublicWorld {
       }
     }
     return false;
+  }
+
+  private async forGood(id: Hex32): Promise<boolean> {
+    const good = await (this.chain as EvmSettlement).settledForGood(id).catch((e: unknown) => {
+      this.o.onError?.(new Error(`whether ${id} is final could not be read, so its readable content is kept for now: ${(e as Error).message}`));
+      return false;
+    });
+    if (!good) this.unfinal.set(id, this.now() + FINAL_CHECK_MS);
+    return good;
+  }
+
+  private async resendMissing(l: LiveWorld): Promise<void> {
+    for (const id of l.sync.missing(RESEND_AFTER_MS)) {
+      try {
+        const sent = await l.evm.resend(id);
+        if (sent.length) this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
+      } catch (e) {
+        this.o.onError?.(new Error(`the chain took back a step of ${id}, and sending it again failed: ${(e as Error).message}`));
+      }
+      await this.persist();
+    }
   }
 
   private async endHeld(): Promise<void> {
