@@ -29,7 +29,7 @@ The chain's one sequencer leaves every step from Bench A out of its blocks until
 | 00:03.000 | 3 | atlas-buyer | fund | op-1 | ok | Held |
 | 00:04.000 | 4 | tidewater-seller | deliver (attempt 1) | op-1 | ok | Delivered |
 | 00:05.000 | 5 | sequencer | starts leaving out steps from bench-a | direct | ok | Delivered |
-| 00:06.000 | 6 | bench-a | decide | direct | left out by the sequencer | Delivered |
+| 00:06.000 | 6 | bench-a | decide: accept | direct | signed, and settlement would take it; left out by the sequencer | Delivered |
 | 2882:07.000 | 8 | sequencer | includes every step again | direct | ok | Delivered |
 | 2882:08.000 | 9 | anyone | trigger_fallback | op-2 | ok | FallbackJudging |
 | 2882:09.000 | 10 | bench-b | decide: accept | direct | ok | Released |
@@ -49,6 +49,18 @@ Outages:
 | decide: accept | 7,950.000000 | 0 | 2,000.000000 | 25,000.000000 | 25,050.000000 | 25,000.000000 |
 
 ## Judgment
+
+### bench-a (primary), attempt 1
+
+- **Intake:** plaintext 0x1939…87e5 · text/csv · 511912 bytes (fixtures/data/dataset-cleaning/customers.clean.csv) · hash verified ✓ · normalized
+- **Deterministic checks:** cols ✓ · rows ✓ · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
+- **Screen:** clean
+- **Panel:** 3 judges from 2 families (policy: 3 seats, at least 2 families) · first-instance template 0xf65c…d11f · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0x4cde…a73f, seed 0x85b2…bb0b, recomputed: match)
+  - gpt-b · openai-compatible/gpt · placeholder-gpt-b-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x55de…5009
+  - gpt-a · openai-compatible/gpt · placeholder-gpt-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0xbfe1…8e44
+  - qwen-a · openai-compatible/qwen · placeholder-qwen-a-20260601 · recorded (captured from fake judges) · pass · scores 4/4/4 · input 0x2ab8…b95f
+- **Aggregate:** accept (weighted score 4.00; 3 pass, 0 fail of 3 valid; pass families gpt, qwen). Reasons: 3 of 3 valid verdicts pass, from 2 families, score at or above 3.
+- **Signed:** accept.
 
 ### bench-b (fallback), attempt 1
 

@@ -61,6 +61,7 @@ export interface EvmChain {
   readonly publicClient: PublicClient;
   readonly clock: 'scenario' | 'wall';
   readonly blockMs?: number;
+  clockSkewMs?(): number;
   senderFor(lane: string): Address;
   readonly expiryMargin: bigint;
   readonly beaconMarginSec: number;

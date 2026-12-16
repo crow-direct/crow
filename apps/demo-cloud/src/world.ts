@@ -154,6 +154,7 @@ const CHAIN_PASS_MS = 2000;
 const SLOWEST_PASS_MS = 60_000;
 const CURSOR_EVERY_MS = 3_600_000;
 const CLOCK_READ_MS = 5_000;
+const CLOCK_REQUEST_WAIT_MS = 1_000;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
 const TIMEOUTS_PER_DAY = 200;
@@ -168,7 +169,7 @@ const lc = (s: string) => s.toLowerCase();
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const jkey = (i: number) => `j:${String(i).padStart(12, '0')}`;
 export const staleJournal = (e: ReplayRefused): string =>
-  `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (WORLD_NAMES.sim).`;
+  `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (worldName).`;
 interface Network {
   name: LiveNetwork;
   lanes: { floor: bigint; topUp: bigint };
@@ -548,6 +549,7 @@ export class PublicWorld {
   private due = false;
   private wake: number | null = null;
   private latestChainNow = -Infinity;
+  private clockRead: { since: number; done: Promise<void> } | null = null;
   private readonly handlers: Array<(r: Request, client?: string) => Promise<Response>>;
 
   private constructor(
@@ -581,10 +583,15 @@ export class PublicWorld {
     return this.live ? this.live.settlement.chain.time(now) : now;
   }
 
-  private wallAt(chainMs: number): number {
-    const skew = this.live?.settlement.chain.clockSkewMs() ?? 0;
-    const at = chainMs - skew;
-    return skew === 0 ? at : Math.min(at, this.now() + (skew < 0 ? CHAIN_PASS_MS : SLOWEST_PASS_MS));
+  private wallAt(chainMs: number, wait: number): number {
+    const chain = this.live?.settlement.chain;
+    const readAt = chain?.clockReadAt() ?? null;
+    if (!chain || readAt === null) return chainMs;
+    const now = this.now();
+    const skew = chain.clockSkewMs();
+    const fresh = now - readAt < CLOCK_READ_MS;
+    const latest = skew === 0 ? Infinity : now + (skew < 0 ? CHAIN_PASS_MS : SLOWEST_PASS_MS);
+    return Math.max(Math.min(chainMs - skew, latest), now + (fresh ? CHAIN_PASS_MS : wait));
   }
 
   private clockKnown(): boolean {
@@ -595,7 +602,24 @@ export class PublicWorld {
     const chain = this.live?.settlement.chain;
     const at = chain?.clockReadAt() ?? null;
     if (!chain || at === null || this.now() - at < maxAgeMs) return;
-    await chain.readClock(() => this.now());
+    const before = chain.clockSkewMs();
+    this.clockRead ??= { since: Date.now(), done: chain.readClock(() => this.now()).finally(() => (this.clockRead = null)) };
+    await this.clockRead.done;
+    const after = chain.clockSkewMs();
+    if ((before === 0) !== (after === 0) || Math.abs(after - before) > CLOCK_RETREAT_MS) {
+      this.o.onError?.(new Error(after === 0 ? "the chain's clock is back in step with real time" : `the chain's clock is ${Math.round(Math.abs(after) / 1000)} s ${after < 0 ? 'behind' : 'ahead of'} real time; deadlines follow the chain's clock`));
+    }
+  }
+
+  private async readClockForRequest(write: boolean): Promise<void> {
+    const reading = this.readClock(CLOCK_READ_MS).catch(() => undefined);
+    const since = this.clockRead?.since;
+    if (!write || since === undefined) return;
+    const left = since + CLOCK_REQUEST_WAIT_MS - Date.now();
+    if (left <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([reading, new Promise<void>((ok) => (timer = setTimeout(ok, left)))]);
+    clearTimeout(timer);
   }
 
   static async open(o: PublicWorldOptions): Promise<PublicWorld> {
@@ -1062,11 +1086,11 @@ export class PublicWorld {
 
   nextPass(): number | null {
     const wait = Math.min((this.live ? CHAIN_PASS_MS : PASS_MS) * 2 ** this.idlePasses, SLOWEST_PASS_MS);
-    const wake = this.wake === null ? null : this.wake > this.chainNow() ? this.wallAt(this.wake) : this.now() + wait;
+    const wake = this.wake === null ? null : this.wake > this.chainNow() ? this.wallAt(this.wake, wait) : this.now() + wait;
     const open = this.live?.evm.openDeals();
     const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
     const due = this.live?.timeouts.nextAt() ?? null;
-    const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due) : this.now() + wait;
+    const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due, wait) : this.now() + wait;
     const sweep = this.verdicts?.nextSweep() ?? null;
     const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
     const at = Math.min(erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
@@ -1398,7 +1422,7 @@ export class PublicWorld {
     if (this.failed) await this.persisting;
     this.telemetry.invoked();
     this.tick();
-    await this.readClock(CLOCK_READ_MS).catch(() => undefined);
+    await this.readClockForRequest(request.method !== 'GET' && request.method !== 'HEAD');
     const op = this.operators[via.node]!;
     op.baseUrl = this.publicUrls[via.node] ?? via.origin;
     const response = await this.handlers[via.node]!(request, via.client);
