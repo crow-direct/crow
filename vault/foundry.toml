@@ -15,7 +15,7 @@ chain_id = 31337
 fs_permissions = [
     { access = "read", path = "./out" },
     { access = "read", path = "./test/vectors" },
-    { access = "read", path = "./lib/holdback/contracts/deployments" },
+    { access = "read", path = "../contracts/deployments" },
     { access = "read-write", path = "./deployments" },
 ]
 
