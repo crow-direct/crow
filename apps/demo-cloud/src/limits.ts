@@ -292,11 +292,11 @@ export function dailyCapQuota(
     const t = await caps.takeFunding(node, client, fingerprint);
     if (!t.ok && t.reason === 'global') {
       const d = caps.limits.fundedDealsAll;
-      return refuse(`the relayer funds at most ${d} deal${d === 1 ? '' : 's'} a day (UTC) across all clients, and today's are used. Nothing about the deal changed: retry after 00:00 UTC, or submit it to the settlement layer (on Sepolia, the rules contract) yourself and pay your own gas`, t.retryAfterSec);
+      return refuse(`the relayer funds at most ${d} deal${d === 1 ? '' : 's'} a day (UTC) across all clients, and today's are used. Nothing about the deal changed: retry after 00:00 UTC, or submit it to the settlement layer (on a chain, the rules contract) yourself and pay your own gas`, t.retryAfterSec);
     }
     if (!t.ok) {
       const d = caps.limits.fundedDeals;
-      return refuse(`this operator relays at most ${d} funded deal${d === 1 ? '' : 's'} a day (UTC) per client (an IPv4 address or an IPv6 /64), and this client has reached it. Nothing about the deal changed: retry after 00:00 UTC, send the same signed request to another operator, or submit it to the settlement layer (on Sepolia, the rules contract) yourself`, t.retryAfterSec);
+      return refuse(`this operator relays at most ${d} funded deal${d === 1 ? '' : 's'} a day (UTC) per client (an IPv4 address or an IPv6 /64), and this client has reached it. Nothing about the deal changed: retry after 00:00 UTC, send the same signed request to another operator, or submit it to the settlement layer (on a chain, the rules contract) yourself`, t.retryAfterSec);
     }
     return t.counted ? { settle: (ok) => caps.settleFunding(node, client, fingerprint, ok) } : undefined;
   };

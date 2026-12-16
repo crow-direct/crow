@@ -41,6 +41,7 @@ const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Re
 const PER_PASS = 4;
 const READS_PER_PASS = 16;
 const GRACE_MS = 60_000;
+export const CLOCK_RETREAT_MS = 120_000;
 const PAUSE = { first: 60_000, max: 900_000 } as const;
 const rankOf = (d: { stage: string }) => STAGES.indexOf(d.stage as (typeof STAGES)[number]);
 const FUNDED_ON_CHAIN = /the contract holds this deal \w+: it was funded/;
@@ -100,6 +101,7 @@ export class OperatorTimeouts {
   private readonly closed = { all: 0, offers: 0 };
   private pausedUntil = 0;
   private pauses = 0;
+  private latest = -Infinity;
   private readonly grace: number;
   private readonly early: { first: number; max: number };
 
@@ -112,7 +114,15 @@ export class OperatorTimeouts {
   }
 
   private now(): number {
-    return Date.parse(this.evm.now());
+    const now = Date.parse(this.evm.now());
+    if (this.latest - now > CLOCK_RETREAT_MS) {
+      for (const w of this.watched.values()) Object.assign(w, { notBefore: 0, misses: 0 });
+      Object.assign(this.closed, { all: 0, offers: 0 });
+      this.pausedUntil = 0;
+      this.latest = now;
+    }
+    this.latest = Math.max(this.latest, now);
+    return now;
   }
 
   private ingest(): void {
