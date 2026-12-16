@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { wholeSecond, type Address } from '@holdback/core';
+import { deliveryHash, wholeSecond, type Address } from '@holdback/core';
 import type { Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EvmSettlement } from './evm-settlement.js';
@@ -32,7 +32,7 @@ describe('a long idle gap is read in steps that are kept (crow#1304)', () => {
         },
       },
     };
-    const evm = { world, eventCount: () => 0, now: () => '2027-01-04T12:00:00Z', follows: () => true, applied: () => false, dealsIn: () => [], matches: () => true, stage: async () => ({ stage: 'Held' }), observe: async (txs: unknown[]) => ({ applied: txs.length, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
+    const evm = { world, eventCount: () => 0, now: () => '2027-01-04T12:00:00Z', follows: () => true, applied: () => false, dealsIn: () => [], matches: () => true, agrees: async () => true, stage: async () => ({ stage: 'Held' }), observe: async (txs: unknown[]) => ({ applied: txs.length, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
     return { evm, calls: () => calls };
   };
   const at = (n: bigint): Cursor => ({ block: n.toString(), hash: hash(n) });
@@ -228,6 +228,36 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect(await s.resend(deal.id)).toHaveLength(1);
     expect(performance.now() - from).toBeLessThan(10_000);
     expect((await s.stage(deal.id)).stage).toBe('Released');
+  }, 60_000);
+
+  it('a return for cure and the new delivery both taken back: the stage reads the same, the delivery does not (crow#1304)', async () => {
+    const s = await EvmSettlement.restore(chain, { ...genesis.genesis, simSeed: `0x${'00'.repeat(32)}` }, undefined, wall);
+    const deal = new EvmDeal(s, cast, genesis.club, 'cure-rewrite');
+    const submit = async (sub: Parameters<EvmSettlement['submit']>[0]) => {
+      const r = await s.submit(sub, { via: 'op-1' });
+      if (!r.ok) throw new Error(`${r.problem.type}: ${r.problem.detail}`);
+    };
+    for (const step of [() => deal.offer(), () => deal.accept(), () => deal.agreeAndFund(), () => deal.deliver()]) await submit(await step());
+    const first = deal.delivery!;
+    const head = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    const sync = new ChainSync(s, { block: head.toString(), hash: (await chain.publicClient.getBlock({ blockNumber: head })).hash! });
+    const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+    await submit(await deal.decide('primary', 'cure'));
+    await sleep(1_100);
+    await submit(await deal.deliver());
+    const second = deal.delivery!;
+    const top = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    expect(await anvil.rpc<boolean>('evm_revert', [snapshot])).toBe(true);
+    while ((await chain.publicClient.getBlockNumber({ cacheTime: 0 })) <= top + 1n) await sleep(100);
+    const held = () => chain.publicClient.readContract({ address: chain.deployment.rules as Hex, abi: chain.abis.rules, functionName: 'deliveryHashOf', args: [deal.id] });
+    expect([(await s.stage(deal.id)).stage, s.escrowState(deal.id)!.kind, await held()]).toEqual(['Delivered', 'Delivered', deliveryHash(first)]);
+    await sync.pass();
+    expect(sync.suspected()).toBe(1);
+    expect(await s.resend(deal.id)).toHaveLength(2);
+    expect(await held()).toBe(deliveryHash(second));
+    await sleep(500);
+    await sync.pass();
+    expect([sync.suspected(), (await s.stage(deal.id)).stage]).toEqual([0, 'Delivered']);
   }, 60_000);
 
   it('a restart after the rewrite finds it too', async () => {

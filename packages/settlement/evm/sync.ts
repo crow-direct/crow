@@ -348,7 +348,7 @@ export class ChainSync {
     let rolledBack = 0;
     for (const [id, stage] of held) {
       const since = this.suspects.get(id);
-      if (this.evm.matches(id, stage)) this.suspects.delete(id);
+      if (await this.evm.agrees(id, stage)) this.suspects.delete(id);
       else if (since === undefined) {
         this.suspects.set(id, now);
         this.evm.world.rewritten?.();

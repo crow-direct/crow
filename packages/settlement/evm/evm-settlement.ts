@@ -1686,7 +1686,7 @@ export class EvmSettlement implements Settlement {
       if (!book || book.behind || book.retry) return sent;
       const { rules, multicall } = this.world.deployment;
       for (const step of book.sent ?? []) {
-        if (this.matches(id, (await this.stage(id)).stage)) break;
+        if (await this.agrees(id, (await this.stage(id)).stage)) break;
         if (await this.landedNow(step.tx)) continue;
         if (!step.to || ![lc(rules), lc(multicall)].includes(lc(step.to))) break;
         await this.world.simulate({ from: this.world.senderFor(id), to: step.to, data: step.data });
@@ -1705,7 +1705,7 @@ export class EvmSettlement implements Settlement {
   rollBack(id: Hex32, stage: string): Promise<boolean> {
     return this.enqueue(id, async () => {
       const book = this.books.get(id);
-      if (!book || this.matches(id, stage)) return true;
+      if (!book || (await this.agrees(id, stage))) return true;
       const gone: string[] = [];
       for (const h of book.behind ? (book.chainTxs ?? []).slice(-KEPT_STEPS_MAX) : this.recentTxs(id, book)) if (!(await this.landedNow(h))) gone.push(h);
       if (!gone.length) return false;
@@ -1785,6 +1785,15 @@ export class EvmSettlement implements Settlement {
   matches(id: Hex32, stage: string): boolean {
     const book = this.books.get(id);
     return !book || book.retry !== undefined || (book.behind ? book.behind.stage : chainStageOf(book.state.kind)) === stage;
+  }
+
+  async agrees(id: Hex32, stage: string): Promise<boolean> {
+    if (!this.matches(id, stage)) return false;
+    const book = this.books.get(id);
+    const s = book?.state;
+    if (!book || !s || book.behind || book.retry || !('cure' in s) || !s.cure) return true;
+    const posted = s.kind === 'Held' ? s.returned : s.kind === 'Delivered' || s.kind === 'Rejected' ? s.delivery : undefined;
+    return !posted || lc(await this.read<Hex32>(this.world.deployment.rules, this.world.abis.rules, 'deliveryHashOf', [id])) === lc(deliveryHash(posted));
   }
 
   openDeals(): { recent: number; idle: number } {
