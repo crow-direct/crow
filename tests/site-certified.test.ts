@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEY_PLACEHOLDER, releaseSteps } from '../site/certified.mjs';
+import { certifiedChanges, KEY_PLACEHOLDER, releaseSteps } from '../site/certified.mjs';
 
 const COMMIT = 'c261852c0123456789abcdef0123456789abcdef';
 const base = { commit: COMMIT, folder: '/home/me/crow', date: '2026-12-09' };
@@ -24,5 +24,22 @@ describe('site/certified.mjs release steps', () => {
     expect(lines[1]).toContain('git push origin refs/tags/certified-2026-12-09-c261852');
     expect(lines[2]).toMatch(/gh release create certified-2026-12-09-c261852 site\/certified\.json .*--latest/);
     expect(lines[3]).toMatch(/\| shasum -a 256 +# expect [0-9a-f]{64}$/);
+  });
+});
+
+describe('what differs between a build and the signed list', () => {
+  const set = { domain: { chainId: 1 }, deployment: { rules: '0x1' }, npm: { viem: '2.0.0' }, bundles: { 'buy.mjs': 'a'.repeat(64), 'try.mjs': 'b'.repeat(64) }, elsewhere: { 'https://x.test/v.mjs': 'c'.repeat(64) } };
+  const changes = (built: object, signed: object = set) => certifiedChanges(JSON.stringify(built), JSON.stringify(signed));
+  it.each([
+    ['nothing, when only the description differs', { ...set, about: 'new words' }, []],
+    ['a changed download', { ...set, bundles: { ...set.bundles, 'buy.mjs': 'd'.repeat(64) } }, ['https://crow.direct/buy.mjs: changed (signed aaaaaaaaaaaa, this build dddddddddddd)']],
+    ['a new download', { ...set, bundles: { ...set.bundles, 'files.mjs': 'e'.repeat(64) } }, ['https://crow.direct/files.mjs: new, and the signed list does not name it (this build eeeeeeeeeeee)']],
+    ['a download that is gone', { ...set, bundles: { 'buy.mjs': 'a'.repeat(64) } }, ['https://crow.direct/try.mjs: the signed list names it, and this build does not serve it']],
+    ['a file another origin serves', { ...set, elsewhere: { 'https://x.test/v.mjs': 'd'.repeat(64) } }, ['https://x.test/v.mjs: changed (signed cccccccccccc, this build dddddddddddd)']],
+    ['a field this code does not know', { ...set, signers: ['x'] }, ['the field "signers": changed']],
+    ['a field that is gone', { domain: set.domain, deployment: set.deployment, bundles: set.bundles, elsewhere: set.elsewhere }, ['the npm packages buy.mjs installs: changed']],
+    ['the pins', { ...set, domain: { chainId: 2 }, deployment: {}, npm: {} }, ['the EIP-712 domain: changed', 'the deployment: changed', 'the npm packages buy.mjs installs: changed']],
+  ])('names %s', (_, built, expected) => {
+    expect(changes(built)).toEqual(expected);
   });
 });
