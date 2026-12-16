@@ -21,6 +21,7 @@ import {
   type SignerCheck,
   type Timestamp,
 } from '@holdback/core';
+import type { StoreRead } from '@holdback/judgment';
 import type { Settlement, SubmitResult } from '@holdback/settlement';
 import type { AdjudicatorSettlement, DecisionTask, OfferTask } from './settlement-port.js';
 import { withMargin, type RandomnessSource } from './randomness.js';
@@ -33,6 +34,7 @@ export interface SettlementReads extends Settlement {
 
 export interface ContentStore {
   ciphertext(uri: string): Promise<Uint8Array>;
+  file?: StoreRead | undefined;
   publishRecord(record: Judgment): Promise<string>;
   publishDealKey?(key: DealKey): Promise<void>;
   dealKeys?(commitmentId: Hex32): Promise<readonly DealKey[]>;
@@ -180,6 +182,10 @@ export class SettlementAdapter implements AdjudicatorSettlement {
 
   ciphertext(uri: string): Promise<Uint8Array> {
     return this.#o.store.ciphertext(uri);
+  }
+
+  get file(): StoreRead | undefined {
+    return this.#o.store.file;
   }
 
   publishRecord(record: Judgment): Promise<string> {

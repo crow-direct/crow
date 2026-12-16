@@ -2,6 +2,7 @@ export * from './aggregate.js';
 export * from './checks/index.js';
 export * from './coded.js';
 export { StepBudget, BudgetExhausted, SubjectTooLong } from './checks/safe-regex.js';
+export * from './files.js';
 export * from './hidden.js';
 export { compileJsonSchema, type Validator } from './checks/json-schema.js';
 export { compileSafeRegex, type SafeRegex } from './checks/safe-regex.js';

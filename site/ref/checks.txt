@@ -161,6 +161,25 @@ A complete commitment with these checks, the full report schema and an optional 
 - **The buyer's order:** waypoints are fixed in the terms, so the buyer picks them before the offer.
 - **Not proved,** even signed: that the recording is real (a seller can compute or edit series that pass all three); physical consistency, such as speed against position; the path between samples (bound gaps with `maxStep` on time); one distance across axes (`tolerance` is per axis).
 
+## Checking that delivered files are present
+
+`files_present` is for work that does not fit in one text file, such as photos and logs. The seller encrypts its files in pieces, uploads them to a store the terms name, and lists them inside its JSON delivery. The adjudicator fetches every piece before it accepts. **Crow's live adjudicators do not run this kind yet:** read `checkKinds` on each adjudicator first.
+
+```json
+{ "id": "files", "type": "files_present", "required": true, "list": "/files",
+  "stores": ["https://files.example.com/deal-42/"], "maxBytes": 200000000, "maxFiles": 50 }
+```
+
+- **`list`** points at the file list in the delivery: `{"format": "packed-files-1", "pieceBytes", "dataKey", "pieces": ["sha256:..."], "files": [{"path", "bytes", "sha256"}]}`, with exactly these fields.
+- **Pieces.** Join the files in list order, pad the end with zero bytes to a whole piece, and cut into pieces of `pieceBytes`. Piece `i`, from 0, is `nonce (12 random bytes) || AES-256-GCM ciphertext || tag (16)` under `dataKey` (32 random bytes, base64url without padding), with the UTF-8 text `packed-files-1:<i>` as associated data. Use a fresh `dataKey` for each deal.
+- **Stores,** 1 to 4: `https`, a named public host, no port, ending in `/`. A piece is served at the store's address followed by its SHA-256 in lowercase hex. Any one store that returns the right bytes is enough.
+- **Paths** are relative and use letters, digits, `.`, `_`, `-` and `/`. No part starts or ends with `.`, and no two paths differ only by case. A file holds 1 byte or more.
+- **It passes** when every piece is there, opens with `dataKey`, and every file matches its size and SHA-256. It does not read what the files hold, so it does not tell a photo from noise.
+- **A missing piece** can be uploaded until `deliverBy`; after that the deal refunds. **A store that does not answer** leaves the deal undecided, and it ends by the terms.
+- **No rubric.** The delivery holds the key to the files, and a rubric would send it to the judges.
+- **Pick a store the seller cannot delete from.** The buyer gets the key with the payment and fetches the files after it.
+- **Sign the list.** Add `signature_valid` with `message.jsonEquals` naming an object that holds it, when the files must come from one known key.
+
 ## Writing checks for a robot episode
 
 A robot run sold as one JSON document is checked with `json_schema` too. The sell command's `--sample robot-episode` sells one arm episode in Hugging Face's LeRobot v3 layout: `meta.info` holds `meta/info.json` field for field, `data` holds the frame table one array per column, and `provenance` holds the arm's serial hash, the order's nonce and waypoints, the measured pose at each waypoint, the recording's hash and a device signature. Its ten checks are in `examples/robot-episode.ts`.

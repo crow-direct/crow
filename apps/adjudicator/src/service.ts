@@ -27,7 +27,7 @@ import {
   type Address,
   type DealKey,
   type DealSecret,
-  type Decision,
+  type Decision, type DeterministicCheck,
   type DecisionOutcome,
   type EncryptedKey,
   type Hex32,
@@ -41,7 +41,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, referenceLookups, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, intake, loadFiles, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type FilesResult, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -88,6 +88,7 @@ export interface AdjudicatorConfig {
   domain: HoldbackDomain;
   provider: JudgeProvider;
   settlement: AdjudicatorSettlement;
+  filesTimeoutMs?: number;
   affiliations?: string[];
   offerGate?: (c: DecisionTask['commitment']) => Promise<Problem | null>;
   acceptLimit?: {
@@ -148,9 +149,9 @@ export interface RunReport {
   unavailable: Array<{ step: 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
-export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash';
+export type Defect = 'envelope' | 'ciphertext_missing' | 'file_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash';
 
-export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found'; detail: string };
+export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found' | 'file_piece_missing'; detail: string };
 
 type Cure = { defect: Defect; until: Timestamp; detail: string };
 
@@ -183,6 +184,10 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
   return canonicalKeccak(body);
 }
 
+const DEFAULT_FILES_TIMEOUT_MS = 60_000;
+const FILES_RETRY_MS = 60_000;
+const MAX_FETCHED = 500;
+
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
 const DEFECTS: Partial<Record<DeliveryFault['code'], Defect>> = {
@@ -190,6 +195,7 @@ const DEFECTS: Partial<Record<DeliveryFault['code'], Defect>> = {
   no_key_for_recipient: 'envelope',
   key_unwrap_failed: 'envelope',
   ciphertext_not_found: 'ciphertext_missing',
+  file_piece_missing: 'file_missing',
   ciphertext_hash_mismatch: 'ciphertext_hash',
   decrypt_failed: 'content_key',
   plaintext_hash_mismatch: 'plaintext_hash',
@@ -203,6 +209,7 @@ const UNREPLACEABLE = 'A posted delivery cannot be replaced until settlement app
 const CURE_FIX: Record<Defect, string> = {
   envelope: UNREPLACEABLE,
   ciphertext_missing: "The seller may cure it by uploading the ciphertext the delivery names to this adjudicator's store",
+  file_missing: 'The seller may cure it by uploading every piece its file list names to a store the terms name',
   ciphertext_hash: "Where the store serves other bytes under the signed location, the seller may cure it by making the store serve the bytes whose SHA-256 the delivery signed; a location that names other bytes cannot be replaced until settlement applies cure (ADR-0062)",
   content_key: UNREPLACEABLE,
   plaintext_hash: UNREPLACEABLE,
@@ -233,6 +240,7 @@ export class Adjudicator {
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
   readonly #stalled = new Set<Hex32>();
   readonly #issuing = new Map<Hex32, Promise<DealKey>>();
+  readonly #fetched = new Map<string, { loaded: { results: Map<string, FilesResult> } | { unavailable: string }; until: number }>();
   #timeouts = 0;
   #passWaitLeft: number | null = null;
 
@@ -256,6 +264,7 @@ export class Adjudicator {
       tasks: (a) => this.#read('the task list', () => p.tasks(a)),
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
+      ...(p.file ? { file: p.file } : {}),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
       ...(p.policy ? { policy: (h: Hex32) => this.#read('the policy read', () => p.policy!(h), `policy|${h}`) } : {}),
       ...(p.signerCheck
@@ -344,7 +353,7 @@ export class Adjudicator {
       policy: this.policy,
       registry: { hash: this.#cfg.registry.hash, uri: this.#cfg.registryUri },
       policyHash: policyHashOf(this.policy),
-      checkKinds: [...CHECK_TYPES],
+      checkKinds: [...CHECK_TYPES].filter((k) => this.#runs(k)),
       fee: this.#cfg.fee,
     };
   }
@@ -618,9 +627,16 @@ export class Adjudicator {
     return opened.ok ? referenceLookups(opened.value.acceptance.deterministicChecks).map((r) => r.sha256) : null;
   }
 
+  #runs(kind: DeterministicCheck['type']): boolean {
+    return CHECK_TYPES.has(kind) && (kind !== 'files_present' || this.#port.file !== undefined);
+  }
+
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
-    const unrun = c.acceptance?.deterministicChecks?.find((k) => !CHECK_TYPES.has(k.type));
-    if (!unrun) return null;
+    const unrun = c.acceptance?.deterministicChecks?.find((k) => !this.#runs(k.type));
+    if (!unrun) {
+      const files = c.acceptance?.deterministicChecks ? filesProblem(c.acceptance) : undefined;
+      return files ? problem('invalid_terms', hidesBodies(c) ? `${this.#cfg.name} cannot run the files check in the sealed terms` : `${this.#cfg.name} cannot run the files check: ${files}`) : null;
+    }
     const base = hidesBodies(c) ? `${this.#cfg.name} does not run a check kind the sealed terms name` : `${this.#cfg.name} does not run the check kind ${unrun.type}, which check ${unrun.id} names`;
     if (role === 'offer') return problem('adjudicator_unavailable', `${base}, so it declines the offer; checkKinds on its adjudicator record lists the kinds it runs`);
     return problem('adjudicator_unavailable', `${base}, so as ${role} adjudicator it signs no decision; the deal passes to the next adjudicator or its default outcome, which returns the price and the fee`);
@@ -1023,6 +1039,14 @@ export class Adjudicator {
         return err(problem('adjudicator_unavailable', `reference files unavailable from this adjudicator's store: ${hidesBodies(commitment) ? 'a check in the sealed terms names one it cannot read' : describeUnavailable(loaded.unavailable)}${late ? ` (it did not answer within ${late.ms} ms)` : ''}; not judged, retrying (no record)`));
       }
       const references = loaded.references;
+      const files = held.value ? undefined : await this.#files(task, acceptance, intaken.value, references);
+      if (files && 'unavailable' in files) return err(problem('adjudicator_unavailable', `${files.unavailable}; not judged, retrying (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
+      const missing = files && [...files.results.values()].some((f) => !f.ok && f.missing);
+      if (missing) {
+        const fault: DeliveryFault = { code: 'file_piece_missing', detail: 'a store the terms name holds no copy of a piece the file list names' };
+        if (appeal) return err(appealPass(fault));
+        if (this.#mayCure(task)) return ok({ defect: 'file_missing', fault });
+      }
       if (!held.value) {
         const gated = await this.#cfg.judgeGate?.(task, size);
         if (gated) return err(gated);
@@ -1047,6 +1071,7 @@ export class Adjudicator {
         sampleSeed: plan.value.sampleSeed,
         template: appeal ? 'appeal' : 'first-instance',
         references,
+        ...(files ? { files: files.results } : {}),
         ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
       if (!run.ok) return err(problem(run.error.type, quiet(run.error.detail)));
@@ -1074,6 +1099,22 @@ export class Adjudicator {
     }
     this.#drafts.delete(key);
     return ok({ record, outcome, published: false, ...(contentKey ? { contentKey } : {}) });
+  }
+
+  async #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): Promise<{ results: Map<string, FilesResult> } | { unavailable: string }> {
+    const read = this.#port.file;
+    const checks = acceptance.deterministicChecks;
+    if (!read || filesChecks(checks).length === 0) return { results: new Map() };
+    const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}`;
+    const known = this.#fetched.get(key);
+    if (known && Date.now() < known.until) return known.loaded;
+    const others = { ...acceptance, deterministicChecks: checks.filter((c) => c.type !== 'files_present') };
+    if (stageOne(intaken, others, references).next === 'reject') return { results: new Map() };
+    const loaded = await loadFiles(checks, intaken.raw.reveal(), read, this.#cfg.filesTimeoutMs ?? DEFAULT_FILES_TIMEOUT_MS);
+    const settled = 'results' in loaded && [...loaded.results.values()].every((f) => f.ok || !f.missing);
+    if (this.#fetched.size >= MAX_FETCHED) this.#fetched.clear();
+    this.#fetched.set(key, { loaded, until: settled ? Infinity : Date.now() + FILES_RETRY_MS });
+    return loaded;
   }
 
   async #open(task: DecisionTask, pre: Preflight, keep: (k: ContentKey) => void): Promise<Result<Result<Intaken, DeliveryFault>, Problem>> {

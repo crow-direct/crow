@@ -1,4 +1,5 @@
 export * from './drand.js';
+export * from './file-store.js';
 export * from './policy.js';
 export * from './providers/live.js';
 export * from './providers/timeout.js';
