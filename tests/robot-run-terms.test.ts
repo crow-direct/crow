@@ -97,7 +97,7 @@ describe('the robot run terms (site/robot-terms.txt, crow#1312)', () => {
   it('accepts a run whose recording time is unknown', () => expect(failed(signed, sign(changed((r) => (r.recorded_at = 'unknown'))))).toEqual([]));
 
   it('terms prints a template or an offer for a person, marks the public example, and passes no control character on', () => {
-    expect(tool('terms', 'mine.json').stdout).toMatch(/^Price: 5\.00 tUSDC, plus the judge's fee\n[\s\S]*\| 1\. Licence\.[\s\S]*NOTE: this is the order number of the public example/);
+    expect(tool('terms', 'mine.json').stdout).toMatch(/^Template: the rules are those of the published signed\.json\.\n\nPrice: 5\.00 tUSDC, plus the judge's fee\n[\s\S]*\| 1\. Licence\.[\s\S]*NOTE: this is the order number of the public example/);
 expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\nstart-end: t_ms, q1_mdeg, q2_mdeg: in order \(0, 0, 0\), \(6000, 0, 0\), each value within 500\nroute: q1_mdeg, q2_mdeg: in order \(10000, -45000\), \(30000, -20000\), each value within 500\n/);
     expect(tool('terms', 'mine.json').stdout).toContain(`record: run.source is "simulated"`);
     const loose = JSON.parse(source('signed.json'));
@@ -178,12 +178,14 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
     const [short, full] = tool('terms', 'their.json').stdout.split('The checks, in full') as [string, string];
     return { short, full, checks: o.checks as J[] };
   };
-  const NONE = 'None. The checks are the published signed.json with the values above.';
+  const NONE = 'None.';
+  const MATCHES = 'Template: the rules are those of the published signed.json.';
   const runOf = (o: J) => o.checks[0].schema.properties.run;
   const byId = (o: J, id: string) => o.checks.find((c: J) => c.id === id);
 
   it('terms: the published template has no warning, with its own values or another arm of three joints', () => {
     expect(offerWith(() => {}).short).toContain(NONE);
+    expect(offerWith(() => {}).short).toContain(MATCHES);
     const three = offerWith((o) => {
       const tel = runOf(o).properties.telemetry;
       tel.properties.speed_mm_s = { type: 'array', minItems: 800, maxItems: 900, items: { type: 'integer', minimum: 0, maximum: 900 } };
@@ -224,7 +226,59 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
   for (const [what, names, weaken] of weaker) it(`terms warns when ${what} (finding 2)`, () => {
     const { short } = offerWith(weaken);
     expect(short).not.toContain(NONE);
+    expect(short).not.toContain(MATCHES);
     expect(short.split('Warnings:')[1]).toMatch(names);
+  });
+
+  it('terms names practice.json when the checks are its own, and still warns that nothing checks who signed', () => {
+    const r = tool('terms', 'practice.json');
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/^1 WARNING, listed below\.\nTemplate: the rules are those of the published practice\.json, made for a first deal with Crow's test buyer\./);
+    expect(r.stdout).toContain('WARNING: practice.json has no check of who signed the run, of equal lengths, of time order, of the start and end or of the route.');
+    const loose = JSON.parse(source('practice.json'));
+    delete loose.checks[0].schema.additionalProperties;
+    writeFileSync(join(dir, 'their.json'), JSON.stringify(loose));
+    expect(tool('terms', 'their.json').stdout).toContain('Template: the rules match no published template.');
+  });
+
+  it('terms knows signed.json itself before the fingerprint is in, and asks for it', () => {
+    const r = tool('terms', 'signed.json');
+    expect(r.stdout).toMatch(/^1 WARNING, listed below\.\nTemplate: the rules are those of the published signed\.json\./);
+    expect(r.stdout).toContain("WARNING: signature names no key: put the seller's fingerprint in");
+    expect(r.status).toBe(1);
+  });
+
+  it('terms says that the description is part of the contract, and that no check enforces it', () => {
+    const { short } = offerWith(() => {});
+    expect(short).toContain("The seller's description. It is part of the contract both sides sign, and no check enforces it:");
+    expect(short).not.toMatch(/nobody enforces/);
+  });
+
+  const looser: [string, RegExp, (o: J) => void][] = [
+    ['a route that may miss by more', /route\.tolerance is 90000; the template has 500/, (o) => (byId(o, 'route').tolerance = 90_000)],
+    ['a start and end that may miss by more', /start-end\.tolerance is 90000/, (o) => (byId(o, 'start-end').tolerance = 90_000)],
+    ['a longer gap', /time\.maxStep is 5000; the template has 50/, (o) => (byId(o, 'time').maxStep = 5000)],
+    ['samples closer together', /time\.minStep is 0; the template has 5/, (o) => (byId(o, 'time').minStep = 0)],
+    ['fewer samples', /q1_mdeg\.minItems is 2; the template has 500/, (o) => (runOf(o).properties.telemetry.properties.q1_mdeg.minItems = 2)],
+    ['a wider range up', /q1_mdeg\.maximum is 9000000; the template has 180000/, (o) => (runOf(o).properties.telemetry.properties.q1_mdeg.items.maximum = 9_000_000)],
+    ['a wider range down', /q2_mdeg\.minimum is -9000000; the template has -180000/, (o) => (runOf(o).properties.telemetry.properties.q2_mdeg.items.minimum = -9_000_000)],
+    ['a time before 0', /t_ms\.minimum is -1; the template has 0/, (o) => (runOf(o).properties.telemetry.properties.t_ms.items.minimum = -1)],
+    ['a run that may go on after its end', /t_ms\.maximum is 60000; the template allows 500 after the end, here 6500/, (o) => (runOf(o).properties.telemetry.properties.t_ms.items.maximum = 60_000)],
+    ['a start that is not at time 0', /start-end begins at 3000 ms/, (o) => (byId(o, 'start-end').waypoints[0][0] = 3000)],
+    ['no end', /start-end has one point/, (o) => byId(o, 'start-end').waypoints.pop()],
+  ];
+  for (const [what, says, loosen] of looser) it(`terms points out ${what}`, () => {
+    const { short } = offerWith(loosen);
+    expect(short).toMatch(/^1 LOOSER VALUE, listed below\.\nTemplate: the rules are those of the published signed\.json\./);
+    expect(short).toMatch(new RegExp(`LOOSER: [^\\n]*${says.source}`));
+    expect(tool('terms', 'their.json').status).toBe(1);
+  });
+
+  it('terms says which values it prints without a word, and keeps quiet about stricter ones', () => {
+    const { short } = offerWith((o) => { byId(o, 'route').tolerance = 100; byId(o, 'time').maxStep = 10; });
+    expect(short).toContain(NONE);
+    expect(short).not.toContain('LOOSER');
+    expect(short).toContain('Read the numbers and facts above yourself');
   });
 
   it('terms: whatever single value of the checks is changed, taken out or added, the short text changes too', () => {
@@ -267,7 +321,7 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
     const flat = sign(run);
     flat.run = changed((r) => { r.extra = { a: t(run).q1_mdeg, b: t(run).q2_mdeg }; for (const q of ['q1_mdeg', 'q2_mdeg']) t(r)[q] = t(r)[q].map(() => 0); });
     expect(failed({ ...signed, checks }, flat)).toEqual([]);
-    expect(short).toMatch(/^3 WARNINGS, listed below/);
+    expect(short).toMatch(/^3 WARNINGS, listed below\.\nTemplate: the rules match no published template\./);
     expect(short).toContain('So an unsigned run can stand beside a text the seller did sign.');
     expect(tool('terms', 'their.json').status).toBe(1);
     expect(tool('terms', 'mine.json').status).toBe(0);
