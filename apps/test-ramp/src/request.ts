@@ -1,5 +1,5 @@
 import { vaultNameFor } from './codes.ts';
-import { rejectedAsk, type RejectedAsk, type RejectedView } from './rejected.ts';
+import { paymentAsk, type PaymentAsk, type PaymentState, type PaymentView } from './deal-payment.ts';
 const WHOLE = /^[1-9][0-9]{0,9}$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
@@ -156,7 +156,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   return { request, summary, warnings };
 }
 
-export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'claim' | 'budget' | 'sellers' | 'pay-rejected' | 'split-rejected';
+export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'claim' | 'budget' | 'sellers' | 'pay-rejected' | 'split';
 
 const COUNTERPARTY = /^0x[0-9a-fA-F]{64}$/;
 
@@ -190,8 +190,9 @@ export interface CheckedLink {
   close?: boolean;
   add?: string[];
   remove?: string[];
-  ask?: RejectedAsk;
-  rejected?: RejectedView;
+  ask?: PaymentAsk;
+  payment?: PaymentView;
+  state?: PaymentState;
 }
 
 function luminance(hex: string): number {
@@ -230,6 +231,7 @@ export function checkLink(params: URLSearchParams, nowS = Math.floor(Date.now() 
     if (Number(exp) <= nowS) throw new RangeError('This link expired. Ask your agent for a new one.');
   }
   const out = checkAction(params);
+  if (out.ask) return out;
   const name = agentNameOf(params.get('agentName'));
   if (name) out.agentName = name;
   const look = lookOf(params);
@@ -346,9 +348,9 @@ function checkAction(params: URLSearchParams): CheckedLink {
     ];
     return { action, passkey: true, summary, warnings: [], vault, grant, add, remove };
   }
-  if (action === 'pay-rejected' || action === 'split-rejected') {
+  if (action === 'pay-rejected' || action === 'split') {
     const vault = vaultOf(params);
-    return { action, passkey: true, summary: [], warnings: [], vault, ask: rejectedAsk(params, action === 'pay-rejected' ? 'pay' : 'split', vault) };
+    return { action, passkey: true, summary: [], warnings: [], vault, ask: paymentAsk(params, action === 'pay-rejected' ? 'pay' : 'split', vault) };
   }
   throw new RangeError('Unknown action. Ask your agent for a new link.');
 }

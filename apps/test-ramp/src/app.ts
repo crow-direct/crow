@@ -5,13 +5,13 @@ import { LookupLimiter, RateLimit, RequestBook, showCode, visitorOf, type Pendin
 import { envGuards, RAMP_CHAIN_IDS } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
-import { connectOwner, type Action, type AgentVault, type Pending } from './owner.ts';
+import { connectOwner, SentUnknown, type Action, type AgentVault, type Pending } from './owner.ts';
 import { PINNED_ALLOW_LIST, PINNED_CHAIN, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { cleanLabel } from './labels.ts';
 import { homeAt, type Pages } from './pages.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
-import { readRejected, sendRelay, type RejectedDeal } from './rejected.ts';
+import { paymentState, readPayment, sendRelay, type DealPayment, type PaymentState, type StoredPayment } from './deal-payment.ts';
 import { checkLink, checkRequest, knownSellers, type CheckedLink } from './request.ts';
 import { FundGate, gateCheckout, UNSIGNED_FUND } from './fund-gate.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
@@ -29,6 +29,7 @@ export interface AppInput {
   gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
   pendingOps?: { initial: Array<[Hex, Pending]>; save(hash: Hex, entry: Pending | null): void };
   opCodes?: { initial: Array<[string, OpCode]>; save(hash: string, code: OpCode | null): void };
+  payments?: { initial: Array<[string, StoredPayment]>; save(code: string, payment: StoredPayment | null): void };
   vaultMeta?: { initial: Array<[string, VaultMeta]>; save(vault: string, meta: VaultMeta): void };
   vaultBuy?: string;
   owners?: RegisterStore;
@@ -204,6 +205,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
   };
   const costly = new RateLimit(30, 10 * 60_000);
+  const reads = new RateLimit(240, 10 * 60_000);
   const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout', '/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim', '/owner/passkeys/prune', '/fund/challenge']);
   const deps: RampDeps = {
     chain,
@@ -219,15 +221,34 @@ export async function createApp(input: AppInput): Promise<Handler> {
   };
 
   const operators = (env['RAMP_DISCOVERY'] ?? '').split(',').map((u) => u.trim()).filter(Boolean).map((u) => new URL(u).origin);
-  const rejectedDeal = async (c: CheckedLink, asker?: string): Promise<RejectedDeal> => {
-    if (operators.length < 2 || !paymentModule) throw new RangeError('This server cannot read purchases, so it cannot approve this.');
+  const payments = new Map<string, StoredPayment>(input.payments?.initial ?? []);
+  const keepPayment = (code: string, p: StoredPayment | null): void => {
+    const nowS = Math.floor(Date.now() / 1000);
+    for (const [c, old] of payments) if (old.view.decideBy + 2 * 86_400 < nowS) { payments.delete(c); input.payments?.save(c, null); }
+    if (p) payments.set(code, p);
+    else payments.delete(code);
+    input.payments?.save(code, p);
+  };
+  const relayedAt = new Map<string, number>();
+  const readDeal = async (c: CheckedLink, asker: string): Promise<DealPayment> => {
+    if (!paymentModule) throw new RangeError('This server cannot read purchases, so it cannot approve this.');
     const { chainId, rules } = await owner.rules();
-    const found = await readRejected(c.ask!, {
-      operators, domain: { name: 'Holdback', version: '0.9', chainId, verifyingContract: rules.toLowerCase() as Hex }, module: paymentModule as Address, token,
-      openDeal: (vault, deal) => owner.openDeal(vault, deal), signsFor: (vault, who, grant) => owner.signsFor(vault, who, grant),
+    const found = await readPayment(c.ask!, {
+      domain: { name: 'Holdback', version: '0.9', chainId, verifyingContract: rules.toLowerCase() as Hex }, module: paymentModule as Address, token,
+      open: (vault, deal) => owner.open(vault, deal), deal: (vault, deal) => owner.deal(vault, deal), signsFor: (vault, who, grant) => owner.signsFor(vault, who, grant),
     });
-    if (asker !== undefined && found.agent.toLowerCase() !== asker.toLowerCase()) throw new RangeError('This request was not signed by the agent that bought this. Nothing can be paid here.');
+    if (found.agent.toLowerCase() !== asker.toLowerCase()) throw new RangeError('This request was not signed by the agent that bought this. Nothing can be paid here.');
     return found;
+  };
+  const paymentNow = async (code: string, p: StoredPayment): Promise<PaymentState> => {
+    const now = await owner.deal(p.vault, p.deal);
+    if (!p.seen && now.approval.toLowerCase() === p.digest.toLowerCase()) keepPayment(code, (p = { ...p, seen: true }));
+    const state = paymentState(p, now, await owner.signsFor(p.vault, p.agent, BigInt(p.grant)));
+    if ((state === 'sending' || state === 'waiting') && p.seen && Date.now() - (relayedAt.get(code) ?? 0) > 20_000) {
+      relayedAt.set(code, Date.now());
+      void sendRelay(p.relay, operators, `owner-${p.digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`).catch(() => false);
+    }
+    return state;
   };
 
   const originOf = (req: Request): string => {
@@ -279,7 +300,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const c = checkLink(new URLSearchParams(query));
         if (c.action === 'setup' && c.request!.agent.toLowerCase() !== agent.toLowerCase()) throw new RangeError('A setup request must name your own address as agent=.');
         if (c.action !== 'setup' && !(await owner.holdsBudget(c.vault!, agent as Address))) throw new RangeError('You hold no budget in that vault, so you cannot request changes to it.');
-        if (c.ask) await rejectedDeal(c, agent);
+        if (c.ask) await readDeal(c, agent);
         const opened = await book.open({ query, agent: agent as Address, expiresAt: Number(input['expiresAt']), signature: str(input['signature'], 'signature') as Hex });
         return send(201, { sentence: showCode(opened.code), url: `${origin}/a/${opened.code}`, typeAt: `${origin}/a`, expiresAt: opened.expiresAt, ...(c.action === 'setup' ? { vaultName: c.request!.vaultName } : {}), ...(c.warnings.length ? { warnings: c.warnings } : {}) });
       }
@@ -304,12 +325,19 @@ export async function createApp(input: AppInput): Promise<Handler> {
       }
       if (req.method === 'POST' && path === '/r/check') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const earlier = typeof input['code'] === 'string' ? book.get(input['code']) : null;
+        const approved = earlier ? payments.get(earlier.code) : undefined;
+        if (earlier && approved) {
+          reads.take(visitorOf(client));
+          return send(200, { action: approved.view.kind === 'pay' ? 'pay-rejected' : 'split', passkey: true, summary: [], warnings: [], vault: approved.vault, payment: approved.view, state: await paymentNow(earlier.code, approved) });
+        }
         const src = queryFrom(input, client);
         await freshSellers();
         const checked = checkLink(new URLSearchParams(src.query));
         if (checked.ask) {
-          if (!src.code) throw new RangeError('This link works only with your agent\'s five-word code. Ask your agent for a new one.');
-          checked.rejected = (await rejectedDeal(checked, book.get(src.code)!.agent)).view;
+          if (!src.code) throw new RangeError("This link works only with your agent's five-word code. Ask your agent for a new one.");
+          reads.take(visitorOf(client));
+          checked.payment = (await readDeal(checked, book.get(src.code)!.agent)).view;
           delete checked.ask;
         }
         const ownerPasskey = checked.action === 'fund' && (await fundGate.ownerOf(checked.vault!)) !== null;
@@ -325,8 +353,25 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (c.action !== 'fund' || (await fundGate.ownerOf(c.vault!)) === null) throw new RangeError('This link needs no passkey.');
         return send(200, { challenge: fundGate.challenge(src.code!) });
       }
+      if (req.method === 'POST' && path === '/r/payment') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        reads.take(visitorOf(client));
+        const found = book.get(str(input['code'], 'code'));
+        const p = found ? payments.get(found.code) : undefined;
+        return p ? send(200, { state: await paymentNow(found!.code, p) }) : send(404, { type: 'not_found' });
+      }
       if (req.method === 'POST' && path === '/r/prepare-action') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        if (input['takeBack'] === true) {
+          const found = book.get(str(input['code'], 'code'));
+          if (!found) throw new RangeError('This sentence is not known. Ask your agent for a new one.');
+          const c = checkLink(new URLSearchParams(found.query));
+          if (!c.ask) throw new RangeError('There is no approval to take back here.');
+          const display = ['Take back your approval for this purchase. Nothing can be paid with it after that'];
+          const prepared = await owner.prepare(await owner.principalOf(c.ask.vault), c.ask.vault, { kind: 'take-back', deal: c.ask.deal, display });
+          setCode(prepared.hash, found.code);
+          return send(201, { ...prepared, vault: c.ask.vault });
+        }
         const src = queryFrom(input, client);
         await freshSellers();
         const c = checkLink(new URLSearchParams(src.query));
@@ -336,14 +381,16 @@ export async function createApp(input: AppInput): Promise<Handler> {
         else if (c.action === 'limits') act = { kind: 'limits', grant: BigInt(c.grant!), ...c.limits };
         else if (c.action === 'budget') act = { kind: 'budget', agent: c.agent!, close: c.close === true, sellers: c.add ?? [], ...(c.rules ? { rules: c.rules } : {}), ...(c.from ? { from: BigInt(c.from) } : {}), ...(c.limits ? { limits: c.limits as { perPurchase: string; perDay: string; total: string; days: string } } : {}) };
         else if (c.ask) {
-          if (!src.code) throw new RangeError('This link works only with your agent\'s five-word code. Ask your agent for a new one.');
-          const { view, approval, relay, toSeller } = await rejectedDeal(c, book.get(src.code)!.agent);
+          if (!src.code) throw new RangeError("This link works only with your agent's five-word code. Ask your agent for a new one.");
+          const { view, approval, toSeller, agent, digest, relay } = await readDeal(c, book.get(src.code)!.agent);
+          const { grant } = await owner.open(c.ask.vault, c.ask.deal);
           const until = new Date(view.decideBy * 1000).toUTCString().slice(5, 22);
           act = {
-            kind: 'rejected', approval, relay, baseUnits: toSeller,
+            kind: 'deal-payment', approval, baseUnits: toSeller,
+            payment: { vault: c.ask.vault, deal: c.ask.deal, agent, grant: grant.toString(), digest, relay, view, approvedAt: 0, seen: false },
             display: [
-              view.kind === 'pay' ? `Pay the seller ${view.toSeller} for work the judges rejected` : `Split ${view.price} for rejected work: ${view.toSeller} to the seller, ${view.toVault} back to you`,
-              `What was ordered: “${view.ordered}”`,
+              view.kind === 'pay' ? `Pay the seller ${view.toSeller} for work the judges rejected` : `Split ${view.price}: ${view.toSeller} to the seller, ${view.toVault} back to your vault`,
+              view.file ? 'You get the file as it was delivered' : 'You do not get the file',
               `Only for this purchase, once, and only until ${until} UTC`,
             ],
           };
@@ -351,6 +398,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause', ...(c.action === 'claim' ? { claim: true as const } : {}) };
         const account = await owner.principalOf(c.vault);
         const prepared = await owner.prepare(account, c.vault, act);
+        if (src.code) book.usable(src.code);
         if (c.action === 'limits' && c.usd) {
           if (fundAfter.size >= 5_000) fundAfter.delete(fundAfter.keys().next().value!);
           fundAfter.set(prepared.hash, c.usd);
@@ -440,11 +488,25 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const hash = str(input['hash'], 'hash');
         if (!HASH.test(hash)) throw new RangeError('hash must be 32 bytes of hex');
+        const asked = opCode.get(hash)?.code;
+        if (asked && book.get(asked)?.state === 'cancelled') {
+          owner.forget(hash as Hex);
+          throw new RangeError('You said no to this request, so nothing was sent.');
+        }
+        const act = owner.actionOf(hash as Hex);
+        const paying = asked && act?.kind === 'deal-payment' ? act.payment : undefined;
+        if (paying) keepPayment(asked!, { ...paying, approvedAt: Math.floor(Date.now() / 1000) });
         const done = await owner.submit(hash as Hex, {
           authenticatorData: b64urlToBytes(str(input['authenticatorData'], 'authenticatorData')),
           clientDataJSON: new TextDecoder().decode(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))),
           signature: b64urlToBytes(str(input['signature'], 'signature')),
+        }).catch((e: unknown) => {
+          if (e instanceof SentUnknown && asked) book.mark(asked, 'approved');
+          if (e instanceof SentUnknown && paying) return null;
+          if (paying) keepPayment(asked!, null);
+          throw e;
         });
+        if (done === null) return send(200, { vault: paying!.vault, state: 'sending' });
         const fromCode = opCode.get(hash)?.code;
         const usedLabel = opCode.get(hash)?.passkey;
         setCode(hash, null);
@@ -468,7 +530,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
           }
         }
         if (fromCode) {
-          book.mark(fromCode, 'approved', usedLabel ?? (await ownerLabel(input['credentialId'], done.vault)));
+          book.mark(fromCode, done.action.kind === 'take-back' ? 'cancelled' : 'approved', usedLabel ?? (await ownerLabel(input['credentialId'], done.vault)));
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);
         }
         const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
@@ -477,9 +539,11 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (fundUsd && (await fundGate.ownerOf(done.vault).catch(() => null))) out['fundTicket'] = fundGate.ticket(done.vault, fundUsd);
         if (done.agent) out['agent'] = done.agent;
         if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
-        if (done.action.kind === 'rejected') {
-          const sent = await sendRelay(done.action.relay, operators, `owner-${hash.slice(2)}`);
-          out['payment'] = sent ? 'sent' : 'waiting';
+        if (paying) out['state'] = await paymentNow(asked!, payments.get(asked!)!).catch(() => 'sending');
+        if (done.action.kind === 'take-back' && asked) {
+          const p = payments.get(asked);
+          if (p) keepPayment(asked, { ...p, takenBack: true });
+          out['state'] = p ? await paymentNow(asked, payments.get(asked)!) : 'taken-back';
         }
         if (done.action.kind === 'withdraw') {
           const source = refundable(store, done.vault, done.baseUnits);

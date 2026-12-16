@@ -4,7 +4,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
 import { chainGuard } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT, usdToCents } from './money.ts';
-import type { Relay } from './rejected.ts';
+import { PAYMENT_ABI, stageOf, type DealOnChain, type DealReads, type StoredPayment } from './deal-payment.ts';
 import { sellerLines, type SetupRequest } from './request.ts';
 import { ownerBytes, wrapSignature, type Assertion } from './webauthn.ts';
 
@@ -46,8 +46,12 @@ const VAULT_ABI = parseAbi([
   'struct Open { uint256 grant; uint128 amount; address module; }',
   'function getOpen(bytes32 commitment) view returns (Open)',
   'function signsFor(address who, uint256 id) view returns (bool)',
+  'function parent() view returns (address)',
 ]);
-const MODULE_ABI = parseAbi(['function payee() view returns (address)', 'function RULES() view returns (address)']);
+const MODULE_ABI = parseAbi(['function payee() view returns (address)', 'function RULES() view returns (address)', 'function approvalOf(address vault, bytes32 commitment) view returns (bytes32 digest, address principal)']);
+const RULES_ABI = parseAbi(['struct Deal { uint8 stage; uint8 attempt; uint40 t1; uint144 seedTag; uint8 reason; uint8 decider; }', 'function dealOf(bytes32 id) view returns (Deal)', 'function deliveryHashOf(bytes32 id) view returns (bytes32)']);
+
+export class SentUnknown extends RangeError {}
 const ALLOW_LIST_ABI = parseAbi(['function set(address vault, uint256 grant, bytes32 counterparty, bool ok, bytes note)']);
 const VAULT_CREATED = parseAbiItem('event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)');
 const LOG_SPAN = 49_000n;
@@ -70,7 +74,8 @@ export type Action =
   | { kind: 'pause'; grant: bigint; paused: boolean; claim?: true }
   | { kind: 'budget'; agent: Address; rules?: Hex; from?: bigint; limits?: { perPurchase: string; perDay: string; total: string; days: string }; close: boolean; sellers: string[] }
   | { kind: 'sellers'; grant: bigint; add: string[]; remove: string[] }
-  | { kind: 'rejected'; approval: Hex; display: string[]; baseUnits: bigint; relay: Relay };
+  | { kind: 'deal-payment'; approval: Hex; display: string[]; baseUnits: bigint; payment: StoredPayment }
+  | { kind: 'take-back'; deal: Hex; display: string[] };
 
 type Call = { target: Address; value: bigint; data: Hex };
 
@@ -175,7 +180,9 @@ export interface OwnerChain {
   gasAllowed(agent: Address): boolean;
   allowGas(agent: Address): void;
   forget(hash: Hex): void;
-  openDeal(vault: Address, deal: Hex): Promise<{ grant: bigint; module: Address }>;
+  actionOf(hash: Hex): Action | undefined;
+  open: DealReads['open'];
+  deal(vault: Address, deal: Hex): Promise<DealOnChain>;
   signsFor(vault: Address, who: Address, grant: bigint): Promise<boolean>;
   rules(): Promise<{ chainId: number; rules: Address }>;
 }
@@ -512,15 +519,19 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         for (const e of action.remove) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), false, '0x'] }) });
         if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}:`, ...action.add.flatMap((e) => sellerLines(e)));
         if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}:`, ...action.remove.flatMap((e) => sellerLines(e)));
-      } else if (action.kind === 'rejected') {
+      } else if (action.kind === 'deal-payment') {
         if (!cfg.module) throw new RangeError('This server has no payment module, so it cannot approve this.');
         extra = [{ target: cfg.module, value: 0n, data: action.approval }];
         baseUnits = action.baseUnits;
         display = action.display;
+      } else if (action.kind === 'take-back') {
+        if (!cfg.module) throw new RangeError('This server has no payment module, so it cannot approve this.');
+        extra = [{ target: cfg.module, value: 0n, data: encodeFunctionData({ abi: PAYMENT_ABI, functionName: 'withdrawApproval', args: [action.deal, vault] }) }];
+        display = action.display;
       } else {
         throw new RangeError('Setup goes through its own request.');
       }
-      const payments = action.kind === 'withdraw' ? undefined : await paymentsCall(vault, true);
+      const payments = action.kind === 'withdraw' || action.kind === 'deal-payment' || action.kind === 'take-back' ? undefined : await paymentsCall(vault, true);
       if (payments) display.push(PAYMENTS_LINE);
       const calls: Call[] = [...(payments ? [payments] : []), ...(extra ?? [{ target: vault, value: 0n, data: inner }])];
       const callData = calls.length > 1
@@ -570,7 +581,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       await ensureFunded(op.sender, need);
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
       const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas });
-      const receipt = await reader.waitForTransactionReceipt({ hash: tx });
+      const receipt = await reader.waitForTransactionReceipt({ hash: tx }).catch(() => { throw new SentUnknown('This was sent, and Crow cannot see yet whether it went through. Do not assume that nothing happened. Check your vault again in a minute, before you approve anything else.'); });
       const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
       remember(p.vault);
@@ -624,9 +635,26 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       return out;
     },
 
-    async openDeal(vault, deal) {
+    actionOf: (hash) => pending.get(hash)?.action,
+
+    async open(vault, deal) {
       if (!(await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'isVault', args: [vault] }).catch(() => false))) throw new RangeError('That address is not a Crow Vault on the test network.');
-      return reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getOpen', args: [deal] });
+      const [open, parent, payee] = await Promise.all([
+        reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getOpen', args: [deal] }), reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'parent' }),
+        reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'payeeOf', args: [cfg.module!] }),
+      ]);
+      return { ...open, top: /^0x0{40}$/i.test(parent), paymentsOn: !/^0x0{40}$/i.test(payee) };
+    },
+
+    async deal(vault, deal) {
+      const rules = await reader.readContract({ address: cfg.module!, abi: MODULE_ABI, functionName: 'RULES' });
+      const [d, deliveryHash, [digest, principal], owner] = await Promise.all([
+        reader.readContract({ address: rules, abi: RULES_ABI, functionName: 'dealOf', args: [deal] }),
+        reader.readContract({ address: rules, abi: RULES_ABI, functionName: 'deliveryHashOf', args: [deal] }),
+        reader.readContract({ address: cfg.module!, abi: MODULE_ABI, functionName: 'approvalOf', args: [vault, deal] }),
+        reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
+      ]);
+      return { stage: stageOf(d.stage), attempt: d.attempt, t1: Number(d.t1), decider: d.decider, deliveryHash, approval: principal.toLowerCase() === owner.toLowerCase() ? digest : (`0x${'00'.repeat(32)}` as Hex) };
     },
 
     signsFor: (vault, who, grant) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'signsFor', args: [who, grant] }),

@@ -27,6 +27,7 @@ Your vault pays sellers on Crow; you sign each purchase with your key, after the
 4. Tell the person the outcome, what was paid, Basescan links (https://sepolia.basescan.org/tx/<hash>) and what is left (\`node --env-file=buy.env vault-buy.mjs limits\`).
 
 - Exit status 5: the vault refused (over a limit, a seller not on the list, too little money, or a pause). Nothing was paid. Tell the person with the refusal text under "Ready-made text", and send the one link that fixes it (change limits with money, approved sellers, add money, or resume). Do not try another way.
+- If the work is rejected, the price stays held until the offer's grace period ends, then returns to the vault by itself. Tell the person, and say you cannot pay for it. Only if they want the work anyway: \`node --env-file=buy.env vault-buy.mjs pay-rejected <commitment ID>\`, or to share the cost, \`node --env-file=buy.env vault-buy.mjs split <commitment ID> <base units to the seller>\`, then have the seller sign the file it writes and run split again with the signed file. Each prints a link for the hand-off block. Do not urge them to pay. Then run \`node --env-file=buy.env vault-buy.mjs resume <commitment ID>\`.
 - Node needs network access to ${RPC} and Crow's operators.
 `;
 }

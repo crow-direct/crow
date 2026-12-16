@@ -3,6 +3,7 @@ import HOME_PAGE from '../dist/pages/home.html';
 import REQUEST_PAGE from '../dist/pages/request.html';
 import { createApp, health, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
+import type { StoredPayment } from './deal-payment.ts';
 import type { Pending } from './owner.ts';
 import type { IssuedToken, Registration, StoredPasskey } from './register.ts';
 import type { MintRecord, Store } from './ramp.ts';
@@ -69,6 +70,7 @@ export class Ramp {
       const tokens = [...(await storage.list<IssuedToken>({ prefix: 'owner-token:' }))].map(([k, v]): [string, IssuedToken] => [k.slice(12), v]);
       const passkeys = [...(await storage.list<StoredPasskey>({ prefix: 'passkey:' }))].map(([k, v]): [string, StoredPasskey] => [k.slice(8), v]);
       const nonces = [...(await storage.list<number>({ prefix: 'prune-nonce:' }))].map(([k, v]): [string, number] => [k.slice(12), v]);
+      const paid = [...(await storage.list<StoredPayment>({ prefix: 'payment:' }))].map(([k, v]): [string, StoredPayment] => [k.slice(8), v]);
       const metas = [...(await storage.list<VaultMeta>({ prefix: 'vault:' }))].map(([k, v]): [string, VaultMeta] => [k.slice(6), v]);
       return createApp({
         env: strings(this.env),
@@ -78,6 +80,7 @@ export class Ramp {
         agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
         gasLog: { initial: (await storage.get<Record<string, number>>('gaslog')) ?? {}, save: (log) => void storage.put('gaslog', log) },
         pendingOps: { initial: ops, save: (hash, entry) => void (entry ? storage.put(`op:${hash}`, entry) : storage.delete(`op:${hash}`)) },
+        payments: { initial: paid, save: (code, p) => void (p ? storage.put(`payment:${code}`, p) : storage.delete(`payment:${code}`)) },
         vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },
         opCodes: { initial: codes, save: (hash, code) => void (code === null ? storage.delete(`opcode:${hash}`) : storage.put(`opcode:${hash}`, code)) },
         vaultBuy: VAULT_BUY,

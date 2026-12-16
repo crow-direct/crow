@@ -11,6 +11,7 @@ import { randomBytes, webcrypto } from "node:crypto";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { deflateRawSync } from "node:zlib";
 
 // \0rolldown/runtime.js
 var __create = Object.create;
@@ -59570,7 +59571,7 @@ var verify_exports = /* @__PURE__ */ __exportAll({
 	isAddressText: () => isAddressText,
 	isProjection: () => isProjection,
 	jcs: () => jcs,
-	jcsHash: () => jcsHash,
+	jcsHash: () => jcsHash$1,
 	knownPins: () => knownPins$1,
 	latestDelivery: () => latestDelivery$1,
 	moneyAddressWarnings: () => moneyAddressWarnings,
@@ -59718,7 +59719,7 @@ function fundingNonceOf(t, id, c) {
 }
 function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 	const reg = registration;
-	if (jcsHash(reg.policy) !== reg.policyHash) refuse$2("the adjudicator's policyHash does not match its policy");
+	if (jcsHash$1(reg.policy) !== reg.policyHash) refuse$2("the adjudicator's policyHash does not match its policy");
 	const plus = (ts, s) => iso$1(Date.parse(ts) + s * 1e3);
 	const timing = {
 		...DEFAULT_TIMING,
@@ -60437,7 +60438,7 @@ function inOwnNames(record, terms) {
 	};
 }
 function privateOfferTerms(x) {
-	if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse$2("the adjudicator's policyHash does not match its policy");
+	if (jcsHash$1(x.registration.policy) !== x.registration.policyHash) refuse$2("the adjudicator's policyHash does not match its policy");
 	if (!whole(x.createdAt)) refuse$2("createdAt must be settlement-layer time in whole seconds");
 	if (!SALT.test(String(x.nonce)) || !SALT.test(String(x.salts?.deliverable)) || !SALT.test(String(x.salts?.acceptance))) refuse$2("nonce and both salts must be 32 random bytes of lowercase hex");
 	if (x.salts.deliverable === x.salts.acceptance) refuse$2("use a different salt for each body");
@@ -60529,7 +60530,7 @@ async function openPart(part, id, name, key) {
 	} catch {
 		return refuse$2(`the ${name} is not JSON`);
 	}
-	if (jcs(body) !== text || jcsHash(body) !== String(part.hash).toLowerCase()) refuse$2(`the ${name} does not hash to the ${name}Hash the terms bind`);
+	if (jcs(body) !== text || jcsHash$1(body) !== String(part.hash).toLowerCase()) refuse$2(`the ${name} does not hash to the ${name}Hash the terms bind`);
 	return body;
 }
 function sealKeyTo(key, recipient, encryptionPublicKey) {
@@ -60560,7 +60561,7 @@ async function sealPrivateTerms(terms, readers) {
 		acceptance: crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))
 	};
 	const part = async (name) => ({
-		hash: jcsHash(terms[name]),
+		hash: jcsHash$1(terms[name]),
 		ciphertext: await sealPart(terms[name], id, name, keys[name]),
 		envelopes: readers.map((r) => sealKeyTo(keys[name], r.address, r.encryptionPublicKey))
 	});
@@ -60609,7 +60610,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$2("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$2("the price exceeds the delegation per-commitment cap");
 }
-var import_nacl_fast$5, PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ERC3009_TYPES, ZERO_ADDRESS$1, PAYMENT_INFO_TYPEHASH$1, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, without, PAST_TYPES, DEFAULT_TIMING, Refusal$1, refuse$2, jcs, jcsHash, lower, secs, iso$1, amt, HEX32, freshNonce$1, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf$1, afterRejectOf, ADDRESS$3, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, sealedKeyHashOf, committedKeyHash, latestDelivery$1, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
+var import_nacl_fast$5, PAST_VERSION, SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ERC3009_TYPES, ZERO_ADDRESS$1, PAYMENT_INFO_TYPEHASH$1, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, without, PAST_TYPES, DEFAULT_TIMING, Refusal$1, refuse$2, jcs, jcsHash$1, lower, secs, iso$1, amt, HEX32, freshNonce$1, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, typesOf, commitmentIdOf, ENCODE, typedOf$1, afterRejectOf, ADDRESS$3, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, sealedKeyHashOf, committedKeyHash, latestDelivery$1, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	import_nacl_fast$5 = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
 	init__esm();
@@ -60907,7 +60908,7 @@ var init_verify = __esmMin((() => {
 		throw new Refusal$1(`refusing to sign: ${why}`);
 	};
 	jcs = (v) => Array.isArray(v) ? `[${v.map(jcs).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(",")}}` : JSON.stringify(v);
-	jcsHash = (v) => keccak256$1(toBytes$2(jcs(v)));
+	jcsHash$1 = (v) => keccak256$1(toBytes$2(jcs(v)));
 	lower = (v) => typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v;
 	secs = (ts) => BigInt(Date.parse(ts) / 1e3);
 	iso$1 = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -60938,8 +60939,8 @@ var init_verify = __esmMin((() => {
 	};
 	termsMessage = (t) => ({
 		...t,
-		deliverableHash: t.prunedTerms?.deliverableHash ?? t.privateTerms?.deliverable?.hash ?? jcsHash(t.deliverable),
-		acceptanceHash: t.prunedTerms?.acceptanceHash ?? t.privateTerms?.acceptance?.hash ?? jcsHash(t.acceptance),
+		deliverableHash: t.prunedTerms?.deliverableHash ?? t.privateTerms?.deliverable?.hash ?? jcsHash$1(t.deliverable),
+		acceptanceHash: t.prunedTerms?.acceptanceHash ?? t.privateTerms?.acceptance?.hash ?? jcsHash$1(t.acceptance),
 		price: amt(t.price),
 		adjudication: {
 			...t.adjudication,
@@ -61331,7 +61332,7 @@ var init_agent = __esmMin((() => {
 				registry: x.registry,
 				fee: x.fee
 			}));
-			if (jcsHash(r.policy) !== r.policyHash) throw new Error(`adjudicator ${address} publishes a policyHash that does not match its policy`);
+			if (jcsHash$1(r.policy) !== r.policyHash) throw new Error(`adjudicator ${address} publishes a policyHash that does not match its policy`);
 			return r;
 		}
 		async club(clubId) {
@@ -61339,7 +61340,7 @@ var init_agent = __esmMin((() => {
 				rulebook: x.rulebook,
 				rulebookHash: x.rulebookHash
 			}));
-			if (jcsHash(club.rulebook) !== club.rulebookHash) throw new Error(`club ${clubId}'s rulebookHash does not match its rulebook`);
+			if (jcsHash$1(club.rulebook) !== club.rulebookHash) throw new Error(`club ${clubId}'s rulebookHash does not match its rulebook`);
 			return club;
 		}
 		rulebookHash = async (clubId) => (await this.club(clubId)).rulebookHash;
@@ -61793,7 +61794,7 @@ var init_agent = __esmMin((() => {
 			return (await Promise.all(served.map(async (r) => {
 				if (!r || typeof r !== "object" || !named[r.role] || String(r.commitmentId).toLowerCase() !== id.toLowerCase() || String(r.deliveryHash).toLowerCase() !== deliveryHash.toLowerCase()) return null;
 				const { recordHash, signature, recordUri: _uri, ...body } = r;
-				if (jcsHash(body) !== String(recordHash).toLowerCase()) return null;
+				if (jcsHash$1(body) !== String(recordHash).toLowerCase()) return null;
 				return (await recoverMessageAddress({
 					message: { raw: recordHash },
 					signature
@@ -62088,7 +62089,7 @@ async function openNotes(j, reader, secretKey) {
 			additionalData: aad
 		}, aes, ct.slice(12))).toString("utf8");
 		const body = JSON.parse(text);
-		return jcs(body) === text && jcsHash(body) === lc$2(j.notes.hash) ? body : null;
+		return jcs(body) === text && jcsHash$1(body) === lc$2(j.notes.hash) ? body : null;
 	} catch {
 		return null;
 	}
@@ -62148,7 +62149,7 @@ async function view(a, id, o, cache) {
 	const badHash = events.filter((e) => {
 		if (e.payload?.projection !== void 0) return false;
 		const { hash, ...body } = e;
-		return jcsHash(body) !== lc$2(hash);
+		return jcsHash$1(body) !== lc$2(hash);
 	});
 	add("event hashes", events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(", ")} do not hash to the hash they carry` : projected ? `${events.length - projected} events hash to the hash they carry (keccak256 of RFC 8785 JSON); ${projected} of a private deal is served to you in part, so its hash cannot be checked` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
 	const signerOf = lc$2(a.discovery.receiptSigner);
@@ -62300,7 +62301,7 @@ async function view(a, id, o, cache) {
 	const j = a.judgment;
 	if (j && typeof j === "object" && j.commitmentId) {
 		const { recordHash, signature, recordUri: _u, ...body } = j;
-		const recomputed = jcsHash(body);
+		const recomputed = jcsHash$1(body);
 		add("judgment recordHash", recomputed === lc$2(recordHash), recomputed === lc$2(recordHash) ? "keccak256 of the RFC 8785 JSON of the record is its recordHash" : `the record hashes to ${recomputed}, not ${lc$2(recordHash)}`);
 		const signer = lc$2(await recoverMessageAddress({
 			message: { raw: recordHash },
@@ -119987,6 +119988,29 @@ var abis_default = {
 		},
 		{
 			"type": "function",
+			"name": "approvalOf",
+			"inputs": [{
+				"name": "vault",
+				"type": "address",
+				"internalType": "address"
+			}, {
+				"name": "commitment",
+				"type": "bytes32",
+				"internalType": "bytes32"
+			}],
+			"outputs": [{
+				"name": "digest",
+				"type": "bytes32",
+				"internalType": "bytes32"
+			}, {
+				"name": "principal",
+				"type": "address",
+				"internalType": "address"
+			}],
+			"stateMutability": "view"
+		},
+		{
+			"type": "function",
 			"name": "approveAccept",
 			"inputs": [
 				{
@@ -120118,25 +120142,6 @@ var abis_default = {
 			],
 			"outputs": [],
 			"stateMutability": "nonpayable"
-		},
-		{
-			"type": "function",
-			"name": "approvedBy",
-			"inputs": [{
-				"name": "vault",
-				"type": "address",
-				"internalType": "address"
-			}, {
-				"name": "digest",
-				"type": "bytes32",
-				"internalType": "bytes32"
-			}],
-			"outputs": [{
-				"name": "principal",
-				"type": "address",
-				"internalType": "address"
-			}],
-			"stateMutability": "view"
 		},
 		{
 			"type": "function",
@@ -120878,6 +120883,90 @@ var abis_default = {
 		},
 		{
 			"type": "function",
+			"name": "readMessage",
+			"inputs": [{
+				"name": "t",
+				"type": "tuple",
+				"internalType": "struct IHoldbackModule.ReadToken",
+				"components": [
+					{
+						"name": "viewer",
+						"type": "address",
+						"internalType": "address"
+					},
+					{
+						"name": "commitmentId",
+						"type": "bytes32",
+						"internalType": "bytes32"
+					},
+					{
+						"name": "hasAudience",
+						"type": "bool",
+						"internalType": "bool"
+					},
+					{
+						"name": "audience",
+						"type": "address",
+						"internalType": "address"
+					},
+					{
+						"name": "nonce",
+						"type": "bytes32",
+						"internalType": "bytes32"
+					},
+					{
+						"name": "expiresAt",
+						"type": "uint64",
+						"internalType": "uint64"
+					}
+				]
+			}],
+			"outputs": [{
+				"name": "b",
+				"type": "tuple",
+				"internalType": "struct ICrestBuyerModule.BuyerMessage",
+				"components": [
+					{
+						"name": "digest",
+						"type": "bytes32",
+						"internalType": "bytes32"
+					},
+					{
+						"name": "commitment",
+						"type": "bytes32",
+						"internalType": "bytes32"
+					},
+					{
+						"name": "buyer",
+						"type": "address",
+						"internalType": "address"
+					},
+					{
+						"name": "beforeFunding",
+						"type": "bool",
+						"internalType": "bool"
+					},
+					{
+						"name": "payer",
+						"type": "address",
+						"internalType": "address"
+					},
+					{
+						"name": "amount",
+						"type": "uint256",
+						"internalType": "uint256"
+					},
+					{
+						"name": "counterparty",
+						"type": "bytes32",
+						"internalType": "bytes32"
+					}
+				]
+			}],
+			"stateMutability": "view"
+		},
+		{
+			"type": "function",
 			"name": "termsMessage",
 			"inputs": [{
 				"name": "t",
@@ -121116,6 +121205,52 @@ var abis_default = {
 				]
 			}],
 			"stateMutability": "view"
+		},
+		{
+			"type": "function",
+			"name": "withdrawApproval",
+			"inputs": [{
+				"name": "id",
+				"type": "bytes32",
+				"internalType": "bytes32"
+			}, {
+				"name": "buyer",
+				"type": "address",
+				"internalType": "address"
+			}],
+			"outputs": [],
+			"stateMutability": "nonpayable"
+		},
+		{
+			"type": "event",
+			"name": "ApprovalWithdrawn",
+			"inputs": [
+				{
+					"name": "vault",
+					"type": "address",
+					"indexed": true,
+					"internalType": "address"
+				},
+				{
+					"name": "id",
+					"type": "bytes32",
+					"indexed": true,
+					"internalType": "bytes32"
+				},
+				{
+					"name": "principal",
+					"type": "address",
+					"indexed": true,
+					"internalType": "address"
+				},
+				{
+					"name": "digest",
+					"type": "bytes32",
+					"indexed": false,
+					"internalType": "bytes32"
+				}
+			],
+			"anonymous": false
 		},
 		{
 			"type": "event",
@@ -126482,16 +126617,30 @@ async function standing() {
 		is: x.escrowState,
 		ends: x.deadlines?.rejectGraceEndsAt ?? null
 	}));
-	if (state.is !== "Rejected") fail(`the deal is ${state.is}, not Rejected: there is nothing to ask for`, 3);
-	const until = Math.min(Math.floor(Date.parse(String(state.ends)) / 1e3), Math.floor(Date.now() / 1e3) + LATEST_SEC);
-	const { id: _id, signatures: _s, ...terms } = await vb.contract(id);
+	const rejected = state.is === "Rejected";
+	if (!(cmd === "split" ? OPEN : ["Rejected"]).includes(state.is)) fail(`the deal is ${state.is}: there is nothing to ask for`, 3);
+	const latest = Math.floor(Date.now() / 1e3) + LATEST_SEC;
+	const until = rejected ? Math.min(Math.floor(Date.parse(String(state.ends)) / 1e3), latest) : latest;
+	const { id: _id, signatures: _s, adjudicatorAcceptance: _a, ...terms } = await vb.contract(id);
 	return {
 		terms,
 		posted: await agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items)),
-		until
+		until,
+		rejected
 	};
 }
-async function ask(message, extra) {
+async function ask(message, { terms, posted, rejected }, extra) {
+	const { deliverable, acceptance, ...rest } = terms;
+	const pruned = {
+		...rest,
+		prunedTerms: {
+			deliverableHash: jcsHash(deliverable),
+			acceptanceHash: jcsHash(acceptance)
+		}
+	};
+	const record = (rejected ? await agent.signedRecords(id, terms, String(posted.deliveryHash)).catch(() => []) : []).find((r) => r.aggregate?.decision === "reject");
+	if (rejected && !record) console.error("The judges' reasons could not be read, so your principal's page will say that it cannot show them.");
+	const { recordHash, signature: recordSig, recordUri: _u, ...recordBody } = record ?? {};
 	const until = Math.floor(Date.parse(message.expiresAt) / 1e3);
 	const agentSig = await account.signTypedData(typedOf(message.type, message, agent.domain));
 	writeFileSync(askFile, `${JSON.stringify({
@@ -126500,23 +126649,27 @@ async function ask(message, extra) {
 		...extra
 	})}\n`, { mode: 384 });
 	const query = new URLSearchParams({
-		action: message.type === "EarlyAccept" ? "pay-rejected" : "split-rejected",
+		action: message.type === "EarlyAccept" ? "pay-rejected" : "split",
 		vault: vault$1,
 		deal: id,
 		nonce: message.nonce,
 		until: String(until),
 		agentSig,
+		terms: Buffer.from(JSON.stringify(pruned)).toString("base64url"),
+		...record ? {
+			record: String(recordHash),
+			recordSig: String(recordSig)
+		} : {},
 		...extra
 	}).toString();
-	const expiresAt = until;
-	const signature = await account.signMessage({ message: `Crow request\n${query}\nexpires ${expiresAt}` });
+	const signature = await account.signMessage({ message: `Crow request\n${query}\nexpires ${until}` });
 	const res = await fetch(`${APPROVE}/requests`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
 			query,
 			agent: account.address,
-			expiresAt,
+			expiresAt: until,
 			signature
 		}),
 		signal: AbortSignal.timeout(6e4)
@@ -126524,23 +126677,29 @@ async function ask(message, extra) {
 	const out = await res.json().catch(() => ({}));
 	if (!res.ok) fail(`${APPROVE} answered ${res.status}: ${String(out?.detail ?? "")}`, 1);
 	if (!String(out.url ?? "").startsWith(`${APPROVE}/a/`)) fail(`${APPROVE} answered no link on its own origin: nothing to send`, 1);
+	const shown = deflateRawSync(Buffer.from(JSON.stringify({
+		deliverable,
+		acceptance,
+		...record ? { record: recordBody } : {}
+	}))).toString("base64url");
 	console.log(JSON.stringify({
 		sentence: out.sentence,
-		url: out.url,
+		url: `${out.url}#p=${shown}`,
 		expiresAt: out.expiresAt,
 		decideBy: message.expiresAt,
-		next: `Send your principal the link with the hand-off block, then run vault-buy resume ${id}. If they do nothing, the price comes back to the vault.`
+		next: `Send your principal the whole link, with the part after the #: it holds the order, which Crow does not see. Then run vault-buy resume ${id}. ${rejected ? "If they do nothing, the price comes back to the vault." : "If they do nothing, the deal goes on as before."}`
 	}));
 }
-var USAGE$1, APPROVE, LATEST_SEC, fail, env$1, cmd, idRaw, what, id, v$1, typedOf, freshNonce, latestDelivery, keyFile$1, account, vault$1, module$2, operators$1, MODULE$1, chainId$1, dealSecret, vb, agent, askFile, splitFile, iso;
+var USAGE$1, APPROVE, LATEST_SEC, fail, env$1, cmd, idRaw, what, option, id, v$1, typedOf, freshNonce, latestDelivery, jcsHash, keyFile$1, account, vault$1, module$2, operators$1, MODULE$1, chainId$1, dealSecret, vb, agent, askFile, splitFile, wrapped, OPEN, iso;
 var init_vault_rejected = __esmMin((async () => {
 	init_holdback_static();
 	init_vault_buyer();
-	USAGE$1 = `Only your principal can pay for work the adjudicator rejected, or agree a split with the seller. These commands ask for it.
-  vault-buy pay-rejected <commitment ID>                          prints an approval link for your principal
-  vault-buy split <commitment ID> <base units to the seller>      writes the split for the seller to sign: split-<commitment ID>.json
-  vault-buy split <commitment ID> <the file the seller signed>    prints an approval link for your principal
-  vault-buy send-approved <commitment ID>                         sends what your principal approved, if the page could not
+	USAGE$1 = `Only your principal can pay for work the adjudicator rejected, or agree a split that pays the seller. These commands ask for it.
+  vault-buy pay-rejected <commitment ID>                                   prints an approval link for your principal
+  vault-buy split <commitment ID> <base units to the seller> [--no-file]   writes the split for the seller to sign: split-<commitment ID>.json
+  vault-buy split <commitment ID> <the file the seller signed>             prints an approval link for your principal
+  vault-buy send-approved <commitment ID>                                  sends what your principal approved, if the page has not
+A split works at any time before the deal ends, so also for late or part-finished work. With --no-file the seller keeps the file.
 Run them with node --env-file=buy.env. Then follow the deal with vault-buy resume <commitment ID>.`;
 	APPROVE = (process.env["CROW_APPROVE"] || "https://approve.crow.direct").replace(/\/+$/, "");
 	LATEST_SEC = 7200;
@@ -126549,11 +126708,11 @@ Run them with node --env-file=buy.env. Then follow the deal with vault-buy resum
 		process.exit(code);
 	};
 	env$1 = (k) => process.env[k] || fail(`${k} is not set: run with --env-file=buy.env`);
-	[cmd, idRaw, what] = process.argv.slice(2);
+	[cmd, idRaw, what, option] = process.argv.slice(2);
 	if (idRaw === "--help" || !/^0x[0-9a-fA-F]{64}$/.test(idRaw ?? "")) fail(USAGE$1, idRaw === "--help" ? 0 : 2);
 	id = idRaw.toLowerCase();
 	v$1 = await viem();
-	({typedOf, freshNonce, latestDelivery} = await verify());
+	({typedOf, freshNonce, latestDelivery, jcsHash} = await verify());
 	keyFile$1 = JSON.parse(readFileSync(env$1("CREST_KEY_FILE"), "utf8"));
 	account = v$1.accounts.privateKeyToAccount(keyFile$1.privateKey);
 	vault$1 = env$1("CREST_VAULT").toLowerCase();
@@ -126579,23 +126738,62 @@ Run them with node --env-file=buy.env. Then follow the deal with vault-buy resum
 	({agent} = await vb.connect());
 	askFile = join(process.cwd(), `approval-${id}.json`);
 	splitFile = join(process.cwd(), `split-${id}.json`);
+	wrapped = (data, signature) => v$1.encodeAbiParameters([
+		{ type: "address" },
+		{ type: "bytes" },
+		{ type: "bytes" }
+	], [
+		module$2,
+		data,
+		signature
+	]);
+	agent.account = {
+		address: vault$1,
+		signTypedData: async (typed) => {
+			if (typed.primaryType !== "ReadToken") return fail("the vault signs only a request to read its own deal here");
+			const t = typed.message;
+			return wrapped(v$1.encodeFunctionData({
+				abi: MODULE$1,
+				functionName: "readMessage",
+				args: [{
+					viewer: t.viewer,
+					commitmentId: t.commitmentId,
+					hasAudience: t.hasAudience,
+					audience: t.audience,
+					nonce: t.nonce,
+					expiresAt: t.expiresAt
+				}]
+			}), await account.signTypedData(typed));
+		}
+	};
+	OPEN = [
+		"Held",
+		"Delivered",
+		"Judging",
+		"FallbackJudging",
+		"Escalated",
+		"Rejected"
+	];
 	iso = (s) => (/* @__PURE__ */ new Date(s * 1e3)).toISOString().replace(".000Z", "Z");
 	if (cmd === "pay-rejected") {
-		const { posted, until } = await standing();
+		const now = await standing();
 		await ask({
 			type: "EarlyAccept",
 			commitmentId: id,
 			buyer: vault$1,
-			attempt: Number(posted.attempt),
-			deliveryHash: String(posted.deliveryHash).toLowerCase(),
+			attempt: Number(now.posted.attempt),
+			deliveryHash: String(now.posted.deliveryHash).toLowerCase(),
 			afterReject: true,
 			nonce: freshNonce(),
-			expiresAt: iso(until)
-		}, {});
+			expiresAt: iso(now.until)
+		}, now, {});
 	} else if (cmd === "split" && /^[1-9][0-9]{0,29}$/.test(what ?? "")) {
-		const { terms, posted, until } = await standing();
+		const { terms, posted, until, rejected } = await standing();
 		const price = BigInt(terms.price.amount), toSeller = BigInt(what);
 		if (toSeller >= price) fail(`the seller's share must be below the price, ${price} base units`);
+		if (option !== void 0 && option !== "--no-file") fail(USAGE$1);
+		const releaseKey = Boolean(posted) && option !== "--no-file";
+		if (!releaseKey) console.error("In this split the vault does not get the file.");
 		const pay = (to, amount) => ({
 			to: to.toLowerCase(),
 			amount: {
@@ -126606,10 +126804,10 @@ Run them with node --env-file=buy.env. Then follow the deal with vault-buy resum
 		const message = {
 			type: "MutualSettlement",
 			commitmentId: id,
-			deliveryHash: String(posted.deliveryHash).toLowerCase(),
+			deliveryHash: posted ? String(posted.deliveryHash).toLowerCase() : null,
 			payouts: [pay(terms.sellerPayoutAddress, toSeller), pay(terms.buyerPaymentAddress, price - toSeller)],
-			releaseKey: true,
-			afterReject: true,
+			releaseKey,
+			afterReject: rejected,
 			nonce: freshNonce(),
 			expiresAt: iso(until)
 		};
@@ -126625,10 +126823,11 @@ Run them with node --env-file=buy.env. Then follow the deal with vault-buy resum
 	} else if (cmd === "split" && what && existsSync(what)) {
 		const { buyerSignature: _b, sellerSignature, ...message } = JSON.parse(readFileSync(what, "utf8"));
 		if (!/^0x[0-9a-fA-F]{130}$/.test(String(sellerSignature)) || message.type !== "MutualSettlement" || String(message.commitmentId).toLowerCase() !== id) fail("that file is not this deal's split with the seller's signature");
-		const { terms } = await standing();
-		const share = message.payouts.find((p) => String(p.to).toLowerCase() === String(terms.sellerPayoutAddress).toLowerCase());
-		await ask(message, {
+		const now = await standing();
+		const share = message.payouts.find((p) => String(p.to).toLowerCase() === String(now.terms.sellerPayoutAddress).toLowerCase());
+		await ask(message, now, {
 			toSeller: String(share?.amount?.amount ?? ""),
+			file: message.releaseKey === true ? "1" : "0",
 			sellerSig: String(sellerSignature)
 		});
 	} else if (cmd === "send-approved") {
@@ -126644,7 +126843,7 @@ Run them with node --env-file=buy.env. Then follow the deal with vault-buy resum
 			buyerSignature: "0x",
 			sellerSignature: "0x"
 		});
-		const data = v$1.encodeFunctionData({
+		const signature = wrapped(v$1.encodeFunctionData({
 			abi: MODULE$1,
 			functionName: accept ? "principalAcceptMessage" : "principalMutualMessage",
 			args: [
@@ -126652,16 +126851,7 @@ Run them with node --env-file=buy.env. Then follow the deal with vault-buy resum
 				vault$1,
 				view
 			]
-		});
-		const signature = v$1.encodeAbiParameters([
-			{ type: "address" },
-			{ type: "bytes" },
-			{ type: "bytes" }
-		], [
-			module$2,
-			data,
-			saved.agentSig
-		]);
+		}), saved.agentSig);
 		const body = accept ? {
 			...saved.message,
 			signature
