@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b",
+    "pages": "node scripts/build-pages.ts",
     "start": "node src/server.ts"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 {
   "name": "crow-approve",
   "main": "src/worker.ts",
+  "build": { "command": "pnpm --filter @holdback/test-ramp run pages" },
   "compatibility_date": "2025-09-15",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
