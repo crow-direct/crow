@@ -722,19 +722,42 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 
 - **How it holds.** `mutualMessage` and `earlyAcceptMessage` refuse the two "no" rows whoever signs. `principalMutualMessage` and `principalAcceptMessage` rebuild the same digests, and answer only when the message carries the principal's own 65-byte signature. The principal signs the same EIP-712 message as before; only the wrapper around it differs. This keeps the maintainer's decision of 2026-11-19 that the owner may act on a funded deal.
 - **Why a grant above the agent is not enough.** An agent that may delegate can grant a second key of its own, buy through it, and sign from above. The same holds for an agent that is a child vault's principal. So the module walks to the top vault and asks for its principal.
-- **What changes for an owner who delegates through a middle key.** With the 0.8 module, the key of a grant above the agent's could sign a settlement that pays the seller. Here it cannot. That owner does one of three things: signs with the vault's own principal key; lets the deal return the price and has the agent buy again on new terms; or, when the owner is a passkey wallet or another contract, takes the refund, since it cannot sign (K-10).
+- **What changes for an owner who delegates through a middle key.** With the 0.8 module, the key of a grant above the agent's could sign a settlement that pays the seller. Here it cannot. That owner does one of three things: signs with the vault's own principal key; lets the deal return the price and has the agent buy again on new terms; or, when the owner is a passkey wallet or another contract, approves by transaction (section 22).
 - **The tests:** `test/redteam/PrincipalOnly.t.sol`, and the random deals of `test/invariant/HoldbackHandler.sol`, which now reject with a grace period and try to pay the seller with every key.
 
 **Known limits** (`audit/readiness.md`, K-28 to K-32):
 - **The guard is not a guard on paying the seller.** Before a decision the agent can still accept a delivery early, which pays the seller the whole price, within the caps. An agent and a seller that work together can use that path in place of a settlement. What bounds the loss is the grant's limits and its seller list. A delivery returned for cure counts as such a delivery until `deliverBy`.
-- A principal with a passkey is a contract, so it cannot sign either of its two rows (K-10). It gets the refund instead. Letting it sign needs a new approval screen, which is the maintainer's decision.
+- A principal that is a contract, such as a passkey wallet, approves its two rows by transaction (section 22). It still needs the agent's live signature beside the approval.
 - The agent agrees to the terms, so it agrees to the grace period, as it already agrees to every deadline. Nothing in the vault bounds how long a hold may last.
 
 **Red team (2026-12-16, before review).** No way was found for any key but the top principal's to pay the seller in either "no" row. Five Low or Info points, all answered: the deploy check named only the version, and now also compares the build's size; K-1, K-28, K-30 and K-31 state their limits exactly. Its attacks on encodings, handovers, hostile buyers and a second module are kept as tests.
 
-**The maintainer's decisions, 2026-12-16:** "'Agents can accept delivered work early' Yes of course. Allow owners to pay for rejected work and agree to split the money." So the agent's early accept stays as it is, and an owner with a passkey gets both "no" rows, in a pull request of its own on top of this build. Until that lands, such an owner gets the refund.
+**The maintainer's decisions, 2026-12-16:** "'Agents can accept delivered work early' Yes of course. Allow owners to pay for rejected work and agree to split the money." So the agent's early accept stays as it is, and an owner with a passkey gets both "no" rows (section 22).
 
 **Not in this build.** Contract signers (T-711) stay on `vault-next-version`, unreviewed: they change the vault and what a signed grant contains. `vault.md`'s fee recipients in the counterparty and its variations (crow#1040, items 1 and 2) have nothing to apply to: 0.9 pays one fee, to an adjudicator the counterparty already names, and changes no deal after funding [measured, by reading `contracts/src` at `bfe9352b`].
+
+### 22. The owner approves by transaction (built 2026-12-16, crow#1273; not deployed)
+
+**State:** an owner whose account is a contract, such as a passkey wallet, can pay for rejected work or agree a split. The change is in the Holdback module alone.
+
+**How it works:**
+1. The agent signs the exact message: an accept after a reject, or a settlement the seller has signed. It asks on the approval page.
+2. The page's server reads the deal and the signed judgment from both operators. It checks that the agent may sign for the grant that paid, and that the seller signed the split.
+3. The owner's passkey moves the owner's wallet, which calls `approveAccept` or `approveMutual` with the full message. The module stores the approval under the message's digest, only when the caller is the principal at the top of the vault's tree.
+4. An operator sends the payment, with the agent's signature beside it. `principalAcceptMessage` and `principalMutualMessage` answer yes only for a digest approved by whoever is the principal at that moment.
+
+**Why the module stores the approval.** Paying for work shows the buyer's key. Building the payment inside the owner's own transaction would hand the page that key first, so the work could be opened without paying. The operators hold the key and send it only with the payment.
+
+**What binds it:**
+- The digest holds the deal, the delivery, the amounts, the end time and the nonce. The payment closes the deal, so an approval pays at most once.
+- The rules contract caps the amount: an accept pays the deal's price, and a split must add up to it.
+- A handover of the vault ends every approval of the old principal.
+
+**What it needs.** The vault answers only beside a live key's signature, so the agent must be active. An owner that paused its agent resumes it first. Under a closed grant the price comes back. Lifting this means changing the vault, with a new factory and new vaults.
+
+**What it does not cover.** The page composes what the passkey signs, as for every approval there. A false page could pay only that deal's seller, and at most that deal's price. Private deals are refused, because the page cannot show what was ordered.
+
+**The tests:** `test/redteam/OwnerApproval.t.sol` has one attack for each way to make, reuse, change or redirect an approval. `apps/test-ramp/scripts/rehearse-vault.ts` runs both powers on a fork of Base Sepolia.
 
 ## Open, for the maintainer
 

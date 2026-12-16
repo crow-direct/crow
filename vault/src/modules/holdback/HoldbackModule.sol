@@ -21,7 +21,11 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
     address internal immutable TOKEN;
     uint64 internal immutable EXPIRY_MARGIN;
     /// @inheritdoc IHoldbackModule
-    mapping(address vault => mapping(bytes32 digest => address principal)) public approvedBy;
+    mapping(address vault => mapping(bytes32 commitment => Approval)) public approvalOf;
+
+    bytes32 internal constant READ_TOKEN_TYPEHASH = keccak256(
+        "ReadToken(address viewer,bytes32 commitmentId,bool hasAudience,address audience,bytes32 nonce,uint64 expiresAt)"
+    );
 
     constructor(HoldbackRules rules, bool vaultIsBuyer) {
         RULES = rules;
@@ -92,7 +96,7 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
             view_ != IHoldbackModule.termsMessage.selector && view_ != IHoldbackModule.agreeMessage.selector
                 && view_ != IHoldbackModule.earlyAcceptMessage.selector && view_ != IHoldbackModule.mutualMessage.selector
                 && view_ != IHoldbackModule.principalAcceptMessage.selector
-                && view_ != IHoldbackModule.principalMutualMessage.selector
+                && view_ != IHoldbackModule.principalMutualMessage.selector && view_ != IHoldbackModule.readMessage.selector
         ) revert NotABuyerMessage();
         (bool ok, bytes memory ret) = address(this).staticcall(message);
         if (!ok) revert NotABuyerMessage();
@@ -140,7 +144,7 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         returns (BuyerMessage memory b)
     {
         b = _earlyAccept(id, buyer, m);
-        _requirePrincipal(buyer, b.digest, m.signature);
+        _requirePrincipal(b, m.signature);
     }
 
     /// @inheritdoc IHoldbackModule
@@ -150,23 +154,43 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         returns (BuyerMessage memory b)
     {
         b = _mutual(id, buyer, m);
-        _requirePrincipal(buyer, b.digest, m.buyerSignature);
+        _requirePrincipal(b, m.buyerSignature);
     }
 
     /// @inheritdoc IHoldbackModule
     function approveAccept(bytes32 id, address buyer, H.EarlyAccept calldata m) external {
-        _approve(id, buyer, _earlyAccept(id, buyer, m).digest);
+        _approve(_earlyAccept(id, buyer, m));
     }
 
     /// @inheritdoc IHoldbackModule
     function approveMutual(bytes32 id, address buyer, H.Mutual calldata m) external {
-        _approve(id, buyer, _mutual(id, buyer, m).digest);
+        _approve(_mutual(id, buyer, m));
     }
 
-    function _approve(bytes32 id, address vault, bytes32 digest) internal {
-        if (msg.sender != _principalOf(vault)) revert OnlyThePrincipal();
-        approvedBy[vault][digest] = msg.sender;
-        emit Approved(vault, id, msg.sender, digest);
+    /// @inheritdoc IHoldbackModule
+    function withdrawApproval(bytes32 id, address buyer) external {
+        if (msg.sender != _principalOf(buyer)) revert OnlyThePrincipal();
+        bytes32 digest = approvalOf[buyer][id].digest;
+        delete approvalOf[buyer][id];
+        emit ApprovalWithdrawn(buyer, id, msg.sender, digest);
+    }
+
+    /// @inheritdoc IHoldbackModule
+    function readMessage(ReadToken calldata t) external view returns (BuyerMessage memory b) {
+        b.digest = RULES.typedDataHash(
+            keccak256(
+                abi.encode(
+                    READ_TOKEN_TYPEHASH, t.viewer, t.commitmentId, t.hasAudience, t.audience, t.nonce, t.expiresAt
+                )
+            )
+        );
+        (b.commitment, b.buyer) = (t.commitmentId, t.viewer);
+    }
+
+    function _approve(BuyerMessage memory b) internal {
+        if (msg.sender != _principalOf(b.buyer)) revert OnlyThePrincipal();
+        approvalOf[b.buyer][b.commitment] = Approval({digest: b.digest, principal: msg.sender});
+        emit Approved(b.buyer, b.commitment, msg.sender, b.digest);
     }
 
     function _earlyAccept(bytes32 id, address buyer, H.EarlyAccept calldata m)
@@ -181,11 +205,12 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         (b.digest, b.commitment, b.buyer) = (RULES.typedDataHash(H.mutualHash(id, H.tokenIdHash(TOKEN), m)), id, buyer);
     }
 
-    /// Requires the principal at the top of `vault`'s tree to have approved `digest`, by transaction or by `signature`.
-    function _requirePrincipal(address vault, bytes32 digest, bytes calldata signature) internal view {
-        address principal = _principalOf(vault);
-        if (approvedBy[vault][digest] == principal) return;
-        address signer = signature.length == 65 ? ECDSA.tryRecoverCalldata(digest, signature) : address(0);
+    /// Requires the principal at the top of the buyer's tree to have approved `b`, by transaction or by `signature`.
+    function _requirePrincipal(BuyerMessage memory b, bytes calldata signature) internal view {
+        address principal = _principalOf(b.buyer);
+        Approval storage a = approvalOf[b.buyer][b.commitment];
+        if (a.digest == b.digest && a.principal == principal) return;
+        address signer = signature.length == 65 ? ECDSA.tryRecoverCalldata(b.digest, signature) : address(0);
         if (signer != principal) revert OnlyThePrincipal();
     }
 

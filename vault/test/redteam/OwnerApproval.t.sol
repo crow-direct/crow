@@ -26,6 +26,7 @@ contract PasskeyWallet {
 /// The owner is a contract and approves one exact message by transaction (crow#1273). Each attack starts from a real
 /// approval and tries to make it pay something else, or to make one without the owner.
 contract OwnerApprovalTest is VaultBuyerBase {
+    bytes4 internal constant MAGIC = 0x1626ba7e;
     PasskeyWallet internal wallet;
 
     function setUp() public override {
@@ -210,16 +211,113 @@ contract OwnerApprovalTest is VaultBuyerBase {
         _expectEarlyRefused(t, e);
     }
 
-    /// The owner of another vault approves the same message there: it says nothing for this one.
-    function test_attack_anApprovalStoredUnderAnotherVault_refused() public {
+    /// The same owner holds another vault and approves the same settlement there: it says nothing for this one.
+    function test_attack_anApprovalStoredUnderAnotherVaultOfTheSameOwner_refused() public {
         (H.Terms memory t, bytes32 id) = _rejected();
-        CrestVault other = CrestVault(factory.create(buyer, address(usdc), bytes32("the agent's")));
+        address other = factory.create(address(wallet), address(usdc), bytes32("the owner's other vault"));
         H.Mutual memory m = _split(t, id, PRICE / 4);
-        vm.prank(buyer);
-        module.approveMutual(id, address(other), m);
-        assertEq(module.approvedBy(address(other), _mutualDigest(t, id, m)), buyer);
+        wallet.execute(address(module), abi.encodeCall(module.approveMutual, (id, other, m)));
+        (bytes32 digest, address by) = module.approvalOf(other, id);
+        assertEq(digest, _mutualDigest(t, id, m));
+        assertEq(by, address(wallet));
         _wrapSplit(t, id, m, BUYER_PK);
         _expectSettleRefused(t, m, IHoldbackRules.BadSignature.selector);
+    }
+
+    /// The owner withdrew the approval; the seller, or anyone, still holds the finished message and sends it.
+    function test_attack_aWithdrawnApprovalSentBySomeoneElse_refused() public {
+        (H.Terms memory t, bytes32 id) = _rejected();
+        Early memory e = _accept(t, id);
+        _wrapAccept(t, id, e, BUYER_PK);
+        _ownerApproves(id, e);
+        assertTrue(vault.isValidSignature(_earlyDigest(t, id, e.m), e.m.signature) == MAGIC, "approved until withdrawn");
+        wallet.execute(address(module), abi.encodeCall(module.withdrawApproval, (id, address(vault))));
+        vm.prank(seller);
+        _expectEarlyRefused(t, e);
+        _ownerApproves(id, e);
+        _acceptEarly(t, e);
+    }
+
+    function test_attack_anyoneButTheOwnerWithdraws_refused() public {
+        (H.Terms memory t, bytes32 id) = _rejected();
+        Early memory e = _accept(t, id);
+        _ownerApproves(id, e);
+        vm.prank(buyer);
+        vm.expectRevert(IHoldbackModule.OnlyThePrincipal.selector);
+        module.withdrawApproval(id, address(vault));
+    }
+
+    /// The owner approved the full price, then a split instead. The seller sends the older, larger payment.
+    function test_attack_theOlderApprovalAfterANewOne_refused() public {
+        (H.Terms memory t, bytes32 id) = _rejected();
+        Early memory e = _accept(t, id);
+        _wrapAccept(t, id, e, BUYER_PK);
+        _ownerApproves(id, e);
+        H.Mutual memory m = _split(t, id, 1);
+        _wrapSplit(t, id, m, BUYER_PK);
+        _ownerApproves(id, m);
+        vm.prank(seller);
+        _expectEarlyRefused(t, e);
+        _settle(t, m);
+    }
+
+    /// A split before any judge decided: work that is late or only partly done. A reject ends it (D140).
+    function test_theOwnerSplitsBeforeAReject_andARejectEndsThatApproval() public {
+        for (uint256 i; i < 2; ++i) {
+            H.Terms memory t = _bterms(vault);
+            t.timing.rejectGraceSec = 1 days;
+            bytes32 id = _fundAs(t, BUYER_PK);
+            if (i == 1) _deliverTo(t, id);
+            H.Mutual memory m = _split(t, id, PRICE / 4);
+            (m.afterReject, m.hasDelivery) = (false, i == 1);
+            _wrapSplit(t, id, m, BUYER_PK);
+            _ownerApproves(id, m);
+            uint256 before = usdc.balanceOf(address(vault));
+            if (i == 1) {
+                rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), _noDelivery(), "");
+                _expectSettleRefused(t, m, IHoldbackRules.InvalidMessage.selector);
+            } else {
+                _settle(t, m);
+                assertEq(usdc.balanceOf(address(vault)) - before, PRICE - PRICE / 4 + FEE, "the fee comes back too");
+            }
+        }
+    }
+
+    function _readToken(address viewer, bytes32 id, uint256 pk)
+        internal
+        view
+        returns (bytes32 digest, bytes memory signature)
+    {
+        IHoldbackModule.ReadToken memory r =
+            IHoldbackModule.ReadToken(viewer, id, true, relayer, keccak256("read"), uint64(block.timestamp + 300));
+        digest = rules.typedDataHash(
+            keccak256(
+                abi.encode(
+                    keccak256(
+                        "ReadToken(address viewer,bytes32 commitmentId,bool hasAudience,address audience,bytes32 nonce,uint64 expiresAt)"
+                    ),
+                    r.viewer,
+                    r.commitmentId,
+                    r.hasAudience,
+                    r.audience,
+                    r.nonce,
+                    r.expiresAt
+                )
+            )
+        );
+        signature = _wrap(abi.encodeCall(module.readMessage, (r)), digest, pk);
+    }
+
+    function test_theAgentReadsItsVaultsPrivateDeal_andNoOneElse() public {
+        (, bytes32 id) = _rejected();
+        (bytes32 digest, bytes memory signature) = _readToken(address(vault), id, BUYER_PK);
+        assertEq(vault.isValidSignature(digest, signature), MAGIC);
+        (digest, signature) = _readToken(address(vault), id, OTHER_PK);
+        assertTrue(vault.isValidSignature(digest, signature) != MAGIC, "a stranger's key");
+        (digest, signature) = _readToken(address(vault), keccak256("another deal"), BUYER_PK);
+        assertTrue(vault.isValidSignature(digest, signature) != MAGIC, "a deal the vault did not pay");
+        (digest, signature) = _readToken(buyer, id, BUYER_PK);
+        assertTrue(vault.isValidSignature(digest, signature) != MAGIC, "another viewer");
     }
 
     /// A child vault's deal answers to the owner at the top, not to the agent that holds the child.
