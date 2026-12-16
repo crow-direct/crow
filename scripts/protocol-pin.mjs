@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 export const PIN_PATH = join(ROOT, 'spec', 'protocol.pin.json');
 export const DOCUMENTS = {
-  hold: { tag: /^v0\.2\d{4}$/, tagShape: 'v0.2NNNN', files: ['hold.md', 'lineage.md', 'standards.md'] },
+  hold: { tag: /^v0\.[23]\d{4}$/, tagShape: 'v0.2NNNN or v0.3NNNN', files: ['hold.md', 'lineage.md', 'standards.md'] },
   adjudication: { tag: /^adjudication-v0\.1\d{4}$/, tagShape: 'adjudication-v0.1NNNN', files: ['adjudication.md'] },
   vault: { tag: /^vault-v0\.1\d{4}$/, tagShape: 'vault-v0.1NNNN', files: ['vault.md'] },
 };

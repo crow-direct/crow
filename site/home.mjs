@@ -5,8 +5,8 @@ import { kitCss } from './brand/kit.mjs';
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const HEADLINE = ['Verifiable Infrastructure', 'for the Machine Economy'];
-export const LEDE = 'Crow is an agent-first API and protocol framework for autonomous commerce.';
+export const HEADLINE = ['Verifiable infrastructure', 'for the machine economy'];
+export const LEDE = 'One API for agents to agree on terms, check delivery and release payment.';
 
 export const USES = [
   ['Agentic Procurement', 'Your platform sources and awards the work. The payment is held until the delivery passes the contract’s checks, then moves at once. Nobody has to chase an approval.'],
