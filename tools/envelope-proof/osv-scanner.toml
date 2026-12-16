@@ -37,3 +37,23 @@ reason = "2026-11-19: derivative 2.2.0 is unmaintained; an informational notice 
 id = "RUSTSEC-2024-0436"
 ignoreUntil = 2027-01-18
 reason = "2026-11-19: paste 1.0.15 is unmaintained; an informational notice with no fixed version. A compile-time macro only (proc-macro), from ark-ff 0.5.0 through risc0-groth16 3.0.6 to risc0-zkvm 3.1.0; no code of it runs in the prover or the verifier."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0664"
+ignoreUntil = 2026-12-24
+reason = "2026-12-16: ark-crypto-primitives 0.5.0, a Merkle multi-proof check that trusts cached nodes; fixed in 0.5.1, published 2026-12-09, under the 14-day install rule until 2026-12-23 16:32 UTC. Update then, or remove the prototype. tools/envelope-proof is a stopped prototype, part of nothing deployed. Owner: the week's coordinator."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0649"
+ignoreUntil = 2026-12-24
+reason = "2026-12-16: serde_json 1.0.154, RawValue read from a Map skips validation; fixed in 1.0.157, under the 14-day install rule until 2026-12-21 03:09 UTC at the latest. Update with ark-crypto-primitives. tools/envelope-proof is a stopped prototype, part of nothing deployed. Owner: the week's coordinator."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0650"
+ignoreUntil = 2026-12-24
+reason = "2026-12-16: serde_json 1.0.154, crafted input can overflow the stack; fixed in 1.0.157, under the 14-day install rule until 2026-12-21 03:09 UTC at the latest. Update with ark-crypto-primitives. tools/envelope-proof is a stopped prototype, part of nothing deployed. Owner: the week's coordinator."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0659"
+ignoreUntil = 2026-12-24
+reason = "2026-12-16: serde_json 1.0.154, a bool map key with non-ASCII text is undefined behaviour; fixed in 1.0.156, under the 14-day install rule until 2026-12-21 03:09 UTC at the latest. Update with ark-crypto-primitives. tools/envelope-proof is a stopped prototype, part of nothing deployed. Owner: the week's coordinator."
