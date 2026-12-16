@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { command, isMain } from '../../examples/entry.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { checkDraw, judgeLists, readSignedVerdict, sha256, verifySignedVerdict, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
-import { judgeLines, MEANS, row, standIns, WORDS } from './show.ts';
+import { judgeLines, madeAlone, MEANS, row, standIns, WORDS } from './show.ts';
 
 const inDownload = Object.hasOwn(globalThis, 'crowEntry');
 const USAGE = [
@@ -35,7 +35,7 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
     ok: true,
     lines: [
       'THIS VERDICT CHECKS OUT',
-      ...yes('both sides signed these terms'),
+      ...(madeAlone(f) ? [...row('ONE PERSON', 'held both keys, and the signed terms say so. This verdict does not show that two people agreed.'), ...yes('both of that person\'s keys signed these terms')] : yes('both sides signed these terms')),
       ...yes("the judge fixed its panel's seed before the seller signed the work"),
       ...yes('the judge signed this outcome and this record, and neither has changed since'),
       ...(draw.state === 'matches' ? yes(draw.seats < draw.pool ? `these ${draw.seats} judges are the ones the seed gives` : `the same ${draw.seats} judges sit on every panel, and these are they`) : []),
