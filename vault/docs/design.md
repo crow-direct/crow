@@ -722,14 +722,17 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 
 - **How it holds.** `mutualMessage` and `earlyAcceptMessage` refuse the two "no" rows whoever signs. `principalMutualMessage` and `principalAcceptMessage` rebuild the same digests, and answer only when the message carries the principal's own 65-byte signature. The principal signs the same EIP-712 message as before; only the wrapper around it differs. This keeps the maintainer's decision of 2026-11-19 that the owner may act on a funded deal.
 - **Why a grant above the agent is not enough.** An agent that may delegate can grant a second key of its own, buy through it, and sign from above. The same holds for an agent that is a child vault's principal. So the module walks to the top vault and asks for its principal.
+- **What changes for an owner who delegates through a middle key.** With the 0.8 module, the key of a grant above the agent's could sign a settlement that pays the seller. Here it cannot. That owner does one of three things: signs with the vault's own principal key; lets the deal return the price and has the agent buy again on new terms; or, when the owner is a passkey wallet or another contract, takes the refund, since it cannot sign (K-10).
 - **The tests:** `test/redteam/PrincipalOnly.t.sol`, and the random deals of `test/invariant/HoldbackHandler.sol`, which now reject with a grace period and try to pay the seller with every key.
 
-**Known limits** (`audit/readiness.md`, K-28 to K-31):
-- Before a decision the agent can still accept a delivery early, which pays the seller the whole price. A delivery returned for cure counts as such a delivery until `deliverBy`.
+**Known limits** (`audit/readiness.md`, K-28 to K-32):
+- **The guard is not a guard on paying the seller.** Before a decision the agent can still accept a delivery early, which pays the seller the whole price, within the caps. An agent and a seller that work together can use that path in place of a settlement. What bounds the loss is the grant's limits and its seller list. A delivery returned for cure counts as such a delivery until `deliverBy`.
 - A principal with a passkey is a contract, so it cannot sign either of its two rows (K-10). It gets the refund instead. Letting it sign needs a new approval screen, which is the maintainer's decision.
 - The agent agrees to the terms, so it agrees to the grace period, as it already agrees to every deadline. Nothing in the vault bounds how long a hold may last.
 
 **Red team (2026-12-16, before review).** No way was found for any key but the top principal's to pay the seller in either "no" row. Five Low or Info points, all answered: the deploy check named only the version, and now also compares the build's size; K-1, K-28, K-30 and K-31 state their limits exactly. Its attacks on encodings, handovers, hostile buyers and a second module are kept as tests.
+
+**The maintainer's decisions, 2026-12-16:** "'Agents can accept delivered work early' Yes of course. Allow owners to pay for rejected work and agree to split the money." So the agent's early accept stays as it is, and an owner with a passkey gets both "no" rows, in a pull request of its own on top of this build. Until that lands, such an owner gets the refund.
 
 **Not in this build.** Contract signers (T-711) stay on `vault-next-version`, unreviewed: they change the vault and what a signed grant contains. `vault.md`'s fee recipients in the counterparty and its variations (crow#1040, items 1 and 2) have nothing to apply to: 0.9 pays one fee, to an adjudicator the counterparty already names, and changes no deal after funding [measured, by reading `contracts/src` at `bfe9352b`].
 
