@@ -4,7 +4,7 @@
 
 For a person who wants Crow's judges to say whether one file meets agreed terms, with no payment held. The protocol behind it: `ref/verdicts.txt`.
 
-**This is a test service. Do not rely on its verdict for a real decision.** It is free, and it takes a few files a day from each person.
+**This is a test service. Do not rely on its verdict for a real decision.** It is free. It judges a few files a day for each internet connection, so people who share one share the limit.
 
 ## What you get, and what you don't
 
@@ -41,6 +41,7 @@ The judges are AI models run by outside companies. **Those companies read your t
 - **Give each line a weight,** a whole number. Each judge scores each line from 0 (not met) through 2 (partly met) to 4 (fully met).
 - **Set the pass mark** in hundredths: `300` means an average of 3.00 of 4, by weight.
 - **Weigh what must not fail above a quarter.** With a pass mark of `300`, a line with a quarter of the total weight or less can score 0 from every judge, and the file still passes if the other lines score 4.
+- **Allow time and tries.** `hours` is how long the terms last, and `attempts` how many different files they allow. Give at least 72 hours: if the day's limit is reached, you send the file the next day.
 - **Leave exact rules to a check,** which is a program and not a model: a column that must exist, a number in a range. `ref/checks.txt` lists them. A failed check that is marked `required` rejects the file before any judge reads it.
 
 ## A worked example
@@ -59,7 +60,7 @@ The file is a notice to customers. The facts it must carry are in the terms, so 
   "passMark": 300,
   "checks": [{ "id": "no-hidden-text", "type": "hidden_characters_max", "required": true, "max": { "total": 0 } }],
   "attempts": 2,
-  "hours": 24
+  "hours": 72
 }
 ```
 
@@ -101,7 +102,7 @@ The tool needs Node 22.18 or later, and curl to fetch it. This makes a folder, `
 
    Worked: it ends with `Saved:` and the name of the verdict file.
 
-**For your own file,** copy `verdict.mjs` and `request.json` to a new folder, and change every field that speaks of the notice. The text in `work` must be one line of JSON. To avoid doing that by hand, write it in `work.txt`, with your sources pasted in, and run:
+**For your own file,** put `verdict.mjs` in a new folder and write a `request.json` there. Copy the example above and change every field that speaks of the notice, or run `node verdict.mjs start` for a blank one. The text in `work` must be one line of JSON. To avoid doing that by hand, write it in `work.txt`, with your sources pasted in, and run:
 
 ```sh
 node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync("request.json")); r.work = fs.readFileSync("work.txt", "utf8"); fs.writeFileSync("request.json", JSON.stringify(r, null, 2))'
@@ -119,7 +120,7 @@ node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync("request.json"
 | 4 | Seller | `node verdict.mjs send terms.json <file> --yes` | You have the verdict |
 | 5 | Buyer | `node verdict.mjs read terms.json` | You have the same verdict |
 
-Agree on `request.json` first. Read each other the buyer's address by phone, so that nobody can swap the card. Never send the folder `verdict-keys`.
+Either side can write `request.json`. Send it back and forth until you both agree, then the seller uses it in step 2. Read each other both addresses by phone, so that nobody can swap a file on the way. Never send the folder `verdict-keys`.
 
 ## Read the verdict
 
@@ -132,11 +133,13 @@ The same file under the same terms always brings back its first verdict. The ver
 
 ## Check it offline
 
+Anyone with the verdict file and the judged file can do this. Install the tool first, as in "Try it alone".
+
 ```sh
 node verdict.mjs check <verdict file> --work <file> --judge <address>
 ```
 
-This needs no network and no account. It checks both signatures on the terms, the judge's signature, that the scores were not changed, and that this is the file that was judged. Take the judge's address from Crow, not from the person who sent you the verdict:
+The check itself needs no network and no account. It checks both signatures on the terms, the judge's signature, that the scores were not changed, and that this is the file that was judged. Take the judge's address from Crow, not from the person who sent you the verdict:
 
 ```sh
 curl -fsSL https://api.crow.direct/.well-known/holdback.json | node -p 'JSON.parse(require("fs").readFileSync(0)).signedVerdicts.adjudicator'
@@ -163,4 +166,4 @@ A useful test: send a file that you know breaks one line, with new terms in a ne
 
 ## If something stops
 
-The last line says what to do. A refusal uses no attempt. If the service says its limit for the day is reached, try again the next day.
+The last line says what to do. A refusal uses no attempt. If the service says its limit is reached, run the same command again after 00:00 UTC, before the terms end.
