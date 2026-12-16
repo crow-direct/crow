@@ -19,7 +19,8 @@ const SOURCES = {
 };
 
 const PRINCIPLE_SOURCES = [['bringhurst', 'inter'], ['measure'], ['rauno'], ['shadcn'], ['vercel'], ['vercel'], ['skills', 'base'], ['emil', 'skills'], ['details', 'skills'], ['rauno', 'vercel']];
-export const PRINCIPLES = [...readFileSync(new URL('./brand/README.md', import.meta.url), 'utf8').matchAll(/^\d+\. \*\*(.+?)\.\*\* (.+)$/gm)].map(([, title, text], i) => [title, text, PRINCIPLE_SOURCES[i]]);
+const GUIDE = readFileSync(new URL('./brand/README.md', import.meta.url), 'utf8');
+export const PRINCIPLES = [...GUIDE.matchAll(/^\d+\. \*\*(.+?)\.\*\* (.+)$/gm)].map(([, title, text], i) => [title, text, PRINCIPLE_SOURCES[i]]);
 
 const SIZES = [
   ['hero', 'Headline', 'Machine Economy'],
@@ -45,6 +46,10 @@ const PHOTOS = [
   ['pipetting-robot-microplate-lab', 'A laboratory machine filling a sample plate'],
   ['wind-turbine-inspection-drone', 'A drone beside a wind turbine'],
 ];
+const SUBJECT_ROWS = /## Where the look comes from[\s\S]*?\| --- \| --- \| --- \|\n([\s\S]*?)\n\n/.exec(GUIDE)?.[1].split('\n') ?? [];
+export const SUBJECTS = SUBJECT_ROWS.map((row) => row.split('|').slice(1, 4).map((cell) => cell.trim()));
+const LOCK = '<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="lock-disc" cx="60" cy="60" r="30"/><circle class="lock-band" cx="60" cy="60" r="41" pathLength="100"/><circle class="lock-rim" cx="60" cy="60" r="54" pathLength="120"/></svg>';
+const subjectPictures = (base) => ['<b>Held</b>', `<img src="${base}img/crow-from-noise-stage-2.webp" alt="" loading="lazy">`, '<i></i>', '', '', '<span class="ck-mark"></span>', `<img src="${base}img/wind-turbine-inspection-drone.webp" alt="" loading="lazy">`, LOCK];
 const NOISE = [['stage-1', 'Noise, with a crow barely visible in it'], ['stage-2', 'The crow half formed'], ['stage-3', 'The crow, clear']];
 const LINES = [['hair', 'Dividers and card edges'], ['line', 'Fields and outlined buttons'], ['edge', 'A field’s edge on hover'], ['ink', 'The focus ring']];
 const CORNERS = ['control', 'box', 'card'];
@@ -107,6 +112,20 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .name img { display: block; height: 56px; width: auto; }
 .photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-box); corner-shape: squircle; }
+.subjects { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-7) var(--space-4); }
+.subject { display: grid; place-items: center; overflow: hidden; aspect-ratio: 4 / 3; margin-bottom: var(--space-3); border-radius: var(--radius-box); corner-shape: squircle; background: var(--band); }
+.subject img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.subject .ck-mark { width: 52%; height: auto; aspect-ratio: 5 / 3; }
+.s-1 { place-items: end start; background: var(--ink); color: var(--page); }
+.s-1 b { margin: 0 0 -8px 12px; font-size: var(--size-hero); line-height: .9; letter-spacing: var(--track-hero); font-weight: var(--weight-strong); }
+.s-3 i { --r: 48px; width: 96px; height: 96px; border-radius: 48px; background: var(--ink); }
+@supports (clip-path: shape(from 0 0, line to 0 0)) { .s-3 i { border-radius: 0; clip-path: ${CURVE}; } }
+.s-5 { background: linear-gradient(to top, var(--page), transparent 85%), url(/img/hooded-crows-flying-blue-sky.webp) 60% 40% / cover; border: var(--hairline) solid var(--hair); }
+.s-8 svg { height: 70%; fill: none; }
+.lock-disc { fill: var(--page); } .lock-band { stroke: var(--groove); stroke-width: 12; stroke-dasharray: 88 12; } .lock-rim { stroke: var(--edge); stroke-width: 5; stroke-dasharray: .5 1.5; }
+.subjects h3 { margin: 0; font-size: var(--size-body); line-height: var(--lead-body); font-weight: var(--weight-strong); }
+.subjects p { margin: 2px 0 0; font-size: var(--size-small); line-height: var(--lead-small); color: var(--ink-2); text-wrap: pretty; }
+.subjects .from { margin-top: var(--space-1); color: var(--ink-3); }
 .noise { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .noise img { aspect-ratio: 16 / 9; }
 .type li { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: baseline; padding: var(--space-5) 0; border-top: var(--hairline) solid var(--hair); }
@@ -156,6 +175,7 @@ ${stillCss()}
   .principles, .two, .parts, .motion { grid-template-columns: minmax(0, 1fr); }
   .type li { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .pairs, .lines, .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .subjects { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-4); } .s-1 b { margin-bottom: -4px; font-size: var(--size-display); }
   .noise { grid-template-columns: minmax(0, 1fr); }
   .states, .states tbody { display: block; } .states tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--space-4) 0; } .states th { grid-column: 1 / -1; width: auto; } .states td { display: grid; place-items: center; align-content: center; height: 104px; padding: 0 4px; } .states td:empty { display: none; }
 }
@@ -186,6 +206,8 @@ ${sectionHead({ title: 'Crow design', lede: 'The current look of everything Crow
 <div class="name" role="img" aria-label="Crow’s mark, a crow in flight, beside the name Crow"><span class="ck-mark"></span><img src="${base}crow-word.svg" alt=""></div></section>
 <section><h2>Principles</h2><p>What we took from the people who do this best, with a link to each source.</p>
 <ol class="principles">${PRINCIPLES.map(([title, text, from]) => `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><p class="from">${from.map((k) => `<a href="${SOURCES[k][1]}">${esc(SOURCES[k][0])}</a>`).join(', ')}</p></li>`).join('\n')}</ol></section>
+<section><h2>Where the look comes from</h2><p>Eight subjects. A new picture or layout starts from one of them.</p>
+<ul class="subjects">${SUBJECTS.map(([name, brings, today], i) => `<li><div class="subject s-${i + 1}">${subjectPictures(base)[i]}</div><h3>${esc(name)}</h3><p>${esc(brings)}.</p><p class="from">${esc(today)}</p></li>`).join('\n')}</ul></section>
 <section><h2>Type</h2><p>ABC Areal in two weights and seven sizes. The two numbers are the size and the line height in pixels.</p>
 <ul class="type">${SIZES.map(([n, label, sample]) => `<li><div><b>${esc(label)}</b><span>${parseInt(TOKENS[`size-${n}`], 10)} / ${parseInt(TOKENS[`lead-${n}`], 10)}</span><code>--size-${n}</code></div><p class="t-${n}">${esc(sample)}</p></li>`).join('\n')}</ul></section>
 <section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
