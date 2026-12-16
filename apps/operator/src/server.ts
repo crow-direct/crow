@@ -1136,6 +1136,7 @@ export class Operator {
       ...(this.o.contracts ? { contracts: this.o.contracts } : {}),
       ...(this.o.token ? { token: this.o.token } : {}),
       beaconMarginSec: this.o.settlement.beaconMarginSec ?? 0,
+      ...(this.o.settlement.blockSec !== undefined ? { blockSec: this.o.settlement.blockSec } : {}),
     };
   }
 
