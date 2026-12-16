@@ -17,6 +17,21 @@ Older looks are not a source. If a page disagrees with this guide, the page is w
 9. **Follow the hand.** A gesture tracks the finger, keeps its speed and can be reversed half way.
 10. **Let nothing compete with the words.** Decoration stays at the edges, takes no click, and stops off screen or when someone asks for less motion.
 
+## What the look draws on
+
+Eight subjects. New pictures, drawings and layouts start from one of them, and show one at a time.
+
+| Subject | What it brings | Where it shows today |
+| --- | --- | --- |
+| Brutalist civic engineering | Hardness: plain heavy blocks, large type, few parts | The type and the wide plain panels |
+| Diffusion and encryption | Something sealed that becomes readable | The crow from noise |
+| The curves behind proofs | A measured line with a reason | The corners of buttons, notices and cards |
+| Hasenheide, a park in Berlin, at sunrise | Low light, real trees, open air | No picture yet |
+| Fog | Depth that fades instead of a hard edge | The sky fading into the home page |
+| Crows | The one living thing | The mark, and the sky |
+| Inspection robots and their sensors | Work that leaves a measurement | The photographs, and the readings drawn over them |
+| Old escrow objects: seals, deeds, vaults | Trust that people could hold | The turning lock on the home page |
+
 ## Name and mark
 
 | Piece | File | Use it for |
@@ -70,6 +85,20 @@ Light only. The values are in `tokens.css` and nowhere else.
 | `hooded-crows-flying-blue-sky.webp` | Made for Crow with OpenAI's image tool | OpenAI's terms give the output to the person who made it |
 
 The legal page says that the photographs are made with AI. Keep that true when a photo changes.
+
+## The crow from noise
+
+Our crow, taken from the sky photograph and drawn through real diffusion noise. It shows sealed work becoming readable.
+
+| File in `site/img/` | Shows | Source and rights |
+| --- | --- | --- |
+| `crow-from-noise-stage-1.webp` | Sealed: the crow is barely there | Drawn by our own script from the sky photograph |
+| `crow-from-noise-stage-2.webp` | Opening | The same |
+| `crow-from-noise-stage-3.webp` | Open: the crow is clear | The same |
+| `crow-from-noise-across.webp` | All of it in one picture, from left to right | The same |
+
+- **Use it for one idea:** something hidden that can be checked or opened. Show the stages in order.
+- Keep it in these colours, and keep words on its quiet right side.
 
 ## Corners, space and depth
 

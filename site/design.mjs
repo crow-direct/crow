@@ -45,6 +45,7 @@ const PHOTOS = [
   ['pipetting-robot-microplate-lab', 'A laboratory machine filling a sample plate'],
   ['wind-turbine-inspection-drone', 'A drone beside a wind turbine'],
 ];
+const NOISE = [['stage-1', 'Noise, with a crow barely visible in it'], ['stage-2', 'The crow half formed'], ['stage-3', 'The crow, clear']];
 const LINES = [['hair', 'Dividers and card edges'], ['line', 'Fields and outlined buttons'], ['edge', 'A field’s edge on hover'], ['ink', 'The focus ring']];
 const CORNERS = ['control', 'box', 'card'];
 const RADII = ['small', 'field', 'box', 'card'];
@@ -106,6 +107,8 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .name img { display: block; height: 56px; width: auto; }
 .photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-box); corner-shape: squircle; }
+.noise { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.noise img { aspect-ratio: 16 / 9; }
 .type li { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: baseline; padding: var(--space-5) 0; border-top: var(--hairline) solid var(--hair); }
 .type div { display: grid; font-size: var(--size-small); line-height: var(--lead-small); }
 .type b { font-weight: var(--weight-strong); }
@@ -153,6 +156,7 @@ ${stillCss()}
   .principles, .two, .parts, .motion { grid-template-columns: minmax(0, 1fr); }
   .type li { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .pairs, .lines, .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .noise { grid-template-columns: minmax(0, 1fr); }
   .states, .states tbody { display: block; } .states tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--space-4) 0; } .states th { grid-column: 1 / -1; width: auto; } .states td { display: grid; place-items: center; align-content: center; height: 104px; padding: 0 4px; } .states td:empty { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .motion i { transition: none; } }
@@ -189,6 +193,8 @@ ${sectionHead({ title: 'Crow design', lede: 'The current look of everything Crow
 <ul class="lines">${LINES.map(([n, label]) => `<li class="line-${n}"><code>--${n}</code><span>${esc(label)}</span></li>`).join('\n')}</ul></section>
 <section><h2>Photographs</h2><p>A machine at work in its place, in natural colour and daylight, with one side left quiet. Never a person, readable text or a logo.</p>
 <ul class="photos">${PHOTOS.map(([n, alt]) => `<li><img src="${base}img/${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
+<section><h2>The crow from noise</h2><p>Our crow, drawn through real diffusion noise. It shows sealed work becoming readable: sealed, opening, open.</p>
+<ul class="photos noise">${NOISE.map(([n, alt]) => `<li><img src="${base}img/crow-from-noise-${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
 <section class="two"><div><h2>Corners</h2><p>Buttons, notices and cards take one drawn curve. Fields, photographs and panels take a squircle. A browser that cannot draw them shows round corners.</p><ul class="radii">${CORNERS.map((n) => `<li><i class="c-${n}"></i><code>--corner-${n}</code></li>`).join('')}</ul><ul class="radii">${RADII.map((n) => `<li><i class="r-${n}"></i><code>--radius-${n}</code></li>`).join('')}</ul></div>
 <div><h2>Space</h2><p>Ten steps on a 4 px grid.</p><ul class="spaces">${SPACES.map((n) => `<li><i class="w-${n}"></i><code>--${n} ${TOKENS[n]}</code></li>`).join('')}</ul></div></section>
 <section><h2>Motion</h2><p>Press one to play it.</p><ul class="motion">${MOTION.map(([e, t, label]) => `<li><button type="button" aria-label="Play: ${esc(label)}"><i class="m-${e}"></i></button><b>${esc(label)}, ${esc(TOKENS[t])}</b><code>--${e}</code><code>--${t}</code></li>`).join('')}</ul></section>
