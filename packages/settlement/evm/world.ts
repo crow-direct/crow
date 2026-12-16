@@ -76,13 +76,13 @@ export class EvmWorld implements EvmChain {
 
   static async start(
     root: string,
-    options: { rpcUrl?: string; blockTimeSec?: number; token?: 'local-usdc' | 'test-usdc'; receiptTimeoutMs?: number; beaconMarginSec?: number } = {},
+    options: { rpcUrl?: string; blockTimeSec?: number; token?: 'local-usdc' | 'test-usdc'; receiptTimeoutMs?: number; beaconMarginSec?: number; startAt?: number } = {},
   ): Promise<EvmWorld> {
     let proc: ChildProcess | null = null;
     let rpcUrl = options.rpcUrl;
     if (!rpcUrl) {
       const port = await freePort();
-      const clock = options.blockTimeSec ? ['--block-time', String(options.blockTimeSec)] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
+      const clock = options.blockTimeSec ? ['--block-time', String(options.blockTimeSec), ...(options.startAt ? ['--timestamp', String(options.startAt)] : [])] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
       proc = spawn('anvil', ['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent'], {
         stdio: 'ignore',
       });

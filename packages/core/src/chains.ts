@@ -26,9 +26,10 @@ export interface TestChain {
   readonly name: string;
   readonly blockMs: number;
   readonly explorer: string;
+  readonly ownClock: boolean;
 }
 
 export const TEST_CHAINS: Readonly<Record<number, TestChain>> = {
-  84532: { name: 'Base Sepolia', blockMs: 200, explorer: 'https://sepolia.basescan.org' },
-  11155111: { name: 'Ethereum Sepolia', blockMs: 12_000, explorer: 'https://sepolia.etherscan.io' },
+  84532: { name: 'Base Sepolia', blockMs: 200, explorer: 'https://sepolia.basescan.org', ownClock: true },
+  11155111: { name: 'Ethereum Sepolia', blockMs: 12_000, explorer: 'https://sepolia.etherscan.io', ownClock: false },
 };
