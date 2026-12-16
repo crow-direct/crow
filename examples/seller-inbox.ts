@@ -1,6 +1,7 @@
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type Hex32, type InboxRequest } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal, sealProposal } from '@holdback/core/crypto';
 import { hexToBytes, type Hex } from 'viem';
+import { InboxPages } from './inbox-pages.ts';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -134,6 +135,7 @@ export interface InboxReaderOptions {
 
 export class InboxReader {
   private readonly tokens = new Map<string, { header: string; until: number }>();
+  private readonly pages = new InboxPages();
   private readonly o: InboxReaderOptions;
   constructor(o: InboxReaderOptions) {
     this.o = o;
@@ -157,20 +159,22 @@ export class InboxReader {
     return header;
   }
 
-  async list(): Promise<{ rows: Row[]; failures: string[] }> {
+  async list(): Promise<{ rows: Row[]; failures: string[]; more: string[] }> {
     const byId = new Map<string, Row>();
     const failures: string[] = [];
+    const more: string[] = [];
     for (const api of this.o.operators) {
-      try {
-        const res = await this.get(`${api}/v1/requests?limit=200`, { headers: { authorization: await this.token(api) } });
+      const read = await this.pages.read(api, async (url) => {
+        const res = await this.get(url, { headers: { authorization: await this.token(api) } });
         const body = (await res.json()) as J;
         if (!res.ok) throw new Error(`${res.status} ${plain(String(body?.type ?? '')).slice(0, 40)}`);
-        for (const row of Array.isArray(body?.items) ? body.items : []) if (typeof row?.id === 'string' && !byId.has(row.id)) byId.set(row.id, row as Row);
-      } catch (e) {
-        failures.push(`${new URL(api).host}: ${plain((e as Error).message).slice(0, 160)}`);
-      }
+        return body;
+      });
+      for (const row of read.items) if (typeof row?.id === 'string' && !byId.has(row.id)) byId.set(row.id, row as Row);
+      if (read.error) failures.push(`${new URL(api).host}: ${plain(read.error.message).slice(0, 160)}`);
+      if (read.more) more.push(new URL(api).host);
     }
-    return { rows: [...byId.values()], failures };
+    return { rows: [...byId.values()], failures, more };
   }
 }
 
