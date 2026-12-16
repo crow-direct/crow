@@ -3,7 +3,7 @@ import HOME_PAGE from '../dist/pages/home.html';
 import REQUEST_PAGE from '../dist/pages/request.html';
 import { createApp, health, type App, type Env as AppEnv, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
-import type { StoredPayment } from './deal-payment.ts';
+import type { DealRecord } from './deal-book.ts';
 import type { Pending } from './owner.ts';
 import type { IssuedToken, Registration, StoredPasskey } from './register.ts';
 import type { MintRecord, Store } from './ramp.ts';
@@ -72,8 +72,8 @@ export class Ramp {
       const tokens = [...(await storage.list<IssuedToken>({ prefix: 'owner-token:' }))].map(([k, v]): [string, IssuedToken] => [k.slice(12), v]);
       const passkeys = [...(await storage.list<StoredPasskey>({ prefix: 'passkey:' }))].map(([k, v]): [string, StoredPasskey] => [k.slice(8), v]);
       const nonces = [...(await storage.list<number>({ prefix: 'prune-nonce:' }))].map(([k, v]): [string, number] => [k.slice(12), v]);
-      const paid = [...(await storage.list<StoredPayment>({ prefix: 'payment:' }))].map(([k, v]): [string, StoredPayment] => [k.slice(8), v]);
-      if (paid.length) await this.wakeIn(20_000);
+      const deals = [...(await storage.list<DealRecord>({ prefix: 'deal:' }))].map(([k, v]): [string, DealRecord] => [k.slice(5), v]);
+      if (deals.length) await this.wakeIn(20_000);
       const metas = [...(await storage.list<VaultMeta>({ prefix: 'vault:' }))].map(([k, v]): [string, VaultMeta] => [k.slice(6), v]);
       return createApp({
         env: strings(this.env),
@@ -83,9 +83,9 @@ export class Ramp {
         agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
         gasLog: { initial: (await storage.get<Record<string, number>>('gaslog')) ?? {}, save: (log) => void storage.put('gaslog', log) },
         pendingOps: { initial: ops, save: (hash, entry) => void (entry ? storage.put(`op:${hash}`, entry) : storage.delete(`op:${hash}`)) },
-        payments: { initial: paid, save: (code, p) => {
-          if (!p) return void storage.delete(`payment:${code}`);
-          void storage.put(`payment:${code}`, p);
+        deals: { initial: deals, save: (key, record) => {
+          if (!record) return void storage.delete(`deal:${key}`);
+          void storage.put(`deal:${key}`, record);
           void this.wakeIn(20_000);
         } },
         vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },

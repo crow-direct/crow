@@ -211,53 +211,12 @@ export type PaymentState = 'sending' | 'unseen' | 'waiting' | 'paused' | 'paid' 
 export const APPROVAL_LANDS_S = 900;
 export const CONFIRM_S = 30;
 
-export interface StoredPayment {
-  vault: Address;
-  deal: Hex;
-  agent: Address;
-  grant: string;
-  digest: Hex;
-  relay: Relay;
-  view: PaymentView;
-  approvedAt: number;
-  seen: boolean;
-  op: Hex;
-  stoppedAt?: number;
-  stoppedBy?: 'take-back' | 'newer';
-  withdrawn?: true;
-  goneAt?: number;
-}
-export type SignedPayment = Omit<StoredPayment, 'op' | 'approvedAt' | 'seen'>;
-
-export function paymentState(p: StoredPayment, now: DealOnChain, agentLive: boolean, nowS = Math.floor(Date.now() / 1000)): PaymentState {
-  const live = now.approval.toLowerCase() === p.digest.toLowerCase();
-  if (now.stage === 'Released') return p.view.kind === 'pay' && live ? 'paid' : 'finished';
-  if (now.stage === 'Settled') return 'settled';
-  if (now.stage === 'Refunded') return 'returned';
-  if (!live && now.approval !== ZERO) return 'replaced';
-  const takingBack = p.stoppedBy === 'take-back';
-  if (!live && p.seen) return p.withdrawn || (p.goneAt !== undefined && nowS - p.goneAt >= CONFIRM_S) ? 'taken-back' : takingBack ? 'taking-back' : 'unseen';
-  if (!live && nowS - p.approvedAt >= APPROVAL_LANDS_S) return 'ended';
-  if (nowS >= p.view.decideBy) return 'ended';
-  if ((p.view.stage !== 'rejected' && now.stage === 'Rejected') || now.deliveryHash !== (p.view.check.deliveryHash ?? ZERO)) return 'ended';
-  if (p.stoppedAt !== undefined && (live || takingBack)) return !live || (takingBack && nowS * 1000 - p.stoppedAt < 60_000) ? 'taking-back' : 'stands';
-  if (live && !agentLive) return 'paused';
-  if (nowS - p.approvedAt < 45) return 'sending';
-  return live ? 'waiting' : 'unseen';
-}
-
 export function nextSendMs(approvedAt: number, nowS = Math.floor(Date.now() / 1000)): number {
   const age = nowS - approvedAt;
   return 1000 * (age < 120 ? 20 : age < 3600 ? 60 : age < 86_400 ? 300 : 3600);
 }
 
-export function stateWithout(now: DealOnChain): PaymentState | 'live' {
-  if (now.stage === 'Released' || now.stage === 'Settled') return 'finished';
-  if (now.stage === 'Refunded') return 'returned';
-  return now.approval === ZERO ? 'taken-back' : 'live';
-}
-
-export async function settledAsApproved(p: StoredPayment, operators: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
+export async function settledAsApproved(p: { deal: Hex; relay: Relay; view: PaymentView }, operators: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
   if (p.view.kind !== 'split') return false;
   const want = p.relay.body.payouts as Array<{ to: string; amount: { amount: string } }>;
   const key = (list: J[]): string => list.map((x) => `${String(x?.to).toLowerCase()}:${String(x?.amount?.amount)}`).sort().join();

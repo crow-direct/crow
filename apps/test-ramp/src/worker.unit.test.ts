@@ -6,8 +6,8 @@ vi.mock('../dist/pages/request.html', () => ({ default: '' }));
 vi.mock('./vault-buy.mjs.txt', () => ({ default: '' }));
 vi.mock('./app.ts', () => ({
   health: () => undefined,
-  createApp: async (input: { payments: { save: typeof app.save } }) => {
-    app.save = input.payments.save;
+  createApp: async (input: { deals: { save: typeof app.save } }) => {
+    app.save = input.deals.save;
     return Object.assign(async () => new Response('ok'), { sendApproved: async () => { app.sweeps++; if (app.next instanceof Error) throw app.next; return app.next; } });
   },
 }));
@@ -34,7 +34,7 @@ describe('approved payments go out with no page open', () => {
     const { ramp, at, fire } = await boot();
     await ramp.fetch(new Request('https://a.test/'));
     expect(at.alarm).toBeNull();
-    app.save('a-code', { deal: '0x1' });
+    app.save('a-deal', { deal: '0x1' });
     await vi.waitFor(() => expect(within(at.alarm)).toBe(20));
     app.next = 60_000;
     await fire();
@@ -45,7 +45,7 @@ describe('approved payments go out with no page open', () => {
   });
 
   it('a failed sweep is tried again, and a restart finds the stored approval', async () => {
-    const { ramp, at, fire } = await boot({ 'payment:a-code': { deal: '0x1' } });
+    const { ramp, at, fire } = await boot({ 'deal:a-deal': { deal: '0x1' } });
     await ramp.fetch(new Request('https://a.test/'));
     expect(within(at.alarm)).toBe(20);
     app.next = new Error('no network');

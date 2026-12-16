@@ -182,6 +182,6 @@ export class RequestBook {
 
   private sweep(): void {
     const t = this.now();
-    for (const [code, req] of this.byCode) if (req.expiresAt + 86_400 < t) this.byCode.delete(code);
+    for (const [code, req] of this.byCode) if (Math.max(req.expiresAt, (req.approvedAt ?? 0) + 30 * 86_400) + 86_400 < t) this.byCode.delete(code);
   }
 }
