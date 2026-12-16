@@ -48,7 +48,7 @@ export function readFileTerms(path: string): FileTerms {
   if (!Array.isArray(checks) || !checks.every(isRecord) || !isRecord(timing) || !isRecord(deliverable)) throw new Stop(`${plain(path)} is not a deal's terms: it needs acceptance.deterministicChecks, deliverable and timing`);
   const [check] = filesChecks((acceptance as unknown as JudgmentAcceptance).deterministicChecks);
   if (!check) throw new Stop(`${plain(path)} has no files_present check, so these terms take no separate files`);
-  const { id: _id, signatures: _signatures, adjudicatorAcceptance: _accepted, ...signed } = terms as Record<string, unknown>;
+  const signed = Object.fromEntries(Object.entries(terms as Record<string, unknown>).filter(([k]) => !['id', 'signatures', 'adjudicatorAcceptance'].includes(k)));
   return { dealHash: canonicalKeccak(signed), acceptance: acceptance as unknown as JudgmentAcceptance, check, format: String(deliverable['format']), timing };
 }
 
