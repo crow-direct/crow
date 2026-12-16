@@ -33,8 +33,8 @@ function bench(p: Party, name: string, s: TestSettlement, script: FakeScript = {
   return { adj, calls };
 }
 
-async function sealedOffer(adj: Adjudicator, o: { acceptance?: unknown; readers?: readonly Party[]; level?: 'private' | 'judgment'; edit?: (c: SealedCommitment) => SealedCommitment } = {}) {
-  const base = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: (o.acceptance ?? ACCEPTANCE) as AcceptanceSpec });
+async function sealedOffer(adj: Adjudicator, o: { acceptance?: unknown; timing?: Partial<Commitment['timing']>; readers?: readonly Party[]; level?: 'private' | 'judgment'; edit?: (c: SealedCommitment) => SealedCommitment } = {}) {
+  const base = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, ...(o.timing ? { timing: o.timing } : {}), acceptance: (o.acceptance ?? ACCEPTANCE) as AcceptanceSpec });
   const terms = { ...termsOf(base), deliverable: { ...base.deliverable, description: `${MARK} customers`, sellerEncryptionPublicKey: encodePublicKey(SELLER.enc.publicKey) }, disclosure: { level: o.level ?? 'private' } } as ReturnType<typeof termsOf> & Commitment;
   const { sealed, id } = await sealTerms(terms, readersOf(o.readers ?? all));
   const c = { ...sealed, id, signatures: base.signatures } as SealedCommitment;
@@ -166,5 +166,58 @@ describe('what an adjudicator keeps of a sealed deal', () => {
     const strip = (a: AcceptanceSpec) => JSON.parse(JSON.stringify(a, (k, v: unknown) => (k === 'id' ? undefined : v))) as unknown;
     expect(strip(named)).toEqual(strip(ACCEPTANCE));
     expect([...named.deterministicChecks, ...named.rubric.criteria].map((x) => x.id)).toEqual(['check-1', 'check-2', 'criterion-1']);
+  });
+});
+
+describe('attack.impossible-date-sealed-deal (crow#1255): a private deal stored as 31 November, before the parser refused it', () => {
+  const timing = { offerExpiresAt: '2026-11-28T00:00:00Z', fundBy: '2026-11-29T00:00:00Z', deliverBy: '2026-12-01T00:00:00Z', judgeBy: '2026-12-02T00:00:00Z', fallbackBy: '2026-12-03T00:00:00Z' };
+
+  it.each(['primary', 'fallback'])('the %s still opens it and decides', async (role) => {
+    const s = new TestSettlement();
+    const primary = bench(A, 'bench-a', s).adj;
+    const fallback = bench(B, 'bench-b', s, {}, { policy: primary.policy }).adj;
+    bench(C, 'bench-c', s);
+    const { c, id } = await sealedOffer(primary, { timing });
+    s.offer(c);
+    expect((await primary.runOnce()).accepted).toEqual([id]);
+    s.fund(id);
+    const stored = s.cases.get(id)!;
+    stored.commitment = { ...stored.commitment, timing: { ...stored.commitment.timing, deliverBy: '2026-11-31T00:00:00Z' } };
+    stored.state = { ...stored.state, terms: termsOf(stored.commitment) } as typeof stored.state;
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(id, CSV, readersOf([A, B, C, BUYER]));
+    const decided: unknown[] = [];
+    if (role === 'primary') decided.push(...(await primary.runOnce()).decided);
+    else
+      for (const at of ['2026-12-02T00:00:10Z', '2026-12-02T00:01:10Z']) {
+        s.at(at);
+        decided.push(...(await fallback.runOnce()).decided);
+      }
+    expect(decided).toHaveLength(1);
+  });
+});
+
+describe('what the reader of stored terms still holds (crow#1255)', () => {
+  it('attack.sealed-text-skips-its-limit: declines a private offer whose criterion is a time with 5,000 zeros', async () => {
+    const s = new TestSettlement();
+    const { adj, calls } = bench(A, 'bench-a', s);
+    const long = { ...ACCEPTANCE, rubric: { ...ACCEPTANCE.rubric, criteria: [{ ...ACCEPTANCE.rubric.criteria[0]!, description: `2027-03-01T00:00:00.${'0'.repeat(5_000)}Z` }] } };
+    s.offer((await sealedOffer(adj, { acceptance: long })).c);
+    expect((await adj.runOnce()).accepted).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('attack.last-second-of-9999: accepts and judges a private deal whose last date falls in year 10000 in UTC', async () => {
+    const s = new TestSettlement();
+    const { adj } = bench(A, 'bench-a', s);
+    bench(B, 'bench-b', s);
+    bench(C, 'bench-c', s);
+    const { c, id } = await sealedOffer(adj, { timing: { fallbackBy: '9999-12-31T23:59:59-00:01' } });
+    s.offer(c);
+    expect((await adj.runOnce()).accepted).toEqual([id]);
+    s.fund(id);
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(id, CSV, readersOf([A, B, C, BUYER]));
+    expect((await adj.runOnce()).decided).toHaveLength(1);
   });
 });

@@ -296,12 +296,13 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
   ].join('\n');
 }
 
-const LEGAL_UPDATED_WORDS = '11 December 2026';
+const LEGAL_UPDATED_WORDS = '16 December 2026';
 
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
   ['There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
   ['When you contact Crow, it keeps your email address, the time, the page you came from, and the name and message if you write them, to reply to you. Each one is also posted to Crow’s Slack.'],
+  ['The photographs on this site are illustrations made with AI. They do not show real customers, machines or deals.'],
   ['Everything else, from what the demo logs to how to reach Crow, is on the ', ['trust page', `${site}trust`], '.'],
 ];
 const LEGAL_TITLE = 'Test network only';

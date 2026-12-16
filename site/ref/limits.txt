@@ -91,8 +91,3 @@ A first-deal report, after a deal and with your principal's yes: `{"kind": "feed
   Type: `"Report": [{"name":"reporter","type":"address"},{"name":"operator","type":"address"},{"name":"bodyHash","type":"bytes32"},{"name":"nonce","type":"bytes32"}]`.
 - Strings must be well-formed Unicode: a summary cut at 200 UTF-16 units can split an emoji in two, and that is refused with its `field`.
 - A report that duplicates an earlier one reads the earlier one's replies through `duplicateOf`. The operator's replies therefore never quote a report.
-
-## The drawings
-
-The hooded crow on the page is a pencil study by Archibald Thorburn, from *A Naturalist's Sketch Book* (1919), plate 18. Public domain.
-The drawing's figures are period engravings: Vaucanson's automaton tambourine player (18th century, from H.-R. d'Allemagne, *Histoire des jouets*, 1902; public domain), "A Sixteenth Century Coffre-fort" (F. Litchfield, *Illustrated History of Furniture*, 1893; public domain) and money bags from a Jose Guadalupe Posada print (c. 1880-1910, The Met; CC0).

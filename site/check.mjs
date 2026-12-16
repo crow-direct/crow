@@ -59,6 +59,8 @@ expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
   at('six uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){6}<\/ul>/);
   at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
   at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
+  expect(HOME_CSS.includes('.mk-steps li:not(.now) .mk-swap { opacity: 0; pointer-events: none; }'), "on a phone the demo's hidden step labels lie over the visible one: they must take no taps (crow-ops-private#190)");
+  expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
   expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
   expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
   for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
@@ -327,12 +329,32 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
 for (const [p, text] of guides) for (const { line, char } of nonAscii(text)) expect(false, `site/${p} line ${line} holds ${char}: write the guides in ASCII ("Crow", "...", "x", "-")`);
 for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length) for (const { line, char } of nonAscii(text)) expect(false, `the published ${p} line ${line} holds ${char}: a filled value is not ASCII`);
 
-const KIT_READERS = ['build.mjs', 'footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-layout.css', 'home.js', 'trust.mjs', 'design.mjs', '../tools/duet/replay.ts', '../apps/test-ramp/src/page-kit.ts', '../apps/test-ramp/src/home-page.ts', '../apps/test-ramp/src/request-page.ts', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
-const KIT_ALLOWED = new Map([['brand/icons.mjs', 'the favicon\'s plain white square (#ffffff, Rafa 2026-11-14, T-428): the icon sits on a browser\'s tab bar, not on a page, so no page token applies; the crow is --ink']]);
+const LOOK_ROOTS = ['site', 'apps', 'tools', 'examples', 'scripts', 'packages'];
+const DRAWS_A_PAGE = /<style|<!doctype html|^:root|\bbody ?\{|\bcolor: ?['"]?#/im;
+const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const COPIES = ['../apps/test-agents/src/headers.ts', '../apps/slack-app/src/seller.ts'];
+const PLAIN_ON_PURPOSE = new Map([
+  ['brand/tokens.css', 'it holds the values'],
+  ['brand/icons.mjs', 'the icon sits on a browser tab, not on a page'],
+  ['check.mjs', 'it looks for colours'],
+  ['csp.mjs', 'it looks for style tags'],
+  ['../examples/seller-invoice.ts', "a seller's own printed document"],
+  ['../examples/seller-inbox.ts', "a seller's own local page"],
+  ['../tools/make-or-buy/goals.ts', 'the colours are part of a test task'],
+  ['../examples/pay-on-pass/block.html', "it takes the look of the seller's page"],
+]);
+const walkCode = (dir) => readdirSync(here(`../${dir}`), { withFileTypes: true }).flatMap((e) => {
+  const at = `${dir}/${e.name}`;
+  if (e.isDirectory()) return ['node_modules', 'dist', 'out', 'test'].includes(e.name) ? [] : walkCode(at);
+  return /\.(?:ts|tsx|mjs|js|css|html)$/.test(at) && !/\.(?:test|d|generated)\.|^site\/(?:try|buy|setup|take|serve|seller-worker|preflight)[a-z-]*\.mjs$|^site\/(?:(?:home|pages|design)\.css|(?!og\.)[^/]+\.html|problems\/.*)$/.test(at) ? [at] : [];
+});
+const pathFromSite = (at) => (at.startsWith('site/') ? at.slice(5) : `../${at}`);
+const LOOK_FILES = [...new Set([...KIT_READERS, ...LOOK_ROOTS.flatMap(walkCode).map(pathFromSite).filter((p) => DRAWS_A_PAGE.test(read(p)))])].filter((p) => !PLAIN_ON_PURPOSE.has(p));
 const COLOUR = /(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g;
 const FONT_STACK = /-apple-system|BlinkMacSystemFont|Helvetica|Arial|Garamond|\bMenlo\b|\bsans-serif\b|\bmonospace\b|"SF (?:Pro|Mono)/g;
-for (const p of KIT_READERS) {
-  if (KIT_ALLOWED.has(p)) continue;
+const TOKEN_COLOURS = new Set(read('brand/tokens.css').match(/#[0-9a-f]{6}\b/g));
+for (const p of COPIES) for (const [c] of read(p).matchAll(COLOUR)) expect(TOKEN_COLOURS.has(c), `${p.slice(3)} writes the colour ${c}, which is not a value in site/brand/tokens.css`);
+for (const p of LOOK_FILES.filter((f) => !COPIES.includes(f))) {
   const src = read(p), at = p.startsWith('../') ? p.slice(3) : `site/${p}`;
   for (const m of src.matchAll(COLOUR)) expect(false, `${at} writes the colour ${m[0]} at line ${src.slice(0, m.index).split('\n').length}: use a token from site/brand/tokens.css`);
   for (const m of src.matchAll(FONT_STACK)) expect(false, `${at} writes a font stack (${m[0]}) at line ${src.slice(0, m.index).split('\n').length}: use --font, --display or --mono from site/brand/tokens.css`);
@@ -350,10 +372,33 @@ for (const [file, fn] of [['trust.html', 'trustPage'], ['status.html', 'statusPa
 const design = await import('./design.mjs');
 expect(existsSync(here('design.html')) && read('design.html') === design.designPage({ site: SITE_URL, base: BASE }) && existsSync(here('design.css')) && read('design.css') === design.DESIGN_CSS, 'site/design.html or site/design.css is not what site/build.mjs renders: run node site/build.mjs');
 for (const [a, b] of design.PAIRS_CHECKED) expect(design.contrast(a, b) >= 4.5, `--${b} on --${a} has a contrast of ${design.contrast(a, b).toFixed(2)} to 1: text needs 4.5 or more (site/brand/tokens.css)`);
-for (const [title] of design.PRINCIPLES) expect(read('brand/README.md').includes(`**${title}.**`), `site/brand/README.md has no principle "${title}", which site/design.mjs shows`);
+expect(design.PRINCIPLES.length === 10 && design.PRINCIPLES.every(([title, text, from]) => title && text && from), 'site/design.mjs does not find ten numbered principles in site/brand/README.md');
+expect(design.SUBJECTS.length === 8 && design.SUBJECTS.every((cells) => cells.length === 3 && cells.every(Boolean)), 'site/design.mjs does not find eight subjects in "Where the look comes from" in site/brand/README.md');
+for (const f of readdirSync(here('img'))) expect(read('brand/README.md').includes(`| \`${f}\` |`), `site/img/${f} is not in the photograph table of site/brand/README.md: write where it came from and whether Crow may use it`);
 const SCALE = new Set([...read('brand/tokens.css').matchAll(/--size-[a-z]+: (\d+)px/g)].map((m) => m[1]));
 for (const [file, css] of [['site/brand/components.css', read('brand/components.css')], ['site/design.css', design.DESIGN_CSS]]) for (const m of css.matchAll(/font(?:-size)?: (\d+(?:\.\d+)?)px/g)) expect(SCALE.has(m[1]), `${file} sets type at ${m[1]}px, which is not one of the sizes in site/brand/tokens.css`);
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
+{
+  const served = new Set([...published, ...guides.keys(), ...ICON_FILES, ...SHEETS, ...FACES.map(([file]) => `fonts/${file}`), ...built.keys(), 'trust.txt', 'legal.txt', 'status.json']);
+  const pageOf = (path) => (path === '' || path.endsWith('/') ? `${path}index.html` : `${path}.html`);
+  const isServed = (path) => served.has(path) || built.has(pageOf(path)) || `/${path}` === STATUS_PATH || path === '.well-known/security.txt' || /^agents\/test-(seller|buyer)(\/(agent\.json|health))?$/.test(path);
+  const own = (u, at) => {
+    const url = URL.canParse(u, `${SITE_URL}${at}`) ? new URL(u, `${SITE_URL}${at}`) : undefined;
+    return url?.host === new URL(SITE_URL).host && /^https?:$/.test(url.protocol) ? [decodeURIComponent(url.pathname).slice(BASE.length)] : [];
+  };
+  const inHtml = (h) => [...h.matchAll(/\s(?:src|href|poster|content)="([^"]+)"/g)].map((m) => m[1]).filter((u) => /^(?:\/|https:\/\/|[\w./-]+\.[a-z0-9]+$)/.test(u));
+  const inCss = (css) => [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((m) => m[1]);
+  const inJs = (js) => [
+    ...[...js.matchAll(/["'`](\/[\w./-]+\.(?:webp|png|jpe?g|svg|gif|ico|woff2|css|js))["'`]/g)].map((m) => m[1]),
+    ...[...js.matchAll(/(\/img\/)\$\{\w+\.(\w+)\}(\.\w+)/g)].flatMap(([, dir, key, ext]) => {
+      const names = [...js.matchAll(new RegExp(`\\b${key}: ?["'\`]([a-z0-9-]+)["'\`]`, 'g'))].map((m) => `${dir}${m[1]}${ext}`);
+      return names.length > 0 ? names : [`${dir}(no ${key} found)${ext}`];
+    }),
+  ];
+  const sources = [...[...built].map(([path, h]) => [path, [...inHtml(h), ...inCss(h)]]), ['home.css', inCss(HOME_CSS)], ['design.css', inCss(design.DESIGN_CSS)], ['pages.css', inCss(trust.PAGES_CSS ?? '')], ['the font rules', inCss(fontFaceCss())], ['home.js', inJs(HOME_JS)]];
+  for (const [at, urls] of sources) for (const u of urls) for (const path of own(u, at)) expect(isServed(path), `${at} names ${u}, which the site does not serve: fix the name, or add the file to ASSETS in site/build.mjs`);
+  for (const f of ASSETS) expect(existsSync(here(f)), `ASSETS in site/build.mjs names ${f}, which is not in site/`);
+}
 for (const [path, h] of built) {
   for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
 }
