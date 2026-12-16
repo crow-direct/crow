@@ -42,6 +42,8 @@ export function readFileTerms(path: string): FileTerms {
   } catch (e) {
     throw e instanceof Stop ? e : new Stop(`${plain(path)} is not a JSON file`);
   }
+  const hashed = isRecord(terms) ? ['prunedTerms', 'privateTerms'].find((k) => terms[k] !== undefined) : undefined;
+  if (hashed) throw new Stop(`${plain(path)} holds hashes of the terms (${hashed}), so its text cannot be trusted: the hashes could belong to other terms. Use the terms you signed, or the deal's ID`);
   const acceptance = isRecord(terms) ? terms['acceptance'] : undefined;
   const deliverable = isRecord(terms) ? terms['deliverable'] : undefined;
   const timing = isRecord(terms) ? terms['timing'] : undefined;
