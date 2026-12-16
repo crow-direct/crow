@@ -1,7 +1,8 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Commitment, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
+import { filesChecks } from '@holdback/judgment';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
-import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, takesFilesOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
 import {
   fetchHandler,
   nameToken,
@@ -31,6 +32,7 @@ import { ChainSync, CLOCK_RETREAT_MS, EvmSettlement, OperatorTimeouts, rebindTok
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
+import { HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, type HostFiles } from './files.js';
 import { StorageInbox } from './inbox-store.js';
 import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
@@ -61,6 +63,7 @@ export interface PublicWorldOptions {
   telemetryLog?: TelemetryOptions['log'];
   feedbackStore?: FeedbackStore;
   live?: LiveSettlement;
+  files?: HostFiles;
   now?: () => number;
   onError?: (e: Error) => void;
 }
@@ -922,12 +925,20 @@ export class PublicWorld {
     }
 
     const fee = { token, amount: TUSD.toString() } as AdjudicatorRegistration['fee']['min'];
+    const { files } = o;
+    const hasFiles = takesFilesOf(() => Object.values(adjudicators));
+    const fileLimit = async (c: Commitment): Promise<Problem | null> => {
+      if (!files || filesChecks(c.acceptance.deterministicChecks).length === 0) return null;
+      const ids = new Set(chain.log().flatMap((e) => (e.commitmentId ? [e.commitmentId] : [])));
+      const states = [...ids].flatMap((id) => chain.escrowState(id) ?? []);
+      return tooManyFileDeals(await openFileDeals({ states, now: Date.parse(chain.now()), except: c.id, hasFiles }));
+    };
     for (const a of adjKeys) {
       const adj = testAdjudicator({
         name: nameOf(a, panel),
         offerGate: async (c) => {
           if (hidesBodies(c)) opensPanel.set(c.id, needsPanel(c));
-          return judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls());
+          return (await fileLimit(c)) ?? judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls());
         },
         acceptLimit,
         judgeGate: async (task, size) => (await appealPanelGate(panel, task, size)) ?? (await turnLimit(task)),
@@ -966,7 +977,9 @@ export class PublicWorld {
             await storage.put({ [`dkp:${k.commitmentId}`]: { ...by, [who]: k } });
           },
           dealKeys: dealKeysOf,
+          ...(files ? { file: files.read } : {}),
         },
+        ...(files ? { files: { sellers: files.sellers, maxOpenPerSeller: HOST_OPEN_FILE_DEALS, ...(files.background ? { background: files.background } : {}) } } : {}),
         dealKeys: {
           get: (id) => storage.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`),
           put: (id, secret) => storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret }),
@@ -1082,7 +1095,10 @@ export class PublicWorld {
 
   nextPass(): number | null {
     const wait = Math.min((this.live ? CHAIN_PASS_MS : PASS_MS) * 2 ** this.idlePasses, SLOWEST_PASS_MS);
-    const wake = this.wake === null ? null : this.wake > this.chainNow() ? this.wallAt(this.wake, wait) : this.now() + wait;
+    const files = Object.values(this.adjudicators).flatMap((a) => a.service.filesDueIn() ?? []);
+    const look = files.length === 0 ? Infinity : this.now() + Math.max(this.live ? CHAIN_PASS_MS : PASS_MS, Math.min(...files));
+    const woken = this.wake === null ? Infinity : this.wake > this.chainNow() ? this.wallAt(this.wake, wait) : this.now() + wait;
+    const wake = Math.min(woken, look);
     const open = this.live?.evm.openDeals();
     const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
     const due = this.live?.timeouts.nextAt() ?? null;

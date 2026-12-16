@@ -2,6 +2,7 @@ import { PackedReader, parsePackedList, PIECE_OVERHEAD_BYTES, sha256, type Packe
 import { err, ok, type Result } from '@holdback/core';
 import { hasShape, isPointer, resolve } from './checks/signature-valid.js';
 import { hasRepeatedKey } from './json-keys.js';
+import { freeBuffer, freeRead } from './file-store.js';
 import type { JudgmentCheck } from './terms.js';
 
 export type FilesCheck = Extract<JudgmentCheck, { type: 'files_present' }>;
@@ -87,6 +88,7 @@ export async function readPiece(read: StoreRead, stores: string[], id: string, s
       const bytes = await within(read, `${store}${id.slice('sha256:'.length)}`, size, signal, readTimeoutMs);
       if (bytes && bytes.length !== size) length = bytes.length;
       else if (bytes && sha256(bytes) === id) return bytes;
+      if (bytes) freeRead(bytes);
     } catch {
       silent = true;
     }
@@ -140,6 +142,7 @@ interface OpenCheck {
   id: string;
   reader: PackedReader;
   stores: string[];
+  plain: { buffer?: ArrayBufferLike };
 }
 
 export interface FetchLimits {
@@ -170,7 +173,10 @@ export class FilesFetch {
 
   #start(check: FilesCheck, document: unknown): OpenCheck | string {
     const list = listAt(check, document);
-    return list.ok ? { id: check.id, reader: new PackedReader(list.value), stores: [...check.stores] } : list.error;
+    if (!list.ok) return list.error;
+    const plain: OpenCheck['plain'] = {};
+    const reader = new PackedReader(list.value, (_file, chunk) => void (plain.buffer = chunk.buffer));
+    return { id: check.id, reader, stores: [...check.stores], plain };
   }
 
   get taken(): number {
@@ -193,6 +199,9 @@ export class FilesFetch {
       if (got === 'no-answer') return { kind: 'no-answer' };
       if (typeof got === 'number') return { kind: 'wrong-length', detail: `a store serves ${got} bytes for ${name}, and a piece has ${list.pieceBytes + PIECE_OVERHEAD_BYTES}` };
       const fault = await reader.take(got);
+      freeRead(got);
+      if (check.plain.buffer) freeBuffer(check.plain.buffer);
+      delete check.plain.buffer;
       this.#taken++;
       if (fault) this.#settle({ ok: false, detail: faultDetail(fault) });
     }

@@ -391,6 +391,10 @@ export class Adjudicator {
     return dropped;
   }
 
+  filesDueIn(): number | null {
+    return this.#lane?.dueIn() ?? null;
+  }
+
   async filesIdle(): Promise<void> {
     await this.#lane?.idle();
   }
@@ -650,6 +654,11 @@ export class Adjudicator {
   async filesNamed(c: DecisionTask['commitment']): Promise<Sha256[] | null> {
     const opened = await this.#opened(c);
     return opened.ok ? referenceLookups(opened.value.acceptance.deterministicChecks).map((r) => r.sha256) : null;
+  }
+
+  async takesFiles(c: DecisionTask['commitment']): Promise<boolean | null> {
+    const opened = await this.#opened(c);
+    return opened.ok ? filesChecks(opened.value.acceptance.deterministicChecks).length > 0 : null;
   }
 
   #runs(kind: DeterministicCheck['type']): boolean {
