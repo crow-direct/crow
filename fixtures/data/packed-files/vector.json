@@ -1,0 +1,48 @@
+{
+  "about": "Test vector for packed-files-1. The key is 32 bytes of 7; the nonces are bytes 32 to 43 and 44 to 55. A real deal draws all of them at random.",
+  "files": [
+    {
+      "path": "log/a.txt",
+      "utf8": "hello"
+    },
+    {
+      "path": "photos/b.bin",
+      "utf8": "twelve bytes"
+    }
+  ],
+  "noncesHex": [
+    "202122232425262728292a2b",
+    "2c2d2e2f3031323334353637"
+  ],
+  "list": {
+    "format": "packed-files-1",
+    "pieceBytes": 16,
+    "dataKey": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+    "pieces": [
+      "sha256:32589d6fd94073655719bde4fc6577485eae7e0659c5d394c3418db2b54f06cd",
+      "sha256:c55cf586fe47dbd25322129d808632db3968c41cd76873b73faefef604f56af6"
+    ],
+    "files": [
+      {
+        "path": "log/a.txt",
+        "bytes": 5,
+        "sha256": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+      },
+      {
+        "path": "photos/b.bin",
+        "bytes": 12,
+        "sha256": "sha256:d4ce2c527afe674c7a086bd74e256019e3d5dcdb31eeb6eaadef5ada8c4383b9"
+      }
+    ]
+  },
+  "pieces": [
+    {
+      "sha256": "sha256:32589d6fd94073655719bde4fc6577485eae7e0659c5d394c3418db2b54f06cd",
+      "hex": "202122232425262728292a2b041474d0859a4dbe8e922a515bbfee0186b098475618d6c3c56f44118a398f5b"
+    },
+    {
+      "sha256": "sha256:c55cf586fe47dbd25322129d808632db3968c41cd76873b73faefef604f56af6",
+      "hex": "2c2d2e2f3031323334353637727c5356d1624c1fa49924258a87d9edfb79be95b7cadde66eb857133b3e4b84"
+    }
+  ]
+}

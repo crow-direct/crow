@@ -87,6 +87,7 @@ export interface TestAdjudicatorOptions {
   drand?: RandomnessSource;
   judgedStore?: JudgedStore;
   dealKeys?: DealKeyStore;
+  files?: AdjudicatorConfig['files'];
 }
 
 export interface TestAdjudicator {
@@ -152,6 +153,7 @@ export function testAdjudicator(o: TestAdjudicatorOptions): TestAdjudicator {
     ...(o.trustedAdjudicators ? { trustedAdjudicators: o.trustedAdjudicators } : {}),
     ...(o.judgedStore ? { judgedStore: o.judgedStore } : {}),
     ...(o.dealKeys ? { dealKeys: o.dealKeys } : {}),
+    ...(o.files ? { files: o.files } : {}),
   });
   return { address, service, settlement, registration: () => service.registration(), runOnce: () => service.runOnce() };
 }

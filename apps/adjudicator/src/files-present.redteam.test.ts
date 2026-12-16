@@ -1,11 +1,10 @@
 import { createCipheriv, createHash } from 'node:crypto';
 import type { Commitment } from '@holdback/core';
 import { packFiles, type PackedList } from '@holdback/core/crypto';
-import { fakeProvider, loadRegistry, storeFault, type JudgeRequest, type RegistryDoc, type StoreRead } from '@holdback/judgment';
+import { fakeProvider, httpsFileStore, loadRegistry, storeFault, type JudgeRequest, type RegistryDoc, type StoreRead } from '@holdback/judgment';
 import { keccak256 } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOMAIN, makeCommitment, party, TestSettlement, tusd } from './_sim.js';
-import { httpsFileStore } from './file-store.js';
 import { turn } from './_files.js';
 import { defaultPolicy, policyHashOf } from './policy.js';
 import { Adjudicator, type AdjudicatorConfig } from './service.js';
