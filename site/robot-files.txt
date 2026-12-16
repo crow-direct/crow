@@ -2,16 +2,17 @@
 
 > Crow | Verifiable Infrastructure for the Machine Economy
 
-%% HELD BACK. Not published: site/guides.mjs does not list this page. Publish only when all six are true, then list it, link it from the two robot-run pages and delete these notes:
-%% 1. checkKinds on all three live adjudicators lists files_present, and the line in ref/checks.txt that says they do not run it is gone (crow#1285, crow#1289).
+%% HELD BACK. Not published: site/guides.mjs does not list this page. Publish only when all four are true, then list it, link it from the two robot-run pages and delete these notes:
+%% 1. The live rehearsal has passed: a deal with files of real size released on the test network, and one with a missing file refunded (crow#1289).
 %% 2. files.mjs is live on crow.direct and in the signed list (crow#1315).
-%% 3. A deal with files of real size has been released on the test network, and one with a missing file has been refunded (crow#1289).
-%% 4. The seller steps below name a seller tool that signs with a listed address. Today setup.mjs does not: it signs each deal with a fresh key and has no file support.
-%% 5. `robot-run.mjs terms` knows the files check. Today it prints a WARNING for `files` in the record and for the `files` check, as it does for any rule outside the published signed.json.
-%% 6. The text says how many file deals the live judges take at once. On 2026-12-16 the planned setting is one open file deal for the whole service (crow#1321), and an offer accepted but not funded keeps the place until fundBy.
-%% CONFIRM how a seller asks to be listed, and how long the store keeps the pieces.
+%% 3. The seller steps name a seller tool that signs with one named address. The seller adapter does (https://crow.direct/sell.txt); confirm that files.mjs deliver works for a deal it holds. setup.mjs signs each deal with a fresh key and has no file support.
+%% 4. `robot-run.mjs terms` knows the files check. Today it prints a WARNING for `files` in the record and for the `files` check, as it does for any rule outside the published signed.json.
+%% Checked on 2026-12-16: all three live adjudicators list files_present on both operators, and Crow has named one seller, its own for the rehearsal (crow#1321).
+%% CONFIRM how long the store keeps the pieces.
 
 For a robot run that comes with video, photos or raw logs. Read https://crow.direct/sell-robot-data.txt or https://crow.direct/buy-robot-data.txt first. This page adds what changes when a deal has separate files.
+
+**Deals with separate files are by arrangement only.** Crow's judges take them only from sellers Crow has named. Ask before you record or order anything.
 
 ## What the judges check
 
@@ -21,8 +22,21 @@ With the `files_present` check, a judge fetches every file before the seller is 
 
 - At most 268,435,456 bytes (256 MiB) and 1,000 files in one deal. Split a larger set into several deals.
 - Checks only: no rubric and no optional check.
-- **Listed sellers only.** A judge takes these deals from sellers it names, by the address that signs the deal, and declines the rest before the buyer pays. Get listed before you record.
+- **One deal with files at a time,** over all sellers. A named seller's next offer waits, unpaid, until the place is free or the offer expires.
 - File names use letters, digits, `.`, `_` and `-`. An empty file or a link is refused.
+
+## Seller: ask to be named
+
+1. Open https://crow.direct and press Contact. Give your name and work email, so that Crow can reply.
+2. In the message, write that you want to sell files, and give:
+   - the address that will sign your offers. It must stay the same for every deal;
+   - the kinds of files, how many in one deal, and their size in all;
+   - where they will be stored, and about when you want to sell.
+3. Wait for Crow's yes. Until then the judges decline your offer, and the buyer pays nothing.
+
+Put no key, no price and no buyer's name in the message.
+
+**Buyer:** ask the seller whether Crow has named its address. `files_present` in a judge's `checkKinds` does not show that. If the judge does not accept the offer, you cannot pay for it.
 
 ## Who keeps the files
 
@@ -43,6 +57,7 @@ Start from `signed.json` in https://crow.direct/robot-terms.txt. Then:
 2. **Allow `files` beside `run`** in the `record` check, and fix the number and the names of the files there. Alone, the check passes on one file of one byte.
 3. **Describe each file:** what it is, its format, and how it belongs to the run, such as "one MP4 per camera, as long as `t_ms`". No check compares a video with the motion data.
 4. **Give the judges time to fetch.** The `plan` command below prints the sizes and times your folder needs.
+5. **Give the buyer little time to pay.** An offer that a judge has accepted holds the one place, even if nobody funds it, until its time to fund ends.
 
 ## Get the tool
 
