@@ -128,7 +128,7 @@ The system prompt tells each agent that everything a tool returns is data, whoev
   - the engineers' section;
   - the honest lines: test money, a local setup or a test network, and real models or scripted stand-ins.
 - **Words.** Protocol names appear only in the engineers' section and the exact calls; a test fails the page if its reader's text uses them. The words of the opening live in `HERO` and `PITCH` in `replay.ts`, so a change of words is one edit.
-- **Opening the file.** It opens from disk with no server and loads nothing unless the reader clicks a link. The two views switch inside the file. It follows the system's light or dark appearance.
+- **Opening the file.** It opens from disk with no server and loads nothing unless the reader clicks a link. The two views switch inside the file. It is light only, in the look of `site/brand/README.md`.
 
 ## Publishing the demo at crow.direct/demo
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { drawerScript } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
 import { button, card, COMPONENTS_CSS, disclosure, headerBar, icon, iconLinks, kitCss, listRows, notice, pill, sectionHead, TOKENS } from './brand/kit.mjs';
@@ -17,18 +18,8 @@ const SOURCES = {
   vercel: ['Vercel guidelines', 'https://github.com/vercel-labs/web-interface-guidelines'],
 };
 
-export const PRINCIPLES = [
-  ['Set type on a scale', 'Pick a few sizes and never use one in between. Give each its own line height and letter spacing: looser when small, tighter when large.', 'Seven sizes, with line heights on a 4 px grid.', ['bringhurst', 'inter']],
-  ['Keep lines short', 'People read best at 45 to 75 characters a line, or 40 to 50 in columns.', 'A paragraph stops at 65 characters.', ['measure']],
-  ['Use two weights', 'Weight shows importance, so use little of it. Never change it on hover, because the text jumps.', 'Regular and medium. A selected item changes colour, not weight.', ['rauno']],
-  ['Name colours by their job', 'Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.', 'One cool blue-grey family, ink for the one action, green and red only for results.', ['shadcn']],
-  ['Separate with space, then a hairline', 'Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.', 'Half a pixel on a sharp screen. Only the dialog and the home page’s two floating cards have a shadow.', ['vercel']],
-  ['Match the corners', 'An inner corner follows the outer one. A squircle bends gradually, with no point where the curve starts.', 'Four radii and the pill.', ['vercel']],
-  ['Give every state its own look', 'Resting, hovering, pressing, focusing, loading and disabled must each be recognisable in a still picture.', 'A control ships with all of its states, shown below.', ['skills', 'base']],
-  ['Move for a reason, and quickly', 'Motion explains, confirms or guides. Start fast and settle. Never ease in.', 'Controls answer in 160 ms. Only the phone sheet takes 400 ms.', ['emil', 'skills']],
-  ['Follow the hand', 'A gesture tracks the finger, keeps its speed and lets people change their mind.', 'A flick closes the phone sheet. Pulling it up meets resistance.', ['details', 'skills']],
-  ['Let nothing compete with the words', 'Decoration stays at the edges, never takes a click, and stops off screen or when someone asks for less motion.', 'The code behind the headline clears a space for the words.', ['rauno', 'vercel']],
-];
+const PRINCIPLE_SOURCES = [['bringhurst', 'inter'], ['measure'], ['rauno'], ['shadcn'], ['vercel'], ['vercel'], ['skills', 'base'], ['emil', 'skills'], ['details', 'skills'], ['rauno', 'vercel']];
+export const PRINCIPLES = [...readFileSync(new URL('./brand/README.md', import.meta.url), 'utf8').matchAll(/^\d+\. \*\*(.+?)\.\*\* (.+)$/gm)].map(([, title, text], i) => [title, text, PRINCIPLE_SOURCES[i]]);
 
 const SIZES = [
   ['hero', 'Headline', 'Machine Economy'],
@@ -43,8 +34,9 @@ const PAIRS = [
   ['page', 'ink', 'The page'],
   ['card', 'ink', 'Cards and fields'],
   ['band', 'ink-2', 'Quiet panels, second-level text'],
+  ['band', 'ink-3', 'Labels and details'],
   ['ink', 'page', 'The one action'],
-  ['paid-wash', 'paid', 'Money that moved'],
+  ['paid-wash', 'paid', 'A good result'],
   ['warn-wash', 'warn', 'A problem'],
 ];
 const PHOTOS = [
@@ -54,6 +46,7 @@ const PHOTOS = [
   ['wind-turbine-inspection-drone', 'A drone beside a wind turbine'],
 ];
 const LINES = [['hair', 'Dividers and card edges'], ['line', 'Fields and outlined buttons'], ['edge', 'A field’s edge on hover'], ['ink', 'The focus ring']];
+const CORNERS = ['control', 'box', 'card'];
 const RADII = ['small', 'field', 'box', 'card'];
 const SPACES = Array.from({ length: 10 }, (_, i) => `space-${i + 1}`);
 const MOTION = [['ease-out', 'time-enter', 'Appear'], ['ease-sheet', 'time-sheet', 'Phone sheet'], ['ease-move', 'time-sheet', 'Move across']];
@@ -64,7 +57,9 @@ export function contrast(a, b) {
   const [hi, lo] = [luminance(TOKENS[a]), luminance(TOKENS[b])].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
-export const PAIRS_CHECKED = [...PAIRS.map(([a, b]) => [a, b]), ['page', 'ink-2'], ['page', 'ink-3'], ['band', 'ink-3'], ['card', 'ink-3']];
+export const PAIRS_CHECKED = [...PAIRS.map(([a, b]) => [a, b]), ['band', 'ink'], ['page', 'ink-2'], ['page', 'ink-3'], ['card', 'ink-2'], ['card', 'ink-3'], ['page', 'paid'], ['page', 'warn']];
+
+const CURVE = /clip-path: (shape\(from 0 var\(--r\)[^;]*);/.exec(COMPONENTS_CSS)[1];
 
 const STATES = { hover: ':hover', pressed: ':active', focus: ':focus-visible', typing: ':focus' };
 export function stillCss(css = COMPONENTS_CSS) {
@@ -105,7 +100,6 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .principles li::before { content: counter(n); position: absolute; left: 0; font-size: var(--size-lede); line-height: var(--lead-lede); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .principles h3 { margin: 0; font-size: var(--size-lede); line-height: var(--lead-lede); letter-spacing: var(--track-lede); font-weight: var(--weight-strong); }
 .principles p { margin: var(--space-2) 0 0; color: var(--ink-2); text-wrap: pretty; }
-.principles .here { color: var(--ink); }
 .principles .from { font-size: var(--size-note); line-height: var(--lead-note); color: var(--ink-3); }
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); padding: var(--space-8) var(--space-6); border: var(--hairline) solid var(--hair); border-radius: var(--radius-card); corner-shape: squircle; background: var(--card); }
 .name .ck-mark { width: 140px; height: 84px; }
@@ -117,7 +111,7 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .type b { font-weight: var(--weight-strong); }
 .type p { margin: 0; overflow-wrap: anywhere; }
 ${SIZES.map(([n]) => `.t-${n} { font-size: min(var(--size-${n}), 11vw); line-height: ${(parseInt(TOKENS[`lead-${n}`], 10) / parseInt(TOKENS[`size-${n}`], 10)).toFixed(3)}; letter-spacing: ${TOKENS[`track-${n}`] ? `var(--track-${n})` : '0'}; font-weight: ${['hero', 'display', 'title'].includes(n) ? 'var(--weight-strong)' : '400'}; }`).join('\n')}
-.pairs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-4); }
+.pairs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-4); }
 .pairs b, .pairs code, .lines code, .lines span { display: block; }
 .pairs b { min-height: 40px; margin: var(--space-3) 0 var(--space-1); font-size: var(--size-small); line-height: var(--lead-small); font-weight: var(--weight-strong); }
 .swatch { display: flex; flex-direction: column; justify-content: space-between; height: 148px; padding: var(--space-4); border: var(--hairline) solid var(--hair); border-radius: var(--radius-box); corner-shape: squircle; font-size: var(--size-title); line-height: var(--lead-title); }
@@ -128,6 +122,10 @@ ${PAIRS.map(([a, b]) => `.on-${a} { background: var(--${a}); color: var(--${b});
 ${LINES.map(([n]) => `.line-${n} { border-top: ${n === 'ink' ? '2px' : 'var(--hairline)'} solid var(--${n}); }`).join('\n')}
 .two { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-8); }
 .radii { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+.radii + .radii { margin-top: var(--space-5); }
+.radii i[class^=c-] { border: 0; background: var(--ink); corner-shape: round; }
+${CORNERS.map((n) => `.c-${n} { --r: var(--corner-${n}); border-radius: var(--r); }`).join('\n')}
+@supports (clip-path: shape(from 0 0, line to 0 0)) { .radii i[class^=c-] { border-radius: 0; clip-path: ${CURVE}; } }
 .radii i { display: block; aspect-ratio: 1; margin-bottom: var(--space-3); border: var(--hairline) solid var(--ink); background: var(--card); corner-shape: squircle; }
 ${RADII.map((n) => `.r-${n} { border-radius: var(--radius-${n}); }`).join('\n')}
 .spaces li { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
@@ -179,19 +177,19 @@ ${iconLinks({ base })}
 <body>
 ${headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']] })}
 <main>
-${sectionHead({ title: 'Crow design', lede: 'The current design of everything Crow makes. Ten principles, and the name, type, colours, photographs and controls that follow from them.' })}
+${sectionHead({ title: 'Crow design', lede: 'The current look of everything Crow makes. Ten principles, and the name, type, colours, photographs and controls that follow from them.' })}
 <section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face. The crow’s head is the icon: it goes in browser tabs and app icons, where the wings would blur.</p>
 <div class="name" role="img" aria-label="Crow’s mark, a crow in flight, beside the name Crow"><span class="ck-mark"></span><img src="${base}crow-word.svg" alt=""></div></section>
-<section><h2>Principles</h2><p>What we took from the people who do this best, and how it shows here.</p>
-<ol class="principles">${PRINCIPLES.map(([title, text, here, from]) => `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><p class="here">${esc(here)}</p><p class="from">${from.map((k) => `<a href="${SOURCES[k][1]}">${esc(SOURCES[k][0])}</a>`).join(', ')}</p></li>`).join('\n')}</ol></section>
+<section><h2>Principles</h2><p>What we took from the people who do this best, with a link to each source.</p>
+<ol class="principles">${PRINCIPLES.map(([title, text, from]) => `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><p class="from">${from.map((k) => `<a href="${SOURCES[k][1]}">${esc(SOURCES[k][0])}</a>`).join(', ')}</p></li>`).join('\n')}</ol></section>
 <section><h2>Type</h2><p>ABC Areal in two weights and seven sizes. The two numbers are the size and the line height in pixels.</p>
 <ul class="type">${SIZES.map(([n, label, sample]) => `<li><div><b>${esc(label)}</b><span>${parseInt(TOKENS[`size-${n}`], 10)} / ${parseInt(TOKENS[`lead-${n}`], 10)}</span><code>--size-${n}</code></div><p class="t-${n}">${esc(sample)}</p></li>`).join('\n')}</ul></section>
 <section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
 <ul class="pairs">${PAIRS.map(([a, b, label]) => `<li><div class="swatch on-${a}"><span>Aa</span><span>${contrast(a, b).toFixed(1)} : 1</span></div><b>${esc(label)}</b><code>--${a}</code><code>--${b}</code></li>`).join('\n')}</ul>
 <ul class="lines">${LINES.map(([n, label]) => `<li class="line-${n}"><code>--${n}</code><span>${esc(label)}</span></li>`).join('\n')}</ul></section>
-<section><h2>Photographs</h2><p>Work being done, as normal colour photography, never black and white or tinted. Soft light, a plain background, and no faces, text or logos.</p>
+<section><h2>Photographs</h2><p>A machine at work in its place, in natural colour and daylight, with one side left quiet. Never a person, readable text or a logo.</p>
 <ul class="photos">${PHOTOS.map(([n, alt]) => `<li><img src="${base}img/${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
-<section class="two"><div><h2>Corners</h2><p>Squircles where the browser draws them, plain rounded corners elsewhere.</p><ul class="radii">${RADII.map((n) => `<li><i class="r-${n}"></i><code>--radius-${n}</code></li>`).join('')}</ul></div>
+<section class="two"><div><h2>Corners</h2><p>Buttons, notices and cards take one drawn curve. Fields, photographs and panels take a squircle. A browser that cannot draw them shows round corners.</p><ul class="radii">${CORNERS.map((n) => `<li><i class="c-${n}"></i><code>--corner-${n}</code></li>`).join('')}</ul><ul class="radii">${RADII.map((n) => `<li><i class="r-${n}"></i><code>--radius-${n}</code></li>`).join('')}</ul></div>
 <div><h2>Space</h2><p>Ten steps on a 4 px grid.</p><ul class="spaces">${SPACES.map((n) => `<li><i class="w-${n}"></i><code>--${n} ${TOKENS[n]}</code></li>`).join('')}</ul></div></section>
 <section><h2>Motion</h2><p>Press one to play it.</p><ul class="motion">${MOTION.map(([e, t, label]) => `<li><button type="button" aria-label="Play: ${esc(label)}"><i class="m-${e}"></i></button><b>${esc(label)}, ${esc(TOKENS[t])}</b><code>--${e}</code><code>--${t}</code></li>`).join('')}</ul></section>
 <section><h2>States</h2><p>Each control, held still in every state it can be in.</p><table class="states"><tbody>${CONTROLS.map(row).join('\n')}</tbody></table></section>
