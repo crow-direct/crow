@@ -225,6 +225,16 @@ describe('page', () => {
     expect(shown(p)['notme']).toBe(before['notme']);
   });
 
+  it('says in plain words that Crow did not answer when the answer is not readable', async () => {
+    const p = page(link(ORDER), { '/r/check': CHECKED, '/r/prepare-action': () => PREP }, async () => CRED);
+    await run(p);
+    const answer = p.ctx.fetch;
+    p.ctx.fetch = async (path: string, init: unknown) => (path === '/demo/submit' ? { ok: false, json: async () => JSON.parse('<!doctype html>') } : answer(path, init));
+    await p.$('go').onclick();
+    expect(shown(p)['out']).toMatch(/Crow did not answer/);
+    expect(shown(p)['out']).not.toMatch(/token|JSON|doctype|Nothing/i);
+  });
+
   it('attack.order-text-leaves-the-browser: no request, stored value, log, address or history entry holds it, whatever the owner decides', async () => {
     const SECRET = { deliverable: { description: 'zebra forty seven' }, acceptance: { deterministicChecks: [], note: 'zebra rubric' } };
     const { jcsOf, keccakOf } = await import('./shown-order.ts');

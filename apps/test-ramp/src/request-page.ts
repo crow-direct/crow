@@ -32,7 +32,7 @@ const hexBytes=h=>Uint8Array.from(h.slice(2).match(/../g),x=>parseInt(x,16));
 const load=()=>{try{return JSON.parse(localStorage.getItem('crow-request')||'{}')}catch{return{}}};
 const save=s=>{try{localStorage.setItem('crow-request',JSON.stringify(s))}catch{}};
 let S=load();
-async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.detail||'Request failed');return j}
+async function post(path,body){let r,j;try{r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});j=await r.json()}catch{throw new Error('Crow did not answer. Try again in a minute.')}if(!r.ok)throw new Error(j.detail||'Request failed');return j}
 function line(el,text,cls){const d=document.createElement('div');d.textContent=text;if(cls)d.className=cls;el.appendChild(d);return d}
 function link(el,href,text){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=text;el.appendChild(a)}
 function list(el,items){const ul=document.createElement('ul');items.forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li)});el.appendChild(ul)}
@@ -99,7 +99,7 @@ function follow(state){
   const x=C.payment,out=$('out'),pay=x.kind==='pay';fold(true);$('go').style.display='none';$('more').style.display='none';out.textContent='';clearTimeout(POLL);
   const file=!x.file?'You do not get the file.':O&&O.opens==='yes'?'Your agent can now open the file.':x.stage==='rejected'?'You get the file as it was delivered. It may not open.':'You get the file as it was delivered.';
   if(state==='live')state='waiting';
-  const T={sending:['On its way','Approved, and on its way'],unseen:['Not confirmed','Crow cannot see your approval yet'],'taking-back':['Not confirmed','Taking your approval back'],replaced:['Replaced','You approved something else'],settled:['Finished','This purchase ended with a split'],waiting:['Approved','Approved, not paid yet'],paused:['Approved','Your agent is paused'],paid:['Paid',pay?'You paid '+x.toSeller:'You split the money'],'taken-back':['Not paid','You took your approval back'],returned:['Not paid','The money came back'],finished:['Finished','This purchase is finished'],ended:['Not paid','Your approval has ended']}[state]||['Approved','Approved'];
+  const T={sending:['On its way','Approved, and on its way'],unseen:['Not confirmed','Crow cannot see your approval yet'],'taking-back':['Not confirmed','Taking your approval back'],replaced:['Replaced','You approved something else'],settled:['Finished','This purchase ended with a split'],waiting:['Approved','Approved, not paid yet'],paused:['Approved','Your agent is paused'],paid:['Finished',pay?'You paid '+x.toSeller:'You split the money'],'taken-back':['Not paid','You took your approval back'],returned:['Not paid','The money came back'],finished:['Finished','This purchase is finished'],ended:['Not paid','Your approval has ended']}[state]||['Approved','Approved'];
   label(T[0]);$('title').textContent=T[1];
   const say=(a,b,c)=>notice(out,a,b,c);
   if(state==='sending')say(x.toSeller+' is going to the seller now','This usually takes less than a minute. Until the money goes out, you can change your mind.');
