@@ -5,11 +5,13 @@ import type { Submission } from '../../settlement/src/interface.js';
 import type { History, Holder, Stage, Step } from './deal-model.js';
 
 export const START = '2026-12-03T09:00:00Z';
+export const OFFER_SECONDS = 900;
 export const BUYER_FUNDS = 30_000_000_000n;
 const SETTLING = new Set(['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled']);
 
 export interface StepObservation {
   i: number;
+  now: string;
   ok: boolean;
   replayed: boolean;
   stages: Stage[];
@@ -28,7 +30,7 @@ export interface World {
 
 export function phaseOneTiming(now: string) {
   return {
-    offerExpiresAt: plusSeconds(now, 900),
+    offerExpiresAt: plusSeconds(now, OFFER_SECONDS),
     fundBy: plusSeconds(now, 1800),
     deliverBy: plusSeconds(now, 3600),
     judgeBy: plusSeconds(now, 4200),
@@ -95,6 +97,7 @@ export function snapshot(w: World, i: number, ok: boolean, replayed: boolean): S
   const log = w.chain.log();
   return {
     i,
+    now: w.chain.now(),
     ok,
     replayed,
     stages: w.deals.map((d) => (w.chain.escrowState(d.id)?.kind ?? 'None') as Stage),
@@ -144,6 +147,7 @@ export async function drive(h: History, observe: (checkpoint: string, value: unk
       if (step.a === 'mutual' && kind === 'Settled') observe('reach', 'settled-mutually');
       if (step.a === 'trigger' && step.kind === 'reclaim' && kind === 'Refunded') observe('reach', 'reclaimed');
       if (step.a === 'trigger' && step.kind === 'default' && kind === 'Refunded') observe('reach', 'defaulted');
+      if (step.a === 'trigger' && step.kind === 'expire_offer' && kind === 'Expired') observe('reach', 'expired');
       if (kind === 'Escalated') observe('reach', 'escalated');
       if (step.a === 'next' && kind === 'Released') observe('reach', 'released-by-decision');
     }

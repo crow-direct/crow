@@ -1,5 +1,8 @@
 import { differs, oracleProperty, pass, violation, type Observation, type Verdict } from '@tanstack/oracles';
 import { arbitrary, drive, expect, PATHS, type Expected, type Holders, type Path, type Retired, type RetentionHistory } from './retention-driver.js';
+import { quietReach } from './quiet-reach.js';
+
+quietReach();
 
 const rails = ({ storage, records, events }: Holders) => ({ storage, records, events });
 const at = (trace: ReadonlyArray<Observation>, cp: string) => trace.find((o) => o.checkpoint === cp)?.value;

@@ -2,6 +2,9 @@ import { differs, oracleProperty, pass, violation, type Observation, type Verdic
 import fc from 'fast-check';
 import { drive, type StepObservation } from './machine-driver.js';
 import { EVENTS, FAULTS, isTimeEdge, model, resolve, ROUTES, type Code, type Edge, type Ev, type Expected, type History, type Plan, type Probe, type Route } from './machine-model.js';
+import { quietReach } from './quiet-reach.js';
+
+quietReach();
 
 const probe: fc.Arbitrary<Probe> = fc.record({
   stage: fc.integer({ min: 0, max: 9 }),
@@ -41,34 +44,28 @@ const mutualHard = (stage: number): Probe[] => [
 
 type Build = (g: History) => History;
 const route = (r: Route, probes: Probe[] = [], over: Partial<History> = {}): Build => (g) => ({ ...g, route: r, probes, ...over });
-const FULL = { profile: 'full' as const };
-const PHASE_ONE = { profile: 'phase_one' as const };
 
-const ROUTE_ENTRIES: Array<[Route, string[], Partial<History>]> = [
-  ['release', ['Released-first_instance-primary'], {}],
-  ['reject', ['Refunded-first_instance-primary'], {}],
-  ['escalate-accept', ['escalated', 'Released-escalation'], {}],
-  ['escalate-reject', ['escalated', 'Refunded-escalation'], {}],
-  ['escalate-default', ['defaulted', 'Refunded-default_outcome'], FULL],
-  ['fallback-accept', ['fallback-judging', 'Released-first_instance-fallback'], {}],
-  ['fallback-reject', ['Refunded-first_instance-fallback'], {}],
-  ['fallback-escalate', ['escalated', 'Released-escalation'], {}],
-  ['fallback-default', ['defaulted', 'Refunded-default_outcome'], FULL],
-  ['early', ['Released-early_accept'], {}],
-  ['mutual-held', ['settled-Held'], {}],
-  ['mutual-held-late-key', ['settled-Held'], {}],
-  ['mutual-delivered', ['settled-Delivered'], {}],
-  ['mutual-delivered-key', ['settled-Delivered'], {}],
-  ['mutual-fallback', ['settled-FallbackJudging'], {}],
-  ['mutual-escalated', ['settled-Escalated'], {}],
-  ['reclaim', ['Refunded-reclaim'], {}],
-  ['expire-offered', ['expired-Offered'], FULL],
-  ['expire-accepted', ['expired-AcceptedByAdjudicator'], FULL],
-  ['expire-agreed', ['expired-Agreed'], FULL],
-  ['appeal-upheld', ['appeal-open', 'appeal-upheld'], FULL],
-  ['appeal-overturned', ['appeal-open', 'appeal-overturned'], FULL],
-  ['appeal-unfiled-expired', ['appeal-expired'], FULL],
-  ['appeal-filed-expired', ['appeal-open', 'appeal-expired'], FULL],
+const ROUTE_ENTRIES: Array<[Route, string[]]> = [
+  ['release', ['Released-first_instance-primary']],
+  ['reject', ['Refunded-first_instance-primary']],
+  ['escalate-accept', ['escalated', 'Released-escalation']],
+  ['escalate-reject', ['escalated', 'Refunded-escalation']],
+  ['escalate-default', ['defaulted', 'Refunded-default_outcome']],
+  ['fallback-accept', ['fallback-judging', 'Released-first_instance-fallback']],
+  ['fallback-reject', ['Refunded-first_instance-fallback']],
+  ['fallback-escalate', ['escalated', 'Released-escalation']],
+  ['fallback-default', ['defaulted', 'Refunded-default_outcome']],
+  ['early', ['Released-early_accept']],
+  ['mutual-held', ['settled-Held']],
+  ['mutual-held-late-key', ['settled-Held']],
+  ['mutual-delivered', ['settled-Delivered']],
+  ['mutual-delivered-key', ['settled-Delivered']],
+  ['mutual-fallback', ['settled-FallbackJudging']],
+  ['mutual-escalated', ['settled-Escalated']],
+  ['reclaim', ['Refunded-reclaim']],
+  ['expire-offered', ['expired-Offered']],
+  ['expire-accepted', ['expired-AcceptedByAdjudicator']],
+  ['expire-agreed', ['expired-Agreed']],
 ];
 
 const offerProbes: Probe[] = [
@@ -79,17 +76,14 @@ const offerProbes: Probe[] = [
 
 const wrongState = (stage: number, skip: Ev[]): Probe[] => EVENTS.filter((ev) => ev !== 'offer' && !skip.includes(ev)).map((ev) => P(stage, ev, 'none', 0, { when: 'before', role: 'fallback' }));
 
+const final = (stage: number): Probe[] => (['primary', 'fallback', 'appeal'] as const).flatMap((role) => (['accept', 'reject'] as const).map((outcome) => P(stage, 'decide', 'none', 0, { role, outcome })));
+
 const FAMILIES: Array<{ name: string; enters: string[]; build: Build }> = [
   { name: 'offer refusals', enters: ['refused-invalid_terms', 'refused-rulebook_unknown', 'refused-nonce_reused', 'refused-deadline_passed', 'refused-mandate_expired', 'refused-scope_exceeded'], build: route('release', offerProbes) },
   {
     name: 'acceptance refusals',
     enters: ['refused-not_your_turn', 'refused-acceptance_mismatch', 'refused-policy_mismatch', 'refused-registry_mismatch', 'refused-deadline_passed'],
-    build: route('release', [...all(1, 'adjudicator_accept', ['wrong_adjudicator', 'other_commitment', 'policy', 'registry', 'fee_amount', 'fee_token', 'bond_token']), ...expiring(1, 'adjudicator_accept', 'msg_expired'), ...late(1, 'adjudicator_accept'), P(1, 'adjudicator_accept', 'bond', 0), P(1, 'adjudicator_accept', 'bond', 1), P(1, 'adjudicator_accept', 'unencumbered', -1), P(1, 'adjudicator_accept', 'unencumbered_token'), P(1, 'adjudicator_accept', 'adjudicator_case')]),
-  },
-  {
-    name: 'coverage refusals',
-    enters: ['refused-coverage_exceeded', 'refused-invalid_terms'],
-    build: route('release', [P(1, 'adjudicator_accept', 'bond', -1), P(1, 'adjudicator_accept', 'unencumbered', -1), P(1, 'adjudicator_accept', 'bond_token'), P(1, 'adjudicator_accept', 'unencumbered_token'), P(1, 'adjudicator_accept', 'bond', 1)], FULL),
+    build: route('release', [...all(1, 'adjudicator_accept', ['wrong_adjudicator', 'other_commitment', 'policy', 'registry', 'fee_amount', 'fee_token', 'bond_token']), ...expiring(1, 'adjudicator_accept', 'msg_expired'), ...late(1, 'adjudicator_accept'), P(1, 'adjudicator_accept', 'bond', 0), P(1, 'adjudicator_accept', 'bond', 1), P(1, 'adjudicator_accept', 'bond', -1), P(1, 'adjudicator_accept', 'adjudicator_case')]),
   },
   {
     name: 'agreement refusals',
@@ -141,49 +135,21 @@ const FAMILIES: Array<{ name: string; enters: string[]; build: Build }> = [
     enters: ['refused-invalid_terms', 'refused-deadline_passed', 'settled-Delivered'],
     build: route('mutual-delivered', [...mutualHard(5), ...all(5, 'mutual_settle', ['named_delivery', 'late_key']), P(5, 'mutual_settle', 'payout_stranger'), P(5, 'mutual_settle', 'release_key')]),
   },
-  {
-    name: 'appeal refusals',
-    enters: ['refused-invalid_terms', 'refused-invalid_signature', 'refused-insufficient_funds', 'refused-invalid_state', 'refused-not_your_turn', 'refused-seed_mismatch', 'refused-deadline_passed', 'appeal-upheld'],
-    build: route(
-      'appeal-upheld',
-      [
-        P(6, 'decide', 'none', 0, { role: 'appeal' }),
-        P(6, 'expire_appeal', 'none', 0, { when: 'before' }),
-        ...all(6, 'file_appeal', ['other_commitment', 'wrong_address', 'wrong_side', 'bond_token', 'fee_token']),
-        P(6, 'file_appeal', 'bond', -1),
-        P(6, 'file_appeal', 'fee', -1),
-        ...late(6, 'file_appeal'),
-        P(7, 'decide', 'none', 0, { role: 'primary' }),
-        ...all(7, 'decide', decideFaults, { role: 'appeal' }),
-        ...beaconFaults(7, 'appeal'),
-        P(7, 'decide', 'none', 0, { role: 'appeal', outcome: 'escalate' }),
-        ...expiring(7, 'decide', 'msg_expired', { role: 'appeal' }),
-        ...late(7, 'decide', { role: 'appeal' }),
-        P(7, 'file_appeal', 'none'),
-        P(7, 'expire_appeal', 'none', 0, { when: 'before' }),
-        P(7, 'decide', 'appeal_ground', 0, { role: 'appeal' }),
-        P(8, 'file_appeal', 'none'),
-        P(8, 'decide', 'none', 0, { role: 'appeal' }),
-        P(8, 'expire_appeal', 'none', 0, { when: 'after' }),
-      ],
-      FULL,
-    ),
-  },
-  { name: 'phase one is final', enters: ['refused-invalid_state'], build: route('appeal-upheld', [P(6, 'file_appeal', 'none'), P(6, 'expire_appeal', 'none', 0, { when: 'after' }), P(6, 'decide', 'none', 0, { role: 'appeal' })], PHASE_ONE) },
+  { name: 'a release is final', enters: ['refused-invalid_state', 'Released-first_instance-primary'], build: route('release', final(6)) },
+  { name: 'a refund is final', enters: ['refused-invalid_state', 'Refunded-first_instance-primary'], build: route('reject', final(6)) },
   {
     name: 'triggers before their deadlines',
     enters: ['refused-invalid_state', 'defaulted', 'Refunded-default_outcome'],
     build: route(
       'fallback-default',
       [P(1, 'expire', 'none', 0, { when: 'before' }), P(2, 'expire', 'none', 0, { when: 'before' }), P(3, 'expire', 'none', 0, { when: 'before' }), P(4, 'reclaim', 'none', 0, { when: 'before' }), P(5, 'trigger_fallback', 'none', 0, { when: 'before' }), P(6, 'trigger_default', 'none', 0, { when: 'before' }), P(7, 'apply_default_outcome', 'bad_time')],
-      FULL,
     ),
   },
-  { name: 'escalation default before its deadline', enters: ['refused-invalid_state', 'defaulted'], build: route('escalate-default', [P(6, 'trigger_default', 'none', 0, { when: 'before' })], FULL) },
+  { name: 'escalation default before its deadline', enters: ['refused-invalid_state', 'defaulted'], build: route('escalate-default', [P(6, 'trigger_default', 'none', 0, { when: 'before' })]) },
   {
     name: 'wrong state',
     enters: ['refused-invalid_state', 'refused-acceptance_missing', 'refused-invalid_terms'],
-    build: route('release', [...wrongState(1, ['adjudicator_accept']), ...wrongState(2, ['agree']), ...wrongState(3, ['fund']), ...wrongState(4, ['deliver', 'mutual_settle']), ...wrongState(5, ['decide', 'early_accept', 'mutual_settle']), ...wrongState(6, ['file_appeal']), P(6, 'fund', 'bad_time')]),
+    build: route('release', [...wrongState(1, ['adjudicator_accept']), ...wrongState(2, ['agree']), ...wrongState(3, ['fund']), ...wrongState(4, ['deliver', 'mutual_settle']), ...wrongState(5, ['decide', 'early_accept', 'mutual_settle']), ...wrongState(6, []), P(6, 'fund', 'bad_time')]),
   },
   {
     name: 'valid variants',
@@ -192,18 +158,13 @@ const FAMILIES: Array<{ name: string; enters: string[]; build: Build }> = [
   },
 ];
 
-const PROBE_BASE: History = { profile: 'phase_one', source: 'sim', shift: 0, margin: 0, price: 1n, fee: 0n, sealed: false, tight: false, route: 'release', probes: [] };
-const forced = (b: Build): boolean => b(PROBE_BASE).profile === b({ ...PROBE_BASE, profile: 'full' }).profile;
-const perProfile = (c: { name: string; enters: string[]; build: Build }) =>
-  forced(c.build)
-    ? [c]
-    : [
-        { name: `${c.name} (phase one)`, enters: c.enters, build: (g: History): History => ({ ...c.build(g), profile: 'phase_one' }) },
-        { name: `${c.name} (full)`, enters: c.enters, build: (g: History): History => ({ ...c.build(g), profile: 'full' }) },
-      ];
-const constructed = [...ROUTE_ENTRIES.map(([r, enters, over]) => ({ name: `route ${r}`, enters, build: route(r, [], over) })), ...FAMILIES].flatMap(perProfile);
-const CODES: Code[] = ['invalid_signature', 'scope_exceeded', 'mandate_expired', 'nonce_reused', 'rulebook_unknown', 'invalid_terms', 'deadline_passed', 'insufficient_funds', 'invalid_state', 'submission_limit_reached', 'coverage_exceeded', 'acceptance_missing', 'acceptance_mismatch', 'seed_mismatch', 'policy_mismatch', 'registry_mismatch', 'not_your_turn', 'member_not_admitted'];
-const ENTRIES = ['Released-first_instance-primary', 'Released-first_instance-fallback', 'Refunded-first_instance-primary', 'Refunded-first_instance-fallback', 'Released-early_accept', 'Released-escalation', 'Refunded-escalation', 'Refunded-reclaim', 'Refunded-default_outcome', 'appeal-open', 'appeal-upheld', 'appeal-overturned', 'appeal-expired', 'escalated', 'fallback-judging', 'defaulted', 'expired-Offered', 'expired-AcceptedByAdjudicator', 'expired-Agreed', 'settled-Held', 'settled-Delivered', 'settled-FallbackJudging', 'settled-Escalated'];
+const perProfile = (c: { name: string; enters: string[]; build: Build }) => [
+  { name: `${c.name} (phase one)`, enters: c.enters, build: (g: History): History => ({ ...c.build(g), profile: 'phase_one' }) },
+  { name: `${c.name} (full)`, enters: c.enters, build: (g: History): History => ({ ...c.build(g), profile: 'full' }) },
+];
+const constructed = [...ROUTE_ENTRIES.map(([r, enters]) => ({ name: `route ${r}`, enters, build: route(r) })), ...FAMILIES].flatMap(perProfile);
+const CODES: Code[] = ['invalid_signature', 'scope_exceeded', 'mandate_expired', 'nonce_reused', 'rulebook_unknown', 'invalid_terms', 'deadline_passed', 'insufficient_funds', 'invalid_state', 'submission_limit_reached', 'acceptance_missing', 'acceptance_mismatch', 'seed_mismatch', 'policy_mismatch', 'registry_mismatch', 'not_your_turn', 'member_not_admitted'];
+const ENTRIES = ['Released-first_instance-primary', 'Released-first_instance-fallback', 'Refunded-first_instance-primary', 'Refunded-first_instance-fallback', 'Released-early_accept', 'Released-escalation', 'Refunded-escalation', 'Refunded-reclaim', 'Refunded-default_outcome', 'escalated', 'fallback-judging', 'defaulted', 'expired-Offered', 'expired-AcceptedByAdjudicator', 'expired-Agreed', 'settled-Held', 'settled-Delivered', 'settled-FallbackJudging', 'settled-Escalated'];
 const states = [...new Set(constructed.flatMap((c) => c.enters))];
 const measured = [...CODES.map((c) => `refused-${c}`), ...ENTRIES].filter((s) => !states.includes(s));
 
@@ -262,21 +223,21 @@ function checkEdges(p: Plan, trace: ReadonlyArray<Observation>, expected: Expect
 }
 
 const PROFILE_LIMIT =
-  'Phase-one histories leave out expire, trigger_default and apply_default_outcome: formal/Holdback.tla PhaseOneCuts says phase one has neither Expired nor Defaulted and refunds a default in one call, while state.ts runs the full machine for them (finding 1 of the pilot, recorded by deal.phase-one-cuts); the full profile covers the same code. Times move freely between steps: step() is pure, so a history may go back in time. The rules contract\'s combined deliver-and-decide and deliver-and-early-accept calls in Held have no state.ts event, so decide and early_accept in Held are refused here. Deliveries carry attempt 1 or 2 only: the messages schema sets attempt ≥ 1, and resubmission is not supported (architecture.md, maxSubmissions = 1). Error text is not compared, only the problem type. Where one step breaks two rules, any of their problem types is allowed: no authority orders the guards.';
+  'In both profiles a default takes two steps and an unfunded offer can be marked Expired: that is core\'s own shape (formal/README.md), and deal.phase-one-cuts covers what a phase-one settlement shows. Times move freely between steps: step() is pure, so a history may go back in time. The rules contract\'s combined deliver-and-decide and deliver-and-early-accept calls in Held have no state.ts event, so decide and early_accept in Held are refused here. Deliveries carry attempt 1 or 2 only: the messages schema sets attempt ≥ 1, and resubmission is not supported (architecture.md, maxSubmissions = 1). Error text is not compared, only the problem type. Where one step breaks two rules, any of their problem types is allowed: no authority orders the guards.';
 
 const AUTHORITY =
-  'docs/architecture.md (state machine, the transition table and its guards, Two-sided hold step 5); formal/Holdback.tla (Offer, AdjAccept, Agree, Fund, Deliver, FirstInstance, DecidePrimary/Fallback/Escalated, EarlyAccept, MutualSettle, FileAppeal, DecideAppeal, Expire, Reclaim, TriggerFallback, TriggerDefault, ApplyDefault, ExpireAppeal; actions strictly before a deadline, triggers at or after it); ADR-0018 and ADR-0032 (panel seed and beacon round: roundAt(lastChoice + margin) + 1, lastChoice judgeBy − 1 s for the fallback and the escalation or filing time for the appeal); ADR-0019 and ADR-0031 §6b (mutual settlement, late work in Held); ADR-0022 (money: decimal base units, one token); ADR-0031 and ADR-0033 (phase-one cuts: no appeals, no bonds, ERC-3009 only, one delivery, appeal window 0, hold between 1 and 2^120 − 1, payouts to the two money addresses); ADR-0038 (scope guards at offer, agree and fund); ADR-0040 §2 (no buyer envelope: no early accept and no key release); spec/schemas problem types.';
+  'docs/architecture.md (state machine, the transition table and its guards, Two-sided hold step 5); formal/Holdback.tla (Offer, AdjAccept, Agree, Fund, Deliver, FirstInstance, DecidePrimary/Fallback/Escalated, EarlyAccept, MutualSettle, Expire, Reclaim, TriggerFallback, TriggerDefault, ApplyDefault; actions strictly before a deadline, triggers at or after it); ADR-0018 and ADR-0032 (panel seed and beacon round: roundAt(lastChoice + margin) + 1, lastChoice judgeBy − 1 s for the fallback and the escalation time for the appeal adjudicator); ADR-0019 and ADR-0031 §6b (mutual settlement, late work in Held); ADR-0022 (money: decimal base units, one token); ADR-0031 §8, ADR-0033 §2b and ADR-0072 (both profiles: the first decision is final, no bond, appeal window 0); ADR-0031 §7 (an unfunded offer\'s expiry is the operators\' record); ADR-0058 §3 (a book replays an offer with its bodies pruned to hashes); ADR-0031 and ADR-0033 (phase-one cuts: ERC-3009 only, one delivery, hold between 1 and 2^120 − 1, payouts to the two money addresses); ADR-0038 (scope guards at offer, agree and fund); ADR-0040 §2 (no buyer envelope: no early accept and no key release); spec/schemas problem types.';
 
 const REFUSAL_LAW = {
   statement:
-    'For every history of offer and step calls in both profiles, where each step is valid or wrong in one controlled way (wrong signer, party, role or adjudicator, another commitment, wrong attempt or delivery hash, an expired message or mandate, a passed deadline, a trigger before its deadline, the wrong state, a reused nonce, an exceeded scope or daily cap, insufficient value or balance, a policy, registry, seed or beacon mismatch, a missing envelope, an appeal ground or beacon where the profile forbids it, a malformed amount or another token), production refuses the step exactly when the model does, and with a problem type the model allows.',
+    'For every history of offer and step calls in both profiles, where each step is valid or wrong in one controlled way (wrong signer, party, role or adjudicator, another commitment, wrong attempt or delivery hash, an expired message or mandate, a passed deadline, a trigger before its deadline, the wrong state, a reused nonce, an exceeded scope or daily cap, insufficient value or balance, a policy, registry, seed or beacon mismatch, a missing envelope, an appeal ground, a beacon where the profile forbids it, a bond above 0, pruned bodies where none are allowed, a malformed amount or another token), production refuses the step exactly when the model does, and with a problem type the model allows.',
   authority: AUTHORITY,
   limits: PROFILE_LIMIT,
 };
 
 const TRANSITION_LAW = {
   statement:
-    'For every step that production and the model both accept, the commitment lands in the state the model owes: its kind; the commitment it belongs to and its beacon source; the acceptance, agreement, funding, delivery, decision, early acceptance, appeal and settlement records it carries, by the message that made them; the hold amount (price plus fee, in the price token) and heldAt; the attempt; fallbackSince, the escalation (who escalated, when, and appealDecideBy = escalation time + appealDecideSec); defaultedAt, expiredAt and settledAt; the release or refund route; the appeal state (appealBy = decision time + appealWindowSec, appealDecideBy = appealBy + appealDecideSec, openedAt, upheld or overturned); the payouts and whether the key is released. A refused step leaves the state as it was.',
+    'For every step that production and the model both accept, the commitment lands in the state the model owes: its kind; the commitment it belongs to and its beacon source; the acceptance, agreement, funding, delivery, decision, early acceptance and settlement records it carries, by the message that made them; the hold amount (price plus fee, in the price token) and heldAt; the attempt; fallbackSince, the escalation (who escalated, when, and appealDecideBy = escalation time + appealDecideSec); defaultedAt, expiredAt and settledAt; the release or refund route; the payouts and whether the key is released. A refused step leaves the state as it was.',
   authority: AUTHORITY,
   limits: `${PROFILE_LIMIT} Fields a state's type does not list are not observed.`,
 };
@@ -344,7 +305,7 @@ oracleProperty<History, Expected[], Plan>({
   check: checkEdges,
   timeout: 300_000,
   calibrations: [
-    { name: 'a trigger fires a second early', law: 'time edges', history: { constructed: 'triggers before their deadlines' }, difference: 'accepted a step the model refuses', corrupt: (t) => edit(t, (s) => s.code === 'invalid_state', (s) => ({ ...s, ok: true, code: null })) },
+    { name: 'a trigger fires a second early', law: 'time edges', history: { constructed: 'triggers before their deadlines (full)' }, difference: 'accepted a step the model refuses', corrupt: (t) => edit(t, (s) => s.code === 'invalid_state', (s) => ({ ...s, ok: true, code: null })) },
     { name: 'funding at fundBy is accepted', law: 'time edges', history: { constructed: 'funding refusals (full)' }, difference: 'accepted a step the model refuses', corrupt: (t) => edit(t, (s) => s.code === 'deadline_passed', (s) => ({ ...s, ok: true, code: null })) },
     { name: 'the settlement layer reads another beacon margin', law: 'time edges', history: { constructed: 'fallback decision refusals (full)' }, difference: 'seed_mismatch', driver: (p, observe) => drive(p, observe, 3) },
   ],
@@ -386,9 +347,9 @@ const POSTED_LAW = {
 
 const ROUND_LAW = {
   statement:
-    "After every step, beaconRoundFor(state, 'fallback', margin) is roundAt(judgeBy − 1 s + margin) + 1 in Delivered and FallbackJudging and null elsewhere; beaconRoundFor(state, 'appeal', margin) is roundAt(escalation time + margin) + 1 in Escalated, roundAt(filing time + margin) + 1 while a party appeal is open, and null elsewhere; and both are null, exactly, for a state whose beacon source has no verifier.",
-  authority: 'ADR-0018 (fallback and appeal seeds from a beacon round); ADR-0032 (round = roundAt(lastChoice + margin) + 1, lastChoice judgeBy − 1 s for the fallback and the escalation time for the appeal); docs/architecture.md (Decide row: after a party appeal\'s filing, on SimChain only); the drand quicknet clock (genesis 1692803367, period 3 s) and the SimChain clock (genesis 1, period 1 s)',
-  limits: `${PROFILE_LIMIT} offer refuses a beacon source without a verifier (state.ts:207), so no generated state carries one; the law drives beaconRoundFor on a copy of each state with the source drand-mainnet, which a stored state could carry.`,
+    "After every step, beaconRoundFor(state, 'fallback', margin) is roundAt(judgeBy − 1 s + margin) + 1 in Delivered and FallbackJudging and null elsewhere; beaconRoundFor(state, 'appeal', margin) is roundAt(escalation time + margin) + 1 in Escalated and null elsewhere; and both are null, exactly, for a state whose beacon source has no verifier.",
+  authority: 'ADR-0018 (fallback and appeal seeds from a beacon round); ADR-0032 (round = roundAt(lastChoice + margin) + 1, lastChoice judgeBy − 1 s for the fallback and the escalation time for the appeal); the drand quicknet clock (genesis 1692803367, period 3 s) and the SimChain clock (genesis 1, period 1 s)',
+  limits: `${PROFILE_LIMIT} offer refuses a beacon source without a verifier, so no generated state carries one; the law drives beaconRoundFor on a copy of each state with the source drand-mainnet, which a stored state could carry.`,
 };
 
 oracleProperty<History, Expected[], Plan>({
@@ -422,7 +383,6 @@ oracleProperty<History, Expected[], Plan>({
   calibrations: [
     { name: 'the escalation round ignores the margin', law: 'beacon round', history: { constructed: 'route escalate-accept (full)' }, difference: 'roundAt', corrupt: (t) => edit(t, (s) => s.snap?.kind === 'Escalated', (s) => ({ ...s, rounds: [s.rounds[0], (s.rounds[1] as number) + 1] })) },
     { name: 'a held deal reports a fallback round', law: 'beacon round', history: { constructed: 'route reclaim (phase one)' }, difference: 'roundAt', corrupt: (t) => edit(t, (s) => s.snap?.kind === 'Held', (s) => ({ ...s, rounds: [1, s.rounds[1]] })) },
-    { name: 'an open appeal reads the decision time', law: 'beacon round', history: { constructed: 'route appeal-upheld' }, difference: 'roundAt', corrupt: (t) => edit(t, (s) => s.snap?.via?.kind === 'first_instance' && s.snap.via.appeal.kind === 'open', (s) => ({ ...s, rounds: [s.rounds[0], (s.rounds[1] as number) - 1] })) },
     { name: 'an unverified source gives undefined', law: 'beacon round', history: { constructed: 'route release (full)' }, difference: 'no verifier', corrupt: (t) => edit(t, lastOk, (s) => ({ ...s, foreign: [s.foreign[0], undefined] })) },
   ],
 });

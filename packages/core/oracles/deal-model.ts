@@ -23,7 +23,7 @@ export interface History {
 
 export const DRAIN: (deals: number) => Step[] = (deals) => {
   const each = (kind: Trigger) => Array.from({ length: deals }, (_, d) => ({ a: 'trigger' as const, d, kind }));
-  return [{ a: 'advance', seconds: 86_400 }, ...each('reclaim'), ...each('fallback'), { a: 'advance', seconds: 86_400 }, ...each('default'), ...each('apply_default')];
+  return [{ a: 'advance', seconds: 86_400 }, ...each('reclaim'), ...each('fallback'), { a: 'advance', seconds: 86_400 }, ...each('default'), ...each('apply_default'), ...each('expire_offer')];
 };
 
 export const plan = (h: History): History => ({ deals: h.deals, steps: [...h.steps, ...DRAIN(h.deals.length)] });

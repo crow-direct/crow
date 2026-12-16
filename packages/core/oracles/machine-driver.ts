@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { getAddress, keccak256, type Hex } from 'viem';
 import { rulebookHash } from '../src/canonical.js';
-import { commitmentId, deliveryHash, termsOf } from '../src/eip712.js';
+import { commitmentId, deliveryHash, hashedTermsOf, termsOf } from '../src/eip712.js';
 import type { TokenAmount } from '../src/money/index.js';
 import { beaconRoundFor, offer, postedDeliveryHash, step, type EscrowEvent, type EscrowState } from '../src/state.js';
-import type { AnyCommitment, AnyCommitmentTerms, Appeal, Commitment, Decision, Delivery, MutualSettlement, PrivateTerms, Rulebook } from '../src/types.js';
-import { beaconValue, BIG, GAS, numbers, offerShape, panelSeedOf, REQUIRED_BOND, REQUIRED_FEE, SPENT, type AppealSnap, type Deal, type HoldSnap, type Plan, type PlanStep, type Role, type Snap, type ViaSnap } from './machine-model.js';
+import type { AnyCommitment, AnyCommitmentTerms, Commitment, Decision, Delivery, MutualSettlement, PrivateTerms, Rulebook } from '../src/types.js';
+import { beaconValue, BIG, GAS, numbers, offerShape, panelSeedOf, SPENT, type Deal, type HoldSnap, type Plan, type PlanStep, type Role, type Snap, type ViaSnap } from './machine-model.js';
 
 const example = (file: string): unknown => JSON.parse(readFileSync(new URL(`../../../spec/examples/${file}`, import.meta.url), 'utf8'));
 const EXAMPLE = example('commitment.example.json') as Commitment;
@@ -131,14 +131,18 @@ class Run {
   offerInput(st: PlanStep) {
     const f = st.fault;
     const n = numbers(this.d, st);
-    const { rb, terms, id } = offered(this.d, f);
+    const { pruned, allowPruned } = offerShape(this.d, f);
+    const { rb, terms: whole, id } = offered(this.d, f);
+    const terms = pruned ? (hashedTermsOf(whole) as unknown as AnyCommitmentTerms) : whole;
     const signature = `${SIG}${st.i.toString(16)}` as Hex;
     this.sent.set(signature, st.i);
     const commitment = { ...terms, id: f === 'id_mismatch' ? OTHER_ID : id, signatures: { seller: signature } } as AnyCommitment;
     return {
       commitment,
+      terms: pruned ? terms : termsOf(commitment),
       input: {
         commitment,
+        allowPruned,
         at: st.at === null ? 'not-a-time' : iso(st.at),
         sellerScope: { roles: [f === 'scope_role' ? 'buyer' : 'seller'] as ('buyer' | 'seller')[], maxPerCommitment: tok(n.cap, f === 'scope_cap_token' ? 'tEUR' : 'tUSD'), maxDaily: tok(BIG), expiresAt: iso(n.scopeExpires) },
         rulebook: f === 'no_rulebook' ? null : rb,
@@ -189,7 +193,6 @@ class Run {
             expiresAt,
             signature: SIG,
           }),
-          unencumberedBond: tok(n.unencumbered, f === 'unencumbered_token' ? 'tEUR' : 'tUSD'),
         } as EscrowEvent;
       case 'agree':
         return {
@@ -287,14 +290,6 @@ class Run {
         reg(payouts);
         return { type: 'mutual_settle', at, message, rule: { allowed: f !== 'rule_disallowed', payoutsTo: f === 'payout_stranger_parties' ? 'parties' : 'any' }, ...(carried ? { delivery: carried } : {}) };
       }
-      case 'file_appeal': {
-        const against = this.state?.kind === 'Released' ? 'buyer' : 'seller';
-        const other = against === 'buyer' ? 'seller' : 'buyer';
-        const appellant = f === 'wrong_side' ? other : against;
-        const party = (p: 'buyer' | 'seller') => (p === 'buyer' ? BUYER : SELLER);
-        const appeal = reg({ commitmentId: commitmentIdOf, appellant, appellantAddress: f === 'wrong_address' ? party(appellant === 'buyer' ? 'seller' : 'buyer') : party(appellant), grounds: 'wrong-outcome', bond: tok(n.appealBond, f === 'bond_token' ? 'tEUR' : 'tUSD'), filedAt: at, signature: SIG } as Appeal);
-        return { type: 'file_appeal', at, appeal, requiredBond: tok(REQUIRED_BOND), requiredFee: tok(REQUIRED_FEE), feePaid: tok(n.appealFee, f === 'fee_token' ? 'tEUR' : 'tUSD') };
-      }
       default:
         return { type: st.ev, at } as EscrowEvent;
     }
@@ -326,13 +321,6 @@ class Run {
   snap(s: EscrowState, adopted: Adopted | null = this.adopted): Snap {
     const t = (ts: string): number => Date.parse(ts);
     const hold = (h: { amount: TokenAmount; funding: unknown; heldAt: string }): HoldSnap => ({ amount: h.amount.amount, token: h.amount.token, funding: this.idx(h.funding), heldAt: t(h.heldAt) });
-    const appeal = (a: Extract<ViaSnap, { kind: 'first_instance' }>['appeal'] | Record<string, unknown>): AppealSnap => {
-      const x = a as { kind: string; appealBy?: string; appealDecideBy?: string; openedAt?: string; appeal?: unknown; decision?: unknown };
-      if (x.kind === 'none') return { kind: 'none', appealBy: t(x.appealBy!), appealDecideBy: t(x.appealDecideBy!) };
-      if (x.kind === 'open') return { kind: 'open', appeal: this.idx(x.appeal), appealDecideBy: t(x.appealDecideBy!), openedAt: t(x.openedAt!) };
-      if (x.kind === 'upheld' || x.kind === 'overturned') return { kind: x.kind, appeal: this.idx(x.appeal), decision: this.idx(x.decision) };
-      return { kind: 'expired', appeal: x.appeal === null ? null : this.idx(x.appeal) } as AppealSnap;
-    };
     const out: Snap = { kind: s.kind, offer: this.offerOf(s.id, s.terms, adopted), source: s.beaconSource };
     switch (s.kind) {
       case 'Offered':
@@ -356,7 +344,7 @@ class Run {
         const v = s.via;
         const via: ViaSnap =
           v.kind === 'first_instance'
-            ? { kind: 'first_instance', role: v.role, decision: this.idx(v.decision), delivery: this.idx(v.delivery), appeal: appeal(v.appeal) }
+            ? { kind: 'first_instance', role: v.role, decision: this.idx(v.decision), delivery: this.idx(v.delivery) }
             : v.kind === 'early_accept'
               ? { kind: 'early_accept', earlyAccept: this.idx(v.earlyAccept) }
               : v.kind === 'escalation'
@@ -375,13 +363,11 @@ class Run {
   }
 }
 
-export function reachOf(s: EscrowState, prev: EscrowState | null): string | null {
+export function reachOf(s: EscrowState): string | null {
   switch (s.kind) {
     case 'Released':
-    case 'Refunded': {
-      if (prev && (prev.kind === 'Released' || prev.kind === 'Refunded') && s.via.kind === 'first_instance') return `appeal-${s.via.appeal.kind}`;
+    case 'Refunded':
       return `${s.kind}-${s.via.kind}${s.via.kind === 'first_instance' ? `-${s.via.role}` : ''}`;
-    }
     case 'Escalated':
       return 'escalated';
     case 'FallbackJudging':
@@ -407,26 +393,25 @@ export async function drive(p: Plan, observe: (checkpoint: string, value: unknow
     let offered: Snap | null = null;
     try {
       if (st.ev === 'offer') {
-        const { input, commitment } = run.offerInput(st);
+        const { input, commitment, terms } = run.offerInput(st);
         const r = offer(input);
         ok = r.ok;
         code = r.ok ? null : r.error.type;
         if (r.ok) {
-          const mine = { index: st.i, id: commitment.id, terms: termsOf(commitment) };
+          const mine = { index: st.i, id: commitment.id, terms };
           if (st.adopt && run.state === null) {
             run.adopted = mine;
             run.state = r.value;
           } else offered = run.snap(r.value, mine);
         }
       } else if (run.state) {
-        const prev = run.state;
-        const r = step(prev, run.event(st), p.deal.profile, p.deal.margin + marginShift);
+        const r = step(run.state, run.event(st), p.deal.profile, p.deal.margin + marginShift);
         ok = r.ok;
         code = r.ok ? null : r.error.type;
         if (r.ok) {
           run.state = r.value;
           if (st.ev === 'deliver') run.posted = (r.value as Extract<EscrowState, { kind: 'Delivered' }>).delivery ?? null;
-          const reach = reachOf(r.value, prev);
+          const reach = reachOf(r.value);
           if (reach) observe('reach', reach);
         }
       } else return;

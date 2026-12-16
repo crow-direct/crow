@@ -17,7 +17,6 @@ export type Code =
   | 'insufficient_funds'
   | 'invalid_state'
   | 'submission_limit_reached'
-  | 'coverage_exceeded'
   | 'acceptance_missing'
   | 'acceptance_mismatch'
   | 'seed_mismatch'
@@ -27,26 +26,23 @@ export type Code =
   | 'member_not_admitted';
 
 export const FAULTS = {
-  offer: ['none', 'bad_time', 'id_mismatch', 'no_rulebook', 'rulebook_hash', 'nonce_used', 'scope_expired', 'scope_role', 'scope_cap', 'scope_cap_token', 'mode', 'disclosure_below_min', 'public_sealed', 'private_unsealed', 'appeal_window', 'timing_window', 'timing_order', 'max_submissions_allowed', 'max_submissions_over_rulebook', 'appeal_decide_zero', 'zero_hold', 'zero_price', 'hold_max', 'hold_over', 'rulebook_mode', 'token_not_allowed', 'fee_token_not_allowed', 'tokens_differ', 'settlement_token_differs', 'beacon_unknown', 'drand_source', 'mode_allowed', 'appeal_window_min', 'appeal_decide_one', 'judgment_below_public'],
-  adjudicator_accept: ['none', 'bad_time', 'wrong_adjudicator', 'adjudicator_case', 'msg_expired', 'other_commitment', 'policy', 'registry', 'fee_amount', 'fee_token', 'bond', 'bond_token', 'unencumbered', 'unencumbered_token'],
+  offer: ['none', 'bad_time', 'id_mismatch', 'no_rulebook', 'rulebook_hash', 'nonce_used', 'scope_expired', 'scope_role', 'scope_cap', 'scope_cap_token', 'mode', 'disclosure_below_min', 'public_sealed', 'private_unsealed', 'appeal_window', 'timing_window', 'timing_order', 'max_submissions_allowed', 'max_submissions_over_rulebook', 'appeal_decide_zero', 'zero_hold', 'zero_price', 'hold_max', 'hold_over', 'rulebook_mode', 'token_not_allowed', 'fee_token_not_allowed', 'tokens_differ', 'settlement_token_differs', 'beacon_unknown', 'drand_source', 'mode_allowed', 'appeal_window_min', 'appeal_decide_one', 'judgment_below_public', 'pruned', 'pruned_allowed', 'pruned_allowed_sealed'],
+  adjudicator_accept: ['none', 'bad_time', 'wrong_adjudicator', 'adjudicator_case', 'msg_expired', 'other_commitment', 'policy', 'registry', 'fee_amount', 'fee_token', 'bond', 'bond_token'],
   agree: ['none', 'bad_time', 'wrong_buyer', 'buyer_case', 'other_commitment', 'msg_expired', 'scope_expired', 'scope_role', 'scope_cap', 'daily', 'spent_token', 'daily_token', 'not_member'],
   fund: ['none', 'bad_time', 'permit2', 'wrong_from', 'other_commitment', 'msg_expired', 'valid_after', 'valid_before', 'scope_expired', 'scope_role', 'scope_cap', 'value', 'value_malformed', 'value_token', 'balance', 'balance_token', 'gas_token'],
   deliver: ['none', 'bad_time', 'other_commitment', 'attempt', 'no_key_primary', 'no_key_fallback', 'no_key_appeal', 'no_key_buyer', 'key_case'],
   early_accept: ['none', 'bad_time', 'wrong_buyer', 'other_commitment', 'attempt', 'other_delivery', 'msg_expired'],
   decide: ['none', 'bad_time', 'wrong_adjudicator', 'msg_expired', 'other_commitment', 'policy', 'registry', 'attempt', 'other_delivery', 'appeal_ground', 'signed_beacon', 'signed_beacon_differs', 'seed', 'no_beacon', 'beacon_round'],
   mutual_settle: ['none', 'bad_time', 'other_commitment', 'payout_stranger', 'payout_stranger_parties', 'msg_expired', 'named_delivery', 'release_key', 'release_key_no_dh', 'late_key', 'late_key_missing', 'late_key_other_commitment', 'late_key_hash', 'late_key_no_buyer', 'rule_disallowed', 'payout_token', 'payout_sum', 'payout_malformed'],
-  file_appeal: ['none', 'bad_time', 'other_commitment', 'wrong_address', 'wrong_side', 'bond', 'fee', 'bond_token', 'fee_token'],
   expire: ['none', 'bad_time'],
   reclaim: ['none', 'bad_time'],
   trigger_fallback: ['none', 'bad_time'],
   trigger_default: ['none', 'bad_time'],
   apply_default_outcome: ['none', 'bad_time'],
-  expire_appeal: ['none', 'bad_time'],
 } as const;
 
 export type Ev = keyof typeof FAULTS;
 export const EVENTS = Object.keys(FAULTS) as Ev[];
-export const PHASE_ONE_CUT: ReadonlySet<Ev> = new Set(['expire', 'trigger_default', 'apply_default_outcome']);
 
 export const ROUTES = {
   release: [['decide', 'primary', 'accept']],
@@ -63,10 +59,6 @@ export const ROUTES = {
   'mutual-delivered-key': [['mutual_settle', 'release_key']],
   'mutual-fallback': [['trigger_fallback'], ['mutual_settle']],
   'mutual-escalated': [['decide', 'primary', 'escalate'], ['mutual_settle']],
-  'appeal-upheld': [['decide', 'primary', 'accept'], ['file_appeal'], ['decide', 'appeal', 'accept']],
-  'appeal-overturned': [['decide', 'primary', 'reject'], ['file_appeal'], ['decide', 'appeal', 'accept']],
-  'appeal-unfiled-expired': [['decide', 'primary', 'accept'], ['expire_appeal']],
-  'appeal-filed-expired': [['trigger_fallback'], ['decide', 'fallback', 'reject'], ['file_appeal'], ['expire_appeal']],
   reclaim: [],
   'mutual-held': [],
   'mutual-held-late-key': [],
@@ -140,8 +132,6 @@ export const FAR_MS = Date.parse('2027-06-01T00:00:00Z');
 export const BIG = 10n ** 40n;
 export const SPENT = 1_000n;
 export const GAS = 7n;
-export const REQUIRED_BOND = 100n;
-export const REQUIRED_FEE = 25n;
 export const MAX_HOLD = 2n ** 120n - 1n;
 const S = 1000;
 
@@ -160,19 +150,13 @@ export function dealOf(h: History): Deal {
     deliverBy: t0 + 3600 * S,
     judgeBy: t0 + 4200 * S,
     fallbackBy: t0 + 4800 * S,
-    appealWindowSec: h.profile === 'full' ? 300 : 0,
+    appealWindowSec: 0,
     appealDecideSec: 300,
   };
 }
 
-export type AppealSnap =
-  | { kind: 'none'; appealBy: number; appealDecideBy: number }
-  | { kind: 'open'; appeal: number; appealDecideBy: number; openedAt: number }
-  | { kind: 'upheld' | 'overturned'; appeal: number; decision: number }
-  | { kind: 'expired'; appeal: number | null };
-
 export type ViaSnap =
-  | { kind: 'first_instance'; role: 'primary' | 'fallback'; decision: number; delivery: number; appeal: AppealSnap }
+  | { kind: 'first_instance'; role: 'primary' | 'fallback'; decision: number; delivery: number }
   | { kind: 'early_accept'; earlyAccept: number }
   | { kind: 'escalation'; decision: number }
   | { kind: 'reclaim' }
@@ -210,7 +194,6 @@ export interface Snap {
 export interface MState {
   snap: Snap | null;
   buyerEnvelope: boolean;
-  firstOutcome: Outcome | null;
   label: string | null;
 }
 
@@ -239,10 +222,8 @@ const ACTION_DEADLINE = (d: Deal, s: Snap | null, ev: Ev): number | undefined =>
     if (k === 'Delivered') return d.judgeBy;
     if (k === 'FallbackJudging') return d.fallbackBy;
     if (k === 'Escalated') return s!.escalation!.appealDecideBy;
-    if (s?.via?.kind === 'first_instance' && s.via.appeal.kind === 'open') return s.via.appeal.appealDecideBy;
     return undefined;
   }
-  if (ev === 'file_appeal' && s?.via?.kind === 'first_instance' && s.via.appeal.kind === 'none') return s.via.appeal.appealBy;
   return undefined;
 };
 
@@ -252,11 +233,6 @@ const TRIGGER_DEADLINE = (d: Deal, s: Snap | null, ev: Ev): number | undefined =
   if (ev === 'reclaim') return d.deliverBy;
   if (ev === 'trigger_fallback') return d.judgeBy;
   if (ev === 'trigger_default') return k === 'Escalated' ? s!.escalation!.appealDecideBy : d.fallbackBy;
-  if (ev === 'expire_appeal' && s?.via?.kind === 'first_instance') {
-    const a = s.via.appeal;
-    if (a.kind === 'none') return a.appealBy;
-    if (a.kind === 'open') return a.appealDecideBy;
-  }
   return undefined;
 };
 
@@ -286,11 +262,7 @@ export const roundAfter = (source: Source, lastChoiceSec: number, marginSec: num
 export function settlementRound(d: Deal, s: Snap | null, role: Role): number | null {
   if (!s) return null;
   if (role === 'fallback') return s.kind === 'Delivered' || s.kind === 'FallbackJudging' ? roundAfter(d.source, Math.floor(d.judgeBy / S) - 1, d.margin) : null;
-  if (role === 'appeal') {
-    if (s.kind === 'Escalated') return roundAfter(d.source, Math.floor(s.escalation!.at / S), d.margin);
-    if (s.via?.kind === 'first_instance' && s.via.appeal.kind === 'open') return roundAfter(d.source, Math.floor(s.via.appeal.openedAt / S), d.margin);
-  }
-  return null;
+  return role === 'appeal' && s.kind === 'Escalated' ? roundAfter(d.source, Math.floor(s.escalation!.at / S), d.margin) : null;
 }
 
 export const beaconValue = (round: number): Hex => keccak256(stringToHex(`oracle-beacon/${round}`));
@@ -312,17 +284,16 @@ export function numbers(d: Deal, st: PlanStep) {
     validBefore: f === 'valid_before' ? edgeTime : at + 3600 * S,
     value: f === 'value' ? total + e : total,
     balance: f === 'balance' ? total + GAS + e : total + GAS + 1000n,
-    bond: st.ev === 'adjudicator_accept' && f === 'bond' ? (d.profile === 'phase_one' ? BigInt(st.edge + 1) : d.price + e) : d.profile === 'phase_one' ? 0n : d.price,
-    unencumbered: f === 'unencumbered' ? d.price + e : d.price,
+    bond: f === 'bond' ? BigInt(st.edge + 1) : 0n,
     payoutTotal: f === 'payout_sum' ? d.price + e : d.price,
-    appealBond: st.ev === 'file_appeal' && f === 'bond' ? REQUIRED_BOND + e : REQUIRED_BOND,
-    appealFee: st.ev === 'file_appeal' && f === 'fee' ? REQUIRED_FEE + e : REQUIRED_FEE,
   };
 }
 
 export interface OfferShape {
   level: 'public' | 'judgment' | 'private';
   sealed: boolean;
+  pruned: boolean;
+  allowPruned: boolean;
   mode: string;
   appealWindowSec: number;
   appealDecideSec: number;
@@ -340,10 +311,12 @@ export interface OfferShape {
 export function offerShape(d: Deal, fault: string): OfferShape {
   const f = fault;
   return {
-    level: f === 'disclosure_below_min' ? 'private' : f === 'public_sealed' ? 'public' : f === 'private_unsealed' || f === 'judgment_below_public' ? 'judgment' : d.sealed ? 'judgment' : 'public',
-    sealed: f === 'public_sealed' || f === 'disclosure_below_min' || f === 'judgment_below_public' ? true : f === 'private_unsealed' ? false : d.sealed,
+    level: f === 'disclosure_below_min' ? 'private' : f === 'public_sealed' ? 'public' : f === 'private_unsealed' || f === 'judgment_below_public' || f === 'pruned_allowed_sealed' ? 'judgment' : d.sealed ? 'judgment' : 'public',
+    sealed: f === 'public_sealed' || f === 'disclosure_below_min' || f === 'judgment_below_public' || f === 'pruned_allowed_sealed' ? true : f === 'private_unsealed' ? false : d.sealed,
+    pruned: f.startsWith('pruned'),
+    allowPruned: f.startsWith('pruned_allowed'),
     mode: f === 'mode' || f === 'mode_allowed' ? 'settle_after_window' : 'guaranteed_on_decision',
-    appealWindowSec: f === 'appeal_window' ? (d.profile === 'full' ? 0 : 300) : d.appealWindowSec,
+    appealWindowSec: f === 'appeal_window' ? 300 : d.appealWindowSec,
     appealDecideSec: f === 'appeal_decide_zero' ? 0 : f === 'appeal_decide_one' ? 1 : d.appealDecideSec,
     maxSubmissions: f === 'max_submissions_allowed' || f === 'max_submissions_over_rulebook' ? 2 : 1,
     judgeWindowSec: f === 'timing_window' ? 60 : 600,
@@ -386,9 +359,10 @@ function offerFails(d: Deal, st: PlanStep): Code[] {
   add(f !== 'scope_cap_token' && n.cap < sh.price, 'scope_exceeded');
   add(sh.mode !== 'guaranteed_on_decision', 'invalid_terms');
   add(RANK[sh.level] < RANK[rb.disclosureMin], 'invalid_terms');
-  add((sh.level === 'public') === sh.sealed, 'invalid_terms');
-  add(p1 && sh.appealWindowSec !== 0, 'invalid_terms');
-  add(!sh.ordered || sh.judgeWindowSec < 120 || sh.appealDecideSec < rb.minAppealDecide || (!p1 && sh.appealWindowSec < rb.minAppealWindow), 'invalid_terms');
+  add(sh.pruned && !sh.allowPruned, 'invalid_terms');
+  add(!sh.pruned && (sh.level === 'public') === sh.sealed, 'invalid_terms');
+  add(sh.appealWindowSec !== 0, 'invalid_terms');
+  add(!sh.ordered || sh.judgeWindowSec < 120 || sh.appealDecideSec < rb.minAppealDecide, 'invalid_terms');
   add(p1 && sh.maxSubmissions !== 1, 'invalid_terms');
   add(p1 && sh.appealDecideSec < 1, 'invalid_terms');
   add(p1 && hold === 0n, 'invalid_terms');
@@ -411,12 +385,11 @@ function scopeFails(st: PlanStep, n: ReturnType<typeof numbers>, price: bigint, 
   if (n.cap < price) out.push('scope_exceeded');
 }
 
-function decideFails(d: Deal, s: Snap, ms: MState, st: PlanStep, out: Code[]): void {
+function decideFails(d: Deal, s: Snap, st: PlanStep, out: Code[]): void {
   const f = st.fault;
   const at = st.at!;
   const n = numbers(d, st);
   const p1 = d.profile === 'phase_one';
-  const appealCase = s.kind === 'Released' || s.kind === 'Refunded';
   const turn: Role = s.kind === 'Delivered' ? 'primary' : s.kind === 'FallbackJudging' ? 'fallback' : 'appeal';
   if (st.role !== turn) out.push('not_your_turn');
   if (f === 'wrong_adjudicator') out.push('not_your_turn');
@@ -425,15 +398,14 @@ function decideFails(d: Deal, s: Snap, ms: MState, st: PlanStep, out: Code[]): v
   if (f === 'other_commitment' || f === 'attempt' || f === 'other_delivery') out.push('invalid_terms');
   if (f === 'policy') out.push('policy_mismatch');
   if (f === 'registry') out.push('registry_mismatch');
-  if (f === 'appeal_ground' && (s.kind === 'Delivered' || s.kind === 'FallbackJudging' || (s.kind === 'Escalated' && p1))) out.push('invalid_terms');
+  if (f === 'appeal_ground') out.push('invalid_terms');
   if (st.role === 'primary') {
     if (p1 && (f === 'signed_beacon' || f === 'signed_beacon_differs')) out.push('invalid_terms');
     if (f === 'seed') out.push('seed_mismatch');
   } else if (st.role === turn) {
     if (f === 'seed' || f === 'no_beacon' || f === 'signed_beacon_differs' || (f === 'beacon_round' && st.edge !== 0)) out.push('seed_mismatch');
   }
-  if ((s.kind === 'Escalated' || appealCase) && st.outcome === 'escalate') out.push('invalid_terms');
-  void ms;
+  if (s.kind === 'Escalated' && st.outcome === 'escalate') out.push('invalid_terms');
 }
 
 function mutualFails(d: Deal, s: Snap, ms: MState, st: PlanStep, out: Code[]): void {
@@ -449,28 +421,6 @@ function mutualFails(d: Deal, s: Snap, ms: MState, st: PlanStep, out: Code[]): v
     if (f === 'release_key' && !ms.buyerEnvelope) out.push('invalid_terms');
   }
   if (f === 'rule_disallowed' || f === 'payout_token' || f === 'payout_malformed' || f === 'payout_stranger_parties' || n.payoutTotal !== d.price) out.push('invalid_terms');
-}
-
-function appealFails(d: Deal, s: Snap, ms: MState, st: PlanStep, out: Code[]): void {
-  const via = s.via;
-  if (d.profile === 'phase_one' || via?.kind !== 'first_instance') return void out.push('invalid_state');
-  const a = via.appeal;
-  const at = st.at!;
-  const f = st.fault;
-  if (st.ev === 'expire_appeal') {
-    if (a.kind === 'none' ? at < a.appealBy : a.kind === 'open' ? at < a.appealDecideBy : true) out.push('invalid_state');
-    return;
-  }
-  if (st.ev === 'decide') {
-    if (a.kind !== 'open') return void out.push('invalid_state');
-    return decideFails(d, s, ms, st, out);
-  }
-  if (a.kind !== 'none') return void out.push('invalid_state');
-  const n = numbers(d, st);
-  if (f === 'other_commitment' || f === 'wrong_side' || f === 'bond_token' || f === 'fee_token') out.push('invalid_terms');
-  if (at >= a.appealBy) out.push('deadline_passed');
-  if (f === 'wrong_address') out.push('invalid_signature');
-  if (n.appealBond < REQUIRED_BOND || n.appealFee < REQUIRED_FEE) out.push('insufficient_funds');
 }
 
 export function failsOf(d: Deal, ms: MState, st: PlanStep): Code[] {
@@ -492,12 +442,7 @@ export function failsOf(d: Deal, ms: MState, st: PlanStep): Code[] {
       if (f === 'other_commitment' || f === 'fee_amount' || f === 'fee_token') out.push('acceptance_mismatch');
       if (f === 'policy') out.push('policy_mismatch');
       if (f === 'registry') out.push('registry_mismatch');
-      if (p1) {
-        if (f === 'bond_token' || n.bond !== 0n) out.push('acceptance_mismatch');
-      } else {
-        if (f === 'bond_token' || f === 'unencumbered_token') out.push('invalid_terms');
-        if ((f !== 'bond_token' && n.bond < d.price) || (f !== 'unencumbered_token' && n.unencumbered < d.price)) out.push('coverage_exceeded');
-      }
+      if (f === 'bond_token' || n.bond !== 0n) out.push('acceptance_mismatch');
       return out;
     case 'agree':
       if (k === 'Offered') return ['acceptance_missing'];
@@ -531,21 +476,12 @@ export function failsOf(d: Deal, ms: MState, st: PlanStep): Code[] {
       if (at >= n.msgExpires) out.push('deadline_passed');
       return out;
     case 'decide':
-      if (k === 'Released' || k === 'Refunded') {
-        appealFails(d, s, ms, st, out);
-        return out;
-      }
       if (k !== 'Delivered' && k !== 'FallbackJudging' && k !== 'Escalated') return ['invalid_state'];
-      decideFails(d, s, ms, st, out);
+      decideFails(d, s, st, out);
       return out;
     case 'mutual_settle':
       if (!(FUNDED_KINDS as readonly string[]).includes(k)) return ['invalid_state'];
       mutualFails(d, s, ms, st, out);
-      return out;
-    case 'file_appeal':
-    case 'expire_appeal':
-      if (k !== 'Released' && k !== 'Refunded') return ['invalid_state'];
-      appealFails(d, s, ms, st, out);
       return out;
     case 'expire':
       if (k === 'Offered' || k === 'AcceptedByAdjudicator') trigger(d.offerExpiresAt);
@@ -605,31 +541,16 @@ function nextOf(d: Deal, ms: MState, st: PlanStep): MState {
     case 'mutual_settle':
       return keep({ ...base(s), kind: 'Settled', settledAt: at, from: s.kind, settlement: i, payouts: i, keyReleased: s.kind === 'Held' ? st.fault === 'late_key' : st.fault === 'release_key' });
     case 'decide': {
-      if (s.kind === 'Released' || s.kind === 'Refunded') {
-        const via = s.via as Extract<ViaSnap, { kind: 'first_instance' }>;
-        const a = via.appeal as Extract<AppealSnap, { kind: 'open' }>;
-        return keep({ ...s, via: { ...via, appeal: { kind: st.outcome === ms.firstOutcome ? 'upheld' : 'overturned', appeal: a.appeal, decision: i } } });
-      }
       if (s.kind === 'Escalated') return keep(closed(st.outcome === 'accept' ? 'Released' : 'Refunded', { kind: 'escalation', decision: i }));
       const role = s.kind === 'Delivered' ? 'primary' : 'fallback';
       if (st.outcome === 'escalate') return keep({ ...delivered('Escalated'), escalation: { by: role, at, appealDecideBy: at + d.appealDecideSec * S } });
-      const appealBy = at + d.appealWindowSec * S;
-      const appeal: AppealSnap = d.profile === 'phase_one' ? { kind: 'expired', appeal: null } : { kind: 'none', appealBy, appealDecideBy: appealBy + d.appealDecideSec * S };
-      return keep(closed(st.outcome === 'accept' ? 'Released' : 'Refunded', { kind: 'first_instance', role, decision: i, delivery: s.delivery!, appeal }), { firstOutcome: st.outcome });
-    }
-    case 'file_appeal':
-    case 'expire_appeal': {
-      const via = s.via as Extract<ViaSnap, { kind: 'first_instance' }>;
-      const a = via.appeal;
-      const appeal: AppealSnap =
-        st.ev === 'file_appeal' ? { kind: 'open', appeal: i, appealDecideBy: (a as Extract<AppealSnap, { kind: 'none' }>).appealDecideBy, openedAt: at } : { kind: 'expired', appeal: a.kind === 'open' ? a.appeal : null };
-      return keep({ ...s, via: { ...via, appeal } });
+      return keep(closed(st.outcome === 'accept' ? 'Released' : 'Refunded', { kind: 'first_instance', role, decision: i, delivery: s.delivery! }));
     }
   }
   return ms;
 }
 
-export const INITIAL: MState = { snap: null, buyerEnvelope: true, firstOutcome: null, label: null };
+export const INITIAL: MState = { snap: null, buyerEnvelope: true, label: null };
 
 export function postedOf(ms: MState): string | null {
   const s = ms.snap;
@@ -682,13 +603,12 @@ export const isTimeEdge = (st: PlanStep): boolean => st.at !== null && (st.when 
 
 export function resolve(h: History): Plan {
   const d = dealOf(h);
-  const backbone = backboneOf(h.route).filter(([ev]) => !(d.profile === 'phase_one' && PHASE_ONE_CUT.has(ev)));
+  const backbone = backboneOf(h.route);
   type Raw = Omit<PlanStep, 'i' | 'at' | 'round'>;
   const raw: Raw[] = [];
   for (let k = 0; k <= backbone.length; k++) {
     for (const p of h.probes) {
       if (Math.min(p.stage, backbone.length) !== k) continue;
-      if (d.profile === 'phase_one' && PHASE_ONE_CUT.has(p.ev)) continue;
       raw.push({ ev: p.ev, fault: faultOf(p.ev, p.fault), edge: p.edge, when: p.when, role: p.role, outcome: p.outcome, adopt: false, backbone: false });
     }
     const b = backbone[k];
@@ -699,7 +619,7 @@ export function resolve(h: History): Plan {
       ev,
       fault: decide ? 'none' : (a ?? 'none'),
       edge: 0,
-      when: h.tight ? (ev === 'early_accept' || ev === 'mutual_settle' || ev === 'apply_default_outcome' ? 'normal' : ['expire', 'reclaim', 'trigger_fallback', 'trigger_default', 'expire_appeal'].includes(ev) ? 'at' : 'before') : 'normal',
+      when: h.tight ? (ev === 'early_accept' || ev === 'mutual_settle' || ev === 'apply_default_outcome' ? 'normal' : ['expire', 'reclaim', 'trigger_fallback', 'trigger_default'].includes(ev) ? 'at' : 'before') : 'normal',
       role: decide ? (a as Role) : 'primary',
       outcome: decide ? (c as Outcome) : 'accept',
       adopt: ev === 'offer',
