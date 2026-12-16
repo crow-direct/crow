@@ -77,7 +77,7 @@ async function payment(x){
   if(rej)row('Why the judges rejected it',b=>{if(O.reasons.length===1)b.textContent=O.reasons[0];else if(O.reasons.length)list(b,O.reasons);else b.textContent='Crow cannot read the reason.'});
   const share=(b,t,v)=>{const d=document.createElement('div');d.className='share';const i=document.createElement('span');i.textContent=t;const j=document.createElement('span');j.textContent=v;d.append(i,j);b.appendChild(d)};
   row(pay?'If you pay':'If you agree',b=>{share(b,'To the seller',x.toSeller);share(b,'Back to your vault',x.toVault);share(b,'The file',x.file?'You get it as it was delivered':'You do not get it')});
-  row('If you do nothing',b=>{b.textContent=rej?back(x):x.stage==='judging'?'The judges decide. The seller gets '+x.price+' if they accept the work, and it comes back to you if they reject it.':x.stage==='late'?x.price+' comes back to your vault.':'The seller can still deliver until '+when(x.deliverBy)+'. If nothing arrives, '+x.price+' comes back to your vault.'});
+  row('If you do nothing',b=>{b.textContent=rej?back(x):x.stage==='judging'?'The judges decide. The seller gets '+x.price+' if they accept the work, and it comes back to you if they reject it.':x.stage==='late'?x.price+' and the '+x.fee+' checking fee come back to your vault.':'The seller can still deliver until '+when(x.deliverBy)+'. If nothing arrives, '+x.price+' and the '+x.fee+' checking fee come back to your vault.'});
   s.appendChild(dl);
   line(s,'You can decide until '+when(x.decideBy)+'. '+(x.feeBack?'The '+x.fee+' checking fee comes back too if you agree.':'The '+x.fee+' checking fee is already paid and does not come back.'),'note');
   const go=$('go'),no=$('notme');go.className='ck-btn ck-btn-out';
@@ -99,7 +99,7 @@ function follow(state){
   label(T[0]);$('title').textContent=T[1];
   const say=(a,b,c)=>notice(out,a,b,c);
   if(state==='sending')say(x.toSeller+' is going to the seller now','This usually takes less than a minute. Until the money goes out, you can change your mind.');
-  if(state==='waiting')say('Nobody has sent the payment yet','Crow keeps trying until '+when(x.decideBy)+'. If it never goes out, nothing is paid. '+back(x));
+  if(state==='waiting')say('Nobody has sent the payment yet','Crow tries again while this page is open, and your agent can send it too, until '+when(x.decideBy)+'. If it never goes out, nothing is paid. '+back(x));
   if(state==='paused')say('The payment cannot go out while your agent is paused','Ask your agent for the link that lets it spend again, or take your approval back. '+back(x),'ck-notice-warn');
   if(state==='paid')line(out,x.toSeller+' went to the seller'+(x.toVault==='$0.00'?'. ':' and '+x.toVault+' came back to your vault. ')+file,'ck-notice done paid');
   if(state==='taken-back')say('Nothing was paid, and nobody can use your approval now',back(x)+' If you change your mind, ask your agent for a new request.');

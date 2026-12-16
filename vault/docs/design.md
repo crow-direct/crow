@@ -738,26 +738,33 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 
 ### 22. The owner approves by transaction (built 2026-12-16, crow#1273; not deployed)
 
-**State:** an owner whose account is a contract, such as a passkey wallet, can pay for rejected work or agree a split. The change is in the Holdback module alone.
+**State:** an owner whose account is a contract, such as a passkey wallet, can pay for rejected work, agree a split at any time before a deal ends, and take an approval back until the payment lands. The contract change is in the Holdback module alone.
 
 **How it works:**
 1. The agent signs the exact message: an accept after a reject, or a settlement the seller has signed. It asks on the approval page.
-2. The page's server reads the deal and the signed judgment from both operators. It checks that the agent may sign for the grant that paid, and that the seller signed the split.
-3. The owner's passkey moves the owner's wallet, which calls `approveAccept` or `approveMutual` with the full message. The module stores the approval under the message's digest, only when the caller is the principal at the top of the vault's tree.
-4. An operator sends the payment, with the agent's signature beside it. `principalAcceptMessage` and `principalMutualMessage` answer yes only for a digest approved by whoever is the principal at that moment.
+2. The page's server reads the deal from the chain. The agent gives it the deal's terms without the order's text, and the server works out the deal's ID from them. It checks that the agent may sign for the grant that paid, and that the seller signed the split.
+3. The order and the judges' record travel after the "#" of the link, which a browser never sends. The owner's browser checks them against the hashes in the terms and the record's hash, which the adjudicator signed. If one does not match, the page shows none of it and cannot approve.
+4. The owner's passkey moves the owner's wallet, which calls `approveAccept` or `approveMutual` with the full message. The module stores the approval for that deal, only when the caller is the principal at the top of the vault's tree.
+5. An operator sends the payment, with the agent's signature beside it. `principalAcceptMessage` and `principalMutualMessage` answer yes only for the one digest approved for that deal, by whoever is the principal at that moment.
 
 **Why the module stores the approval.** Paying for work shows the buyer's key. Building the payment inside the owner's own transaction would hand the page that key first, so the work could be opened without paying. The operators hold the key and send it only with the payment.
 
 **What binds it:**
-- The digest holds the deal, the delivery, the amounts, the end time and the nonce. The payment closes the deal, so an approval pays at most once.
+- The digest holds the deal, the delivery, the amounts, whether the file's key is released, the end time and the nonce. The payment closes the deal, so an approval pays at most once.
+- **A deal has one approval.** A new one replaces the old, so an older, larger payment cannot overtake a later split. `withdrawApproval` clears it.
 - The rules contract caps the amount: an accept pays the deal's price, and a split must add up to it.
-- A handover of the vault ends every approval of the old principal.
+- An approval counts only while the principal that gave it is the vault's principal. If the vault goes to another owner and back before the message ends, it counts again.
+- `withdrawApproval` does not reach a message the principal signed with an ordinary key. That one ends at its own end time.
 
 **What it needs.** The vault answers only beside a live key's signature, so the agent must be active. An owner that paused its agent resumes it first. Under a closed grant the price comes back. Lifting this means changing the vault, with a new factory and new vaults.
 
-**What it does not cover.** The page composes what the passkey signs, as for every approval there. A false page could pay only that deal's seller, and at most that deal's price. Private deals are refused, because the page cannot show what was ordered.
+**What it does not cover.** The page composes what the passkey signs, as for every approval there. A false page could pay only that deal's seller, and at most that deal's price. No hash can say whether the file opens; only the judges' reasons can.
 
-**The tests:** `test/redteam/OwnerApproval.t.sol` has one attack for each way to make, reuse, change or redirect an approval. `apps/test-ramp/scripts/rehearse-vault.ts` runs both powers on a fork of Base Sepolia.
+**A private deal's reasons.** `readMessage` lets the vault ask an operator for its own private deal, beside its live agent's signature. The operators take only an ordinary key's signature today, so until they ask the vault too, the page says that it cannot read the reason and that the work may not open.
+
+**Red team (2026-12-16, first pass).** No way was found to make, change, redirect or reuse an approval in the contract. Four Medium, eight Low and one Info finding, all but one in the page and its server, are fixed or answered; the attacks are kept in `apps/test-ramp/src/owner-decides.attack.unit.test.ts`. One approval for each deal came from it.
+
+**The tests:** `test/redteam/OwnerApproval.t.sol` has one attack for each way to make, reuse, change, redirect or outlive an approval. `apps/test-ramp/scripts/rehearse-vault.ts` runs all of it on a fork of Base Sepolia.
 
 ## Open, for the maintainer
 
