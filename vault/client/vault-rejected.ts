@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { askEach } from './ask-each.ts';
 import { crestAbi, encode, verify, viem, type J } from './holdback.ts';
 import { VaultBuyer, type Hex } from './vault-buyer.ts';
 
@@ -113,14 +114,16 @@ if (cmd === 'pay-rejected') {
   const signature = wrapped(data, saved.agentSig);
   const body = accept ? { ...saved.message, signature } : { ...saved.message, buyerSignature: signature, sellerSignature: saved.sellerSig };
   const key = randomBytes(16).toString('hex');
-  const tried: string[] = [];
-  for (const api of operators) {
-    const res = await fetch(`${api}/v1/commitments/${id}/${accept ? 'accept' : 'settlements'}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) }).catch((e: Error) => e);
-    if (res instanceof Error) { tried.push(res.message); continue; }
+  const chain = v.createPublicClient({ transport: v.http(env('CREST_RPC')) });
+  const rules = await chain.readContract({ address: module, abi: MODULE, functionName: 'RULES' });
+  const DEAL = v.parseAbi(['struct Deal { uint8 stage; uint8 attempt; uint40 t1; uint144 seedTag; uint8 reason; uint8 decider; }', 'function dealOf(bytes32 id) view returns (Deal)']);
+  const moved = async () => [5, 7].includes(Number(((await chain.readContract({ address: rules, abi: DEAL, functionName: 'dealOf', args: [id] })) as J).stage));
+  const { moved: sent, said } = await askEach(operators, async (api) => {
+    const res = await fetch(`${api}/v1/commitments/${id}/${accept ? 'accept' : 'settlements'}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
     const out = (await res.json().catch(() => ({}))) as J;
-    if (res.ok) { console.log(JSON.stringify({ sent: true, escrowState: out.escrowState })); process.exit(0); }
-    tried.push(`${new URL(api).host} ${res.status} ${String(out?.detail ?? '').slice(0, 300)}`);
-  }
-  fail(`no operator took it. It needs your principal's approval first.\n${tried.join('\n')}`, 5);
+    return { ok: res.ok, said: `${res.status} ${String(out?.detail ?? '').slice(0, 300)}` };
+  }, moved);
+  if (!sent) fail(`no operator took it. It needs your principal's approval first.\n${said.join('\n')}`, 5);
+  console.log(JSON.stringify({ sent: true }));
 } else fail(USAGE);
 process.exit(0);

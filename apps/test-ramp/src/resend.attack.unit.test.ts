@@ -4,8 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { encodeAbiParameters, encodeEventTopics, parseAbi, toFunctionSelector, type Hex } from 'viem';
 import { entryPoint06Abi, entryPoint06Address } from 'viem/account-abstraction';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DealBook } from './deal-book.ts';
+import { connectOwner } from './owner.ts';
+import { health } from './app.ts';
 
 const A = (b: string) => `0x${b.repeat(20)}` as Hex;
 const [FACTORY, TOKEN, MODULE, PAYEE, WALLET, VAULT, RULES] = [A('f1'), A('c3'), A('b2'), A('ee'), A('aa'), A('a1'), A('d4')];
@@ -27,14 +29,14 @@ vi.mock('./deal-payment.ts', async (orig) => {
   return {
     ...real,
     readPayment: async (ask: any) => ({ agent: AGENT.address, approval: `${toFunctionSelector(abi[0])}${ask.nonce.slice(2)}`, digest: ask.nonce, toSeller: 10_000_000n, relay: { path: `/pay/${ask.nonce.slice(2, 4)}`, body: {} }, view: VIEW }),
-    sendRelay: async (relay: any, ops: string[], key: string) => { state.relayed.push(relay.path); return state.realRelay ? real.sendRelay(relay, ops, key) : false; },
+    sendRelay: async (relay: any, ops: string[], key: string, impl: any, round: any) => { state.relayed.push(relay.path); return state.realRelay ? real.sendRelay(relay, ops, key, impl, round) : false; },
   };
 });
 const AGENT = privateKeyToAccount(generatePrivateKey());
 const sel = (s: string) => toFunctionSelector(s);
 const HANDLE = toFunctionSelector(entryPoint06Abi.find((x: any) => x.name === 'handleOps') as any);
-interface S { sent: number; relayed: string[]; fee: bigint; approval: Hex; stage: bigint; simulate: Array<() => Promise<void>>; balance: () => Promise<void>; raw: () => Promise<void>; opHash: Hex | null; realRelay: boolean; ownerKey: Hex | null; keyRead: Array<() => Promise<void>>; balanceHex: string; reverted: boolean }
-const fresh = (): S => ({ sent: 0, relayed: [], fee: 1n, approval: NONE, stage: 8n, simulate: [], balance: async () => {}, raw: async () => {}, opHash: null, realRelay: false, ownerKey: null, keyRead: [], balanceHex: '0x56bc75e2d63100000', reverted: false });
+interface S { sent: number; relayed: string[]; fee: bigint; approval: Hex; stage: bigint; simulate: Array<() => Promise<void>>; balance: () => Promise<void>; raw: () => Promise<void>; opHash: Hex | null; realRelay: boolean; ownerKey: Hex | null; keyRead: Array<() => Promise<void>>; balanceHex: string; reverted: boolean; principal: Hex; keys: Record<string, Hex>; approver: Hex; nonces: Record<string, bigint> }
+const fresh = (): S => ({ sent: 0, relayed: [], fee: 1n, approval: NONE, stage: 8n, simulate: [], balance: async () => {}, raw: async () => {}, opHash: null, realRelay: false, ownerKey: null, keyRead: [], balanceHex: '0x56bc75e2d63100000', reverted: false, principal: WALLET, keys: {}, approver: WALLET, nonces: {} });
 let state = fresh();
 const w = (x: string | bigint) => (typeof x === 'bigint' ? x.toString(16) : x.slice(2)).padStart(64, '0');
 async function rpc(method: string, params: any[]): Promise<unknown> {
@@ -56,11 +58,12 @@ async function rpc(method: string, params: any[]): Promise<unknown> {
   if (method === 'eth_call') {
     const s = params[0].data.slice(0, 10);
     if (s === sel('ownerAtIndex(uint256)')) await (state.keyRead.shift() ?? (async () => {}))();
+    if (s === sel('ownerAtIndex(uint256)') && state.keys[params[0].to.toLowerCase()]) return encodeAbiParameters([{ type: 'bytes' }], [state.keys[params[0].to.toLowerCase()]!]);
     if (s === sel('ownerAtIndex(uint256)')) return state.ownerKey ? encodeAbiParameters([{ type: 'bytes' }], [state.ownerKey]) : '0x';
     if (s === HANDLE) { await (state.simulate.shift() ?? (async () => {}))(); return '0x'; }
     const table: Record<string, string> = {
-      [sel('payee()')]: w(PAYEE), [sel('payeeOf(address)')]: w(PAYEE), [sel('principal()')]: w(WALLET), [sel('RULES()')]: w(RULES),
-      [sel('isVault(address)')]: w(1n), [sel('grantOf(address)')]: w(7n), [sel('getOpen(bytes32)')]: w(7n) + w(1n) + w(MODULE), [sel('parent()')]: w(0n), [sel('signsFor(address,uint256)')]: w(1n), [sel('dealOf(bytes32)')]: w(state.stage) + w(1n) + w(1n) + w(0n) + w(0n) + w(1n), [sel('deliveryHashOf(bytes32)')]: w(DELIVERY), [sel('returnedOf(bytes32,bytes32)')]: w(0n), [sel('approvalOf(address,bytes32)')]: w(state.approval) + w(WALLET), [sel('getNonce(address,uint192)')]: w(0n),
+      [sel('payee()')]: w(PAYEE), [sel('payeeOf(address)')]: w(PAYEE), [sel('principal()')]: w(state.principal), [sel('RULES()')]: w(RULES),
+      [sel('isVault(address)')]: w(1n), [sel('grantOf(address)')]: w(7n), [sel('getOpen(bytes32)')]: w(7n) + w(1n) + w(MODULE), [sel('parent()')]: w(0n), [sel('signsFor(address,uint256)')]: w(1n), [sel('dealOf(bytes32)')]: w(state.stage) + w(1n) + w(1n) + w(0n) + w(0n) + w(1n), [sel('deliveryHashOf(bytes32)')]: w(DELIVERY), [sel('returnedOf(bytes32,bytes32)')]: w(0n), [sel('approvalOf(address,bytes32)')]: w(state.approval) + w(state.approver), [sel('getNonce(address,uint192)')]: w(0n),
     };
     return `0x${table[s] ?? ''}`;
   }
@@ -77,18 +80,18 @@ beforeAll(async () => { await new Promise<void>((d) => server.listen(0, '127.0.0
 afterAll(() => { server.close(); });
 beforeEach(() => { state = fresh(); });
 
-async function boot() {
+async function boot(o: { deals?: any[]; ops?: Map<string, any> } = {}) {
   const { createApp } = await import('./app.ts');
   const { memoryStore } = await import('./store.ts');
   const { requestMessage } = await import('./codes.ts');
   const kept = new Map<string, any>();
   const owner = await passkey();
   state.ownerKey = owner.key;
-  const app = await createApp({ deals: { initial: [], save: (c, p) => void (p ? kept.set(c, p) : kept.delete(c)) }, pages: { home: '', request: '' }, env: { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: url, RAMP_GAS_KEY: `0x${'11'.repeat(32)}`, RAMP_FACTORY: FACTORY, RAMP_TOKEN: TOKEN, RAMP_MODULE: MODULE, RAMP_ORIGIN: 'https://a.test', RAMP_DISCOVERY: 'http://127.0.0.1:1/x,http://127.0.0.1:2/x' }, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} } });
+  const app = await createApp({ ...(o.ops ? { pendingOps: { initial: [], save: (h: Hex, e: any) => void (e ? o.ops!.set(h, e) : o.ops!.delete(h)) } } : {}), deals: { initial: o.deals ?? [], save: (c, p) => void (p ? kept.set(c, p) : kept.delete(c)) }, pages: { home: '', request: '' }, env: { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: url, RAMP_GAS_KEY: `0x${'11'.repeat(32)}`, RAMP_FACTORY: FACTORY, RAMP_TOKEN: TOKEN, RAMP_MODULE: MODULE, RAMP_ORIGIN: 'https://a.test', RAMP_DISCOVERY: 'http://127.0.0.1:1/x,http://127.0.0.1:2/x' }, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} } });
   const call = async (path: string, body: unknown, who = '1.2.3.4') => { const r = await app(new Request(`https://a.test${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), who); return { status: r.status, json: await r.json() as any }; };
-  const open = async (nonce = '05', extra: Record<string, string> = {}) => {
+  const open = async (nonce = '05', extra: Record<string, string> = {}, expiresAt = UNTIL) => {
     const query = new URLSearchParams({ action: 'pay-rejected', vault: VAULT, deal: DEAL, nonce: N(nonce), until: String(UNTIL), agentSig: `0x${'1b'.repeat(65)}`, terms: Buffer.from(JSON.stringify(PRUNED)).toString('base64url'), ...extra }).toString();
-    const r = await call('/requests', { query, agent: AGENT.address, expiresAt: UNTIL, signature: await AGENT.signMessage({ message: requestMessage(query, UNTIL) }) });
+    const r = await call('/requests', { query, agent: AGENT.address, expiresAt, signature: await AGENT.signMessage({ message: requestMessage(query, expiresAt) }) });
     if (r.status !== 201) throw new Error(JSON.stringify(r));
     return String(r.json.url).split('/a/')[1]!;
   };
@@ -160,8 +163,7 @@ describe('attack: Crow sends an approved payment', () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (u: any, i: any) => {
       const s = String(u);
-      if (s.startsWith('http://127.0.0.1:1/')) { posted.push('one'); await l.wait(); throw new Error('timeout'); }
-      if (s.startsWith('http://127.0.0.1:2/')) { posted.push('two'); return new Response('{}'); }
+      if (/^http:\/\/127\.0\.0\.1:[12]\//.test(s)) { posted.push(s); await l.wait(); throw new Error('timeout'); }
       return realFetch(u, i);
     }) as typeof fetch;
     try {
@@ -171,7 +173,7 @@ describe('attack: Crow sends an approved payment', () => {
       expect(t.toSend()).toEqual([]);
       l.open();
       await sweep;
-      expect(posted).toEqual(['one']);
+      expect(posted).toHaveLength(1);
     } finally { globalThis.fetch = realFetch; }
   });
 
@@ -554,5 +556,176 @@ describe('attack, round 2', () => {
     state.stage = 5n;
     state.simulate = [async () => { throw new Error('AA25 invalid account nonce'); }];
     expect((await t.submit(back, code)).json.state).toBe('paid');
+  });
+});
+
+describe('attack, round 3', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('attack.take-back-while-the-wallet-is-funded: an approval is not broadcast after the owner signed a take-back', async () => {
+    const t = await boot();
+    const code = await t.open();
+    const pay = await t.prepare(code);
+    const funding = latch();
+    let first = true;
+    state.opHash = pay;
+    state.balance = async () => { if (first) { first = false; await funding.wait(); } };
+    const paying = t.submit(pay, code);
+    await funding.reached;
+    const hold = latch();
+    state.simulate = [hold.wait];
+    const taking = t.submit(await t.prepare(code, true), code);
+    await hold.reached;
+    expect(t.toSend()).toEqual([]);
+    funding.open();
+    const said = await paying;
+    const broadcast = state.sent;
+    hold.open();
+    await taking;
+    expect({ broadcast, said: said.status }).toEqual({ broadcast: 0, said: 400 });
+  });
+
+  it('attack.link-expires-while-the-owner-signs: after an approval was sent, the same link still shows it and offers the take-back', async () => {
+    const t = await boot();
+    const now = Date.now();
+    const code = await t.open('05', {}, Math.floor(now / 1000) + 60);
+    const hash = await t.prepare(code);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now + 65_000);
+    state.opHash = hash;
+    state.raw = async () => { state.approval = N('05'); };
+    expect((await t.submit(hash, code)).json.state).toBe('sending');
+    const seen = await t.call('/r/check', { code });
+    clock.mockRestore();
+    expect(seen).toMatchObject({ status: 200, json: { state: expect.any(String) } });
+  });
+
+  it('neutrality.operator-says-yes-and-does-nothing: the other operator is asked when the chain has not moved', async () => {
+    const { sendRelay } = await vi.importActual<typeof import('./deal-payment.ts')>('./deal-payment.ts');
+    const asked: string[] = [];
+    const impl = (async (u: string) => { asked.push(new URL(u).host); return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
+    for (let round = 0; round < 10; round++) await sendRelay({ path: '/x', body: {} }, ['https://one.test', 'https://two.test'], 'k' + round, impl, { start: round });
+    expect(asked.slice(0, 4)).toEqual(['one.test', 'two.test', 'one.test', 'two.test']);
+  });
+
+  it('neutrality.operator-says-yes-and-does-nothing, through the server: ten rounds reach the second operator', async () => {
+    const t = await boot();
+    const code = await t.open();
+    await t.approve(code);
+    state.realRelay = true;
+    const asked: string[] = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', (async (u: any, init: any) => { const s = String(u); if (/127.0.0.1:[12]\//.test(s)) { asked.push(new URL(s).port || '1'); return new Response('{}', { status: 200 }); } return real(u, init); }) as typeof fetch);
+    const base = Date.now();
+    let step = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => base + step * 21_000);
+    for (step = 2; step < 12; step++) await t.sendApproved();
+    expect(asked.length).toBeGreaterThan(5);
+    expect(asked).toContain('2');
+  });
+
+  it('attack.previous-owner-stops-the-new-owner: a take-back prepared before the vault changed hands does not stop the new owner\'s approval', async () => {
+    const t = await boot();
+    const [oldOwner, newOwner] = [await passkey(), await passkey()];
+    const NEXT = A('bb');
+    state.keys = { [WALLET]: oldOwner.key, [NEXT]: newOwner.key };
+    const code = await t.open();
+    const stale = await t.prepare(code, true);
+    state.principal = NEXT;
+    state.approver = NEXT;
+    const pay = await t.prepare(code);
+    state.opHash = pay;
+    state.raw = async () => { state.approval = N('05'); };
+    expect((await t.call('/demo/submit', { hash: pay, code, ...(await newOwner.sign(pay)) })).json.state).toBe('sending');
+    expect(t.toSend()).toEqual([N('05')]);
+    state.raw = async () => {};
+    await t.call('/demo/submit', { hash: stale, code, ...(await oldOwner.sign(stale)) });
+    expect(t.toSend()).toEqual([N('05')]);
+  });
+
+  it.each([0, 5_000])('attack.clock-moves-back: a take-back wins after a restart on a clock %i ms behind the one that prepared the approval', async (behind) => {
+    const one = await boot();
+    const code = await one.open();
+    await one.approve(code);
+    const kept = JSON.parse(JSON.stringify([...one.kept]));
+    kept[0][1].signed[0].order += behind;
+    const two = await boot({ deals: kept });
+    const again = await two.open();
+    state.simulate = [async () => { throw new Error('node down'); }];
+    expect((await two.submit(await two.prepare(again, true), again)).status).toBe(400);
+    expect([...two.kept.values()][0].signed.map((s: any) => s.kind)).toEqual(['approval', 'take-back']);
+    expect(two.toSend()).toEqual([]);
+  });
+
+  it('attack.taking-back-for-ever: a take-back that failed does not read as under way an hour later', () => {
+    const book = new DealBook();
+    const d = { vault: VAULT, deal: DEAL };
+    const at = Date.now() - 3_700_000;
+    book.approve({ ...d, agent: AGENT.address, grant: '7', digest: N('05'), relay: { path: '', body: {} }, view: { ...VIEW, decideBy: Math.floor(at / 1000) + 1800 } as any }, { op: N('01'), order: 1, code: 'c' }, at);
+    book.phase(d, N('01'), 'sent');
+    book.takeBack(d, { op: N('02'), order: 2 }, at + 5_000);
+    book.phase(d, N('02'), 'failed');
+    const now = { stage: 'Held', attempt: 1, t1: 1, decider: 1, deliveryHash: DELIVERY, sentBack: false, approval: NONE } as const;
+    expect(book.state(d, 'c', now, true)).not.toBe('taking-back');
+  });
+
+  it('attack.take-back-prepares-without-limit: one address cannot fill the list of prepared approvals that everyone shares', async () => {
+    const ops = new Map<string, any>();
+    const t = await boot({ ops });
+    const code = await t.open();
+    await t.approve(code);
+    const base = Date.now();
+    let step = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => base + step * 1_000);
+    const seen = new Set<number>();
+    for (step = 4; step < 880; step += 4) seen.add((await t.call('/r/prepare-action', { code, takeBack: true }, '6.6.6.6')).status);
+    expect(ops.size).toBeLessThan(50);
+  }, 60_000);
+
+  it('attack.many-approvals-of-one-deal: the saved record stays below the 128 KiB a stored value may hold', async () => {
+    const t = await boot();
+    for (let i = 0; i < 3; i++) { const code = await t.open(String(10 + i)); state.fee += 1n; await t.approve(code, String(10 + i)); }
+    const size = JSON.stringify([...t.kept][0]![1]).length;
+    expect(size).toBeLessThan(131_072);
+  });
+
+  it('attack.replayed-take-back: a take-back sent again after a newer approval does not stop the newer one', async () => {
+    const t = await boot();
+    const [first, second] = [await t.open('05'), await t.open('06')];
+    await t.approve(first);
+    const back = await t.prepare(first, true);
+    state.simulate = [async () => { throw new Error('node down'); }];
+    expect((await t.submit(back, first)).status).toBe(400);
+    expect((await t.approve(second, '06')).json.state).toBe('sending');
+    state.simulate = [async () => { throw new Error('node down'); }];
+    await t.submit(back, first);
+    expect(t.toSend()).toEqual([N('06')]);
+  });
+
+  it('attack.vault-created-on-a-lagging-node (PR 1269): a vault missed once by a node that is behind is found later', async () => {
+    const at = A('11'), vault = A('77'), agent = A('99');
+    const CREATED = 999_990;
+    let behind = true;
+    vi.stubGlobal('fetch', (async (_u: unknown, init: { body: string }) => {
+      const { id, method, params } = JSON.parse(init.body);
+      const f = Number(params?.[0]?.fromBlock), to = Number(params?.[0]?.toBlock);
+      const topics = [encodeEventTopics({ abi: parseAbi(['event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)']), args: { vault, principal: agent, token: at } })].flat();
+      const log = { address: at, topics, data: NONE, blockNumber: '0xf4236', transactionHash: N('ab'), transactionIndex: '0x0', blockHash: N('01'), logIndex: '0x0', removed: false };
+      const result = method === 'eth_chainId' ? '0x7a69' : method === 'eth_getCode' ? '0x01' : method === 'eth_blockNumber' ? (behind ? '0xf4240' : '0xf4300') : method === 'eth_getLogs' ? (!behind && f <= CREATED && to >= CREATED ? [log] : []) : NONE;
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch);
+    let scanned = -1;
+    let vaults: Hex[] = [];
+    const open = () => connectOwner({ rpcUrl: 'http://127.0.0.1:1', gasKey: `0x${'01'.repeat(32)}`, vaultFactory: at, token: at, topUpWei: 0n, factoryFromBlock: 900_000n, vaultIndex: { initial: vaults, save: (v) => void (vaults = v as Hex[]), scanned, saveScanned: (b) => void (scanned = b) } });
+    await (await open()).findForAgent(agent);
+    behind = false;
+    await (await open()).findForAgent(agent);
+    expect(vaults.map((v) => v.toLowerCase())).toEqual([vault]);
+  });
+
+  it('attack.health-says-operational (PR 1269): /health is not operational while the pinned contracts are on another chain', async () => {
+    const { PINNED_CHAIN } = await import('./pins.ts');
+    expect(PINNED_CHAIN).toBe(11155111);
+    const r = await health({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_GAS_KEY: '0x1', RAMP_RPC_URL: 'https://base.test' }, (async () => new Response(JSON.stringify({ result: '0x14a34' }))) as unknown as typeof fetch);
+    expect((await r.json() as any).status).toBe('degraded');
   });
 });

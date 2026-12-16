@@ -38,6 +38,7 @@ export interface DealRecord extends DealRef {
 
 let last = 0;
 export const tick = (): number => (last = Math.max(last + 1, Date.now()));
+export const startClockAfter = (orders: number[]): void => void (last = Math.max(last, ...orders));
 
 const ZERO = `0x${'00'.repeat(32)}`;
 const TAKING_BACK_MS = 60_000;
@@ -52,6 +53,7 @@ export class DealBook {
   constructor(persist: { initial: Array<[string, DealRecord]>; save(key: string, record: DealRecord | null): void } = { initial: [], save: () => undefined }) {
     this.deals = new Map(persist.initial);
     this.save = persist.save;
+    startClockAfter([...this.deals.values()].flatMap((r) => r.signed.map((s) => s.order)));
   }
 
   get(d: DealRef): DealRecord | undefined {
@@ -65,6 +67,11 @@ export class DealBook {
   approvalOf(d: DealRef, code: string): Approval | undefined {
     const all = (this.get(d)?.signed ?? []).filter((s) => s.kind === 'approval');
     return all.filter((s) => s.code === code).at(-1) ?? all.reduce<Approval | undefined>((a, b) => (a && a.order > b.order ? a : b), undefined);
+  }
+
+  sentFrom(d: DealRef, code: string): Approval | undefined {
+    const a = this.approvalOf(d, code);
+    return a?.code === code && (a.phase === 'sent' || a.phase === 'landed') ? a : undefined;
   }
 
   private put(d: DealRef, entry: Approval | TakeBack): boolean {
@@ -151,7 +158,11 @@ export class DealBook {
     const { view, digest } = a.payment;
     if (!same(now.approval, digest)) {
       if (now.approval !== ZERO) return 'replaced';
-      if (back) return back.phase === 'landed' || gone(a, nowS) || a.phase === 'failed' ? 'taken-back' : 'taking-back';
+      if (back) {
+        if (back.phase === 'landed' || gone(a, nowS) || a.phase === 'failed') return 'taken-back';
+        if (nowS >= view.decideBy || (a.phase !== 'landed' && nowS - a.atMs / 1000 >= APPROVAL_LANDS_S)) return 'ended';
+        return tooSoon ? 'taking-back' : 'stands';
+      }
       if (last?.kind === 'approval' && !same(last.payment.digest, digest)) return 'replaced';
       if (gone(a, nowS)) return 'taken-back';
       return a.phase === 'failed' || nowS >= view.decideBy || (a.phase !== 'landed' && nowS - a.atMs / 1000 >= APPROVAL_LANDS_S) ? 'ended' : nowS - a.atMs / 1000 < 45 && a.phase !== 'landed' ? 'sending' : 'unseen';

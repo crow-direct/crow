@@ -280,7 +280,11 @@ async function rehearse(): Promise<void> {
   const tried = await run(['send-approved', secret.id], agentEnv, true);
   check('the owner takes an approval back, and then nobody can send it', ['sending', 'waiting'].includes(unsent) && gone === 'taken-back' && tried.code === 5 && (await toSellerOf(secret)) === secretWas, { unsent, gone, agent: tried.err.slice(0, 100), detail: back.json.detail });
   const secondAsk = await run(['pay-rejected', secret.id], agentEnv, true);
+  outage.on = true;
   await decide(secondAsk.json, owner);
+  const byAgent = await run(['send-approved', secret.id], agentEnv, true);
+  outage.on = false;
+  check('the agent sends what the owner approved when the page cannot', byAgent.code === 0 && byAgent.json?.sent === true, byAgent.json ?? byAgent.err.slice(0, 300));
   const privatePaid = await paidIn(secondAsk.json);
   check('the owner pays for rejected work in a private deal', privatePaid === 'paid' && (await toSellerOf(secret)) - secretWas === price, privatePaid);
 

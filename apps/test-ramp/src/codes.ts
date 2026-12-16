@@ -164,7 +164,7 @@ export class RequestBook {
 
   mark(input: string, state: 'approved' | 'cancelled', passkey?: string): void {
     const req = this.get(input);
-    if (req && req.state === 'pending') {
+    if (req && (req.state === 'pending' || (state === 'approved' && req.state === 'expired'))) {
       req.state = state;
       if (state === 'approved') req.approvedAt = this.now();
       if (state === 'approved' && passkey) req.passkey = passkey;

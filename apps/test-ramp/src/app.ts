@@ -64,21 +64,22 @@ function send(code: number, json: unknown): Response {
 
 export const HEALTH_SECRETS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'RAMP_GAS_KEY'] as const;
 
-async function rpcAnswer(url: string | undefined, fetchImpl: typeof fetch): Promise<'answers' | 'wrong chain' | 'no answer' | 'not set'> {
+async function rpcAnswer(url: string | undefined, pinned: boolean, fetchImpl: typeof fetch): Promise<'answers' | 'wrong chain' | 'not the pinned chain' | 'no answer' | 'not set'> {
   if (!url) return 'not set';
   try {
     const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }), signal: AbortSignal.timeout(5000) });
-    return RAMP_CHAIN_IDS.has(Number(((await r.json()) as { result?: unknown }).result)) ? 'answers' : 'wrong chain';
+    const chainId = Number(((await r.json()) as { result?: unknown }).result);
+    return !RAMP_CHAIN_IDS.has(chainId) ? 'wrong chain' : pinned && chainId !== PINNED_CHAIN ? 'not the pinned chain' : 'answers';
   } catch {
     return 'no answer';
   }
 }
 
 export async function health(env: Env, fetchImpl: typeof fetch = fetch): Promise<Response> {
-  const rpc = await rpcAnswer(env['RAMP_RPC_URL'], fetchImpl);
+  const rpc = await rpcAnswer(env['RAMP_RPC_URL'], !env['RAMP_FACTORY'], fetchImpl);
   const missing = HEALTH_SECRETS.filter((name) => !env[name]);
   const reasons = [
-    ...(rpc === 'answers' ? [] : [`the RPC ${rpc === 'not set' ? 'is not set' : rpc === 'wrong chain' ? 'serves a chain other than Base Sepolia' : 'does not answer'}`]),
+    ...(rpc === 'answers' ? [] : [`the RPC ${rpc === 'not set' ? 'is not set' : rpc === 'wrong chain' ? 'serves a chain other than Base Sepolia' : rpc === 'not the pinned chain' ? `serves another chain than the Vault contracts this page is built for (${PINNED_CHAIN}), so the page does not start` : 'does not answer'}`]),
     ...(missing.length ? [`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set`] : []),
   ];
   return send(200, {
@@ -225,7 +226,7 @@ export async function createApp(input: AppInput): Promise<App> {
 
   const operators = (env['RAMP_DISCOVERY'] ?? '').split(',').map((u) => u.trim()).filter(Boolean).map((u) => new URL(u).origin);
   const deals = new DealBook(input.deals);
-  const relayedAt = new Map<string, number>();
+  const relayed = new Map<string, { at: number; rounds: number }>();
   const readDeal = async (c: CheckedLink, asker: string): Promise<DealPayment> => {
     if (!paymentModule) throw new RangeError('This server cannot read purchases, so it cannot approve this.');
     const { chainId, rules } = await owner.rules();
@@ -262,15 +263,10 @@ export async function createApp(input: AppInput): Promise<App> {
     const a = deals.wanted(d);
     if (!a || now.approval.toLowerCase() !== a.payment.digest.toLowerCase() || !['sending', 'waiting'].includes(deals.state(d, a.code, now, agentLive))) return;
     const { digest } = a.payment;
-    if (Date.now() - (relayedAt.get(digest) ?? 0) <= 20_000) return;
-    relayedAt.set(digest, Date.now());
-    const stillWanted = function* (): Generator<string> {
-      for (const api of operators) {
-        if (deals.wanted(d)?.payment.digest !== digest) return;
-        yield api;
-      }
-    };
-    await sendRelay(a.payment.relay, stillWanted(), `owner-${digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`).catch(() => false);
+    const was = relayed.get(digest) ?? { at: 0, rounds: Math.floor(Math.random() * operators.length) };
+    if (Date.now() - was.at <= 20_000) return;
+    relayed.set(digest, { at: Date.now(), rounds: was.rounds + 1 });
+    await sendRelay(a.payment.relay, operators, `owner-${digest.slice(2, 42)}-${Math.floor(Date.now() / 20_000)}`, fetch, { start: was.rounds, wanted: () => deals.wanted(d)?.payment.digest === digest }).catch(() => false);
   };
   const stateFor = async (d: DealRef, code: string, fresh = false): Promise<PaymentState | 'live'> => {
     const seen = await look(d, fresh);
@@ -391,14 +387,23 @@ export async function createApp(input: AppInput): Promise<App> {
     }
     return stateFor(d, code, true).catch(() => 'taking-back');
   };
-  const preparedBack = new Map<string, { at: number; made: ReturnType<typeof owner.prepare> }>();
-  const prepareBack = async (d: DealRef): ReturnType<typeof owner.prepare> => {
-    for (const [k, p] of preparedBack) if (Date.now() - p.at > 3_000) preparedBack.delete(k);
+  type Prepared = Awaited<ReturnType<typeof owner.prepare>>;
+  const preparedBack = new Map<string, Prepared>();
+  const preparingBack = new Map<string, Promise<Prepared>>();
+  const prepareBack = (d: DealRef): Promise<Prepared> => {
     const key = keyOf(d);
-    const was = await preparedBack.get(key)?.made.catch(() => undefined);
-    if (was && owner.actionOf(was.hash)) return was;
-    const made = owner.principalOf(d.vault).then((account) => owner.prepare(account, d.vault, { kind: 'take-back', vault: d.vault, deal: d.deal, display: ['Take back your approval for this purchase. Nothing can be paid with it after that'] }));
-    preparedBack.set(key, { at: Date.now(), made });
+    const underWay = preparingBack.get(key);
+    if (underWay) return underWay;
+    const made = (async () => {
+      const was = preparedBack.get(key);
+      if (was && deals.phaseOf(d, was.hash) === undefined && (await owner.stillGood(was.hash))) return was;
+      const fresh = await owner.prepare(await owner.principalOf(d.vault), d.vault, { kind: 'take-back', vault: d.vault, deal: d.deal, display: ['Take back your approval for this purchase. Nothing can be paid with it after that'] });
+      preparedBack.delete(key);
+      preparedBack.set(key, fresh);
+      if (preparedBack.size > 5_000) preparedBack.delete(preparedBack.keys().next().value!);
+      return fresh;
+    })().finally(() => preparingBack.delete(key));
+    preparingBack.set(key, made);
     return made;
   };
 
@@ -445,8 +450,8 @@ export async function createApp(input: AppInput): Promise<App> {
       if (req.method === 'POST' && path === '/r/check') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const earlier = typeof input['code'] === 'string' ? book.get(input['code']) : null;
-        const d = earlier?.state === 'approved' ? dealOf(earlier) : undefined;
-        const approved = d ? deals.approvalOf(d, earlier!.code) : undefined;
+        const d = earlier ? dealOf(earlier) : undefined;
+        const approved = d ? (deals.sentFrom(d, earlier!.code) ?? (earlier!.state === 'approved' ? deals.approvalOf(d, earlier!.code) : undefined)) : undefined;
         if (d && approved) {
           const { view } = approved.payment;
           return send(200, { action: view.kind === 'pay' ? 'pay-rejected' : 'split', passkey: true, summary: [], warnings: [], vault: d.vault, payment: view, state: await stateFor(d, earlier!.code) });

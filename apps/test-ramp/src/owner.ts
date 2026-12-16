@@ -5,7 +5,7 @@ import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem
 import { chainGuard } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT, usdToCents } from './money.ts';
 import { PAYMENT_ABI, stageOf, type DealOnChain, type DealReads } from './deal-payment.ts';
-import { tick, type SignedPayment } from './deal-book.ts';
+import { startClockAfter, tick, type SignedPayment } from './deal-book.ts';
 import { sellerLines, type SetupRequest } from './request.ts';
 import { challengeOf, ownerBytes, verifyAssertion, wrapSignature, type Assertion } from './webauthn.ts';
 
@@ -65,6 +65,7 @@ export interface SubmitSteps {
 const ALLOW_LIST_ABI = parseAbi(['function set(address vault, uint256 grant, bytes32 counterparty, bool ok, bytes note)']);
 const VAULT_CREATED = parseAbiItem('event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)');
 const LOG_SPAN = 49_000n;
+const LOGS_AGAIN = 300n;
 const TOKEN_ABI = parseAbi(['function balanceOf(address) view returns (uint256)']);
 
 const CALL_GAS_FLOOR = 300_000n;
@@ -193,6 +194,7 @@ export interface OwnerChain {
   allowGas(agent: Address): void;
   forget(hash: Hex): void;
   actionOf(hash: Hex): Action | undefined;
+  stillGood(hash: Hex): Promise<boolean>;
   preparedAt(hash: Hex): number;
   open: DealReads['open'];
   deal(vault: Address, deal: Hex): Promise<DealOnChain>;
@@ -266,6 +268,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const relayer = privateKeyToAccount(cfg.gasKey);
   const writer = createWalletClient({ account: relayer, transport });
   const pending = new Map<Hex, Pending>(cfg.pendingOps?.initial ?? []);
+  startClockAfter([...pending.values()].map((p) => p.preparedAt ?? 0));
   const keep = (hash: Hex, entry: Pending | null): void => {
     if (entry) pending.set(hash, entry);
     else pending.delete(hash);
@@ -286,7 +289,9 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const vaultsFromFactory = async (): Promise<Address[]> => {
     const before = known.scanned;
     const head = await reader.getBlockNumber().catch(() => known.scanned);
-    for (let from = known.scanned + 1n; from <= head; from += LOG_SPAN) {
+    const first = BigInt(cfg.factoryFromBlock ?? 0n);
+    const again = known.scanned + 1n - LOGS_AGAIN;
+    for (let from = again > first ? again : first; from <= head; from += LOG_SPAN) {
       const to = from + LOG_SPAN - 1n > head ? head : from + LOG_SPAN - 1n;
       let logs;
       try {
@@ -295,7 +300,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         break;
       }
       for (const l of logs) if (l.args.vault && l.args.token?.toLowerCase() === cfg.token.toLowerCase()) remember(l.args.vault);
-      known.scanned = to;
+      if (to > known.scanned) known.scanned = to;
     }
     if (known.scanned > before) cfg.vaultIndex?.saveScanned?.(Number(known.scanned));
     return [...known.vaults];
@@ -608,6 +613,10 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       if (p.ownerKey && !(await signedBy(p.ownerKey, assertion, hash))) throw new RangeError(NOT_ACCEPTED);
       const key = await passkeyOf(op.sender);
       if (key && !(await signedBy(key, assertion, hash))) throw new RangeError(NOT_ACCEPTED);
+      if (p.action.kind === 'deal-payment' || p.action.kind === 'take-back') {
+        const holder = await reader.readContract({ address: p.vault, abi: VAULT_ABI, functionName: 'principal' }).catch(() => op.sender);
+        if (holder.toLowerCase() !== op.sender.toLowerCase()) throw new RangeError('This vault has a new owner, so this passkey can no longer decide for it. Nothing was sent.');
+      }
       on.signed?.();
       try {
         await reader.simulateContract({ account: relayer, address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], stateOverride: [{ address: op.sender, balance: need * 4n + 10n ** 18n }] });
@@ -616,13 +625,13 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       }
       if (pending.get(hash) !== p) throw new RangeError('This approval is unknown or already used.');
       keep(hash, null);
-      on.sending?.();
       await ensureFunded(op.sender, need, p.action.kind === 'take-back');
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
       const data = encodeFunctionData({ abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address] });
       const request = await writer.prepareTransactionRequest({ to: entryPoint06Address, data, gas, chain: null });
       const raw = await relayer.signTransaction({ ...request, chainId, type: 'eip1559' } as Parameters<typeof relayer.signTransaction>[0]);
       const tx = keccak256(raw);
+      on.sending?.();
       const answered = await writer.sendRawTransaction({ serializedTransaction: raw }).then(() => true, (e: unknown) => {
         if (NODE_REFUSED.test(e instanceof Error ? e.message : String(e))) throw new Refused('The network refused this. Nothing was approved. Try again in a minute.');
         return false;
@@ -683,6 +692,16 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     },
 
     actionOf: (hash) => pending.get(hash)?.action,
+
+    async stillGood(hash) {
+      const p = pending.get(hash);
+      if (!p || p.expires - Date.now() < 5 * 60_000) return false;
+      const [nonce, holder] = await Promise.all([
+        reader.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [p.op.sender, 0n] }),
+        reader.readContract({ address: p.vault, abi: VAULT_ABI, functionName: 'principal' }),
+      ]);
+      return nonce === p.op.nonce && holder.toLowerCase() === p.op.sender.toLowerCase() && pending.has(hash);
+    },
 
     preparedAt: (hash) => pending.get(hash)?.preparedAt ?? 0,
 

@@ -232,8 +232,15 @@ export async function settledAsApproved(p: { deal: Hex; relay: Relay; view: Paym
   return false;
 }
 
-export async function sendRelay(relay: Relay, operators: Iterable<string>, idempotencyKey: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  for (const api of operators) {
+export interface RelayRound {
+  start?: number;
+  wanted?: () => boolean;
+}
+
+export async function sendRelay(relay: Relay, operators: readonly string[], idempotencyKey: string, fetchImpl: typeof fetch = fetch, { start = Math.floor(Math.random() * operators.length), wanted = () => true }: RelayRound = {}): Promise<boolean> {
+  for (let i = 0; i < operators.length; i++) {
+    const api = operators[(start + i) % operators.length]!;
+    if (!wanted()) return false;
     try {
       const res = await fetchImpl(`${api}${relay.path}`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey }, body: JSON.stringify(relay.body), signal: AbortSignal.timeout(60_000) });
       if (res.ok) return true;

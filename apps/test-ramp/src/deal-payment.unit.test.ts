@@ -179,7 +179,7 @@ describe('the link and the amounts', () => {
   it('asks the second operator when the first does not take the payment', async () => {
     const asked: string[] = [];
     const to = (async (url: string) => { asked.push(url); return new Response('{}', { status: asked.length === 1 ? 503 : 200 }); }) as unknown as typeof fetch;
-    expect(await sendRelay({ path: '/x', body: {} }, ['https://one.example', 'https://two.example'], 'k', to)).toBe(true);
+    expect(await sendRelay({ path: '/x', body: {} }, ['https://one.example', 'https://two.example'], 'k', to, { start: 0 })).toBe(true);
     expect(asked).toEqual(['https://one.example/x', 'https://two.example/x']);
   });
 });
