@@ -931,7 +931,7 @@ export class PublicWorld {
       if (!files || filesChecks(c.acceptance.deterministicChecks).length === 0) return null;
       const ids = new Set(chain.log().flatMap((e) => (e.commitmentId ? [e.commitmentId] : [])));
       const states = [...ids].flatMap((id) => chain.escrowState(id) ?? []);
-      return tooManyFileDeals(await openFileDeals({ states, now: Date.parse(chain.now()), except: c.id, hasFiles }));
+      return tooManyFileDeals(await openFileDeals({ states, sellers: files.sellers, now: Date.parse(chain.now()), except: c.id, hasFiles }));
     };
     for (const a of adjKeys) {
       const adj = testAdjudicator({

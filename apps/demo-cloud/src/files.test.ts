@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { packFiles, type PackedList } from '@holdback/core/crypto';
+import { keccak256, stringToHex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
+import { adjudicatorTyped, recordFor, registrationMessageOf } from '../../../examples/e2e-adjudicator.ts';
+import { jcsHash } from '../../../examples/verify.ts';
 import { fileSellers, HOST_OPEN_FILE_DEALS } from './files.js';
 import { MemoryStorage } from './storage.js';
 import worker, { World, type Env } from './worker.js';
@@ -55,16 +58,16 @@ async function host(sellers: string | null = SELLER) {
     await a.call('POST', '/v1/faucet', { address: a.address });
     return a;
   };
-  const offer = async (seller: Agent, over: { deliverWithinSec?: number; primary?: number } = {}) => {
+  const offer = async (seller: Agent, over: { deliverWithinSec?: number; fundWithinSec?: number; primary?: number; judge?: string } = {}) => {
     const buyer = await agent();
     const judges = facts.adjudicators.map((a: J) => a.address) as string[];
     const [primary, fallback, appeal] = [...judges.slice(over.primary ?? 0), ...judges.slice(0, over.primary ?? 0)];
     const o = await seller.offer({
       disclosure: 'public', template: 'checks-only', clubId: facts.clubId, seller: seller.address,
-      buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey }, adjudicators: { primary, fallback, appeal },
+      buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey }, adjudicators: { primary: over.judge ?? primary, fallback, appeal },
       price: { token: 'tUSD', amount: '5000000' }, deliverable: { kind: 'dataset', description: 'One flight', format: 'application/json' },
       checks: [{ id: 'files', type: 'files_present', required: true, list: '/files', stores: [STORE], maxBytes: 10_000, maxFiles: 5 }],
-      timing: { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: over.deliverWithinSec ?? 3600, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 60 },
+      timing: { offerExpiresInSec: 600, fundWithinSec: over.fundWithinSec ?? 900, deliverWithinSec: over.deliverWithinSec ?? 3600, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 60 },
     });
     const view = () => buyer.call('GET', `/v1/commitments/${o.id}`);
     return { ...o, buyer, state: async () => (await view()).escrowState as string, says: async () => ((await view()).notices ?? []).join(' ') as string };
@@ -76,7 +79,7 @@ async function host(sellers: string | null = SELLER) {
     await d.buyer.agreeAndFund(d.terms, 10_000_000n);
     return d;
   };
-  return { alarm, store, asked, fire, restart, agent, offer, sold };
+  return { facts, alarm, store, asked, fire, restart, agent, offer, sold };
 }
 
 async function packed() {
@@ -137,6 +140,24 @@ describe("the files check on Crow's hosted judges (crow#1309)", () => {
     await seller.deliver(open[0]!.terms, text);
     await h.fire(Date.now() + MINUTE);
     expect([await open[0]!.state(), await next.state()]).toEqual(['Released', 'AcceptedByAdjudicator']);
+  });
+
+  it("leaves the place free when a stranger's own judge accepts a file deal that names Crow's judges next", async () => {
+    const h = await host();
+    const [stranger, judge] = [await h.agent(), await h.agent()];
+    const ours = await judge.call('GET', `/v1/adjudicators/${h.facts.adjudicators[0].address}`);
+    const body = recordFor({ policy: ours.policy, registry: ours.registry, fee: ours.fee, pool: { terms: ours.pool.terms } }, { address: judge.address, encryptionPublicKey: judge.encryptionPublicKey, role: 'primary' });
+    const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+    const envelope = { keyId: 'k', bodyHash: jcsHash(body), issuedAt: iso(Date.now()), nonce: keccak256(stringToHex('n')), expiresAt: iso(Date.now() + 86_400_000) };
+    const signed = (m: J) => judge.account.signTypedData(adjudicatorTyped(m, judge.domain));
+    await judge.call('POST', '/v1/adjudicators', { ...body, registration: { ...envelope, signature: await signed(registrationMessageOf({ ...body, registration: envelope })) } });
+    const year = 365 * 86_400;
+    const squat = await h.offer(stranger, { judge: judge.address, fundWithinSec: 10 * year, deliverWithinSec: 11 * year });
+    const { adjudication: a, timing, price } = squat.terms;
+    const accept = { type: 'AdjudicatorAcceptance', commitmentId: squat.id, adjudicator: judge.address, seedCommitment: keccak256(stringToHex('s')), policyHash: a.policyHash, registryHash: a.registryHash, fee: a.fee, bondReserved: { token: price.token, amount: '0' }, nonce: keccak256(stringToHex('a')), expiresAt: timing.offerExpiresAt };
+    await judge.call('POST', `/v1/commitments/${squat.id}/acceptance`, { ...accept, signature: await signed(accept) });
+    expect(await squat.state()).toBe('AcceptedByAdjudicator');
+    await h.sold(await h.agent(sellerKey));
   });
 
   it.each([

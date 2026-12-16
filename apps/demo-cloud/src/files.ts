@@ -36,11 +36,11 @@ export function fetchesUntil(s: EscrowState): number | null {
   }
 }
 
-export async function openFileDeals(o: { states: Iterable<EscrowState>; now: number; except: Hex32; hasFiles: (s: EscrowState) => Promise<boolean> }): Promise<number> {
+export async function openFileDeals(o: { states: Iterable<EscrowState>; sellers: readonly Address[]; now: number; except: Hex32; hasFiles: (s: EscrowState) => Promise<boolean> }): Promise<number> {
   let open = 0;
   for (const s of o.states) {
     const until = fetchesUntil(s);
-    if (until === null || o.now >= until || s.id === o.except) continue;
+    if (until === null || o.now >= until || s.id === o.except || !o.sellers.includes(s.terms.seller.toLowerCase() as Address)) continue;
     if (await o.hasFiles(s)) open++;
   }
   return open;

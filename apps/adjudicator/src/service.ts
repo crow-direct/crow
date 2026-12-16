@@ -688,7 +688,7 @@ export class Adjudicator {
     for (const [id, d] of this.#openFileDeals) if (now >= d.until || this.#fileDealOver(id, now >= d.fundBy)) this.#openFileDeals.delete(id);
     const open = [...this.#openFileDeals].filter(([id, d]) => d.seller === seller && id !== c.id).length;
     const most = files.maxOpenPerSeller ?? DEFAULT_OPEN_FILE_DEALS;
-    return open >= most ? `this seller already has ${most} deals with files open, the most it takes at once` : undefined;
+    return open >= most ? `this seller already has ${most} ${most === 1 ? 'deal' : 'deals'} with files open, the most it takes at once` : undefined;
   }
 
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
