@@ -365,6 +365,7 @@ Each is documented with its reason and its bound. A scan finding that only resta
 | K-30 | The agent agrees to the terms' deadlines and grace period, so it can hold the deal's price for as long as they say | design, section 21 | The grant's limits; the merchant and the agent can return the price early by a settlement, only with the merchant's signature; otherwise it waits for the deadline |
 | K-31 | The seller's and the buyer's halves of a settlement sign one digest, so a principal whose own key is also a deal's seller approves its payouts by signing as the seller | design, section 21 | The exact payouts it signed, in its own deal; keep the owner's key and a seller's key apart |
 | K-32 | A grant above the agent's cannot sign a settlement that pays the seller, which it could with the 0.8 module | design, section 21 | Fail-closed: the top principal signs, or the price returns to the vault |
+| K-33 | A vault can ask for its own private record only while it has the deal open: after its funding, and until `close`, which anyone may call once the deal has ended, the seller included | `IHoldbackModule.readMessage`; design, section 22 | No money is at stake. The owner's page reads the reason while the deal is rejected and still open; the buyer's tool saves the record when the deal ends. Keeping the grant after `close` would change the vault |
 
 ## 9. Before submission
 

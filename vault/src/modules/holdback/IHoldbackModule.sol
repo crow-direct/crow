@@ -180,6 +180,7 @@ interface IHoldbackModule {
 
     /// @notice The vault's own request to read its private deal at an operator. The vault answers for it as for any buyer
     ///         message: only while it has the deal open, and only beside the signature of a key that signs for the grant
-    ///         that paid. It moves no money and approves nothing.
+    ///         that paid. It moves no money and approves nothing. Anyone may `close` a deal that has ended, and no request
+    ///         is answered after that, so read the record before.
     function readMessage(ReadToken calldata t) external view returns (ICrestBuyerModule.BuyerMessage memory);
 }

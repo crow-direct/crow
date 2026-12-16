@@ -333,6 +333,25 @@ contract OwnerApprovalTest is VaultBuyerBase {
         assertTrue(vault.isValidSignature(digest, signature) != MAGIC, "another viewer");
     }
 
+    /// K-33: a paused agent reads nothing, and nobody reads for the vault once the ended deal is closed.
+    function test_aPausedAgentReadsNothing_andNobodyReadsAClosedDeal() public {
+        (H.Terms memory t, bytes32 id) = _rejected();
+        (bytes32 digest, bytes memory signature) = _readToken(address(vault), id, BUYER_PK);
+        assertEq(vault.isValidSignature(digest, signature), MAGIC);
+        uint256 live = vm.snapshotState();
+        uint256 grantId = vault.grantOf(buyer);
+        wallet.execute(address(vault), abi.encodeCall(vault.setPaused, (grantId, true, "")));
+        assertTrue(vault.isValidSignature(digest, signature) != MAGIC, "a paused agent");
+        vm.revertToState(live);
+        vm.warp(block.timestamp + 30 days);
+        rules.triggerRefund(t);
+        (digest, signature) = _readToken(address(vault), id, BUYER_PK);
+        assertEq(vault.isValidSignature(digest, signature), MAGIC, "refunded, not closed");
+        vm.prank(seller);
+        module.close(t);
+        assertTrue(vault.isValidSignature(digest, signature) != MAGIC, "closed");
+    }
+
     /// A child vault's deal answers to the owner at the top, not to the agent that holds the child.
     function test_aChildVaultsDeal_theTopOwnerApproves_theAgentAboveMayNot() public {
         uint256 grant = vault.grantOf(buyer);

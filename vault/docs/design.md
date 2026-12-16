@@ -725,7 +725,7 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 - **What changes for an owner who delegates through a middle key.** With the 0.8 module, the key of a grant above the agent's could sign a settlement that pays the seller. Here it cannot. That owner does one of three things: signs with the vault's own principal key; lets the deal return the price and has the agent buy again on new terms; or, when the owner is a passkey wallet or another contract, approves by transaction (section 22).
 - **The tests:** `test/redteam/PrincipalOnly.t.sol`, and the random deals of `test/invariant/HoldbackHandler.sol`, which now reject with a grace period and try to pay the seller with every key.
 
-**Known limits** (`audit/readiness.md`, K-28 to K-32):
+**Known limits** (`audit/readiness.md`, K-28 to K-33):
 - **The guard is not a guard on paying the seller.** Before a decision the agent can still accept a delivery early, which pays the seller the whole price, within the caps. An agent and a seller that work together can use that path in place of a settlement. What bounds the loss is the grant's limits and its seller list. A delivery returned for cure counts as such a delivery until `deliverBy`.
 - A principal that is a contract, such as a passkey wallet, approves its two rows by transaction (section 22). It still needs the agent's live signature beside the approval.
 - The agent agrees to the terms, so it agrees to the grace period, as it already agrees to every deadline. Nothing in the vault bounds how long a hold may last.
@@ -761,7 +761,7 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
 
 **What it does not cover.** The page composes what the passkey signs, as for every approval there. A false page could pay only that deal's seller, and at most that deal's price. No hash can say whether the file opens; only the judges' reasons can.
 
-**A private deal's reasons.** `readMessage` lets the vault ask an operator for its own private deal, beside its live agent's signature. The operators take only an ordinary key's signature today, so until they ask the vault too, the page says that it cannot read the reason and that the work may not open.
+**A private deal's reasons.** `readMessage` lets the vault ask an operator for its own private deal, beside its live agent's signature. The operators take only an ordinary key's signature today, so until they ask the vault too, the page says that it cannot read the reason and that the work may not open. The vault answers only while it has the deal open: once anyone closes an ended deal, it can read no more.
 
 **Red team (2026-12-16, first pass).** No way was found to make, change, redirect or reuse an approval in the contract. Four Medium, eight Low and one Info finding, all but one in the page and its server, are fixed or answered; the attacks are kept in `apps/test-ramp/src/owner-decides.attack.unit.test.ts`. One approval for each deal came from it.
 
