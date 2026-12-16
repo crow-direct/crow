@@ -35,6 +35,7 @@ export interface PackOptions {
   out: string;
   data?: string;
   links?: string;
+  signLinks?: (names: string) => string[];
   references?: string[];
   fetch?: typeof fetch;
   say?: (line: string) => void;
@@ -43,37 +44,54 @@ export interface PackOptions {
   readMs?: number;
 }
 
+export interface Refused {
+  path: string;
+  why: string;
+}
+
 export interface FolderFiles {
   files: FileSource[];
   bytes: number;
   left: string[];
 }
 
-export function filesIn(folder: string): FolderFiles {
+export const safePath = (path: string) => path.split('/').map((part) => part.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+|\.+$/g, '') || '_').join('/');
+
+export function scanFolder(folder: string): FolderFiles & { refused: Refused[] } {
   if (kindAt(folder) === 'none' || !statSync(folder).isDirectory()) throw new Stop(`${plain(folder)} is not a folder`);
   const files: FileSource[] = [];
   const left: string[] = [];
-  const bad: string[] = [];
+  const refused: Refused[] = [];
+  const byLower = new Map<string, string>();
   const walk = (at: string, prefix: string) => {
     for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = `${prefix}${entry.name}`;
       const full = join(at, entry.name);
+      const refuse = (why: string) => void refused.push({ path, why });
       if (entry.name.startsWith('.')) left.push(path);
       else if (entry.isDirectory()) walk(full, `${path}/`);
-      else if (!entry.isFile()) bad.push(`${path} is a link or a device, not a file`);
+      else if (!entry.isFile()) refuse('is a link or a device, not a file: put a copy of the file there');
       else {
         const fault = packedPathFault(path);
         const bytes = statSync(full).size;
-        if (fault) bad.push(`${path}: ${fault}`);
-        else if (bytes === 0) bad.push(`${path} is empty`);
+        const twin = byLower.get(path.toLowerCase());
+        byLower.set(path.toLowerCase(), path);
+        if (fault) refuse(`${fault.startsWith('a path is relative') ? 'a name may hold only letters (A to Z), digits, ".", "_" and "-", and may not start or end with "."' : fault}: rename it, for example to ${safePath(path)}`);
+        else if (twin !== undefined) refuse(`differs from ${twin} only by capital letters: rename one of them`);
+        else if (bytes === 0) refuse('is empty: remove it, or put something in it');
         else files.push({ path, bytes, open: () => createReadStream(full) });
       }
     }
   };
   walk(folder, '');
-  if (bad.length > 0) throw new Stop(`rename or remove these, then run this again: ${bad.slice(0, 10).map(plain).join('; ')}${bad.length > 10 ? `; and ${bad.length - 10} more` : ''}`);
-  if (files.length === 0) throw new Stop(`${plain(folder)} holds no file to pack`);
-  return { files, bytes: files.reduce((n, f) => n + f.bytes, 0), left };
+  return { files, bytes: files.reduce((n, f) => n + f.bytes, 0), left, refused };
+}
+
+export function filesIn(folder: string): FolderFiles {
+  const { refused, ...found } = scanFolder(folder);
+  if (refused.length > 0) throw new Stop(`nothing was packed. Fix these, then run this again: ${refused.slice(0, 10).map(({ path, why }) => plain(/^(a (path|name)|differs)/.test(why) ? `${path}: ${why}` : `${path} ${why}`)).join('; ')}${refused.length > 10 ? `; and ${refused.length - 10} more` : ''}`);
+  if (found.files.length === 0) throw new Stop(`${plain(folder)} holds no file to pack`);
+  return found;
 }
 
 export function fitProblems(found: Pick<FolderFiles, 'files' | 'bytes'>, { acceptance, check, format, timing }: FileTerms): string[] {
@@ -242,7 +260,7 @@ async function sameFiles(found: FolderFiles, list: PackedList): Promise<boolean>
   return true;
 }
 
-async function lookBack(terms: FileTerms, text: string, send: typeof fetch, waitMs: number, readMs: number): Promise<{ results: Map<string, FilesResult> } | { results: null; why: string; held: number; answered: boolean }> {
+export async function lookBack(terms: FileTerms, text: string, send: typeof fetch, waitMs = 2_000, readMs = ADJUDICATOR_READ_MS): Promise<{ results: Map<string, FilesResult> } | { results: null; why: string; held: number; answered: boolean }> {
   const fetching = new FilesFetch(terms.acceptance.deterministicChecks, text);
   const read = httpsFileStore(send);
   for (let look = 1; ; look++) {
@@ -287,7 +305,7 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
   const send = o.fetch ?? fetch;
   const waitMs = o.waitMs ?? 2_000;
   const terms = readFileTerms(o.terms);
-  const links = o.links === undefined ? [] : uploadLinks(textOf(o.links));
+  let links = o.links === undefined ? [] : uploadLinks(textOf(o.links));
   if (o.links !== undefined && links.length === 0) throw new Stop(`${plain(o.links)} holds no link`);
   const out = resolve(o.out);
   const found = filesIn(o.folder);
@@ -319,6 +337,7 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
     say('Nothing was uploaded.');
     return before.exitCode === 1 ? 1 : 2;
   }
+  if (o.signLinks) links = uploadLinks(o.signLinks(textOf(join(out, 'pieces.txt'))).join('\n'));
   if (links.length === 0 && fresh) {
     say(`Next: send ${plain(join(out, 'pieces.txt'))} to the owner of the store and ask for one upload link per name. It holds no key. Then run the same command again with --links <links file>. If you upload the files in ${plain(join(out, 'pieces'))} yourself, run it again without --links.`);
     return 2;

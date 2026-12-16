@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { command, isMain } from '../../examples/entry.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { checkDraw, judgeLists, readSignedVerdict, sha256, verifySignedVerdict, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
 import { judgeLines, MEANS, row, standIns, WORDS } from './show.ts';
 
+const inDownload = Object.hasOwn(globalThis, 'crowEntry');
 const USAGE = [
-  'verdict:check: check a signed verdict file on this computer. It sends nothing and needs no service.',
-  'usage: pnpm verdict:check <file> [--judge <address>] [--work <file>]',
+  'check a signed verdict file on this computer. It sends nothing and needs no service.',
+  `usage: ${inDownload ? command('verdict-check', import.meta.url) : 'pnpm verdict:check'} <file> [--judge <address>] [--work <file>]`,
   '  --judge  the address you expect to have judged; the check fails when it is another one',
   '  --work   the work itself; the check fails when it is not the work that was judged',
 ].join('\n');
@@ -38,7 +39,7 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
       ...yes("the judge fixed its panel's seed before the seller signed the work"),
       ...yes('the judge signed this outcome and this record, and neither has changed since'),
       ...(draw.state === 'matches' ? yes(draw.seats < draw.pool ? `these ${draw.seats} judges are the ones the seed gives` : `the same ${draw.seats} judges sit on every panel, and these are they`) : []),
-      ...(draw.state === 'unknown_registry' ? row('not checked', "whether these are the right judges: this copy of the repository does not hold the judge list the terms name") : []),
+      ...(draw.state === 'unknown_registry' ? row('not checked', "whether these are the right judges: this copy of the tool does not hold the judge list the terms name") : []),
       ...(o.work ? yes('the work you gave is the work that was judged') : row('not checked', 'which work was judged: pass it with --work')),
       ...(o.judge ? yes('the judge is the one you expected') : row('not checked', `who the judge is: compare ${terms.adjudicator} with the address it publishes, or pass it with --judge`)),
       '',
@@ -89,4 +90,4 @@ export async function main(args: string[]): Promise<number> {
   return r.ok ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(await main(process.argv.slice(2)));
+if (isMain(import.meta.url, 'verdict-check')) process.exit(await main(process.argv.slice(2)));
