@@ -6,13 +6,14 @@ import { fileListIn, FilesFetch, filesProblem, filesWindowSec, httpsFileStore, t
 import { plain } from '@holdback/testkit';
 import { checkDelivery } from './check-delivery.ts';
 import { command, isMain } from './entry.ts';
-import { count, eachAtOnce, hexOf, kindAt, pause, PIECE_READ_MS, readFileTerms, Stop, textOf, writeNew, type FileTerms } from './files-kit.ts';
+import { count, eachAtOnce, hexOf, kindAt, pause, readFileTerms, Stop, textOf, writeNew, type FileTerms } from './files-kit.ts';
 import { helpAsked } from './help.ts';
 
 export const PIECE_BYTES = 1_048_576;
 const UPLOAD_MS = 120_000;
 const UPLOAD_TRIES = 5;
 const LOOKS = 3;
+const ADJUDICATOR_READ_MS = 10_000;
 export const LEAST_WINDOW_SEC = 120;
 
 const usageOf = (me: string) =>
@@ -36,6 +37,7 @@ export interface PackOptions {
   say?: (line: string) => void;
   now?: () => number;
   waitMs?: number;
+  readMs?: number;
 }
 
 export interface FolderFiles {
@@ -205,13 +207,13 @@ async function sameFiles(found: FolderFiles, list: PackedList): Promise<boolean>
   return true;
 }
 
-async function lookBack(terms: FileTerms, text: string, send: typeof fetch, waitMs: number): Promise<Map<string, FilesResult> | string> {
+async function lookBack(terms: FileTerms, text: string, send: typeof fetch, waitMs: number, readMs: number): Promise<Map<string, FilesResult> | string> {
   const fetching = new FilesFetch(terms.acceptance.deterministicChecks, text);
   const read = httpsFileStore(send);
   for (let look = 1; ; look++) {
-    const step = await fetching.advance(read, { readTimeoutMs: PIECE_READ_MS, signal: new AbortController().signal });
+    const step = await fetching.advance(read, { readTimeoutMs: readMs, signal: new AbortController().signal });
     if (step.kind === 'settled') return step.results;
-    if (look === LOOKS) return step.kind === 'no-answer' ? 'a store the terms name does not answer' : step.detail;
+    if (look === LOOKS) return step.kind === 'no-answer' ? `a store the terms name does not serve a piece within ${readMs / 1000} s, the time an adjudicator gives it` : step.detail;
     await pause(waitMs);
   }
 }
@@ -265,7 +267,7 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
     say(`Uploaded to ${plain(link.host)}: ${count(due.length)} pieces now, ${count(list.value.pieces.length)} in all.`);
   }
 
-  const seen = await lookBack(terms, text, send, waitMs);
+  const seen = await lookBack(terms, text, send, waitMs, o.readMs ?? ADJUDICATOR_READ_MS);
   if (typeof seen === 'string') {
     rmSync(sentFile, { force: true });
     say(`Do not deliver yet: ${plain(seen)}. The stores are ${terms.check.stores.map(plain).join(' and ')}. Run the same command again: it sends every piece again and looks once more.`);
@@ -273,8 +275,13 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
   }
   const checked = checkDelivery({ terms: o.terms, file: deliveryFile, files: seen });
   for (const line of checked.lines) say(line);
-  if (checked.exitCode === 0) say(`Ready. Deliver this file before ${plain(String(terms.timing['deliverBy']))}: ${plain(deliveryFile)}`);
-  return checked.exitCode;
+  if (checked.exitCode !== 0) return checked.exitCode;
+  if ((o.now ?? Date.now)() >= deliverBy) {
+    say(`Too late: deliverBy (${plain(String(terms.timing['deliverBy']))}) passed while the files were sent.`);
+    return 2;
+  }
+  say(`Ready. Deliver this file before ${plain(String(terms.timing['deliverBy']))}: ${plain(deliveryFile)}`);
+  return 0;
 }
 
 export async function main(argv: readonly string[], env: Record<string, string | undefined> = process.env): Promise<number> {

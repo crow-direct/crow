@@ -170,6 +170,19 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     expect((await pack()).code).toBe(0);
   });
 
+  it('is not ready when a store is slower than an adjudicator waits, or deliverBy passes on the way', async () => {
+    ready();
+    const slow = ((input: string, init?: RequestInit) => (init?.method === 'PUT' ? viaLocal(input, init) : new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(new Error('late')))))) as typeof fetch;
+    const late = await pack({ fetch: slow, readMs: 20 });
+    expect(late.code).toBe(2);
+    expect(late.said).toContain('does not serve a piece within 0.02 s');
+    let reads = 0;
+    const passed = await pack({ now: () => (reads++ === 0 ? now() : T) });
+    expect(passed.code).toBe(2);
+    expect(passed.said).toContain('Too late: deliverBy');
+    expect(passed.said).not.toContain('Ready.');
+  });
+
   it('leaves the upload to the seller when it has no link, then checks it', async () => {
     ready();
     const first = await pack({ links: [] });

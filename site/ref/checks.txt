@@ -187,7 +187,7 @@ A complete commitment with these checks, the full report schema and an optional 
 Two commands do this work in a clone of the repository, after `pnpm install && pnpm build`:
 
 - **Seller, before signing:** `node examples/pack-files.ts plan <folder> [<terms.json>]` prints the `maxFiles`, `maxBytes` and judging times the folder needs, and says whether the terms fit.
-- **Seller, to deliver:** `node examples/pack-files.ts <terms.json> <folder> <new output folder> --data <work.json>` encrypts the files, uploads them, fetches them back as the adjudicator will, and writes `delivery.json`, which is `work.json` plus the list. It refuses terms the files do not fit. Deliver that file only on exit 0. After a stop, run it again: it sends only what is missing.
+- **Seller, to deliver:** `node examples/pack-files.ts <terms.json> <folder> <new output folder> --data <work.json>` encrypts the files, uploads them, fetches them back as the adjudicator will, and writes `delivery.json`, which is `work.json` plus the list. It refuses terms the files do not fit. On exit 0, deliver that file with `node examples/seal.ts <terms.json> <delivery.json>`. After a stop, run it again: it sends only what is missing.
 - **Upload links.** Set `HOLDBACK_UPLOAD_LINKS` in the environment to one link per store. The command sends `PUT <link path><SHA-256 in hex>?<link query>`, and needs no right to read, list or delete. Anyone who has the link can upload with it. Without a link it leaves the upload to you, and the second run checks it.
 - **Buyer, after payment:** `node examples/open-files.ts <terms.json> <delivery.json> <new folder>` fetches the pieces, opens them and writes the files only if every one matches the list. Do it soon: a store keeps pieces for a limited time.
 
