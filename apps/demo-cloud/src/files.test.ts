@@ -190,6 +190,22 @@ describe("the files check on Crow's hosted judges (crow#1309)", () => {
     expect([h.asked.length, await d.state()]).toEqual([UNFINISHED_FETCHES, 'FallbackJudging']);
   });
 
+  it('pays a whole delivery when the storage refuses to clear the count', async () => {
+    const h = await host();
+    const seller = await h.agent(sellerKey);
+    const d = await h.sold(seller);
+    const { pieces, text } = await packed();
+    for (const [k, p] of pieces) h.store.set(k, p);
+    const remove = h.storage.delete.bind(h.storage);
+    vi.spyOn(h.storage, 'delete').mockImplementation(async (keys) => {
+      if (keys.some((k) => k.startsWith('fs:'))) throw new Error('storage is busy');
+      return remove(keys);
+    });
+    await seller.deliver(d.terms, text);
+    await h.fire(Date.now() + MINUTE);
+    expect([h.asked.length, await d.state()]).toEqual([pieces.size, 'Released']);
+  });
+
   it('a fetch the server died in once starts again, and the deal is paid', async () => {
     const h = await host();
     const seller = await h.agent(sellerKey);

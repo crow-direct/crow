@@ -123,7 +123,7 @@ export async function runDeal(d: Desk, kind: Kind, o: { flight: string; work: st
     return {
       id: deal.id,
       state: end.escrowState,
-      decidedBy: record?.role ?? 'no judge: the deadlines',
+      decision: record && record.aggregate.decision !== 'cure' ? `${record.aggregate.decision} by the ${record.role} judge` : 'none: the deadlines ended it',
       secondsAfterDelivery: sec(Date.now() - sent),
       ...(kind === 'missing' ? { secondsAfterDeliverBy: sec(Date.now() - by) } : {}),
       ...(arrived ? { secondsAfterTheMissingPiece: sec(Date.now() - arrived) } : {}),
@@ -133,4 +133,5 @@ export async function runDeal(d: Desk, kind: Kind, o: { flight: string; work: st
   }
 }
 
-export const expected = (kind: Kind) => (kind === 'missing' ? 'Refunded' : 'Released');
+export const expected = (kind: Kind) => (kind === 'missing' ? { state: 'Refunded', decision: 'reject by the primary judge' } : { state: 'Released', decision: 'accept by the primary judge' });
+export const asExpected = (kind: Kind, r: { state: string; decision: string }) => r.state === expected(kind).state && r.decision === expected(kind).decision;

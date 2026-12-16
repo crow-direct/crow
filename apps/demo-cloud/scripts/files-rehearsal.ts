@@ -10,7 +10,7 @@ import { generatePrivateKey } from 'viem/accounts';
 import { packFiles } from '@holdback/core/crypto';
 import { FILES_LIMITS } from '@holdback/judgment';
 import { Agent } from '../../../examples/agent.ts';
-import { bytesOf, fileOffer, flight, KINDS, MAX_BYTES, runDeal, SIZES, view, WINDOW_SEC, type Desk, type Offered } from './files-deals.ts';
+import { asExpected, bytesOf, fileOffer, flight, KINDS, MAX_BYTES, runDeal, SIZES, view, WINDOW_SEC, type Desk, type Offered } from './files-deals.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -184,7 +184,7 @@ for (const kind of KINDS) {
         await meter.settle();
       },
     });
-    return { ...r, secondsFetching: kind === 'complete' ? fetchSec() : undefined, pieces: reads.length };
+    return { ...r, asExpected: asExpected(kind, r as { state: string; decision: string }), secondsFetching: kind === 'complete' ? fetchSec() : undefined, pieces: reads.length };
   });
 }
 

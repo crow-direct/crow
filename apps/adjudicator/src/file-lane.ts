@@ -78,10 +78,14 @@ export class FileLane {
         entry.state = { kind: 'given-up' };
         return;
       }
-      await this.#fetch(entry, at, notBefore);
-      await starts?.end(entry.id);
     } catch {
       entry.state = { kind: 'no-answer' };
+      return;
+    }
+    try {
+      if (entry.fetch) await this.#fetch(entry, at, notBefore);
+    } finally {
+      await starts?.end(entry.id).catch(() => undefined);
     }
   }
 

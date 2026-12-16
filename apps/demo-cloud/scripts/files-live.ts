@@ -7,7 +7,7 @@ import { Agent } from '../../../examples/agent.ts';
 import { SEPOLIA } from '../../../examples/deployments.ts';
 import { linksFor } from '../../../examples/upload-links.ts';
 import { pinOf } from '../../../examples/verify.ts';
-import { bytesOf, expected, fileOffer, flight, KINDS, runDeal, SIZES, view, type Desk, type Kind } from './files-deals.ts';
+import { asExpected, bytesOf, expected, fileOffer, flight, KINDS, runDeal, SIZES, view, type Desk, type Kind } from './files-deals.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -91,7 +91,8 @@ try {
   const r = await runDeal({ ...desk, seller: await member(agent(sellerKey as `0x${string}`)) }, kind as Kind, { flight: flight(join(work, 'flight'), of), work, deliverWithinSec: of === 'small' ? 480 : 900, fundWithinSec: 300, lateSec: 120 });
   console.log(JSON.stringify(r, null, 2));
   rmSync(work, { recursive: true, force: true });
-  finish(r.state === expected(kind as Kind) && r.decidedBy === 'primary', `the deal ended ${r.state}, decided by ${r.decidedBy}. Expected: ${expected(kind as Kind)}, decided by primary.`);
+  const want = expected(kind as Kind);
+  finish(asExpected(kind as Kind, r as { state: string; decision: string }), `the deal ended ${r.state} (decision: ${r.decision}). Expected: ${want.state} (decision: ${want.decision}).`);
 } catch (e) {
   rmSync(work, { recursive: true, force: true });
   finish(false, `the run broke off: ${(e as Error).message}. An open deal ends by itself at its deadlines and returns the buyer's test tokens.`);
