@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { plain } from '../../examples/goal-kit.ts';
 import {
   draftTerms, fileFor, judgeLists, judgeOf, OUTSIDE_FACTS_ADVICE, outsideFacts, parseVerdictTerms, postTerms, postWork, preflightDelivery, readVerdicts, readVerdictTerms, Refused, sendTo, sha256, Side, signTermsAs, validateRubric, verdictTermsId, verifyVerdictTerms,
@@ -55,6 +56,45 @@ export const SAMPLE_REQUEST = {
 
 class Stop extends Error {}
 
+const ANCHORS = { '0': 'Not met', '2': 'Partly met', '4': 'Fully met' };
+const MAX_WORK_CHARS = 4000;
+const shownWhole = (text: string) => {
+  const spaced = text.replace(/[\r\n\t]/g, ' ');
+  return plain(spaced, Infinity) === spaced;
+};
+
+function firstDifference(a: unknown, b: unknown, at = ''): string | undefined {
+  if (isDeepStrictEqual(a, b)) return undefined;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return at;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const found = firstDifference((a as Json)[k], (b as Json)[k], at ? `${at}.${k}` : k);
+    if (found !== undefined) return found;
+  }
+  return at;
+}
+
+function hiddenText(v: unknown, at = ''): string | undefined {
+  if (typeof v === 'string') return shownWhole(v) ? undefined : at;
+  if (typeof v !== 'object' || v === null) return undefined;
+  for (const [k, x] of Object.entries(v)) {
+    const found = shownWhole(k) ? hiddenText(x, at ? `${at}.${k}` : k) : at;
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+export function unshown(t: VerdictTerms, alone: boolean): string | undefined {
+  const { deliverable: d, acceptance: a } = t;
+  const own = {
+    deliverable: { kind: 'document', description: d.description, format: d.format, salt: d.salt, ...(alone ? { notes: ALONE_NOTE } : {}) },
+    acceptance: { deterministicChecks: a.deterministicChecks, rubric: { passThreshold: a.rubric.passThreshold, criteria: a.rubric.criteria.map((c, i) => ({ id: `c${i + 1}`, description: c.description, weight: c.weight, anchors: ANCHORS })) }, salt: a.salt },
+  };
+  const other = firstDifference({ deliverable: d, acceptance: a }, own);
+  if (other !== undefined) return `"${plain(other, 120)}" is not as this tool writes it`;
+  const hidden = hiddenText({ deliverable: d, acceptance: a });
+  return hidden === undefined ? undefined : `"${plain(hidden, 120)}" holds characters a screen does not show`;
+}
+
 export interface Io {
   send: Send;
   api: string;
@@ -104,6 +144,9 @@ export function requestFrom(v: unknown): Request {
   if (unknown.length) return bad(`it has a field this tool does not know, "${plain(unknown[0], 60)}"`);
   const { work, format, criteria, passMark, checks = [], attempts = 1, hours = 24 } = v;
   if (typeof work !== 'string' || work.trim() === '') return bad('"work" must say what the file must be');
+  if (work.length > MAX_WORK_CHARS) return bad(`"work" has ${count(work.length)} characters, and the judges take at most ${count(MAX_WORK_CHARS)}`);
+  const hidden = hiddenText(v);
+  if (hidden !== undefined) return bad(`"${plain(hidden, 120)}" holds characters a screen does not show, so the other person could not see what they sign`);
   if (work === SAMPLE_REQUEST.work) return bad('it still holds the example text: write what the file must be in "work"');
   if (!FORMATS.includes(format as never)) return bad(`"format" must be one of ${FORMATS.join(', ')}. The judges read text only, so no photo, video, PDF or archive`);
   if (!Array.isArray(criteria) || !criteria.every((c) => isRecord(c) && typeof c['text'] === 'string' && c['text'].trim() !== '' && Number.isInteger(c['weight']))) return bad('"criteria" must be a list of {"weight": <whole number>, "text": "<what the judges score>"}');
@@ -116,7 +159,7 @@ export function requestFrom(v: unknown): Request {
   if (!Number.isInteger(hours) || (hours as number) < 1) return bad('"hours" must be a whole number, 1 or more');
   const rubric = {
     passThreshold: criteria.length === 0 ? 0 : (passMark as number),
-    criteria: criteria.map((c, i) => ({ id: `c${i + 1}`, description: c.text as string, weight: c.weight as number, anchors: { '0': 'Not met', '2': 'Partly met', '4': 'Fully met' } })),
+    criteria: criteria.map((c, i) => ({ id: `c${i + 1}`, description: c.text as string, weight: c.weight as number, anchors: ANCHORS })),
   };
   const fault = validateRubric(rubric);
   if (fault) return bad(fault.startsWith('passThreshold') ? '"passMark" must be a whole number from 0 to 400, in hundredths: 300 is 3.00 of 4' : fault);
@@ -157,21 +200,23 @@ export function noticeLines(judge: Pick<Judge, 'registryHash' | 'judges'>): stri
   ];
 }
 
-function termsLines(t: VerdictTerms): string[] {
+function termsLines(t: VerdictTerms, final = true): string[] {
   const { rubric, deterministicChecks } = t.acceptance;
   const facts = outsideFacts({ description: t.deliverable.description, acceptance: t.acceptance as never });
   return [
     '',
     'THE TERMS',
-    ...t.deliverable.description.split('\n').flatMap((l, i) => row(i ? '' : 'The file', l)),
-    ...row('Format', t.deliverable.format),
-    ...(deterministicChecks.length ? deterministicChecks.flatMap((c, i) => row(i ? '' : 'Checks', JSON.stringify(c))) : row('Checks', 'none')),
-    ...rubric.criteria.flatMap((c, i) => row(i ? '' : 'Judges score', `weight ${c.weight}: ${c.description}`)),
+    ...t.deliverable.description.split('\n').flatMap((l, i) => row(i ? '' : 'The file', l, Infinity)),
+    ...row('Format', `${t.deliverable.kind}, ${t.deliverable.format}`),
+    ...(deterministicChecks.length ? deterministicChecks.flatMap((c, i) => row(i ? '' : 'Checks', JSON.stringify(c), Infinity)) : row('Checks', 'none')),
+    ...rubric.criteria.flatMap((c, i) => row(i ? '' : 'Judges score', `weight ${c.weight}: ${c.description}`, Infinity)),
+    ...(rubric.criteria.length ? row('Scores', Object.entries(ANCHORS).map(([n, what]) => `${n} is "${what}"`).join(', ')) : []),
     ...(rubric.criteria.length ? row('Pass mark', mark(rubric.passThreshold)) : row('Judges', 'none run: the checks decide')),
     ...row('Attempts', `${t.attempts}, until ${t.workBy}`),
     ...row('Judge', t.adjudicator),
     ...row('Buyer', t.buyer),
     ...row('Seller', t.seller),
+    ...(!final ? [] : row('Signed too', `the judge's rules ${t.policyHash} and list of models ${t.registryHash}; the keys the verdict is sealed to, ${t.buyerEncryptionPublicKey} (buyer) and ${t.sellerEncryptionPublicKey} (seller); and the random numbers ${t.nonce}, ${t.deliverable.salt} and ${t.acceptance.salt}`)),
     ...(t.deliverable.notes === undefined ? [] : row('Note', t.deliverable.notes)),
     ...facts.flatMap((f) => row('Warning', `${f.where}: ${f.why}.`)),
     ...(facts.length ? row('', OUTSIDE_FACTS_ADVICE) : []),
@@ -208,7 +253,7 @@ const ALONE = 'ONE PERSON, BOTH KEYS. You are trying it alone, so the verdict sh
 const PAIR = (role: Role) => `TWO PEOPLE. You are the ${role}, and you hold the ${role}'s key only. The other person holds theirs.`;
 const modeLine = (t: VerdictTerms, role: Role) => {
   const mine = new Set(heldKeys().map((h) => h.side.address));
-  return madeAlone({ terms: t }) || (mine.has(t.buyer) && mine.has(t.seller)) ? ALONE : PAIR(role);
+  return madeAlone({ terms: t }) === true || (mine.has(t.buyer) && mine.has(t.seller)) ? ALONE : PAIR(role);
 };
 
 interface TermsFile {
@@ -270,7 +315,15 @@ async function draft(request: string, path: string, buyerOf: () => Pick<Side, 'a
   } };
 }
 
-async function saveVerdicts(side: Side, f: TermsFile, io: Io, clock: () => number, work?: Uint8Array): Promise<number> {
+function saveNew(name: string, value: unknown): string {
+  for (let n = 1; ; n++) {
+    const path = n === 1 ? `${name}.json` : `${name}-${n}.json`;
+    if (!existsSync(path)) return (save(path, value), path);
+    if (lstatSync(path).isFile() && readFileSync(path, 'utf8') === `${JSON.stringify(value, null, 2)}\n`) return path;
+  }
+}
+
+async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clock: () => number, work?: Uint8Array): Promise<number> {
   const wait = work && sha256(work);
   const id = verdictTermsId(f.terms);
   const end = Date.now() + (io.forMs ?? 300_000);
@@ -287,14 +340,13 @@ async function saveVerdicts(side: Side, f: TermsFile, io: Io, clock: () => numbe
   let ok = true;
   for (const d of view.verdicts) {
     const file: SignedVerdictFile = await fileFor(side, f.terms, { post: { terms: undefined as never, signatures: f.signatures as never }, acceptance: view.acceptance }, view, d.work.workSha256);
-    const name = `verdict-${id.slice(2, 10)}-attempt-${d.verdict.attempt}.json`;
-    const checked = await checkFile(file, { judge: f.terms.adjudicator, ...(work && d.work.workSha256 === wait ? { work } : {}) });
+    const checked = await checkFile(file, { ...(f.terms.adjudicator === judge ? { judge } : {}), ...(work && d.work.workSha256 === wait ? { work } : {}) });
     if (!checked.ok) {
       ok = false;
       all(io, checked.lines);
       continue;
     }
-    if (!existsSync(name)) save(name, file);
+    const name = saveNew(`verdict-${id.slice(2, 10)}-attempt-${d.verdict.attempt}`, file);
     io.say('');
     all(io, checked.lines);
     io.say('');
@@ -313,7 +365,7 @@ async function sendWork(seller: Side, f: TermsFile, judge: Judge, now: number, w
   const receipt = await postWork(io.send, seller, f.terms, accepted, work);
   io.say('');
   io.say(receipt.state === 'decided' ? 'These judges already decided on this same file, so this is the first verdict again. No attempt was used.' : 'Sent, encrypted to the judge.');
-  return saveVerdicts(seller, f, io, clock, work);
+  return saveVerdicts(seller, f, judge.adjudicator, io, clock, work);
 }
 
 async function run(argv: readonly string[], io: Io): Promise<number> {
@@ -354,7 +406,7 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     if (!d.file.ok) return (all(io, d.file.lines), 1);
     const terms = d.make();
     io.say(PAIR('seller'));
-    all(io, [...noticeLines(d.judge), ...termsLines(terms).filter((l) => yes || !l.startsWith('   Seller')), '', 'THE FILE', ...d.file.lines]);
+    all(io, [...noticeLines(d.judge), ...termsLines(terms, yes).filter((l) => yes || !l.startsWith('   Seller')), '', 'THE FILE', ...d.file.lines]);
     if (!yes) return stopForYes(io, argv, 'To sign these terms as the seller, run:');
     save('terms.json', { format: 'verdict-terms-1', terms, signatures: { seller: await signTermsAs(keyFor('seller'), terms) } } satisfies TermsFile);
     io.say('');
@@ -368,6 +420,8 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     if (!buyer || buyer.encryptionPublicKey !== f.terms.buyerEncryptionPublicKey) throw new Stop(`these terms name the buyer ${f.terms.buyer}, and that key is not in ${KEYS} here. Run this in the folder where you ran "${ME} card"`);
     const { judge, now } = await service(io);
     mustBeCurrent(f.terms, judge, now);
+    const other = unshown(f.terms, heldKeys().some((h) => h.side.address === f.terms.seller));
+    if (other !== undefined) throw new Stop(`do not sign these terms: ${other}, so this tool cannot show you all you would sign. Ask the seller for terms made with "${ME} offer"`);
     if (f.signatures.buyer !== undefined) return (io.say(`You signed ${plain(a)} already. Send it back to the seller.`), 0);
     io.say(modeLine(f.terms, 'buyer'));
     all(io, [...noticeLines(judge), ...termsLines(f.terms)]);
@@ -395,10 +449,10 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     const f = await termsFileAt(a!, 'both');
     const mine = heldKeys().find((h) => h.side.address === f.terms.buyer || h.side.address === f.terms.seller);
     if (!mine) throw new Stop(`only the two people who signed can read the verdict, and neither key is in ${KEYS} here`);
-    const { now } = await service(io);
+    const { judge, now } = await service(io);
     const skew = now - (io.now ?? Date.now)();
     io.say(modeLine(f.terms, mine.role));
-    return saveVerdicts(mine.side, f, io, () => (io.now ?? Date.now)() + skew);
+    return saveVerdicts(mine.side, f, judge.adjudicator, io, () => (io.now ?? Date.now)() + skew);
   }
   if (name === 'alone' && takes(2)) {
     if (yes && existsSync('terms.json')) throw new Stop('terms.json is there already: to send the same file again use "send", or move it away for new terms');
@@ -407,7 +461,7 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     if (!d.file.ok) return (all(io, d.file.lines), 1);
     const terms = d.make();
     io.say(ALONE);
-    all(io, [...noticeLines(d.judge), ...termsLines(terms).filter((l) => yes || !/^ {3}(Buyer|Seller) /.test(l)), '', 'THE FILE', ...d.file.lines]);
+    all(io, [...noticeLines(d.judge), ...termsLines(terms, yes).filter((l) => yes || !/^ {3}(Buyer|Seller) /.test(l)), '', 'THE FILE', ...d.file.lines]);
     if (!yes) return stopForYes(io, argv, 'To sign as both sides and send the file to the judges, run:');
     const f: TermsFile = { format: 'verdict-terms-1', terms, signatures: { seller: await signTermsAs(keyFor('seller'), terms), buyer: await signTermsAs(keyFor('buyer'), terms) } };
     save('terms.json', f);

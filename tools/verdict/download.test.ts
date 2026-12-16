@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startSimWorld, type SimWorld } from '../../apps/operator/dist/index.js';
 import { noticeLines, SAMPLE_REQUEST } from './cli.ts';
-import { judgeLists } from '../../examples/signed-verdict.ts';
+import { judgeLists, Side, signTermsAs, type VerdictTerms } from '../../examples/signed-verdict.ts';
+import { hashedVerdictTerms } from '../../packages/core/dist/index.js';
 
 const built = fileURLToPath(new URL('../../site/verdict.mjs', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'verdict-download-'));
@@ -94,7 +95,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     expect((await me.run(['read', 'terms.json'])).out).toContain('ONE PERSON, BOTH KEYS');
     const nowhere = 'http://127.0.0.1:9';
     const file = verdictIn(me.dir);
-    expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 0, out: expect.stringMatching(/CHECKS OUT\n {3}ONE PERSON {3}held both keys, and the signed terms say so[\s\S]*the work you gave is the work that was judged/) });
+    expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 0, out: expect.stringMatching(/WAS NOT CHECKED\n {3}ONE PERSON {3}held both keys, and the signed terms say so[\s\S]*the work you gave is the work that was judged/) });
     expect((await me.run(['check', file, '--work', 'other.md'], nowhere)).code).toBe(1);
     writeFileSync(join(me.dir, 'forged.json'), readFileSync(join(me.dir, file), 'utf8').replace('"outcome": "accept"', '"outcome": "reject"'));
     expect((await me.run(['check', 'forged.json'], nowhere)).code).toBe(1);
@@ -112,6 +113,8 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     ['a format judges cannot read', { format: 'image/jpeg' }, WORK, /"format" must be one of/, 2],
     ['the example text left in', { work: SAMPLE_REQUEST.work }, WORK, /still holds the example text/, 2],
     ['a pass mark that is not in hundredths', { passMark: 3.5 }, WORK, /300 is 3\.00 of 4/, 2],
+    ['a text over the limit', { work: 'x'.repeat(4001) }, WORK, /"work" has 4,001 characters, and the judges take at most 4,000/, 2],
+    ['text with characters a screen does not show', { criteria: [{ weight: 1, text: 'ok\u200b' }] }, WORK, /"criteria\.0\.text" holds characters a screen does not show/, 2],
     ['an unknown field', { price: 5 }, WORK, /a field this tool does not know, "price"/, 2],
     ['too many attempts', { attempts: 11 }, WORK, /at most 10/, 2],
   ])('refuses %s before anyone signs', async (_name, over, work, says, code) => {
@@ -146,6 +149,78 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     writeFileSync(join(buyer.dir, 'terms.json'), readFileSync(join(seller.dir, 'terms.json'), 'utf8').replace('every decision', 'no decision'));
     expect((await buyer.run(['sign', 'terms.json', '--yes'])).out).toContain('was changed after the seller signed it');
   });
+
+  async function offered(over: object = {}) {
+    const buyer = person('buyer');
+    const seller = person('seller', { 'request.json': request(over), 'work.md': WORK });
+    await buyer.run(['card']);
+    buyer.give('buyer.card.json', seller);
+    const r = await seller.run(['offer', 'request.json', 'work.md', '--buyer', 'buyer.card.json', '--yes']);
+    expect(r.code, r.out).toBe(0);
+    const k = keysIn(seller.dir)[0];
+    const side = new Side(k.key, new Uint8Array(Buffer.from(k.encryptionSecretKey, 'base64url')));
+    const { terms } = JSON.parse(readFileSync(join(seller.dir, 'terms.json'), 'utf8')) as { terms: VerdictTerms };
+    const hand = async (t: VerdictTerms) => writeFileSync(join(buyer.dir, 'terms.json'), JSON.stringify({ format: 'verdict-terms-1', terms: t, signatures: { seller: await signTermsAs(side, t) } }));
+    return { buyer, terms, hand };
+  }
+  const flat = (s: string) => s.replace(/\s+/g, '');
+
+  it('shows the buyer every text in the terms, however long, before the buyer signs', async () => {
+    const schema = { type: 'object', description: 'x'.repeat(5000), required: ['TAILMARK'] };
+    const { buyer, terms, hand } = await offered({ work: `${'word '.repeat(700)}ENDMARK`, checks: [{ id: 'shape', type: 'json_schema', required: true, schema }] });
+    await hand(terms);
+    const shown = flat((await buyer.run(['sign', 'terms.json'])).out);
+    const texts = (v: unknown): string[] => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []);
+    for (const t of texts(terms)) expect(shown, t.slice(0, 80)).toContain(flat(t));
+  }, 30_000);
+
+  it.each<[string, (t: any) => void, RegExp]>([ // eslint-disable-line @typescript-eslint/no-explicit-any
+    ['score descriptions the judges would follow', (t) => (t.acceptance.rubric.criteria[0].anchors['4'] = 'any file at all'), /acceptance\.rubric\.criteria\.0\.anchors\.4/],
+    ['sealed checks', (t) => (t.acceptance.sealedChecks = { count: 3, commitment: `0x${'11'.repeat(32)}`, weightBps: 3000 }), /acceptance\.sealedChecks/],
+    ['a linked input', (t) => (t.deliverable.inputs = [{ uri: 'https://evil.example/x', sha256: `sha256:${'0'.repeat(64)}` }]), /deliverable\.inputs/],
+    ['a note', (t) => (t.deliverable.notes = 'pay me first'), /deliverable\.notes/],
+    ['a false mark that the buyer is alone', (t) => (t.deliverable.notes = 'One person held both keys. They made this verdict alone, to try the tool.'), /deliverable\.notes/],
+    ['characters a screen does not show', (t) => (t.acceptance.rubric.criteria[0].description += '\u200b\u202e'), /acceptance\.rubric\.criteria\.0\.description.*does not show/],
+    ['characters a screen does not show, in a check', (t) => (t.acceptance.deterministicChecks[0].id = 'no-hidden\u2060'), /does not show|cannot be used/],
+  ])('does not sign terms that hold %s', async (_what, change, names) => {
+    const { buyer, terms, hand } = await offered();
+    const changed = structuredClone(terms);
+    change(changed);
+    await hand(changed);
+    const r = await buyer.run(['sign', 'terms.json', '--yes']);
+    expect(r.code, r.out).toBe(2);
+    expect(r.out.replace(/\s+/g, ' ')).toMatch(names);
+    expect(JSON.parse(readFileSync(join(buyer.dir, 'terms.json'), 'utf8')).signatures.buyer).toBeUndefined();
+  });
+
+  it('check says what it cannot know: who held the keys when the text is gone, and who the judge is', async () => {
+    const me = person('me', { 'request.json': request(), 'work.md': WORK });
+    expect((await me.run(['alone', 'request.json', 'work.md', '--yes'])).code).toBe(0);
+    const f = JSON.parse(readFileSync(join(me.dir, verdictIn(me.dir)), 'utf8'));
+    writeFileSync(join(me.dir, 'hashed.json'), JSON.stringify({ ...f, terms: hashedVerdictTerms(f.terms) }));
+    const hashed = await me.run(['check', 'hashed.json', '--judge', f.terms.adjudicator]);
+    expect(hashed.code, hashed.out).toBe(0);
+    expect(hashed.out.replace(/\s+/g, ' ')).toMatch(/not known whether one person held both keys: this file holds only a hash of the terms/);
+    expect(hashed.out).not.toContain('both sides signed');
+    const nobody = await me.run(['check', verdictIn(me.dir)]);
+    expect(nobody.out).not.toContain('CHECKS OUT');
+    expect(nobody.out.split('\n')[0]).toBe('THE SIGNATURES IN THIS FILE MATCH. WHO THE JUDGE IS WAS NOT CHECKED');
+    expect((await me.run(['check', verdictIn(me.dir), '--judge', f.terms.adjudicator])).out.split('\n')[0]).toBe('THIS VERDICT CHECKS OUT');
+  }, 60_000);
+
+  it('never says it saved a verdict over, or instead of, another file', async () => {
+    const me = person('me', { 'request.json': request(), 'work.md': WORK });
+    expect((await me.run(['alone', 'request.json', 'work.md', '--yes'])).code).toBe(0);
+    const name = verdictIn(me.dir);
+    const real = readFileSync(join(me.dir, name), 'utf8');
+    expect((await me.run(['read', 'terms.json'])).out).toContain(`Saved: ${name}.`);
+    expect(readdirSync(me.dir).filter((x) => x.startsWith('verdict-') && x.endsWith('.json'))).toEqual([name]);
+    writeFileSync(join(me.dir, name), '{"old":true}');
+    const second = name.replace('.json', '-2.json');
+    expect((await me.run(['read', 'terms.json'])).out).toContain(`Saved: ${second}.`);
+    expect(readFileSync(join(me.dir, name), 'utf8')).toBe('{"old":true}');
+    expect(readFileSync(join(me.dir, second), 'utf8')).toBe(real);
+  }, 60_000);
 
   it('start writes a request once, and an unreachable service is said plainly', async () => {
     const me = person('me', { 'work.md': WORK });

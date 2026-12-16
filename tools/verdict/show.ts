@@ -3,8 +3,8 @@ import type { SignedVerdictFile } from '../../examples/signed-verdict.ts';
 
 export const WORDS = { accept: 'ACCEPTED', reject: 'REJECTED', inconclusive: 'NOT SETTLED' } as const;
 export const MEANS = {
-  accept: 'the work meets the terms both sides signed',
-  reject: 'the work does not meet the terms both sides signed',
+  accept: 'the work meets the signed terms',
+  reject: 'the work does not meet the signed terms',
   inconclusive: 'the judges did not agree enough to decide, and there is no appeal',
 } as const;
 const REASON: Record<string, string> = { meets_terms: 'meets the terms' };
@@ -12,10 +12,10 @@ const REASON: Record<string, string> = { meets_terms: 'meets the terms' };
 export const mark = (n: number) => `${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')} of 4`;
 export const short = (address: string) => `${address.slice(0, 8)}...${address.slice(-4)}`;
 
-export function wrap(text: string, width = 92): string[] {
+export function wrap(text: string, max = 4000, width = 92): string[] {
   const out: string[] = [];
   let line = '';
-  for (const word of plain(text, 4000).split(/\s+/).filter(Boolean)) {
+  for (const word of plain(text, max).split(/\s+/).filter(Boolean)) {
     if (line && line.length + word.length + 1 > width) {
       out.push(line);
       line = word;
@@ -23,7 +23,7 @@ export function wrap(text: string, width = 92): string[] {
   }
   return line ? [...out, line] : out;
 }
-export const row = (name: string, text: string): string[] => wrap(text).map((l, i) => `   ${(i ? '' : name).padEnd(13)}${l}`);
+export const row = (name: string, text: string, max?: number): string[] => wrap(text, max).map((l, i) => `   ${(i ? '' : name).padEnd(13)}${l}`);
 
 const STATUS: Record<string, string> = { timeout: 'did not answer in time', error: 'could not be reached', abstain: 'gave no usable answer' };
 
@@ -44,6 +44,6 @@ export function judgeLines(f: Pick<SignedVerdictFile, 'record' | 'terms'>): stri
 }
 
 export const ALONE_NOTE = 'One person held both keys. They made this verdict alone, to try the tool.';
-export const madeAlone = (f: Pick<SignedVerdictFile, 'terms'>): boolean => 'deliverable' in f.terms && f.terms.deliverable.notes === ALONE_NOTE;
+export const madeAlone = (f: Pick<SignedVerdictFile, 'terms'>): boolean | 'unknown' => ('deliverable' in f.terms ? f.terms.deliverable.notes === ALONE_NOTE : 'unknown');
 
 export const standIns = (f: Pick<SignedVerdictFile, 'record'>): boolean => f.record.panel.members.some((m) => m.model.startsWith('placeholder-'));
