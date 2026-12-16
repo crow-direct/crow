@@ -10,7 +10,8 @@ const HOUR = 3_600;
 describe.skipIf(!ready).each([
   ['neutrality.chain-clock-behind', -2 * HOUR, 'two hours behind real time, as after a halt'],
   ['neutrality.chain-clock-ahead', HOUR / 2, 'half an hour ahead of real time, the most a sequencer may stamp'],
-])(`%s: the chain's clock runs %i s off${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, (_name, offset, what) => {
+  ['neutrality.rpc-lies-about-the-clock', 0, 'in step, but a node once answers a far-future block 25 minutes ahead'],
+])(`%s: the chain's clock runs %i s off${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, (name, offset, what) => {
   let anvil: EvmWorld;
   let shim: Awaited<ReturnType<typeof estimateShim>>;
   beforeAll(async () => {
@@ -61,6 +62,19 @@ describe.skipIf(!ready).each([
       const late = await offer(40);
       await untilBoth(buyer.agent, late.id, ['AcceptedByAdjudicator'], 30_000);
       expect((await buyer.agent.agreeAndFund(late.terms, 40_000_000n)).escrowState).toBe('Held');
+      if (name === 'neutrality.rpc-lies-about-the-clock') {
+        const honest = chain.publicClient.getBlock;
+        Object.assign(chain.publicClient, {
+          getBlock: async (...a: Parameters<typeof honest>) => {
+            const b = await honest(...a);
+            return { ...b, number: b.number! + 1_000_000n, timestamp: b.timestamp + 1_500n };
+          },
+        });
+        for (const end = Date.now() + 30_000; chain.clockSkewMs() === 0 && Date.now() < end; ) await sleep(50);
+        expect(chain.clockSkewMs()).toBeGreaterThan(1_000_000);
+        await sleep(1_000);
+        Object.assign(chain.publicClient, { getBlock: honest });
+      }
       await untilBoth(buyer.agent, late.id, ['Refunded'], 180_000);
       const last = evm.log().filter((e) => e.commitmentId === late.id).at(-1)!;
       expect(last).toMatchObject({ type: 'settlement.reclaimed', submittedVia: 'demo-op-1' });
@@ -68,7 +82,7 @@ describe.skipIf(!ready).each([
       expect(Date.parse(last.at)).toBeGreaterThanOrEqual(due + 55_000);
       expect(Date.parse(last.at)).toBeLessThan(due + 110_000);
       expect((await evm.stage(late.id as Hex)).stage).toBe('Refunded');
-      expect(errors).toEqual([]);
+      expect(errors.filter((e) => !(name === 'neutrality.rpc-lies-about-the-clock' && /newest block is \d+, below block/.test(e)))).toEqual([]);
     } finally {
       await demo.close();
     }

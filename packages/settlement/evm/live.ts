@@ -111,6 +111,9 @@ export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
 const PINNED_WAITS = [1, 2, 4, 8];
 const CLOCK_SLACK_MS = 5_000;
+const CLOCK_LEAD_MAX_MS = 1_860_000;
+const CLOCK_STALE_MS = 30_000;
+const CLOCK_RUN_ON_MS = 90_000;
 
 interface Pace {
   pollMs: number;
@@ -128,7 +131,7 @@ export function paceOf(blockMs: number, pollMs?: number): Pace {
     const poll = pollMs ?? 2_000;
     return { pollMs: poll, patienceMs: 5 * poll, readWaits: PINNED_WAITS.map((q) => (q * poll) / 4), blockWaits: [poll, poll, poll, poll], rebroadcastMs: 36_000, feeCacheMs: 12_000, headCacheMs: 1_000, minTip: MIN_TIP };
   }
-  const waits = [100, 200, 400, 800, 1_600, 3_200];
+  const waits = [100, 200, 400, 800, 1_200, 1_600, 3_200];
   return { pollMs: pollMs ?? Math.max(250, blockMs), patienceMs: 10_000, readWaits: waits, blockWaits: waits, rebroadcastMs: 6_000, feeCacheMs: 2_000, headCacheMs: blockMs, minTip: GWEI / 1_000n };
 }
 
@@ -300,8 +303,13 @@ export class LiveChain implements EvmChain {
   async readClock(now: () => number = Date.now): Promise<void> {
     if (!this.ownClock) return;
     const b = await this.publicClient.getBlock({ blockNumber: await this.publicClient.getBlockNumber({ cacheTime: 0 }) });
-    if (this.head && b.number < this.head.block) return;
-    this.head = { block: b.number, chainMs: Number(b.timestamp) * 1000, readAt: now() };
+    const readAt = now();
+    const chainMs = Number(b.timestamp) * 1000;
+    if (chainMs - readAt > CLOCK_LEAD_MAX_MS) throw new Error(`a node answers block ${b.number} with a time ${Math.round((chainMs - readAt) / 1000)} s ahead of real time, more than a sequencer may stamp; the reading is not used`);
+    const held = this.head;
+    if (held && b.number < held.block && readAt - held.readAt < CLOCK_STALE_MS) return;
+    this.head = { block: b.number, chainMs, readAt };
+    if (held && b.number < held.block) throw new Error(`the newest block is ${b.number}, below block ${held.block} read ${Math.round((readAt - held.readAt) / 1000)} s ago: one of the two nodes was wrong, or the chain was rewritten. The clock follows the newer reading`);
   }
 
   clockReadAt(): number | null {
@@ -315,8 +323,9 @@ export class LiveChain implements EvmChain {
   }
 
   time(wall: number): number {
+    if (!this.head) return wall;
     const skew = this.clockSkewMs();
-    return skew === 0 ? wall : Math.min(wall + skew, this.head!.chainMs + CLOCK_SLACK_MS);
+    return Math.min(wall + skew, this.head.chainMs + (skew === 0 ? CLOCK_RUN_ON_MS : CLOCK_SLACK_MS));
   }
 
   floor(): bigint {

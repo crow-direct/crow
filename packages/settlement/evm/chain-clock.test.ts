@@ -47,6 +47,33 @@ describe("a chain with a sequencer sets the operators' clock (crow#1147, crow-sp
     expect(chain.time(T0 + 600 * SEC)).toBe(T0);
   });
 
+  it('a chain in step whose node then stops answering runs on at most 90 s past the newest block (red team, F3)', async () => {
+    const { chain } = clocked();
+    await chain.readClock(() => T0);
+    expect(chain.time(T0 + 60 * SEC)).toBe(T0 + 60 * SEC);
+    expect(chain.time(T0 + 7_200 * SEC)).toBe(T0 + 90 * SEC);
+  });
+
+  it('a far-future block number holds the clock for 30 s at most, and the recovery is reported (red team, F1)', async () => {
+    const { chain, head } = clocked();
+    Object.assign(head, { number: 1_000_000n, timestamp: BigInt(T0 / SEC + 60) });
+    await chain.readClock(() => T0);
+    Object.assign(head, { number: 110n, timestamp: BigInt(T0 / SEC + 10) });
+    await chain.readClock(() => T0 + 10 * SEC);
+    expect(chain.clockSkewMs()).toBe(60 * SEC);
+    Object.assign(head, { number: 130n, timestamp: BigInt(T0 / SEC + 31) });
+    await expect(chain.readClock(() => T0 + 31 * SEC)).rejects.toThrow(/newest block is 130, below block 1000000/);
+    expect(chain.time(T0 + 31 * SEC)).toBe(T0 + 31 * SEC);
+  });
+
+  it('a time further ahead than a sequencer may stamp is refused, and the last reading stands (red team, F2)', async () => {
+    const { chain, head } = clocked();
+    await chain.readClock(() => T0);
+    Object.assign(head, { number: 101n, timestamp: BigInt(T0 / SEC + 365 * 86_400) });
+    await expect(chain.readClock(() => T0 + SEC)).rejects.toThrow(/ahead of real time/);
+    expect(chain.time(T0 + SEC)).toBe(T0 + SEC);
+  });
+
   it('a node that lags does not turn the clock back', async () => {
     const { chain, head } = clocked();
     const wall = T0 + 100 * SEC;
