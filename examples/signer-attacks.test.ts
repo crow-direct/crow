@@ -157,7 +157,7 @@ describe('the signer where an operator charges a fee (A14)', () => {
     try {
       expect((await topUp(w, c.float, '30000000')).status).toBe(200);
       const dir = store();
-      const buyer = await makeKeys(dir, { operators: w.urls, paymentAddress: c.float, log: () => {} });
+      const buyer = await makeKeys(dir, { disclosure: 'public', operators: w.urls, paymentAddress: c.float, log: () => {} });
       const q = await buyer.quote(w.seller.quoteUrl, 'rows');
       await buyer.checkOffer(q.commitmentId, await buyer.readOffer(q.commitmentId));
       await post(w.urls[0]!, '/v1/faucet', { address: buyer.address, amount: '1' });

@@ -56,6 +56,7 @@ async function offerTo(s: Started, seller: Agent, over: J = {}): Promise<{ id: H
   const found = await seller.trusted('/.well-known/holdback.json', (x) => ({ clubId: x.demo.clubId, adjudicators: x.demo.adjudicators }));
   const role = (r: string) => found.adjudicators.find((a: J) => a.role === r).address;
   const { id, terms } = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: found.clubId, seller: seller.address,
     buyer: { address: card.buyer, encryptionPublicKey: card.buyerEncryptionPublicKey },
     adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
@@ -111,6 +112,21 @@ describe("Crow's test buyer", () => {
     expect(JSON.parse(block!)).toEqual(card);
     expect(html).toMatch(/Test tokens only/);
     expect(await (await s.call('/health')).json()).toMatchObject({ status: 'operational', open: 0 });
+    await s.stop();
+  });
+
+  it('takes a private offer: it opens the terms with its own key, applies the same rules, and the deal ends Released (crow#1205)', async () => {
+    const s = startBuyer();
+    const seller = await freshSeller();
+    const { id, terms } = await offerTo(s, seller, { disclosure: 'private' });
+    expect(((await (await fetch(`${demo.urls[0]}/v1/commitments/${id}/terms`)).json()) as J).hashes).toBeDefined();
+    expect((await postOffer(s, { commitmentId: id })).status).toBe(202);
+    await seller.waitFor(id, ['Held'], 30_000);
+    await seller.deliver(terms, new TextEncoder().encode(GOOD_CSV));
+    expect((await statusUntil(s, id, (x) => x.status === 'released' || x.status === 'refunded')).status).toBe('released');
+    const over = await offerTo(s, seller, { disclosure: 'private', price: { token: pin.token.id, amount: '1000000001' } });
+    const refused = await postOffer(s, { commitmentId: over.id });
+    expect([refused.status, (await refused.json()).rule]).toEqual([422, 'accepts.maxPrice']);
     await s.stop();
   });
 

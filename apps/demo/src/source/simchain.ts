@@ -38,7 +38,7 @@ export const BEAT_META: Readonly<Record<number, BeatMeta>> = {
   1: {
     title: 'Choose, agree and hold',
     summary:
-      'Ledger filters the published adjudicators by the club rulebook and proposes three; Tide-7 checks them against its own policy and agrees; Tide-7 offers terms naming exactly that slate; Clearfield accepts and reserves bond; Ledger agrees and holds price plus fee in one call.',
+      'Ledger filters the published adjudicators by the club rulebook and proposes three; Tide-7 checks them against its own policy and agrees; Tide-7 offers terms naming exactly that slate; Clearfield accepts; Ledger agrees and holds price plus fee in one call.',
     litmus: 'the agents choose the adjudicator; the hold; machine speed',
   },
   2: { title: 'Deliver without revealing', summary: 'Tide-7 uploads the cleaned CSV encrypted. Ledger sees only hashes; the content key is sealed to Clearfield.', litmus: 'the two-sided hold: money and work' },
@@ -67,7 +67,7 @@ export const BEAT_META: Readonly<Record<number, BeatMeta>> = {
   },
   10: {
     title: 'Agree without a judge',
-    summary: 'A third job. Ledger finds a gap; both agents co-sign a 70/30 split. Ledger gets the key, Clearfield never judges and its reservation is released, and the fee returns to Ledger.',
+    summary: 'A third job. Ledger finds a gap; both agents co-sign a 70/30 split. Ledger gets the key, Clearfield never judges, and the fee returns to Ledger.',
     litmus: '2-of-3: consent first, adjudicator only on disagreement',
   },
 };
@@ -79,14 +79,12 @@ const ACTORS: readonly [ActorName, CastKey][] = [
   ['bench-b', 'benchB'],
   ['bench-c', 'benchC'],
 ];
-const BENCHES: readonly [ActorName, CastKey][] = ACTORS.slice(2);
 
 const lc = (s: string) => s.toLowerCase();
 const tusdBase = (v: bigint): Amount => ({ token: 'tUSD', amount: v.toString() });
 
 interface Snapshot {
   ledger: Record<string, bigint>;
-  reserved: Partial<Record<CastKey, bigint>>;
 }
 
 class Recorder {
@@ -121,9 +119,7 @@ class Recorder {
   }
 
   private snapshot(): Snapshot {
-    const reserved: Snapshot['reserved'] = {};
-    for (const [name, key] of BENCHES) reserved[key] = this.world.chain.pool(this.world.addressOf(name)).reserved;
-    return { ledger: this.world.chain.ledger(), reserved };
+    return { ledger: this.world.chain.ledger() };
   }
 
   private after<T>(result: T): T {
@@ -229,9 +225,8 @@ class Narrator {
 
   private account(acct: string): CastKey | null {
     if (acct.startsWith('escrow:')) return 'escrow';
-    const bond = /^bond:(0x[0-9a-f]{40}):(junior|senior)$/.exec(acct);
-    if (bond && this.offStage.has(bond[1]!)) return null;
-    return this.key(bond ? bond[1]! : acct);
+    if (this.offStage.has(lc(acct))) return null;
+    return this.key(acct);
   }
 
   private balances(atMs: number, label: string, snap: Snapshot): DemoEvent {
@@ -242,11 +237,7 @@ class Narrator {
       sums.set(k, (sums.get(k) ?? 0n) + v);
     }
     const order: CastKey[] = ['buyer', 'seller', 'escrow', 'benchA', 'benchB', 'benchC'];
-    const rows: BalanceRow[] = order.map((k) => ({
-      who: k,
-      amount: tusdBase(sums.get(k) ?? 0n),
-      ...(snap.reserved[k] === undefined ? {} : { reserved: tusdBase(snap.reserved[k]!) }),
-    }));
+    const rows: BalanceRow[] = order.map((k) => ({ who: k, amount: tusdBase(sums.get(k) ?? 0n) }));
     return { kind: 'balances', atMs, actor: 'chain', label, rows };
   }
 
@@ -323,7 +314,7 @@ class Narrator {
             });
           break;
         case 'adjudicator.accepted':
-          this.push(1, { kind: 'acceptance', atMs: ms, actor: this.key(String(e.actor)), bondReserved: p.bondReserved as Amount, seedCommitment: String(p.seedCommitment) });
+          this.push(1, { kind: 'acceptance', atMs: ms, actor: this.key(String(e.actor)), seedCommitment: String(p.seedCommitment) });
           break;
         case 'hold.funded':
           this.push(1, { kind: 'hold', atMs: ms, actor: 'buyer', amount: (p.amount as Amount | null) ?? tusdBase(BigInt(c.price.amount) + BigInt(c.adjudication.fee.amount)), via: this.via(e) });
@@ -414,16 +405,12 @@ class Narrator {
             ...(keyTo ? { keyReleasedTo: keyTo } : {}),
             via: this.via(e),
           });
-          const decider = this.key(String(e.actor));
           if (decidedRole !== 'appeal') {
             this.push(4, {
               kind: 'finality',
               atMs: ms,
               actor: 'chain',
               payee: e.type === 'settlement.released' ? 'seller' : 'buyer',
-              appealWindowSec: c.timing.appealWindowSec,
-              bondAtRisk: c.price,
-              bondHolder: decider,
             });
           }
           this.push(4, this.balances(ms, 'after settlement', snap));
@@ -480,8 +467,6 @@ class Narrator {
       actor: 'seller',
       agreed: slate(review.slate),
       policy: review.policy.map(plain),
-      bondRequired: tusdBase(review.requiredFreeBond),
-      bonds: review.checks.map((c) => ({ who: this.key(c.address), free: tusdBase(c.freeBond) })),
     });
   }
 
@@ -599,7 +584,7 @@ class Narrator {
 const DEADLINE_FROM: Readonly<Record<ProfileView['terms']['deadline']['after'], string>> = {
   deliverBy: 'after the delivery deadline',
   judgeBy: "after the primary's judgeBy (fallback takeover)",
-  appeal: 'after an appeal is filed',
+  appeal: 'after an escalation',
 };
 
 function profileOf(v: ProfileView, who: CastKey | undefined): AdjudicatorProfile {
@@ -612,8 +597,6 @@ function profileOf(v: ProfileView, who: CastKey | undefined): AdjudicatorProfile
     },
     { label: 'Appeal panel', value: `${t.appealPanelSize ?? '?'} judges from at least ${t.minFamiliesAppeal ?? '?'} families` },
     { label: 'Decides within', value: `${t.deadline.sec} s ${DEADLINE_FROM[t.deadline.after]} (terms file)` },
-    { label: 'Appeal window', value: `${t.appealWindowSec} s (terms file)` },
-    { label: 'Bond', value: `${formatAmount(t.bond)} on SimChain; ${formatAmount(t.freeBond)} free` },
   ];
   if (t.registryHash) terms.push({ label: 'Registry', value: `${t.registryHash.slice(0, 10)}… (${liveJudgesInUse() ? 'config/judges-live.yaml' : 'config/judges.yaml'})` });
   return {

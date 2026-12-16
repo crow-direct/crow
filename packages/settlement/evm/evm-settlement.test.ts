@@ -450,25 +450,21 @@ describe.skipIf(!ready)(`EvmSettlement on anvil${ready ? '' : ' (SKIPPED: needs 
     expect(Object.keys(view.deadlines)).not.toContain('appealBy');
     expect(Object.keys(view.deadlines)).not.toContain('appealDecideBy');
     expect(chain.finality(id)).toEqual({ settledAt: view.settledAt, finalAt: view.settledAt });
-    expect(chain.pool(cast.primary.address)).toEqual({ junior: 0n, senior: 0n, reserved: 0n });
+    expect((chain as unknown as { pool?: unknown }).pool, 'the adapter reads no bond pool (crow-spec ADR-0072, D133)').toBeUndefined();
     expect((await chain.holdings([cast.buyer.address], [id])).appealHold).toBe(0n);
   }, 60_000);
 
-  it('an appeal and an appeal expiry are refused before any transaction: invalid_state, naming phase one', async () => {
+  it('an appeal expiry is refused before any transaction: invalid_state, naming phase one', async () => {
     const { chain, cast, club } = await newSettlement(world);
     const d = new EvmDeal(chain, cast, club, 'no-appeal');
     for (const sub of [d.offer(), d.accept(), d.agreeAndFund()]) await must(chain, cast, sub);
     await must(chain, cast, d.deliver());
     await must(chain, cast, d.decide('primary', 'reject'));
-    const body = { commitmentId: d.id, appellant: 'seller' as const, appellantAddress: cast.seller.address, grounds: 'wrong-outcome' as const, bond: { token: chain.token, amount: '100000000' } as TokenAmount, filedAt: chain.now() };
-    const appeal: Submission = { kind: 'appeal', appeal: { ...body, signature: await signMessage(cast.seller.key, chain.domain, { ...body, type: 'Appeal' } as UnsignedMessage) } };
     const [txs, block, events] = [chain.transactions().length, await world.publicClient.getBlockNumber(), chain.eventCount()];
-    for (const sub of [appeal, d.trigger('appeal_expiry')]) {
-      const r = await chain.submit(sub, { via: 'op-1', sender: cast.operator.key });
-      expect(r.ok ? 'ok' : r.problem.type).toBe('invalid_state');
-      expect(r.ok ? '' : r.problem.detail).toBe(PHASE_ONE_NO_APPEAL);
-      expect(r.ok ? '' : r.problem.detail).toMatch(/phase-one contracts, which have no party appeals/);
-    }
+    const r = await chain.submit(d.trigger('appeal_expiry'), { via: 'op-1', sender: cast.operator.key });
+    expect(r.ok ? 'ok' : r.problem.type).toBe('invalid_state');
+    expect(r.ok ? '' : r.problem.detail).toBe(PHASE_ONE_NO_APPEAL);
+    expect(r.ok ? '' : r.problem.detail).toMatch(/takes no party appeal: the phase-one contracts have no party appeals/);
     const viaTrigger = await chain.trigger(d.id, 'appeal_expiry', { via: 'op-1' });
     expect(viaTrigger.ok ? 'ok' : `${viaTrigger.problem.type}: ${viaTrigger.problem.detail}`).toBe(`invalid_state: ${PHASE_ONE_NO_APPEAL}`);
     expect(chain.transactions()).toHaveLength(txs);

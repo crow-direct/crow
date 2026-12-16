@@ -4,6 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { quotedWords } from '../../examples/plain.ts';
+import { typedOf } from '../../examples/verify.ts';
+import { causeOf, clearsByAsking, type SellerCause } from './cause.ts';
+import { planSummary, refundPlan, type RefundSeen } from './refund.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -129,6 +132,10 @@ export function quoteRetry(status: number, body: J): boolean {
   return status === 202 || status === 429 || status === 502 || status === 503 || (status >= 200 && status < 300 && String(body?.status ?? '').toLowerCase() === 'pending');
 }
 
+export function sellerCause(status: number, body: J, maxRetrySec?: number): SellerCause | undefined {
+  return status === 502 && body?.type === 'seller_api_failed' ? causeOf(body?.cause, maxRetrySec) : undefined;
+}
+
 export function sellerRefusal(status: number, body: J): string | undefined {
   return status === 502 && body?.type === 'seller_api_failed' ? quotedWords(body?.sellerReason) : undefined;
 }
@@ -176,6 +183,7 @@ async function quoteHttp(): Promise<number> {
   const body = JSON.stringify({ buyer: s.vault, buyerEncryptionPublicKey: await s.vb.publicKey(), buyerPaymentAddress: s.vault, scope: input.scope, ...(input.options !== undefined ? { options: input.options } : {}) });
   const deadline = Date.now() + input.waitSec * 1000;
   let said = false;
+  let lastCause: SellerCause | undefined;
   for (let attempt = 0; ; attempt++) {
     let status = 0;
     let q: J = null;
@@ -199,15 +207,21 @@ async function quoteHttp(): Promise<number> {
       }
       return adoptAndShow(s, p, id, { waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000) }, await s.vb.served(id as `0x${string}`, { sentAt, scope: input.scope, ...(defaults !== undefined ? { defaults } : {}) }));
     }
+    const cause = sellerCause(status, q, Math.max(0, Math.round((deadline - Date.now()) / 1000)));
     const sellerReason = sellerRefusal(status, q);
     if (sellerReason !== undefined) {
-      out({ noOffer: true, refused: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerReason });
+      out({ noOffer: true, refused: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerReason, ...(cause ? { sellerCause: cause } : {}) });
       return 4;
     }
+    if (cause && !clearsByAsking(cause)) {
+      out({ noOffer: true, stopped: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerCause: cause });
+      return 4;
+    }
+    lastCause = cause;
     if (!quoteRetry(status, q)) throw new Error(`the seller's quote route answered ${status}${typeof q?.detail === 'string' ? `: ${printable(q.detail, 200)}` : ''}`);
     const wait = backoffMs(attempt);
     if (Date.now() + wait > deadline) {
-      out({ noOffer: true, waitedSec: input.waitSec, lastStatus: status });
+      out({ noOffer: true, waitedSec: input.waitSec, lastStatus: status, ...(lastCause ? { sellerCause: lastCause } : {}) });
       return 4;
     }
     if (!said) {
@@ -370,13 +384,96 @@ async function openDelivery(id: string, file: string): Promise<number> {
   return 1;
 }
 
+const ERC1271_MAGIC = '0x1626ba7e';
+const SETTLE_WAIT_MS = 180_000;
+
+export async function refundSeen(operators: string[], id: string, vault: string, pin: J, get: typeof fetch = fetch): Promise<RefundSeen> {
+  const terms: J[] = [];
+  const states: string[] = [];
+  for (const api of operators) {
+    try {
+      const res = await get(`${api}/v1/commitments/${id}/terms`, { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+      const t = res.ok ? ((await res.json()) as J) : null;
+      if (t && typeof t === 'object' && !Array.isArray(t)) terms.push(Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'id' && k !== 'signatures')));
+    } catch {}
+    try {
+      const res = await get(`${api}/v1/commitments/${id}`, { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+      const j = (await res.json().catch(() => null)) as J;
+      states.push(res.ok ? String(j?.escrowState ?? 'unknown') : `unreadable (${res.status})`);
+    } catch {
+      states.push('unreachable');
+    }
+  }
+  return { commitmentId: id, vault, domain: pin.domain, token: lc(pin.token.id), operators: operators.length, terms, states, nowMs: Date.now() };
+}
+
+async function refund(mode: string, id: string): Promise<number> {
+  if ((mode !== 'check' && mode !== 'submit') || !/^0x[0-9a-f]{64}$/.test(id)) throw new Error('refund takes check or submit and a commitment ID');
+  const raw = await readStdin();
+  if (raw.length > 65_536) throw new Error("the seller's refund is over 64 KiB");
+  const answer = JSON.parse(raw);
+  const s = await setup();
+  const { pin } = await s.vb.connect();
+  const checked = await refundPlan(answer, await refundSeen(s.operators, id, s.vault, pin), (typed, signature) => s.v.recoverTypedDataAddress({ ...typed, signature }));
+  if (!checked.ok) {
+    out({ ok: false, problems: checked.problems });
+    return 5;
+  }
+  const plan = checked.plan;
+  if (mode === 'check') {
+    out({ ok: true, plan: planSummary(plan) });
+    return 0;
+  }
+  const typed = typedOf('MutualSettlement', plan.message, pin.domain);
+  const digest = s.v.hashTypedData(typed);
+  const ecdsa = await s.vb.agentAccount.signTypedData(typed);
+  const enc = await s.hb.encode();
+  const inner = s.v.encodeFunctionData({ abi: s.hb.crestAbi('HoldbackModule'), functionName: 'mutualMessage', args: [id, s.v.getAddress(s.vault), enc.mutualView({ ...plan.message, buyerSignature: '0x', sellerSignature: '0x' })] });
+  const buyerSignature = lc(s.v.encodeAbiParameters([{ type: 'address' }, { type: 'bytes' }, { type: 'bytes' }], [s.v.getAddress(s.module), inner, ecdsa]));
+  const magic = await s.pub.readContract({ address: s.vault, abi: s.hb.crestAbi('CrestVault'), functionName: 'isValidSignature', args: [digest, buyerSignature] }).catch((e: J) => `an error: ${printable(e?.shortMessage ?? e?.message, 160)}`);
+  if (lc(magic) !== ERC1271_MAGIC) {
+    out({ ok: false, problems: [`vault: the vault does not accept the agent's signature for this refund (it answered ${printable(magic, 200)}); nothing was submitted`] });
+    return 5;
+  }
+  const body = { ...plan.message, buyerSignature, sellerSignature: lc(plan.sellerSignature) };
+  const tried: J[] = [];
+  let taken = false;
+  for (const api of s.operators) {
+    try {
+      const res = await fetch(`${api}/v1/commitments/${id}/settlements`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'idempotency-key': `refund-${plan.nonce.slice(2)}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
+      const j = (await res.json().catch(() => null)) as J;
+      tried.push({ operator: new URL(api).host, status: res.status, ...(res.ok ? { escrowState: printable(j?.escrowState, 40) } : { detail: printable(j?.detail ?? j?.title, 200) }) });
+      if (res.ok) {
+        taken = true;
+        break;
+      }
+    } catch (e) {
+      tried.push({ operator: new URL(api).host, status: 0, detail: printable((e as Error).message, 200) });
+    }
+  }
+  if (!taken) {
+    out({ ok: false, sent: tried.length > 0, problems: [`no operator took the settlement: ${tried.map((t) => `${t.operator} ${t.status} ${t.detail ?? ''}`.trim()).join('; ')}`], tried });
+    return 5;
+  }
+  const seen = await s.vb.untilAll(id as `0x${string}`, ['Settled'], SETTLE_WAIT_MS).catch((e: Error) => e.message);
+  if (typeof seen === 'string') {
+    out({ ok: false, sent: true, problems: [`an operator took the settlement, but ${printable(seen, 300)}`], tried });
+    return 6;
+  }
+  const done = await s.vb.outcome(id as `0x${string}`).catch(() => null);
+  const tx = Array.isArray(done?.transactions) ? done.transactions.filter((t: J) => /settle/i.test(String(t?.step))).at(-1)?.tx : undefined;
+  out({ refunded: true, commitmentId: id, state: 'Settled', to: plan.to, backBaseUnits: plan.total, ...(typeof tx === 'string' ? { tx } : {}), tried });
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, a, b] = argv;
+  if (cmd === 'refund' && a && b) return refund(a, lc(b));
   if (cmd === 'propose') return propose();
   if (cmd === 'quote') return quoteHttp();
   if (cmd === 'await' && a && /^[0-9]{1,6}$/.test(b ?? '')) return awaitOffer(a, Number(b));
   if (cmd === 'open' && a && b) return openDelivery(lc(a), b);
-  console.error('vault-offer.ts propose < input.json | quote < input.json | await <purchase> <timeout seconds> | open <commitment ID> <file>');
+  console.error('vault-offer.ts propose < input.json | quote < input.json | await <purchase> <timeout seconds> | open <commitment ID> <file> | refund check|submit <commitment ID> < answer.json');
   return 2;
 }
 

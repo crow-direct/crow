@@ -18,6 +18,9 @@ import { PREPARE_KINDS } from '../../apps/operator/src/prepare.ts';
 import { triggerPath } from '../../packages/sdk/src/operations.ts';
 import { TIMEOUT_KINDS } from '../../packages/settlement/src/interface.ts';
 import { simAgents, type Agent } from '../../examples/agent.ts';
+import { draftTerms, fileFor, judgeOf, postTerms, postWork, Side, signTermsAs, waitForVerdict, type Send } from '../../examples/signed-verdict.ts';
+import { sha256 } from '../../packages/core/src/crypto/hash.ts';
+import { verifySignedVerdict } from '../../packages/core/src/signed-verdict.ts';
 // @ts-expect-error -- plain ESM helper without type declarations
 import { buildOpenApi, checkOpenApiDocument, resolvePointer, serialize } from '../../scripts/openapi.mjs';
 import { checkExchange, checkValue, DOC, OPERATIONS, routeOf, type Checked, type Exchange } from './openapi-check.ts';
@@ -156,7 +159,7 @@ beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {}, pollMs: 50 });
   extra = await startOperator({
     settlement: world.chain,
-    registry: simRegistry(world.chain),
+    registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)),
     signerKey: testAccount('t015-operator').privateKey,
     operatorId: 't015-refuses',
     env: {},
@@ -165,7 +168,7 @@ beforeAll(async () => {
   });
   feeNode = await startOperator({
     settlement: world.chain,
-    registry: simRegistry(world.chain),
+    registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)),
     signerKey: testAccount('t029-operator').privateKey,
     operatorId: 't029-fee',
     env: {},
@@ -261,12 +264,15 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect(first.nextCursor).toEqual(expect.any(String));
     await a.buyer.call('GET', `/v1/commitments/${a.id}/events?limit=1&cursor=${first.nextCursor}`);
 
-    const b = await held({ timing: { appealWindowSec: 300 } });
+    const b = await held();
     await b.seller.deliver(b.terms, new TextEncoder().encode('customer_id,email\n'));
     expect((await b.buyer.waitFor(b.id, ['Released', 'Refunded'])).escrowState).toBe('Refunded');
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const appealed = await signed(await b.seller.call('POST', '/v1/prepare/appeal', { commitmentId: b.id, appellant: b.seller.address }), [b.seller]);
-    expect((await b.seller.call('POST', appealed.path, appealed.body)).appealState).not.toBe('none');
+    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072, D133): the prepare route answers a problem.
+    const refused = await b.seller.call('POST', '/v1/prepare/appeal', { commitmentId: b.id, appellant: b.seller.address }).then(() => 'prepared', (e: Error) => e.message);
+    expect(refused).toMatch(/invalid_state/);
+    const appealBody = { commitmentId: b.id, appellant: 'seller', appellantAddress: b.seller.address, grounds: 'wrong-outcome', bond: { token: 'tUSD', amount: '1' }, filedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
+    const submitted = await b.seller.call('POST', `/v1/commitments/${b.id}/appeals?validateOnly=true`, appealBody).then(() => 'accepted', (e: Error) => e.message);
+    expect(submitted).toMatch(/invalid_state/);
 
     const c = await held();
     world.silence('primary', true);
@@ -390,6 +396,23 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const listed = await http('GET', `${api}/v1/requests`, undefined, { authorization: readTokenHeader({ ...lt, signature: await signMessage(lister.privateKey, dom, lt) }) });
     expect(listed.body.items.map((x: J) => x.id)).toEqual([posted.body.id]);
 
+    const send: Send = async (path, init = {}) => {
+      const r = await http(init.method === 'POST' ? 'POST' : 'GET', `${api}${path}`, init.body ? JSON.parse(String(init.body)) : undefined, init.headers as Record<string, string>);
+      return new Response(JSON.stringify(r.body), { status: r.status });
+    };
+    const { judge, now: at } = (await judgeOf(send))!;
+    const [vb, vs] = [new Side(), new Side()];
+    const vt = draftTerms({ buyer: vb, seller: vs, judge, now: at, attempts: 2, minutes: 60, deliverable: { kind: 'document', description: 'a review', format: 'text/markdown' }, acceptance: { deterministicChecks: [], rubric: { criteria: [{ id: 'c1', description: 'It is a review.', weight: 1, anchors: { '0': 'no', '2': 'partly', '4': 'yes' } }], passThreshold: 300 } } });
+    const work = new TextEncoder().encode('# Review');
+    const taken = await postTerms(send, judge, vt, { buyer: await signTermsAs(vb, vt), seller: await signTermsAs(vs, vt) });
+    const receipt = await postWork(send, vs, vt, taken, work);
+    const view = await waitForVerdict(send, vb, receipt.termsId, sha256(work), { clock: () => Date.parse(world.chain.now()), everyMs: 20, forMs: 20_000 });
+    expect((await verifySignedVerdict(await fileFor(vb, vt, taken, view, sha256(work)), { adjudicator: primary! })).ok).toBe(true);
+    const nobody = await http('GET', `${api}/v1/verdicts/${receipt.termsId}`);
+    const nothing = await http('GET', `${api}/v1/verdicts/0x${'0e'.repeat(32)}`);
+    expect([nobody.status, nobody.body.detail]).toEqual([nothing.status, nothing.body.detail]);
+    expect(nobody.status).toBe(401);
+
     const ctl = new AbortController();
     const stream = await fetch(`${api}/v1/events?from=0`, { signal: ctl.signal });
     const reader = stream.body!.getReader();
@@ -407,7 +430,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const ok = new Set(results.filter((x) => x.status < 300).map((x) => x.operationId));
     expect(OPERATIONS.map((o) => o.operationId).filter((id) => !hit.has(id))).toEqual([]);
     expect(exchanges.filter((x) => /no (such )?route/i.test(x.body?.toString('utf8') ?? '')).map((x) => `${x.method} ${x.url.pathname}`)).toEqual([]);
-    expect(OPERATIONS.map((o) => o.operationId).filter((id) => !ok.has(id)).sort()).toEqual(['getClubMember', 'submitAdjudicatorAcceptance', 'submitDecision', 'submitFunding', 'submitHold']);
+    expect(OPERATIONS.map((o) => o.operationId).filter((id) => !ok.has(id)).sort()).toEqual(['getClubMember', 'prepareAppeal', 'submitAdjudicatorAcceptance', 'submitAppeal', 'submitDecision', 'submitFunding', 'submitHold']);
     const statuses = [...new Set(results.map((x) => x.status))].sort();
     expect(statuses).toEqual([200, 202, 400, 401, 402, 403, 404, 409, 429]);
     console.log(`contract: ${exchanges.length} exchanges, ${hit.size}/${OPERATIONS.length} operations, ${ok.size} with a 2xx, statuses ${statuses.join(' ')}`);

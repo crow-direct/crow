@@ -42,16 +42,11 @@ phase-one apart any  W_ClosedAfterCrash                  # an actor halted and a
 phase-one equal none W_ReleasedByPrimary                 # the same machine with the addresses equal
 
 # Full: what phase one cuts is still reached here, and the shared rows too.
-full equal none W_AppealOverturned
-full equal none W_AppealUpheld
-full equal none W_AppealUndecided
-full equal none W_AppealWindowExpired
 full equal none W_OfferExpired
 full equal none W_DefaultApplied
-full equal none W_FallbackBondEncumbered
 full equal none W_ReleasedByPrimary
 full equal none W_RefundedByFallback
 full equal none W_DefaultedAfterEscalation
 full equal none W_ClosedAfterEscrowReclaim
-full apart none W_AppealOverturned
+full apart none W_ReleasedByPrimary
 full apart any  W_ClosedAfterCrash

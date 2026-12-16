@@ -162,6 +162,7 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own in the pub
       const [buyer, seller] = [party(demo.urls, deployment), party(demo.urls, deployment)];
       for (const a of [buyer.agent, seller.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
       const o = await seller.agent.offer({
+        disclosure: 'public',
         adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
         template: 'checks-only',
         clubId: d.demo.clubId,
@@ -231,6 +232,7 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own in the pub
       const usdc = lc(deployment.token.address);
       const offer = () =>
         seller.agent.offer({
+          disclosure: 'public',
           adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
           template: 'checks-only',
           clubId: d.demo.clubId,

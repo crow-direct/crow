@@ -3,6 +3,8 @@ import { parseAnyCommitment, parseMessage, PROBLEM_TYPES } from '@holdback/core'
 import { TIMEOUT_KINDS } from '@holdback/settlement';
 import { describe, expect, it } from 'vitest';
 import { API_PROBLEM_TYPES, fieldOf, PROBLEM_BASE, PROBLEMS, problemBody, problemHeaders, statusOf } from './problems.js';
+import { Holdback, requestOf } from '@holdback/sdk';
+import { asOperation, holdOf, world } from './_world.js';
 import { NEEDS, TRIGGER_NEEDS } from './server.js';
 
 describe('typed members from core refusals', () => {
@@ -19,6 +21,24 @@ describe('typed members from core refusals', () => {
     expect(fund.ok).toBe(false);
     if (!fund.ok) expect(fieldOf(fund.error.detail, 'fund')).toMatch(/^fund\./);
     expect(fieldOf('no pointer here')).toBeUndefined();
+  });
+
+  it('a decision on a settled deal is refused with the states that take a decision: no party appeal decides one (crow-spec ADR-0072)', async () => {
+    const w = await world();
+    try {
+      const op = await w.operator('op-1');
+      const sdk = new Holdback({ operators: [op.url] });
+      await sdk.hold(await holdOf(w.deal));
+      await sdk.submit(asOperation(await w.deal.deliver()));
+      w.chain.advance(5);
+      await sdk.submit(asOperation(await w.deal.decide('primary', 'accept')));
+      const { path, body } = requestOf(asOperation(await w.deal.decide('appeal', 'reject')));
+      const r = await fetch(`${op.url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'late-decide' }, body: JSON.stringify(body) });
+      const p = (await r.json()) as { type: string; state?: string; needs?: string[] };
+      expect([r.status, p.type.split('/').at(-1), p.state, p.needs]).toEqual([409, 'invalid_state', 'Released', ['Delivered', 'FallbackJudging', 'Escalated']]);
+    } finally {
+      await w.close();
+    }
   });
 
   it("names in `needs` only states the read model has, and one entry per trigger kind", () => {

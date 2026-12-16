@@ -1,7 +1,7 @@
 # @settlement sim @judges recorded @mode guaranteed_on_decision @seed 29
 name: neutrality.adjudicator-silent-before-judging
 description: >-
-  ADR-0016 stall before judging. Bench A accepts and reserves bond, then goes silent before the hold is
+  ADR-0016 stall before judging. Bench A accepts, then goes silent before the hold is
   even funded. Atlas funds and Tidewater delivers anyway; once judgeBy passes, anyone triggers the
   fallback and Bench B decides with the beacon-derived panel seed (ADR-0018). $2,000 releases to Tidewater.
 fails: bench-a

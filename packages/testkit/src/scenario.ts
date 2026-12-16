@@ -21,8 +21,6 @@ export type StepBody =
   | { kind: 'reclaim'; by: 'buyer'; via: Via }
   | { kind: 'verify_key_release'; by: 'buyer'; via: Via }
   | { kind: 'early_accept'; by: 'buyer'; via: Via; signer?: string; opened?: string }
-  // A party appeals a first-instance decision, posting the rulebook's appeal bond (or `bond`) and fee. SimChain only:
-  | { kind: 'appeal'; by: 'buyer' | 'seller'; via: Via; grounds: string; bond?: string; signer?: string }
   | { kind: 'mutual_settle'; via: Via; payouts: Record<string, string>; releaseKey: boolean; signer?: string; carry?: string; names?: string }
   | { kind: 'offline'; actor: string }
   | { kind: 'operator_refuses'; operator: string }
@@ -32,8 +30,7 @@ export type StepBody =
   | { kind: 'trigger_fallback'; via: Via }
   | { kind: 'trigger_default'; via: Via }
   | { kind: 'apply_default_outcome'; via: Via }
-  | { kind: 'expire'; via: Via }
-  | { kind: 'expire_appeal'; via: Via };
+  | { kind: 'expire'; via: Via };
 
 export const TAMPERS = ['reuse_nonce', 'wrong_seed', 'wrong_seed_commitment', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_commitment_id', 'wrong_attempt', 'buyer_key'] as const;
 export type Tamper = (typeof TAMPERS)[number];
@@ -133,9 +130,7 @@ const STEP_KINDS = [
   'trigger_default',
   'apply_default_outcome',
   'expire',
-  'expire_appeal',
   'early_accept',
-  'appeal',
   'mutual_settle',
   'fund',
   'refuses',
@@ -146,6 +141,8 @@ const UNSUPPORTED: Record<string, string> = {
   dispute: 'a dispute belongs to optimistic mode (settle_after_window, D19, Phase 4); SimChain accepts no Dispute submission yet',
   revoke_member: 'SimChain has no member revocation: club membership is fixed at genesis (needs a settlement submission; see the T-016 Handoff)',
   revoke_mandate: 'SimChain has no mandate revocation: mandates are fixed at genesis (needs a settlement submission; see the T-016 Handoff)',
+  appeal: 'there is no party appeal on SimChain or on the phase-one contracts: the first decision is final (crow-spec ADR-0072)',
+  expire_appeal: 'there is no party appeal on SimChain or on the phase-one contracts, so no appeal window expires (crow-spec ADR-0072)',
 };
 
 const NO_COMMITMENT = ['advance_clock', 'offline', 'operator_refuses', 'restart_adjudicators', 'refuses', 'top_up'];
@@ -230,17 +227,6 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
       }
       return { kind, by: literal(o.by, `${p}.by`, ['buyer'] as const), via: via(o), ...signer(o), ...(opened !== undefined ? { opened } : {}) };
     }
-    case 'appeal': {
-      const o = object(body, p, ['by', 'via', 'grounds', 'bond', 'signer'], ['by']);
-      return {
-        kind,
-        by: literal(o.by, `${p}.by`, ['buyer', 'seller'] as const),
-        via: via(o),
-        grounds: o.grounds === undefined ? 'wrong-outcome' : str(o.grounds, `${p}.grounds`),
-        ...(o.bond !== undefined ? { bond: money(o.bond, `${p}.bond`) } : {}),
-        ...signer(o),
-      };
-    }
     case 'mutual_settle': {
       const o = object(body, p, ['via', 'payouts', 'release_key', 'signer', 'carry', 'names'], ['payouts']);
       const payouts = moneyMap(o.payouts, `${p}.payouts`);
@@ -314,8 +300,7 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
     case 'trigger_fallback':
     case 'trigger_default':
     case 'apply_default_outcome':
-    case 'expire':
-    case 'expire_appeal': {
+    case 'expire': {
       const o = object(body ?? {}, p, ['via']);
       return { kind, via: via(o) };
     }

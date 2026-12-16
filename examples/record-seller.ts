@@ -121,6 +121,7 @@ export async function startRecordSeller(o: { operators: string[]; port?: number;
         if (why) return send(400, { type: 'invalid_scope', detail: why });
         const deal = body.scope.deal as string;
         const said = (await Promise.all(operators.map((op) => answer(`${op}/v1/commitments/${deal}/terms`)))).filter((x) => x !== undefined);
+        if (said.some((x) => ['private', 'judgment'].includes(x.body?.disclosure?.level))) return send(400, { type: 'invalid_scope', detail: 'that deal is private: this seller reads as a stranger, so it cannot make its record. Its buyer or its seller makes one with their own keys: node examples/deal-record.ts <commitment ID> --as buyer' });
         if (!said.some((x) => x.body?.disclosure?.level === 'public') || said.some((x) => x.body?.disclosure?.level !== 'public')) return send(400, { type: 'invalid_scope', detail: 'no public deal has that ID on these operators' });
         const found = (await Promise.all(operators.map((op) => answer(`${op}/.well-known/holdback.json`)))).find((x) => typeof x?.body?.demo?.token?.id === 'string');
         if (!found) return send(502, { type: 'record_failed', detail: 'the operators name no token' });

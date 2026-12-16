@@ -34,7 +34,7 @@ await run(async () => {
   const proposal = {
     type: 'crow-proposal', offer: NAME, buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, want: '3 rows of customer_id,email, due in 5 minutes',
     budget: { token: t.price.token, amount: t.price.amount, covers: 'price' },
-    terms: { price: t.price, deliverable: t.deliverable, template: t.template, disclosure: 'public', checks: t.checks },
+    terms: { price: t.price, deliverable: t.deliverable, template: t.template, disclosure: 'private', checks: t.checks },
   };
   const id: Hex = await requestOffer(buyer, card, seller, proposal, 'try-reclaim.mjs');
   const terms = await checkOffer(w, buyer, id, seller, { price: t.price, deliverable: t.deliverable, checks: t.checks, rubric: { criteria: [], passThreshold: 0 }, windows: WINDOWS });

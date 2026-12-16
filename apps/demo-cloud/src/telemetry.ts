@@ -322,7 +322,7 @@ const OUTCOME_OF: Partial<Record<SettlementEventType, string>> = {
   'commitment.settled': 'settled',
   'offer.expired': 'expired',
   'fallback.triggered': 'escalated',
-  // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+  // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the facts keep their `appealed` count, at 0.
   'appeal.filed': 'appealed',
   'default.triggered': 'defaulted',
 };

@@ -21,7 +21,7 @@ export async function heldView(agent: Agent, id: string): Promise<HeldView> {
   const state = await agent.call('GET', `/v1/commitments/${id}`);
   let record: J = null;
   try {
-    record = await agent.call('GET', `/v1/commitments/${id}/judgment`);
+    record = await agent.readJudgment(id as `0x${string}`);
   } catch {
     record = null;
   }
@@ -34,7 +34,7 @@ export async function heldView(agent: Agent, id: string): Promise<HeldView> {
 
 export async function settlementFor(agent: Agent, id: string, toSellerBps: number, expiresAt: string): Promise<J> {
   if (!Number.isSafeInteger(toSellerBps) || toSellerBps < 0 || toSellerBps > 10_000) throw new Refusal('refusing: toSellerBps is a whole number from 0 to 10000');
-  const terms = await agent.call('GET', `/v1/commitments/${id}/terms`);
+  const terms = await agent.readTerms(id as `0x${string}`);
   const events = await agent.call('GET', `/v1/commitments/${id}/events?limit=200`);
   const posted = events.items.filter((e: J) => e.type === 'delivery.submitted').at(-1)?.payload;
   if (!posted?.deliveryHash) throw new Refusal(`refusing: no delivery is posted on ${id}`);
@@ -92,7 +92,7 @@ export async function main(args: readonly string[], env: Record<string, string |
     if (!view.held) throw new Refusal(`refusing: no reject is held on ${id_} (it is ${view.escrowState})`);
     if (flag === '--accept') {
       if (view.escrowState !== 'Delivered') throw new Refusal('refusing: after an escalation the buyer alone cannot accept; settle with the seller instead (--settle)');
-      const terms = await agent.call('GET', `/v1/commitments/${id_}/terms`);
+      const terms = await agent.readTerms(id_ as `0x${string}`);
       if (/^https?:\/\//.test(value!)) {
         const vouched = await deliveryFrom(agent, value!, id_);
         const posted = await agent.trusted(`/v1/commitments/${id_}/events?limit=200`, (x) => x.items.filter((e: J) => e.type === 'delivery.submitted').at(-1)?.payload ?? null);

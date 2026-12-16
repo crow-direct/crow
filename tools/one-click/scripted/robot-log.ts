@@ -33,6 +33,7 @@ try {
   const found = await seller.trusted('/.well-known/holdback.json', (x: J) => ({ clubId: x.demo?.clubId, adjudicators: x.demo?.adjudicators }));
   const role = (r: string) => found.adjudicators.find((a: J) => a.role === r).address as string;
   const { id, terms } = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: found.clubId, seller: seller.address,
     buyer: { address: card.buyer, encryptionPublicKey: card.buyerEncryptionPublicKey },
     adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },

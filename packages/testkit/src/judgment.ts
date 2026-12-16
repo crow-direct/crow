@@ -109,7 +109,6 @@ export interface RunJudgmentInput {
   registry: LoadedRegistry;
   policy: AdjudicatorPolicy;
   kept?: KeptTable;
-  firstOutcome?: 'accept' | 'reject';
 }
 
 const SELLER_FAULTS: readonly IntakeErrorCode[] = ['mime_not_allowed', 'mime_mismatch', 'payload_too_large', 'decrypt_failed', 'plaintext_hash_mismatch', 'not_utf8'];
@@ -233,7 +232,7 @@ export async function runJudgment(input: RunJudgmentInput, judges: JudgeProvider
     template: appeal ? 'appeal' : 'first-instance',
     versions: impl.value.versions,
     ...(input.kept ? { kept: input.kept } : {}),
-    ...(appeal ? { appealKind: input.firstOutcome ? ('party' as const) : ('escalated' as const) } : {}),
+    ...(appeal ? { appealKind: 'escalated' as const } : {}),
   });
   if (loud) throw loud;
   if (!run.ok) return err(run.error);
@@ -261,7 +260,7 @@ export async function runJudgment(input: RunJudgmentInput, judges: JudgeProvider
     return view;
   });
 
-  const outcome: DecisionOutcome | null = impl.value.aggregation.signedOutcome(draft.aggregate.decision, { appeal, ...(input.firstOutcome ? { firstOutcome: input.firstOutcome } : {}) });
+  const outcome: DecisionOutcome | null = impl.value.aggregation.signedOutcome(draft.aggregate.decision, { appeal });
 
   return ok({
     ...base,

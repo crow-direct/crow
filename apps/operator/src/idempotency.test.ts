@@ -60,7 +60,7 @@ describe('IdempotencyStore', () => {
           for (const r of results) {
             if (r.body === firstBody.get(r.key)) {
               expect(r.result.kind === 'conflict').toBe(false);
-              expect(r.result.kind !== 'conflict' && r.result.response).toEqual(okResponse(r.body));
+              expect('response' in r.result && r.result.response).toEqual(okResponse(r.body));
             } else expect(r.result.kind).toBe('conflict');
           }
         },

@@ -87,7 +87,7 @@ describe('POST /v1/adjudicators', () => {
     expect(addresses).toContain(outsider.address);
     for (const a of page.items.slice(0, 3)) {
       expect(await verifyMessage(domain, registrationMessageOf(a), a.address)).toBe(true);
-      expect(a.observed.bond).toBe('bonded');
+      expect(a.observed.bond).toBe('none');
     }
     expect(page.items.slice(0, 3).map((a: J) => a.observed.defaultFor)).toEqual([['primary'], ['fallback'], ['appeal']]);
   });
@@ -225,7 +225,7 @@ describe('POST /v1/adjudicators', () => {
   });
 });
 
-describe('Crow\'s adjudicators are the defaults; others get a warning or, as an unbonded fallback, a refusal', () => {
+describe('Crow\'s adjudicators are the defaults; others get a warning', () => {
   let n = 0;
   const offerInput = (adjudicators: Record<string, string> | undefined) => ({
     nonce: `0x${(++n).toString(16).padStart(64, 'a')}`,
@@ -252,16 +252,12 @@ describe('Crow\'s adjudicators are the defaults; others get a warning or, as an 
     expect(some.defaults['adjudicators']).toEqual({ primary: slate().primary, fallback: slate().fallback });
   });
 
-  it('warns about a named adjudicator without a bond, and still prepares the offer', async () => {
+  it('names no bond when it prepares an offer whose adjudicators hold none (crow-spec ADR-0072, D133)', async () => {
     const r = await call('POST', '/v1/prepare/offer', offerInput({ ...slate(), appeal: outsider.address }));
     expect(r.status).toBe(200);
-    expect(r.body.notices.join(' ')).toMatch(new RegExp(`appeal adjudicator ${outsider.address} has no bond`));
-  });
-
-  it('refuses to prepare terms whose fallback has less free bond than the price', async () => {
-    const r = await call('POST', '/v1/prepare/offer', offerInput({ ...slate(), fallback: outsider.address }));
-    expect([r.status, r.body.type, r.body.field]).toEqual([400, 'invalid_terms', 'adjudicators.fallback']);
-    expect(r.body.detail).toMatch(/free bond/);
+    expect((r.body.notices ?? []).join(' ')).not.toMatch(/bond/);
+    const fallback = await call('POST', '/v1/prepare/offer', offerInput({ ...slate(), fallback: outsider.address }));
+    expect(fallback.body.detail ?? '').not.toMatch(/bond/);
   });
 
   it('fills in no default that would decline the terms: the parties may still name it, with a notice', async () => {
@@ -300,7 +296,7 @@ describe('Crow\'s adjudicators are the defaults; others get a warning or, as an 
   });
 });
 
-describe('neutrality.operator-refuses-unbonded-fallback: refused at the relay, the direct path stays open', () => {
+describe('no adjudicator holds a bond, so the relay refuses no fallback for lacking one (crow-spec ADR-0072, D133)', () => {
   const cast = simCast('t-221');
   const club = simClub(simActor('club-operator', 't-221').address);
   let chain: SimChain;
@@ -311,39 +307,23 @@ describe('neutrality.operator-refuses-unbonded-fallback: refused at the relay, t
     return { status: res.status, body: (await res.json()) as J };
   };
   beforeAll(async () => {
-    chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: 25_000_000_000n, appeal: 25_000_000_000n } }));
+    chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } }));
     deal = new Deal(chain, cast, { club });
-    op = await startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor('op', 'operator').key, operatorId: 'op-t221', env: {} });
+    op = await startOperator({ settlement: chain, registry: simRegistry(chain, [cast.primary.address, cast.fallback.address, cast.appeal.address]), signerKey: simActor('op', 'operator').key, operatorId: 'op-t221', env: {} });
   });
   afterAll(() => op.close());
 
-  it('refuses the offer and the agreement it relays, saying why; the settlement layer takes both directly', async () => {
+  it('relays the offer, the acceptance and the funded agreement, and the deal is held', async () => {
     const offer = await deal.offer();
     if (offer.kind !== 'offer') throw new Error('expected an offer');
-    const refused = await post('/v1/commitments', offer.commitment, 'offer-1');
-    expect([refused.status, refused.body.type, refused.body.field]).toEqual([400, 'invalid_terms', 'adjudication.fallbackAdjudicator']);
-    expect(refused.body.detail).toMatch(/directly to the settlement layer/);
-    expect((await chain.submit(offer)).ok).toBe(true);
+    const relayed = await post('/v1/commitments', offer.commitment, 'offer-1');
+    expect(relayed.status, JSON.stringify(relayed.body)).toBe(200);
     expect((await chain.submit(await deal.accept())).ok).toBe(true);
     const af = await deal.agreeAndFund();
     if (af.kind !== 'agree_and_fund') throw new Error('expected agree_and_fund');
-    const agree = await post(`/v1/commitments/${deal.id}/agree`, { message: af.agree, fund: af.funding }, 'agree-1');
-    expect([agree.status, agree.body.type]).toEqual([400, 'invalid_terms']);
-    expect((await chain.submit(af)).ok).toBe(true);
+    const agree = await post(`/v1/commitments/${deal.id}/agree`, { ...af.agree, fund: af.funding }, 'agree-1');
+    expect(agree.status, JSON.stringify(agree.body)).toBe(200);
     expect((await chain.state(deal.id))?.escrowState).toBe('Held');
-  });
-
-  it('relays the same deal shape when the fallback is bonded', async () => {
-    const bonded = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } }));
-    const node = await startOperator({ settlement: bonded, registry: simRegistry(bonded), signerKey: simActor('op2', 'operator').key, operatorId: 'op-t221-b', env: {} });
-    try {
-      const offer = await new Deal(bonded, cast, { club }).offer();
-      if (offer.kind !== 'offer') throw new Error('expected an offer');
-      const r = await fetch(`${node.url}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'k' }, body: JSON.stringify(offer.commitment) });
-      expect(r.status).toBe(200);
-    } finally {
-      await node.close();
-    }
   });
 });
 
@@ -362,12 +342,13 @@ describe('phase one on a chain settlement: no unbonded-fallback refusal, no appe
     const res = await fetch(`${url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `t-349-${++keys}` }, body: JSON.stringify(b) });
     return { status: res.status, body: (await res.json()) as J };
   };
-  const unbonded = () => simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: 25_000_000_000n, appeal: 25_000_000_000n } });
+  const unbonded = () => simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } });
+  const adjudicators = [cast.primary.address, cast.appeal.address];
 
   it('relays an offer whose fallback holds no bond, and lists every adjudicator with bond none', async () => {
     const sim = new SimChain(await unbonded());
     const chain = asChain(sim);
-    const node = await startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor('op', 'operator').key, operatorId: 'op-t349', env: {} });
+    const node = await startOperator({ settlement: chain, registry: simRegistry(chain, adjudicators), signerKey: simActor('op', 'operator').key, operatorId: 'op-t349', env: {} });
     try {
       const offer = await new Deal(sim, cast, { club }).offer();
       if (offer.kind !== 'offer') throw new Error('expected an offer');
@@ -378,17 +359,17 @@ describe('phase one on a chain settlement: no unbonded-fallback refusal, no appe
     }
   });
 
-  // A party appeal is not in phase one (ADR-0031 §8): a chain settlement refuses it, and SimChain keeps it.
+  // A party appeal is not in phase one (ADR-0031 §8) nor on SimChain (crow-spec ADR-0072): every settlement refuses it.
   it('answers POST /v1/prepare/appeal with invalid_state naming phase one, and names no state to wait for', async () => {
     const sim = new SimChain(await unbonded());
     const deal = new Deal(sim, cast, { club });
-    const onChain = await startOperator({ settlement: asChain(sim), registry: simRegistry(sim), signerKey: simActor('op', 'operator').key, operatorId: 'op-t349-a', env: {} });
+    const onChain = await startOperator({ settlement: asChain(sim), registry: simRegistry(sim, adjudicators), signerKey: simActor('op', 'operator').key, operatorId: 'op-t349-a', env: {} });
     try {
-      // A party appeal is not in phase one (ADR-0031 §8): the chain settlement refuses it, and SimChain keeps it.
+      // A party appeal is not in phase one (ADR-0031 §8) nor on SimChain (crow-spec ADR-0072): every settlement refuses it.
       const body = { commitmentId: deal.id, appellant: cast.buyer.address };
       const refused = await post(onChain.url, '/v1/prepare/appeal', body);
       expect([refused.status, String(refused.body.type).split('/').at(-1)]).toEqual([409, 'invalid_state']);
-      expect(refused.body.detail).toMatch(/phase-one contracts, which have no party appeals and no bonds \(ADR-0031, D57\)/);
+      expect(refused.body.detail).toMatch(/phase-one contracts have no party appeals and no bonds \(ADR-0031, D57\)/);
       expect(refused.body.needs).toBeUndefined();
     } finally {
       await onChain.close();
@@ -406,7 +387,7 @@ describe('the route is a write under the throttle, and lastUsedAt follows the ad
   const send = async (url: string, r: unknown, key: string) => (await fetch(`${url}/v1/adjudicators`, { method: 'POST', headers: { 'idempotency-key': key }, body: JSON.stringify(r) })).status;
   const limited = async (writes: number, id: string) => {
     const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z' }));
-    return startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, rateLimit: { writes, reads: 100, windowMs: 60_000 } });
+    return startOperator({ settlement: chain, registry: simRegistry(chain, []), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, rateLimit: { writes, reads: 100, windowMs: 60_000 } });
   };
   const spent = (op: RunningOperator, bucket: string) => (op.operator as unknown as { windows: Map<string, { count: number }> }).windows.get(bucket)?.count ?? 0;
 
@@ -434,14 +415,14 @@ describe('the route is a write under the throttle, and lastUsedAt follows the ad
   });
 
   it('shows when the adjudicator last accepted or decided, from the events this node indexed', async () => {
-    const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } }));
-    const op = await startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor('op4', 'operator').key, operatorId: 'op-t221-d', env: {} });
+    const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } }));
+    const op = await startOperator({ settlement: chain, registry: simRegistry(chain, [cast.primary.address, cast.fallback.address, cast.appeal.address]), signerKey: simActor('op4', 'operator').key, operatorId: 'op-t221-d', env: {} });
     try {
       const primary = cast.primary.address.toLowerCase() as Address;
       const r = await signRegistration(cast.primary.key, holdbackDomain(31337), { ...offline(), address: primary }, { keyId: 'k', issuedAt: '2026-11-04T08:00:00Z', nonce: h('4a'), expiresAt: '2027-11-04T09:00:00Z' });
       expect((await fetch(`${op.url}/v1/adjudicators`, { method: 'POST', headers: { 'idempotency-key': 'r' }, body: JSON.stringify(r) })).status).toBe(200);
       const read = async () => (await (await fetch(`${op.url}/v1/adjudicators/${primary}`)).json()) as J;
-      expect((await read()).observed).toMatchObject({ lastUsedAt: null, bond: 'bonded' });
+      expect((await read()).observed).toMatchObject({ lastUsedAt: null, bond: 'none' });
       const deal = new Deal(chain, cast, { club });
       await chain.submit(await deal.offer());
       const accepted = await chain.submit(await deal.accept());
@@ -453,77 +434,22 @@ describe('the route is a write under the throttle, and lastUsedAt follows the ad
   });
 });
 
-describe('bond reads in the relay: replays, the buyer\'s notice, a hold\'s own reservation, stable pages', () => {
+describe('the relay: a hold carries no notice, and pages stay stable', () => {
   const cast = simCast('t-221-c');
   const club = simClub(simActor('club-operator', 't-221-c').address);
-  const PRICE = 2_000_000_000n;
   const funded = { buyer: 10_000_000_000n, seller: 1_000_000_000n };
   const ids = { n: 0 };
-  async function node(bonds: Partial<Record<'primary' | 'fallback' | 'appeal', bigint>>, drained?: () => boolean) {
-    const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: funded, bonds }));
-    const base = simRegistry(chain);
-    const zero = { token: 'tUSD', amount: '0' } as AdjudicatorRegistration['fee']['min'];
-    const pool = async (a: Address) => (drained?.() && a.toLowerCase() === cast.fallback.address.toLowerCase() ? { junior: zero, senior: zero, reserved: zero } : base.pool!(a));
-    const op = await startOperator({ settlement: chain, registry: { ...base, pool }, signerKey: simActor(`op-c${++ids.n}`, 'operator').key, operatorId: `op-c${ids.n}`, env: {} });
+  async function node() {
+    const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: funded }));
+    const op = await startOperator({ settlement: chain, registry: simRegistry(chain, [cast.primary.address, cast.fallback.address, cast.appeal.address]), signerKey: simActor(`op-c${++ids.n}`, 'operator').key, operatorId: `op-c${ids.n}`, env: {} });
     const post = async (path: string, b: unknown, key: string) => {
       const res = await fetch(`${op.url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(b) });
       return { status: res.status, body: (await res.json()) as J };
     };
     return { chain, op, post };
   }
-  const all = { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n };
-
-  it('replays a relayed offer under its key after the fallback\'s bond is gone; a new key is refused', async () => {
-    let drained = false;
-    const { chain, op, post } = await node(all, () => drained);
-    try {
-      const offer = await new Deal(chain, cast, { club }).offer();
-      if (offer.kind !== 'offer') throw new Error('expected an offer');
-      const first = await post('/v1/commitments', offer.commitment, 'offer-K');
-      expect(first.status).toBe(200);
-      drained = true;
-      const retry = await post('/v1/commitments', offer.commitment, 'offer-K');
-      expect([retry.status, retry.body]).toEqual([200, first.body]);
-      expect((await post('/v1/commitments', offer.commitment, 'offer-L')).status).toBe(400);
-    } finally {
-      await op.close();
-    }
-  });
-
-  it('warns the buyer at agree about an unbonded adjudicator, without counting the primary\'s reservation for this deal', async () => {
-    const { chain, op, post } = await node({ primary: PRICE, fallback: 25_000_000_000n });
-    try {
-      const deal = new Deal(chain, cast, { club });
-      expect((await chain.submit(await deal.offer())).ok).toBe(true);
-      expect((await chain.submit(await deal.accept())).ok).toBe(true);
-      const n = (s: string) => `0x${s.repeat(32)}`;
-      const p = await post('/v1/prepare/agree-and-fund', { commitmentId: deal.id, agreeNonce: n('6a'), fundingNonce: n('6b') }, 'p');
-      expect(p.status).toBe(200);
-      expect(p.body.notices.join(' ')).toMatch(new RegExp(`appeal adjudicator ${cast.appeal.address} has no bond`, 'i'));
-      expect(p.body.notices.join(' ')).not.toMatch(/primary adjudicator/);
-    } finally {
-      await op.close();
-    }
-  });
-
-  it('relays when a bond read fails, and says that no bond check was made', async () => {
-    const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: funded, bonds: { primary: 25_000_000_000n } }));
-    const failing = { ...simRegistry(chain), pool: async (): Promise<never> => Promise.reject(new Error('rpc limit')) };
-    const op = await startOperator({ settlement: chain, registry: failing, signerKey: simActor('op-fail', 'operator').key, operatorId: 'op-fail', env: {} });
-    try {
-      const offer = await new Deal(chain, cast, { club }).offer();
-      if (offer.kind !== 'offer') throw new Error('expected an offer');
-      const res = await fetch(`${op.url}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'k' }, body: JSON.stringify(offer.commitment) });
-      const b = (await res.json()) as J;
-      expect([res.status, b.escrowState]).toEqual([200, 'Offered']);
-      expect(b.notices.join(' ')).toMatch(new RegExp(`could not read the bond of the fallback adjudicator ${cast.fallback.address}; no bond check was made`, 'i'));
-    } finally {
-      await op.close();
-    }
-  });
-
-  it('gives a relayed hold no notice from its own reservation of the primary\'s bond', async () => {
-    const { chain, op, post } = await node({ primary: PRICE, fallback: 25_000_000_000n, appeal: 25_000_000_000n });
+  it('gives a relayed hold no notice', async () => {
+    const { chain, op, post } = await node();
     try {
       const { path, body: hold } = requestOf(await holdOf(new Deal(chain, cast, { club })));
       const r = await post(path, hold, 'hold');
@@ -535,7 +461,7 @@ describe('bond reads in the relay: replays, the buyer\'s notice, a hold\'s own r
   });
 
   it('pages the adjudicator list without a skip when a genesis adjudicator registers between pages', async () => {
-    const { op } = await node(all);
+    const { op } = await node();
     try {
       const page = async (cursor?: string) => (await (await fetch(`${op.url}/v1/adjudicators?limit=2${cursor ? `&cursor=${cursor}` : ''}`)).json()) as J;
       const one = await page();

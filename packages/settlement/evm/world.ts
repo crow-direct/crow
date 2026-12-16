@@ -83,7 +83,7 @@ export class EvmWorld implements EvmChain {
     if (!rpcUrl) {
       const port = await freePort();
       const clock = options.blockTimeSec ? ['--block-time', String(options.blockTimeSec)] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
-      proc = spawn('anvil', ['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--silent'], {
+      proc = spawn('anvil', ['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent'], {
         stdio: 'ignore',
       });
       rpcUrl = `http://127.0.0.1:${port}`;

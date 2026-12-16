@@ -37,6 +37,6 @@ expect:
   balances:
     atlas-buyer: "7950000000"
     tidewater-seller: "2000000000"
-    bench-a: "25000000000"            # earns nothing; its bond reservation is released
+    bench-a: "25000000000"            # earns nothing
     bench-b: "25050000000"            # the fallback that decided earns the $50 fee
     escrow: "0"

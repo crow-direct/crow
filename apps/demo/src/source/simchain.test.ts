@@ -63,7 +63,6 @@ describe('SimChain source (T-012 beat runner)', () => {
     expect(only(t, 'hold')[0]).toMatchObject({ amount: { token: 'tUSD', amount: '2050000000' }, via: 'op1' });
     expect(row(t, 'after hold', 'buyer')?.amount.amount).toBe('7950000000');
     expect(row(t, 'after hold', 'escrow')?.amount.amount).toBe('2050000000');
-    expect(row(t, 'after hold', 'benchA')?.reserved?.amount).toBe('2000000000');
     expect(only(t, 'signed')[0]?.signature).toMatch(/^0x[0-9a-f]{130}$/);
   });
 
@@ -128,7 +127,6 @@ describe('SimChain source (T-012 beat runner)', () => {
     expect(s.settlement).toBe('mutual');
     expect(row(t, 'after settlement', 'buyer')?.amount.amount).toBe('8600000000');
     expect(row(t, 'after settlement', 'seller')?.amount.amount).toBe('1400000000');
-    expect(row(t, 'after settlement', 'benchA')?.reserved?.amount).toBe('0');
   });
 
   it('labels scripted judges as scripted, with no task IDs in the source line (T-019)', () => {
@@ -253,7 +251,7 @@ describe('beat 6a on SimChain: base64 injection, escalation, appeal reject (T-01
     expect(refund.settlement).toBe('refund');
     expect(refund.keyReleasedTo).toBeUndefined();
     expect(row(t, 'after settlement', 'buyer')!.amount.amount).toBe((9_950n * 1_000_000n).toString());
-    expect(row(t, 'after settlement', 'benchC')!.amount.amount).toBe((25_050n * 1_000_000n).toString());
+    expect(row(t, 'after settlement', 'benchC')!.amount.amount).toBe((50n * 1_000_000n).toString());
     expect(row(t, 'after settlement', 'seller')!.amount.amount).toBe('0');
     expect(t.source.note).toMatch(/scripted verdicts/);
     const md = renderMarkdown(t);
@@ -279,8 +277,7 @@ describe('beat 7 on SimChain: nobody in control (T-018)', () => {
     expect(only(t, 'panel')[0]!.seedSource).toBe('beacon');
     expect(only(t, 'settlement')[0]).toMatchObject({ settlement: 'release', keyReleasedTo: 'buyer' });
     expect(row(t, 'after settlement', 'seller')!.amount.amount).toBe((2_000n * 1_000_000n).toString());
-    expect(row(t, 'after settlement', 'benchB')!.amount.amount).toBe((25_050n * 1_000_000n).toString());
-    expect(row(t, 'after settlement', 'benchA')!.reserved!.amount).toBe('0');
+    expect(row(t, 'after settlement', 'benchB')!.amount.amount).toBe((50n * 1_000_000n).toString());
     expect(only(t, 'open')[0]!.matchesDelivery).toBe(true);
     expect(n.some((e) => e.failure === 'revoked')).toBe(false);
   });

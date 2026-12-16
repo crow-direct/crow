@@ -1,6 +1,6 @@
 import type { Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
-import { freshNonce, jcs, openEnvelopeKey, operatorFeeOf, Refusal, type Intent, type Pin } from '../../../examples/verify.ts';
+import { freshNonce, jcs, openEnvelopeKey, operatorFeeOf, Refusal, type Pin } from '../../../examples/verify.ts';
 import { ITEM_ID, LIMITS, offers, QUOTE_LIMITS, QUOTE_TIMING, SILENT_TIMING, TIMING, workOf, type Limits, type Offer, type Outcome } from './catalog.ts';
 import { boundedJson, PROTOCOLS, quotedOf, readQuote, SQUARES, type Quoted, type QuoteRequest } from './quote.ts';
 import { PROTOCOLS_DESCRIPTION, PROTOCOLS_PRICE_UNITS } from './protocols.ts';
@@ -24,6 +24,7 @@ interface Pending {
   step: 'offer' | 'deliver';
   path: string;
   body: J;
+  terms?: J;
   key: string;
 }
 
@@ -147,8 +148,8 @@ export class TestSeller {
     return { token: this.o.pin.token.id, amount: o.price };
   }
 
-  private termsOf(o: Offer): J {
-    return { price: this.priceOf(o), deliverable: o.deliverable, template: o.template, disclosure: 'public', checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), timing: o.timing };
+  private termsOf(o: Offer, disclosure = 'public'): J {
+    return { price: this.priceOf(o), deliverable: o.deliverable, template: o.template, disclosure, checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), timing: o.timing };
   }
 
   private async fees(): Promise<((o: Offer) => J) | null> {
@@ -417,19 +418,29 @@ ${items}
     const { deliverable, checks } = product.terms(q.scope);
     const pays = q.buyerPaymentAddress && q.buyerPaymentAddress !== q.buyer ? { paymentAddress: q.buyerPaymentAddress } : {};
     const request = {
-      nonce: freshNonce(), disclosure: 'public', template: 'checks-only', clubId, seller: a.address, sellerPayoutAddress: a.address,
+      nonce: freshNonce(), disclosure: q.disclosure ?? 'public', template: 'checks-only', clubId, seller: a.address, sellerPayoutAddress: a.address,
       buyer: { address: q.buyer, encryptionPublicKey: q.buyerEncryptionPublicKey, ...pays }, adjudicators, price: { token: this.o.pin.token.id, amount: product.price }, deliverable, checks, timing: this.quoteTiming,
     };
-    const prepared = await a.call('POST', '/v1/prepare/offer', request);
-    const intent: Intent = { kind: 'offer', request, registration: await a.registration(adjudicators.primary), rulebookHash: await a.rulebookHash(clubId) };
-    const { path, body } = await a.sign(prepared, intent);
+    const { path, body, terms } = await this.signOffer(request, clubId);
     const pending: Pending = { step: 'offer', path, body, key: crypto.randomUUID() };
-    const { id, signatures: _s, ...terms } = body; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { id } = body;
     const operator = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
     const adjudication = terms.adjudication?.fee ?? { token: terms.price.token, amount: '0' };
     const total = BigInt(terms.price.amount) + BigInt(adjudication.amount) + operator;
-    const answer = { commitmentId: id, price: terms.price, fees: { adjudication, operator: { token: terms.price.token, amount: operator.toString() }, total: { token: terms.price.token, amount: total.toString() } }, expiresAt: terms.timing.offerExpiresAt };
+    const answer = { commitmentId: id, price: terms.price, fees: { adjudication, operator: { token: terms.price.token, amount: operator.toString() }, total: { token: terms.price.token, amount: total.toString() } }, expiresAt: terms.timing.offerExpiresAt, ...(q.disclosure === undefined ? {} : { disclosure: q.disclosure }), ...(q.disclosure === 'private' ? { sealed: body } : {}) };
     return { id, terms, settlement, answer, pending };
+  }
+
+  private async signOffer(request: J, clubId: string): Promise<{ path: string; body: J; terms: J }> {
+    const a = this.agent;
+    if (request.disclosure !== 'public') {
+      const { posted, terms } = await a.sealOffer(request);
+      return { path: '/v1/commitments', body: posted, terms };
+    }
+    const prepared = await a.call('POST', '/v1/prepare/offer', request);
+    const { path, body } = await a.sign(prepared, { kind: 'offer', request, registration: await a.registration(request.adjudicators.primary), rulebookHash: await a.rulebookHash(clubId) });
+    const { id: _id, signatures: _s, ...terms } = body; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return { path, body, terms };
   }
 
   private async sendQuote(pending: Pending): Promise<void> {
@@ -496,7 +507,7 @@ ${items}
     }
   }
 
-  private read(p: J, adjudicators: { primary: string; fallback: string; appeal: string }): { buyer: string; encryptionPublicKey: string; offer: Offer; outcome: Outcome; countered: boolean } {
+  private read(p: J, adjudicators: { primary: string; fallback: string; appeal: string }): { buyer: string; encryptionPublicKey: string; offer: Offer; outcome: Outcome; disclosure: 'public' | 'private'; countered: boolean } {
     if (p?.type !== 'crow-proposal') throw new Refused('the proposal must be {"type": "crow-proposal", …}');
     if (typeof p.buyer !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(p.buyer)) throw new Refused('proposal.buyer must be your 0x address');
     if (typeof p.buyerEncryptionPublicKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(p.buyerEncryptionPublicKey) || Buffer.from(p.buyerEncryptionPublicKey, 'base64url').length !== 32) throw new Refused('proposal.buyerEncryptionPublicKey must be your x25519 public key, 43 characters of base64url');
@@ -520,10 +531,11 @@ ${items}
       if (p.test.outcome !== 'release' && p.test.outcome !== 'refund') throw new Refused('proposal.test.outcome must be "release" or "refund"');
       outcome = p.test.outcome;
     }
-    const mine = this.termsOf(offer);
+    const disclosure = t.disclosure === 'private' ? 'private' : 'public';
+    const mine = this.termsOf(offer, disclosure);
     const want = { ...mine, adjudicators };
     const asked = { price: t.price, deliverable: t.deliverable, template: t.template, disclosure: t.disclosure, checks: t.checks, rubric: t.rubric, adjudicators: t.adjudicators ?? adjudicators, timing: t.timing ?? offer.timing };
-    return { buyer: p.buyer.toLowerCase(), encryptionPublicKey: p.buyerEncryptionPublicKey, offer, outcome, countered: jcs(lower(asked)) !== jcs(lower(want)) };
+    return { buyer: p.buyer.toLowerCase(), encryptionPublicKey: p.buyerEncryptionPublicKey, offer, outcome, disclosure, countered: jcs(lower(asked)) !== jcs(lower(want)) };
   }
 
   private offerOf(d: Deal): Offer {
@@ -662,13 +674,11 @@ ${items}
       await this.s.put({ recent: [...((await this.s.get<number[]>('recent')) ?? []).filter((t) => now - t < DAY), now], ...(o.judged && !counted ? { judged: [...judgedToday, { n: d.n, at: now }] } : {}) });
       await this.ensureMandate(found.clubId, settlement);
       const request = {
-        nonce: freshNonce(), disclosure: 'public', template: o.template, clubId: found.clubId, seller: a.address, sellerPayoutAddress: a.address,
+        nonce: freshNonce(), disclosure: want.disclosure, template: o.template, clubId: found.clubId, seller: a.address, sellerPayoutAddress: a.address,
         buyer: { address: want.buyer, encryptionPublicKey: want.encryptionPublicKey }, adjudicators, price: this.priceOf(o), deliverable: o.deliverable, checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), timing: o.timing,
       };
-      const prepared = await a.call('POST', '/v1/prepare/offer', request);
-      const intent: Intent = { kind: 'offer', request, registration: await a.registration(adjudicators.primary), rulebookHash: await a.rulebookHash(found.clubId) };
-      const { path, body } = await a.sign(prepared, intent);
-      d = await this.save(d, { buyer: want.buyer, offer: o.id, outcome: want.outcome, countered: want.countered, pending: { step: 'offer', path, body, key: crypto.randomUUID() } });
+      const made = await this.signOffer(request, found.clubId);
+      d = await this.save(d, { buyer: want.buyer, offer: o.id, outcome: want.outcome, countered: want.countered, pending: { step: 'offer', ...made, key: crypto.randomUUID() } });
     }
     const p = d.pending!;
     try {
@@ -679,7 +689,7 @@ ${items}
       if (String(held?.seller).toLowerCase() !== this.agent.address) throw e;
     }
     const { id, signatures: _s, ...terms } = p.body; // eslint-disable-line @typescript-eslint/no-unused-vars
-    await this.save(d, { status: 'offered', commitmentId: id, terms, offeredAt: settlement, pending: undefined, retry: undefined });
+    await this.save(d, { status: 'offered', commitmentId: id, terms: p.terms ?? terms, offeredAt: settlement, pending: undefined, retry: undefined });
     this.log(`test-seller: deal ${d.n} offered ${id}${d.countered ? ' (counter-offer)' : ''}`);
   }
 
@@ -757,7 +767,7 @@ ${items}
   }
 
   private async otherEnding(id: Hex, ended: 'release' | 'refund'): Promise<string> {
-    const j = await this.agent.call('GET', `/v1/commitments/${id}/judgment`).catch(() => null);
+    const j = await this.agent.readJudgment(id).catch(() => null);
     const members: J[] = j?.panel?.members ?? [];
     if (members.length && members.every((m) => String(m.model).startsWith('placeholder-') || /^\[fake judge/.test(String(m.verdict?.rationale ?? '')))) {
       return `the deal ended in a ${ended}, not as this offer intends: the day's live judge calls ran out before the panel sat, so scripted judges decided, and they pass every text (their model IDs start "placeholder-")`;

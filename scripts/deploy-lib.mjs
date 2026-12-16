@@ -232,8 +232,6 @@ export async function worldAfterRollback({ workers, worldWorker, before, ceiling
 export const OPEN_STATES = ['AcceptedByAdjudicator', 'Agreed', 'Held', 'Delivered', 'FallbackJudging', 'Escalated'];
 export const APPEALABLE_STATES = ['Released', 'Refunded'];
 
-const VERSION_FIELDS = ['screenVersion', 'promptTemplateHash', 'appealPromptTemplateHash', 'aggregationVersion'];
-
 export function carriedBy(kept, fallback = []) {
   if (!kept) {
     return {
@@ -345,8 +343,6 @@ export function guardDecision({ live, next, deals, readError, hashOf, override =
   }
   return { refused: null, warnings, orphans, withdrawnOrphans, checked: deals.length };
 }
-
-export const versionsOf = (policy) => Object.fromEntries(VERSION_FIELDS.map((k) => [k, policy[k]]));
 
 export async function readOpenDeals(node, fetchImpl = fetch) {
   const get = async (path) => {

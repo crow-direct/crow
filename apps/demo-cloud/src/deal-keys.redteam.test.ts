@@ -42,6 +42,7 @@ async function agreedDeal(urls: string[], index: J, adjudicators: Address[]) {
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
   const [primary, fallback, appeal] = adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only',
     clubId: index.clubId,
     seller: seller.address,

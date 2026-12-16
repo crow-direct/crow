@@ -3,10 +3,12 @@
 `Holdback.tla` is a TLA+ model of the commitment state machine in `packages/core/src/state.ts`, in
 `guaranteed_on_decision` mode. TLC, the TLA+ model checker, checks it in two profiles:
 
-- **Full:** the whole protocol, which SimChain runs. It has party appeals, adjudicator bonds and a recorded
-  offer expiry.
-- **Phase one:** what `contracts/src/HoldbackRules.sol` runs (ADR-0031, ADR-0033). It has no party appeal and no
-  bond, and the first decision is final.
+- **Full:** what SimChain runs. It has a recorded offer expiry, agreeing and funding as two steps, and a default
+  in two steps.
+- **Phase one:** what `contracts/src/HoldbackRules.sol` runs (ADR-0031, ADR-0033).
+
+Neither profile has a party appeal or an adjudicator bond, and in both the first decision is final (crow-spec
+ADR-0072, D133). The model at `fbeb908976fdb51d1d7431f0de195e45331901c1` still has both, in the full profile.
 
 For each profile it checks what `docs/neutrality.md` promises:
 
@@ -45,11 +47,9 @@ The constant `Profile` is `"full"` or `"phase_one"`, the same two names as core'
 
 | | Full (SimChain) | Phase one (the contracts) |
 | --- | --- | --- |
-| Party appeal | `FileAppeal`, `DecideAppeal`, `ExpireAppeal`, `TickAppeal` | none: a first-instance decision is final at once |
-| Bonds | posted, encumbered per deal, slashed on an overturn | none: no bond is posted or read |
 | An unfunded offer's expiry | the `Expire` step records it | no step; a lapsed offer can never fund (`LapsedOfferNeverFunds`) |
 | Funding deadline | `fundBy`: agreeing and funding are two steps | `offerExpiresAt`: they are one call |
-| Default | `TriggerDefault`, then `ApplyDefault`, which also compensates the seller from bonds | `TriggerDefault` refunds in the same step; no compensation |
+| Default | `TriggerDefault`, then `ApplyDefault`, which refunds the buyer | `TriggerDefault` refunds in the same step |
 | A delivery carried by another message | no: the delivery is its own step | an early accept or the primary's decision in `Held` lands the delivery it carries, before `deliverBy` |
 
 Both profiles share the rest: the offer, the acceptance, the agreement, the delivery, the three kinds of
@@ -61,7 +61,7 @@ land twice, and nothing would show when it did not. With the constant, each shar
 search for `P1` lists every difference, and the invariant `PhaseOneCuts` states what the phase-one profile never
 reaches. The reach witnesses (below) show the full profile still reaches all of it, so the gate removes what it
 says and no more. Two alternatives were set aside. Choosing a different `Next` per config cannot express a
-difference inside an action, such as funding without a bond. Two modules that extend a common base cannot remove
+difference inside an action, such as a default that refunds in the same step. Two modules that extend a common base cannot remove
 a step from the base's `Next`.
 
 ## What is modelled
@@ -72,18 +72,16 @@ a step from the base's `Next`.
 | Actors | buyer, seller, primary, fallback and appeal adjudicators, operator, beacon, the buyer's payment address when it is apart from the buyer, and "anyone", the permissionless trigger. |
 | The two money addresses (ADR-0033) | `PayAddr` is the terms' `buyerPaymentAddress`: it funds the hold and receives every refund. `PayoutAddr` is `sellerPayoutAddress`: it receives every payment to the seller. The constant `Apart` names the parties whose money address differs from their signing address; for the others the two are one account. The payment address signs the funding and its own reclaim on the escrow, so it can halt like any actor. The payout address signs nothing. |
 | Escrow states | Every `EscrowState.kind`, plus `None` for "not yet offered". On the contract `None`, `Offered`, `AcceptedByAdjudicator` and `Agreed` are all `Stage.None`: it stores nothing before funding. Phase one never reaches `Expired` or `Defaulted`. |
-| Appeal states | Every `AppealState.kind`, plus `na` where no appeal state exists; party appeals are SimChain only, not in phase one. In phase one a first-instance decision writes `expired`, as core does: closed, with no appeal. The API's state read reports `appealState` `none` there. |
-| Money | Abstract units in the holders' wallets, `escrow[c]`, adjudicator fee accounts and, in the full profile, adjudicator bonds, `apBond[c]` and `apFee[c]`. Postings follow `docs/architecture.md`, "Hold and settlement postings". Values: price 2, fee 1, appeal bond 1, appeal fee 1, default compensation 1 per liable bond. |
+| Money | Abstract units in the holders' wallets, `escrow[c]` and the adjudicators' fee accounts. Postings follow `docs/architecture.md`, "Hold and settlement postings". Values: price 2, fee 1. |
 | The ledger | `out[c]` records what `escrow[c]` paid to the payment address, to the payout address and to each fee account. It is an observer: in each step that debits the escrow it adds what that step itself credited to those accounts. The properties compare it with how the deal closed. |
-| The closing reason and the decider | `reason[c]` and `decider[c]` are the two fields the contract stores in the deal's word when it closes a deal (`docs/audit/state-model.md`, section 9.2). The model writes them in the closing step, in both profiles. SimChain stores no such fields: its state keeps the same fact as `via`. In the full profile "closed" means the escrow is paid out: a first-instance decision there can still be appealed, and the decider stays what it was after an overturn. |
-| Time | The absolute deadlines are strictly ordered, so `clk[c]` counts how many have passed (1 offerExpiresAt, 2 fundBy, 3 deliverBy, 4 judgeBy, 5 fallbackBy). Core refuses any other order (`packages/core/src/timing.ts:35-49`), and so does the contract at funding (`HoldbackRules.sol:222-228`). Relative deadlines get their own counters: `escClk` for the escalation's appealDecideBy, `apClk` for appealBy and then appealDecideBy. Each tick is its own step, so TLC explores every interleaving of deadlines across commitments and actions. An action is on time iff its deadline has not passed. A timeout fires iff it has. |
+| The closing reason and the decider | `reason[c]` and `decider[c]` are the two fields the contract stores in the deal's word when it closes a deal (`docs/audit/state-model.md`, section 9.2). The model writes them in the closing step, in both profiles. SimChain stores no such fields: its state keeps the same fact as `via`. |
+| Time | The absolute deadlines are strictly ordered, so `clk[c]` counts how many have passed (1 offerExpiresAt, 2 fundBy, 3 deliverBy, 4 judgeBy, 5 fallbackBy). Core refuses any other order (`packages/core/src/timing.ts:35-49`), and so does the contract at funding (`HoldbackRules.sol:222-228`). The escalation's appealDecideBy, a relative deadline, gets its own counter, `escClk`. Each tick is its own step, so TLC explores every interleaving of deadlines across commitments and actions. An action is on time iff its deadline has not passed. A timeout fires iff it has. |
 | Halting | `Halted` names one actor, or `"any"` to let the check choose it. A weakly fair `Crash` step stops that actor at some point, which may be any point, and it never acts after that. |
 | Signatures | A signature is "the named actor took the step". A step that needs an actor's signature needs that actor not crashed, and each step records its signers. `Signed` holds every step to that record. It can fail only where an actor halts, so the `safety-halting` and `live-*` configs are the ones that check it. |
 | Fairness | Weak fairness applies only to the "anyone" timeouts, the clock and `Crash`. No named actor is ever required to act, so every config also covers any actor stopping at any time. |
 | Operator | Relays signed messages or is bypassed (ADR-0005). It has no action that authors a message. |
-| Beacon | Fallback, escalation and appeal decisions need it (ADR-0018: no beacon fact, no decision). The primary does not. |
+| Beacon | Fallback and escalation decisions need it (ADR-0018: no beacon fact, no decision). The primary does not. |
 | The escrow's hold (T-337) | `escrow[c]` is the hold in Commerce Payments' `AuthCaptureEscrow` (CPP). `cppExp[c]` says its `authorizationExpiry` has passed. From then on no capture succeeds, a void still does, and the payer alone, which is the payment address, may reclaim the hold on the escrow directly (`CppReclaim`, `cppRec[c]`). The rules contract's timeouts then close the deal and move no money. With ordered deadlines the expiry comes after every deadline a capture could meet. |
-| Bonds (T-337, full profile) | `bond[a]` is the posted bond, `enc[a]` the encumbered part, and `flags[c]` the adjudicators whose bond is encumbered for commitment c. Funding encumbers the primary's bond for the price, a fallback decision moves the encumbrance to the fallback, and every close releases it or slashes it. |
 
 ## Not modelled
 
@@ -117,16 +115,9 @@ a step from the base's `Next`.
 - **A third-party payout in a settlement,** and a share of the fee for the sitting adjudicator. The full protocol
   allows both where the rulebook does (D23). The model splits the price between the two money addresses and
   returns the whole fee, in both profiles.
-- **The full profile's economics.** Each adjudicator starts with a bond that covers both commitments, so the
-  coverage gate never blocks. A bond too small, a zero appeal bond and an appeal adjudicator's own bond (known
-  issues L-3 and L-5) are not modelled; phase one ships none of them.
-- **SimChain's own bond bookkeeping.** The full profile's bond steps follow the bond vault the lane deleted:
-  funding encumbers the primary's bond, and a fallback's decision moves the encumbrance. SimChain reserves the
-  primary's bond at its acceptance, the fallback's at the takeover and the appeal adjudicator's at an escalation
-  (`packages/settlement/sim/simchain.ts`) [measured by T-376's review]. The bond properties therefore describe
-  the vault's rule, which returns with bonds (ADR-0031), and not SimChain's steps one for one.
+- **Party appeals and adjudicator bonds.** Neither profile has them (crow-spec ADR-0072, D133).
 - **The rest:** `settle_after_window` and the `settle` timeout, scopes and mandates, rulebook checks, more than
-  one delivery attempt, the operator fee, and appeal clauses beyond core's default rules.
+  one delivery attempt, the operator fee, and dispute clauses beyond core's default rules.
 
 ## Properties
 
@@ -140,32 +131,29 @@ a step from the base's `Next`.
 | `SettleOnce` | invariant | both | Each escrow is debited in at most one step. |
 | `EscrowMatchesState` | invariant | both | The escrow holds price + fee exactly while funded and undecided, and nothing otherwise. After the payment address's own reclaim it holds nothing although the stage is still funded. |
 | `ExpiryAfterCaptures` | invariant | both | The escrow's expiry passes only once no decision is on time and, in Held, deliverBy has passed. |
-| `PhaseOneCuts` | invariant | phase one | No party appeal and no appeal stake, no bond posted or encumbered, no `Expired` and no `Defaulted` state. |
+| `PhaseOneCuts` | invariant | phase one | No `Expired` and no `Defaulted` state. |
 | `EscrowLedger` | invariant | both | Whatever left an escrow reached the payment address, the payout address or a fee account. A unit paid anywhere else leaves the sum short. |
 | `PaidAsClosed` | invariant | both | The money matches how the deal closed. A decision's accept paid the price to the payout address, a reject paid it to the payment address, and either paid the fee to the adjudicator that decided and to no other. An early accept paid the price to the payout address and returned the fee. A reclaim or a default returned the whole hold to the payment address. A settlement split the price between the two and returned the fee. After the payment address's reclaim on the escrow, that address has the whole hold and nobody else has anything. |
 | `ReasonRules` | invariant | both | The stored closing reason and decider keep the rules of `docs/audit/state-model.md`, section 9.2: the reason is `open` exactly while the deal is not closed; a decider is named exactly when the reason is `decided`; the reason fixes the stage. |
 | `ReasonMatchesMoney` | invariant | both | The stored reason matches the money that moved, read from the ledger and not from `via`. Decided: the price went to the payout address on a release and to the payment address on a refund, and the fee went to the stored decider and to no other adjudicator. Accepted early: the price to the payout address, the fee back. Settled: the price split between the two addresses, the fee back. Reclaimed or defaulted: the whole hold back to the payment address. After the payment address's own reclaim on the escrow the reason is `open`, `reclaimed` or `defaulted`, and that address has the whole hold. |
 | `DefaultRefundsBuyer` | invariant | both | After a default the payment address has the whole hold back, and the escrow paid nothing to the payout address or to any adjudicator. |
-| `SignersHoldNothing` | invariant | phase one | A signing address that is apart from its money address holds nothing, at any step. |
+| `SignersHoldNothing` | invariant | both | A signing address that is apart from its money address holds nothing, at any step. |
 | `KeyOnlyWithPayment` | invariant | both | The buyer holds the content key only in Released, or in Settled when the settlement released it, and always holds it in Released. |
 | `RefundedNeverReleasedKey` | invariant | both | A Refunded deal's buyer does not hold the key. With `AtomicKey`, which says a key is never taken back, it never held it. |
-| `BondCovered`, `EncMatchesDeals`, `BondsReleasedAtClose` | invariants | full | No encumbrance exceeds its bond; each encumbrance is the price times the open deals that flag the adjudicator; a deal holds a bond only while funded or appealable. |
-| `AuthorizedMoves` | action property | both | Every debit is justified by the state before the step and by who signed it. An escrow debit needs: the decision of the adjudicator whose turn it is, on time, with a beacon for the fallback and the appeal adjudicator; or the buyer's early accept after a delivery; or both parties' settlement; or reclaim after deliverBy; or the default outcome after its deadline; or the payment address's own reclaim after the escrow's expiry. In phase one a decision or an early accept in Held also qualifies, with the seller's signature on the delivery it carries, before deliverBy. A wallet debit needs the payment address's own funding before the funding deadline, or, in the full profile, a party's own appeal. Bond and appeal-stake debits need an appeal decision, an expired appeal or the default outcome. Fee accounts are never debited. Every signer the step names was able to act (`Signed`). |
-| `AuthorizedSteps` | action property | both | Every step that changes a deal's stage is justified, whether or not it moves money: by the stage before it, the step's name and signers, and the deadline. A delivery needs the seller, before deliverBy. The fallback takes over only from judgeBy. Only the adjudicator whose turn it is escalates. The record of how a deal closed is the step that closed it, and so are the stored reason and decider: a default is stored as a default and a reclaim as a reclaim, although the money is the same. So the adjudicator `PaidAsClosed` and `ReasonMatchesMoney` find paid is the one whose turn it was. In the full profile the appeal state moves only by the losing party's filing in time, the appeal adjudicator's decision in time, or an expiry. |
-| `BondMoneyLands` | action property | full (SimChain only, not in phase one) | A filing takes the appeal bond and fee from the losing party's signing address and from nobody else. An overturn pays the price to the wronged party's money address and returns the bond to the appellant's signing address. An undecided appeal returns bond and fee there. The default compensation lands on the payout address (ADR-0033 section 4). |
+| `AuthorizedMoves` | action property | both | Every debit is justified by the state before the step and by who signed it. An escrow debit needs: the decision of the adjudicator whose turn it is, on time, with a beacon for the fallback and the appeal adjudicator; or the buyer's early accept after a delivery; or both parties' settlement; or reclaim after deliverBy; or the default outcome after its deadline; or the payment address's own reclaim after the escrow's expiry. In phase one a decision or an early accept in Held also qualifies, with the seller's signature on the delivery it carries, before deliverBy. A wallet debit needs the payment address's own funding before the funding deadline. Fee accounts are never debited. Every signer the step names was able to act (`Signed`). |
+| `AuthorizedSteps` | action property | both | Every step that changes a deal's stage is justified, whether or not it moves money: by the stage before it, the step's name and signers, and the deadline. A delivery needs the seller, before deliverBy. The fallback takes over only from judgeBy. Only the adjudicator whose turn it is escalates. The record of how a deal closed is the step that closed it, and so are the stored reason and decider: a default is stored as a default and a reclaim as a reclaim, although the money is the same. So the adjudicator `PaidAsClosed` and `ReasonMatchesMoney` find paid is the one whose turn it was. |
 | `PaymentAddressFunds` | action property | both | Whatever enters an escrow leaves the payment address in the same step, a funding that address signed, and no other holder's balance changes. |
-| `SignersOnlyStake` | action property | both | A signing address apart from its money address never pays or receives deal money. Its balance changes only by its own appeal stake, in the full profile. |
-| `FirstDecisionFinal` | action property | both | Once an escrow is paid out, the deal's outcome, key, escrow, ledger, stored reason and decider never change. In phase one nothing about the deal changes, and no later step that names it moves money. |
+| `SignersOnlyStake` | action property | both | A signing address apart from its money address never pays or receives deal money: no step changes its balance. The name dates from the appeal stake, which the model no longer has. |
+| `FirstDecisionFinal` | action property | both | Once an escrow is paid out, the deal's outcome, key, escrow, ledger, stored reason and decider never change, and no later step that names it moves money. |
 | `LapsedOfferNeverFunds` | action property | both | An unfunded offer whose funding deadline has passed never funds. |
 | `AtomicKey` | action property | both | The key moves only in a step that pays out the escrow, every transition into Released carries it, and it is never taken back (ADR-0012). |
 | `NoCaptureAfterExpiry` | action property | both | After the escrow's expiry, whatever leaves it goes to the payment address in full and no fee is paid. |
 | `FundedSettles` | liveness | both | `Held ~> Released, Refunded or Settled`, for each commitment: every funded deal ends. |
-| `FundedFinal`, `OfferEnds`, `BondsFreed` | liveness | full | The appeal state closes too; every offer ends, expired or paid out; every encumbered bond is freed. Phase one has no appeal state to close, records no expiry and has no bond. |
+| `OfferEnds` | liveness | full | Every offer ends, expired or paid out. Phase one records no expiry. |
 
 Some properties follow from others and are kept for their plain names. `DefaultRefundsBuyer` is the default row
-of `PaidAsClosed`. `RefundedNeverReleasedKey` follows from `KeyOnlyWithPayment`. In phase one `SignersOnlyStake`
-says what `SignersHoldNothing` says; it adds something only in the full profile, where a signer holds its appeal
-stake. `PaymentAddressFunds` adds to `AuthorizedMoves` that the debit and the credit are the same amount and that
+of `PaidAsClosed`. `RefundedNeverReleasedKey` follows from `KeyOnlyWithPayment`. `SignersOnlyStake` says what
+`SignersHoldNothing` says, as a step property. `PaymentAddressFunds` adds to `AuthorizedMoves` that the debit and the credit are the same amount and that
 no other balance moves.
 
 The five properties the phase-one contracts must keep, and where each is checked:
@@ -185,7 +173,7 @@ The five properties the phase-one contracts must keep, and where each is checked
 | `full/safety-equal.cfg`, `full/safety-apart.cfg` | none | every invariant and action property of the full profile, with each money address equal to its signing address, and with both apart |
 | `phase-one/safety-equal.cfg`, `safety-apart.cfg`, `safety-buyer-apart.cfg`, `safety-seller-apart.cfg` | none | every invariant and action property of the phase-one profile, for each choice of which money addresses are apart |
 | `full/safety-halting.cfg`, `phase-one/safety-halting.cfg` | any one actor, addresses apart | the same invariants and action properties while one actor halts at some point; TLC covers each choice of actor. This is where a missing signature shows |
-| `full/live-<actor>.cfg` | buyer, seller, primary, fallback, appeal, operator, beacon (addresses equal), payer (addresses apart) | the four liveness properties and every action property, plus `TypeOK`, `Conservation` and `SettleOnce` |
+| `full/live-<actor>.cfg` | buyer, seller, primary, fallback, appeal, operator, beacon (addresses equal), payer (addresses apart) | `FundedSettles`, `OfferEnds` and every action property, plus `TypeOK`, `Conservation` and `SettleOnce` |
 | `phase-one/live-<actor>.cfg` | the same eight actors, addresses apart | `FundedSettles` and every action property, plus `TypeOK`, `Conservation`, `SettleOnce` and `PhaseOneCuts` |
 
 The liveness verdict does not depend on which actor halts: no fair step needs a named actor, so a halt only
@@ -202,7 +190,7 @@ what TLC must print; `check.sh` requires that TLC fails on that config and that 
 | `broken/phase-one/pay-signer.cfg`, `pay-signer-ledger.cfg` | an accept pays the seller's signing address | `SignersOnlyStake`, `EscrowLedger` |
 | `broken/phase-one/fund-from-signer.cfg` | funding pulls the hold from the buyer's signing address | `PaymentAddressFunds` |
 | `broken/phase-one/early-accept-keeps-fee.cfg` | an early accept pays the fee to the primary | `PaidAsClosed` |
-| `broken/phase-one/default-pays-fee.cfg` | a default pays the fee to the fallback adjudicator | `DefaultRefundsBuyer` |
+| `broken/*/default-pays-fee.cfg` | a default pays the fee to the fallback adjudicator: in phase one in the one call, in the full profile at its second step | `DefaultRefundsBuyer` |
 | `broken/phase-one/reject-releases-key.cfg` | a reject hands the buyer the key | `RefundedNeverReleasedKey` |
 | `broken/phase-one/reject-refunds-fee.cfg` | a reject pays the fee and also returns it | `Conservation` |
 | `broken/phase-one/default-recorded-decided.cfg` | a default is stored as the fallback's decision | `ReasonMatchesMoney` |
@@ -227,12 +215,8 @@ what TLC must print; `check.sh` requires that TLC fails on that config and that 
 | `broken/*/capture-after-expiry.cfg` | an early accept captures after the escrow's expiry | `NoCaptureAfterExpiry` |
 | `broken/*/buyer-only-timeout.cfg` | timeouts are callable by the buyer only, and the buyer halts | `FundedSettles` |
 | `broken/full/second-capture.cfg` | the primary decides again after the close | `SettleOnce` |
-| `broken/full/mint.cfg` | the default outcome pays compensation without debiting bonds | `Conservation` |
-| `broken/full/keep-bond-after-cpp.cfg` | after a reclaim on the escrow the timeout keeps the deal's bonds | `BondsReleasedAtClose` |
-| `broken/full/slash-keeps-enc.cfg`, `slash-uncovered.cfg` | an overturn slashes the bond but keeps the encumbrance | `EncMatchesDeals`, `BondCovered` |
-| `broken/full/overturn-pays-signer.cfg` | an overturn pays the wronged party's signing address | `BondMoneyLands` |
 | `broken/full/pay-signer.cfg`, `refund-to-signer.cfg`, `fund-from-signer.cfg`, `early-accept-keeps-fee.cfg` | the phase-one faults of the same names, in the full profile | `EscrowLedger`, `SignersOnlyStake`, `PaymentAddressFunds`, `PaidAsClosed` |
-| `broken/full/buyer-only-timeout-offer.cfg`, `buyer-only-timeout-final.cfg`, `keep-bond-liveness.cfg` | two faults above, against the full profile's other liveness properties | `OfferEnds`, `FundedFinal`, `BondsFreed` |
+| `broken/full/buyer-only-timeout-offer.cfg` | the buyer-only timeout above, against the full profile's other liveness property | `OfferEnds` |
 
 `broken/*/` means the variant runs in both profiles, one config each. `TypeOK` has no broken config.
 
@@ -247,8 +231,8 @@ the delivery. A safety config that passes because the model lost one of these st
   and late); the steps phase one adds (an early accept and each outcome of a decision that carry the delivery, a
   late-work settlement with its key); the payment address's reclaim on the escrow and the close after it; and a
   close after an actor halted.
-- **Full:** what phase one cuts (an appeal overturned, upheld, undecided and not filed, an offer's recorded
-  expiry, the default applied in its second step, a fallback's encumbered bond), and some shared rows.
+- **Full:** what phase one cuts (an offer's recorded expiry, the default applied in its second step), and some
+  shared rows.
 
 The witnesses cover steps, not every interleaving: a step the list does not name can still go missing unseen.
 
@@ -294,7 +278,7 @@ pinned at the tag, and `HoldbackRules.sol` differs between the two commits
 | `CppReclaim` | the escrow's `reclaim` (`E:323`): only the payer may call it, from `authorizationExpiry` (`E:325-326`), and it pays the payer (`E:339`). Outside the rules contract |
 | `TickAbs`, `TickEsc` | `block.timestamp` against `Terms.timing` and `Deal.t1` |
 | `Crash` | (environment) an actor stops |
-| `Expire`, `FileAppeal`, `DecideAppeal`, `ExpireAppeal`, `TickAppeal`, `ApplyDefault` | not in phase one: `~P1` disables each, and the contract has no such function (`R:469-470` says so for the offer's expiry) |
+| `Expire`, `ApplyDefault` | not in phase one: `~P1` disables each, and the contract has no such function (`R:469-470` says so for the offer's expiry) |
 | `OperatorEarlyAccept`, `ReleaseKeyLate` and the other `Bug` branches | none: they exist only in the broken variants |
 
 | Model variable | Contract storage or event |
@@ -303,7 +287,6 @@ pinned at the tag, and `HoldbackRules.sol` differs between the two commits
 | `reason` | `Deal.reason` (`R:63`; `Reason`, `R:38-45`), written in the storage write that closes the deal: a decision (`R:336`, `R:344`), an early accept (`R:393`), a settlement (`R:433`), a reclaim (`R:478`) and a default (`R:508`), the last two through `_refundAll` (`R:514`) |
 | `decider` | `Deal.decider` (`R:64`; `Decider`, `R:49-54`): the primary or the fallback by the decision's role (`R:336`), the appeal adjudicator after an escalation (`R:344`); `None` otherwise |
 | `via` | none stored: the model's own record of how a deal closed, core's `ReleaseVia` and `RefundVia`. `reason` and `decider` carry the same fact on the contract; the events `Decided`, `JobCompleted`, `Refunded`, `Defaulted` and `MutuallySettled` report it |
-| `ap`, `appellant`, `apClk`, `apBond`, `apFee`, `bond`, `enc`, `flags` | none: not in phase one, which has no appeal state and no bond (`PhaseOneCuts`) |
 | `clk`, `escClk` | `block.timestamp` against `Terms.timing`; `Deal.t1` starts the escalation's window |
 | `key` | the `KeyReleased` event (`R:121`, `_releaseKey` `R:558`), always to `t.buyer` |
 | `wallet[PayAddr]`, `wallet[PayoutAddr]` | the token balances of `t.buyerPaymentAddress` and `t.sellerPayoutAddress`, the escrow's payer and receiver (`R:183-184`); the `SettlementAddresses` event names both (`R:127`) |
@@ -334,15 +317,12 @@ have changed since, so the lines are those of that commit. SimChain steps core's
 | `DecideEscalated` | `step` `decide` in Escalated → `escalationDecision` (`S:486`) |
 | `EarlyAccept` | `step` `early_accept` in Delivered (`S:673`); SimChain posts the price to the payout address and the fee back to the payment address (`Sim:747`) |
 | `MutualSettle` | `step` `mutual_settle` → `mutualSettle` (`S:608`), `lateDelivery` in Held (`S:596`); SimChain's `mutualSettle` (`Sim:918`) |
-| `FileAppeal` | `step` `file_appeal` → `settled` (`S:561`) → `stepAppeal` (`S:518`) |
-| `DecideAppeal` | `step` `decide` in Released or Refunded → `settled` → `stepAppeal`; SimChain pays an overturn from the first decider's bond to the wronged party's money address (`Sim:881`) |
 | `Expire` | `step` `expire` (`S:659`, `S:715`); TimeoutKind `expire_offer`, which on a chain is the operators' clock record with no transaction (the on-chain record is not in phase one) |
 | `Reclaim` | `step` `reclaim` (`S:666`); SimChain refunds the payment address (`Sim:975`) |
 | `TriggerFallback` | `step` `trigger_fallback` (`S:683`) |
-| `TriggerDefault`, `ApplyDefault` | `step` `trigger_default` (`S:690`, `S:697`) and `apply_default_outcome` (`S:704`); SimChain refunds the payment address and compensates the payout address from the liable bonds (`Sim:988`) |
-| `ExpireAppeal` (SimChain only) | `step` `expire_appeal` → `stepAppeal` (`S:553`); SimChain returns an open appeal's bond and fee to the appellant (`Sim:1008`) |
+| `TriggerDefault`, `ApplyDefault` | `step` `trigger_default` (`S:690`, `S:697`) and `apply_default_outcome` (`S:704`); SimChain refunds the payment address (`Sim:988`). At that commit SimChain also paid the seller from the liable bonds; the model has no bonds |
 | `TickExpiry`, the `~cppExp` guards | SimChain's `beforeCaptureExpiry` (`Sim:602`), which refuses a payment to the seller from `authorizationExpiry` as the escrow does |
-| `CppReclaim` | none on SimChain, which has no escrow contract beside it. The full profile keeps the step so that the bond properties of T-337 still cover it |
+| `CppReclaim` | none on SimChain, which has no escrow contract beside it. The full profile keeps the step so that its properties cover the reclaim too |
 
 SimChain's phase-one profile (genesis `profile: 'phase_one'`) follows the phase-one column above (crow#1010):
 
@@ -377,3 +357,6 @@ The 56 broken variants and the 44 reach witnesses took 1 s to 4 s each, 128 s to
 runs with the machine's load. The run of the first pass, at `6a15d2a` on the same machine, took 32 min 48 s; its
 halting-actor safety configs took 202 s (full) and 19 s (phase one), and its liveness configs 1,360 s and 241 s.
 An earlier run beside another job took up to 1,773 s for one full-profile liveness config.
+
+The full profile's figures predate the removal of party appeals and bonds (crow-spec ADR-0072, D133), which made
+its state space smaller. The pull request for crow-direct/crow#1132 records the counts after it.

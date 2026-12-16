@@ -13,7 +13,7 @@ const ms = (x: number) => `${x.toFixed(2)} ms`;
 async function holds(n: number): Promise<void> {
   const cast = simCast('load');
   const club = simClub(simActor('club-operator', 'load').address);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BigInt(n) * (PRICE + FEE) }, bonds: { primary: BigInt(n) * PRICE } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: BigInt(n) * (PRICE + FEE) } });
   const chain = new SimChain(genesis);
   const deals = Array.from({ length: n }, (_, i) => new Deal(chain, cast, { club, price: tusd(PRICE), fee: tusd(FEE), tag: `load-${i}` }));
   const signed: Submission[][] = [];
@@ -46,7 +46,7 @@ async function concurrent(n: number, affordable: number): Promise<void> {
   const cast = simCast('load-concurrent');
   const club = simClub(simActor('club-operator', 'load-concurrent').address);
   const balance = BigInt(affordable) * (PRICE + FEE);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: balance }, bonds: { primary: BigInt(n) * PRICE } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: balance } });
   const chain = new SimChain(genesis);
   const deals = Array.from({ length: n }, (_, i) => new Deal(chain, cast, { club, price: tusd(PRICE), fee: tusd(FEE), tag: `c-${i}` }));
   for (const d of deals) for (const s of [await d.offer(), await d.accept()]) if (!(await chain.submit(s)).ok) throw new Error('load: setup refused');

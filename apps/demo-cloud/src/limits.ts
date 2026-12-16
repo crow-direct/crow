@@ -4,7 +4,7 @@ import type { WorldStorage } from './storage.js';
 
 export const FLOOD_CEILING = { limit: 500, periodSec: 10 } as const;
 
-export const DEFAULT_DAILY_CAPS = { fundedDeals: 100, ciphertextBytes: 268_435_456, fundedDealsAll: 200, requests: 100, requestsAll: 2000 } as const;
+export const DEFAULT_DAILY_CAPS = { fundedDeals: 100, ciphertextBytes: 268_435_456, fundedDealsAll: 200, requests: 100, requestsAll: 2000, verdicts: 12, verdictsAll: 200, verdictWork: 4 } as const;
 
 export const DEFAULT_JUDGED_DEALS_PER_PAIR = 3;
 
@@ -16,6 +16,9 @@ export interface DailyCapLimits {
   fundedDealsAll: number;
   requests?: number;
   requestsAll?: number;
+  verdicts?: number;
+  verdictsAll?: number;
+  verdictWork?: number;
 }
 
 export function clientKey(ip: string): string {
@@ -27,6 +30,7 @@ export function clientKey(ip: string): string {
   return `${groups.slice(0, 4).map((g) => g.padStart(4, '0')).join(':')}::/64`;
 }
 
+const BOTH_NODES = -1;
 const DAY_MS = 86_400_000;
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
@@ -96,6 +100,8 @@ interface CapRow {
   seen: string[];
   bytes: number;
   requests?: number;
+  verdicts?: number;
+  verdictWork?: number;
 }
 
 export type TakeRefusal = 'client' | 'global';
@@ -187,21 +193,51 @@ export class DailyCaps {
     return { perClient: this.limits.requests ?? DEFAULT_DAILY_CAPS.requests, all: this.limits.requestsAll ?? DEFAULT_DAILY_CAPS.requestsAll };
   }
 
-  async takeRequest(node: number, client: string): Promise<Take> {
+  get verdictCaps(): { perClient: number; all: number } {
+    return { perClient: this.limits.verdicts ?? DEFAULT_DAILY_CAPS.verdicts, all: this.limits.verdictsAll ?? DEFAULT_DAILY_CAPS.verdictsAll };
+  }
+
+  takeRequest(node: number, client: string): Promise<Take> {
+    return this.takeOne('requests', this.requestCaps, node, client);
+  }
+
+  settleRequest(node: number, client: string, accepted: boolean): Promise<void> {
+    return this.settleOne('requests', node, client, accepted);
+  }
+
+  get verdictWorkCap(): number {
+    return this.limits.verdictWork ?? DEFAULT_DAILY_CAPS.verdictWork;
+  }
+
+  async takeVerdict(client: string, what: 'terms' | 'work'): Promise<Take | { ok: false; retryAfterSec: number; reason: 'work' }> {
+    const one = await this.takeOne('verdicts', this.verdictCaps, BOTH_NODES, client);
+    if (!one.ok || what === 'terms') return one;
+    const work = await this.takeOne('verdictWork', { perClient: this.verdictWorkCap, all: Infinity }, BOTH_NODES, client);
+    if (work.ok) return work;
+    await this.settleOne('verdicts', BOTH_NODES, client, false);
+    return { ok: false, retryAfterSec: work.retryAfterSec, reason: 'work' };
+  }
+
+  async settleVerdict(client: string, what: 'terms' | 'work', accepted: boolean): Promise<void> {
+    await this.settleOne('verdicts', BOTH_NODES, client, accepted);
+    if (what === 'work') await this.settleOne('verdictWork', BOTH_NODES, client, accepted);
+  }
+
+  private async takeOne(what: 'requests' | 'verdicts' | 'verdictWork', caps: { perClient: number; all: number }, node: number, client: string): Promise<Take> {
     const { key, row, all } = await this.pair(node, client);
-    if ((row.requests ?? 0) >= this.requestCaps.perClient) return this.refused('client');
-    if ((all.row.requests ?? 0) >= this.requestCaps.all) return this.refused('global');
-    row.requests = (row.requests ?? 0) + 1;
-    all.row.requests = (all.row.requests ?? 0) + 1;
+    if ((row[what] ?? 0) >= caps.perClient) return this.refused('client');
+    if ((all.row[what] ?? 0) >= caps.all) return this.refused('global');
+    row[what] = (row[what] ?? 0) + 1;
+    all.row[what] = (all.row[what] ?? 0) + 1;
     await this.storage.put({ [key]: row, [all.key]: all.row });
     return { ok: true, counted: true };
   }
 
-  async settleRequest(node: number, client: string, accepted: boolean): Promise<void> {
+  private async settleOne(what: 'requests' | 'verdicts' | 'verdictWork', node: number, client: string, accepted: boolean): Promise<void> {
     if (accepted) return;
     const { key, row, all } = await this.pair(node, client);
-    row.requests = Math.max(0, (row.requests ?? 0) - 1);
-    all.row.requests = Math.max(0, (all.row.requests ?? 0) - 1);
+    row[what] = Math.max(0, (row[what] ?? 0) - 1);
+    all.row[what] = Math.max(0, (all.row[what] ?? 0) - 1);
     await this.storage.put({ [key]: row, [all.key]: all.row });
   }
 
@@ -235,6 +271,17 @@ export function dailyCapQuota(
       if (!t.ok && t.reason === 'global') return refuse(`this operator keeps at most ${caps.requestCaps.all} new inbox requests a day (UTC) across all clients, and today's are used. Retry after 00:00 UTC, or post the same signed request to another operator`, t.retryAfterSec);
       if (!t.ok) return refuse(`this operator keeps at most ${caps.requestCaps.perClient} new inbox requests a day (UTC) per client (an IPv4 address or an IPv6 /64), and this client has reached it. Retry after 00:00 UTC, or post the same signed request to another operator`, t.retryAfterSec);
       return { settle: (ok) => caps.settleRequest(node, client, ok) };
+    }
+    if (about.kind === 'verdict') {
+      const { what } = about;
+      const t = await caps.takeVerdict(client, what);
+      if (t.ok) return { settle: (ok) => caps.settleVerdict(client, what, ok) };
+      const who = 'per client (an IPv4 address or an IPv6 /64) across both operators, and this client has reached it';
+      const limit =
+        t.reason === 'work' ? `judges at most ${caps.verdictWorkCap} pieces of work for signed verdicts a day (UTC) ${who}`
+        : t.reason === 'global' ? `takes at most ${caps.verdictCaps.all} new signed-verdict messages a day (UTC) across all clients, and today's are used`
+        : `takes at most ${caps.verdictCaps.perClient} new signed-verdict messages a day (UTC) ${who}. New terms and new work each count as one`;
+      return refuse(`this operator ${limit}. No attempt was used: retry after 00:00 UTC`, t.retryAfterSec);
     }
     const { op } = about;
     const deal = op.kind === 'hold' ? op.commitment.id : op.kind === 'fund' || (op.kind === 'agree' && op.fund) ? op.message.commitmentId : null;

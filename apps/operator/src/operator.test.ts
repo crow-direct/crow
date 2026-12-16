@@ -2,7 +2,7 @@ import { holdbackDomain, parseOperatorStatus, parsePage, parseReceipt, verifyMes
 import { Holdback, requestOf } from '@holdback/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Operator, simRegistry, type LogEntry } from './index.js';
-import { asOperation, hex32, holdOf, world, type World } from './_world.js';
+import { adjudicatorsOf, asOperation, hex32, holdOf, world, type World } from './_world.js';
 
 let w: World;
 let base: string;
@@ -101,7 +101,7 @@ describe('mutations', () => {
 
 describe('startup guards apply to every operator', () => {
   it('constructing an Operator directly runs the guards', async () => {
-    const registry = simRegistry(w.chain);
+    const registry = simRegistry(w.chain, adjudicatorsOf(w.cast));
     const options = { settlement: w.chain, registry, signerKey: `0x${'22'.repeat(32)}` as const, operatorId: 'direct' };
     expect(() => new Operator({ ...options, env: { STRIPE_SECRET_KEY: 'sk_live_x' } })).toThrow(/sk_test_/);
     expect(() => new Operator({ ...options, env: {}, registry: { ...registry, chainId: 31_313_313 } })).toThrow(/allowlist/);
@@ -141,14 +141,14 @@ describe('headers and problems', () => {
   it('sets Request-Id and Holdback-Schema-Version on every response and repeats the ID in a problem instance', async () => {
     const ok = await get('/v1/status');
     expect(ok.headers.get('request-id')).toMatch(/^[0-9a-f-]{36}$/);
-    expect(ok.headers.get('holdback-schema-version')).toBe('0.22');
+    expect(ok.headers.get('holdback-schema-version')).toBe('0.23');
     const missing = await get(`/v1/commitments/${hex32('ee')}`);
     expect(missing.status).toBe(404);
     const p = await json(missing);
     expect(p).toMatchObject({ type: 'not_found', status: 404, title: 'No such resource or route' });
     expect(missing.headers.get('link')).toBe('<https://crow.direct/problems/not_found>; rel="type"');
     expect(p['instance']).toBe(`urn:holdback:request:${missing.headers.get('request-id')}`);
-    expect(missing.headers.get('holdback-schema-version')).toBe('0.22');
+    expect(missing.headers.get('holdback-schema-version')).toBe('0.23');
     expect((await get('/v1/nothing')).status).toBe(404);
   });
 
@@ -257,7 +257,7 @@ describe('reads', () => {
     const s = await json(await get('/v1/status'));
     const parsed = parseOperatorStatus(s);
     expect(parsed.ok ? null : parsed.error).toBeNull();
-    expect(s).toMatchObject({ operatorId: 'op-1', settlement: { kind: 'sim' }, domain: { name: 'Holdback', version: '0.8', chainId: '31337' }, apiVersion: 'v1', schemaVersion: '0.22' });
+    expect(s).toMatchObject({ operatorId: 'op-1', settlement: { kind: 'sim' }, domain: { name: 'Holdback', version: '0.8', chainId: '31337' }, apiVersion: 'v1', schemaVersion: '0.23' });
   });
 
   it('GET /v1/commitments/{id} serves the read model with settledAt and finalAt', async () => {

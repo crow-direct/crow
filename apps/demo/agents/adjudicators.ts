@@ -1,7 +1,6 @@
-import { parseAdjudicator, type AdjudicatorRole, type Address, type Hex32, type Rulebook, type SettlementMode, type TokenAmount } from '@holdback/core';
+import { parseAdjudicator, type AdjudicatorRole, type Address, type Hex32, type Rulebook, type TokenAmount } from '@holdback/core';
 import { policyHashOf } from '@holdback/adjudicator';
 import type { LoadedRegistry } from '@holdback/judgment';
-import { formatTusd } from '@holdback/operator';
 import type { TermsTemplate } from '@holdback/testkit';
 import { demoRegistry, liveJudgesInUse, type Listing } from './bench.js';
 import { resolveJudges, ROLE_PLAY, type BenchProfile } from './cast.js';
@@ -32,7 +31,6 @@ export interface SellerCheck {
   name: string;
   role: AdjudicatorRole;
   passed: string[];
-  freeBond: bigint;
 }
 
 export const SELLER_POLICY_CHECKS = [
@@ -44,11 +42,10 @@ export const SELLER_POLICY_CHECKS = [
 ] as const;
 
 export type SellerReview =
-  | { agreed: true; slate: Slate; checks: SellerCheck[]; policy: readonly string[]; requiredFreeBond: bigint }
+  | { agreed: true; slate: Slate; checks: SellerCheck[]; policy: readonly string[] }
   | { agreed: false; refusals: { address: Address; name: string; role: AdjudicatorRole; reason: string }[] };
 
 export interface SellerAdjudicatorPolicy {
-  minFreeBondBps?: number;
   registry?: LoadedRegistry;
 }
 
@@ -59,27 +56,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export const nameOf = (l: Listing): string => (typeof l.document.name === 'string' ? l.document.name : l.address);
 
-export function freeBond(l: Listing): bigint {
-  const pool = isObj(l.document.pool) ? l.document.pool : {};
-  return base(pool.junior) + base(pool.senior) - base(pool.reserved);
-}
-
-export function requiredFreeBond(rulebook: Rulebook, price: bigint, mode: SettlementMode): bigint {
-  const bps = mode === 'guaranteed_on_decision' ? 10_000n : BigInt(rulebook.windowCoverageRatioBps);
-  return (price * bps + 9_999n) / 10_000n;
-}
-
 export interface RuleContext {
   rulebook: Rulebook;
-  price: bigint;
-  mode: SettlementMode;
 }
 
 export function rulesInWords(c: RuleContext): string[] {
   const m = c.rulebook.panelPolicyMin;
   return [
     `panels of at least ${m.panelSize} judges, appeal panels of at least ${m.appealPanelSize}, from at least ${m.minFamilies} model families (panelPolicyMin)`,
-    `free bond of at least ${formatTusd(requiredFreeBond(c.rulebook, c.price, c.mode))} (${c.mode === 'guaranteed_on_decision' ? '100% of the price for guaranteed_on_decision' : `windowCoverageRatioBps ${c.rulebook.windowCoverageRatioBps}`})`,
     'an active registration that validates against adjudicator.schema.json',
   ];
 }
@@ -96,9 +80,6 @@ export function rulebookReasons(l: Listing, c: RuleContext): string[] {
     out.push(`${families === undefined ? 'unstated model families' : plural(families, 'model family', 'model families')} (rulebook minimum ${m.minFamilies}, panelPolicyMin.minFamilies)`);
   if (appeal === undefined || appeal < m.appealPanelSize)
     out.push(`appeal panel of ${appeal === undefined ? 'unstated size' : plural(appeal, 'judge')} (rulebook minimum ${m.appealPanelSize}, panelPolicyMin.appealPanelSize)`);
-  const need = requiredFreeBond(c.rulebook, c.price, c.mode);
-  const free = freeBond(l);
-  if (free < need) out.push(`free bond ${formatTusd(free)} is below the ${formatTusd(need)} this commitment needs`);
   if (l.document.status !== 'active') out.push(`status ${String(l.document.status)}, not active`);
   const parsed = parseAdjudicator(l.document);
   if (!parsed.ok) out.push('the registration does not validate against adjudicator.schema.json v0.6');
@@ -125,10 +106,9 @@ export function proposeSlate(listings: readonly Listing[], c: RuleContext): Adju
 
 const PINNED = /(?:-\d{8}|@\d{4}-\d{2}-\d{2})$/;
 
-export function reviewSlate(proposal: AdjudicatorProposal, listings: readonly Listing[], price: bigint, policy: Required<SellerAdjudicatorPolicy>): SellerReview {
+export function reviewSlate(proposal: AdjudicatorProposal, listings: readonly Listing[], policy: Required<SellerAdjudicatorPolicy>): SellerReview {
   const checks: SellerCheck[] = [];
   const refusals: Extract<SellerReview, { agreed: false }>['refusals'] = [];
-  const need = (price * BigInt(policy.minFreeBondBps) + 9_999n) / 10_000n;
   const addresses = ROLES.map((role) => proposal.slate[role].toLowerCase());
   for (const role of ROLES) {
     const address = proposal.slate[role];
@@ -170,15 +150,9 @@ export function reviewSlate(proposal: AdjudicatorProposal, listings: readonly Li
       continue;
     }
     passed.push('policyHash matches its policy');
-    const free = freeBond(l);
-    if (free < need) {
-      refuse(`free bond ${formatTusd(free)} is below the ${formatTusd(need)} Tide-7 requires`);
-      continue;
-    }
-    passed.push(`free bond ${formatTusd(free)} covers ${formatTusd(need)}`);
-    checks.push({ address, name, role, passed, freeBond: free });
+    checks.push({ address, name, role, passed });
   }
-  return refusals.length ? { agreed: false, refusals } : { agreed: true, slate: { ...proposal.slate }, checks, policy: SELLER_POLICY_CHECKS, requiredFreeBond: need };
+  return refusals.length ? { agreed: false, refusals } : { agreed: true, slate: { ...proposal.slate }, checks, policy: SELLER_POLICY_CHECKS };
 }
 
 export interface ProfileView {
@@ -200,9 +174,6 @@ export interface ProfileView {
     appealPanelSize?: number;
     minFamiliesAppeal?: number;
     deadline: { sec: number; after: 'deliverBy' | 'judgeBy' | 'appeal' };
-    appealWindowSec: number;
-    bond: TokenAmount;
-    freeBond: TokenAmount;
     registryHash?: Hex32;
   };
   history: { rolePlay: true; note: string; lines: readonly string[] };
@@ -221,7 +192,6 @@ export function profileViews(listings: readonly Listing[], proposal: Adjudicator
     .filter((l): l is Listing & { profile: BenchProfile } => l.profile !== undefined)
     .map((l) => {
       const policy = isObj(l.document.policy) ? l.document.policy : {};
-      const pool = isObj(l.document.pool) ? l.document.pool : {};
       const role = agreed ? ROLES.find((r) => agreed[r].toLowerCase() === l.address.toLowerCase()) : undefined;
       const considered = proposal.considered.find((c) => c.address === l.address);
       const first = l.profile.roles[0] ?? 'primary';
@@ -257,9 +227,6 @@ export function profileViews(listings: readonly Listing[], proposal: Adjudicator
           ...opt('appealPanelSize', int(policy.appealPanelSize)),
           ...opt('minFamiliesAppeal', int(policy.minFamiliesAppeal)),
           deadline,
-          appealWindowSec: terms.timing.appealWindowSec,
-          bond: amount(base(pool.junior) + base(pool.senior)),
-          freeBond: amount(freeBond(l)),
           ...(registryHash ? { registryHash } : {}),
         },
         history: { rolePlay: true as const, note: ROLE_PLAY, lines: l.profile.history },

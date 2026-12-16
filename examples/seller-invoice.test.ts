@@ -37,6 +37,7 @@ async function funded(price: string, description = `customers, deal ${++n}`) {
   const { seller, buyer } = await parties();
   const a = world.info.adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
     price: { token: 'tUSD', amount: price }, deliverable: { kind: 'dataset', description, format: 'text/csv' }, checks: CHECKS,
@@ -51,8 +52,7 @@ const final = async (buyer: Agent, id: Hex) => {
   const done = async () => {
     for (const api of world.info.operators) {
       const s = await buyer.call('GET', `/v1/commitments/${id}`, undefined, api);
-      const decided = s.escrowState === 'Released' || s.escrowState === 'Refunded';
-      if (!s.finalAt || (decided && s.appealState !== 'expired')) return false;
+      if (!s.finalAt) return false;
     }
     return true;
   };

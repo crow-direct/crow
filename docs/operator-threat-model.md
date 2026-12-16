@@ -60,6 +60,7 @@ The live flows' needs were measured on 2026-11-14 with one try deal (`site/try.m
 | Funded deals | the World object, per operator | 100 per UTC day per client | 1; Crow's test buyer funds at most 50 a day | `FUNDED_DEALS_PER_CLIENT_PER_DAY` |
 | New ciphertext stored | the World object, per operator | 256 MiB (268,435,456 bytes) per UTC day per client | under 1 KB | `CIPHERTEXT_BYTES_PER_CLIENT_PER_DAY` |
 | New inbox requests | the World object, per operator, and in all | 100 per UTC day per client; 2,000 per UTC day in all | 0 in a try deal; 2 for one proposal posted to both nodes | `REQUESTS_PER_CLIENT_PER_DAY`, `REQUESTS_PER_DAY` |
+| New signed-verdict messages | the World object, across both operators | 12 per UTC day per client, 4 of them work to judge; 200 per UTC day in all; and 30 live judge calls a UTC day of their own | 0 in a deal; 2 for one verdict | `VERDICTS_PER_CLIENT_PER_DAY`, `VERDICTS_PER_DAY`, `VERDICT_WORK_PER_CLIENT_PER_DAY`, `LIVE_VERDICT_CALLS_PER_DAY` |
 | Body size | each Worker, by Content-Length, then the operator while it reads | 1 MiB (1,048,576 bytes); 192 KiB (196,608 bytes) for adjudicator registrations; 24,576 bytes for `POST /v1/requests` | 1,010 bytes | fixed in code |
 
 Each refusal answers `429` `rate_limited` with `retryAfterSec` and `Retry-After` in whole seconds, and says what else the caller can do: wait, use the other operator, or submit to the settlement contract. The daily caps open again at 00:00 UTC.

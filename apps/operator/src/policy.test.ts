@@ -51,6 +51,27 @@ describe('refuseParties: an operator refuses to relay for one party', () => {
     expect(w.chain.log().find((e) => e.type === 'hold.funded')?.payload.amount).toEqual({ token: 'tUSD', amount: (BigInt(hold.commitment.price.amount) + BigInt(hold.commitment.adjudication.fee.amount)).toString() });
   });
 
+  it('runs the policy on the appeals route before refusing the appeal itself: 403 relay_refused, as before crow-spec ADR-0072', async () => {
+    const op1 = await w.operator('op-1', { policy: refuseParties([w.cast.seller.address]) });
+    const op2 = await w.operator('op-2');
+    await new Holdback({ operators: [op2.url] }).hold(await holdOf(w.deal));
+    // A well-formed Appeal message, which is not in phase one, nor on SimChain.
+    const body = { commitmentId: w.deal.id, appellant: 'buyer', appellantAddress: w.cast.buyer.address, grounds: 'wrong-outcome', bond: { token: w.deal.terms.price.token, amount: '1' }, filedAt: '2026-11-01T10:00:00Z', signature: `0x${'ab'.repeat(65)}` };
+    const post = (url: string) => fetch(`${url}/v1/commitments/${w.deal.id}/appeals`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) }).then(async (r) => [r.status, ((await r.json()) as { type: string }).type.split('/').at(-1)]);
+    expect(await post(op1.url)).toEqual([403, 'relay_refused']);
+    expect((await post(op2.url))[0]).not.toBe(403);
+  });
+
+  it('a malformed appeal body never reaches the policy: 400 invalid_terms, and the policy is never called', async () => {
+    const seen: unknown[] = [];
+    const op1 = await w.operator('op-1', { policy: (op) => (seen.push(op), undefined) });
+    await new Holdback({ operators: [op1.url] }).hold(await holdOf(w.deal));
+    const before = seen.length;
+    const r = await fetch(`${op1.url}/v1/commitments/${w.deal.id}/appeals`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ commitmentId: w.deal.id, grounds: 42 }) });
+    expect([r.status, ((await r.json()) as { type: string }).type.split('/').at(-1)]).toEqual([400, 'invalid_terms']);
+    expect(seen.length).toBe(before);
+  });
+
   it('relays for everyone else: a policy naming another address does not refuse this deal', async () => {
     const op1 = await w.operator('op-1', { policy: refuseParties([w.cast.appeal.address]) });
     const r = await new Holdback({ operators: [op1.url] }).hold(await holdOf(w.deal));

@@ -1,7 +1,7 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
-import { declinesOf, drandQuicknet, testAdjudicator, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
 import {
   fetchHandler,
   nameToken,
@@ -10,12 +10,11 @@ import {
   register,
   ReportLimiter,
   Retirement,
-  awaitsAppealExpiry,
   FileUses,
   signRegistration,
   testAccount,
   TUSD,
-  type Bond,
+  noBond,
   type DemoFacts,
   type FaucetOutcome,
   type FinalState,
@@ -30,9 +29,10 @@ import {
 import { decodePublicKey } from '@holdback/core/crypto';
 import { ChainSync, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
 import type { TimeoutKind } from '@holdback/settlement';
-import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
-import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, type JudgeProvider, type PanelConfig } from './judges.js';
+import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
+import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
 import { StorageInbox } from './inbox-store.js';
+import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
 import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
@@ -54,6 +54,7 @@ export interface PublicWorldOptions {
   judgedDealsPerPairPerDay?: number;
   fundedDealsPerDay?: number;
   liveCallsPerDay?: number;
+  verdictCallsPerDay?: number;
   requireLiveJudges?: boolean;
   kept?: KeptPolicies;
   judgeProvider?: JudgeProvider;
@@ -159,12 +160,12 @@ const CLOSED_PANEL = (missing: readonly string[]) =>
   `judge panel unavailable: this demo's live judge models are not all configured (missing: ${missing.join(', ')}), so Crow's adjudicators decline deals that can need a panel (reason judges_unconfigured:) and never judge with a scripted stand-in; use template checks-only with required checks`;
 const livePanel = (perDay: number) =>
   `live judge panel: pinned models from two families (Anthropic, DeepSeek; ${LIVE_DEFAULT_REGISTRY}), at most ${perDay} live judge calls a day across this demo; past that, Crow's adjudicators decline new deals that can need a panel until the next UTC day (demo.judges.judgedDeals), and one already open escalates and, unless a panel can run before its deadline, ends in the default outcome`;
-const SEALED =
-  'These demo adjudicators decline private and judgment offers: they cannot open sealed terms yet (T-207), so the offer would stay unaccepted and expire, and nobody could fund it. Offer at disclosure public on this demo; the work itself is encrypted either way.';
 
 const lc = (s: string) => s.toLowerCase();
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const jkey = (i: number) => `j:${String(i).padStart(12, '0')}`;
+export const staleJournal = (e: ReplayRefused): string =>
+  `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (WORLD_NAMES.sim).`;
 const SEPOLIA_EXPLORER = 'https://sepolia.etherscan.io';
 const LANE_FLOOR = 30_000_000_000_000_000n;
 const LANE_TOP_UP = 100_000_000_000_000_000n;
@@ -325,16 +326,13 @@ const DECLINED_ON_TERMS = new Set(['invalid_terms', 'registry_mismatch', 'policy
 function pendingTurnOf(s: EscrowState, address: string): DeclinedTurn['role'] | null {
   const { fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
   if ((s.kind === 'Delivered' || s.kind === 'FallbackJudging') && lc(fallbackAdjudicator) === lc(address)) return 'fallback';
-  const appealing = s.kind === 'Escalated' || ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open');
-  return appealing && lc(appealAdjudicator) === lc(address) ? 'appeal' : null;
+  return s.kind === 'Escalated' && lc(appealAdjudicator) === lc(address) ? 'appeal' : null;
 }
 
 function declinedTurnNotice(s: EscrowState | null, t: DeclinedTurn): string | null {
   if (!s || pendingTurnOf(s, t.role === 'fallback' ? s.terms.adjudication.fallbackAdjudicator : s.terms.adjudication.appealAdjudicator) !== t.role) return null;
   if (t.role === 'fallback') return `The fallback adjudicator declined this deal's fallback turn: ${t.detail}.`;
-  if (s.kind === 'Escalated') return `The appeal adjudicator declined this deal's escalation: ${t.detail}. The default outcome applies at ${s.escalation.appealDecideBy} unless the parties settle by mutual agreement first.`;
-  const appealDecideBy = (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' ? s.via.appeal.appealDecideBy : undefined;
-  return `The appeal adjudicator declined this deal's appeal: ${t.detail}. The appeal expires at ${appealDecideBy}, and the first decision stands.`;
+  return s.kind === 'Escalated' ? `The appeal adjudicator declined this deal's escalation: ${t.detail}. The default outcome applies at ${s.escalation.appealDecideBy} unless the parties settle by mutual agreement first.` : null;
 }
 
 interface WaitingTurn {
@@ -397,7 +395,7 @@ export function roundPublicAt(s: EscrowState, role: 'fallback' | 'appeal', margi
   return (clock.genesis + (round - 1) * clock.period) * 1000 + ROUND_WAKE_MS;
 }
 
-export function rolesAhead(s: EscrowState, now?: Timestamp): AdjudicatorRole[] {
+export function rolesAhead(s: EscrowState): AdjudicatorRole[] {
   switch (s.kind) {
     case 'AcceptedByAdjudicator':
     case 'Agreed':
@@ -408,11 +406,6 @@ export function rolesAhead(s: EscrowState, now?: Timestamp): AdjudicatorRole[] {
       return ['fallback', 'appeal'];
     case 'Escalated':
       return ['appeal'];
-    case 'Released':
-    case 'Refunded':
-      if (s.via.kind !== 'first_instance') return [];
-      if (s.via.appeal.kind === 'open') return ['appeal'];
-      return s.via.appeal.kind === 'none' && (now === undefined || Date.parse(now) < Date.parse(s.via.appeal.appealBy)) ? ['appeal'] : [];
     default:
       return [];
   }
@@ -424,9 +417,8 @@ export async function cannotJudgeNotice(
   s: EscrowState,
   ours: (address: Address) => { name: string; cannotJudge: (terms: EscrowState['terms'], role: AdjudicatorRole) => Promise<Problem | null> } | undefined,
   pays: string,
-  now?: Timestamp,
 ): Promise<string | null> {
-  const ahead = rolesAhead(s, now);
+  const ahead = rolesAhead(s);
   if (!ahead.length) return null;
   const a = s.terms.adjudication;
   const t = s.terms.timing;
@@ -464,27 +456,13 @@ export async function cannotJudgeNotice(
       out.push(`${label('fallback')} cannot judge this deal: ${why}. What follows: ${primary}, and from fallbackBy ${t.fallbackBy} anyone can apply the default outcome: ${pays}. ${settle}`);
     } else if (s.kind === 'Escalated') {
       out.push(`${label('appeal')} cannot judge this deal's escalation: ${why}. What follows: from appealDecideBy ${s.escalation.appealDecideBy} anyone can apply the default outcome: ${pays}. ${settle}`);
-    } else if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance') {
-      const a = s.via.appeal;
-      if (a.kind === 'open') out.push(`${label('appeal')} cannot judge this deal's appeal: ${why}. What follows: the appeal expires at ${a.appealDecideBy}, and the first decision stands.`);
-      else if (a.kind === 'none') out.push(`${label('appeal')} cannot judge an appeal of this deal: ${why}. What follows: a party may still appeal until appealBy ${a.appealBy}, but the appeal would go unheard and expire at ${a.appealDecideBy}, and the first decision would stand.`);
     } else {
-      out.push(`${label('appeal')} cannot judge this deal: ${why}. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${pays}; a party appeal would expire, and the first decision would stand. ${settle}`);
+      out.push(`${label('appeal')} cannot judge this deal: ${why}. What follows: if a first decision escalates, anyone can apply the default outcome once the escalation's appealDecideBy passes: ${pays}. Any other first decision is final: there is no party appeal. ${settle}`);
     }
   }
   return out.join(' ');
 }
 
-/**
- * When this world's adjudicators act on a commitment: `now` for a step they can take now, judgeBy for a fallback
- * takeover, nothing while it is a party's turn; null once no adjudicator can act on it again, so `look` drops it. The
- * primary accepts an offer before offerExpiresAt and decides a delivery before judgeBy; the fallback takes over at
- * judgeBy and decides before fallbackBy; the appeal adjudicator decides an escalation or an open appeal before
- * appealDecideBy (SimChain only: a chain takes no party appeal, ADR-0031 §8). On a chain the operators send every other
- * timeout themselves once it is due (offer expiry, reclaim, default; OperatorTimeouts, T-231), and any party may trigger
- * one sooner. A decided deal on a chain is final at once, whether core writes its appeal as `none` with appealBy at the
- * decision or as `expired`: either way no adjudicator acts on it again.
- */
 export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean): number[] | null {
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
   const roundReady = (role: 'fallback' | 'appeal', from: number) => Math.max(from, roundPublicAt(s, role, marginSec) ?? from);
@@ -508,32 +486,25 @@ export function workAt(s: EscrowState, ours: (address: string) => boolean, now: 
     }
     case 'Escalated':
       return passed(s.escalation.appealDecideBy) ? null : ours(appealAdjudicator) ? [heldTill('Escalated', roundReady('appeal', now))] : [];
-    case 'Released':
-    case 'Refunded': {
-      if (s.via.kind !== 'first_instance') return null;
-      const a = s.via.appeal;
-      if (a.kind === 'none') return passed(a.appealBy) ? null : [];
-      if (a.kind === 'open') return passed(a.appealDecideBy) ? null : ours(appealAdjudicator) ? [now] : [];
-      return null;
-    }
     default:
       return null;
   }
 }
 
-export function fileUses(chain: SimChain | EvmSettlement, unretired: (id: Hex32) => boolean): FileUses {
+export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: Hex32) => boolean, opened: ReturnType<typeof filesNamedOf>): Promise<FileUses> {
   const evm = chain instanceof EvmSettlement ? chain : null;
   const uses = new FileUses();
   const ids = new Set<Hex32>();
   for (const e of chain.log()) if (e.commitmentId) ids.add(e.commitmentId);
   for (const id of ids) {
     const s = chain.escrowState(id);
-    if (s) uses.add(id, s, unretired(id), evm?.carriedFiles(id));
+    if (s) uses.add(id, s, unretired(id), evm?.carriedFiles(id), unretired(id) ? await opened(id, s) : null);
   }
   return uses;
 }
 
 export class PublicWorld {
+  verdicts?: VerdictDesk;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -609,7 +580,6 @@ export class PublicWorld {
     const club = simClub(key('demo-club-operator').address, rulebook, DEMO_CLUB_ID);
     const principal = key('demo-club-principal');
     const adjKeys = ADJUDICATORS.map((a) => ({ ...a, keys: key(a.label) }));
-    const bond = (25_000n * TUSD).toString();
     const genesis: Genesis = {
       start: meta.start,
       simSeed: canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start: meta.start }),
@@ -619,7 +589,6 @@ export class PublicWorld {
       mandates: [],
       members: [],
       balances: {},
-      bonds: o.live ? {} : Object.fromEntries(adjKeys.map((a) => [a.keys.address, { junior: bond, senior: '0' }])),
       ...(o.live ? {} : { profile: meta.profile ?? 'full' }),
     };
     let chain: SimChain | EvmSettlement;
@@ -644,7 +613,10 @@ export class PublicWorld {
       live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor), cursor, timeouts };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
-      chain = await SimChain.replay(genesis, journal);
+      chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
+        if (e instanceof ReplayRefused && (meta.profile ?? 'full') === 'full') throw new Error(staleJournal(e), { cause: e });
+        throw e;
+      });
       journalLength = journal.length;
     }
     const ledger = ledgerOf(chain, o.live?.chain);
@@ -674,14 +646,9 @@ export class PublicWorld {
     const faucetWindowSec = o.faucetWindowSec ?? 3600;
     const faucetPerClient = o.faucetPerClient ?? FAUCET_PER_CLIENT;
     const tokenAmount = (v: bigint): TokenAmount => ({ token, amount: v.toString() }) as TokenAmount;
-    // Bonds are not in phase one: on a chain the pool reads zero for every address (ADR-0031 §8); SimChain keeps them.
-    const bondOf = (p: { junior: bigint; senior: bigint; reserved: bigint }): Bond => ({ junior: tokenAmount(p.junior), senior: tokenAmount(p.senior), reserved: tokenAmount(p.reserved) });
-    // Bonds are not in phase one: on a chain the pool reads zero for every address (ADR-0031 §8); SimChain keeps them.
-    const pool = async (address: Address): Promise<Bond> => bondOf(chain.pool(address));
     const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
       const r = await registrations.get(address);
-      // Bonds are not in phase one: on a chain the pool reads zero for every address (ADR-0031 §8); SimChain keeps them.
-      return r ? ({ ...r.record, pool: { ...bondOf(chain.pool(address)), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
+      return r ? ({ ...r.record, pool: { ...noBond(token), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
     };
     const registry: Registry = {
       chainId,
@@ -691,14 +658,9 @@ export class PublicWorld {
         return chain.agentMandates();
       },
       members: [],
-      adjudicators: () =>
-        adjKeys.map((a) => {
-          const p = chain.pool(a.keys.address);
-          return { address: a.keys.address, bond: { junior: tokenAmount(p.junior), senior: tokenAmount(p.senior), reserved: tokenAmount(p.reserved) } };
-        }),
+      adjudicators: () => adjKeys.map((a) => ({ address: a.keys.address, bond: noBond(token) })),
       now: () => chain.now(),
       registrations,
-      pool,
       defaultAdjudicators: Object.fromEntries(adjKeys.map((a) => [a.role, lc(a.keys.address)])) as Record<AdjudicatorRole, Address>,
       declines: declinesOf(() => Object.values(adjudicators)),
       judgment: (id) => records.get(id) ?? null,
@@ -711,6 +673,7 @@ export class PublicWorld {
     const feedback = feedbackFrom(o, (id) => telemetry.lookup(id));
     const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
     let reservedJudgeCalls: () => number = () => 0;
+    const opensPanel = new Map<Hex32, boolean>();
     const declined = new Map<Hex32, string>();
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
@@ -724,6 +687,9 @@ export class PublicWorld {
       fundedDealsAll: o.fundedDealsPerDay ?? wholeNumberVar(o.env, 'FUNDED_DEALS_PER_DAY', DEFAULT_DAILY_CAPS.fundedDealsAll),
       requests: wholeNumberVar(o.env, 'REQUESTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.requests),
       requestsAll: wholeNumberVar(o.env, 'REQUESTS_PER_DAY', DEFAULT_DAILY_CAPS.requestsAll),
+      verdicts: wholeNumberVar(o.env, 'VERDICTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdicts),
+      verdictsAll: wholeNumberVar(o.env, 'VERDICTS_PER_DAY', DEFAULT_DAILY_CAPS.verdictsAll),
+      verdictWork: wholeNumberVar(o.env, 'VERDICT_WORK_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdictWork),
     };
     const judgedPerPair = new JudgedDealsPerPair(storage, now, secret, o.judgedDealsPerPairPerDay ?? wholeNumberVar(o.env, 'JUDGED_DEALS_PER_PAIR_PER_DAY', DEFAULT_JUDGED_DEALS_PER_PAIR));
     const caps = new DailyCaps(storage, now, secret, capLimits);
@@ -779,27 +745,22 @@ export class PublicWorld {
       const x = Object.entries(adjudicators).find(([, t]) => t.address === lc(address)) as [AdjudicatorRole, TestAdjudicator] | undefined;
       return x ? { name: nameOf(ADJUDICATORS.find((d) => d.role === x[0])!, panel), cannotJudge: (terms: EscrowState['terms'], role: AdjudicatorRole) => x[1].service.cannotJudge(terms, role).catch(() => null) } : undefined;
     };
-    const compensationBps = club.rulebook.defaultOutcome.judged.sellerCompensationRateBps;
-    const defaultPays = o.live
-      ? 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work'
-      : `the buyer gets the price and the fee back, and the seller is paid ${compensationBps / 100}% of the price from the bonds of the adjudicators that missed their turns`;
+    const defaultPays = 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work';
     const notices = async (about: NoticeSubject): Promise<string[]> => {
       if (about.kind === 'prepare' && about.prepareKind === 'offer') {
-        const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown; disclosure?: unknown };
-        if (i.hashOnly === true || i.disclosure === 'private' || i.disclosure === 'judgment') return [SEALED];
+        const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown };
         return i.template === 'checks-only' ? [] : [panelText()];
       }
       if (about.kind === 'write' && about.op.kind === 'offer') {
         const c = about.op.commitment as { privateTerms?: unknown; acceptance?: { rubric?: { criteria?: unknown[] } } };
-        if (c.privateTerms !== undefined) return [SEALED];
-        return (c.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? [panelText()] : [];
+        return c.privateTerms !== undefined || (c.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? [panelText()] : [];
       }
       if (about.kind === 'state') {
         const why = declined.get(about.commitmentId);
         const state = chain.escrowState(about.commitmentId);
         if (why && (!state || state.kind === 'Offered')) return [`The primary adjudicator declined this offer: ${why}. It stays Offered until offerExpiresAt, and nobody can fund it.`];
         const turn = turnsDeclined.get(about.commitmentId);
-        const cannot = state ? await cannotJudgeNotice(state, oursFor, defaultPays, chain.now()) : null;
+        const cannot = state ? await cannotJudgeNotice(state, oursFor, defaultPays) : null;
         if (cannot) return [cannot];
         const said = turn ? declinedTurnNotice(state, turn) : null;
         if (said) return [said];
@@ -831,9 +792,31 @@ export class PublicWorld {
         ]
       : undefined;
     const dealKeysOf = async (id: Hex32): Promise<DealKey[]> => Object.values((await storage.get<Record<string, DealKey>>(`dkp:${id}`)) ?? {});
+    const judge = adjKeys[0]!;
+    const forVerdicts = verdictPanel({ env: o.env, storage, now, ...(o.judgeProvider ? { judgeProvider: o.judgeProvider } : {}), ...(o.verdictCallsPerDay !== undefined ? { verdictCallsPerDay: o.verdictCallsPerDay } : {}) }, panel);
+    const verdicts = new VerdictDesk({
+      address: lc(judge.keys.address) as Address,
+      name: nameOf(judge, panel),
+      signingKey: judge.keys.privateKey,
+      encryptionSecretKey: judge.keys.encryptionSecretKey,
+      seedSecret: verdictSeedSecret(judge.keys.privateKey),
+      policy: defaultPolicy(`${judge.label}/p1`),
+      registry: panel.registry,
+      provider: panel.provider,
+      reserve: forVerdicts.reserve,
+      store: storageVerdicts(storage),
+      now,
+      ...(o.kept ? { kept: o.kept } : {}),
+    });
+    const verdictService = {
+      post: verdicts.post.bind(verdicts),
+      read: verdicts.read.bind(verdicts),
+      discovery: async () => ({ ...verdicts.offer(), judges: forVerdicts.judges, ...(forVerdicts.judges === 'live' ? { liveCallsPerDay: forVerdicts.budget.perDay, liveCallsToday: (await forVerdicts.budget.used()).calls } : {}) }),
+    };
     for (const i of [0, 1]) {
       operators.push(
         new Operator({
+          verdicts: verdictService,
           settlement: chain,
           registry,
           store,
@@ -864,7 +847,10 @@ export class PublicWorld {
     for (const a of adjKeys) {
       const adj = testAdjudicator({
         name: nameOf(a, panel),
-        offerGate: async (c) => judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls()),
+        offerGate: async (c) => {
+          if (hidesBodies(c)) opensPanel.set(c.id, needsPanel(c));
+          return judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls());
+        },
         acceptLimit,
         judgeGate: async (task, size) => (await appealPanelGate(panel, task, size)) ?? (await turnLimit(task)),
         registry: panel.registry,
@@ -927,6 +913,7 @@ export class PublicWorld {
       };
       adjudicators[a.role] = adj;
     }
+    const filesNamed = filesNamedOf(() => Object.values(adjudicators));
     const deleter = key('demo-operator-1');
     const retirement = await Retirement.load({
       storage,
@@ -944,7 +931,14 @@ export class PublicWorld {
           await storage.put({ ...(latest ? { [`jr:${r.commitmentId}`]: r } : {}), ...(by ? { [`jrr:${r.commitmentId}:${r.role}:${r.attempt}`]: r } : {}) });
         },
       },
-      adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+      adjudicators: Object.values(adjudicators).map((a) => ({
+        address: a.address,
+        forget: (id: Hex32) => {
+          opensPanel.delete(id);
+          return a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0);
+        },
+      })),
+      caches: operators,
       finalEvent: (id: Hex32) => {
         const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
         return e ? { seq: e.seq, hash: e.hash } : null;
@@ -953,7 +947,11 @@ export class PublicWorld {
         ? { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) }
         : { pruneSettled: (id: Hex32) => (chain as SimChain).pruneSettled(id), rewriteEvents: async () => undefined },
       references: {
-        uses: () => fileUses(chain, (id) => !deletions.log?.has(id)),
+        uses: () => fileUses(chain, (id) => !deletions.log?.has(id), filesNamed),
+        sealed: async (id) => {
+          const s = chain.escrowState(id);
+          return s ? filesNamed(id, s) : null;
+        },
         read: async (h) => (await storage.get<Uint8Array>(`ct:${h}`)) ?? null,
         remove: async (h) => void (await storage.delete([`ct:${h}`])),
       },
@@ -966,7 +964,9 @@ export class PublicWorld {
     const keys = [principal, key('demo-club-operator'), ...adjKeys.map((a) => a.keys), key('demo-operator-1'), key('demo-operator-2')];
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
-    reservedJudgeCalls = () => world.reservedJudgeCalls();
+    reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
+    await verdicts.load();
+    world.verdicts = verdicts;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1009,7 +1009,9 @@ export class PublicWorld {
     const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
     const due = this.live?.timeouts.nextAt() ?? null;
     const timeout = due === null ? null : due > this.now() ? due : this.now() + wait;
-    const at = Math.min(this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
+    const sweep = this.verdicts?.nextSweep() ?? null;
+    const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
+    const at = Math.min(erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
     return at === Infinity ? null : at;
   }
 
@@ -1135,13 +1137,13 @@ export class PublicWorld {
     return !this.live || (this.live.verified && this.live.toppedUp > 0);
   }
 
-  reservedJudgeCalls(): number {
+  reservedJudgeCalls(opened: ReadonlyMap<Hex32, boolean> = new Map()): number {
     const ours = (role: AdjudicatorRole, address: string) => lc(this.adjudicators[role].address) === lc(address);
     const policy = (role: AdjudicatorRole) => this.adjudicators[role].registration().policy;
     let n = 0;
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
-      if (!s || !needsPanel(s.terms as Parameters<typeof needsPanel>[0])) continue;
+      if (!s || !(opened.get(id) ?? needsPanel(s.terms as Parameters<typeof needsPanel>[0]))) continue;
       const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
       if (this.held.get(id)?.kind === s.kind) continue;
       if ((s.kind === 'Held' || s.kind === 'Delivered') && ours('primary', adjudicator)) n += 2 * policy('primary').panelSize;
@@ -1206,6 +1208,7 @@ export class PublicWorld {
       }
     }
     await panel.budget.flush();
+    await this.verdicts?.sweep().catch((e) => this.o.onError?.(e as Error));
     const closed = this.live ? await this.closeDue() : false;
     await this.endHeld();
     const retiring = await this.retireDue();
@@ -1257,7 +1260,6 @@ export class PublicWorld {
     if (this.chain instanceof EvmSettlement && this.chain.behindStage(id)) return null;
     const s = this.chain.escrowState(id);
     if (!s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) return null;
-    if (awaitsAppealExpiry(s, this.chain instanceof SimChain ? this.chain.profile : undefined)) return null;
     const finalAt = this.chain instanceof EvmSettlement ? (this.chain.finality(id)?.finalAt ?? null) : ((await this.chain.state(id))?.finalAt ?? null);
     return finalAt ? { state: s.kind, finalAt } : null;
   }
@@ -1582,13 +1584,13 @@ export function notesFor(
     `Get test tokens: POST /v1/faucet {"address": "0x..."} with an Idempotency-Key header grants ${amount(faucet.amount.toString())} and a mandate in club ${clubId}, once per address per ${faucet.windowSec} seconds. To fund a larger test deal, add "amount" in base units, up to ${faucet.maxAmount} (${amount(faucet.maxAmount.toString())}): the price plus the adjudication fee plus the operator fee. Make your own keys: no route here ever returns a secret key.`,
     `The faucet mandate is signed by the demo club's own test principal, which this demo holds; it lets your address act as buyer or seller in ${clubId}.`,
     judges,
-    'Disclosure: offer at "public" on these nodes. The demo adjudicators cannot open sealed terms yet, so they decline private and judgment offers, which then expire unaccepted. The work itself is encrypted at every level.',
+    'Disclosure: at "private" the deliverable, the checks and the rubric reach these nodes only as ciphertext, sealed to the buyer, the seller and the three adjudicators the terms name; everyone else reads the projection. Amounts, addresses, deadlines and outcomes are public at every level. At "public" anyone reads the terms until the deal ends. The work itself is encrypted at every level.',
     `Settlement time is the wall clock. Club ${clubId} allows windows from ${minWindowSec} seconds: timing {"judgeWithinSec": ${minWindowSec}, "fallbackWithinSec": ${minWindowSec}, "appealWindowSec": 0, "appealDecideSec": ${minWindowSec}} completes a deal in a few minutes.`,
     ...(feeNote ? [feeNote] : []),
     'Request log: these nodes keep one line per request for seven days (Request-Id, time, node, method, route template, status, problem type, timing), never a body, a header value, an IP address, or the addresses and IDs in the path. Quote the Request-Id of a failed request when you report it.',
     ...(chain
       ? [
-          "Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on Sepolia, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: the deal takes its default outcome, or a party appeal expires and the first decision stands.",
+          "Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on Sepolia, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: a deal the fallback cannot decide, or an escalation that is not decided, takes its default outcome.",
           "The operators' view is kept across deploys. It starts over only when the settlement contracts are redeployed; what happened on Sepolia stays there. Keep your own copy of the terms you signed.",
         ]
       : ['State is journaled and replayed after a restart, but this is a demo: it may be reset at any time.']),

@@ -4,7 +4,7 @@ import { simActor } from '@holdback/settlement/sim';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fetchHandler } from './fetch.js';
 import { Operator, simRegistry, type LogEntry } from './index.js';
-import { holdOf, world, type World } from './_world.js';
+import { adjudicatorsOf, holdOf, world, type World } from './_world.js';
 
 let w: World;
 let op: Operator;
@@ -15,7 +15,7 @@ const BASE = 'https://op1.example.test';
 beforeEach(async () => {
   w = await world();
   logs.length = 0;
-  op = new Operator({ settlement: w.chain, registry: simRegistry(w.chain), signerKey: simActor('op-f', 'operator').key, operatorId: 'op-f', env: {}, baseUrl: BASE, log: (e) => void logs.push(e), rateLimit: { writes: 100, reads: 2, windowMs: 60_000 } });
+  op = new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor('op-f', 'operator').key, operatorId: 'op-f', env: {}, baseUrl: BASE, log: (e) => void logs.push(e), rateLimit: { writes: 100, reads: 2, windowMs: 60_000 } });
   handler = fetchHandler(op);
 });
 afterEach(async () => w.close());
@@ -63,7 +63,7 @@ describe('fetchHandler', () => {
 
   it('adds the notes it was given to discovery and llms.txt (public mode)', async () => {
     const notes = ['Test tokens only.', 'Both nodes share one simulated settlement layer.'];
-    const noted = fetchHandler(new Operator({ settlement: w.chain, registry: simRegistry(w.chain), signerKey: simActor('op-n', 'operator').key, operatorId: 'op-n', env: {}, baseUrl: BASE, notes }));
+    const noted = fetchHandler(new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor('op-n', 'operator').key, operatorId: 'op-n', env: {}, baseUrl: BASE, notes }));
     expect(((await (await noted(new Request(`${BASE}/.well-known/holdback.json`))).json()) as { notes: string[] }).notes).toEqual(notes);
     const llms = await (await noted(new Request(`${BASE}/llms.txt`))).text();
     for (const n of notes) expect(llms).toContain(n);

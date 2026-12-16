@@ -25,6 +25,7 @@ export interface CheckVerdict {
   steps: string[];
   bytes?: number;
   plaintextSha256?: string;
+  judgesSample?: { chars: number; maxChars: number };
   detail?: string;
 }
 
@@ -116,6 +117,7 @@ export async function checkReport(input: CheckReportInput): Promise<CheckVerdict
     steps: checked.steps,
     bytes: checked.pre.bytes,
     plaintextSha256: checked.pre.plaintextSha256,
+    ...(checked.pre.panelRead?.sampling === 'stride' ? { judgesSample: { chars: checked.pre.panelRead.chars, maxChars: checked.pre.panelRead.maxChars } } : {}),
   };
 }
 
@@ -128,6 +130,7 @@ export function verdictLines(v: CheckVerdict, o: { detail?: boolean } = {}): str
         : `REFUSED at ${reasonLine(v.reason!)}`;
   const lines = [head];
   if (v.bytes !== undefined) lines.push(`  checked ${v.bytes} bytes, sha256 ${v.plaintextSha256}`);
+  if (v.judgesSample) lines.push(`  WARN the judges read at most ${v.judgesSample.maxChars} characters and this report is ${v.judgesSample.chars}: they will see a sample, so the deal escalates instead of being decided`);
   for (const k of v.checks) {
     const word = k.outcome === 'not run' ? 'NOT RUN' : k.outcome.toUpperCase();
     lines.push(`  ${word} ${k.checkId} (${k.required ? 'required' : 'optional'})${k.pointer ? ` ${k.pointer}` : ''}${k.message ? `: ${k.message}` : ''}`);

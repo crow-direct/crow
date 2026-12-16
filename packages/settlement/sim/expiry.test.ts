@@ -8,7 +8,7 @@ const START = '2026-11-01T09:00:00Z';
 async function delivered(margin?: number) {
   const cast = simCast('expiry');
   const club = simClub(simActor('club-operator', 'expiry').address, SIM_RULEBOOK);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n } });
   const chain = new SimChain(margin === undefined ? genesis : { ...genesis, expiryMarginSec: margin });
   const deal = new Deal(chain, cast, { club });
   for (const s of [await deal.offer(), await deal.accept(), await deal.agreeAndFund(), await deal.deliver()]) {

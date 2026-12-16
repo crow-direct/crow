@@ -32,6 +32,7 @@ let deals = 0;
 async function held(): Promise<{ id: Hex; terms: J }> {
   const a = world.info.adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
@@ -146,6 +147,7 @@ describe('early accept opens the buyer envelope first (T-024)', () => {
   it("prepare's agree-and-fund check names the key and asks the buyer to confirm it holds it", async () => {
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },

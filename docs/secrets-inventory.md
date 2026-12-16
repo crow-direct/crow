@@ -65,6 +65,12 @@ Worker secrets on crow-approve (`apps/test-ramp`), set with Wrangler; no script 
 | `RAMP_GAS_KEY` | A Sepolia-only key that pays the gas and tops up new wallets with test ETH; it never signs for an owner | none known: no 1Password item names it (inferred) |
 | `RAMP_MINT_KEY` (optional) | Signs tUSDC mints in place of `RAMP_GAS_KEY` when set | as above |
 
+## Key set by hand on the contact form's service
+
+| Name | What it is | Original |
+| --- | --- | --- |
+| `CONTACT_WEBHOOK` (optional) | The Slack incoming webhook that `crow-early-access` posts each contact message to. Without it messages are stored and nobody is told | the Slack app that owns the webhook |
+
 ## Keys given per run: no stored home
 
 Whoever runs the one command gives the key for that run. If Rafa keeps one for reuse, it gets an item and a references line like the keys above.

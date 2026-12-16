@@ -16,11 +16,8 @@ const timing: Timing = {
 };
 
 describe('validateTiming', () => {
-  it('accepts the example timing, whose windows sit exactly at the rulebook minimum, and derives the latest appeal deadlines', () => {
-    expect(validateTiming(timing, { minWindowsSec })).toEqual({
-      ok: true,
-      value: { latestAppealBy: '2026-11-01T10:09:00.000Z', latestAppealDecideBy: '2026-11-01T10:14:00.000Z' },
-    });
+  it('accepts the example timing, whose windows sit exactly at the rulebook minimum', () => {
+    expect(validateTiming(timing, { minWindowsSec })).toEqual({ ok: true, value: true });
   });
 
   it.each([
@@ -40,7 +37,6 @@ describe('validateTiming', () => {
   it.each([
     ['judge window', { judgeBy: '2026-11-01T10:01:59Z' }, 'judge window'],
     ['fallback window', { fallbackBy: '2026-11-01T10:03:59Z' }, 'fallback window'],
-    ['appeal window', { appealWindowSec: 299 }, 'appeal window'],
     ['appeal decision window', { appealDecideSec: 299 }, 'appeal decision window'],
   ])('refuses a %s below the rulebook minimum', (_name, patch, rule) => {
     const r = validateTiming({ ...timing, ...patch }, { minWindowsSec });
@@ -49,11 +45,11 @@ describe('validateTiming', () => {
   });
 
   it('reports every violation, not just the first', () => {
-    const r = validateTiming({ ...timing, fundBy: '2026-10-30T10:00:00Z', appealWindowSec: 1 }, { minWindowsSec });
+    const r = validateTiming({ ...timing, fundBy: '2026-10-30T10:00:00Z', judgeBy: '2026-11-01T10:01:00Z' }, { minWindowsSec });
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error.detail).toContain('offerExpiresAt < fundBy');
-      expect(r.error.detail).toContain('appeal window');
+      expect(r.error.detail).toContain('judge window');
     }
   });
 

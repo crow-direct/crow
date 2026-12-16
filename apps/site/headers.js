@@ -14,6 +14,9 @@ const NOT_A_PAGE = Object.freeze({
   'cross-origin-resource-policy': 'cross-origin',
 });
 
+const FONT = Object.freeze({ 'cross-origin-resource-policy': 'same-origin', 'cache-control': 'public, max-age=604800' });
+const isFont = (response) => response.status === 200 && /^font\//i.test((response.headers.get('content-type') ?? '').trim());
+
 const quoted = (hashes) => (hashes ?? []).map((h) => `'${h}'`);
 
 export function contentSecurityPolicy(hashes) {
@@ -44,6 +47,7 @@ export function secured(response, { hashes }) {
     out.headers.set('cross-origin-resource-policy', 'same-origin');
   } else {
     for (const [k, v] of Object.entries(NOT_A_PAGE)) out.headers.set(k, v);
+    if (isFont(response)) for (const [k, v] of Object.entries(FONT)) out.headers.set(k, v);
   }
   return out;
 }

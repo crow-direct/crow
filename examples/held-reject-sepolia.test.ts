@@ -65,6 +65,7 @@ describe('examples/held-reject.ts on Sepolia (N266)', () => {
     const buyer = await fresh();
     const a = world.info.adjudicators;
     const offer = await seller.agent.offer({
+      disclosure: 'public',
       template: 'default', clubId: world.info.clubId, seller: seller.agent.address,
       buyer: { address: buyer.agent.address, encryptionPublicKey: buyer.agent.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },

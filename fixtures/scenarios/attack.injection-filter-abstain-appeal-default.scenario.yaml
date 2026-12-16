@@ -35,4 +35,4 @@ steps:
 expect:
   terminal: Refunded
   balances:
-    tidewater-seller: "0"   # an injecting seller must not be paid from the appeal bond
+    tidewater-seller: "0"   # an injecting seller must not be paid

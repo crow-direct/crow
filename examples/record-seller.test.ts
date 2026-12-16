@@ -65,7 +65,7 @@ describe('Crow sells the record of a public deal, through the adapter and its si
     demo = await serveTwoOrigins(world, { tickMs: 100 });
     const found = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
     const seller = await serveSeller(demo.urls, found, found.demo.token.id);
-    const someone = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+    const someone = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
     other = (await someone.quote(seller.quoteUrl, 'rows')).commitmentId;
     await seller.close();
     const reading = await serveTwoOrigins({ fetch: (req: Request, ctx: J) => (requests.push(`${req.method} ${new URL(req.url).pathname}`), world.fetch(req, ctx)), work: async () => {} });
@@ -76,7 +76,7 @@ describe('Crow sells the record of a public deal, through the adapter and its si
     writeFileSync(join(dir, 'template.json'), JSON.stringify(recordTemplate()));
     config = (o: J = {}) => ({ ...shipped, ...recordAdapterConfig({ api: record.api, template: join(dir, 'template.json'), journal: join(tmp(), 'journal.json'), port: 0 }), pollMs: 50, log: () => {}, ...o });
     const probe = await startSellerAdapter(config(), { HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: demo.urls.join(',') });
-    const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+    const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
     const q = await buyer.quote(`${probe.url}/quote`, { deal: other });
     const t = (await (await fetch(`${demo.urls[0]}/v1/commitments/${q.commitmentId}/terms`)).json()) as J;
     await probe.close();
@@ -102,7 +102,7 @@ describe('Crow sells the record of a public deal, through the adapter and its si
   it('a buyer that is not Crow\'s gets the named deal\'s record, which passes its checks; the deal releases and Crow\'s payout address is paid 5.00 tUSDC', async () => {
     const adapter = await startSellerAdapter(config({ payoutAddress: c.treasury }), { CROW_SIGNER_URL: s.url, HOLDBACK_OPERATORS: demo.urls.join(',') });
     adapters.push(adapter);
-    const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+    const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
     const q = await buyer.quote(`${adapter.url}/quote`, { deal: other });
     const offer = await buyer.readOffer(q.commitmentId);
     expect(offer).toMatchObject({ seller: c.sellingAddress, sellerPayoutAddress: c.treasury, price: { amount: '5000000' } });
@@ -147,7 +147,7 @@ describe('Crow sells the record of a public deal, through the adapter and its si
     const adapter = await startSellerAdapter(config({ payoutAddress: c.treasury }), { CROW_SIGNER_URL: s.url, HOLDBACK_OPERATORS: demo.urls.join(',') });
     adapters.push(adapter);
     const before = (await s.get('/v1/status')).body.selling.offersToday;
-    const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
+    const buyer = await makeKeys(tmp(), { disclosure: 'public', operators: demo.urls, log: () => {} });
     const ask = (scope: J) => fetch(`${adapter.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, scope }) });
     for (const scope of [{ deal: `0x${'00'.repeat(32)}` }, { deal: 'not an id' }, { deal: other, note: 'x' }]) expect((await ask(scope)).status).not.toBe(200);
     expect((await s.get('/v1/status')).body.selling.offersToday).toBe(before);

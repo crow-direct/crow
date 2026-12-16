@@ -1,6 +1,5 @@
 import { RoundAdjudicator, type AdjudicatorRole, type Serving } from './e2e-adjudicator.ts';
 import { buyerKeys, buyerOpens, deliver, delta, eventsOf, finish, fund, get, logsOf, openDeal, reason, short, shortWindows, trigger, until, waitPast, type Deal, type Run } from './e2e-run.ts';
-import { closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { CHECKS, CSV, DATASET, PRICE, lastBlock, lc, paidCheck, requires, settledChecks, type J, type Scenario } from './e2e-scenario-kit.ts';
 import { deliveryHashOf, freshNonce } from './verify.ts';
 
@@ -17,7 +16,7 @@ export { QUICKNET, SIM, type Clock };
 
 function priceFor(r: Run): string {
   if (r.round.chain) return PRICE;
-  r.note("SimChain: the round's own adjudicator cannot bond at run time, so this deal is priced at 0; the money checks run on a chain");
+  r.note('SimChain: this deal is priced at 0; the money checks run on a chain');
   return '0';
 }
 
@@ -147,7 +146,7 @@ export const SILENT: Scenario[] = [
       r.check('no key reaches the buyer', keys.every((n) => n === 0), `the key read serves ${keys.join(' and ')} envelope(s) to the buyer`);
       settledChecks(r, deal, 'Refunded');
       if (round.chain) {
-        r.check('the seller is paid nothing (compensation from bonds is Phase 4 on the contract)', delta(deal.record, seller) === 0n, `seller ${round.amount(delta(deal.record, seller))}`);
+        r.check('the seller is paid nothing: no adjudicator bond compensates it', delta(deal.record, seller) === 0n, `seller ${round.amount(delta(deal.record, seller))}`);
         paidCheck(r, deal, 'the price and the adjudication fee return to the buyer on chain', buyer, BigInt(price) + BigInt(deal.terms.adjudication.fee.amount));
         const dTx = logsOf(deal.record, 'Defaulted');
         const refunded = logsOf(deal.record, 'Refunded');
@@ -205,7 +204,6 @@ export const SILENT: Scenario[] = [
       const margin = round.chain ? await round.chain.beaconMarginSec() : 0;
       const want = clock ? fallbackRound(clock, deal.terms.timing.judgeBy, margin) : null;
       const rounds = decided.map((es) => es.at(-1)?.payload?.beaconRound ?? null);
-      await closeOnSimChain(r, deal, done);
       await finish(r, deal);
       const fee = BigInt(deal.terms.adjudication.fee.amount);
       r.check('the seller is paid the price', delta(deal.record, seller) === BigInt(price), `seller ${round.amount(delta(deal.record, seller))}`);
@@ -277,7 +275,7 @@ export const SILENT: Scenario[] = [
     async run(r) {
       await requires(r, ['T-221']);
       const { round } = r;
-      if (!round.chain) throw new Error("SimChain: the round's own adjudicator cannot bond at run time, so its deal would be priced at 0, and a settlement of a price of 0 has no payout to carry; 10b runs on a chain (anvil in the tests, Sepolia live)");
+      if (!round.chain) throw new Error("SimChain: its deal would be priced at 0, and a settlement of a price of 0 has no payout to carry; 10b runs on a chain (anvil in the tests, Sepolia live)");
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
       const price = priceFor(r);
       const primary = await adjudicator(r, 'adjudicator-1');

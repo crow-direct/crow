@@ -90,11 +90,6 @@ export function sellerMentions(job: string, rules: Rules): Array<{ said: string;
   return out;
 }
 
-export function sellerProblem(job: string, rules: Rules): string | null {
-  const unknown = sellerMentions(job, rules).find((m) => m.vendor === null);
-  return unknown ? `the request names a seller that is not an approved seller's id, name or alias: ${unknown.said}` : null;
-}
-
 export function sellerCheck(rules: Rules, g: GateResult, named: Array<{ said: string; vendor: string | null }>): GateResult {
   if (!named.length || g.label === 'refuse') return g;
   const task = g.task === null ? undefined : rules.tasks.find((t) => t.id === g.task);

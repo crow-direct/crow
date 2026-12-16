@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
@@ -10,13 +11,17 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
+import { refusedTexts } from '../../examples/refused-checks.ts';
 import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
-import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
+import { approveJob, stageRefund, FUNDS_LAPSED, FUNDS_RESTARTED, REHEARSALS, rehearsalKey, rehearsedToday, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, takeRelay, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
+import { keyProblem, rulesCovered, tasksOf, type AgentFile } from './procure.ts';
+import { causeFromClient, causeFromDetail, causeOf, causeText, clearsByAsking } from './cause.ts';
+import { causeWords, type PriceCause } from '../../examples/seller-adapter-core.ts';
 import { gist, keyFileProblem, quoteLog, readCard, sealedChecksOf, validateOrder, vaultBuyClient } from './vaultbuy.ts';
-import { commitmentIdOf } from '../../examples/verify.ts';
-import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
+import { commitmentIdOf, typedOf } from '../../examples/verify.ts';
+import { refundPlan, type RefundSeen } from './refund.ts';
+import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerCause, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
 
@@ -130,7 +135,7 @@ async function job(o: { rules?: ReturnType<typeof rulesWith>; buyer?: Provider; 
   const result = await runJob({
     folder, job: o.text ?? 'Get me squares.csv with 5 rows under 3 tUSDC within 2 hours', rules: r.rules, rulesBytes: r.bytes, jobId: o.jobId ?? `j-test-${++jobs}`,
     models: o.models ?? (() => ({ buyer: o.buyer ?? happyBuyer(), classifier: o.gate ?? routine() })), vault: world.vault,
-    chain: chainFor(salt),
+    refusedTexts, chain: chainFor(salt),
     ...(o.inProcess === false ? {} : { approve: async (req: ApprovalRequest) => { asked.push(req); return o.answer ?? 'skip'; } }),
     report: (l) => lines.push(l), ...(o.ask ? { ask: true } : {}), now: () => o.now ?? NOW, ...(o.secrets ? { secrets: o.secrets } : {}), ...(o.consent ? { sellerConsent: o.consent } : {}), ...(o.requester ? { requester: o.requester } : {}),
     fetchCard: async () => o.card ?? JSON.stringify({ name: 'Test seller', offers: [{ id: 'squares', description: 'squares by quote' }] }),
@@ -532,6 +537,18 @@ describe('structured requests', () => {
     expect(r.kinds).not.toContain('model.end');
   });
 
+  it("refuses an offer with a check Crow's checks refuse, and pays nothing; the same offer without it is bought (crow#1092)", async () => {
+    const request = { id: 'request', type: 'json_schema', required: true, schema: { type: 'object', required: ['targets'], properties: { targets: { type: 'array', allOf: [{ contains: { type: 'object', properties: { target_id: { const: 'repo-a' } } } }] } } } };
+    const refused = await job({ text: BUY(['budget: 3 tUSDC']), models: noModels, world: (f) => fakeVault(() => offer({ checks: [...offer().checks, request] }), { folder: f }) });
+    expect(refused.result).toMatchObject({ state: 'refused', outcome: 'refused: nothing bought' });
+    expect(refused.world.funded).toEqual([]);
+    expect(refused.lines.find((l) => l.kind === 'decision')).toMatchObject({ action: 'refuse', why: ['checks: the check "request" is one Crow\'s checks refuse (schema refused: keyword contains is not supported), so no delivery can pass it'] });
+    const supported = { ...request, schema: { type: 'object', required: ['targets'], properties: { targets: { type: 'array', items: { type: 'object', required: ['target_id'] } } } } };
+    const bought = await job({ text: BUY(['budget: 3 tUSDC']), models: noModels, answer: 'fund', world: (f) => fakeVault(() => offer({ checks: [...offer().checks, supported] }), { folder: f }) });
+    expect(bought.result.state).toBe('released');
+    expect(bought.world.funded).toHaveLength(1);
+  });
+
   it('refuses a malformed request with one reply naming the line, and asks no quote', async () => {
     const r = await job({ text: 'buy\ntask: squares', models: noModels });
     expect(r.result.state).toBe('refused');
@@ -565,7 +582,7 @@ describe('approval by a listed person', () => {
     const r = await job({ text: BUY(), models: noModels, inProcess: false, world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
     return r;
   }
-  const env = (r: Awaited<ReturnType<typeof waiting>>, now = NOW) => ({ folder: r.folder, rules: rulesWith().rules, rulesBytes: rulesWith().bytes, vault: r.world.vault, chain: chainFor(rulesHash(rulesWith().bytes)), report: (l: Line) => r.lines.push(l), now: () => now });
+  const env = (r: Awaited<ReturnType<typeof waiting>>, now = NOW) => ({ folder: r.folder, rules: rulesWith().rules, rulesBytes: rulesWith().bytes, vault: r.world.vault, refusedTexts, chain: chainFor(rulesHash(rulesWith().bytes)), report: (l: Line) => r.lines.push(l), now: () => now });
 
   it('stops and waits above the auto limit, naming the request, the approvers and the lapse time', async () => {
     const r = await waiting();
@@ -721,7 +738,7 @@ describe('a vault that holds less than the offer\'s total', () => {
     let release!: () => void;
     const gate = new Promise<void>((ok) => { release = ok; });
     const c = clock([1n, BigInt(BIG)], { onSleep: async (n) => { if (n === 1) await gate; } });
-    const e = { folder: first.folder, rules: rules.rules, rulesBytes: rules.bytes, vault: first.world.vault, chain: chainFor(rulesHash(rules.bytes)), report: (l: Line) => first.lines.push(l), ...c.extra };
+    const e = { folder: first.folder, rules: rules.rules, rulesBytes: rules.bytes, vault: first.world.vault, refusedTexts, chain: chainFor(rulesHash(rules.bytes)), report: (l: Line) => first.lines.push(l), ...c.extra };
     const id = first.result.requestId!;
     const a = approveJob({ ...e, requestId: id, answer: 'fund', by: 'slack:T1:U1' });
     await new Promise((ok) => setTimeout(ok, 20));
@@ -739,7 +756,7 @@ describe('a vault that holds less than the offer\'s total', () => {
     const folder = mkdtempSync(join(tmpdir(), 'procure-restart-'));
     const w = fakeVault(() => offer({ total: BIG }), { folder });
     const lines: Line[] = [];
-    const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, chain: chainFor(rulesHash(rules.bytes)), report: (l: Line) => lines.push(l), balance: async () => 1n };
+    const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, refusedTexts, chain: chainFor(rulesHash(rules.bytes)), report: (l: Line) => lines.push(l), balance: async () => 1n };
     void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-restart-early', models: noModels });
     void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-restart-late', models: noModels });
     await new Promise((ok) => setTimeout(ok, 20));
@@ -756,7 +773,7 @@ describe('a vault that holds less than the offer\'s total', () => {
 
     const ask = tight((x) => { x.tasks[0].autoLimit = '1000000'; });
     const first = await job({ text: BUY(), models: noModels, rules: ask, inProcess: false, world: (f) => fakeVault(() => offer({ total: BIG }), { folder: f }), extra: clock([BigInt(BIG)]).extra });
-    const e = { folder: first.folder, rules: ask.rules, rulesBytes: ask.bytes, vault: first.world.vault, chain: chainFor(rulesHash(ask.bytes)), report: (l: Line) => first.lines.push(l), balance: async () => 1n };
+    const e = { folder: first.folder, rules: ask.rules, rulesBytes: ask.bytes, vault: first.world.vault, refusedTexts, chain: chainFor(rulesHash(ask.bytes)), report: (l: Line) => first.lines.push(l), balance: async () => 1n };
     void approveJob({ ...e, now: () => NOW, sleep: () => new Promise<void>(() => {}), requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
     await new Promise((ok) => setTimeout(ok, 20));
     const late = await approveJob({ ...e, processAlive: () => false, now: () => NOW + 3 * 3600_000, requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
@@ -768,7 +785,7 @@ describe('a vault that holds less than the offer\'s total', () => {
   it('a funds wait that a resumed run ends reaches the thread once, through the relay and not as a notice too (crow#1072)', async () => {
     const waits = mkdtempSync(join(tmpdir(), 'procure-relay-funds-'));
     const tr = tight();
-    const base = { folder: waits, rules: tr.rules, rulesBytes: tr.bytes, vault: fakeVault(() => offer({ total: BIG }), { folder: waits }).vault, chain: chainFor(rulesHash(tr.bytes)), report: () => {}, balance: async () => 1n };
+    const base = { folder: waits, rules: tr.rules, rulesBytes: tr.bytes, vault: fakeVault(() => offer({ total: BIG }), { folder: waits }).vault, refusedTexts, chain: chainFor(rulesHash(tr.bytes)), report: () => {}, balance: async () => 1n };
     void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-relay-funds', models: noModels });
     await new Promise((ok) => setTimeout(ok, 20));
     const later = { ...base, now: () => NOW + 1000, processAlive: () => false };
@@ -785,7 +802,7 @@ describe('a vault that holds less than the offer\'s total', () => {
     let funds = 1n;
     let wake!: () => void;
     const sleep = () => new Promise<void>((ok) => { wake = () => { t += 30_000; ok(); }; });
-    const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, chain: chainFor(rulesHash(rules.bytes)), report: () => {}, balance: async () => funds };
+    const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, refusedTexts, chain: chainFor(rulesHash(rules.bytes)), report: () => {}, balance: async () => funds };
     const live = runJob({ ...base, now: () => t, sleep, job: BUY(), jobId: 'j-live', models: noModels });
     await new Promise((ok) => setTimeout(ok, 20));
     for (const after of [1000, 120_000, 3 * 3600_000]) {
@@ -853,7 +870,7 @@ describe('the grant\'s own counts, which the vault\'s dry run leaves out', () =>
     const r = rulesWith();
     const w = fakeVault(() => offer({ total: '2500000' }), { folder });
     const lines: Line[] = [];
-    const end = await runJob({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW, job: BUY(), jobId: 'j-headroom', models: noModels, headroom });
+    const end = await runJob({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW, job: BUY(), jobId: 'j-headroom', models: noModels, headroom });
     expect(end.state).toBe('refused');
     expect(lines.map((l) => l.kind)).not.toContain('approval.needed');
     expect(JSON.stringify(lines)).toMatch(/per 86400 s period are used/);
@@ -1049,7 +1066,7 @@ describe('resume', () => {
     expect(JSON.parse(readFileSync(join(folder, 'jobs', 'j-crash', 'job.json'), 'utf8')).funding).toMatchObject({ commitmentId: `0x${'ab'.repeat(32)}` });
     const w = fakeVault(undefined, { folder });
     const lines: Line[] = [];
-    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), processAlive: () => false });
+    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), processAlive: () => false });
     expect(out[0]).toMatchObject({ state: 'released' });
     expect(w.followed).toHaveLength(1);
     expect(w.funded).toEqual([]);
@@ -1062,7 +1079,7 @@ describe('resume', () => {
     await expect(job({ folder, text: BUY(), models: noModels, world: () => crashed, jobId: 'j-relay' })).rejects.toThrow(/died while funding/);
     expect(takeRelay({ folder })).toEqual([]);
     const w = fakeVault(undefined, { folder });
-    await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, relay: true, processAlive: () => false });
+    await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, relay: true, processAlive: () => false });
     const relayed = takeRelay({ folder });
     expect(relayed.map((x) => x.line.kind)).toEqual(['resume', 'following', 'job.end']);
     expect(relayed.at(-1)).toMatchObject({ job: 'j-relay', line: { kind: 'job.end', state: 'released', commitmentId: `0x${'ab'.repeat(32)}` } });
@@ -1074,11 +1091,11 @@ describe('resume', () => {
     writeFileSync(join(plain, 'jobs', 'j-left', 'job.json'), JSON.stringify({ jobId: 'j-left', lines: 0, requester: 'slack:T1:UASKER', inbox: { purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000', task: 'arm-run', values: { orderSha256: 'ff', nonce: '01' }, until: NOW / 1000 + 30, ref: 'q1', plain: true, label: 'routine', labelTask: 'arm-run', ask: true, limits: { budget: '4000000' } } }));
     const vault: VaultClient = {
       async quote() { throw new Error('no new quote'); },
-      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: 'ff' }] } as Offer, vaultAllows: true }; },
+      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: 'ff' } }] } as Offer, vaultAllows: true }; },
       async fund() { throw new Error('funded'); },
       async follow() { throw new Error('followed'); },
     };
-    expect(await resumeJobs({ folder: plain, rules: ir.rules, rulesBytes: ir.bytes, vault, chain: chainFor(rulesHash(ir.bytes)), report: () => {}, now: () => NOW, processAlive: () => false, relay: true })).toMatchObject([{ state: 'needs_approval' }]);
+    expect(await resumeJobs({ folder: plain, rules: ir.rules, rulesBytes: ir.bytes, vault, refusedTexts, chain: chainFor(rulesHash(ir.bytes)), report: () => {}, now: () => NOW, processAlive: () => false, relay: true })).toMatchObject([{ state: 'needs_approval' }]);
     const asked = takeRelay({ folder: plain });
     expect(asked.map((x) => x.line.kind)).toEqual(expect.arrayContaining(['approval.needed', 'job.end']));
     expect(asked.every((x) => x.requester === 'slack:T1:UASKER')).toBe(true);
@@ -1098,16 +1115,16 @@ describe('resume', () => {
       async adopt(task, seller, s, waitSec, x) {
         adopted.push({ task: task.id, seller, ...s, waitSec });
         const of = offer({ total: '4000000' });
-        return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer, vaultAllows: true };
+        return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: x?.values?.orderSha256 } }] } as Offer, vaultAllows: true };
       },
       async fund(id) { funded.push(id); return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
       async follow() { return { outcome: 'Released' }; },
     };
-    const running = runJob({ folder, job: 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: 'j-inbox-restart', models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW });
+    const running = runJob({ folder, job: 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: 'j-inbox-restart', models: noModels, vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW });
     const settled = running.catch((e: Error) => e.message);
     await new Promise((ok) => setTimeout(ok, 50));
     const killed = JSON.parse(readFileSync(join(folder, 'jobs', 'j-inbox-restart', '.inbox-wait'), 'utf8')).token;
-    const env = (alive: boolean, now = NOW + 20_000) => ({ folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => now, processAlive: (l: { token?: string }) => alive || l.token !== killed });
+    const env = (alive: boolean, now = NOW + 20_000) => ({ folder, rules: r.rules, rulesBytes: r.bytes, vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => now, processAlive: (l: { token?: string }) => alive || l.token !== killed });
     expect(await resumeJobs(env(true))).toEqual([]);
     expect(adopted).toEqual([]);
     const [end, again] = await Promise.all([resumeJobs(env(false)), resumeJobs(env(false))]);
@@ -1128,11 +1145,11 @@ describe('resume', () => {
     };
     const vault: VaultClient = {
       async quote() { throw new Error('no new quote'); },
-      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: 'ff' }] } as Offer, vaultAllows: true }; },
+      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: 'ff' } }] } as Offer, vaultAllows: true }; },
       async fund() { throw new Error('funded'); },
       async follow() { throw new Error('followed'); },
     };
-    const env = (folder: string) => ({ folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: () => false });
+    const env = (folder: string) => ({ folder, rules: r.rules, rulesBytes: r.bytes, vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: () => false });
     const late = mkdtempSync(join(tmpdir(), 'procure-inbox-late-'));
     at(late, false, NOW / 1000 - 1);
     expect(await resumeJobs(env(late))).toMatchObject([{ state: 'not_bought', outcome: 'no offer from the seller within 60 s: nothing was paid' }]);
@@ -1155,7 +1172,7 @@ describe('resume', () => {
     }
     const failed = mkdtempSync(join(tmpdir(), 'procure-inbox-failed-'));
     const failing: VaultClient = { ...vault, async quote(_t, _s, _scope, _b, x) { x?.proposed?.({ purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000' }); throw new Error('the report write failed'); } };
-    await expect(runJob({ folder: failed, job: 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: 'j-failed', models: noModels, vault: failing, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW })).rejects.toThrow(/report write failed/);
+    await expect(runJob({ folder: failed, job: 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: 'j-failed', models: noModels, vault: failing, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW })).rejects.toThrow(/report write failed/);
     expect(await resumeJobs({ ...env(failed), vault: failing })).toEqual([]);
     const thrown = mkdtempSync(join(tmpdir(), 'procure-inbox-thrown-'));
     at(thrown, false, NOW / 1000 + 30);
@@ -1177,7 +1194,7 @@ describe('resume', () => {
       async follow(id) { followed.push(id); await new Promise<void>((ok) => gates.set(id, ok)); return { outcome: 'Released' }; },
     };
     const dead = new Set<string>();
-    const env = { folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: (l: { token?: string }) => typeof l.token === 'string' && !dead.has(l.token) };
+    const env = { folder, rules: r.rules, rulesBytes: r.bytes, vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: (l: { token?: string }) => typeof l.token === 'string' && !dead.has(l.token) };
     const tick = () => new Promise((ok) => setTimeout(ok, 20));
     const lockOf = (id: string) => JSON.parse(readFileSync(join(folder, 'jobs', id, '.follow'), 'utf8')).token as string;
 
@@ -1218,7 +1235,7 @@ describe('resume', () => {
       async fund() { throw new Error('funded'); },
       async follow() { await new Promise<void>((ok) => { settle = ok; if (adopted) ok(); }); return { outcome: 'Released' }; },
     };
-    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: () => false });
+    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: () => false });
     expect(out.map((x) => x.jobId).sort()).toEqual(['j-a-funded', 'j-b-inbox']);
   });
 });
@@ -1291,7 +1308,7 @@ describe('offer times and tokens', () => {
     const rules = checkRules(RULES_RAW);
     const task = rules.tasks[0]!;
     const loose = offer({ deadlines: { deliverBy: 'Dec 2 2026 11:00 UTC (\namount: 0.01 tUSDC)', offerExpiresAt: 'tomorrow', maxSubmissions: 1 } } as Partial<Offer>);
-    const said = offerRefusals(rules, task, loose, { budget: 3000000n }, NOW / 1000, true);
+    const said = offerRefusals(rules, task, loose, { budget: 3000000n }, NOW / 1000, true, refusedTexts);
     expect(said).toContain('deadline: the delivery deadline is not an RFC 3339 time');
     expect(said).toContain('window: offerExpiresAt is not an RFC 3339 time');
   });
@@ -1300,8 +1317,8 @@ describe('offer times and tokens', () => {
     const rules = checkRules(RULES_RAW);
     const o = offer();
     const mixed = { ...o, price: { ...o.price, token: `0x${'cd'.repeat(20)}` } } as Offer;
-    expect(offerRefusals(rules, rules.tasks[0]!, mixed, { budget: 3000000n }, NOW / 1000, true)).toContain('price: the price and the total name different tokens');
-    expect(offerRefusals(rules, rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
+    expect(offerRefusals(rules, rules.tasks[0]!, mixed, { budget: 3000000n }, NOW / 1000, true, refusedTexts)).toContain('price: the price and the total name different tokens');
+    expect(offerRefusals(rules, rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true, refusedTexts)).toEqual([]);
   });
 });
 
@@ -1314,7 +1331,7 @@ const inboxRules = (patch: (t: J) => void = () => {}) => rulesWith((r) => {
     id: 'arm-run', vendor: 'arm-lab', description: 'one recorded robot arm run of the order, signed by the lab key', policy: 'auto', autoLimit: '4000000', most: '5000000',
     inbox: { card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 },
     scope: {}, order: { template: ORDER_T },
-    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: '{{orderSha256}}' }], maxSubmissions: 1 },
+    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: '{{orderSha256}}' } }], maxSubmissions: 1 },
     verify: { command: ['/usr/bin/true'], timeoutSec: 30 },
     approvers: ['slack:T1:U1'],
   };
@@ -1460,7 +1477,7 @@ describe('a robot run from one message, through the inbox', () => {
         x?.progress?.('proposal.sent', { requestId: `0x${'aa'.repeat(32)}`, priceBaseUnits: (budget - 1000000n).toString() });
         const price = o.counterPrice ?? (budget - 1000000n).toString();
         const of = offer({ total: (BigInt(price) + 1000000n).toString() });
-        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: o.otherChecks ? 100001 : 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
+        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: o.otherChecks ? 100001 : 100000 }, { id: 'order', type: 'json_schema', required: true, schema: { const: x?.values?.orderSha256 } }] } as Offer;
         x?.progress?.('offer.received', { commitmentId: of.commitmentId, priceBaseUnits: price, totalBaseUnits: filled.fees.total.amount, counter: o.counterPrice !== undefined });
         return { ok: true, offer: filled, vaultAllows: true };
       },
@@ -1479,7 +1496,7 @@ describe('a robot run from one message, through the inbox', () => {
     const verified: J[] = [];
     const result = await runJob({
       folder, job: o.text ?? 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: `j-inbox-${++jobs}`,
-      models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
+      models: noModels, vault, refusedTexts, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
       verify: async (_t, v) => { verified.push(v); return { ran: true, valid: o.verifyValid ?? true, summary: o.verifyValid === false ? 'NOT VALID: 2 check(s) failed' : 'VALID', chart: join(folder, 'chart.png'), legend: [{ name: 'J1', color: 'blue' }] }; },
     });
     return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)!, funds: () => funds, r, folder, vault };
@@ -1501,7 +1518,7 @@ describe('a robot run from one message, through the inbox', () => {
     const waiting = await run({ exact: true, policy: 'ask' });
     expect(waiting.result.state).toBe('needs_approval');
     const changed = inboxRules((t) => { t.expect.exact = true; t.policy = 'ask'; t.expect.checks[0].max = 5; });
-    const end = await approveJob({ folder: waiting.folder, rules: changed.rules, rulesBytes: changed.bytes, models: noModels, vault: waiting.vault, chain: chainFor(rulesHash(changed.bytes)), report: () => {}, now: () => NOW, requestId: String(waiting.result.requestId), answer: 'fund', by: 'slack:T1:U1' });
+    const end = await approveJob({ folder: waiting.folder, rules: changed.rules, rulesBytes: changed.bytes, models: noModels, vault: waiting.vault, refusedTexts, chain: chainFor(rulesHash(changed.bytes)), report: () => {}, now: () => NOW, requestId: String(waiting.result.requestId), answer: 'fund', by: 'slack:T1:U1' });
     expect(end).toMatchObject({ state: 'refused', outcome: 'the offer no longer passes the rules: nothing was paid' });
     expect(waiting.funds()).toBe(0);
   });
@@ -1610,8 +1627,8 @@ describe('orders and payouts from the seller\'s own template', () => {
   it('refuses an offer that pays another address than the vendor\'s payout', () => {
     const r = rulesWith((x) => { x.vendors[0].payout = `0x${'77'.repeat(20)}`; });
     const o = offer();
-    expect(offerRefusals(r.rules, r.rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toContain(`payout: the offer pays ${SELLER}, not crow-test's payout address`);
-    expect(offerRefusals(r.rules, r.rules.tasks[0]!, { ...o, sellerPayoutAddress: `0x${'77'.repeat(20)}` } as Offer, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
+    expect(offerRefusals(r.rules, r.rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true, refusedTexts)).toContain(`payout: the offer pays ${SELLER}, not crow-test's payout address`);
+    expect(offerRefusals(r.rules, r.rules.tasks[0]!, { ...o, sellerPayoutAddress: `0x${'77'.repeat(20)}` } as Offer, { budget: 3000000n }, NOW / 1000, true, refusedTexts)).toEqual([]);
   });
 });
 
@@ -1695,7 +1712,7 @@ describe('a vault client failure names its cause', () => {
   });
 });
 
-describe('a request that names a seller (gofer#26)', () => {
+describe('a request that names a seller (ops-agent#26)', () => {
   const named = () => rulesWith((r) => { r.vendors[0].name = "Crow's test seller"; r.vendors[0].aliases = ['test seller']; });
   const twoSellers = () => rulesWith((r) => { r.vendors[0].name = "Crow's test seller"; r.vendors.push({ id: 'protocols-co', name: 'Protocols Co', seller: OTHER, policy: 'auto' }); });
   const seen: string[] = [];
@@ -1878,7 +1895,7 @@ describe('attack tests: a task that takes only its own checks never funds an off
     const waiting = await job({ text: BUY(), models: noModels, inProcess: false, world: (f) => fakeVault(() => changed, { folder: f }) });
     expect(waiting.result.state).toBe('needs_approval');
     const strict = exactRules();
-    const env = { folder: waiting.folder, rules: strict.rules, rulesBytes: strict.bytes, vault: waiting.world.vault, chain: chainFor(rulesHash(strict.bytes)), report: () => {}, now: () => NOW };
+    const env = { folder: waiting.folder, rules: strict.rules, rulesBytes: strict.bytes, vault: waiting.world.vault, refusedTexts, chain: chainFor(rulesHash(strict.bytes)), report: () => {}, now: () => NOW };
     const id = waiting.result.requestId!;
     expect(await approveJob({ ...env, requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused' });
     expect(await approveJob({ ...env, requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused', replayed: true });
@@ -1939,5 +1956,322 @@ describe('attack tests: a task that takes only its own checks never funds an off
 
   it('attack.exact-template-diagnostics: templateMatches names each difference for the approver on the loose path', () => {
     expect(templateMatches(rulesWith().rules.tasks[0]!, changed, { rows: 5 })).toEqual(["template: the check rows differs from the task's"]);
+  });
+});
+
+describe('a refund by agreement before delivery (interim for crow#1159)', () => {
+  const req = createRequire(new URL('../../examples/package.json', import.meta.url));
+  const viem = (): Promise<J> => import(req.resolve('viem'));
+  const accounts = (): Promise<J> => import(req.resolve('viem/accounts'));
+  const VAULT = '0x65cc00000000000000000000000000000000a241';
+  const TOKEN = `0x${'7c'.repeat(20)}`;
+  const DOMAIN = { name: 'Holdback' as const, version: '0.8', chainId: 11155111, verifyingContract: `0x${'4b'.repeat(20)}` as `0x${string}` };
+  const SELLER_KEY = `0x${'51'.repeat(32)}` as const;
+  const OTHER_KEY = `0x${'52'.repeat(32)}` as const;
+  const NOW_MS = Date.parse('2026-12-10T12:00:00Z');
+  const LATER = '2026-12-11T11:00:00Z';
+
+  async function deal(o: { key?: `0x${string}`; domain?: typeof DOMAIN; edit?: (s: J) => void; payouts?: (price: string) => J[]; deliveryHash?: string | null; releaseKey?: boolean; expiresAt?: string } = {}) {
+    const seller = (await accounts()).privateKeyToAccount(SELLER_KEY);
+    const terms: J = JSON.parse(readFileSync(new URL('../../spec/examples/commitment.example.json', import.meta.url), 'utf8'));
+    for (const k of ['id', 'signatures', 'adjudicatorAcceptance']) delete terms[k];
+    Object.assign(terms, { buyer: VAULT, buyerPaymentAddress: VAULT, seller: seller.address.toLowerCase(), sellerPayoutAddress: seller.address.toLowerCase(), price: { token: TOKEN, amount: '2000000000' } });
+    terms.adjudication.fee = { token: TOKEN, amount: '43500000' };
+    terms.settlement.token = TOKEN;
+    const id = commitmentIdOf(terms).toLowerCase();
+    const message: J = { type: 'MutualSettlement', commitmentId: id, deliveryHash: o.deliveryHash ?? null, payouts: o.payouts ? o.payouts('2000000000') : [{ to: VAULT, amount: { token: TOKEN, amount: '2000000000' } }], releaseKey: o.releaseKey ?? false, nonce: `0x${'9a'.repeat(32)}`, expiresAt: o.expiresAt ?? LATER };
+    const signer = (await accounts()).privateKeyToAccount(o.key ?? SELLER_KEY);
+    const sellerSignature = (await signer.signTypedData(typedOf('MutualSettlement', message, o.domain ?? DOMAIN))).toLowerCase();
+    const settlement = { ...message, buyerSignature: null, sellerSignature };
+    o.edit?.(settlement);
+    return { id, terms, answer: { commitmentId: id, settlement, expiresAt: settlement.expiresAt } };
+  }
+  const seen = (d: Awaited<ReturnType<typeof deal>>, o: Partial<RefundSeen> = {}): RefundSeen => ({ commitmentId: d.id, vault: VAULT, domain: DOMAIN, token: TOKEN, operators: 2, terms: [d.terms, d.terms], states: ['Held', 'Held'], nowMs: NOW_MS, ...o });
+  const recover = async (typed: J, signature: string) => (await viem()).recoverTypedDataAddress({ ...typed, signature });
+
+  it('passes the full refund of the price to the vault, and returns the price and the fee', async () => {
+    const d = await deal();
+    const r = await refundPlan(d.answer, seen(d), recover);
+    expect(r).toMatchObject({ ok: true, plan: { price: '2000000000', total: '2043500000', to: VAULT, nonce: `0x${'9a'.repeat(32)}` } });
+  });
+
+  it('refuses anything but a full refund to the vault, signed by the terms\' seller under the pinned domain, on a Held deal, with nothing signed', async () => {
+    const other = await deal();
+    const rows: Array<[string, () => Promise<{ d: Awaited<ReturnType<typeof deal>>; s?: Partial<RefundSeen> }>, RegExp]> = [
+      ['a partial refund', async () => ({ d: await deal({ payouts: () => [{ to: VAULT, amount: { token: TOKEN, amount: '1000000000' } }] }) }), /^amount: the payout is 1000000000 base units, not the whole price 2000000000$/],
+      ['another payee', async () => ({ d: await deal({ payouts: (p) => [{ to: OTHER, amount: { token: TOKEN, amount: p } }] }) }), /^payee: the settlement pays 0x0+bad, not the vault/],
+      ['a split between payees', async () => ({ d: await deal({ payouts: () => [{ to: VAULT, amount: { token: TOKEN, amount: '1000000000' } }, { to: OTHER, amount: { token: TOKEN, amount: '1000000000' } }] }) }), /^payees: the settlement names 2 payouts/],
+      ['another token', async () => ({ d: await deal({ payouts: (p) => [{ to: VAULT, amount: { token: COIN, amount: p } }] }) }), /^token: the payout is in 0xe+, not the pinned token/],
+      ['a released key', async () => ({ d: await deal({ releaseKey: true }) }), /^key: /],
+      ['a named delivery', async () => ({ d: await deal({ deliveryHash: `0x${'de'.repeat(32)}` }) }), /^delivery: /],
+      ['a wrong signer', async () => ({ d: await deal({ key: OTHER_KEY }) }), /^signer: the seller's signature recovers to 0x[0-9a-f]{40}, not the terms' seller/],
+      ['a wrong domain', async () => ({ d: await deal({ domain: { ...DOMAIN, chainId: 1 } }) }), /^signer: .*under the pinned domain \(chain 11155111/],
+      ['a wrong digest: a field changed after the seller signed', async () => ({ d: await deal({ edit: (s) => { s.expiresAt = '2026-12-11T11:00:01Z'; } }) }), /^signer: /],
+      ['a deal that is not Held', async () => ({ d: other, s: { states: ['Held', 'Delivered'] } }), /^state: the operators read Held, Delivered, not Held at each of 2/],
+      ['an operator that cannot be read', async () => ({ d: other, s: { states: ['Held'], terms: [other.terms] } }), /^state: .*not Held at each of 2/],
+      ['a replay of another deal\'s refund', async () => ({ d: other, s: { commitmentId: `0x${'0d'.repeat(32)}` } }), /^deal: the settlement is for 0x[0-9a-f]{64}, not this job's deal 0x0d0d/],
+      ['terms naming another buyer', async () => { const d = await deal(); return { d, s: { vault: OTHER } }; }, /buyer: the terms name buyer 0x65cc/],
+      ['operators that serve different terms', async () => ({ d: other, s: { terms: [other.terms, { ...other.terms, nonce: `0x${'00'.repeat(32)}` }] } }), /^terms: the operators serve different terms/],
+      ['a settlement that expires within 600 s', async () => ({ d: await deal({ expiresAt: '2026-12-10T12:05:00Z' }) }), /^time: the settlement expires at 2026-12-10T12:05:00Z, less than 600 s from now/],
+      ['a buyer slot already filled', async () => ({ d: await deal({ edit: (s) => { s.buyerSignature = `0x${'11'.repeat(65)}`; } }) }), /^buyer slot: /],
+      ['an amount given as a number, not a decimal string', async () => ({ d: await deal({ edit: (s) => { s.payouts[0].amount.amount = 2000000000; } }) }), /^amount: the payout is 2000000000 base units, not the whole price/],
+    ];
+    for (const [name, make, why] of rows) {
+      const { d, s } = await make();
+      const r = await refundPlan(d.answer, seen(d, s), recover);
+      expect(r.ok, name).toBe(false);
+      expect(r.ok ? [] : r.problems, name).toContainEqual(expect.stringMatching(why));
+    }
+  });
+
+  const PLAN = { price: '2000000', total: '2500000', to: VAULT, seller: SELLER, nonce: `0x${'9a'.repeat(32)}`, expiresAt: new Date(NOW + 23 * 3600_000).toISOString() };
+  function refundWorld(folder: string, o: { problems?: string[]; plan?: Partial<typeof PLAN>; submit?: 'fail' | 'sent'; during?: () => Promise<void> } = {}) {
+    const w = fakeVault(() => offer({ total: '2500000' }), { folder });
+    const calls = { checked: 0, submitted: [] as string[] };
+    w.vault.follow = async (id) => { w.followed.push(id); return { outcome: 'not followed: still Held' }; };
+    w.vault.refundCheck = async (_id, a) => { calls.checked++; return o.problems ? { ok: false, problems: o.problems } : { ok: true, plan: { ...PLAN, ...(a?.settlement?.nonce ? { nonce: a.settlement.nonce } : {}), ...o.plan } }; };
+    w.vault.refund = async (id) => {
+      calls.checked++;
+      await o.during?.();
+      if (o.submit === 'fail') return { ok: false, refused: 'vault: the vault does not accept the agent\'s signature' };
+      calls.submitted.push(id);
+      if (o.submit === 'sent') return { ok: false, refused: 'an operator took the settlement, but it reads Held after 180 s', sent: true };
+      return { ok: true, state: 'Settled', tx: `0x${'5e'.repeat(32)}` };
+    };
+    return { ...w, calls };
+  }
+  async function funded(o: Parameters<typeof refundWorld>[1] = {}) {
+    let world!: ReturnType<typeof refundWorld>;
+    const r = await job({ text: BUY(), models: noModels, answer: 'fund', world: (f) => (world = refundWorld(f, o)) });
+    expect(r.result).toMatchObject({ state: 'unknown', commitmentId: offer().commitmentId, paid: '2500000' });
+    const env = (now = NOW, extra: Partial<Env> = {}) => ({ folder: r.folder, rules: rulesWith().rules, rulesBytes: rulesWith().bytes, vault: world.vault, refusedTexts, chain: chainFor(rulesHash(rulesWith().bytes)), report: (l: Line) => r.lines.push(l), now: () => now, processAlive: () => false, ...extra });
+    return { ...r, world, env };
+  }
+  const answer = { settlement: { commitmentId: offer().commitmentId } };
+
+  it('stages one card for a funded deal: the request, the amount back to the vault and the approvers, with nothing signed', async () => {
+    const r = await funded();
+    const staged = await stageRefund({ ...r.env(), jobId: r.result.jobId, answer });
+    expect(staged).toMatchObject({ state: 'needs_approval', requestId: expect.stringMatching(/^r-[0-9a-f]{24}$/) });
+    expect(r.lines.find((l) => l.kind === 'refund.needed')).toMatchObject({ commitmentId: offer().commitmentId, totalBaseUnits: '2500000', priceBaseUnits: '2000000', to: VAULT, approvers: ['slack:T1:U1'], task: 'squares' });
+    expect(showJob(r.folder, r.result.jobId, 'status')).toMatchObject({ refundRequestId: (staged as J).requestId });
+    expect(r.world.calls.submitted).toEqual([]);
+  });
+
+  it('refuses to stage a refund the checks refuse, for a deal that ended or was never funded, or that returns another amount than the hold', async () => {
+    const bad = await funded({ problems: ['payee: the settlement pays 0x0000000000000000000000000000000000000bad, not the vault'] });
+    expect(await stageRefund({ ...bad.env(), jobId: bad.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/payee: the settlement pays 0x0+bad/) });
+    const short = await funded({ plan: { total: '2400000' } });
+    expect(await stageRefund({ ...short.env(), jobId: short.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/returns 2400000 base units, but the job held 2500000/) });
+    const ended = await job({ text: BUY(), models: noModels, answer: 'fund', world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(await stageRefund({ ...short.env(), folder: ended.folder, jobId: ended.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already ended released/) });
+    const waiting = await job({ text: BUY(), models: noModels, inProcess: false, world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(await stageRefund({ ...short.env(), folder: waiting.folder, jobId: waiting.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/funded no deal/) });
+    expect([...bad.world.calls.submitted, ...short.world.calls.submitted]).toEqual([]);
+  });
+
+  it('signs only on a listed approver\'s yes before the request lapses, refunds once, ends the job refunded, replays the same answer and refuses a different one', async () => {
+    const r = await funded();
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    expect(await approveJob({ ...r.env(), requestId, answer: 'fund', by: 'slack:T1:U9' })).toMatchObject({ refused: expect.stringMatching(/not a listed approver/) });
+    expect(await approveJob({ ...r.env(NOW + 23 * 3600_000), requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/lapsed/) });
+    expect(r.world.calls.submitted).toEqual([]);
+    const s = await funded();
+    const staged = (await stageRefund({ ...s.env(), jobId: s.result.jobId, answer })) as J;
+    const end = await approveJob({ ...s.env(), requestId: staged.requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(end).toMatchObject({ state: 'refunded', outcome: 'refunded by agreement with the seller' });
+    expect(s.lines.at(-1)).toMatchObject({ kind: 'job.end', state: 'refunded', refund: { byAgreement: true, backBaseUnits: '2500000', to: VAULT } });
+    expect(await approveJob({ ...s.env(), requestId: staged.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refunded', replayed: true });
+    expect(await approveJob({ ...s.env(), requestId: staged.requestId, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/already answered/) });
+    expect(await stageRefund({ ...s.env(), jobId: s.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already ended refunded|already submitted/) });
+    expect(s.world.calls.submitted).toEqual([offer().commitmentId]);
+  });
+
+  it('signs nothing on a decline, and reports a refusal at signing time with the job still following the deal', async () => {
+    const r = await funded();
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    expect(await approveJob({ ...r.env(), requestId, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/declined by slack:T1:U1: nothing was signed/) });
+    expect(r.world.calls.submitted).toEqual([]);
+    const f = await funded({ submit: 'fail' });
+    const staged = (await stageRefund({ ...f.env(), jobId: f.result.jobId, answer })) as J;
+    expect(await approveJob({ ...f.env(), requestId: staged.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/does not accept the agent's signature/) });
+    expect(showJob(f.folder, f.result.jobId, 'status')).toMatchObject({ state: 'unknown' });
+  });
+
+  it('attack: a second refund staged while one is being signed, a restaged answer, or a send that may have landed never leads to a second signature or a false report', async () => {
+    let during: J;
+    const other = { settlement: { commitmentId: offer().commitmentId, nonce: `0x${'77'.repeat(32)}` } };
+    const r: Awaited<ReturnType<typeof funded>> = await funded({ during: async () => { during = await stageRefund({ ...r.env(), jobId: r.result.jobId, answer: other }); } });
+    const first = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId: first.requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(during).toMatchObject({ refused: expect.stringMatching(/being signed or was already submitted/) });
+    expect(r.world.calls.submitted).toHaveLength(1);
+    const d = await funded();
+    const staged = (await stageRefund({ ...d.env(), jobId: d.result.jobId, answer })) as J;
+    await approveJob({ ...d.env(), requestId: staged.requestId, answer: 'skip', by: 'slack:T1:U1' });
+    expect(await stageRefund({ ...d.env(), jobId: d.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already answered skip.*ask the seller for a fresh one/) });
+    const u = await funded({ submit: 'sent' });
+    const sent = (await stageRefund({ ...u.env(), jobId: u.result.jobId, answer })) as J;
+    expect(await approveJob({ ...u.env(), requestId: sent.requestId, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/may have been sent, but its settlement is not confirmed/) });
+    expect(u.lines.some((l) => l.kind === 'refund.refused')).toBe(false);
+    expect(u.lines.find((l) => l.kind === 'refund.unconfirmed')).toMatchObject({ commitmentId: offer().commitmentId });
+    expect(await stageRefund({ ...u.env(), jobId: u.result.jobId, answer: other })).toMatchObject({ state: 'needs_approval' });
+    u.world.vault.follow = async () => ({ outcome: 'Settled' });
+    expect(await resumeJobs(u.env())).toMatchObject([{ state: 'refunded' }]);
+  });
+
+  it('attack.refund-follower-race: a follower that ends the job while the approval waits for every operator is not undone by the approval', async () => {
+    const r: Awaited<ReturnType<typeof funded>> = await funded({ during: async () => {
+      r.world.vault.follow = async () => ({ outcome: 'Settled' });
+      await resumeJobs(r.env());
+    } });
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(showJob(r.folder, r.result.jobId, 'status')).toMatchObject({ state: 'refunded' });
+    expect(r.lines.filter((l) => l.kind === 'job.end' && l['state'] === 'refunded')).toHaveLength(1);
+    const seqs = r.lines.filter((l) => l.job === r.result.jobId).map((l) => l.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+
+  it('a follower that sees the deal Settled after the refund ends the job refunded, not delivered and paid', async () => {
+    const r = await funded();
+    const { requestId } = (await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })) as J;
+    const end = await approveJob({ ...r.env(NOW, { processAlive: () => true }), requestId, answer: 'fund', by: 'slack:T1:U1' });
+    expect(end).toMatchObject({ state: 'refunded' });
+    expect(r.lines.some((l) => l.kind === 'job.end' && l['state'] === 'refunded')).toBe(false);
+    expect(await stageRefund({ ...r.env(), jobId: r.result.jobId, answer })).toMatchObject({ refused: expect.stringMatching(/already submitted/) });
+
+    r.world.vault.follow = async () => ({ outcome: 'Settled' });
+    const done = await resumeJobs(r.env());
+    expect(done).toMatchObject([{ state: 'refunded', outcome: 'refunded by agreement with the seller' }]);
+    expect(r.lines.at(-1)).toMatchObject({ kind: 'job.end', state: 'refunded', refund: { byAgreement: true } });
+  });
+});
+
+describe('rehearsals: everything up to the approval card, with nothing funded', () => {
+  const rehearse = (o: Parameters<typeof job>[0] = {}) => job({ models: noModels, text: BUY(), ...o, extra: { rehearse: true, ...(o.extra ?? {}) } as Partial<Env> });
+  const rehearsal = (r: Awaited<ReturnType<typeof job>>) => r.lines.find((l) => l.kind === 'rehearsal') as J;
+
+  it('passes a purchase that would buy on its own, shows the card, records the pass and funds nothing', async () => {
+    const r = await rehearse();
+    expect(r.result.state).toBe('rehearsed');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(r.world.funded).toEqual([]);
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(rehearsal(r)).toMatchObject({ pass: true, findings: [], card: { task: 'squares', vendor: 'crow-test', totalBaseUnits: '2000000', scope: { rows: 5 }, decision: 'automatic' } });
+    expect(readFileSync(join(r.folder, REHEARSALS), 'utf8')).toContain('"pass":true');
+  });
+
+  it('passes a purchase above the auto limit as one that asks the approver, without asking or writing a pending approval', async () => {
+    const r = await rehearse({ world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r).card).toMatchObject({ decision: 'approval', totalBaseUnits: '2500000', why: expect.arrayContaining([expect.stringMatching(/auto limit/)]) });
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).pending).toBeUndefined();
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('fails a quote above the most, records no pass, and funds nothing', async () => {
+    const r = await rehearse({ world: (f) => fakeVault(() => offer({ total: '4000000' }), { folder: f }) });
+    expect(r.result.state).toBe('refused');
+    expect(rehearsal(r)).toMatchObject({ pass: false, findings: expect.arrayContaining([expect.stringMatching(/^rules: /)]) });
+    expect(existsSync(join(r.folder, REHEARSALS))).toBe(false);
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('reports a grant that does not cover the rules for the owners, and still takes the quote so one run shows every problem', async () => {
+    const r = await rehearse({ chainSalt: `0x${'00'.repeat(32)}` });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(rehearsal(r)).toMatchObject({ pass: false, owners: true, findings: [expect.stringMatching(/^grant: /)] });
+  });
+
+  it('passes with a note for the owners when the vault holds less than the purchase, and never waits for funds', async () => {
+    const r = await rehearse({ extra: { balance: async () => 1n } });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r)).toMatchObject({ pass: true, owners: true, notes: [expect.stringMatching(/holds 1 base units and this purchase needs 2000000/)] });
+    expect(r.kinds).not.toContain('funds.needed');
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('refuses an inbox task before any quote, since an inbox quote is a real proposal a restart would resume', async () => {
+    const rules = rulesWith((raw) => { delete raw.tasks[0].quote; raw.tasks[0].inbox = { card: 'https://crow.direct/agents/test-seller/agent.json', offer: 'squares', waitSec: 60 }; });
+    const r = await rehearse({ rules });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toEqual([]);
+    expect(rehearsal(r).findings).toEqual([expect.stringMatching(/inbox/)]);
+    expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).inbox).toBeUndefined();
+    expect(await resumeJobs({ folder: r.folder, rules: rules.rules, rulesBytes: rules.bytes, vault: r.world.vault, refusedTexts, chain: chainFor(rulesHash(rules.bytes)), report: () => {} })).toEqual([]);
+  });
+
+  it('takes buy lines only and builds no model; a malformed request fails with the parser\'s words', async () => {
+    expect((await rehearse({ text: 'Get me squares' })).result.state).toBe('refused');
+    const bad = await rehearse({ text: 'buy\ntask: squares\nrows: 5\nnot a pair' });
+    expect(rehearsal(bad)).toMatchObject({ pass: false, findings: [expect.stringMatching(/line 4 is not "key: value"/)] });
+    expect(bad.world.quoted).toEqual([]);
+  });
+
+  it('passes a request that names another seller with a note, so the run still asks the requester to agree', async () => {
+    const r = await rehearse({ text: BUY(['seller: Other Labs']) });
+    expect(r.result.state).toBe('rehearsed');
+    expect(rehearsal(r).notes).toEqual([expect.stringMatching(/names Other Labs; the run asks the requester to agree to crow-test/)]);
+    expect(r.world.quoted[0].seller).toBe(SELLER);
+  });
+
+  it('carries the seller\'s cause on a failed quote', async () => {
+    const world = (f: string): World => { const w = fakeVault(undefined, { folder: f }); w.vault.quote = async () => ({ ok: false, reason: "the seller's quote route answered 502: nothing was paid", sellerCause: { code: 'api_status', apiStatus: 500 } }); return w; };
+    const r = await rehearse({ world });
+    expect(rehearsal(r)).toMatchObject({ pass: false, sellerCause: { code: 'api_status', apiStatus: 500 } });
+    expect(r.last).toMatchObject({ kind: 'job.end', state: 'not_bought', sellerCause: { code: 'api_status', apiStatus: 500 }, sellerCauseText: 'its API answered HTTP 500' });
+  });
+
+  it('keys a pass by task, scope and budget for the UTC day', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rehearsals-'));
+    const key = rehearsalKey('squares', { rows: 5, b: 'x' }, undefined);
+    expect(rehearsalKey('squares', { b: 'x', rows: 5 }, undefined)).toBe(key);
+    expect(rehearsalKey('squares', { b: 'x', rows: 5 }, 1n)).not.toBe(key);
+    writeFileSync(join(folder, REHEARSALS), `${JSON.stringify({ day: '2026-12-02', key, pass: true, job: 'j1' })}\n`);
+    expect(rehearsedToday(folder, key, NOW)).toMatchObject({ job: 'j1' });
+    expect(rehearsedToday(folder, key, NOW + 86_400_000)).toBeUndefined();
+    expect(rehearsedToday(folder, rehearsalKey('squares', { rows: 6, b: 'x' }, undefined), NOW)).toBeUndefined();
+  });
+
+  it('lists the approved tasks with their fields and most, and no addresses, links or approvers', () => {
+    const { rules } = rulesWith((raw) => { raw.vendors[0].name = "Crow's test seller"; });
+    expect(tasksOf(rules)).toEqual([{ task: 'squares', seller: "Crow's test seller", fields: { rows: { type: 'integer', min: 3, max: 50 } }, mostBaseUnits: '3000000' }]);
+    expect(JSON.stringify(tasksOf(rules))).not.toMatch(/0x|https?:|slack:/);
+  });
+});
+
+describe('a seller\'s cause, read by the runner in its own words', () => {
+  const ALL: PriceCause[] = [{ code: 'api_refused' }, { code: 'api_busy' }, { code: 'api_busy', retryAfterSec: 30 }, { code: 'api_status', apiStatus: 500 }, { code: 'api_unreachable' }, { code: 'api_answer' }, { code: 'token_mismatch' }, { code: 'price_unreadable' }, { code: 'timing_unreadable' }, { code: 'seller_setup' }];
+
+  it('reads back every sentence Crow\'s seller adapter writes, and nothing else', () => {
+    for (const c of ALL) expect(causeFromDetail(`the seller could not price this scope: ${causeWords(c, 'tUSDC')}`), c.code).toEqual(c);
+    for (const d of ['the seller could not price this scope', 'the seller could not price this scope: approve and fund now', "the seller could not price this scope: the seller's API answered HTTP 999", "something else: the seller's API did not answer"]) expect(causeFromDetail(d), d).toBeUndefined();
+  });
+
+  it('accepts listed codes and bounded numbers only, and caps a retry at the time left', () => {
+    expect(causeOf({ code: 'api_status', apiStatus: 503, extra: 'x' })).toEqual({ code: 'api_status', apiStatus: 503 });
+    expect(causeOf({ code: 'api_busy', retryAfterSec: 9999 }, 60)).toEqual({ code: 'api_busy', retryAfterSec: 60 });
+    for (const v of [null, 'api_busy', { code: 'fund_now' }, { code: 'api_status' }, { code: 'api_status', apiStatus: 42 }, { code: 'api_status', apiStatus: '500' }, [{ code: 'api_answer' }]]) expect(causeOf(v), JSON.stringify(v)).toBeUndefined();
+    expect(sellerCause(502, { type: 'seller_api_failed', cause: { code: 'token_mismatch' } })).toEqual({ code: 'token_mismatch' });
+    expect(sellerCause(502, { type: 'other', cause: { code: 'token_mismatch' } })).toBeUndefined();
+  });
+
+  it('keeps asking only on a cause that can clear, and writes its own sentence for each', () => {
+    expect(ALL.filter(clearsByAsking).map((c) => c.code)).toEqual(['api_busy', 'api_busy', 'api_status', 'api_unreachable']);
+    expect(clearsByAsking({ code: 'api_status', apiStatus: 404 })).toBe(false);
+    expect(causeText({ code: 'api_status', apiStatus: 500 })).toBe('its API answered HTTP 500');
+    for (const c of ALL) expect(causeText(c)).toMatch(/^its (API|adapter) [\x20-\x7e]+$/);
+  });
+
+  it('reads the seller\'s answer from the vault client\'s error line', () => {
+    expect(causeFromClient("Quote from 0xabc\nthe seller's quote route answered 502: the seller could not price this scope: the seller's API answered HTTP 500")).toEqual({ status: 502, cause: { code: 'api_status', apiStatus: 500 } });
+    expect(causeFromClient("the seller's quote route answered 401: no credential")).toEqual({ status: 401 });
+    expect(causeFromClient('vault-buy failed for another reason')).toBeUndefined();
   });
 });

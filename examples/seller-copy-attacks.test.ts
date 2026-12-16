@@ -36,6 +36,11 @@ const store = () => {
   stores.push(dir);
   return dir;
 };
+const wrongChecksum = (address: string): string => {
+  const hex = address.slice(2);
+  const flips = [...hex].map((c, n) => hex.slice(0, n) + (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()) + hex.slice(n + 1));
+  return `0x${flips.find((f) => f !== hex && /[a-f]/.test(f) && /[A-F]/.test(f))!}`;
+};
 const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as Error);
 const listen = async (server: Server, host = '127.0.0.1') => {
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
@@ -372,8 +377,8 @@ describe('attack 2: a copied standing offer (take.ts show)', () => {
   it('attack.standing-seller-format: take.ts lets no other seller through for any form of CROW_SELLER: each well-formed form of the right address passes, and each malformed one is refused', async () => {
     const e = await entryBy(realKey);
     const cs = getAddress(e.seller);
-    const k = [...cs].findIndex((ch, n) => n > 1 && /[a-f]/i.test(ch));
-    const badSum = cs.slice(0, k) + (cs[k] === cs[k]!.toUpperCase() ? cs[k]!.toLowerCase() : cs[k]!.toUpperCase()) + cs.slice(k + 1);
+    const badSum = wrongChecksum(cs);
+    expect(wrongChecksum(getAddress('0x4141b7881c822d51d7e1d21a9e97e6e22441b66b'))).toMatch(/[a-f]/);
     for (const ok of [e.seller, cs]) expect((await show(cardOf(e), ok)).err, ok).toMatch(passed);
     for (const odd of [`0X${e.seller.slice(2)}`, badSum]) expect((await show(cardOf(e), odd)).err, odd).toMatch(/CROW_SELLER is not an address/);
     for (const bad of [` ${e.seller}`, 'seller.eth', `0x${e.seller.slice(3)}`]) expect((await show(cardOf(e), bad)).err, bad).toMatch(/CROW_SELLER is not an address/);

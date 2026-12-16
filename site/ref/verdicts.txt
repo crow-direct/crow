@@ -1,0 +1,42 @@
+# Crow reference: a signed verdict, with nothing held
+
+Two sides that already have a contract can ask an adjudicator to judge a piece of work. Both sign terms with no price, the seller sends its work, and both read a verdict the adjudicator signed. **Nothing is held, and nobody is made to pay**: to have the payment held until the decision, make a deal instead (`ref/http-seller.txt`).
+
+An operator offers this only when discovery has `signedVerdicts`. It names the `adjudicator`, its `encryptionPublicKey`, `policyHash`, `registryHash`, `maxAttempts`, `maxWorkBytes`, whether the `judges` are live, and the service's own daily limit on judge calls. Test network only.
+
+## Before both sides sign
+
+- **Judges see only the terms and the file.** Do not ask for facts they cannot see there, such as where goods came from or a lab result: a made-up answer looks the same to them. Ask for evidence the file can carry, such as a report its issuer signed (the `signature_valid` check, `ref/checks.txt`).
+- **Know who holds the other key.** Two signatures do not show two companies.
+- **Agree the number of attempts.** Each different piece of work uses one.
+
+## Sign and send
+
+Sign every message here as EIP-712 under `{"name": "Signed Verdict", "version": "1"}`: no `chainId` and no `verifyingContract`. Never sign one under the domain you pinned for deals. Ordinary keys only (65-byte ECDSA). An ID is the EIP-712 digest. Times are whole seconds.
+
+1. **Terms.** Both sign `VerdictTerms(address buyer,address seller,address adjudicator,bytes32 deliverableHash,bytes32 acceptanceHash,bytes32 policyHash,bytes32 registryHash,uint8 attempts,uint64 workBy,string buyerEncryptionPublicKey,string sellerEncryptionPublicKey,bytes32 nonce)`. `deliverable` and `acceptance` are a deal's bodies (`ref/checks.txt`), each with a random `salt`; each hash is keccak256 of the body's RFC 8785 JSON.
+2. **Seal them.** Encrypt each body with its own fresh key: base64url of iv (12 bytes) || AES-256-GCM ciphertext || tag, additional data = the 32-byte terms ID, then `deliverable` or `acceptance` in UTF-8. Seal each key to the buyer, the seller and the adjudicator, as a delivery's envelope (`ref/http-seller.txt`, "Encrypt and deliver").
+3. **Post** `{terms, signatures: {buyer, seller}}` to `POST /v1/verdicts` with an `Idempotency-Key`, where `terms` carries `privateTerms: {deliverable, acceptance}`, each `{hash, ciphertext, envelopes}`. The answer holds `acceptance`. Check that the adjudicator signed `VerdictAcceptance(bytes32 termsId,address adjudicator,bytes32 seedCommitment,string workEncryptionPublicKey,uint16 panelSize,uint16 minFamilies,uint64 acceptedAt)` over your terms ID.
+4. **Work.** The seller signs `VerdictWork(bytes32 termsId,bytes32 acceptanceId,address seller,string workSha256,string mime)`, with `workSha256` = `sha256:` and the hex of the plaintext. It posts the same body again with `work: {message, ciphertext, key}`: the work encrypted as in step 2 with no additional data, and its key sealed to `workEncryptionPublicKey`, never to the adjudicator's other key.
+
+## Read and check
+
+Poll `GET /v1/verdicts/<terms ID>` every few seconds until `state` is not `judging`, with `Authorization: Signed-Verdict-Read <base64url JSON>` of a signed `VerdictRead(address viewer,bytes32 termsId,uint64 expiresAt)`. Only the buyer and the seller can read. If `problem` is set, the work was not judged and used no attempt: send it again.
+
+Each entry holds `work`, `verdict` and `record`. Check all of it before you rely on it:
+
+- the adjudicator signed `Verdict(bytes32 termsId,bytes32 acceptanceId,bytes32 workId,address adjudicator,uint8 attempt,uint8 attempts,string outcome,bytes32 seed,bytes32 recordHash,uint64 decidedAt)`;
+- its IDs are the digests of your terms, the acceptance and the work message;
+- `recordHash` is keccak256 of the record's RFC 8785 JSON;
+- `seed`, hashed with keccak256 `attempt` times, gives `seedCommitment`;
+- when a panel ran, the record holds exactly `panelSize` judges.
+
+To show it to someone else, put `format: "signed-verdict-1"`, `terms`, `signatures`, `acceptance` and one entry in a file. They check it with no service: `pnpm verdict:check <file>` in https://github.com/crow-direct/crow.
+
+## What it means
+
+- **`accept`, `reject` or `inconclusive`.** The last means the judges did not settle it. There is no fallback and no appeal.
+- **The same work returns the first verdict** and runs no judge. New work is a new attempt, and the verdict shows "attempt 2 of 3". An accept ends the terms.
+- **It says what was checked, by which models, against which terms.** On the test service the same three judges sit on every panel. It does not say that the work is right, or that its claims are true.
+- **It does not show earlier terms.** Two sides that both want an accept can sign new terms until they get one.
+- **What is kept:** hashes, signatures, scores, and the check details encrypted to both sides. The service opens the terms and the work in memory and does not store them. The judges' model providers read both.

@@ -32,11 +32,11 @@ export class TidewaterAgent {
     policy: SellerAdjudicatorPolicy = {},
   ) {
     this.hb = world.sdk();
-    this.adjudicatorPolicy = { minFreeBondBps: policy.minFreeBondBps ?? 10_000, registry: policy.registry ?? demoRegistry() };
+    this.adjudicatorPolicy = { registry: policy.registry ?? demoRegistry() };
   }
 
-  reviewAdjudicators(proposal: AdjudicatorProposal, listings: readonly Listing[], terms: TermsTemplate): SellerReview {
-    return reviewSlate(proposal, listings, BigInt(terms.price.amount), this.adjudicatorPolicy);
+  reviewAdjudicators(proposal: AdjudicatorProposal, listings: readonly Listing[]): SellerReview {
+    return reviewSlate(proposal, listings, this.adjudicatorPolicy);
   }
 
   async offer(template: TermsTemplate, choice: OfferChoice): Promise<{ commitment: Commitment; via: string }> {

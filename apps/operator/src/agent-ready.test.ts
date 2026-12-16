@@ -26,7 +26,7 @@ let noticing: RunningOperator;
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {} });
   api = world.info.operators[0]!;
-  const base = { settlement: world.chain, registry: simRegistry(world.chain), env: {} };
+  const base = { settlement: world.chain, registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)), env: {} };
   throttled = await startOperator({ ...base, signerKey: testAccount('t030-throttled').privateKey, operatorId: 't030-throttled', rateLimit: { reads: 100, writes: 2, windowMs: 60_000 } });
   feeNode = await startOperator({ ...base, signerKey: testAccount('t030-fee').privateKey, operatorId: 't030-fee', fee: D33 });
   const failing = new Proxy(world.chain, {
@@ -193,7 +193,7 @@ describe('one discovery document (Simplify 1, F8, F9)', () => {
   });
 
   it('states the largest ciphertext its operator sets and refuses a larger one with that number; a store that refuses gets 413 too (T-315)', async () => {
-    const base = { settlement: world.chain, registry: simRegistry(world.chain), env: {} };
+    const base = { settlement: world.chain, registry: simRegistry(world.chain, world.info.adjudicators.map((a) => a.address)), env: {} };
     const upload = (url: string, n: number) => http('POST', `${url}/v1/ciphertext`, new Uint8Array(n).fill(1), { 'content-type': 'application/octet-stream' });
     const small = await startOperator({ ...base, signerKey: testAccount('t315-small').privateKey, operatorId: 't315-small', store: new MemoryCiphertextStore(), maxCiphertextBytes: 4 });
     const mismatched = await startOperator({ ...base, signerKey: testAccount('t315-mismatched').privateKey, operatorId: 't315-mismatched', store: new MemoryCiphertextStore({ maxBytes: 4 }) });

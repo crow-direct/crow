@@ -374,7 +374,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
     const credential = randomBytes(24).toString('base64url');
     c.hide(credential, true);
-    const config = { ...loadConfig(join(c.folder, FILES.configuration)), journal: join(c.folder, FILES.journal), quoteAuth: { kind: 'bearer' as const, env: 'CROW_SETUP_QUOTE' }, log: (line: string) => c.note({ step: 'adapter', log: line }) };
+    const config = { ...loadConfig(join(c.folder, FILES.configuration)), disclosure: 'public' as const, journal: join(c.folder, FILES.journal), quoteAuth: { kind: 'bearer' as const, env: 'CROW_SETUP_QUOTE' }, log: (line: string) => c.note({ step: 'adapter', log: line }) };
     const port = Number(new URL(String(config.sellerApi.quote)).port);
     const workCredential = randomBytes(24).toString('base64url');
     c.hide(workCredential, true);

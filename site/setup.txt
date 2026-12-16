@@ -8,12 +8,12 @@
 %% T-486 (D76): "The list" is the setup's listing step. Its four sentences on what an entry means are the command's own (examples/setup-list.ts, ENTRY_MEANS).
 %% T-612: the `work/` lines took bytes from wording only, here and in five other places.
 %% T-628: the command names no product and the seller's line leads with the person's own work, with the template's shape, so no bare `seller` or `status` call comes first; `publish` has its own paragraph and needs no other page. Bytes came from the folder's list, now one sentence, the `kept` field, which publish's own line carries, and five phrases of wording.
-One page for an AI assistant whose person said: "Read https://crow.direct/setup.txt and set up Crow for me as a seller." One pinned file, `setup.mjs`, makes one folder on this machine, asks once for the person's website and sells one job to Crow's test buyer. This version sets up a seller; a buyer starts at https://crow.direct/buy.txt.
+One page for an agent whose person said: "Read https://crow.direct/setup.txt and set up Crow for me as a seller." One pinned file, `setup.mjs`, makes one folder on this machine, asks once for the person's website and sells one job to Crow's test buyer. This version sets up a seller; a buyer starts at https://crow.direct/buy.txt.
 
 ## What this is
 
 - **Test tokens only.** Deals settle on Ethereum Sepolia in tUSDC, a test token worth nothing.
-- **Every deal on the live service is public.** Anyone can read a deal's whole terms, every address included. The delivered work stays encrypted.
+- **Every deal this setup makes is public.** Anyone can read its terms, every address included, until it ends. The work stays encrypted.
 - **No fee in the pilots.** Crow's API is free for the first pilots; discovery states any fee as `fees.operator`.
 - **No account.** The setup asks for no email, name, key or password. It asks for one thing, the person's website, and the person can decline.
 

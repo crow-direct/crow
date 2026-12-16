@@ -12,7 +12,7 @@ import {
 } from '@holdback/core';
 import { Adjudicator, defaultPolicy, loadRegistryFile, policyHashOf, SettlementAdapter } from '@holdback/adjudicator';
 import { fakeProvider, type FakeScript, type JudgeProvider, type JudgeRequest, type LoadedRegistry } from '@holdback/judgment';
-import { POOL_TERMS } from '@holdback/operator';
+import { noBond, POOL_TERMS } from '@holdback/operator';
 import { join } from 'node:path';
 import { keccak256, stringToBytes } from 'viem';
 import { BENCH_A, BENCH_B, BENCH_C, PROFILES, SWIFTLINE, type BenchProfile } from './cast.js';
@@ -108,9 +108,7 @@ export class BenchDirectory {
   registration(address: Address): AdjudicatorRegistration | null {
     const base = this.registrations.get(address.toLowerCase());
     if (!base) return null;
-    const p = this.world.chain.pool(address);
-    const amount = (v: bigint) => ({ token: 'tUSD', amount: v.toString() }) as AdjudicatorRegistration['fee']['min'];
-    return { ...base, pool: { junior: amount(p.junior), senior: amount(p.senior), reserved: amount(p.reserved), terms: { ...POOL_TERMS } } };
+    return { ...base, pool: { ...noBond('tUSD'), terms: { ...POOL_TERMS } } };
   }
 
   register(r: AdjudicatorRegistration, profile?: BenchProfile): void {
@@ -125,11 +123,9 @@ export class BenchDirectory {
   }
 
   listings(): Listing[] {
-    const amount = (v: bigint) => ({ token: 'tUSD', amount: v.toString() });
     return [...this.posted.values()].map(({ document, profile }) => {
       const address = (document.address as string).toLowerCase() as Address;
-      const p = this.world.chain.pool(address);
-      const pool = { junior: amount(p.junior), senior: amount(p.senior), reserved: amount(p.reserved), terms: { ...POOL_TERMS } };
+      const pool = { ...noBond('tUSD'), terms: { ...POOL_TERMS } };
       return { address, document: { ...document, pool }, ...(profile ? { profile } : {}) };
     });
   }

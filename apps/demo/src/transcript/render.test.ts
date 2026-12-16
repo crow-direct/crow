@@ -133,7 +133,7 @@ describe('renderHtml', () => {
     expect(lines[0]).toMatch(/Excluded by the Data Services Club rulebook: Swiftline Verdicts, .*minFamilies.*\(1 more in the viewer\)\./);
     expect(lines[0]).toMatch(/Agent-to-agent; nothing on chain\.$/);
     expect(lines[0]).not.toMatch(/panelPolicyMin\)/);
-    expect(lines[1]).toMatch(/Tide-7 \(Tidewater Data\) checks all three against its own policy \(valid registration, policy hash matches its policy, free bond 25,000 tUSD covers 2,000 tUSD\) and agrees; the offer names exactly these\./);
+    expect(lines[1]).toMatch(/Tide-7 \(Tidewater Data\) checks all three against its own policy \(valid registration, policy hash matches its policy\) and agrees; the offer names exactly these\./);
     for (const l of lines.slice(0, 2)) expect(l.length).toBeLessThan(400);
     expect(md).toContain('## Adjudicators considered');
     expect(md).toMatch(/Rules applied by the buyer/);

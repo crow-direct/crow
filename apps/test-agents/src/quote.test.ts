@@ -132,6 +132,17 @@ describe('a buyer that follows buy.txt with the pinned buy.mjs', () => {
 });
 
 describe('the quote address', () => {
+  it('answers a quote that asks for a private contract with one, carrying the sealed offer, and a bad level with a reason', async () => {
+    const seller = quiet(demo.urls);
+    const r = await post(seller, quoteBody({ disclosure: 'private' }));
+    const q = (await r.json()) as J;
+    expect([r.status, q.disclosure, q.sealed.id], JSON.stringify(q)).toEqual([200, 'private', q.commitmentId]);
+    expect(Object.keys(q.sealed.privateTerms).sort()).toEqual(['acceptance', 'deliverable']);
+    expect(((await (await fetch(`${demo.urls[0]}/v1/commitments/${q.commitmentId}/terms`)).json()) as J).disclosure).toEqual({ level: 'private' });
+    const bad = await post(seller, quoteBody({ disclosure: 'secret' }));
+    expect([bad.status, await bad.text()]).toEqual([400, expect.stringContaining('disclosure must be')]);
+  });
+
   it('answers {commitmentId, price, fees, expiresAt}, and the same key and body replay it', async () => {
     const seller = quiet(demo.urls);
     const body = quoteBody();

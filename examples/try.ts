@@ -4,7 +4,7 @@ import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { finality } from './finality.ts';
-import { checkServedSettlement, commitmentIdOf, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -104,7 +104,7 @@ async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller:
   const proposal = {
     type: 'crow-proposal', buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, want: '3 rows of customer_id,email',
     budget: { token: price.token, amount: price.amount, covers: 'price' },
-    terms: { price, deliverable: DELIVERABLE, template: 'checks-only', disclosure: 'public', checks: CHECKS },
+    terms: { price, deliverable: DELIVERABLE, template: 'checks-only', disclosure: 'private', checks: CHECKS },
     ...(OUTCOME === 'refund' ? { test: { outcome: 'refund' } } : {}),
   };
   const key = crypto.getRandomValues(new Uint8Array(32));
@@ -208,7 +208,7 @@ async function main() {
     await until(buyer, deal.id, ['AcceptedByAdjudicator'], 60_000);
     say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(primary)} takes the deal`);
     step = 'check';
-    const { id: servedId, signatures, ...served } = await buyer.trusted(`/v1/commitments/${deal.id}/terms`);
+    const { id: servedId, signatures, ...served } = await buyer.readTerms(deal.id);
     terms = served;
     if (commitmentIdOf(terms) !== deal.id || String(servedId).toLowerCase() !== deal.id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
     if (String(terms.seller).toLowerCase() !== deal.seller) refuse(`the seller in the terms is ${terms.seller}, not the test seller's published ${deal.seller}`);
@@ -243,7 +243,7 @@ async function main() {
 
     step = 'check';
     terms = offer.terms;
-    const { id: servedId, signatures, ...served } = await buyer.trusted(`/v1/commitments/${offer.id}/terms`);
+    const { id: servedId, signatures, ...served } = await buyer.readTerms(offer.id);
     if (!same(served, terms)) refuse('the terms the operators serve are not the ones the seller sent');
     const id = commitmentIdOf(terms);
     if (id !== offer.id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${id})`);
@@ -251,10 +251,11 @@ async function main() {
     if (signer.toLowerCase() !== String(terms.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller");
   }
   const id = commitmentIdOf(terms);
+  const bodies = agreedBodies(terms);
   const want: Array<[string, J, J]> = [
     ['buyer', terms.buyer, buyer.address], ['buyerEncryptionPublicKey', terms.buyerEncryptionPublicKey, buyer.encryptionPublicKey],
-    ['price', terms.price, PRICE], ['clubId', terms.clubId, found.clubId], ['deliverable', terms.deliverable, DELIVERABLE],
-    ['acceptance', terms.acceptance, { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 } }],
+    ['price', terms.price, PRICE], ['clubId', terms.clubId, found.clubId], ['deliverable', bodies.deliverable, DELIVERABLE],
+    ['acceptance', bodies.acceptance, { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 } }],
     ['adjudicators', [terms.adjudication.adjudicator, terms.adjudication.fallbackAdjudicator, terms.adjudication.appealAdjudicator], [primary, fallback, appeal]],
     ['adjudication.fee', terms.adjudication.fee, (await buyer.registration(primary)).fee.min],
   ];
@@ -287,7 +288,7 @@ async function main() {
   const done = await until(buyer, id, ['Released', 'Refunded'], 180_000);
   let decided = 'no judgment record served';
   try {
-    const j = await buyer.call('GET', `/v1/commitments/${id}/judgment`);
+    const j = inOwnNames(await buyer.readJudgment(id), terms);
     decided = `checks ${j.deterministic.map((c: J) => `${c.checkId} ${c.passed ? 'pass' : 'FAIL'}`).join(', ')}; decision ${j.aggregate.decision}`;
   } catch {
   }

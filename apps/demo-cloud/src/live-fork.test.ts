@@ -29,7 +29,7 @@ describe.skipIf(!forkReady)(`the public world on a Sepolia fork${forkReady ? '' 
     const remote = (await (await fetch(forkRpc!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }) })).json()) as { result?: string };
     if (typeof remote.result !== 'string') throw new Error('SEPOLIA_FORK_RPC answered no block number');
     const pin = String(BigInt(remote.result) - 5n);
-    anvil = spawn('anvil', ['--fork-url', forkRpc!, '--fork-block-number', pin, '--hardfork', 'prague', '--host', '127.0.0.1', '--port', String(port), '--block-time', '2', '--silent'], { stdio: 'ignore' });
+    anvil = spawn('anvil', ['--fork-url', forkRpc!, '--fork-block-number', pin, '--hardfork', 'prague', '--prune-history', '100', '--host', '127.0.0.1', '--port', String(port), '--block-time', '2', '--silent'], { stdio: 'ignore' });
     rpc = `http://127.0.0.1:${port}`;
     const call = (method: string, params: unknown[]) => fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then((r) => r.json() as Promise<{ result?: unknown }>);
     for (let i = 0; i < 300 && !(await call('eth_chainId', []).catch(() => ({}))).result; i++) await new Promise((r) => setTimeout(r, 200));

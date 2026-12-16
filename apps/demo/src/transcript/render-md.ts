@@ -90,8 +90,8 @@ export function renderMarkdown(t: BeatTranscript): string {
   if (balances.length) {
     out.push('## Balances', '');
     for (const b of balances) {
-      out.push(`**${mdText(b.label)}**${mark(b)} (${formatMs(b.atMs)}):`, '', '| Party | Balance | Reserved |', '| --- | ---: | ---: |');
-      for (const r of b.rows) out.push(`| ${mdText(labelOf(r.who))} | ${formatAmount(r.amount)} | ${r.reserved ? formatAmount(r.reserved) : '-'} |`);
+      out.push(`**${mdText(b.label)}**${mark(b)} (${formatMs(b.atMs)}):`, '', '| Party | Balance |', '| --- | ---: |');
+      for (const r of b.rows) out.push(`| ${mdText(labelOf(r.who))} | ${formatAmount(r.amount)} |`);
       out.push('');
     }
   }

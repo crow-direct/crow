@@ -31,8 +31,6 @@ const WRITE = /(?:sed\s+-i|perl\s+-\w*i|>>?\s*(?!\/dev\/null|&)[^\s&|;<>]+\.\w+|
 const CD = /(?:^|[;&]\s*)cd\s+("?)([^\s"&;]+)\1/;
 const TASK = /(?:^|[^\w-])[Tt]-(\d{3,4})(?![\d])/;
 
-export const BUCKETS = ['test:run', 'test:read', 'test:write', 'mixed', 'src', 'docs', 'check', 'push', 'ci:poll', 'gh/git', 'web', 'outside', 'talk', 'other'];
-
 export function encodeProject(path) {
   return path.replace(/[/.]/g, '-');
 }

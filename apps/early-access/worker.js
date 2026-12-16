@@ -19,6 +19,7 @@ async function admitted(env, request) {
 const ALLOWED = ['https://crow.direct', 'https://www.crow.direct', 'https://escrow.stream', 'https://www.escrow.stream', 'https://npc.here.now', 'https://mighty-canvas-c3tc.here.now'];
 const CANONICAL = 'https://join.crow.direct';
 const FORWARDED = 'join.escrow.stream';
+const MAX = Object.freeze({ body: 8192, name: 100, note: 2000 });
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
 
 const cors = (origin) => ({
@@ -32,9 +33,9 @@ const json = (status, body, origin) => new Response(JSON.stringify(body), { stat
 const isLocal = (host) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     return secured(
-      await route(request, env).catch((e) => {
+      await route(request, env, ctx).catch((e) => {
         console.error(`crow-early-access: ${e instanceof Error ? e.message : String(e)}`);
         return json(500, { error: 'That didn’t go through. Please try again.' }, request.headers.get('origin') ?? '');
       }),
@@ -42,7 +43,19 @@ export default {
   },
 };
 
-async function route(request, env) {
+const WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/;
+const ALERT_TIMEOUT_MS = 5000;
+async function alert(env, { email, name, note, page }) {
+  const hook = env.CONTACT_WEBHOOK ?? '';
+  if (hook === '') return;
+  if (!WEBHOOK.test(hook)) return console.error('crow-early-access: CONTACT_WEBHOOK is not a Slack incoming webhook address, so no alert was posted');
+  const text = [`${name || 'Someone'} (${email}) wrote to Crow from crow.direct${page}`, note].filter(Boolean).join('\n\n');
+  const body = { text: 'A new message on crow.direct', blocks: [{ type: 'section', text: { type: 'plain_text', emoji: false, text } }] };
+  const status = await fetch(hook, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(ALERT_TIMEOUT_MS), headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status, (e) => e?.name ?? 'error');
+  if (status !== 200) console.error(`crow-early-access: Slack did not take the alert (${status}); the message is stored`);
+}
+
+async function route(request, env, ctx) {
   const origin = request.headers.get('origin') ?? '';
   const url = new URL(request.url);
   if (url.protocol === 'http:' && !isLocal(url.hostname)) return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, request.method === 'GET' || request.method === 'HEAD' ? 301 : 308);
@@ -60,18 +73,30 @@ async function route(request, env) {
   if (url.pathname === LISTING_PATH) return listing(request, env);
   if (url.pathname !== '/early-access' || request.method !== 'POST') return json(404, { error: 'not found' }, origin);
   if (!ALLOWED.includes(origin)) return json(403, { error: 'sign up from the ’crow site' }, origin);
+  const raw = await request.text();
+  if (raw.length > MAX.body) return json(413, { error: `That message is too long. Please keep it under ${MAX.note} characters.` }, origin);
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
     return json(400, { error: 'send JSON: {"email": "…"}' }, origin);
   }
   if (body && typeof body.company === 'string' && body.company !== '') return json(200, { ok: true }, origin);
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
   if (email.length > 254 || !EMAIL.test(email)) return json(400, { error: 'That doesn’t look like an email address.' }, origin);
+  const typed = (v) => (typeof v === 'string' ? v.trim() : '');
+  const name = typed(body.name), note = typed(body.note);
+  if (name.length > MAX.name) return json(400, { error: `Please keep the name under ${MAX.name} characters.` }, origin);
+  if (note.length > MAX.note) return json(400, { error: `That message is too long. Please keep it under ${MAX.note} characters.` }, origin);
+  const at = new Date().toISOString(), page = typeof body.page === 'string' ? body.page.slice(0, 120) : '';
+  if (name !== '' || note !== '') await env.EMAILS.put(`message:${at}:${crypto.randomUUID()}`, JSON.stringify({ at, email, name, note, page }));
   const key = `email:${email}`;
-  if (!(await env.EMAILS.get(key))) {
-    await env.EMAILS.put(key, JSON.stringify({ at: new Date().toISOString(), page: typeof body.page === 'string' ? body.page.slice(0, 120) : '' }));
+  const known = await env.EMAILS.get(key);
+  if (!known) await env.EMAILS.put(key, JSON.stringify({ at, page }));
+  if (!known || name !== '' || note !== '') {
+    const posted = alert(env, { email, name, note, page });
+    if (ctx) ctx.waitUntil(posted);
+    else await posted;
   }
-  return json(200, { ok: true }, origin);
+  return json(200, name !== '' || note !== '' ? { ok: true, message: true } : { ok: true }, origin);
 }

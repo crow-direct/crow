@@ -2,6 +2,7 @@ import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
+  bodiesProblem,
   commitmentIdOf,
   configuredDomain,
   freshNonce,
@@ -10,10 +11,12 @@ import {
   jcsHash,
   openOwnEnvelope,
   operatorFeeNonceOf,
+  isProjection,
   openPrivateTerms,
   privateOfferTerms,
   publicOfferTerms,
   Refusal,
+  sealableTerms,
   sealPrivateTerms,
   typedOf,
   verifyDelegation,
@@ -51,6 +54,7 @@ const refusal = (why: string): never => {
   throw new Refusal(`refusing to submit: ${why}`);
 };
 const sha = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', bytes(b))).toString('hex')}`;
+const DECLINED = /^The primary adjudicator declined this offer: (?!.*it reconsiders the deal on each pass)/s;
 export const CALL_ATTEMPTS = 3;
 const CALL_BACKOFF_MS = 1000;
 const NOT_RETRIED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT']);
@@ -63,6 +67,13 @@ const networkError = (e: unknown): string => {
   const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
   return `${(e as Error)?.message ?? String(e)}${cause?.message ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ''}` : ''}`;
 };
+
+export async function readTokenHeader(account: { address: string; signTypedData(typed: J): Promise<Hex> }, domain: Domain, x: { commitmentId: Hex; audience: string; nowMs: number; ttlSec?: number }): Promise<string> {
+  const unsigned = { type: 'ReadToken', viewer: account.address.toLowerCase(), commitmentId: x.commitmentId, audience: x.audience.toLowerCase(), nonce: freshNonce(), expiresAt: new Date(Math.floor(x.nowMs / 1000) * 1000 + (x.ttlSec ?? 300) * 1000).toISOString().replace('.000Z', 'Z') };
+  return `Holdback-ReadToken ${b64(new TextEncoder().encode(JSON.stringify({ ...unsigned, signature: await account.signTypedData(typedOf('ReadToken', unsigned, domain)) })))}`;
+}
+
+export type Sealed = { id: Hex; terms: J; sealed: J; posted: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array } };
 
 export class Agent {
   readonly account;
@@ -140,7 +151,8 @@ export class Agent {
     return this.call('POST', path, body);
   }
   async offer(given: J): Promise<{ id: Hex; terms: J; state: J }> {
-    const request = { nonce: freshNonce(), disclosure: 'public', ...given };
+    if (given.disclosure !== 'public') return this.offerSealed({ ...given, disclosure: given.disclosure ?? 'private' });
+    const request = { nonce: freshNonce(), ...given };
     const prepared = await this.call('POST', '/v1/prepare/offer', request);
     const intent: Intent = { kind: 'offer', request, registration: await this.registration(request.adjudicators.primary), rulebookHash: await this.rulebookHash(request.clubId) };
     const terms = { ...verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow()).body };
@@ -156,6 +168,32 @@ export class Agent {
     const id = commitmentIdOf(terms);
     const signature = await this.account.signTypedData(typedOf('CommitmentTerms', terms, this.domain));
     return { id, terms, state: await this.call('POST', '/v1/commitments', { ...terms, id, signatures: { seller: signature } }) };
+  }
+  async offerSealed(given: J): Promise<{ id: Hex; terms: J; posted: J; state: J }> {
+    return this.postSealed(await this.sealOffer(given));
+  }
+  async sealOffer(given: J): Promise<Sealed> {
+    const registration = await this.registration(given.adjudicators.primary);
+    const createdAt = new Date(Math.floor((await this.settlementNow()) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+    const plain = publicOfferTerms({ ...given, seller: given.seller ?? this.address }, registration, await this.rulebookHash(given.clubId), createdAt, String(given.nonce ?? freshNonce()).toLowerCase() as Hex);
+    const salts = { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex };
+    return this.sealAndSign(sealableTerms(plain, { level: given.disclosure, sellerEncryptionPublicKey: this.encryptionPublicKey, salts }));
+  }
+  async postSealed(made: Sealed): Promise<Sealed & { state: J }> {
+    const state = await this.call('POST', '/v1/commitments', made.posted);
+    const path = `/v1/commitments/${made.id}/terms`;
+    const held = await Promise.all(this.sources().map((api) => this.readPrivate(path, made.id, api).catch((e: unknown) => (/: not_found: /.test((e as Error).message) ? null : Promise.reject(e as Error)))));
+    if (held.some((x) => x?.privateTerms && jcs(x.privateTerms) !== jcs(made.posted.privateTerms))) throw new Refusal(`the operators hold another sealed copy of ${made.id} than this agent sent, so an adjudicator may not be able to open it: do not let it be funded, and offer again through another operator`);
+    return { ...made, state };
+  }
+  async sealAndSign(terms: J): Promise<Sealed> {
+    const bad = bodiesProblem(terms);
+    if (bad) refusal(`these terms are not a valid commitment: ${bad}. Nothing is sealed, signed or posted`);
+    if (terms.deliverable.sellerEncryptionPublicKey !== this.encryptionPublicKey) refusal('the terms name an encryption key for the seller that this agent does not hold');
+    if (this.encryptionSecretKey.every((b) => b === 0)) refusal('this agent holds no encryption key of its own (its secret is 32 zero bytes), so anyone could open terms sealed to it: give it one before it offers a private deal');
+    const { sealed, id, keys } = await sealPrivateTerms(terms, await this.termsReaders(terms));
+    const signature = await this.account.signTypedData(typedOf('CommitmentTerms', terms, this.domain));
+    return { id, terms, sealed, posted: { ...sealed, id, signatures: { seller: signature } }, keys };
   }
   operatorFeeSchedule = (): Promise<J | null> => this.trusted('/.well-known/holdback.json', (x) => x.fees?.operator ?? null);
   async agreeAndFund(terms: J, maxTotal: bigint): Promise<J> {
@@ -195,11 +233,15 @@ export class Agent {
     return this.call('POST', v.path, v.body);
   }
   async waitFor(id: Hex, states: string[], timeoutMs = 20_000): Promise<{ escrowState: string; deadlines: Record<string, string> }> {
+    let notices: string[] = [];
+    const said = () => (notices.length ? `: ${notices.join(' | ').replace(/[^\x20-\x7e]/g, '?').slice(0, 600)}` : '');
     for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
       const s = await this.call('GET', `/v1/commitments/${id}`);
       if (states.includes(s.escrowState)) return s;
+      notices = (s.notices ?? []).map(String);
+      if (s.escrowState === 'Offered' && !states.includes('Expired') && notices.some((n) => DECLINED.test(n))) throw new Error(`${id} will not reach ${states.join(' | ')}${said()}`);
     }
-    throw new Error(`${id} did not reach ${states.join(' | ')}`);
+    throw new Error(`${id} did not reach ${states.join(' | ')}${said()}`);
   }
   async deliver(terms: J, plaintext: Uint8Array): Promise<J> {
     return (await this.deliverAndShare(terms, plaintext)).state;
@@ -293,13 +335,21 @@ export class Agent {
   }
 
   async readToken(id: Hex, api = this.operators[0]!, ttlSec = 300): Promise<string> {
-    const unsigned = { type: 'ReadToken', viewer: this.address, commitmentId: id, audience: await this.operatorAddress(api), nonce: freshNonce(), expiresAt: new Date(Math.floor((await this.settlementNow()) / 1000) * 1000 + ttlSec * 1000).toISOString().replace('.000Z', 'Z') };
-    const signature = await this.account.signTypedData(typedOf('ReadToken', unsigned, this.domain));
-    return `Holdback-ReadToken ${Buffer.from(JSON.stringify({ ...unsigned, signature })).toString('base64url')}`;
+    return readTokenHeader(this.account, this.domain, { commitmentId: id, audience: await this.operatorAddress(api), nowMs: await this.settlementNow(), ttlSec });
   }
 
   async readPrivate<T = J>(path: string, id: Hex, api = this.operators[0]!): Promise<T> {
     return this.call<T>('GET', path, undefined, api, { authorization: await this.readToken(id, api) });
+  }
+
+  async termsReaders(terms: J): Promise<Array<{ address: string; encryptionPublicKey: string }>> {
+    const a = terms.adjudication;
+    const readers = new Map<string, string>([[terms.buyer, terms.buyerEncryptionPublicKey], [terms.seller, terms.deliverable.sellerEncryptionPublicKey]].map(([who, key]) => [String(who).toLowerCase(), key]));
+    for (const who of [a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator]) {
+      const address = String(who).toLowerCase();
+      if (!readers.has(address)) readers.set(address, (await this.registration(address)).encryptionPublicKey);
+    }
+    return [...readers].map(([address, encryptionPublicKey]) => ({ address, encryptionPublicKey }));
   }
 
   async offerPrivate(given: Omit<Parameters<typeof privateOfferTerms>[0], 'rulebookHash' | 'registration' | 'createdAt' | 'nonce' | 'salts' | 'seller' | 'sellerEncryptionPublicKey'>): Promise<{ id: Hex; terms: J; sealed: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array }; state: J }> {
@@ -309,17 +359,36 @@ export class Agent {
       ...given, rulebookHash: await this.rulebookHash(given.clubId), registration, createdAt, seller: this.address, sellerEncryptionPublicKey: this.encryptionPublicKey,
       nonce: freshNonce().toLowerCase() as Hex, salts: { deliverable: freshNonce().toLowerCase() as Hex, acceptance: freshNonce().toLowerCase() as Hex },
     });
-    const readers = [{ address: terms.buyer, encryptionPublicKey: terms.buyerEncryptionPublicKey }, { address: terms.adjudication.adjudicator, encryptionPublicKey: registration.encryptionPublicKey }];
-    const { sealed, id, keys } = await sealPrivateTerms(terms, readers);
-    const signature = await this.account.signTypedData(typedOf('CommitmentTerms', terms, this.domain));
-    const state = await this.call('POST', '/v1/commitments', { ...sealed, id, signatures: { seller: signature } });
-    return { id, terms, sealed, keys, state };
+    return this.postSealed(await this.sealAndSign(terms));
+  }
+
+  async trustedPrivate<T = J>(path: string, id: Hex, pick: (x: J) => T = (x) => x): Promise<T> {
+    const answers = await Promise.all(this.sources().map(async (api) => pick(await this.readPrivate(path, id, api))));
+    if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);
+    return answers[0]!;
   }
 
   async openTerms(id: Hex): Promise<J> {
-    const answers = await Promise.all(this.sources().map((api) => this.readPrivate(`/v1/commitments/${id}/terms`, id, api)));
-    if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on the terms of ${id}; do not proceed`);
-    return openPrivateTerms(answers[0], id, this.address, this.encryptionSecretKey);
+    return openPrivateTerms(await this.trustedPrivate(`/v1/commitments/${id}/terms`, id), id, this.address, this.encryptionSecretKey);
+  }
+
+  async readTerms(id: Hex): Promise<J> {
+    const path = `/v1/commitments/${id}/terms`;
+    const served = await this.trusted(path);
+    if (!isProjection(served)) {
+      if (served?.disclosure?.level !== 'public' && !served?.prunedTerms) throw new Refusal(`refusing to sign: disclosure.level is ${JSON.stringify(served?.disclosure?.level ?? null)}, and the operators serve these terms to anyone in the clear`);
+      return served;
+    }
+    const own = await this.trustedPrivate(path, id);
+    return own.privateTerms ? { ...(await openPrivateTerms(own, id, this.address, this.encryptionSecretKey)), id: own.id, signatures: own.signatures } : own;
+  }
+
+  async readJudgment(id: Hex, api = this.operators[0]!, path: 'judgment' | 'judgments' = 'judgment'): Promise<J> {
+    const at = `/v1/commitments/${id}/${path}`;
+    return this.call('GET', at, undefined, api).catch((e: unknown) => {
+      if (!/: unauthorized: /.test((e as Error).message)) throw e;
+      return this.readPrivate(at, id, api);
+    });
   }
 
   async signPublish(m: { commitmentId: Hex; level: 'judgment' | 'public'; nonce: Hex; expiresAt: string }): Promise<Hex> {

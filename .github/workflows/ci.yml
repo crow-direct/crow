@@ -202,11 +202,21 @@ jobs:
       - run: pnpm test --shard=${{ matrix.shard }}/4
 
   contracts:
-    name: contracts (forge test)
+    name: contracts (forge test, ${{ matrix.part.name }})
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.chain == 'true' && needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: unit
+            paths: --match-path 'test/unit/*'
+          - name: differential
+            paths: --match-path 'test/differential/*'
+          - name: the rest
+            paths: --no-match-path '{test/unit/*,test/differential/*}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,7 +239,7 @@ jobs:
           echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
       - name: forge test
         working-directory: contracts
-        run: forge test
+        run: forge test ${{ matrix.part.paths }}
 
   anvil:
     name: anvil tests, ${{ matrix.suite.name }} (must not skip)
@@ -276,7 +286,7 @@ jobs:
           key: forge-out-v1.0.0-${{ steps.submodules.outputs.pin }}-${{ hashFiles('contracts/src/**', 'contracts/script/**', 'contracts/test/**', 'contracts/foundry.toml', 'contracts/remappings.txt') }}
       - name: forge build
         working-directory: contracts
-        run: forge build
+        run: forge build --skip test
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
         with:

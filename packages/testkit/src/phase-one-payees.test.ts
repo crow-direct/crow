@@ -1,7 +1,7 @@
 // A club whose rulebook says `payoutsTo: any`, which is not in phase one, on a phase-one world (T-386). The phase-one contracts pay a mutual
 // SimChain-only fixtures run, the club's `any` still allows it (D23).
 import { commitmentId, type Payout, type SettlementProfile } from '@holdback/core';
-import { Deal, SIM_RULEBOOK, SimChain, sign, simActor, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
+import { Deal, SIM_RULEBOOK, SimChain, simActor, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
 import { keccak256, stringToBytes } from 'viem';
 import { describe, expect, it } from 'vitest';
 
@@ -12,8 +12,7 @@ async function heldDeal(profile: SettlementProfile): Promise<{ chain: SimChain; 
   const cast = simCast();
   // The club asks for payouts to any address, which is not in phase one: the phase_one profile must refuse it.
   const club = simClub(simActor('club-operator').address, { ...SIM_RULEBOOK, mutualSettlement: { ...SIM_RULEBOOK.mutualSettlement, payoutsTo: 'any' } });
-  const BOND = 25_000_000_000n;
-  const genesis = { ...(await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } })), profile };
+  const genesis = { ...(await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n } })), profile };
   const chain = new SimChain(genesis);
   expect(chain.profile).toBe(profile);
   const deal = new Deal(chain, cast, { club });
@@ -23,11 +22,7 @@ async function heldDeal(profile: SettlementProfile): Promise<{ chain: SimChain; 
     d.id = commitmentId(d.terms);
     d.seed = keccak256(stringToBytes(`seed/${d.id}`));
   }
-  const accepted = await deal.accept();
-  if (accepted.kind !== 'adjudicator_accept') throw new Error('unreachable');
-  const { signature: _sig, ...body } = accepted.message; // eslint-disable-line @typescript-eslint/no-unused-vars
-  const acceptance = profile === 'phase_one' ? { kind: 'adjudicator_accept' as const, message: await sign(cast.primary, { ...body, bondReserved: { ...body.bondReserved, amount: '0' as typeof body.bondReserved.amount } }) } as typeof accepted : accepted;
-  for (const s of [await deal.offer(), acceptance, await deal.agreeAndFund()]) {
+  for (const s of [await deal.offer(), await deal.accept(), await deal.agreeAndFund()]) {
     const r = await chain.submit(s);
     if (!r.ok) throw new Error(`refused: ${r.problem.type}: ${r.problem.detail}`);
   }

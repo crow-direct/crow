@@ -85,25 +85,6 @@ describe('red team: cure notices for envelopes the seller did not seal (adjudica
   });
 });
 
-describe('red team: an appeal adjudicator whose own envelope fails does not overturn an accept that opened the work (SimChain, bond drain)', () => {
-  const brokenForC: Array<[string, () => Delivery['encryptedKeys'][number]]> = [
-    ['an envelope for the appeal adjudicator that does not open (new with the cure change)', () => garbageFor(C)],
-    ['an envelope for the appeal adjudicator that holds another content key (already so before the cure change)', () => wrapKeyForRecipients(ContentKey.fromBytes(new Uint8Array(32).fill(7)), [{ recipient: C.address, publicKey: C.enc.publicKey }])[0]!],
-  ];
-  it.each(brokenForC)('%s: the primary accepts, the buyer appeals, and the accept is not overturned', async (_name, broken) => {
-    const { s, a, c, id } = await deal({}, (d) => ({ ...d, encryptedKeys: d.encryptedKeys.map((k) => (k.recipient === C.address ? broken() : k)) }));
-    s.at('2026-11-01T10:00:30Z');
-    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'accept' }]);
-    s.at('2026-11-01T10:01:00Z');
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    s.fileAppeal(id, 'wrong-outcome');
-    s.at('2026-11-01T10:01:05Z');
-    await c.adj.runOnce();
-    const st = s.state(id);
-    expect(st.kind === 'Released' && st.via.kind === 'first_instance' && st.via.appeal.kind).not.toBe('overturned');
-  });
-});
-
 describe('red team: forget() drops cure state with the rest of the deal', () => {
   it('a deal retired after a cure notice leaves nothing in the adjudicator', async () => {
     const { s, a, id } = await deal({}, (d) => ({ ...d, plaintextSha256: `sha256:${'0'.repeat(64)}` as Delivery['plaintextSha256'] }));

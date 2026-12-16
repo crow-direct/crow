@@ -136,7 +136,7 @@ describe.runIf(ready)('the local check against DrandQuicknetBeacon on anvil (red
         s.close(() => resolve(p));
       });
     });
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--silent'], { stdio: 'ignore' });
+    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent'], { stdio: 'ignore' });
     const transport = http(`http://127.0.0.1:${port}`);
     const pub = createPublicClient({ chain: foundry, transport });
     for (let i = 0; ; i++) {
@@ -233,8 +233,7 @@ describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator w
     }
     const price = 5_000_000n;
     const fee = 1_000_000n;
-    const bond = { junior: '0', senior: '0' };
-    const genesis: Genesis = { start, simSeed: keccak256(stringToBytes('t-380-margin')), chainId: world.chainId, token, clubs: [club], mandates, members: [], balances: { [buyer.address]: (100n * price).toString(), [seller.address]: '0' }, bonds: { [primary.address]: bond, [fallback.address]: bond, [appeal.address]: bond } };
+    const genesis: Genesis = { start, simSeed: keccak256(stringToBytes('t-380-margin')), chainId: world.chainId, token, clubs: [club], mandates, members: [], balances: { [buyer.address]: (100n * price).toString(), [seller.address]: '0' } };
     const evm = await EvmSettlement.create(world, genesis, [buyer, seller, primary, fallback, appeal].map((a) => a.address));
     expect(evm.beaconMarginSec).toBe(MARGIN);
 

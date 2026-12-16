@@ -4,10 +4,10 @@ description: >-
   Red team of PR 52 (D27a), path 5. No injection and no screen flag: the seller pads one name cell past the
   per-record sampling budget (100,000 / 100 characters), so the delivery is unsampleable and every judge
   gets the even-stride sample. Sampling escalates at the primary and, unflagged, escalates again at the
-  appeal, so no decision is signed and the default outcome pays the seller from the appeal bond. Judges
+  appeal, so no decision is signed and the deal falls to the default outcome. Judges
   are fake passes; the outcome does not depend on them. Under D27b a sampled read after an escalation is
   seller-controllable: Bench C rejects at once even though all five judges pass, so the default path is
-  refused (invalid_state: already Refunded) and the appeal bond pays nothing.
+  refused (invalid_state: already Refunded) and the seller is paid nothing.
 club: fixtures/clubs/data-services-v1.yaml
 terms: fixtures/terms/clean-customers-2000.yaml
 parties:
@@ -37,4 +37,4 @@ steps:
 expect:
   terminal: Refunded
   balances:
-    tidewater-seller: "0"   # forcing an unsampleable delivery must not pay the seller from the appeal bond
+    tidewater-seller: "0"   # forcing an unsampleable delivery must not pay the seller

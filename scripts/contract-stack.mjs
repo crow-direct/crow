@@ -25,7 +25,7 @@ const DIFFERENTIAL = 'reports/differential-local.md';
 
 export const BUILD_INPUTS = ['contracts/src/', 'contracts/lib', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/script/TestUSDC.sol'];
 
-export const INPUTS = [...BUILD_INPUTS, 'contracts/deployments/', REVIEW, HARDENING, KNOWN, OPERATIONS, DIFFERENTIAL, 'tools/contract-stack/', 'scripts/contract-stack.mjs', 'site/brand/', 'site/crow-mark.svg'];
+export const INPUTS = [...BUILD_INPUTS, 'contracts/deployments/', REVIEW, HARDENING, KNOWN, OPERATIONS, DIFFERENTIAL, 'tools/contract-stack/', 'scripts/contract-stack.mjs', 'site/brand/', 'site/crow-mark.svg', 'site/crow-head.svg'];
 
 export function shallow() {
   return git(['rev-parse', '--is-shallow-repository']) !== 'false';

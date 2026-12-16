@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ADJUDICATOR, delivery, fakeUnwrap, GOOD_CSV, NONCES, POLICY, RUBRIC, seal, sha256, utf8 } from './_helpers.js';
 import { intake, JUDGED_MAX_PLAINTEXT_BYTES, type IntakeError } from './intake.js';
 import { runPipeline, type JudgeProvider, type PanelSeat } from './pipeline.js';
+import { DEFAULT_MAX_DATA_CHARS } from './prompt.js';
 import { preflightDelivery, type Preflight } from './preflight.js';
 import type { JudgmentAcceptance, JudgmentCheck } from './terms.js';
 
@@ -224,5 +225,39 @@ describe('preflightDelivery: what intake refuses', () => {
     const p = await agree({ ...csv('', { deterministicChecks: [], rubric: NO_RUBRIC }), plaintext: new Uint8Array(JUDGED_MAX_PLAINTEXT_BYTES).fill(0x61) });
     expect(p.refused).toBeUndefined();
     expect(p.result).toBe('accept');
+  });
+});
+
+describe('preflightDelivery: what the judges will read (crow#1115)', () => {
+  const RUBRIC: JudgmentAcceptance = { deterministicChecks: [], rubric: example.acceptance.rubric };
+  const longJson = (n: number) => utf8(JSON.stringify({ findings: Array.from({ length: n }, (_, i) => ({ id: `F-${i}`, rootCause: 'r'.repeat(400) })) }, null, 2));
+
+  it('says the panel reads a sample of a long JSON report, and the adjudicator then escalates instead of deciding', async () => {
+    const plaintext = longJson(400);
+    const p = await agree(json(plaintext, RUBRIC));
+    expect(p.result).toBe('panel');
+    expect(p.panelRead).toEqual({ chars: expect.any(Number), maxChars: DEFAULT_MAX_DATA_CHARS, sampling: 'stride' });
+    expect(p.panelRead!.chars).toBeGreaterThan(DEFAULT_MAX_DATA_CHARS);
+    const theirs = await adjudicate(json(plaintext, RUBRIC));
+    expect(!theirs.refused && theirs.decision).toBe('escalate');
+  });
+
+  it('says nothing for a report the panel reads whole', async () => {
+    const p = await agree(json(longJson(100), RUBRIC));
+    expect(p.result).toBe('panel');
+    expect(p.panelRead).toBeUndefined();
+  });
+
+  it('marks a long CSV as a seeded sample, which does not escalate', async () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => `${i + 1},Name ${i + 1},user${i + 1}@example.com,2024-01-01,true`).join('\n');
+    const p = preflightDelivery({ plaintext: utf8(`customer_id,name,email,signup_date,email_valid\n${rows}\n`), mime: 'text/csv', format: 'text/csv', acceptance: { deterministicChecks: [], rubric: example.acceptance.rubric } });
+    expect(p.result).toBe('panel');
+    expect(p.panelRead?.sampling).toBe('seeded');
+  });
+
+  it('says nothing when no panel runs, however long the file', () => {
+    const p = preflightDelivery({ plaintext: longJson(400), mime: 'application/json', format: 'application/json', acceptance: { deterministicChecks: [], rubric: NO_RUBRIC } });
+    expect(p.result).toBe('accept');
+    expect(p.panelRead).toBeUndefined();
   });
 });

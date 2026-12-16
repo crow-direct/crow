@@ -7,8 +7,7 @@ description: >-
   fallback, and Bench B does not judge either; after fallbackBy anyone triggers the default and applies the default
   outcome from the signed rulebook. Each refusal names the missing ciphertext's URI and SHA-256. No store's refusal
   signs a verdict: the deal settles by the path the terms set for adjudicators that do not decide. Atlas gets its price
-  and fee back; on SimChain the two bonds pay Tidewater, as when both adjudicators are offline (the phase-one contracts
-  pay no bond on a default). Each adjudicator reads its own store, so the failing actor is the adjudicator whose store
+  and fee back, and Tidewater is paid nothing, as when both adjudicators are offline. Each adjudicator reads its own store, so the failing actor is the adjudicator whose store
   does not return the bytes; `fails:` takes one name, so it names Bench B, the last one to miss its deadline.
 fails: bench-b
 club: fixtures/clubs/data-services-v1.yaml

@@ -63,7 +63,7 @@ describe.skipIf(!ready)(`an outside adjudicator on a live chain (anvil; T-221)${
       // A party appeal is not in phase one.
       const refusedAppeal = await fetch(`${demo.urls[0]}/v1/prepare/appeal`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ commitmentId: one.id, appellant: one.buyer.address }) });
       expect(refusedAppeal.status).toBe(409);
-      expect((await refusedAppeal.json()) as J).toMatchObject({ type: expect.stringMatching(/invalid_state$/), detail: expect.stringMatching(/phase-one contracts, which have no party appeals/) });
+      expect((await refusedAppeal.json()) as J).toMatchObject({ type: expect.stringMatching(/invalid_state$/), detail: expect.stringMatching(/takes no party appeal: the phase-one contracts have no party appeals/) });
       lap('deal 1 released');
 
       const four = await outsideDeal(demo.urls, deployment, silent, { work: CSV, timing: { ...timing, offerExpiresInSec: 30, fundWithinSec: 45, deliverWithinSec: 60, judgeWithinSec: 5 }, adjudicators: { fallback, appeal: attackers.address } });

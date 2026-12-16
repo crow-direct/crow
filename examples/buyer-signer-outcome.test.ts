@@ -92,6 +92,7 @@ async function funded(w: SimWorld, work: string | null, operators: string[] = [.
   const signer = await loadKeys(store, address, { operators });
   const a = w.info.adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: w.info.clubId, seller: seller.address,
     buyer: { address: signer.address, encryptionPublicKey: signer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },

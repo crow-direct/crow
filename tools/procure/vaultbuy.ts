@@ -2,9 +2,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FollowResult, FundResult, InboxSent, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
+import type { FollowResult, FundResult, InboxSent, QuoteExtra, QuoteResult, RefundCheck, RefundDone, VaultClient } from './runner.ts';
 import { fill, type Offer, type Task } from './rules.ts';
 import { quotedWords } from '../../examples/plain.ts';
+import { causeFromClient, causeOf } from './cause.ts';
 import { addressOfKey } from '../../examples/procure-chain.ts';
 import { commitmentIdOf, jcsHash } from '../../examples/verify.ts';
 
@@ -179,8 +180,10 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     const got = await run(['quote'], { CROW_SELLER: seller, CREST_CLIENT_DIR: o.checkout, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, progress, INBOX, JSON.stringify(input));
     const j = lastJson(got.stdout);
     const sellerSaid = got.code === 4 && j?.refused === true ? quotedWords(j.sellerReason) : undefined;
-    if (sellerSaid !== undefined) return { ok: false, reason: 'the seller refused to quote: nothing was paid', sellerSaid };
-    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `the seller gave no quote within ${input.waitSec} s (last answer ${j.lastStatus}): nothing was paid` };
+    const sellerCause = got.code === 4 ? causeOf(j?.sellerCause, input.waitSec) : undefined;
+    if (sellerSaid !== undefined) return { ok: false, reason: 'the seller refused to quote: nothing was paid', sellerSaid, ...(sellerCause ? { sellerCause } : {}) };
+    if (got.code === 4 && j?.stopped && sellerCause) return { ok: false, reason: `the seller could not price this scope (answer ${j.lastStatus}): nothing was paid`, sellerCause };
+    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `the seller gave no quote within ${input.waitSec} s (last answer ${j.lastStatus}): nothing was paid`, ...(sellerCause ? { sellerCause } : {}) };
     if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the quote could not be read: ${tail(got.stderr)}` };
     const check = j.vault?.check ?? {};
     return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
@@ -247,6 +250,8 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const check = j.vault?.check ?? {};
       return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
     }
+    const answered = causeFromClient(r.stderr);
+    if (answered) return { ok: false, reason: `the seller's quote route answered ${answered.status}: nothing was paid`, ...(answered.cause ? { sellerCause: answered.cause } : {}) };
     return { ok: false, reason: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
   };
   return {
@@ -273,6 +278,20 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const j = lastJson(r.stdout);
       if (r.code === 0 && j?.opened === true) return { ok: true as const, bytes: Number(j.bytes), sha256: String(j.plaintextSha256) };
       return { ok: false as const, why: String(j?.why ?? `exit ${r.code}: ${tail(r.stderr)}`) };
+    },
+    async refundCheck(commitmentId: string, answer: J): Promise<RefundCheck> {
+      const r = await run(['refund', 'check', commitmentId], { CREST_CLIENT_DIR: o.checkout }, (l) => l, INBOX, JSON.stringify(answer));
+      const j = lastJson(r.stdout);
+      if (r.code === 0 && j?.ok === true && j.plan && typeof j.plan === 'object') return { ok: true, plan: { price: String(j.plan.price), total: String(j.plan.total), to: String(j.plan.to), seller: String(j.plan.seller), nonce: String(j.plan.nonce), expiresAt: String(j.plan.expiresAt) } };
+      if (Array.isArray(j?.problems) && j.problems.length) return { ok: false, problems: j.problems.slice(0, 20).map((x: unknown) => String(x)) };
+      return { ok: false, problems: [`the refund could not be checked: ${gist(r.stderr)}`] };
+    },
+    async refund(commitmentId: string, answer: J): Promise<RefundDone> {
+      const r = await run(['refund', 'submit', commitmentId], { CREST_CLIENT_DIR: o.checkout }, (l) => l, INBOX, JSON.stringify(answer));
+      const j = lastJson(r.stdout);
+      if (r.code === 0 && j?.refunded === true) return { ok: true, state: String(j.state), ...(typeof j.tx === 'string' ? { tx: j.tx } : {}) };
+      if (Array.isArray(j?.problems) && j.problems.length) return { ok: false, refused: j.problems.slice(0, 20).map((x: unknown) => String(x)).join('; '), ...(j.sent === true ? { sent: true } : {}) };
+      return { ok: false, refused: `the signing step stopped without an answer (exit ${r.code}: ${gist(r.stderr)}), so whether it sent the refund is unknown`, sent: true };
     },
     async follow(commitmentId: string): Promise<FollowResult> {
       const r = await run(['resume', commitmentId]);

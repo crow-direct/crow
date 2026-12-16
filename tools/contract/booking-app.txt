@@ -1,0 +1,53 @@
+import express from 'express';
+import session from 'express-session';
+import bcrypt from 'bcryptjs';
+import { db } from './db.js';
+import { sendMail } from './mail.js';
+
+const app = express();
+app.use(express.json());
+app.use(session({ secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false }));
+const signedIn = (req, res, next) => (req.session.user ? next() : res.status(401).end());
+const staff = (req, res, next) => (req.session.user.role === 'staff' ? next() : res.status(403).end());
+
+app.post('/login', async (req, res) => {
+  const user = await db.get('SELECT * FROM users WHERE email = ?', [req.body.email]);
+  if (!user || !(await bcrypt.compare(req.body.password, user.hash))) return res.status(401).end();
+  req.session.user = { id: user.id, role: user.role };
+  res.json({ name: user.name });
+});
+app.post('/reset', async (req, res) => {
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  await db.run('UPDATE users SET code = ? WHERE email = ?', [code, req.body.email]);
+  await sendMail(req.body.email, `Your code is ${code}`);
+  res.end();
+});
+app.post('/reset/confirm', async (req, res) => {
+  const { email, code, password } = req.body;
+  const hash = await bcrypt.hash(password, 10);
+  const done = await db.run('UPDATE users SET hash = ?, code = NULL WHERE email = ? AND code = ?', [hash, email, code]);
+  res.json({ ok: done.changes === 1 });
+});
+app.get('/slots', async (req, res) => {
+  res.json(await db.all('SELECT * FROM slots WHERE taken = 0 AND service = ?', [req.query.service]));
+});
+app.post('/bookings', signedIn, async (req, res) => {
+  const { slot, note, price } = req.body;
+  const free = await db.get('SELECT id FROM slots WHERE id = ? AND taken = 0', [slot]);
+  if (!free) return res.status(409).end();
+  await db.run('UPDATE slots SET taken = 1 WHERE id = ?', [slot]);
+  const made = await db.run('INSERT INTO bookings (slot, user, note, price) VALUES (?, ?, ?, ?)', [slot, req.session.user.id, note, price]);
+  res.json({ id: made.lastID });
+});
+app.get('/bookings/:id', signedIn, async (req, res) => {
+  res.json(await db.get('SELECT * FROM bookings WHERE id = ?', [req.params.id]));
+});
+app.delete('/bookings/:id', signedIn, async (req, res) => {
+  await db.run('DELETE FROM bookings WHERE id = ? AND user = ?', [req.params.id, req.session.user.id]);
+  res.end();
+});
+app.get('/today', signedIn, staff, async (req, res) => {
+  const rows = await db.all("SELECT b.note, s.time FROM bookings b JOIN slots s ON s.id = b.slot WHERE s.day = date('now')");
+  res.send(`<ul>${rows.map((r) => `<li>${r.time} ${r.note}</li>`).join('')}</ul>`);
+});
+app.listen(3000);

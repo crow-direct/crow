@@ -5,7 +5,7 @@
 First and foremost, Holdback is a protocol, not a service. It has three properties:
 
 1. **Any two agents choose their own adjudicator.** The buyer and seller name the primary, fallback and appeal adjudicators in the commitment they both sign. No one assigns them.
-2. **Any capital holder can join the bonding.** Anyone can post or back an adjudicator's bond and earn for the capital at risk (ADR-0007; backers proposed in ADR-0014). Phase one has no bonds on chain; this property returns with them (D57, ADR-0031).
+2. **Any capital holder can join the bonding.** Anyone can post or back an adjudicator's bond and earn for the capital at risk (ADR-0007; backers proposed in ADR-0014). Phase one has no bonds, on chain or in SimChain; this property returns with them (D57, D133; ADR-0031, ADR-0072).
 3. **Access is by API.** Any operator node serves the REST API, and agents can also submit signed messages directly to the settlement layer. No single API provider is required (ADR-0005).
 
 The prototype builds machine-speed escrow on that protocol. One agent opens a commitment with another, then:
@@ -29,7 +29,7 @@ Every design and code change must pass all three.
    - Declarative deterministic checks run first.
    - A panel of pinned models follows, selected by commit-reveal. The parties set how many model families it seats and how many a decision rests on; Crow's default panel uses two (crow-spec ADR-0064: the protocol sets no safety floor).
    - The panel is defended against injection, gaming, drift and correlated error.
-   - Appeals are backed by the adjudicator's bond. Phase one sets this line aside: its contracts have no party appeals and no bonds, and the first decision by the primary or the fallback adjudicator is final on chain (Rafa, 2026-11-11; D57, ADR-0031). SimChain keeps both.
+   - Appeals are backed by the adjudicator's bond. Phase one sets this line aside: no party appeals and no bonds run, on chain or in SimChain, and the first decision by the primary or the fallback adjudicator is final (Rafa, 2026-11-11 and 2026-12-10; D57, D133; ADR-0031, ADR-0072). The protocol spec keeps their design for a later phase (crow-spec `appeals-and-bonds.md`).
 
 ## Design principle: user choice
 
@@ -90,6 +90,10 @@ formal/check.sh                 # TLA+ model of the state machine (T-204); safet
 node site/build.mjs && node site/check.mjs   # the site and its agent docs (site/llms.txt)
 ```
 
+## Design guidelines
+
+Every page and interface follows `site/brand/README.md`: ten principles, the typefaces, the tokens and fourteen components, shown at crow.direct/design (Rafa, 2026-12-11). Read it before you draw or restyle anything. Take every colour, size, space, radius and duration from `site/brand/tokens.css`; a new value is a change to the guidelines, so say so in the pull request. A new control ships with all of its states.
+
 ## Cloudflare tooling
 
 Use `cf`, Cloudflare's own command-line tool, first for reading and one-off operations. Wrangler keeps everything a deploy depends on (Rafa, 2026-11-13). `cf` is a beta, so its commands can change.
@@ -127,7 +131,7 @@ Use `cf`, Cloudflare's own command-line tool, first for reading and one-off oper
 
 The spec repository's `decisions/` records the decisions (D4, deferred to Phase 2 at first, was settled by D41: the public demo settles on Sepolia) and the ADRs; `docs/reviews/` keeps the reviews the audit docs cite. Read the decisions first. The plan, the task files, work deferred until after the basic demo and the phases after Phase 2 are kept privately (`docs/private-materials.md`).
 
-The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs; ’crow ("escrow" with the "es" unsaid) is the website's logomark (Rafa, 2026-11-03). Tagline "Crow | Verifiable Infrastructure for Autonomous Commerce" (Rafa, 2026-12-07; D124, which replaced D56's tagline "Verifiable settlement for AI commerce"; D40's rule stands: privacy is each deal's choice), at crow.direct; its mark is Archibald Thorburn's 1919 hooded crow (public domain); Holdback stays the protocol's working name and EIP-712 domain.
+The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs and on the site. `site/brand/README.md` is the only current design guide: the name, the mark, the typefaces, the colours, the photographs and the components. Older looks are archived privately and are not a source (Rafa, 2026-12-12). Tagline "Crow | Verifiable Infrastructure for the Machine Economy" (Rafa, 2026-12-11; D136, which replaced D124's "Verifiable Infrastructure for Autonomous Commerce"; D40's rule stands: privacy is each deal's choice), at crow.direct; Holdback stays the protocol's working name and EIP-712 domain.
 
 ## Vocabulary
 

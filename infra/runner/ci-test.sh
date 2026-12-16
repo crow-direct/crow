@@ -151,6 +151,13 @@ echo "$out" | grep -q 'only the agent folder\|not loaded\|not permitted\|passwor
 sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/procure.sh setup /tmp/x >/dev/null 2>&1 && fail "the bridge ran setup"
 sudo -u crow-slack sudo -n -u crow-runner /bin/cat /run/crow/runner/runner.env >/dev/null 2>&1 && fail "the Slack app's user can run any command as crow-runner"
 sudo -u crow-slack sudo -n -u crow-runner CROW_AGENT=/tmp /usr/local/lib/crow/procure.sh show /tmp x status >/dev/null 2>&1 && fail "the Slack app's user can set the wrapper's variables"
+out="$(echo '{}' | sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/procure.sh refund /srv/crow/agent nojob - 2>&1 || true)"
+echo "$out" | grep -q 'refund takes\|only the agent folder\|not permitted\|password is required' && fail "the bridge refused the refund shape: $out"
+for line in "refund /srv/crow/agent nojob" "refund /srv/crow/agent ../nojob -" "refund /srv/crow/agent nojob - extra" "refund /srv/crow/agent nojob file.json" "refund /tmp nojob -"; do
+  read -r -a args <<< "$line"
+  rc=0; sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/procure.sh "${args[@]}" </dev/null >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || fail "the bridge did not refuse: $line (exit $rc)"
+done
 ok "the bridge takes only job commands on the agent folder"
 owner_as_slack() { sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/owner.sh "$@"; }
 out="$(timeout 120 sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/owner.sh show /srv/crow/agents/owner 2>&1 || true)"

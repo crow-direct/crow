@@ -122,7 +122,7 @@ describe('runJudgment: @holdback/judgment in the runner', () => {
     expect(r.ok && r.value.aggregate.reasons.join()).toMatch(/injection/);
   });
 
-  it('maps an inconclusive appeal panel after escalation to no decision, and after a party appeal to the first outcome', async () => {
+  it('maps an inconclusive appeal panel after escalation to no decision', async () => {
     const first = await runJudgment(input('customers.clean.csv', { role: 'appeal', beaconRound: 1 }), scripted());
     if (!first.ok) throw new Error(first.error.detail);
     const [a, b] = first.value.panel.members.map((m) => m.judgeId) as [string, string];
@@ -130,8 +130,6 @@ describe('runJudgment: @holdback/judgment in the runner', () => {
     const afterEscalation = await runJudgment(input('customers.clean.csv', { role: 'appeal', beaconRound: 1 }), scripted(split));
     expect(afterEscalation.ok && afterEscalation.value.aggregate.decision).toBe('escalate');
     expect(afterEscalation.ok && afterEscalation.value.outcome).toBeNull();
-    const partyAppeal = await runJudgment(input('customers.clean.csv', { role: 'appeal', beaconRound: 1, firstOutcome: 'reject' }), scripted(split));
-    expect(partyAppeal.ok && partyAppeal.value.outcome).toBe('reject');
   });
 
   it('rejects a delivery whose plaintext does not match its hash, without a panel', async () => {

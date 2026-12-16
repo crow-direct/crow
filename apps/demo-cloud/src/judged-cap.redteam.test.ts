@@ -40,6 +40,7 @@ async function parties(urls: string[]) {
 async function rubricOffer(urls: string[]) {
   const { buyer, seller, base } = await parties(urls);
   const offer = await seller.offer({
+    disclosure: 'public',
     ...base,
     template: 'default',
     price: { token: 'tUSD', amount: '30000000' },
@@ -98,6 +99,7 @@ describe('red team: the judged-deal gate past the daily budget (T-574 item 7)', 
     await spendBudget(urls);
     const { buyer, seller, base } = await parties(urls);
     const offer = await seller.offer({
+      disclosure: 'public',
       ...base,
       template: 'checks-only',
       price: { token: 'tUSD', amount: '25000000' },
@@ -110,6 +112,7 @@ describe('red team: the judged-deal gate past the daily budget (T-574 item 7)', 
     expect(offer.state.notices.join(' ')).toMatch(/judge_budget_spent:/);
     const required = await parties(urls);
     const plain = await required.seller.offer({
+      disclosure: 'public',
       ...required.base,
       template: 'checks-only',
       price: { token: 'tUSD', amount: '25000000' },

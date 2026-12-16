@@ -1,4 +1,4 @@
-import { problem, type Problem } from '@holdback/core';
+import { problem, type Appeal, type Problem } from '@holdback/core';
 import type { Operation } from '@holdback/sdk';
 
 export interface PolicyContext {
@@ -6,7 +6,10 @@ export interface PolicyContext {
   signer?: string;
 }
 
-export type RelayPolicy = (op: Operation, ctx: PolicyContext) => Problem | undefined;
+// A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072): the policy still sees one, as it did, before the route refuses it.
+export type PolicyOperation = Operation | { kind: 'appeal'; appeal: Appeal };
+
+export type RelayPolicy = (op: PolicyOperation, ctx: PolicyContext) => Problem | undefined;
 
 export function refuseParties(addresses: readonly string[], detail?: string): RelayPolicy {
   const refused = new Set(addresses.map((a) => a.toLowerCase()));

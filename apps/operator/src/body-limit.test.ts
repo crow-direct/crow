@@ -6,7 +6,7 @@ import { MAX_REPORT_BYTES, MemoryFeedbackStore } from './feedback.js';
 import { fetchHandler } from './fetch.js';
 import { BODY_READ_ON_BYTES, bodyCeiling, Operator, simRegistry } from './index.js';
 import { MAX_REGISTRATION_BYTES } from './registrations.js';
-import { world, type World } from './_world.js';
+import { adjudicatorsOf, world, type World } from './_world.js';
 
 let w: World;
 let url: URL;
@@ -86,7 +86,7 @@ describe('an oversized JSON body (T-559)', () => {
   });
 
   it('stops reading a body far past its limit at the route\'s own ceiling and refuses it with the same 413', async () => {
-    const op = new Operator({ settlement: w.chain, registry: simRegistry(w.chain), signerKey: simActor('op-ceiling', 'operator').key, operatorId: 'op-ceiling', env: {}, baseUrl: 'https://op.example.test', feedback: { store: new MemoryFeedbackStore() } });
+    const op = new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)),signerKey: simActor('op-ceiling', 'operator').key, operatorId: 'op-ceiling', env: {}, baseUrl: 'https://op.example.test', feedback: { store: new MemoryFeedbackStore() } });
     const chunk = new Uint8Array(64 * 1024).fill(0x61);
     for (const { path, limit } of ROUTES) {
       const ceiling = bodyCeiling(limit);

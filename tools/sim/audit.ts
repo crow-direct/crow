@@ -10,7 +10,7 @@ export interface Audit {
   now: string;
   chainId: number;
   token: string;
-  genesis: { balances: Record<string, string>; bonds: Record<string, { junior: string; senior: string }>; clubs: Club[] };
+  genesis: { balances: Record<string, string>; clubs: Club[] };
   minted: string;
   ledger: Record<string, string>;
   journal: JournalEntry[];
@@ -57,7 +57,7 @@ export function auditOf(chain: SimChain, runId: string): Audit {
     now: chain.now(),
     chainId: g.chainId,
     token: g.token,
-    genesis: { balances: g.balances, bonds: g.bonds, clubs: g.clubs },
+    genesis: { balances: g.balances, clubs: g.clubs },
     minted: chain.minted(),
     ledger: chain.ledger(),
     journal: chain.journal(),
@@ -73,7 +73,7 @@ export async function fetchAudit(auditUrl: string): Promise<Audit> {
 
 async function get<T>(url: string): Promise<T | null> {
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  if (res.status === 404) return null;
+  if (res.status === 404 || (res.status === 401 && url.endsWith('/judgment'))) return null;
   if (!res.ok) throw new Error(`GET ${url} answered ${res.status}: ${await res.text()}`);
   return (await res.json()) as T;
 }

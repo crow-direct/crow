@@ -110,6 +110,7 @@ describe('examples', () => {
     const { a: buyerKeys, agent: buyer } = await fresh();
     const [primary, fallback, appeal] = world.info.adjudicators.map((x) => x.address);
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey }, adjudicators: { primary, fallback, appeal },
       price: { token: 'tUSD', amount: '5000000' }, deliverable: { kind: 'dataset', description: 'sign.ts early accept', format: 'text/csv' },

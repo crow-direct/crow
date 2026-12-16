@@ -225,7 +225,7 @@ export async function runAuditDeal(o: AuditDealOptions): Promise<AuditDealResult
     const sellerBefore = await balance(seller);
     step('The seller starts', `its API answers at ${selling.stub.url} and its adapter serves POST ${selling.quoteUrl} for seller ${seller}.`);
 
-    const signer = await makeKeys(join(dir, 'buyer-keys'), { operators: o.operators });
+    const signer = await makeKeys(join(dir, 'buyer-keys'), { operators: o.operators, disclosure: 'public' });
     step('The buyer makes keys', `buyer ${signer.address}; the key file is in ${join(dir, 'buyer-keys')} with mode 0600.`);
 
     const quote = await signer.quote(selling.quoteUrl, SCOPE);
@@ -634,7 +634,7 @@ export async function rehearse(o: RehearsalOptions): Promise<RehearsalResult> {
     if (wallet && o.keys) throw new UsageError('--keys and a payment key do not go together: with a payment address every case makes a fresh signing key, which holds no money');
     const store = o.keys?.store ?? join(o.dir, 'buyer-keys');
     const quiet = { operators: buyerOperators, log: (line: string) => say(`    ${line}`), ...(o.world ? { clock: o.world.now } : {}) };
-    let signer: BuyerSigner = o.keys ? await loadKeys(o.keys.store, o.keys.buyer, quiet) : await makeKeys(store, { ...quiet, ...(wallet ? { paymentAddress: wallet.address } : {}) });
+    let signer: BuyerSigner = o.keys ? await loadKeys(o.keys.store, o.keys.buyer, quiet) : await makeKeys(store, { ...quiet, disclosure: 'public', ...(wallet ? { paymentAddress: wallet.address } : {}) });
     step(o.keys ? 'The buyer opens its key' : 'The buyer makes keys', `buyer ${signer.address}; the key file is in ${store}${o.keys ? '' : ' with mode 0600'}${wallet ? `; the payment address ${signer.paymentAddress} funds the deal and receives every refund` : ''}.`);
     if (front) say(`    The buyer reads the operators through a front, ${front.operators.join(' and ')}, that serves this world unchanged until it raises the fee.`);
 

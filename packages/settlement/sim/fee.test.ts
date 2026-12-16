@@ -12,7 +12,7 @@ const OP = simActor('op-fees', 'operator').address;
 async function world() {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address);
-  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } });
+  const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } });
   const chain = new SimChain(genesis);
   const deal = new Deal(chain, cast, { club });
   const bal = async (a: Address) => BigInt((await chain.balances([a]))[a]!.amount);

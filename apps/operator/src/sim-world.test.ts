@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { deliveryHash, holdbackDomain, termsDigest, type CommitmentTerms, type Delivery, type DeterministicCheck, type Hex32, type MutualSettlement } from '@holdback/core';
+import { APPEAL_WINDOW_PROBLEM, deliveryHash, holdbackDomain, PHASE_ONE_NO_APPEAL, termsDigest, type CommitmentTerms, type Delivery, type DeterministicCheck, type Hex32, type MutualSettlement } from '@holdback/core';
 import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
 import { hashTypedData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -162,15 +162,11 @@ describe('operator API: prepare, sign, submit', () => {
 
   it('refunds the price but not the fee when the checks fail', async () => {
     const before = BigInt((await call('GET', `/v1/balances/${acct('buyer-2').address}`)).body.amount);
-    const id = await heldDeal('buyer-2', 'seller-2', undefined, { timing: { appealWindowSec: 300 } });
+    const id = await heldDeal('buyer-2', 'seller-2');
     await deliver(id, 'seller-2', 'id,email\n');
-    expect((await waitFor(id, ['Released', 'Refunded'])).escrowState).toBe('Refunded');
+    const s = await waitFor(id, ['Released', 'Refunded']);
+    expect(s).toMatchObject({ escrowState: 'Refunded', appealState: 'none', finalAt: (s as Record<string, unknown>)['settledAt'] });
     expect(BigInt((await call('GET', `/v1/balances/${acct('buyer-2').address}`)).body.amount)).toBe(before - 1_000_000n);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const appeal = (await call<Prepared>('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('seller-2').address })).body;
-    expect(appeal.check.join(' ')).toMatch(/bond of 1\.25 tUSD .* fee of 25 tUSD, 26\.25 tUSD in all/);
-    await submit(await sign(appeal, 'seller-2'));
-    expect((await waitFor(id, ['Refunded'])).appealState).not.toBe('none');
   });
 
   it('settles by agreement: both parties sign the same typed data', async () => {
@@ -216,7 +212,8 @@ describe('operator API: prepare, sign, submit', () => {
     expect((await timed({ deliverWithinSec: 400 * 365 * 86_400 })).status).toBe(200);
     expect((await call('POST', '/v1/prepare/offer', { ...offerInput('buyer-1', 'seller-1'), createdAt: '2020-01-01T00:00:00Z' })).status).toBe(200);
     expect((await timed({ deliverWithinSec: 9_000_000_000_000 })).body.detail).toMatch(/cannot be represented|not a valid commitment/);
-    expect((await timed({ appealWindowSec: 2 ** 32 })).body.detail).toMatch(/not a valid commitment/);
+    expect((await timed({ appealWindowSec: 2 ** 32 })).body.detail).toBe(APPEAL_WINDOW_PROBLEM);
+    expect((await timed({ appealDecideSec: 2 ** 32 })).body.detail).toMatch(/not a valid commitment/);
     expect((await timed({ offerExpiresInSec: 0 })).body.detail).toMatch(/createdAt must be before/);
     const y = await call('POST', '/v1/prepare/offer', { ...offerInput('buyer-1', 'seller-1'), createdAt: '+020270-01-01T00:00:00Z' });
     expect([y.status, y.body.detail]).toEqual([400, expect.stringMatching(/RFC 3339/)]);
@@ -380,31 +377,24 @@ describe('operator API: sim batch 1 friction', () => {
   });
 
   it('refuses to prepare early-accept, appeal and settlement in a state that cannot take them', async () => {
-    const id = await heldDeal('buyer-1', 'seller-1', '2000000', { timing: { appealWindowSec: 300 } });
+    const id = await heldDeal('buyer-1', 'seller-1', '2000000');
     const early = await call('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce: nonce() });
     expect([early.status, early.body.type]).toEqual([409, 'invalid_state']);
     expect(early.body.detail).toMatch(/is Held; early-accept needs Delivered/);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072).
     const appeal = await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('buyer-1').address });
     expect([appeal.status, appeal.body.type]).toEqual([409, 'invalid_state']);
-    expect(appeal.body.detail).toMatch(/is Held; an appeal needs a first-instance decision/);
+    expect(appeal.body.detail).toBe(PHASE_ONE_NO_APPEAL);
     expect((await call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: nonce(), toSellerBps: 5000})).status).toBe(200);
     await deliver(id, 'seller-1', CSV);
     await waitFor(id, ['Released']);
     const late = await call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: nonce(), toSellerBps: 5000});
     expect([late.status, late.body.type]).toEqual([409, 'invalid_state']);
-    expect(late.body.detail).toMatch(/is Released; a settlement needs Held, Delivered, FallbackJudging or Escalated/);
+    expect(late.body.detail).toMatch(/is Released, final since [^;]+; a settlement needs Held, Delivered, FallbackJudging or Escalated/);
     expect((await call('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce: nonce() })).status).toBe(409);
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    expect((await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('buyer-1').address })).status).toBe(200);
-    const favoured = await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('seller-1').address });
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    expect([favoured.status, favoured.body.type, favoured.body.field]).toEqual([400, 'invalid_terms', 'appellant']);
-    await fetch(`${world.url}/advance`, { method: 'POST', body: JSON.stringify({ seconds: 400 }) });
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-    const closed = await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('buyer-1').address });
-    expect([closed.status, closed.body.type]).toEqual([409, 'invalid_state']);
-    expect(closed.body.detail).toMatch(/is Released, final since .*; an appeal needs/);
+    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072).
+    const decided = await call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: acct('buyer-1').address });
+    expect([decided.status, decided.body.type, decided.body.detail]).toEqual([409, 'invalid_state', PHASE_ONE_NO_APPEAL]);
   });
 
   it('refuses to prepare an appeal of a decision reached through escalation: it is final at once', async () => {
@@ -418,10 +408,9 @@ describe('operator API: sim batch 1 friction', () => {
     await waitFor(offer.commitmentId, ['Released', 'Refunded']);
     const roles = (await call('GET', `/v1/commitments/${offer.commitmentId}/events?limit=200`)).body.items.filter((e: { type: string }) => e.type === 'judgment.decided').map((e: { payload: { role: string; outcome: string } }) => `${e.payload.role}:${e.payload.outcome}`);
     expect(roles).toContain('primary:escalate');
-    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
+    // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072).
     const r = await call('POST', '/v1/prepare/appeal', { commitmentId: offer.commitmentId, appellant: acct('buyer-2').address });
-    expect([r.status, r.body.type]).toEqual([409, 'invalid_state']);
-    expect(r.body.detail).toMatch(/final since .*escalated decisions are final/);
+    expect([r.status, r.body.type, r.body.detail]).toEqual([409, 'invalid_state', PHASE_ONE_NO_APPEAL]);
   });
 });
 

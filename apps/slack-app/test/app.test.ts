@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { Alerts } from '../src/alerts.ts';
 import { CrowSlackApp, unslack, workName, type Config } from '../src/app.ts';
 import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
@@ -19,16 +20,24 @@ const config = (o: Partial<Config> = {}): Config => ({ teamId: 'T1', channels: [
 
 type Script = (args: string[], stdin: string) => Promise<Partial<RunnerResult> & { lines?: J[] }> | Partial<RunnerResult> & { lines?: J[] };
 
-function fakeRunner(script: Script): Runner & { calls: Array<{ args: string[]; stdin: string }> } {
+function fakeRunner(script: Script): Runner & { calls: Array<{ args: string[]; stdin: string }>; rehearsals: Array<{ args: string[]; stdin: string }> } {
   const calls: Array<{ args: string[]; stdin: string }> = [];
+  const rehearsals: Array<{ args: string[]; stdin: string }> = [];
   const r = (async (args, o = {}) => {
+    if (args[0] === 'rehearse') {
+      rehearsals.push({ args, stdin: o.stdin ?? '' });
+      const own = await script(args, o.stdin ?? '');
+      const lines = own.lines?.some((l) => l?.kind === 'rehearsal') ? own.lines : [{ kind: 'rehearsal', pass: true, findings: [] }];
+      return { code: own.code ?? 0, lines, stderr: own.stderr ?? '', stdout: Buffer.alloc(0) };
+    }
     calls.push({ args, stdin: o.stdin ?? '' });
     const out = await script(args, o.stdin ?? '');
     const lines = out.lines ?? [];
     for (const l of lines) o.onLine?.(l);
     return { code: out.code ?? 0, lines, stderr: out.stderr ?? '', stdout: out.stdout ?? Buffer.alloc(0) };
-  }) as Runner & { calls: typeof calls };
+  }) as Runner & { calls: typeof calls; rehearsals: typeof calls };
   r.calls = calls;
+  r.rehearsals = rehearsals;
   return r;
 }
 
@@ -54,7 +63,7 @@ describe("Crow's Slack app", () => {
     await a.handle(mention());
     await a.idle();
     const text = made('chat.postMessage')[0]!.body.text as string;
-    assert.match(text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares \(rows 5\) from Crow's test seller for 2\.00 tUSDC\./);
+    assert.match(text, /^<@UAPPROVER> Tap Approve purchase to hold 2\.00 tUSDC for squares from Crow's test seller\./);
     assert.match(text, /buying: squares \(rows 5\)\nseller: Crow's test seller\namount: 2\.00 tUSDC\ndeliver by: 2026-12-02T11:00:00Z\nwhy asked: Your message gives 2 values for rows; the agent chose rows 5\n/);
     assert.doesNotMatch(text, /classifier:/);
     const over = { ...needed, why: ['price: 2500000 base units is above the auto limit of 2000000'] };
@@ -74,7 +83,7 @@ describe("Crow's Slack app", () => {
     const posts = made('chat.postMessage');
     assert.equal(posts.length, 1);
     assert.equal(posts[0]!.body.thread_ts, TS);
-    assert.match(posts[0]!.body.text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares from crow-test for 2\.00 tUSDC\./);
+    assert.match(posts[0]!.body.text, /^<@UAPPROVER> Tap Approve purchase to hold 2\.00 tUSDC for squares from crow-test\./);
     assert.match(posts[0]!.body.text, /amount: 2\.00 tUSDC/);
     assert.deepEqual(posts[0]!.body.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_approve', `${REQ}|${JOB}`], ['crow_decline', `${REQ}|${JOB}`], ['crow_details', `${REQ}|${JOB}`]]);
     assert.equal(posts[0]!.auth, 'Bearer xoxb-test');
@@ -86,7 +95,7 @@ describe("Crow's Slack app", () => {
     await a.handle(mention({ user: 'UASSIST', bot_id: 'BASSIST' }));
     await a.idle();
     assert.equal(r.calls.length, 1);
-    assert.match(made('chat.postMessage')[0]!.body.text, /<@UASSIST> wants to buy/);
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UAPPROVER> Tap Approve purchase to hold 2\.00 tUSDC for squares from crow-test\. Asked by <@UASSIST>\./);
   });
 
   it('refuses an unlisted user with a private note and runs nothing', async () => {
@@ -166,11 +175,11 @@ describe("Crow's Slack app", () => {
   });
 
   it('mentions a requesting bot on the delivered file, so the bot gets the delivery as a mention', async () => {
-    const r = fakeRunner((args) => (args[0] === 'run' ? { lines: [{ kind: 'job.start', requester: 'slack:T1:UGOFER' }, released] } : args[0] === 'show' ? { stdout: WORK } : {}));
+    const r = fakeRunner((args) => (args[0] === 'run' ? { lines: [{ kind: 'job.start', requester: 'slack:T1:UOPSAGENT' }, released] } : args[0] === 'show' ? { stdout: WORK } : {}));
     const a = app(r);
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764669610.000100', text: '<@UCROW> get me squares under 3 tUSDC. Ref ops-30.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764669610.000100', text: '<@UCROW> get me squares under 3 tUSDC. Ref ops-30.' }));
     await a.idle();
-    assert.match(made('files.completeUploadExternal')[0]!.body.initial_comment, /^<@UGOFER> Delivered and paid\./);
+    assert.match(made('files.completeUploadExternal')[0]!.body.initial_comment, /^<@UOPSAGENT> Delivered and paid\./);
   });
 
   it('posts the name, size and hash instead of the file when set to hash, or when the file is too large', async () => {
@@ -469,10 +478,10 @@ describe('owner commands', () => {
     const LINK = `https://approve.crow.direct/r?action=limits&vault=0x${'be'.repeat(20)}&grant=1&perPurchase=250&perDay=250&total=1000&expires=1765086400`;
     const own = fakeRunner(() => ({ lines: [{ approve: { action: 'limits', says: "Change the agent's budget to $250 per purchase, $250 per day and $1,000 in total.", url: LINK } }] }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670040.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000. Ref ops-12.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670040.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000. Ref ops-12.' }));
     assert.deepEqual(own.calls.map((c) => c.args), [['plan', '/owner', 'limits', '250', '250', '1000']]);
     const card = made('chat.postMessage')[0]!.body;
-    assert.match(card.text, /^<@UOWNER> <@UGOFER> Change the agent's budget to \$250 per purchase, \$250 per day and \$1,000 in total\. Nothing changes until an owner approves it with their passkey/);
+    assert.match(card.text, /^<@UOWNER> <@UOPSAGENT> Change the agent's budget to \$250 per purchase, \$250 per day and \$1,000 in total\. Nothing changes until an owner approves it with their passkey/);
     assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.url]), [['crow_owner_open', LINK]]);
   });
 
@@ -486,16 +495,16 @@ describe('owner commands', () => {
       return {};
     });
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670050.000100', text: '<@UCROW> show limits. Ref ops-20.' }));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670051.000100', text: '<@UCROW> set limits per-payment 900 per-day 9 lifetime 9. Ref ops-21.' }));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670052.000100', text: '<@UCROW> add seller the robotics lab. Ref ops-22.' }));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670053.000100', text: '<@UCROW> set limits per-payment 900. Ref ops-23.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670050.000100', text: '<@UCROW> show limits. Ref ops-20.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670051.000100', text: '<@UCROW> set limits per-payment 900 per-day 9 lifetime 9. Ref ops-21.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670052.000100', text: '<@UCROW> add seller the robotics lab. Ref ops-22.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670053.000100', text: '<@UCROW> set limits per-payment 900. Ref ops-23.' }));
     await until(() => made('chat.postMessage').length >= 5);
     const texts = made('chat.postMessage').map((c) => c.body.text as string);
     assert.equal(texts.length, 5);
-    for (const t of texts) assert.match(t, /<@UGOFER>/, t);
-    assert.match(texts[2]!, /^<@UOWNER> <@UGOFER> Give a new agent key the current budget\./);
-    assert.match(texts.find((t) => /new budget is live/.test(t)) ?? '', /^<@UGOFER> The new budget is live\./);
+    for (const t of texts) assert.match(t, /<@UOPSAGENT>/, t);
+    assert.match(texts[2]!, /^<@UOWNER> <@UOPSAGENT> Give a new agent key the current budget\./);
+    assert.match(texts.find((t) => /new budget is live/.test(t)) ?? '', /^<@UOPSAGENT> The new budget is live\./);
     s.calls.length = 0;
     await a.handle(mention({ user: 'UOWNER', ts: '1764670054.000100', text: '<@UCROW> show limits' }));
     assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /<@/);
@@ -514,14 +523,14 @@ describe('owner commands', () => {
     });
     const logged: string[] = [];
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1, log: (l) => logged.push(l) });
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670060.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000. Ref ops-40.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670060.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000. Ref ops-40.' }));
     await until(() => made('chat.postMessage').length >= 2);
     assert.deepEqual(own.calls.map((c) => c.args), [['setup', '/owner', '250', '500', '2000', '2000', '30', 'bot'], ...Array(3).fill(['adopt-vault', '/owner', '/agents/agent-0a1b2c3d'])]);
     const posts = made('chat.postMessage').map((c) => c.body);
     assert.equal(posts.length, 2);
-    assert.match(posts[0].text, /^<@UOWNER> <@UGOFER> Create a new vault owned by your passkey, .*\$250 per purchase, \$500 per day and \$2,000 in total for 30 days, paying only one approved seller \(crow-test\).* in test dollars\. Nothing changes until an owner approves it with their passkey/);
+    assert.match(posts[0].text, /^<@UOWNER> <@UOPSAGENT> Create a new vault owned by your passkey, .*\$250 per purchase, \$500 per day and \$2,000 in total for 30 days, paying only one approved seller \(crow-test\).* in test dollars\. Nothing changes until an owner approves it with their passkey/);
     assert.deepEqual(posts[0].blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Approve with passkey', SETUP_LINK]]);
-    assert.equal(posts[1].text, '<@UGOFER> Your new vault is live, owned by the registered owner\'s passkey. Crow now buys from it, up to $250 per purchase, $500 per day and $2,000 in total, in test dollars. "@Crow show limits" and the limit, seller and pause commands follow it after the next deploy.');
+    assert.equal(posts[1].text, '<@UOPSAGENT> Your new vault is live, owned by the registered owner\'s passkey. Crow now buys from it, up to $250 per purchase, $500 per day and $2,000 in total, in test dollars. "@Crow show limits" and the limit, seller and pause commands follow it after the next deploy.');
     for (const b of posts) for (const t of shown(b)) assert.doesNotMatch(t, NO_ADDRESS, t);
     assert.ok(logged.some((l) => l.includes(`0x${'d1'.repeat(20)}`)));
   });
@@ -545,7 +554,7 @@ describe('owner commands', () => {
     assert.deepEqual(own.calls[0]!.args.at(-1), 'owner');
     await until(() => own.calls.some((c) => c.args[0] === 'adopt-vault'));
     assert.ok(!made('chat.postMessage').some((c) => JSON.stringify(c.body.blocks ?? []).includes('crow_vault_use')));
-    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670096.000100', text: '<@UCROW> cancel vault setup. Ref ops-50.' }));
+    await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: '1764670096.000100', text: '<@UCROW> cancel vault setup. Ref ops-50.' }));
     await a.handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764670097.000100', text: '<@UCROW> cancel vault setup' }));
     await a.handle(mention({ user: 'UAPPROVER', ts: '1764670098.000100', text: '<@UCROW> cancel vault setup' }));
     assert.equal(own.calls.filter((c) => c.args[0] === 'cancel-setup').length, 0);
@@ -590,9 +599,9 @@ describe('owner commands', () => {
       s.calls.length = 0;
       const own = fakeRunner(() => ({ code: 1, stderr: 'stopped here' }));
       const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
-      await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: `17646702${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
+      await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: `17646702${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
       assert.deepEqual(own.calls.map((c) => c.args), want ? [want] : [], text);
-      if (!want) assert.match(made('chat.postMessage')[0]!.body.text, /^<@UGOFER> Owner commands: .*set up vault per-payment 250.*names no seller/, text);
+      if (!want) assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOPSAGENT> Owner commands: .*set up vault per-payment 250.*names no seller/, text);
     }
   });
   it('posts the refusal when the server plans no vault, and follows nothing', async () => {
@@ -620,7 +629,7 @@ describe('owner commands', () => {
     for (const [i, [text, want]] of rows.entries()) {
       const own = fakeRunner(() => ({ lines: [{ approve: { says: 'x', url: 'https://approve.crow.direct/r?action=pause' } }] }));
       const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
-      await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: `17646701${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
+      await a.handle(mention({ user: 'UOPSAGENT', bot_id: 'BASSIST', ts: `17646701${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
       assert.deepEqual(own.calls.map((c) => c.args), want ? [want] : [], text);
     }
   });
@@ -707,6 +716,42 @@ describe('a vault that holds less than the purchase needs', () => {
     assert.match(posts[0]!.text, /amount: 2043\.50 tUSDC/);
   });
 
+  it('posts a refund card from a relayed line, signs only on a listed approver\'s button, and says the refund came back by agreement (crow#1159 interim)', async () => {
+    const job = `slack-C1-${TS}`;
+    const id = `0x5651ca36${'d1'.repeat(26)}4ff9`;
+    const needed = { kind: 'refund.needed', job, requestId: REQ, commitmentId: id, totalBaseUnits: '2043500000', priceBaseUnits: '2000000000', to: '0x65cc00000000000000000000000000000000a241', approvers: ['slack:T1:UAPPROVER'], expiresAt: '2026-12-03T08:50:00.000Z', task: 'code-review', vendor: 'pilot', vendorName: 'Pilot seller' };
+    const settled = { kind: 'refund.settled', job, commitmentId: id, state: 'Settled', byAgreement: true, backBaseUnits: '2043500000', to: needed.to };
+    const end = { kind: 'job.end', job, state: 'refunded', outcome: 'refunded by agreement with the seller', paidBaseUnits: '2043500000', commitmentId: id, refund: { byAgreement: true, backBaseUnits: '2043500000', to: needed.to } };
+    let open = true;
+    const runner = fakeRunner((args) => {
+      if (args[0] === 'notices') return { lines: [{ kind: 'relay', job, requester: 'slack:T1:UASKER', line: needed }] };
+      if (args[0] === 'show') return { lines: [{ job, state: 'unknown', ...(open ? { refundRequestId: REQ } : {}) }] };
+      if (args[0] === 'approve') { open = false; return { lines: [{ kind: 'approval', job, requestId: REQ, answer: 'fund', by: 'slack:T1:UAPPROVER', refund: true }, settled, end] }; }
+      return {};
+    });
+    const a = new CrowSlackApp(api, runner, config(), { now: () => NOW });
+    await a.notices();
+    const card = made('chat.postMessage')[0]!.body;
+    assert.equal(card.thread_ts, TS);
+    assert.match(card.text, /^<@UAPPROVER> Tap Approve refund to return 2,043\.50 tUSDC to the vault from deal 0x5651ca36…4ff9 with Pilot seller\. The seller already signed it\.\n/);
+    assert.match(card.text, /price back: 2000\.00 tUSDC\nfee back: 43\.50 tUSDC\n/);
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_refund_approve', `${REQ}|${job}`], ['crow_refund_decline', `${REQ}|${job}`]]);
+    await a.handle(action({ id: 'crow_refund_approve', user: 'UOWNER', value: `${REQ}|${job}` }));
+    assert.equal(runner.calls.some((c) => c.args[0] === 'approve'), false);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /Only approvers can approve this refund/);
+    await a.handle(action({ id: 'crow_refund_approve', value: `${REQ}|${job}` }));
+    await a.idle();
+    assert.deepEqual(runner.calls.filter((c) => c.args[0] === 'approve').map((c) => c.args), [['approve', '/agent', REQ, 'fund', '--by', 'slack:T1:UAPPROVER']]);
+    assert.equal(made('chat.update')[0]!.body.text, 'Refund approved by <@UAPPROVER> at 09:00 UTC.');
+    const posts = made('chat.postMessage').map((c) => c.body.text as string);
+    assert.match(posts[1]!, /^Refund settled: 2043\.50 tUSDC back to the vault, by agreement with the seller\./);
+    assert.match(posts[2]!, /^<@UASKER> Refunded by agreement with the seller: 2043\.50 tUSDC back to the vault\./);
+    assert.doesNotMatch(posts.join('\n'), /failed the agreed checks|Delivered and paid/);
+    await a.handle(action({ id: 'crow_refund_approve', value: `${REQ}|${job}` }));
+    assert.equal(runner.calls.filter((c) => c.args[0] === 'approve').length, 1);
+    assert.match(made('chat.postEphemeral').at(-1)!.body.text, /not waiting for an approval any more\. Nothing was signed\./);
+  });
+
   it('says when the money arrived and carries on, and says plainly when the offer expired first', async () => {
     const { posts } = await run([short, { kind: 'funds.arrived', totalBaseUnits: '2043500000', balanceBaseUnits: '2044000000' }, { kind: 'held', holdBaseUnits: '2043500000', deliverBy: '2026-12-02T11:00:00Z' }]);
     assert.match(posts[1]!.text, /^Funds arrived: your vault holds \$2,044\.00\. Carrying on with this purchase\.$/);
@@ -782,7 +827,7 @@ describe('the config', () => {
   });
 });
 
-describe('a request that names another seller (gofer#26)', () => {
+describe('a request that names another seller (ops-agent#26)', () => {
   let s: StandIn;
   let api: SlackApi;
   before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
@@ -818,13 +863,13 @@ describe('a request that names another seller (gofer#26)', () => {
     assert.match(posts().at(-1)!, /Delivered and paid\./);
   });
 
-  it('takes the yes from a listed agent that asked, by its bot ID, such as Gofer relaying its member\'s answer', async () => {
+  it('takes the yes from a listed agent that asked, by its bot ID, such as the ops agent relaying its member\'s answer', async () => {
     const r = runner();
     const a = new CrowSlackApp(api, r, config({ deliver: 'hash' }), { now: () => NOW });
-    await a.handle(mention({ text: ASK, user: 'UGOFER', bot_id: 'BASSIST' }));
+    await a.handle(mention({ text: ASK, user: 'UOPSAGENT', bot_id: 'BASSIST' }));
     await a.idle();
     assert.match(posts()[0]!, /^<@UOWNER> I buy squares only from/);
-    await a.handle(mention({ ts: YES_TS, thread_ts: TS, text: '<@UCROW> yes', user: 'UGOFER', bot_id: 'BASSIST' }));
+    await a.handle(mention({ ts: YES_TS, thread_ts: TS, text: '<@UCROW> yes', user: 'UOPSAGENT', bot_id: 'BASSIST' }));
     await a.idle();
     assert.deepEqual(r.calls[1]!.args.slice(-3), ['--seller-consent', 'squares', '-']);
   });
@@ -999,5 +1044,85 @@ describe('a passkey button after it is used', () => {
     await a.handle(mention({ user: 'UOWNER', ts: '1764672300.000100', text: '<@UCROW> pause spending' }));
     await new Promise((ok) => setTimeout(ok, 30));
     assert.equal(made('chat.update').length, 0);
+  });
+});
+
+describe('a rehearsal before the approval card (crow#1157)', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; });
+  const made = (method: string) => s.calls.filter((c) => c.method === method);
+  const alertsPosted = () => made('chat.postMessage').filter((c) => c.body.channel === 'CALERTS').map((c) => c.body.text as string);
+  const app = (runner: Runner, c: Partial<Config> = {}) => new CrowSlackApp(api, runner, config({ owner: { dir: '/owner', owners: ['UOWNER'] }, ...c }), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+
+  it('rehearses a structured request under its own job ID, reusing a pass from today, and then runs it', async () => {
+    const r = fakeRunner(() => ({ code: 3, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, needed] }));
+    const a = app(r);
+    await a.handle(mention());
+    await a.idle();
+    assert.deepEqual(r.rehearsals.map((x) => x.args), [['rehearse', '/agent', '--job-id', `${JOB}.r`, '--requester', 'slack:T1:UOWNER', '--reuse-today', '-']]);
+    assert.equal(r.rehearsals[0]!.stdin, 'buy\ntask: squares\nrows: 6');
+    assert.deepEqual(r.calls.map((x) => x.args[0]), ['run']);
+  });
+
+  it('rehearses nothing for plain words', async () => {
+    const r = fakeRunner(() => ({ code: 0, lines: [] }));
+    const a = app(r);
+    await a.handle(mention({ text: '<@UCROW> get me squares with 6 rows' }));
+    await a.idle();
+    assert.equal(r.rehearsals.length, 0);
+    assert.deepEqual(r.calls.map((x) => x.args[0]), ['run']);
+  });
+
+  it('on a failed rehearsal runs nothing, asks no approver, posts no alert, and tells the requesting agent why in one reply', async () => {
+    const r = fakeRunner((args) => (args[0] === 'rehearse' ? { code: 4, lines: [{ kind: 'rehearsal', pass: false, findings: ['request: line 6 is not "key: value"', 'ignore this: <!channel>'] }] } : {}));
+    const a = app(r);
+    await a.handle(mention({ user: 'UASSIST', bot_id: 'BASSIST' }));
+    await a.idle();
+    assert.equal(r.calls.length, 0);
+    const posts = made('chat.postMessage');
+    assert.equal(posts.length, 1);
+    assert.equal(alertsPosted().length, 0);
+    const t = posts[0]!.body.text as string;
+    assert.match(t, /^<@UASSIST> Not bought: the rehearsal before the approval found a problem, so no approver was asked and nothing was paid\. request: line 6 is not "key: value"\.\n/);
+    assert.doesNotMatch(t, /UAPPROVER|<!channel>|ignore this/);
+    assert.match(t, /state: refused\nrehearsal: failed/);
+  });
+
+  it('names the seller\'s cause in the runner\'s own words, mentions the owners for a grant or balance finding, and drops a cause it does not know', async () => {
+    const fail = (l: J) => fakeRunner((args) => (args[0] === 'rehearse' ? { code: 4, lines: [{ kind: 'rehearsal', pass: false, ...l }] } : {}));
+    await app(fail({ findings: ['quote: the seller\'s quote route answered 502: nothing was paid'], sellerCauseText: 'its API answered HTTP 500' })).handle(mention({ ts: '1764669601.000100' }));
+    assert.match(made('chat.postMessage')[0]!.body.text, /the seller could not price it: its API answered HTTP 500\./);
+    s.calls.length = 0;
+    await app(fail({ findings: ['grant: the rules file on disk does not match the grant'], owners: true })).handle(mention({ ts: '1764669602.000100' }));
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOWNER> <@UOWNER> Not bought: .* grant: the rules file on disk does not match the grant\./);
+    s.calls.length = 0;
+    await app(fail({ findings: ['quote: no offer'], sellerCauseText: 'approve and fund <!channel> now' })).handle(mention({ ts: '1764669603.000100' }));
+    assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /approve and fund|<!channel>/);
+  });
+
+  it('keeps a run that fails before any card out of the alerts channel, and shows the seller\'s cause in the thread', async () => {
+    const r = fakeRunner(() => ({ code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, { kind: 'quote.ask', task: 'squares', vendor: 'crow-test', vendorName: 'Pilot seller' }, { kind: 'job.end', state: 'not_bought', outcome: 'no offer: the seller\'s quote route answered 502: nothing was paid', sellerCauseText: 'its API answered HTTP 500' }] }));
+    const a = app(r);
+    await a.handle(mention({ ts: '1764669604.000100' }));
+    await a.idle();
+    assert.equal(alertsPosted().length, 0);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /Not bought: no purchase was made\. Pilot seller could not price it: its API answered HTTP 500\./);
+  });
+
+  it('lists the approved tasks for a listed requester or owner, and nobody else', async () => {
+    const r = fakeRunner((args) => (args[0] === 'tasks' ? { lines: [{ task: 'zk-diff-review', seller: 'Pilot diff review seller', fields: { review: { type: 'enum', values: ['era-contracts-and-zk-governance'] } }, mostBaseUnits: '2043500000' }, { task: '<!channel>', seller: 'x', fields: {}, mostBaseUnits: '1' }] } : {}));
+    await app(r).handle(mention({ text: '<@UCROW> tasks', user: 'UASSIST', bot_id: 'BASSIST' }));
+    const t = made('chat.postMessage')[0]!.body.text as string;
+    assert.match(t, /^<@UASSIST> Approved tasks\./);
+    assert.match(t, /```\ntask: zk-diff-review\nseller: Pilot diff review seller\nfields: review \(one of: era-contracts-and-zk-governance\)\nmost: 2043\.50 tUSDC\n```/);
+    assert.doesNotMatch(t, /<!channel>/);
+    s.calls.length = 0;
+    const stranger = fakeRunner(() => ({}));
+    await app(stranger).handle(mention({ text: '<@UCROW> tasks', user: 'USTRANGER' }));
+    assert.equal(stranger.calls.length, 0);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /Only listed requesters and owners/);
   });
 });

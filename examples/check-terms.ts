@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { text } from 'node:stream/consumers';
-import { JUDGED_MAX_PLAINTEXT_BYTES, validateCheck, type JudgmentCheck } from '@holdback/judgment';
+import { JUDGED_MAX_PLAINTEXT_BYTES } from '@holdback/judgment';
 import { isMain } from './entry.ts';
 import { plain } from './plain.ts';
+import { checkRefusal } from './refused-checks.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -108,12 +109,7 @@ function checkPatterns(checks: J, path: string, out: Warning[], isTemplate: bool
 
 function engine(check: J, path: string, out: Warning[]): void {
   if (!isRecord(check) || typeof check.type !== 'string') return;
-  let reason: string | undefined;
-  try {
-    reason = validateCheck(check as JudgmentCheck);
-  } catch {
-    reason = 'the engine could not read the check';
-  }
+  const reason = checkRefusal(check);
   if (reason === undefined) return;
   const id = typeof check.id === 'string' ? `the check ${quote(check.id)}` : 'a check with no id';
   out.push({ kind: 'check', path, found: id, why: `Crow's checks refuse it (${plain(reason)}), so it cannot pass a delivery` });

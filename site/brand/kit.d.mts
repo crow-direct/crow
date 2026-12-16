@@ -4,6 +4,7 @@ export declare const TOKENS: Record<string, string>;
 export declare const PARTS: string[];
 export declare function kitCss(o?: { parts?: string[]; scope?: string; mark?: string }): string;
 export declare function markDataUri(): string;
+export declare function wordDataUri(): string;
 export declare const ICON_FILES: readonly string[];
 export declare function iconBytes(name: string): Buffer;
 export declare function iconLinks(o?: { base?: string }): string;

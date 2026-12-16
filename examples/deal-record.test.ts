@@ -50,6 +50,7 @@ async function deal(work: string | null): Promise<Deal> {
   const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
   const a = world.info.adjudicators;
   const offer = await seller.offer({
+    disclosure: 'public',
     template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
@@ -104,8 +105,7 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
       { to: released.seller.address, amount: PRICE, why: 'price to the seller' },
       { to: world.info.adjudicators[0]!.address, amount: { token: 'tUSD', amount: FEE }, why: expect.any(String) },
     ]);
-    // The last step, `appeal.expired`, is SimChain only: this world runs the full protocol, whose appeal window closes (ADR-0031 §8).
-    expect(r.steps.map((s) => s.step)).toEqual(['commitment.offered', 'adjudicator.accepted', 'commitment.agreed', 'hold.funded', 'delivery.submitted', 'key.released', 'judgment.decided', 'settlement.released', 'key.released', 'appeal.expired']);
+    expect(r.steps.map((s) => s.step)).toEqual(['commitment.offered', 'adjudicator.accepted', 'commitment.agreed', 'hold.funded', 'delivery.submitted', 'key.released', 'judgment.decided', 'settlement.released', 'key.released']);
     expect(r.row).toMatchObject({ commitmentId: released.id, buyer: released.buyer.address, seller: released.seller.address, price: PRICE, adjudicationFee: { token: 'tUSD', amount: FEE }, operatorFee: { token: 'tUSD', amount: '0' }, outcome: 'Released', panelDecision: 'accept', transactions: [] });
     for (const at of ['offeredAt', 'agreedAt', 'fundedAt', 'deliveredAt', 'decidedAt', 'settledAt']) expect(r.row[at as keyof typeof r.row], at).toMatch(/^\d{4}-\d\d-\d\dT/);
     const text = JSON.stringify(r);
@@ -359,6 +359,7 @@ describe('deal-record.ts names who was paid after an early accept and a default 
     const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },
@@ -467,6 +468,7 @@ describe('deal-record.ts shows late work accepted by a mutual settlement (SC-5b)
     const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address }, price: PRICE, deliverable: { kind: 'dataset', description: `customers, late ${++n}`, format: 'text/csv' }, checks: CHECKS,
       timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC },
@@ -515,6 +517,7 @@ describe('deal-record.ts on a held reject (T-625)', () => {
     const buyer = new Agent([...world.info.operators], b.privateKey, Buffer.from(b.encryptionSecretKey, 'base64url'));
     const a = world.info.adjudicators;
     const offer = await seller.offer({
+      disclosure: 'public',
       template: 'default', clubId: world.info.clubId, seller: seller.address,
       buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
       adjudicators: { primary: a[0]!.address, fallback: a[1]!.address, appeal: a[2]!.address },

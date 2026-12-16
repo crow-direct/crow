@@ -351,6 +351,7 @@ export async function offer(run: Run, spec: OfferSpec, parties: readonly string[
   const before = await holdings(run, parties, from);
   run.step = 'offer';
   const offered = await seller.offer({
+    disclosure: 'public',
     template: spec.template, clubId: round.demo.clubId, seller: seller.address,
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, ...(spec.money ? { paymentAddress: round.moneyAddress('buyer-payment') } : {}) },
     ...(spec.money ? { sellerPayoutAddress: round.moneyAddress('seller-payout') } : {}),

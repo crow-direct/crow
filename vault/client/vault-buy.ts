@@ -234,7 +234,7 @@ async function fundingCall(signer: J, p: { dir: string; saved: J }, id: string, 
   // checks both signatures again, so an operator that served wrong ones only makes the funding revert.
   const events = (await (await fetch(`${operators[0]}/v1/commitments/${id}/events?limit=200`)).json()) as J;
   const items: J[] = events.items ?? [];
-  const sellerSignature = items.find((e) => e.type === 'commitment.offered')?.payload?.sellerSignature;
+  const sellerSignature = items.find((e) => e.type === 'commitment.offered')?.payload?.sellerSignature ?? (terms.disclosure?.level === 'public' ? undefined : (await agent.readTerms(id)).signatures?.seller);
   const acceptance = items.find((e) => e.type === 'adjudicator.accepted')?.payload?.acceptance;
   if (!sellerSignature || !acceptance) throw new Error(`the operators' record of ${id} has no ${!sellerSignature ? "seller's signature" : "adjudicator's acceptance"} yet`);
   const fundingSignature = `0x${'00'.repeat(65)}`; // the module passes it on; the vault answers the token itself (ERC-1271)
@@ -475,8 +475,7 @@ try {
     const signer = signerOf(p);
     const quote = await signer.quote(quoteUrl, scope);
     const offer = await signer.readOffer(quote.commitmentId, defaults ? { defaults } : {});
-    const terms = (await (await fetch(`${operators[0]}/v1/commitments/${quote.commitmentId}/terms`)).json()) as J;
-    const t = terms.terms ?? terms;
+    const t = { buyerPaymentAddress: offer.buyerPaymentAddress, sellerPayoutAddress: offer.sellerPayoutAddress, adjudication: { adjudicator: offer.adjudicators.primary, fallbackAdjudicator: offer.adjudicators.fallback, appealAdjudicator: offer.adjudicators.appeal } };
     if (String(t.buyerPaymentAddress).toLowerCase() !== vault) throw new Refused(`the offer names ${t.buyerPaymentAddress} as the payment address, not your company's vault ${vault}: nothing is signed or paid`);
     const hold = BigInt(offer.price.amount) + BigInt(offer.fees.adjudication.amount);
     const counterparty = await counterpartyOf(t);

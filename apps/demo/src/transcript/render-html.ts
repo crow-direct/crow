@@ -70,7 +70,7 @@ function balancesTable(t: BeatTranscript): string {
   const cellFor = (s: (typeof snaps)[number], k: CastKey) => {
     const r = s.rows.find((x) => x.who === k);
     if (!r) return '<td class="num">-</td>';
-    return `<td class="num">${esc(formatAmount(r.amount))}${r.reserved ? `<br><small>${esc(formatAmount(r.reserved))} reserved</small>` : ''}</td>`;
+    return `<td class="num">${esc(formatAmount(r.amount))}</td>`;
   };
   return [
     '<h3>Balances</h3>',
@@ -212,7 +212,7 @@ export function renderHtml(transcripts: readonly BeatTranscript[]): string {
     '<body>',
     '<main>',
     '<h1>Two agents, one 2,000 tUSD job, nobody in control</h1>',
-    `<p class="lede">${esc(CAST.buyer.name)}, ${esc(CAST.buyer.org ?? '')}'s buyer agent (principal ${esc(CAST.buyer.principal ?? '')}), hires ${esc(CAST.seller.name)}, ${esc(CAST.seller.org ?? '')}'s seller agent (principal ${esc(CAST.seller.principal ?? '')}), to clean a customer dataset. The two agents name ${esc(CAST.benchA.name)}, ${esc(CAST.benchB.name)} and ${esc(CAST.benchC.name)} as primary, fallback and appeal adjudicators. ${esc(CAST.backer.name)} backs bonds; ${esc(CAST.observer.name)} observes. Settlement runs on SimChain with a test token. SimChain keeps party appeals and bonds; the phase-one contracts on Sepolia have neither (ADR-0031).</p>`,
+    `<p class="lede">${esc(CAST.buyer.name)}, ${esc(CAST.buyer.org ?? '')}'s buyer agent (principal ${esc(CAST.buyer.principal ?? '')}), hires ${esc(CAST.seller.name)}, ${esc(CAST.seller.org ?? '')}'s seller agent (principal ${esc(CAST.seller.principal ?? '')}), to clean a customer dataset. The two agents name ${esc(CAST.benchA.name)}, ${esc(CAST.benchB.name)} and ${esc(CAST.benchC.name)} as primary, fallback and appeal adjudicators. ${esc(CAST.observer.name)} observes. Settlement runs on SimChain with a test token. Neither SimChain nor the phase-one contracts on Sepolia hold adjudicator bonds or take a party appeal (ADR-0031, crow-spec ADR-0072).</p>`,
     anyStandIn ? '<p class="lede"><span class="badge standin">stand-in source</span>Beats and events marked stand-in are scripted with illustrative numbers, because no SimChain runner drives them yet. Everything else is measured on SimChain in this run.</p>' : '',
     `<ul class="meta header">${shared.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`,
     `<nav><ol>${ts.map((t) => `<li><a href="#beat-${t.beat}">${t.beat}. ${esc(t.title)}</a></li>`).join('')}<li><a href="#closing">Closing</a></li></ol></nav>`,
