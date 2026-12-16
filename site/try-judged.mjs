@@ -8867,8 +8867,104 @@ function privateKeyToAccount(privateKey, options = {}) {
 	};
 }
 
-// examples/deployments.ts
+// examples/plain.ts
 var import_nacl_fast = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
+const CONTROLS$1 = /[\u0000-\u001f\u007f-\u009f]/g;
+const INVISIBLE$1 = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
+const LINE_BREAKS$1 = /\r\n|[\r\n\u2028\u2029]/g;
+const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu;
+const MARK_RUNS = /(\p{M}{2})\p{M}+/gu;
+const plain$1 = (s) => s.replace(LINE_BREAKS$1, " ").replace(CONTROLS$1, "").replace(INVISIBLE$1, "");
+const REASON_MAX_CHARS = 200;
+function quotedWords(v, max = 200) {
+	if (typeof v !== "string") return void 0;
+	const text = plain$1(v.slice(0, max * 8)).normalize("NFC").replace(NOT_TEXT, "").replace(MARK_RUNS, "$1").replace(/\s+/gu, " ").trim();
+	if (text === "") return void 0;
+	const chars = Array.from(text);
+	return chars.length <= max ? text : chars.slice(0, max).join("").trimEnd();
+}
+
+// examples/answers.ts
+const PROBLEMS = Object.freeze({
+	invalid_signature: "a signature does not verify",
+	scope_exceeded: "the signer's mandate does not cover this",
+	mandate_expired: "the signer's mandate has expired",
+	nonce_reused: "this nonce was already used",
+	rulebook_unknown: "the club or its rulebook is unknown",
+	invalid_terms: "the request or the terms are malformed",
+	deadline_passed: "a deadline in the message has passed",
+	insufficient_funds: "the balance does not cover this",
+	invalid_state: "the deal's state does not take this call",
+	submission_limit_reached: "no more deliveries are allowed",
+	adjudicator_unavailable: "the adjudicator cannot take this",
+	coverage_exceeded: "the adjudicator's bond does not cover this price",
+	adjudicator_affiliated: "the adjudicator is affiliated with a party",
+	mime_not_allowed: "the delivery's media type is not allowed",
+	payload_too_large: "the body is too large",
+	acceptance_missing: "the primary adjudicator has not accepted the offer",
+	acceptance_mismatch: "the adjudicator's acceptance does not match the terms",
+	seed_mismatch: "the panel seed does not match its commitment",
+	policy_mismatch: "the policy does not match the one the terms bind",
+	registry_mismatch: "the judge registry does not match the one the terms bind",
+	not_your_turn: "another adjudicator decides now",
+	member_not_admitted: "the principal is not an admitted member of the club",
+	idempotency_conflict: "this retry key was used with another request",
+	rate_limited: "too many requests",
+	not_found: "no such resource or route",
+	invalid_cursor: "the cursor is not one this operator issued",
+	relay_refused: "this operator declines to relay this message",
+	payment_required: "this operator relays a funded agreement only with its fee",
+	unauthorized: "the token does not grant this read",
+	internal: "the operator failed to process the request",
+	not_implemented: "this route is planned, not built"
+});
+const DEAL_STATES = [
+	"Offered",
+	"AcceptedByAdjudicator",
+	"Agreed",
+	"Held",
+	"Delivered",
+	"Disputed",
+	"FallbackJudging",
+	"Escalated",
+	"Released",
+	"Refunded",
+	"Settled",
+	"Defaulted",
+	"Expired"
+];
+const stateName = (x) => typeof x === "string" && DEAL_STATES.includes(x) ? x : "in a state this tool does not know";
+const TERM_WORDS = new Set("acceptance accepts adjudication adjudicator adjudicators amount appealWindowSec buyer checks clubId commitment commitmentId createdAt deliverBy deliverable delivery disclosure disclosures expiresAt fallback fallbackBy fee fundBy judgeBy level limits max maxAdjudicationFee maxCreatedAheadSec maxDeliverWithinSec maxJudgingSec maxPrice min minFundingLeftSec nonce offerExpiresAt payouts perClientPerHour perClientPerMinute perDay perSellerOpen perSellerPerDay perSellerPerHour policyHash policyId price primary registryHash remedy requiredAtLeast rubric seller settlement signature signatures template terms timing token types windows".split(" "));
+const LINK = /[\p{L}\p{N}+.-]*:\/\/\S*|(?:\d{1,3}\.){3}\d{1,3}\S*|[\p{L}\p{N}_@-]+(?:[.。｡．][\p{L}\p{N}_-]+)+(?:[/:?#@]\S*)?/gu;
+const withoutLinks = (text) => text.replace(LINK, (found) => {
+	if (/^[\d.]+$/.test(found) && found.split(".").length < 4) return found;
+	if (found.split(".").every((w) => TERM_WORDS.has(w) || /^\d+$/.test(w))) return found;
+	const input = /^(scope|options)\.([A-Za-z][A-Za-z0-9_]{0,39})$/.exec(found);
+	return input ? `${input[1]} field ${input[2]}` : "[link removed]";
+});
+function theirWords(who, said) {
+	const words = typeof said === "string" ? quotedWords(withoutLinks(said.slice(0, 1600).normalize("NFKC")), 300) : void 0;
+	return words === void 0 ? null : `${who} sent these words, which nobody has checked: "${words.replace(/["“”]/g, "'")}"`;
+}
+const quoted = /* @__PURE__ */ new WeakMap();
+const wordsIn = (e) => typeof e === "object" && e !== null ? quoted.get(e) ?? null : null;
+function withWords(e, words) {
+	if (words !== null) quoted.set(e, words);
+	return e;
+}
+const problemType = (body) => {
+	const type = body?.type;
+	return typeof type === "string" && Object.hasOwn(PROBLEMS, type) ? type : null;
+};
+function problem(status, body) {
+	const type = problemType(body);
+	if (type === null) return status >= 502 && status <= 504 ? `down for now (status ${status})` : `status ${status}, with no problem type this tool knows`;
+	const field = body.field;
+	return `${type}: ${PROBLEMS[type]}${typeof field === "string" && field.length < 80 && field.split(".").every((w) => TERM_WORDS.has(w)) ? ` (the field ${field})` : ""}`;
+}
+const refusedBy = (who, call, status, body) => withWords(/* @__PURE__ */ new Error(`${call}: ${problem(status, body)}`), theirWords(who, body?.detail));
+
+// examples/deployments.ts
 /**
 * Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
 * 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
@@ -10969,7 +11065,8 @@ const neverSent = (e) => {
 };
 const networkError = (e) => {
 	const cause = e?.cause;
-	return `${e?.message ?? String(e)}${cause?.message ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ""}` : ""}`;
+	const own = cause?.message && !/^(ERR_TLS_|ERR_SSL_|HPE_)|CERT/.test(cause.code ?? "");
+	return `${e?.message ?? String(e)}${own ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ""}` : cause?.code ? ` (${cause.code})` : ""}`;
 };
 async function readTokenHeader(account, domain, x) {
 	const unsigned = {
@@ -11021,8 +11118,10 @@ var Agent = class Agent {
 			if (attempt >= 3 || neverSent(e)) throw new TypeError(`${method} ${path} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? "try" : "tries"} (${networkError(e)})`, { cause: e });
 			await new Promise((r) => setTimeout(r, CALL_BACKOFF_MS * attempt));
 		}
-		const out = await res.json();
-		if (!res.ok) throw new Error(`${method} ${path}: ${out.type}: ${out.detail}`);
+		const out = await res.json().catch(() => void 0);
+		const at = `${method} ${path.split("?")[0]}`, who = new URL(String(api)).host;
+		if (!res.ok) throw refusedBy(who, at, res.status, out);
+		if (out === void 0 || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
 		return out;
 	}
 	sources() {
@@ -11037,7 +11136,7 @@ var Agent = class Agent {
 		return answers[0];
 	}
 	async settlementNow() {
-		const times = await Promise.all(this.sources().map(async (api) => Date.parse((await (await fetch(`${api}/.well-known/holdback.json`)).json()).settlementTime)));
+		const times = await Promise.all(this.sources().map(async (api) => Date.parse((await this.call("GET", "/.well-known/holdback.json", void 0, api))?.settlementTime)));
 		if (times.some((t) => !Number.isFinite(t)) || Math.max(...times) - Math.min(...times) > 5e3) throw new Error("operators disagree on settlement-layer time; do not proceed");
 		return Math.max(...times);
 	}
@@ -11234,14 +11333,14 @@ var Agent = class Agent {
 	}
 	async waitFor(id, states, timeoutMs = 2e4) {
 		let notices = [];
-		const said = () => notices.length ? `: ${notices.join(" | ").replace(/[^\x20-\x7e]/g, "?").slice(0, 600)}` : "";
+		const ended = (how) => withWords(/* @__PURE__ */ new Error(`${id} ${how} ${states.join(" | ")}${notices.length ? ", and the operator says why" : ""}`), theirWords(new URL(String(this.operators[0])).host, notices.join(" | ")));
 		for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
 			const s = await this.call("GET", `/v1/commitments/${id}`);
 			if (states.includes(s.escrowState)) return s;
 			notices = (s.notices ?? []).map(String);
-			if (s.escrowState === "Offered" && !states.includes("Expired") && notices.some((n) => DECLINED.test(n))) throw new Error(`${id} will not reach ${states.join(" | ")}${said()}`);
+			if (s.escrowState === "Offered" && !states.includes("Expired") && notices.some((n) => DECLINED.test(n))) throw ended("will not reach");
 		}
-		throw new Error(`${id} did not reach ${states.join(" | ")}${said()}`);
+		throw ended("did not reach");
 	}
 	async deliver(terms, plaintext) {
 		return (await this.deliverAndShare(terms, plaintext)).state;
@@ -11586,7 +11685,7 @@ async function connect() {
 }
 async function faucet(w, a) {
 	const grant = await a.call("POST", "/v1/faucet", { address: a.address });
-	if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${w.clubId}`);
+	if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to another club, not ${w.clubId}`);
 	say(`${w.tusd(grant.granted.amount)} from the faucet, admitted to ${plain(w.clubId, 60)}`);
 }
 async function fromParty(url, init = {}) {
@@ -11600,8 +11699,9 @@ async function fromParty(url, init = {}) {
 		throw new Unavailable(`${plain(url)} did not answer (${plain(e.message)})`);
 	}
 	const body = await res.json().catch(() => null);
-	if (res.status === 429 || res.status === 503) throw new Unavailable(`it is busy: ${plain(body?.error ?? body?.detail ?? res.status)}${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ""}`);
-	if (!res.ok || body === null) throw new Unavailable(`${plain(url)} answered ${res.status}${body?.error || body?.detail ? `: ${plain(body.error ?? body.detail)}` : ""}`);
+	const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
+	if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ""}`), words);
+	if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ", and not with JSON" : ""}`), words);
 	return {
 		status: res.status,
 		body
@@ -11614,7 +11714,7 @@ async function until(agent, id, states, timeoutMs, everyMs = 1e3) {
 		if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
 	}
 	const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
-	throw new Error(`still ${seen.map((s) => s.escrowState).join(" / ")} after ${Math.round(timeoutMs / 1e3)} s, waiting for ${states.join(" or ")}${notices.length ? `; the operators say: ${notices.map((n) => plain(n)).join(" | ")}` : ""}`);
+	throw withWords(/* @__PURE__ */ new Error(`still ${seen.map((s) => stateName(s.escrowState)).join(" / ")} after ${Math.round(timeoutMs / 1e3)} s, waiting for ${states.join(" or ")}`), theirWords("The operators", notices.join(" | ")));
 }
 async function sellerCard(url) {
 	const card = (await fromParty(`${url}/agent.json`)).body;
@@ -11627,6 +11727,7 @@ async function sellerCard(url) {
 		seller: card.seller.toLowerCase()
 	};
 }
+const origin = (card) => new URL(card.intake.status).host;
 async function requestOffer(buyer, card, seller, proposal, from) {
 	const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 	const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
@@ -11658,14 +11759,14 @@ async function requestOffer(buyer, card, seller, proposal, from) {
 	let s;
 	for (const end = Date.now() + 12e4; Date.now() < end; await sleep(1e3)) {
 		s = (await fromParty(`${card.intake.status}?token=${token}`)).body;
-		if (s.status === "failed") throw new Unavailable(`it failed the request: ${plain(s.detail)}`);
+		if (s.status === "failed") throw withWords(new Unavailable("it failed the request"), theirWords(origin(card), s.detail));
 		if (s.status === "offered" && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? "")) {
-			if (String(s.seller).toLowerCase() !== seller) refuse(`the status names seller ${plain(s.seller)}, not the published ${seller}`);
+			if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
 			say(`${short(s.commitmentId)} offered by the test seller${s.countered ? " as a counter-offer" : ""}`);
 			return s.commitmentId;
 		}
 	}
-	throw new Unavailable(`no offer within 120 s (status ${plain(s?.status ?? "unknown")}${s?.detail ? `: ${plain(s.detail)}` : ""})`);
+	throw withWords(new Unavailable("no offer within 120 s"), theirWords(origin(card), s?.detail));
 }
 async function checkOffer(w, buyer, id, seller, want) {
 	at("accepted");
@@ -11773,7 +11874,7 @@ async function fund(w, buyer, terms, maxTotal) {
 	const hold = BigInt(terms.price.amount) + fee;
 	if (hold + operatorFee > maxTotal) refuse(`the deal costs ${w.tusd(hold + operatorFee)} in all, more than the ${w.tusd(maxTotal)} this command pays`);
 	const held = await buyer.agreeAndFund(terms, hold + operatorFee);
-	if (held.escrowState !== "Held" || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${held.escrowState} ${jcs(held.hold?.amount ?? null)}`);
+	if (held.escrowState !== "Held" || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${stateName(held.escrowState)} with another amount`);
 	say(`Held: ${w.tusd(hold)} held (${units(terms.price.amount)} price + ${units(fee)} adjudication fee), operator fee ${operatorFee ? w.tusd(operatorFee) : "none"}`);
 }
 async function chainLines(w, a, id) {
@@ -11803,6 +11904,7 @@ async function run(main) {
 		process.exit(0);
 	} catch (e) {
 		const refused = e instanceof Refusal;
+		if (wordsIn(e)) console.error(wordsIn(e));
 		console.error(`${refused ? "refused" : "stopped"} at ${step}: ${plain(e.message, 2e3)}`);
 		if (!refused) console.error("Nothing here is real money. Run it again for a fresh deal; the faucet allows 10 new addresses per hour per client.");
 		process.exit(refused ? 3 : 1);
