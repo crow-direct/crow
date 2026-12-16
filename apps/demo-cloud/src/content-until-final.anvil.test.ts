@@ -41,8 +41,9 @@ describe.skipIf(!ready)(`a settled deal's readable content on a chain with a seq
       buyer: { address: buyer.agent.address, encryptionPublicKey: buyer.agent.encryptionPublicKey },
       price: { token: lc(w.deployment.token.address), amount: PRICE },
       deliverable: { kind: 'dataset', description: MARKER, format: 'text/csv' },
+      cureCap: 0,
       checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
-      timing: { offerExpiresInSec: 600, fundWithinSec: 700, deliverWithinSec: 800, judgeWithinSec: 900, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, ...timing },
+      timing: { offerExpiresInSec: 600, fundWithinSec: 700, deliverWithinSec: 800, judgeWithinSec: 900, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: 0, ...timing },
     });
     await untilBoth(buyer.agent, offer.id, ['AcceptedByAdjudicator'], 30_000);
     await buyer.agent.agreeAndFund(offer.terms, 40_000_000n);
