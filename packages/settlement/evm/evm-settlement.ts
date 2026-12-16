@@ -124,7 +124,7 @@ export interface Book {
   released: EncryptedKey[];
   nonces: string[];
   spent?: { day: string; amount: string };
-  replays?: Record<string, { body: Hex32; result: Extract<SubmitResult, { ok: true }> }>;
+  replays?: Record<string, { body: Hex32; result: Extract<SubmitResult, { ok: true }>; txs?: string[] }>;
   lastEventSeq: number;
   updatedAt: Timestamp;
   chainTxs?: string[];
@@ -142,6 +142,7 @@ export interface ChainStep extends FoundStep {
   to: Address | null;
   data: Hex;
   again?: Hex;
+  was?: Hex[];
 }
 
 export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'carried' | 'spent']?: Book[K] | undefined };
@@ -357,6 +358,7 @@ export class EvmSettlement implements Settlement {
   private readonly struck = new Map<string, number>();
   private readonly reopened: Hex32[] = [];
   private replaying: Hex32 | null = null;
+  private readonly rebuilding = new Map<Hex32, Book>();
 
   private constructor(
     readonly world: EvmChain,
@@ -409,7 +411,7 @@ export class EvmSettlement implements Settlement {
       s.log_.push(e);
       if (typeof e.payload['tx'] === 'string') {
         s.onChain.add(e.seq);
-        if (e.commitmentId) s.seen(e.commitmentId, e.payload['tx']);
+        if (e.commitmentId && !s.sequenced) s.seen(e.commitmentId, e.payload['tx']);
       }
       const b = e.payload['block'];
       if ((typeof b === 'string' && /^[0-9]+$/.test(b)) || (typeof b === 'number' && Number.isSafeInteger(b))) last = BigInt(b) > last ? BigInt(b) : last;
@@ -643,9 +645,9 @@ export class EvmSettlement implements Settlement {
   }
 
   drain(): EvmChanges {
-    const books = [...this.dirty].map((id) => [id, structuredClone(this.books.get(id)!)] as [Hex32, Book]);
+    const books = [...this.dirty].map((id) => [id, structuredClone(this.rebuilding.get(id) ?? this.books.get(id)!)] as [Hex32, Book]);
     const out = { books, events: this.log_.slice(this.drained), mandates: this.admitted, relayed: this.relayed };
-    this.dirty = new Set();
+    this.dirty = new Set(this.rebuilding.keys());
     this.drained = this.log_.length;
     this.admitted = [];
     this.relayed = [];
@@ -765,7 +767,7 @@ export class EvmSettlement implements Settlement {
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state, events, replayed: false, dryRun, signatureCheck };
     if (key !== undefined) {
       this.idempotency.set(key, { body, result: structuredClone(result) });
-      book.replays = { ...book.replays, [key]: { body, result: structuredClone(result) } };
+      book.replays = { ...book.replays, [key]: { body, result: structuredClone(result), ...this.txsOf(landed) } };
       this.dirty.add(id);
     }
     if (book.posted) await this.settlePosted(id, book).catch(() => undefined);
@@ -1679,6 +1681,29 @@ export class EvmSettlement implements Settlement {
   }
 
   private async rebuildBook(id: Hex32, book: Book, steps: readonly FoundStep[], txs: readonly ChainTx[], stage: string): Promise<void> {
+    const before = structuredClone(book);
+    this.rebuilding.set(id, before);
+    try {
+      await this.replay(id, book, steps, txs, stage);
+    } catch (e) {
+      this.putBack(id, book, before);
+      throw e;
+    } finally {
+      this.rebuilding.delete(id);
+    }
+  }
+
+  private putBack(id: Hex32, book: Book, to: Book): void {
+    for (const n of book.nonces) this.nonces.delete(n);
+    for (const n of to.nonces) this.nonces.add(n);
+    for (const [b, sign] of [[book, -1n], [to, 1n]] as const) if (b.spent) this.spent.set(b.spent.day, (this.spent.get(b.spent.day) ?? 0n) + sign * BigInt(b.spent.amount));
+    for (const k of Object.keys(book)) delete (book as unknown as Record<string, unknown>)[k];
+    Object.assign(book, to);
+    this.appliedTxs.set(id, new Set(to.chainTxs ?? []));
+    this.dirty.add(id);
+  }
+
+  private async replay(id: Hex32, book: Book, steps: readonly FoundStep[], txs: readonly ChainTx[], stage: string): Promise<void> {
     const old = book.steps ?? [];
     const { carried } = book;
     const was = book.behind?.stage ?? book.state.kind;
@@ -1705,7 +1730,13 @@ export class EvmSettlement implements Settlement {
       this.fallBehind(id, book, { hash: txs.at(-1)?.hash ?? ('0x' as Hex) }, { stage }, `the contract holds this deal ${stage}, while this node's book rebuilt it to ${book.state.kind}.`);
     }
     if (carried && book.state.kind === 'Held') book.carried = carried;
-    this.forgetAnswers(book, old.filter((x) => !(book.steps as ChainStep[]).some((y) => y.data === x.data)).map((x) => x.tx));
+    const now = book.steps as ChainStep[];
+    for (const y of now) {
+      const x = old.find((o) => o.data === y.data);
+      const was = [...(x?.was ?? []), ...(x && lc(x.tx) !== lc(y.tx) ? [x.tx] : [])];
+      if (was.length) y.was = was;
+    }
+    this.forgetAnswers(book, old.filter((x) => !now.some((y) => y.data === x.data)).flatMap((x) => [x.tx, ...(x.was ?? [])]));
     if (old.length > steps.length || was !== (this.books.get(id)!.behind?.stage ?? book.state.kind)) {
       book.takenBack = { at: this.now(), stage };
       this.reopened.push(id);
@@ -1766,6 +1797,7 @@ export class EvmSettlement implements Settlement {
         try {
           await this.world.simulate({ from: this.world.senderFor(id), ...tx });
         } catch (e) {
+          if (transportFailed(e)) throw e;
           refused = e;
           continue;
         }
@@ -1791,10 +1823,15 @@ export class EvmSettlement implements Settlement {
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) Object.assign(book, { [k]: v });
   }
 
+  private txsOf(landed: readonly string[]): { txs?: string[] } {
+    return this.sequenced && landed.length ? { txs: landed.map(lc) } : {};
+  }
+
   private forgetAnswers(book: Book, gone: readonly string[]): void {
     const removed = new Set(gone.map(lc));
     for (const [key, r] of Object.entries(book.replays ?? {})) {
-      if (!r.result.events.some((e) => typeof e.payload['tx'] === 'string' && removed.has(lc(String(e.payload['tx']))))) continue;
+      const txs = [...(r.txs ?? []), ...r.result.events.map((e) => e.payload['tx']).filter((t) => typeof t === 'string')];
+      if (!txs.some((t) => removed.has(lc(t)))) continue;
       delete book.replays![key];
       this.idempotency.delete(key);
     }
@@ -1909,7 +1946,7 @@ export class EvmSettlement implements Settlement {
     if (pending && !book.behind && !this.applied(id, tx.hash) && (lc(pending.tx) !== lc(tx.hash) || this.nowMs() < pending.nextAt)) return 'retry';
     if (this.applied(id, tx.hash)) {
       if (note) {
-        await this.answer(id, book, note, this.log_.filter((e) => e.commitmentId === id && lc(String(e.payload['tx'])) === lc(tx.hash)));
+        await this.answer(id, book, note, this.log_.filter((e) => e.commitmentId === id && lc(String(e.payload['tx'])) === lc(tx.hash)), tx.hash);
         this.done(tx.hash);
       }
       if (book.posted) await this.settlePosted(id, book).catch(() => undefined);
@@ -1922,7 +1959,7 @@ export class EvmSettlement implements Settlement {
       const mark = this.log_.length;
       this.stillBehind(id, book, tx, stage);
       if (note) {
-        await this.answer(id, book, note, this.log_.slice(mark).filter((e) => e.commitmentId === id));
+        await this.answer(id, book, note, this.log_.slice(mark).filter((e) => e.commitmentId === id), tx.hash);
         this.done(tx.hash);
       }
       return 'behind';
@@ -1942,7 +1979,7 @@ export class EvmSettlement implements Settlement {
     if (note) {
       if (r === 'applied') {
         this.feeNote(id, note);
-        await this.answer(id, book, note, this.log_.slice(from).filter((e) => e.commitmentId === id));
+        await this.answer(id, book, note, this.log_.slice(from).filter((e) => e.commitmentId === id), tx.hash);
       }
       this.done(tx.hash);
     }
@@ -1970,12 +2007,12 @@ export class EvmSettlement implements Settlement {
     this.emit('fee.operator', id, s.funding.from, note.via, { source: 'adapter', from: lc(fee.from), to: lc(fee.to), amount: this.amount(BigInt(fee.value)), paid: note.feePaid }, false);
   }
 
-  private async answer(id: Hex32, book: Book, note: RelayNote, events: SettlementEvent[]): Promise<void> {
+  private async answer(id: Hex32, book: Book, note: RelayNote, events: SettlementEvent[], tx?: string): Promise<void> {
     const key = note.idempotencyKey;
     if (key === undefined || note.body === undefined || this.idempotency.has(key)) return;
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state: await this.view(id, book, { bestEffort: true }), events, replayed: false, dryRun: false, signatureCheck: note.submission.kind === 'trigger' ? 'none' : 'verified' };
     this.idempotency.set(key, { body: note.body, result: structuredClone(result) });
-    book.replays = { ...book.replays, [key]: { body: note.body, result: structuredClone(result) } };
+    book.replays = { ...book.replays, [key]: { body: note.body, result: structuredClone(result), ...this.txsOf(tx ? [tx] : []) } };
     this.dirty.add(id);
   }
 
@@ -2017,7 +2054,7 @@ export class EvmSettlement implements Settlement {
       }
       const from = this.log_.length;
       this.landFee(id, s.operatorFee, mined, note.via);
-      await this.answer(id, book, note, this.log_.slice(from).filter((e) => e.commitmentId === id));
+      await this.answer(id, book, note, this.log_.slice(from).filter((e) => e.commitmentId === id), mined.hash);
       this.done(mined.hash);
       return 'applied';
     }

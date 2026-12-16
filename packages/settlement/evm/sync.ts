@@ -317,6 +317,7 @@ export class ChainSync {
   constructor(
     private readonly evm: EvmSettlement,
     cursor: Cursor | null = null,
+    private readonly resent?: (id: Hex32) => boolean,
   ) {
     this.stored = cursor;
     if (cursor) evm.world.saw?.(BigInt(cursor.block));
@@ -451,7 +452,7 @@ export class ChainSync {
     for (const id of [...all.slice(start), ...all.slice(0, start)].slice(0, CHECKS_PER_PASS)) {
       const since = this.suspects.get(id);
       const waited = since === undefined ? 0 : now - since;
-      const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
+      const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS && (this.resent?.(id) ?? true) ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
       if (r !== 'missing') this.suspects.delete(id);
       else if (since === undefined) {
         this.suspects.set(id, now);
@@ -476,8 +477,9 @@ export class ChainSync {
     return [...this.suspects].filter(([, since]) => now - since >= minAgeMs).map(([id]) => id);
   }
 
-  suspected(): number {
-    return this.suspects.size;
+  suspected(withinMs = Infinity): number {
+    const now = Date.parse(this.evm.now());
+    return [...this.suspects.values()].filter((since) => now - since < withinMs).length;
   }
 
   commit(c: Cursor): void {
