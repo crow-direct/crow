@@ -26,7 +26,7 @@ Start every new picture, drawing or layout from one of these, and show one at a 
 | Brutalist civic engineering | Hardness: heavy plain blocks, large type, few parts | The headline type and the wide panels |
 | Diffusion and encryption | Something sealed that becomes readable | The crow from noise |
 | The curves behind proofs | A measured line with a reason | The corner of a button, a notice and a card |
-| A city park at sunrise | Low light, real trees, open air | No picture yet |
+| A city park at sunrise | Low light, real trees, open air | The winter sun |
 | Fog | Depth that fades, with no hard edge | The sky fading into the page |
 | Crows | The one living thing | The mark, and the sky |
 | Inspection robots and their sensors | Work that leaves a measurement | The photographs, with readings drawn over them |
@@ -65,12 +65,27 @@ Light only. The values are in `tokens.css` and nowhere else.
 - Use at most one filled button in a view, beside the header's own.
 - Green and red always come with a word. Money that is held is plain ink: nothing has happened to it yet.
 
+### More colours, for pictures, drawings and charts
+
+These never colour a page's text, a control or a state. The table above does that.
+
+| Group | Tokens, from dark to light | Use |
+| --- | --- | --- |
+| Blue-grey steps | `--hood`, `--ink`, `--indigo`, `--slate`, `--haze`, `--groove`, `--frost` | Chart series, diagrams, and a picture set in one colour |
+| The winter sun | `--afterglow-line`, `--afterglow`, `--first-light` | One small warm point in a cool picture |
+| The crow's feathers | `--wing`, `--tail`, `--primaries`, `--flight-grey`, `--rump`, `--mantle`, `--pale-back` | Drawing a hooded crow |
+
+**The winter sun is one warm touch in a view:** a dot, a short rule, or the single line that matters in a chart.
+
+- On a dark ground use `--first-light`. On white use `--afterglow` for a dot and `--afterglow-line` for a line.
+- Never use it for text, a button, a large area, or money that is paid, held or refused.
+
 ## Photographs
 
 - **Show a machine at work in its place,** in natural colour and daylight, with no filter or tint.
 - **Keep one side quiet.** A panel floats there and never covers the subject.
 - **Never show** a person, a hand, readable text, a logo, or a maker's own photograph without its written permission.
-- **The sky with crows is the cover picture.**
+- **The sky with crows is the cover picture.** The winter sun is for a pause or a closing page, with the words in the fog on its left.
 - Marks over a photo are white with a soft shadow: `--on-photo`, `--photo-ink-shadow`. A panel over a photo lifts with `--photo-lift`.
 - Save as WebP, 1,536 px wide, about 100 kB. A new photo in the home page's demo needs new points in `PHOTOS` (`site/home-client.js`).
 
@@ -83,6 +98,7 @@ Light only. The values are in `tokens.css` and nowhere else.
 | `pipetting-robot-microplate-lab.webp` | Made for Crow with OpenAI's image tool | OpenAI's terms give the output to the person who made it |
 | `wind-turbine-inspection-drone.webp` | Made for Crow with OpenAI's image tool | OpenAI's terms give the output to the person who made it |
 | `hooded-crows-flying-blue-sky.webp` | Made for Crow with OpenAI's image tool | OpenAI's terms give the output to the person who made it |
+| `winter-sun-through-fog.webp` | Made with AI for Crow's brand system | Made for Crow. The tool is not recorded |
 
 The legal page says that the photographs are made with AI. Keep that true when a photo changes.
 

@@ -49,8 +49,12 @@ const PHOTOS = [
 const SUBJECT_ROWS = /## Where the look comes from[\s\S]*?\| --- \| --- \| --- \|\n([\s\S]*?)\n\n/.exec(GUIDE)?.[1].split('\n') ?? [];
 export const SUBJECTS = SUBJECT_ROWS.map((row) => row.split('|').slice(1, 4).map((cell) => cell.trim()));
 const LOCK = '<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="lock-disc" cx="60" cy="60" r="30"/><circle class="lock-band" cx="60" cy="60" r="41" pathLength="100"/><circle class="lock-rim" cx="60" cy="60" r="54" pathLength="120"/></svg>';
-const subjectPictures = (base) => ['<b>Held</b>', `<img src="${base}img/crow-from-noise-stage-2.webp" alt="" loading="lazy">`, '<i></i>', '', '', '<span class="ck-mark"></span>', `<img src="${base}img/wind-turbine-inspection-drone.webp" alt="" loading="lazy">`, LOCK];
+const subjectPictures = (base) => ['<b>Held</b>', `<img src="${base}img/crow-from-noise-stage-2.webp" alt="" loading="lazy">`, '<i></i>', `<img src="${base}img/winter-sun-through-fog.webp" alt="" loading="lazy">`, '', '<span class="ck-mark"></span>', `<img src="${base}img/wind-turbine-inspection-drone.webp" alt="" loading="lazy">`, LOCK];
 const NOISE = [['stage-1', 'Noise, with a crow barely visible in it'], ['stage-2', 'The crow half formed'], ['stage-3', 'The crow, clear']];
+const STEPS = [['hood', 'Hood'], ['ink', 'Ink'], ['indigo', 'Indigo'], ['slate', 'Slate'], ['haze', 'Haze'], ['groove', 'Groove'], ['frost', 'Frost']];
+const FEATHERS = [['wing', 'Wing'], ['tail', 'Tail'], ['primaries', 'Primaries'], ['flight-grey', 'Flight grey'], ['rump', 'Rump'], ['mantle', 'Mantle'], ['pale-back', 'Pale back']];
+const SUN = [['first-light', 'First light', 'On a dark ground'], ['afterglow', 'Afterglow', 'A dot on white'], ['afterglow-line', 'Afterglow line', 'A line on white']];
+const tones = (list) => `<ul class="tones">${list.map(([n, label]) => `<li><i class="tone-${n}"></i><b>${esc(label)}</b><code>${TOKENS[n]}</code></li>`).join('')}</ul>`;
 const LINES = [['hair', 'Dividers and card edges'], ['line', 'Fields and outlined buttons'], ['edge', 'A field’s edge on hover'], ['ink', 'The focus ring']];
 const CORNERS = ['control', 'box', 'card'];
 const RADII = ['small', 'field', 'box', 'card'];
@@ -63,7 +67,7 @@ export function contrast(a, b) {
   const [hi, lo] = [luminance(TOKENS[a]), luminance(TOKENS[b])].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
-export const PAIRS_CHECKED = [...PAIRS.map(([a, b]) => [a, b]), ['band', 'ink'], ['page', 'ink-2'], ['page', 'ink-3'], ['card', 'ink-2'], ['card', 'ink-3'], ['page', 'paid'], ['page', 'warn']];
+export const PAIRS_CHECKED = [...PAIRS.map(([a, b]) => [a, b]), ['band', 'ink'], ['page', 'ink-2'], ['page', 'ink-3'], ['card', 'ink-2'], ['card', 'ink-3'], ['page', 'paid'], ['page', 'warn'], ['ink', 'first-light'], ['ink', 'groove'], ['page', 'afterglow-line']];
 
 const CURVE = /clip-path: (shape\(from 0 var\(--r\)[^;]*);/.exec(COMPONENTS_CSS)[1];
 
@@ -114,6 +118,7 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-box); corner-shape: squircle; }
 .subjects { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-7) var(--space-4); }
 .subject { display: grid; place-items: center; overflow: hidden; aspect-ratio: 4 / 3; margin-bottom: var(--space-3); border-radius: var(--radius-box); corner-shape: squircle; background: var(--band); }
+.s-4 img { object-position: 78% 50%; }
 .subject img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .subject .ck-mark { width: 52%; height: auto; aspect-ratio: 5 / 3; }
 .s-1 { place-items: end start; background: var(--ink); color: var(--page); }
@@ -126,6 +131,19 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .subjects h3 { margin: 0; font-size: var(--size-body); line-height: var(--lead-body); font-weight: var(--weight-strong); }
 .subjects p { margin: 2px 0 0; font-size: var(--size-small); line-height: var(--lead-small); color: var(--ink-2); text-wrap: pretty; }
 .subjects .from { margin-top: var(--space-1); color: var(--ink-3); }
+.tones { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-3); }
+.tones i { display: block; height: 96px; margin-bottom: var(--space-3); border-radius: var(--radius-box); corner-shape: squircle; }
+.tones b, .tones code, .sun b, .sun span, .sun code { display: block; }
+.tones b, .sun b { font-size: var(--size-small); line-height: var(--lead-small); font-weight: var(--weight-strong); }
+${[...STEPS, ...FEATHERS].map(([n]) => `.tone-${n} { background: var(--${n}); }`).join('\n')}
+.group { margin: var(--space-6) 0 var(--space-4); font-size: var(--size-body); line-height: var(--lead-body); font-weight: var(--weight-strong); }
+.sun img { display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover; border-radius: var(--radius-card); corner-shape: squircle; }
+.sun ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
+.sun li { display: flex; align-items: center; gap: var(--space-4); min-height: 112px; padding: var(--space-4) var(--space-5); border: var(--hairline) solid var(--hair); border-radius: var(--radius-box); corner-shape: squircle; }
+.sun span { font-size: var(--size-small); line-height: var(--lead-small); color: var(--ink-2); }
+.sun i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--afterglow); }
+.sun .sun-first-light { border-color: transparent; background: var(--ink); color: var(--page); } .sun .sun-first-light i { background: var(--first-light); } .sun .sun-first-light span, .sun .sun-first-light code { color: var(--groove); }
+.sun .sun-afterglow-line i { width: 32px; height: 3px; border-radius: 0; background: var(--afterglow-line); }
 .noise { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .noise img { aspect-ratio: 16 / 9; }
 .type li { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: baseline; padding: var(--space-5) 0; border-top: var(--hairline) solid var(--hair); }
@@ -176,7 +194,9 @@ ${stillCss()}
   .type li { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .pairs, .lines, .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .subjects { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-4); } .s-1 b { margin-bottom: -4px; font-size: var(--size-display); }
-  .noise { grid-template-columns: minmax(0, 1fr); }
+  .noise, .sun ul { grid-template-columns: minmax(0, 1fr); }
+  .tones { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tones i { height: 64px; }
+  .sun img { aspect-ratio: 4 / 3; object-position: 78% 50%; }
   .states, .states tbody { display: block; } .states tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--space-4) 0; } .states th { grid-column: 1 / -1; width: auto; } .states td { display: grid; place-items: center; align-content: center; height: 104px; padding: 0 4px; } .states td:empty { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .motion i { transition: none; } }
@@ -213,6 +233,12 @@ ${sectionHead({ title: 'Crow design', lede: 'The current look of everything Crow
 <section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
 <ul class="pairs">${PAIRS.map(([a, b, label]) => `<li><div class="swatch on-${a}"><span>Aa</span><span>${contrast(a, b).toFixed(1)} : 1</span></div><b>${esc(label)}</b><code>--${a}</code><code>--${b}</code></li>`).join('\n')}</ul>
 <ul class="lines">${LINES.map(([n, label]) => `<li class="line-${n}"><code>--${n}</code><span>${esc(label)}</span></li>`).join('\n')}</ul></section>
+<section><h2>More colours</h2><p>For pictures, drawings and charts. They never colour a page’s text, a control or a state.</p>
+<h3 class="group">Blue-grey steps</h3>${tones(STEPS)}
+<h3 class="group">The crow’s feathers</h3>${tones(FEATHERS)}</section>
+<section><h2>The winter sun</h2><p>One small warm point in a cool view: a dot, a short rule, or the one line that matters. Never text, a button or a payment state.</p>
+<div class="sun"><img src="${base}img/winter-sun-through-fog.webp" alt="A low winter sun behind bare trees in fog" loading="lazy">
+<ul>${SUN.map(([n, label, use]) => `<li class="sun-${n}"><i></i><div><b>${esc(label)}</b><span>${esc(use)}</span><code>${TOKENS[n]}</code></div></li>`).join('')}</ul></div></section>
 <section><h2>Photographs</h2><p>A machine at work in its place, in natural colour and daylight, with one side left quiet. Never a person, readable text or a logo.</p>
 <ul class="photos">${PHOTOS.map(([n, alt]) => `<li><img src="${base}img/${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
 <section><h2>The crow from noise</h2><p>Our crow, drawn through real diffusion noise. It shows sealed work becoming readable: sealed, opening, open.</p>
