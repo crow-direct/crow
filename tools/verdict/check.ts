@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { plain } from '../../examples/goal-kit.ts';
-import { checkDraw, judgeLists, parseSignedVerdict, sha256, verifySignedVerdict, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
+import { checkDraw, judgeLists, readSignedVerdict, sha256, verifySignedVerdict, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
 import { judgeLines, MEANS, row, standIns, WORDS } from './show.ts';
 
 const USAGE = [
@@ -20,7 +20,7 @@ export interface Checked {
 
 export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8Array } = {}): Promise<Checked> {
   const fails = (why: string): Checked => ({ ok: false, lines: ['THIS VERDICT DOES NOT CHECK OUT', `   ${plain(why, 600)}`] });
-  const parsed = parseSignedVerdict(json);
+  const parsed = readSignedVerdict(json);
   if (!parsed.ok) return fails(`the file is not a signed verdict: ${parsed.error.detail}`);
   const f: SignedVerdictFile = parsed.value;
   const signed = await verifySignedVerdict(f, o.judge ? { adjudicator: o.judge as `0x${string}` } : {});

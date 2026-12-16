@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { API_HEADERS } from '../../demo-cloud/src/headers.ts';
 
-export const CARD_STYLE = 'body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1d1d1f;background:#fff}code{font-size:.9em;word-break:break-all}';
+export const CARD_STYLE = 'body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#121a26;background:#ffffff}code{font-size:.9em;word-break:break-all}';
 
 export const CARD_POLICY = [
   "default-src 'none'",

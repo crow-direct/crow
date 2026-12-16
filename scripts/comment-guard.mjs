@@ -40,23 +40,40 @@ export function inScope(file) {
 export const trackedFiles = (root) => execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(inScope);
 
 const kindFor = (file) => (/\.tsx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS);
-const isJsDoc = (k) => k >= ts.SyntaxKind.FirstJSDocNode && k <= ts.SyntaxKind.LastJSDocNode;
-const NO_TRIVIA = new Set([ts.SyntaxKind.JsxText, ts.SyntaxKind.JsxTextAllWhiteSpaces]);
+const LITERALS = new Set([ts.SyntaxKind.StringLiteral, ts.SyntaxKind.NoSubstitutionTemplateLiteral, ts.SyntaxKind.TemplateHead, ts.SyntaxKind.TemplateMiddle, ts.SyntaxKind.TemplateTail, ts.SyntaxKind.RegularExpressionLiteral, ts.SyntaxKind.JsxText]);
 
-export function scriptComments(text, file) {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kindFor(file));
-  const seen = new Map();
+function literalEnds(text, file) {
+  const sf = ts.createSourceFile(file, text, { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone }, false, kindFor(file));
+  const ends = new Map();
   const visit = (node) => {
-    const kids = node.getChildren(sf);
-    if (kids.length > 0) {
-      for (const k of kids) if (!isJsDoc(k.kind)) visit(k);
-      return;
-    }
-    if (NO_TRIVIA.has(node.kind)) return;
-    for (const r of [...(ts.getLeadingCommentRanges(text, node.pos) ?? []), ...(ts.getTrailingCommentRanges(text, node.pos) ?? [])]) seen.set(r.pos, r);
+    if (LITERALS.has(node.kind)) ends.set(node.kind === ts.SyntaxKind.JsxText ? node.pos : node.getStart(sf), node.end);
+    ts.forEachChild(node, visit);
   };
   visit(sf);
-  return [...seen.values()].sort((a, b) => a.pos - b.pos).map((r) => ({ pos: r.pos, text: text.slice(r.pos, r.end) }));
+  return [...ends].sort((a, b) => a[0] - b[0]);
+}
+
+export function scriptComments(text, file) {
+  const opener = /\/[/*]/g;
+  if (!opener.test(text)) return [];
+  const literals = literalEnds(text, file);
+  const out = [];
+  opener.lastIndex = /^#!.*/.exec(text)?.[0].length ?? 0;
+  let next = 0;
+  for (let m = opener.exec(text); m; m = opener.exec(text)) {
+    while (next < literals.length && literals[next][1] <= m.index) next += 1;
+    const inside = literals[next];
+    if (inside && inside[0] <= m.index) {
+      opener.lastIndex = inside[1];
+      continue;
+    }
+    const line = text.slice(m.index).search(/[\n\r\u2028\u2029]/);
+    const close = text.indexOf('*/', m.index + 2);
+    const end = m[0] === '//' ? (line < 0 ? text.length : m.index + line) : close < 0 ? text.length : close + 2;
+    out.push({ pos: m.index, text: text.slice(m.index, end) });
+    opener.lastIndex = end;
+  }
+  return out;
 }
 
 export function solComments(text) {

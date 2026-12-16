@@ -185,7 +185,7 @@ describe.skipIf(!ready)(`a deal on a local chain with 200 ms blocks${ready ? '' 
     const d = anvil.deployment;
     const deployment: DeploymentFile = {
       chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector,
-      multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin),
+      multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure,
     };
     const chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: testActor('fast-relayer').key, blockMs: BASE, mintBatchMs: 50 });
     for (const l of chain.lanes) await anvil.rpc('anvil_setBalance', [l.address, '0x56bc75e2d63100000']);

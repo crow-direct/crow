@@ -373,16 +373,19 @@ export function encodeStandingSignature(kind: typeof TAKE | typeof STANDING_DELI
   return encodeAbiParameters([{ type: 'uint8' }, STANDING_OFFER_ABI, { type: 'bytes' }, FILL_ABI], [kind, standingOfferView(o), keySignature, fillView(fill)] as never);
 }
 
-export function isTakeSignature(signature: Hex): boolean {
+function standingKind(signature: Hex): number | null {
   const sim = decodeSim(signature);
-  if (sim) return sim.kind === TAKE;
+  if (sim) return sim.kind;
   try {
     const [kind] = decodeAbiParameters([{ type: 'uint8' }, STANDING_OFFER_ABI, { type: 'bytes' }, FILL_ABI], signature);
-    return Number(kind) === TAKE;
+    return Number(kind);
   } catch {
-    return false;
+    return null;
   }
 }
+
+export const isTakeSignature = (signature: Hex): boolean => standingKind(signature) === TAKE;
+export const isStandingDeliverySignature = (signature: Hex): boolean => standingKind(signature) === STANDING_DELIVERY;
 
 export interface StandingBlob {
   kind: number;

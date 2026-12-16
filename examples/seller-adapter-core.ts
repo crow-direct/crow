@@ -1464,7 +1464,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   }
   async function answerRequests(passNow: () => Promise<number>): Promise<void> {
     const seen = (journal.inbox ??= {});
-    const { rows, failures } = await inboxReader!.list();
+    const { rows, failures, more } = await inboxReader!.list();
+    for (const api of operators) {
+      const host = new URL(api).host;
+      const key = `inbox pages ${host}`;
+      if (!more.includes(host)) lastError.delete(key);
+      else if (!lastError.has(key)) {
+        log(`The inbox at ${host} holds more requests than one pass reads; the adapter reads the newest at every poll and the older ones over the next polls.`);
+        lastError.set(key, host);
+      }
+    }
     for (const f of failures) {
       const key = `inbox ${f.split(':')[0]}`;
       if (lastError.get(key) !== f) log(`The inbox at ${f} could not be read; the adapter lists the other operators and tries again at the next poll.`);
