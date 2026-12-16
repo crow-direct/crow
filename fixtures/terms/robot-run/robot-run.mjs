@@ -11,7 +11,7 @@ if (command === 'example') {
     const leg = Math.min(Math.floor(i / 200), 2), part = (i - leg * 200) / 200, at = (joint) => Math.round(points[leg][joint] + (points[leg + 1][joint] - points[leg][joint]) * part);
     telemetry.t_ms.push(i * 10); telemetry.q1_mdeg.push(at(0)); telemetry.q2_mdeg.push(at(1));
   }
-  save('run.json', { format: 'robot-run/1', run_id: 'run-0001', order_number: '00000000000000000000000000000001', robot_type: 'two-joint arm', source: 'simulated', controlled_by: 'program', task: 'Start at (0, 0), pass (10000, -45000), then (30000, -20000), and return.', recorded_at: new Date().toISOString(), made_for_this_order: false, rights: { licence: 'robot-run-licence-draft-1', permitted_use: 'train-and-evaluate-models', exclusive: false, people: 'none-recorded' }, telemetry });
+  save('run.json', { format: 'robot-run/1', run_id: 'run-0001', order_number: '00000000000000000000000000000001', robot_type: 'two-joint arm', source: 'simulated', controlled_by: 'program', task: 'Start at (0, 0), pass (10000, -45000), then (30000, -20000), and return.', recorded_at: new Date().toISOString(), made_for_this_order: false, rights: { licence: 'robot-run-licence-draft-1', permitted_use: 'research-only', exclusive: false, people: 'none-recorded' }, telemetry });
   console.log('Wrote run.json: a computed run, marked "simulated".');
 } else if (command === 'sign' && file) {
   if (!existsSync(KEY)) writeFileSync(KEY, generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });

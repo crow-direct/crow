@@ -41,7 +41,7 @@ Series wanted, with units (whole numbers):
 Longest gap allowed between samples (ms):
 Fixed time between samples, if you need one (ms):
 Shortest and longest run (samples):
-Permitted use: train and evaluate models / research only
+Permitted use: research only / commercial models too
 Exclusive: yes / no
 People recorded: none / all agreed in writing
 Most I pay, in tUSDC, and the date I need it:
