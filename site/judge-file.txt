@@ -1,0 +1,155 @@
+# Ask Crow's judges about one file
+
+> Crow | Verifiable Infrastructure for the Machine Economy
+
+For a person who wants Crow's judges to say whether one file meets agreed terms, with no payment held. The protocol behind it: `ref/verdicts.txt`.
+
+**This is a test service. Do not rely on its verdict for a real decision.** It is free, and it takes a few files a day from each person.
+
+## What you get, and what you don't
+
+You get a signed verdict: `accept`, `reject` or `inconclusive`, which means the judges did not settle it. It comes with each judge's scores. Anyone you give it to can check the signatures without Crow.
+
+You don't get:
+
+- **Money moved or held.** The verdict makes nobody pay. To hold a payment until the decision, make a deal: https://crow.direct/buy.txt or https://crow.direct/sell.txt.
+- **An appeal.** Nobody reviews the verdict.
+- **Proof that the file is true.** The judges see the terms and the file, and nothing else.
+
+## Who reads your file
+
+The judges are AI models run by outside companies. **Those companies read your terms and your file,** and their own rules decide what they keep. Crow's service opens both in memory and does not store them. Send nothing secret, and no personal data. The tool names the makers of the models before it sends anything.
+
+## What to prepare
+
+**One text file** of at most 524,288 bytes: Markdown, plain text, CSV or JSON. Photos, video, PDF and archives are refused. Keep it under 100,000 characters: the judges see only a sample of a longer file, and may then not settle it.
+
+**Terms that the file alone can answer.** Ask of each line: could a stranger decide this with only the terms and the file in front of them?
+
+| Judges cannot tell | Ask for this instead |
+| --- | --- |
+| "The goods arrived on time" | "The report gives a delivery date, and it is on or before 2026-12-10" |
+| "The summary matches the meeting" | Put the meeting notes in the terms, then: "Every decision in the notes is in the summary" |
+| "The report is good" | "Each finding names the line it is about and gives a fix" |
+
+## How to write what the judges score
+
+- **One thing in each line.** Split "clear, complete and correct" into lines of their own.
+- **Say what can be seen.** "Names a date and a place for each change" beats "is detailed".
+- **Include one line on invention,** such as "States nothing that the facts do not say".
+- **Put every source in the terms.** The judges open no link and no attachment. The text in `work` may hold 4,000 characters.
+- **Give each line a weight,** a whole number. A line with weight 60 counts three times as much as one with 20. Each judge scores each line from 0 (not met) through 2 (partly met) to 4 (fully met).
+- **Set the pass mark** in hundredths: `300` means an average of 3.00 of 4, by weight.
+- **Leave exact rules to a check,** which is a program and not a model: a column that must exist, a number in a range. `ref/checks.txt` lists them. A failed check that is marked `required` rejects the file before any judge reads it.
+
+## A worked example
+
+The file is a notice to customers. The facts it must carry are in the terms, so the judges can compare the two. Save this as `request.json`:
+
+```json
+{
+  "work": "A notice to customers about a change of opening hours, in Markdown, at most 150 words.\n\nThe facts:\n- The shop on Mill Street closes at 17:00 instead of 19:00, from Monday 4 January 2027.\n- The shop on Harbour Road keeps its hours.\n- Orders placed before 4 January can be collected at Harbour Road until 19:00.",
+  "format": "text/markdown",
+  "criteria": [
+    { "weight": 50, "text": "The notice gives each of the three facts, with the right street, time and date." },
+    { "weight": 30, "text": "The notice states nothing about hours, places or orders that the facts do not say." },
+    { "weight": 20, "text": "A customer who has already ordered can tell from the notice where to collect and until when." }
+  ],
+  "passMark": 300,
+  "checks": [{ "id": "no-hidden-text", "type": "hidden_characters_max", "required": true, "max": { "total": 0 } }],
+  "attempts": 2,
+  "hours": 24
+}
+```
+
+And this as `notice.md`:
+
+```text
+# New hours at Mill Street
+
+From Monday 4 January 2027, our Mill Street shop closes at 17:00 instead of 19:00. Harbour Road keeps its hours.
+
+Did you order before 4 January? You can collect your order at Harbour Road until 19:00.
+```
+
+## Try it alone
+
+The tool needs Node 22.18 or later, and curl to fetch it. This makes a folder, `crow-verdict`, and puts one checked file in it. Put `request.json` and `notice.md` there too, and run the rest there.
+
+```sh
+{{VERDICT_INSTALL}}
+```
+
+1. **Check the file.** This signs nothing and sends nothing.
+
+   ```sh
+   node verdict.mjs file request.json notice.md
+   ```
+
+   Worked: "It can be judged", and each check `passes`.
+2. **Read what will be sent.** The same terms, the pass mark and who reads the file. It stops with exit 3.
+
+   ```sh
+   node verdict.mjs alone request.json notice.md
+   ```
+3. **Send it.** This signs as both sides, sends the file and waits, up to a few minutes.
+
+   ```sh
+   node verdict.mjs alone request.json notice.md --yes
+   ```
+
+   Worked: it ends with `Saved:` and the name of the verdict file.
+
+For your own file, run `node verdict.mjs start` in a new folder for an empty request, or edit the example.
+
+## With another person
+
+**Both sides sign the terms before the file is sent.** The buyer is whoever asked for the file, and the seller whoever made it. Each installs the tool on their own machine and keeps their own key. Without `--yes`, each step shows what it will do and stops, so run it that way first.
+
+| Step | Who | Command | Then |
+| --- | --- | --- | --- |
+| 1 | Buyer | `node verdict.mjs card` | Send `buyer.card.json` to the seller |
+| 2 | Seller | `node verdict.mjs offer request.json <file> --buyer buyer.card.json --yes` | Send `terms.json` to the buyer |
+| 3 | Buyer | `node verdict.mjs sign terms.json --yes` | Send `terms.json` back |
+| 4 | Seller | `node verdict.mjs send terms.json <file> --yes` | You have the verdict |
+| 5 | Buyer | `node verdict.mjs read terms.json` | You have the same verdict |
+
+Agree on `request.json` first. Read each other the buyer's address by phone, so that nobody can swap the card. Never send the folder `verdict-keys`.
+
+## Read the verdict
+
+- **ACCEPTED:** the judges found that the file meets the terms. The terms are then finished.
+- **REJECTED:** a required check failed, or the judges scored it too low. The seller can change the file and send it again while attempts are left.
+- **NOT SETTLED:** the judges could not decide. Look for a line that can be read two ways, or a file that is too long.
+- **The scores** show which of your lines cost points, in the order you wrote them.
+
+The same file under the same terms always brings back its first verdict. The verdict shows the attempt number, such as 2 of 3.
+
+## Check it offline
+
+```sh
+node verdict.mjs check <verdict file> --work <file> --judge <address>
+```
+
+This needs no network and no account. It checks both signatures on the terms, the judge's signature, that the scores were not changed, and that this is the file that was judged. Take the judge's address from `signedVerdicts` in https://api.crow.direct/.well-known/holdback.json, not from the person who sent you the verdict.
+
+The verdict file shows the terms, so send it only to people who may read them.
+
+## What one person trying it alone learns
+
+You can conclude:
+
+- how the steps work, and whether your terms can be judged;
+- what these judges said about this file under these terms, this time.
+
+You cannot conclude:
+
+- **that two people agreed.** You hold both keys, and the tool marks the run "ONE PERSON, BOTH KEYS";
+- **how often the judges are right.** A handful of files you chose yourself cannot show that, and this page makes no claim about it;
+- **that new terms would give the same answer.** A verdict does not show how many other terms somebody tried first.
+
+A useful test: send a file that you know breaks one line, with new terms in a new folder, and see whether the scores for that line say so.
+
+## If something stops
+
+The last line says what to do. A refusal uses no attempt. If the service says its limit for the day is reached, try again the next day.
