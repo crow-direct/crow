@@ -22,7 +22,7 @@ The judges are AI models run by outside companies. **Those companies read your t
 
 ## What to prepare
 
-**One text file** of at most 524,288 bytes: Markdown, plain text, CSV or JSON. Photos, video, PDF and archives are refused. Keep it under 100,000 characters: the judges see only a sample of a longer file, and may then not settle it.
+**One text file** of at most 524,288 bytes: Markdown, plain text, CSV or JSON (`format` is `text/markdown`, `text/plain`, `text/csv` or `application/json`). Photos, video, PDF and archives are refused. Keep it under 100,000 characters: the judges see only a sample of a longer file, and may then not settle it.
 
 **Terms that the file alone can answer.** Ask of each line: could a stranger decide this with only the terms and the file in front of them?
 
@@ -40,7 +40,7 @@ The judges are AI models run by outside companies. **Those companies read your t
 - **Put every source in the terms.** The judges open no link and no attachment. The text in `work` may hold 4,000 characters.
 - **Give each line a weight,** a whole number. Each judge scores each line from 0 (not met) through 2 (partly met) to 4 (fully met).
 - **Set the pass mark** in hundredths: `300` means an average of 3.00 of 4, by weight.
-- **Weigh what must not fail above a quarter.** With a pass mark of `300`, a line with a quarter of the total weight or less can score 0 from every judge, and the file still passes if the other lines score 4.
+- **Weigh what must not fail above a quarter.** With a pass mark of `300`, a line with a quarter of the total weight or less can score 0 from every judge, and the file still passes if the other lines score 4. To protect more lines, raise the pass mark: at `350`, more than an eighth of the weight is enough.
 - **Allow time and tries.** `hours` is how long the terms last, and `attempts` how many different files they allow. Give at least 72 hours: if the day's limit is reached, you send the file the next day.
 - **Leave exact rules to a check,** which is a program and not a model: a column that must exist, a number in a range. `ref/checks.txt` lists them. A failed check that is marked `required` rejects the file before any judge reads it.
 
@@ -120,7 +120,7 @@ node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync("request.json"
 | 4 | Seller | `node verdict.mjs send terms.json <file> --yes` | You have the verdict |
 | 5 | Buyer | `node verdict.mjs read terms.json` | You have the same verdict |
 
-Either side can write `request.json`. Send it back and forth until you both agree, then the seller uses it in step 2. Read each other both addresses by phone, so that nobody can swap a file on the way. Never send the folder `verdict-keys`.
+Either side can write `request.json`. Send it back and forth until you both agree, then the seller uses it in step 2. The seller first runs `node verdict.mjs file request.json <file>`, which signs nothing and says whether the file can be judged. Before step 3, compare both addresses in the terms by phone, so that nobody can swap a file on the way. Never send the folder `verdict-keys`.
 
 ## Read the verdict
 
@@ -147,7 +147,7 @@ curl -fsSL https://api.crow.direct/.well-known/holdback.json | node -p 'JSON.par
 
 The lines about a "seed" mean that the judge fixed how its panel is picked before it saw the file.
 
-The verdict file shows the terms, so send it only to people who may read them.
+`check` prints the scores in the order of the lines. The lines themselves, their weights and the pass mark are in the verdict file, under `terms`, so send it only to people who may read them.
 
 ## What one person trying it alone learns
 
