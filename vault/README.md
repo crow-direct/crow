@@ -10,6 +10,8 @@ Crow Vault knows how to pay; it knows nothing of what it pays for. A module per 
 
 **State:** design and first build, on test networks only. No real money. Not audited: unreviewed.
 
+**Built for Holdback 0.9 and Base Sepolia, not deployed there.** On this branch the Holdback module serves the 0.9 contracts only, and the deploy script takes only Base Sepolia or a local chain (`docs/design.md`, section 21). The deployment below is the 0.8 module's and stays as it is.
+
 **Deployed on Sepolia, a test network, since 2026-11-26: the vault as the buyer.** The addresses are in `deployments/11155111.json`. Its Holdback module takes only the vault as a deal's buyer (`VAULT_IS_BUYER`) and pays holds in the Holdback rules contract that record names. Nowhere else.
 - **The code:** `main` at `8decee3`. It includes the fixes found after the stable tag `vault-stable-1`: RT-2 and SF-4 (`docs/design.md`, section 20).
 - **Source verified on Sourcify:** an exact match for the runtime and the creation code of all four contracts [measured, 2026-11-26]. `node script/sourcify-verify.mjs` checks the chain against this checkout's build, and with `--submit` sends the sources through Sourcify's API v2, with no key.
@@ -21,12 +23,12 @@ Crow Vault knows how to pay; it knows nothing of what it pays for. A module per 
 - `docs/research/`: the research behind it.
 - `src/`: the vault, its factory and the Holdback module, with descriptions in their interface files.
 - `test/`: the tests, attack tests included: each limit is proven by an attempt to break it that fails.
-- `script/Deploy.s.sol`: deploys the factory and the Holdback module on Sepolia or a local chain, and refuses any other chain. It asks the RPC which chain it is on, and on Sepolia it takes the rules contract from Holdback's pinned record. `run` deploys whatever is missing and checks it; `verify`, run without `--broadcast` after the deploy, checks the chain and writes `deployments/<chain id>.json`. Deploys wait for the maintainer.
+- `script/Deploy.s.sol`: deploys the factory, the Holdback module and the default list on Base Sepolia or a local chain, and refuses any other chain and any rules contract that is not Holdback 0.9. It asks the RPC which chain it is on, and on Base Sepolia it takes the rules contract from `contracts/deployments/base-sepolia.json`, which the rules' own deploy writes first. `run` deploys whatever is missing and checks it; `verify`, run without `--broadcast` after the deploy, checks the chain and writes `deployments/<chain id>.json`. Deploys wait for the maintainer.
   - **Gas on Sepolia.** Contract creation costs about seven times what forge's local simulation estimates, and a fork rehearsal does not show it. The first deploy needed `--gas-estimate-multiplier 900` [measured, 2026-11-19].
 
 ```sh
 git submodule update --init --recursive lib/holdback
 forge test
-CREST_FORK_URL=<sepolia-rpc-url> CREST_FORK_BLOCK=<a block behind the head> forge test --match-path 'test/fork/*'   # the deploy rehearsal on a fork of Sepolia
+CREST_FORK_URL=<base-sepolia-rpc-url> forge test --match-path 'test/fork/*'   # the deploy rehearsal on a fork of Base Sepolia
 CREST_CHAIN1_URL=<rpc-url-of-anvil---chain-id-1> forge test --match-contract DeployOnChainOneTest   # the mainnet refusal
 ```
