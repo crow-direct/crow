@@ -154,6 +154,7 @@ const CHAIN_PASS_MS = 2000;
 const SLOWEST_PASS_MS = 60_000;
 const CURSOR_EVERY_MS = 3_600_000;
 const CLOCK_READ_MS = 5_000;
+const CATCH_UP_NEAR_MS = 600_000;
 const CLOCK_REQUEST_WAIT_MS = 1_000;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
@@ -587,7 +588,7 @@ export class PublicWorld {
     const now = this.now();
     const skew = chain.clockSkewMs();
     const fresh = now - readAt < CLOCK_READ_MS;
-    const latest = skew === 0 ? Infinity : now + (skew < 0 ? CHAIN_PASS_MS : SLOWEST_PASS_MS);
+    const latest = skew === 0 ? Infinity : now + (skew < 0 && chainMs - chain.time(now) < CATCH_UP_NEAR_MS ? CHAIN_PASS_MS : SLOWEST_PASS_MS);
     return Math.max(Math.min(chainMs - skew, latest), now + (fresh ? CHAIN_PASS_MS : wait));
   }
 
