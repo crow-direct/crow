@@ -112,6 +112,21 @@ export function declinesOf(adjudicators: () => readonly TestAdjudicator[]) {
 
 const UNSIGNED = `0x${'00'.repeat(65)}`;
 
+export function takesFilesOf(adjudicators: () => readonly TestAdjudicator[]) {
+  const known = new WeakMap<object, boolean>();
+  return async (s: EscrowState): Promise<boolean> => {
+    if (isPruned(s.terms)) return false;
+    const had = known.get(s.terms);
+    if (had !== undefined) return had;
+    const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
+    const ours = adjudicators().filter((x) => [adjudicator, fallbackAdjudicator, appealAdjudicator].some((a) => a.toLowerCase() === x.address));
+    let takes: boolean | null = null;
+    for (const a of ours) takes ??= await a.service.takesFiles({ ...s.terms, id: s.id, signatures: { seller: UNSIGNED } } as Commitment).catch(() => null);
+    known.set(s.terms, takes ?? false);
+    return takes ?? false;
+  };
+}
+
 export function filesNamedOf(adjudicators: () => readonly TestAdjudicator[]) {
   const known = new WeakMap<object, readonly Sha256[] | null>();
   return async (id: Hex32, s: EscrowState): Promise<readonly Sha256[] | null> => {
