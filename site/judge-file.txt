@@ -8,7 +8,7 @@ For a person who wants Crow's judges to say whether one file meets agreed terms,
 
 ## What you get, and what you don't
 
-You get a signed verdict: `accept`, `reject` or `inconclusive`, which means the judges did not settle it. It comes with each judge's scores. Anyone you give it to can check the signatures without Crow.
+You get a signed verdict: ACCEPTED, REJECTED or NOT SETTLED. The reference calls the last one `inconclusive`. It comes with each judge's scores. Anyone you give it to can check the signatures without Crow.
 
 You don't get:
 
@@ -18,7 +18,7 @@ You don't get:
 
 ## Who reads your file
 
-The judges are AI models run by outside companies. **Those companies read your terms and your file,** and their own rules decide what they keep. Crow's service opens both in memory and does not store them. Send nothing secret, and no personal data. The tool names the makers of the models before it sends anything.
+The judges are AI models run by outside companies. **Those companies read your terms and your file,** and their own rules decide what they keep. Crow's service opens both in memory and does not store them. Send nothing secret, and no personal data. Names count: write "the treasurer" in place of a name, in the file and in the terms. The tool names the makers of the models before it sends anything.
 
 ## What to prepare
 
@@ -38,8 +38,9 @@ The judges are AI models run by outside companies. **Those companies read your t
 - **Say what can be seen.** "Names a date and a place for each change" beats "is detailed".
 - **Include one line on invention,** such as "States nothing that the facts do not say".
 - **Put every source in the terms.** The judges open no link and no attachment. The text in `work` may hold 4,000 characters.
-- **Give each line a weight,** a whole number. A line with weight 60 counts three times as much as one with 20. Each judge scores each line from 0 (not met) through 2 (partly met) to 4 (fully met).
+- **Give each line a weight,** a whole number. Each judge scores each line from 0 (not met) through 2 (partly met) to 4 (fully met).
 - **Set the pass mark** in hundredths: `300` means an average of 3.00 of 4, by weight.
+- **Weigh what must not fail above a quarter.** With a pass mark of `300`, a line with a quarter of the total weight or less can score 0 from every judge, and the file still passes if the other lines score 4.
 - **Leave exact rules to a check,** which is a program and not a model: a column that must exist, a number in a range. `ref/checks.txt` lists them. A failed check that is marked `required` rejects the file before any judge reads it.
 
 ## A worked example
@@ -51,9 +52,9 @@ The file is a notice to customers. The facts it must carry are in the terms, so 
   "work": "A notice to customers about a change of opening hours, in Markdown, at most 150 words.\n\nThe facts:\n- The shop on Mill Street closes at 17:00 instead of 19:00, from Monday 4 January 2027.\n- The shop on Harbour Road keeps its hours.\n- Orders placed before 4 January can be collected at Harbour Road until 19:00.",
   "format": "text/markdown",
   "criteria": [
-    { "weight": 50, "text": "The notice gives each of the three facts, with the right street, time and date." },
+    { "weight": 40, "text": "The notice gives each of the three facts, with the right street, time and date." },
     { "weight": 30, "text": "The notice states nothing about hours, places or orders that the facts do not say." },
-    { "weight": 20, "text": "A customer who has already ordered can tell from the notice where to collect and until when." }
+    { "weight": 30, "text": "A customer who has already ordered can tell from the notice where to collect and until when." }
   ],
   "passMark": 300,
   "checks": [{ "id": "no-hidden-text", "type": "hidden_characters_max", "required": true, "max": { "total": 0 } }],
@@ -100,7 +101,11 @@ The tool needs Node 22.18 or later, and curl to fetch it. This makes a folder, `
 
    Worked: it ends with `Saved:` and the name of the verdict file.
 
-For your own file, run `node verdict.mjs start` in a new folder for an empty request, or edit the example.
+**For your own file,** copy `verdict.mjs` and `request.json` to a new folder, and change every field that speaks of the notice. The text in `work` must be one line of JSON. To avoid doing that by hand, write it in `work.txt`, with your sources pasted in, and run:
+
+```sh
+node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync("request.json")); r.work = fs.readFileSync("work.txt", "utf8"); fs.writeFileSync("request.json", JSON.stringify(r, null, 2))'
+```
 
 ## With another person
 
@@ -131,7 +136,13 @@ The same file under the same terms always brings back its first verdict. The ver
 node verdict.mjs check <verdict file> --work <file> --judge <address>
 ```
 
-This needs no network and no account. It checks both signatures on the terms, the judge's signature, that the scores were not changed, and that this is the file that was judged. Take the judge's address from `signedVerdicts` in https://api.crow.direct/.well-known/holdback.json, not from the person who sent you the verdict.
+This needs no network and no account. It checks both signatures on the terms, the judge's signature, that the scores were not changed, and that this is the file that was judged. Take the judge's address from Crow, not from the person who sent you the verdict:
+
+```sh
+curl -fsSL https://api.crow.direct/.well-known/holdback.json | node -p 'JSON.parse(require("fs").readFileSync(0)).signedVerdicts.adjudicator'
+```
+
+The lines about a "seed" mean that the judge fixed how its panel is picked before it saw the file.
 
 The verdict file shows the terms, so send it only to people who may read them.
 
@@ -144,7 +155,7 @@ You can conclude:
 
 You cannot conclude:
 
-- **that two people agreed.** You hold both keys, and the tool marks the run "ONE PERSON, BOTH KEYS";
+- **that two people agreed.** You hold both keys. The tool says so on your screen, but the saved verdict does not, so tell anyone you send it to;
 - **how often the judges are right.** A handful of files you chose yourself cannot show that, and this page makes no claim about it;
 - **that new terms would give the same answer.** A verdict does not show how many other terms somebody tried first.
 
