@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CHECK_TYPES, MAX_PRICE_UNITS } from '../apps/test-agents/src/buyer-rules.ts';
 import { readWorkTemplate, type WorkTemplate } from '../examples/setup-work-api.ts';
-import { runChecks, UntrustedData, validateCheck, validateTerms, type JudgmentCheck } from '../packages/judgment/src/index.ts';
+import { filesWindowSec, runChecks, UntrustedData, validateCheck, validateTerms, type JudgmentCheck } from '../packages/judgment/src/index.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const root = new URL('..', import.meta.url).pathname;
@@ -350,6 +350,19 @@ expect(tool('terms', 'mine.json').stdout).toMatch(/time: steps in t_ms: 5 to 50\
     };
     const FILES_MATCH = 'Template: the rules are those of the published with-files.json.';
     const listed = (o: J) => o.checks[0].schema.properties.files.properties.files;
+
+    it("the page's own commands write its three files, and its deadlines leave the judges time for the files", () => {
+      const filesPage = readFileSync(join(root, 'site/robot-files.txt'), 'utf8');
+      writeFileSync(join(dir, 'robot-files.txt'), filesPage);
+      const extract = /^for f in with-files\.json .*$/m.exec(filesPage)![0];
+      expect(spawnSync('sh', ['-c', extract], { cwd: dir, encoding: 'utf8' }).status).toBe(0);
+      const same = (name: string) => readFileSync(join(dir, name), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+      for (const name of ['with-files.json', 'api.mjs', 'seller.json']) expect(same(name), name).toBe(source(name).split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+      const { timing, template, disclosure } = JSON.parse(readFileSync(join(dir, 'seller.json'), 'utf8'));
+      const { maxBytes } = JSON.parse(source('with-files.json')).checks.find((c: J) => c.id === 'files');
+      expect({ template, disclosure }).toEqual({ template: 'with-files.json', disclosure: 'public' });
+      for (const name of ['judgeWithinSec', 'fallbackWithinSec']) expect(timing[name]).toBeGreaterThanOrEqual(filesWindowSec(maxBytes));
+    });
 
     it('is signed.json with one more check, which the library accepts', () => {
       const { checks } = filesOffer();

@@ -28,7 +28,7 @@ Both fit the example run the tool makes, so you can try them unchanged.
 - `node robot-run.mjs example` writes `run.json`: a computed run of a two-joint arm, marked `simulated`.
 - `node robot-run.mjs sign run.json` makes a recorder key in `recorder.key.pem` if there is none, signs the run, writes `delivery.json` and prints the key's fingerprint. Keep the key file secret. It is not your payment key.
 - `node robot-run.mjs show delivery.json` checks the signature and measures each series: first, last, lowest and highest value, and the largest change between two samples. It works on a file you bought too. Every line that starts with `| ` repeats the file's own words; the tool worked out the rest. Exit 1 means: do not rely on this file.
-- `node robot-run.mjs terms my-run.json` prints a template, or an offer `take.mjs` printed, in plain words, with each check in full at the end. It names the published template whose rules the checks have, or says that they match none. Exit 1 means there is one of these to read:
+- `node robot-run.mjs terms my-run.json` prints a template, or an offer `take.mjs` printed, in plain words, with each check in full at the end. It names the published template whose rules the checks have, or says that they match none. Besides the two here, it knows `with-files.json`, for a run with separate files. Exit 1 means there is one of these to read:
   - **WARNING:** a rule was changed, dropped or added, and what that allows.
   - **LOOSER:** the rule is there, but its number lets more through than the template's, such as a larger tolerance or a longer gap.
 
