@@ -67,7 +67,7 @@ Work in a new folder with fresh copies of the tool and the templates, so the pra
 
 1. Copy `signed.json` to `my-run.json` and edit it, as "Change them for your run" in robot-terms.txt says. Put in your key's fingerprint, the order number and the buyer's limits. The table under "Agree the checks" in the buyer's page says which check holds each line of the order.
 2. Set `price` for the whole run in base units: `"25000000"` is 25.00 tUSDC. One deal has one price. To sell ten runs, make ten deals. The buyer pays the judge's fee on top, 1.00 tUSDC today, so leave room for it under the buyer's limit.
-3. Print the terms and read them with whoever can decide for your lab, the licence lines above all. They are a draft that no lawyer has reviewed.
+3. Print the terms and read them with whoever can decide for your lab, the licence lines above all. Buyers see the same print, so clear each WARNING or be ready to explain it. They are a draft that no lawyer has reviewed.
 
    ```sh
    node robot-run.mjs terms my-run.json
@@ -111,6 +111,7 @@ In a real deal a failed check refunds the price to the buyer, and you cannot del
 | What you see | What to do |
 | --- | --- |
 | `fingerprint differs from the terms` | You signed with another key, or left the old fingerprint in. Copy the one `sign` printed |
+| A failure in `start-end` | Put your run's length, start and end there, and the latest time in `t_ms` |
 | `message: differs from the value at jsonEquals` | `run` was edited after signing. Sign again |
 | A failure in `record` | The line names the field. Make `run.json`, the description and the check agree |
 | `RefusedByBuyer` in `first-deal` | Crow's test buyer takes `practice.json`, not `signed.json` |
