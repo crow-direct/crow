@@ -106,6 +106,7 @@ export function sweepParts(path: string): void {
 }
 
 export function runsHere(metaUrl: string): boolean {
+  if (Object.hasOwn(globalThis, 'crowEntry')) return false;
   const script = process.argv[1];
   return Boolean(script) && kindAt(script!) !== 'none' && realpathSync.native(script!) === realpathSync.native(fileURLToPath(metaUrl));
 }
