@@ -1,8 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,53 +8,26 @@ import { startSimWorld, testAccount } from '@holdback/operator';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { checkDelivery } from './check-delivery.ts';
-import { openFiles } from './open-files.ts';
-import { filesIn, LEAST_WINDOW_SEC, packFolder, planLines, uploadLink } from './pack-files.ts';
+import { lockedStore, openFrom, packWithOwner, STORE, type PackOver } from './files-store-kit.ts';
+import { filesIn, LEAST_WINDOW_SEC, planLines, uploadLinks } from './pack-files.ts';
+import { linksFor, main as linksMain, presign } from './upload-links.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const STORE = 'https://files.example.com/deal-42/';
-const LINK = 'https://files.example.com/deal-42/?grant=s3cret';
 const root = mkdtempSync(join(tmpdir(), 'files-commands-'));
 let n = 0;
 let at: string;
-beforeEach(() => {
-  at = join(root, String(++n));
-  mkdirSync(at);
-});
-
-const held = new Map<string, Buffer>();
-const puts: string[] = [];
-let failPuts = 0;
-let grant = 's3cret';
-const server: Server = createServer(async (req, res) => {
-  const url = new URL(req.url!, 'http://store');
-  const answer = (status: number, body?: Buffer) => void res.writeHead(status).end(body);
-  if (req.method === 'GET') return held.has(url.pathname) ? answer(200, held.get(url.pathname)) : answer(404);
-  if (req.method !== 'PUT') return answer(405);
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  const body = Buffer.concat(chunks);
-  puts.push(url.pathname);
-  if (url.searchParams.get('grant') !== grant) return answer(403);
-  if (failPuts > 0) return (failPuts--, answer(503));
-  if (held.has(url.pathname)) return answer(409);
-  if (createHash('sha256').update(body).digest('hex') !== url.pathname.split('/').at(-1)) return answer(400);
-  held.set(url.pathname, body);
-  answer(201);
-});
-await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-const viaLocal = ((input: string, init?: RequestInit) => fetch(input.replace('https://files.example.com', local), init)) as typeof fetch;
+const store = await lockedStore();
+const { held, puts } = store;
+const viaLocal = store.fetch;
 afterAll(() => {
-  server.close();
+  store.close();
   rmSync(root, { recursive: true, force: true });
 });
 beforeEach(() => {
-  held.clear();
-  puts.length = 0;
-  failPuts = 0;
-  grant = 's3cret';
+  at = join(root, String(++n));
+  mkdirSync(at);
+  store.reset();
 });
 
 const PHOTO = Buffer.from(Uint8Array.from({ length: 1_500_000 }, (_, i) => (i * i) & 0xff));
@@ -97,17 +67,9 @@ function dataFile(text = '{"order":7,"evidence":{"drone":"x"}}'): string {
   return path;
 }
 
-async function pack(over: Partial<Parameters<typeof packFolder>[0]> = {}) {
-  const said: string[] = [];
-  const o = { terms: join(at, 'terms.json'), folder: join(at, 'flight'), out: join(at, 'packed'), data: join(at, 'data.json'), links: [LINK], fetch: viaLocal, say: (l: string) => void said.push(l), now, waitMs: 1, ...over };
-  return { code: await packFolder(o), said: said.join('\n') };
-}
+const pack = (over: PackOver = {}) => packWithOwner(at, store, now, over);
 const ready = () => [termsFile(), dataFile(), folder()];
-async function open(over: Partial<Parameters<typeof openFiles>[0]> = {}) {
-  const said: string[] = [];
-  const code = await openFiles({ terms: join(at, 'terms.json'), delivery: join(at, 'packed/delivery.json'), folder: join(at, 'got'), fetch: viaLocal, say: (l) => void said.push(l), waitMs: 1, ...over });
-  return { code, said: said.join('\n') };
-}
+const open = (over: Parameters<typeof openFrom>[2] = {}) => openFrom(at, store, over);
 const sameAsSent = (dir: string) => {
   for (const [path, body] of Object.entries(FILES)) expect(readFileSync(join(dir, path)).equals(body), path).toBe(true);
 };
@@ -125,15 +87,15 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     expect(statSync(join(at, 'packed/delivery.json')).mode & 0o077).toBe(0);
     expect((await open()).code).toBe(0);
     sameAsSent(join(at, 'got'));
-    expect(readdirSync(at).sort()).toEqual(['data.json', 'flight', 'got', 'packed', 'terms.json']);
+    expect(readdirSync(at).sort()).toEqual(['data.json', 'flight', 'got', 'links.txt', 'packed', 'terms.json']);
   });
 
   it('never says or stores the secret in the upload link', async () => {
     ready();
-    grant = 'ended';
+    store.grant = 'ended';
     const failed = await pack().catch((e: Error) => ({ code: 2, said: e.message }));
     expect(failed.said).toContain('files.example.com refused a piece (status 403)');
-    grant = 's3cret';
+    store.grant = 's3cret';
     const { said } = await pack();
     for (const text of [failed.said, said, readFileSync(join(at, 'packed/uploaded.txt'), 'utf8'), readFileSync(join(at, 'packed/delivery.json'), 'utf8')]) expect(text).not.toContain('s3cret');
   });
@@ -154,7 +116,7 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
 
   it('tries again when the store is busy, and takes "already held" as sent', async () => {
     ready();
-    failPuts = 3;
+    store.failPuts = 3;
     expect((await pack()).code).toBe(0);
     rmSync(join(at, 'packed/uploaded.txt'));
     expect((await pack()).code).toBe(0);
@@ -185,12 +147,12 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
 
   it('leaves the upload to the seller when it has no link, then checks it', async () => {
     ready();
-    const first = await pack({ links: [] });
+    const first = await pack({ links: 'none' });
     expect(first.code).toBe(2);
-    expect(first.said).toContain('No upload link is set');
+    expect(first.said).toContain('Next: send ');
     expect(puts).toEqual([]);
     for (const hex of readdirSync(join(at, 'packed/pieces'))) held.set(`/deal-42/${hex}`, readFileSync(join(at, 'packed/pieces', hex)));
-    expect((await pack({ links: [] })).code).toBe(0);
+    expect((await pack({ links: 'none' })).code).toBe(0);
   });
 
   it('says so when another check in the terms refuses the delivery', async () => {
@@ -200,6 +162,8 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     const { code, said } = await pack();
     expect(code).toBe(1);
     expect(said).toContain('The required check order fails');
+    expect(said).toContain('Nothing was uploaded.');
+    expect(puts).toEqual([]);
     expect(said).not.toContain('Ready.');
   });
 
@@ -219,7 +183,7 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     expect(puts).toEqual([]);
   });
 
-  it.each<[string, () => Partial<Parameters<typeof packFolder>[0]>, RegExp]>([
+  it.each<[string, () => PackOver, RegExp]>([
     ['deliverBy has passed', () => ({ now: () => T }), /deliverBy .* has passed/],
     ['the output is inside the folder', () => ({ out: join(at, 'flight/packed') }), /inside the folder to pack/],
     ['the output is another folder', () => (mkdirSync(join(at, 'packed')), {}), /was not made by this command/],
@@ -227,8 +191,10 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     ['a name has a space', () => (writeFileSync(join(at, 'flight/a b.txt'), 'x'), {}), /a b\.txt: a path is relative/],
     ['an entry is a link', () => (symlinkSync('/etc/hosts', join(at, 'flight/hosts')), {}), /hosts is a link/],
     ['the data already holds a list', () => (dataFile('{"order":7,"evidence":{"files":1}}'), {}), /already holds something/],
-    ['the data holds a number JSON rounds', () => (dataFile('{"order":7,"t_ns":1797410587123456789}'), {}), /t_ns.*write it as a string/],
-    ['the upload link is not https', () => ({ links: ['http://files.example.com/x/'] }), /must be https/],
+    ['the data holds a number JSON rounds', () => (dataFile('{"order":7,"t_ns":1797410587123456789}'), {}), /cannot keep the number 1797410587123456789 at "t_ns" exactly/],
+    ['an upload link is not https', () => ({ links: (name) => `http://files.example.com/x/${name}` }), /must be https/],
+    ['an upload link names no piece', () => ({ links: () => STORE }), /must end in the name of a piece/],
+    ['a piece has no upload link', () => ({ links: (name) => `${STORE}${'0'.repeat(56)}${name.slice(0, 8)}` }), /no link to files\.example\.com for 3 of the pieces/],
   ])('refuses when %s', async (_name, change, message) => {
     ready();
     await expect(pack(change())).rejects.toThrow(message);
@@ -237,7 +203,7 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
 
   it('refuses to send a packed folder for files that changed since', async () => {
     ready();
-    await pack({ links: [] });
+    await pack({ links: 'none' });
     writeFileSync(join(at, 'flight/log/flight.csv'), 't_ms,alt\n0,2\n');
     await expect(pack()).rejects.toThrow(/are not the ones packed/);
     expect(puts).toEqual([]);
@@ -248,11 +214,50 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     const found = filesIn(dir);
     expect(found.left).toEqual(['.DS_Store']);
     expect(planLines(found).join('\n')).toContain('judgeWithinSec 120');
+    for (const path of Object.keys(FILES)) expect(planLines(found).join('\n')).toContain(path);
   });
 
-  it('keeps the query of an upload link after the piece name', () => {
-    expect(uploadLink(LINK).url('ab')).toBe('https://files.example.com/deal-42/ab?grant=s3cret');
-    for (const bad of ['x', 'https://u:p@files.example.com/a/', 'https://files.example.com/a', 'https://files.example.com/a/#b']) expect(() => uploadLink(bad), bad).toThrow();
+  it('signs links as Amazon documents them, one for each name, and refuses any other name', () => {
+    const example = { keyId: 'AKIAIOSFODNN7EXAMPLE', secret: ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/'), region: 'us-east-1', at: new Date('2013-05-24T00:00:00Z'), expiresSec: 86_400 };
+    expect(presign('GET', 'https://examplebucket.s3.amazonaws.com/test.txt', {}, example)).toMatch(/X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404$/);
+    const name = 'ab'.repeat(32);
+    const [link] = linksFor(`${name}\n`, STORE, example);
+    expect(uploadLinks(link!)).toMatchObject([{ host: 'files.example.com', target: STORE, hex: name, headers: { 'x-amz-checksum-sha256': Buffer.from(name, 'hex').toString('base64') } }]);
+    for (const bad of ['', '../other', `${name}\n${name}`, name.toUpperCase()]) expect(() => linksFor(bad, STORE, example), bad).toThrow(/names file/);
+    for (const bad of ['http://a.example/b/', 'https://a.example/b', 'https://a.example/b/../c/', 'https://a.example/b/?x=1/', 'https://a.example/']) expect(() => linksFor(name, bad, example), bad).toThrow(/folder address/);
+  });
+
+  it('makes links only with keys from the environment', () => {
+    writeFileSync(join(at, 'pieces.txt'), 'ab'.repeat(32));
+    const run = (env: Record<string, string>, ...more: string[]) => linksMain([join(at, 'pieces.txt'), STORE, ...more], env);
+    expect(run({})).toBe(2);
+    expect(run({ HOLDBACK_STORE_KEY_ID: 'id', HOLDBACK_STORE_SECRET: 'k' })).toBe(0);
+    expect(run({ HOLDBACK_STORE_KEY_ID: 'id', HOLDBACK_STORE_SECRET: 'k' }, '--hours', '169')).toBe(2);
+  });
+
+  it.each([['1.50'], ['1e3'], ['-0.25'], ['0.000001'], ['12345678.125'], ['0']])('keeps the number %s in --data', async (number) => {
+    ready();
+    dataFile(`{"order":7,"n":${number}}`);
+    expect((await pack({ links: 'none' })).said).toContain('Next: send');
+    expect(JSON.parse(readFileSync(join(at, 'packed/delivery.json'), 'utf8')).n).toBe(Number(number));
+  });
+
+  it('keeps a delivery file the seller signed by hand, when it runs without --data', async () => {
+    ready();
+    await pack({ links: 'none' });
+    const file = join(at, 'packed/delivery.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), signature: 'x' }));
+    await expect(pack()).rejects.toThrow(/does not hold what .* holds now, so nothing was sent/);
+    expect((await pack({ data: undefined as never })).code).toBe(0);
+    expect(JSON.parse(readFileSync(file, 'utf8')).signature).toBe('x');
+  });
+
+  it('cleans up the opened files a stopped run left, and nothing else', async () => {
+    ready();
+    await pack();
+    for (const name of ['got.part-Ab12Cd', 'got.part-notes', 'other.part-Ab12Cd']) mkdirSync(join(at, name));
+    expect((await open()).code).toBe(0);
+    expect(readdirSync(at).filter((f) => f.includes('.part-')).sort()).toEqual(['got.part-notes', 'other.part-Ab12Cd']);
   });
 
   it('gives the buyer nothing until every piece is there, then fetches only the rest', async () => {
@@ -262,7 +267,7 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     held.delete(path);
     const first = await open();
     expect(first.code).toBe(2);
-    expect(first.said).toContain('1 of 3 pieces did not arrive (no store holds a piece)');
+    expect(first.said).toContain('no store holds 1 of them');
     expect(existsSync(join(at, 'got'))).toBe(false);
     held.clear();
     held.set(path, body);
@@ -302,7 +307,7 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
 
   it('check-delivery says the files are not known instead of calling the delivery rejected', async () => {
     ready();
-    await pack({ links: [] });
+    await pack({ links: 'none' });
     const r = checkDelivery({ terms: join(at, 'terms.json'), file: join(at, 'packed/delivery.json') });
     expect(r.exitCode).toBe(2);
     expect(r.lines[0]).toContain('Result: not known');

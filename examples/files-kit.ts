@@ -1,4 +1,7 @@
-import { closeSync, lstatSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canonicalKeccak } from '@holdback/core';
 import { filesChecks, type FilesCheck, type JudgmentAcceptance } from '@holdback/judgment';
 import { plain } from '@holdback/testkit';
 
@@ -12,6 +15,7 @@ export interface FileTerms {
   check: FilesCheck;
   format: string;
   timing: Record<string, unknown>;
+  dealHash: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -44,7 +48,8 @@ export function readFileTerms(path: string): FileTerms {
   if (!Array.isArray(checks) || !checks.every(isRecord) || !isRecord(timing) || !isRecord(deliverable)) throw new Stop(`${plain(path)} is not a deal's terms: it needs acceptance.deterministicChecks, deliverable and timing`);
   const [check] = filesChecks((acceptance as unknown as JudgmentAcceptance).deterministicChecks);
   if (!check) throw new Stop(`${plain(path)} has no files_present check, so these terms take no separate files`);
-  return { acceptance: acceptance as unknown as JudgmentAcceptance, check, format: String(deliverable['format']), timing };
+  const { id: _id, signatures: _signatures, adjudicatorAcceptance: _accepted, ...signed } = terms as Record<string, unknown>;
+  return { dealHash: canonicalKeccak(signed), acceptance: acceptance as unknown as JudgmentAcceptance, check, format: String(deliverable['format']), timing };
 }
 
 export function kindAt(path: string): 'none' | 'folder' | 'other' {
@@ -82,3 +87,25 @@ export async function eachAtOnce<T>(items: readonly T[], work: (item: T) => Prom
 export const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const count = (n: number) => n.toLocaleString('en-US');
 export const hexOf = (id: string) => id.slice('sha256:'.length);
+
+export function realOf(path: string): string {
+  const parent = dirname(path);
+  if (kindAt(path) === 'none') return parent === path ? path : join(realOf(parent), basename(path));
+  return realpathSync.native(path);
+}
+
+export const partOf = (path: string) => `${path}.part-`;
+
+export function sweepParts(path: string): void {
+  const parent = dirname(path);
+  if (kindAt(parent) !== 'folder') return;
+  const stem = partOf(basename(path));
+  for (const name of readdirSync(parent)) {
+    if (name.startsWith(stem) && /^[A-Za-z0-9]{6}$/.test(name.slice(stem.length)) && kindAt(join(parent, name)) === 'folder') rmSync(join(parent, name), { recursive: true });
+  }
+}
+
+export function runsHere(metaUrl: string): boolean {
+  const script = process.argv[1];
+  return Boolean(script) && kindAt(script!) !== 'none' && realpathSync.native(script!) === realpathSync.native(fileURLToPath(metaUrl));
+}

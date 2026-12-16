@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { appendFileSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { packedPathFault, packFiles, sha256, type FileSource, type PackedList } from '@holdback/core/crypto';
-import { fileListIn, FilesFetch, filesProblem, filesWindowSec, httpsFileStore, type FilesResult } from '@holdback/judgment';
+import { fileListIn, FILES_LIMITS, FilesFetch, filesProblem, filesWindowSec, hasRepeatedKey, httpsFileStore, type FilesResult } from '@holdback/judgment';
 import { plain } from '@holdback/testkit';
-import { checkDelivery } from './check-delivery.ts';
-import { command, isMain } from './entry.ts';
-import { count, eachAtOnce, hexOf, kindAt, pause, readFileTerms, Stop, textOf, writeNew, type FileTerms } from './files-kit.ts';
+import { checkDelivery, UsageError } from './check-delivery.ts';
+import { command } from './entry.ts';
+import { count, eachAtOnce, hexOf, kindAt, partOf, pause, readFileTerms, realOf, runsHere, Stop, sweepParts, textOf, writeNew, type FileTerms } from './files-kit.ts';
 import { helpAsked } from './help.ts';
 
 export const PIECE_BYTES = 1_048_576;
@@ -20,11 +21,12 @@ const usageOf = (me: string) =>
   [
     'pack-files: packs a folder of files for a deal whose terms carry a files_present check. It encrypts them, uploads them, fetches them back as the adjudicator will, and writes the delivery file.',
     `usage: ${me} plan <folder> [<terms.json>]`,
-    `       ${me} <terms.json> <folder> <new output folder> [--data <work.json>]`,
-    '  plan says what the terms must allow, before you sign. --data is the JSON the file list is added to.',
-    '  HOLDBACK_UPLOAD_LINKS holds one upload link per store, split by spaces. A link is a password: set it in the environment only. Without one, upload the pieces yourself and run the command again.',
-    '  Exit 0: deliver the file. 1: the checks refuse it. 2: not ready. A second run carries on where the first stopped.',
-    `example: ${me} terms.json flight-42 flight-42-packed --data flight-log.json`,
+    `       ${me} <terms.json> <folder> <output folder> [--data <work.json>] [--links <links file>] [--reference <file>]...`,
+    '  plan says what the terms must allow and names each file it will pack, before you sign. --data is the JSON the file list is added to.',
+    '  The first run packs and writes pieces.txt, the names to upload. Send pieces.txt to the owner of the store: it holds no key. The owner answers with a file of upload links, one per piece (examples/upload-links.ts).',
+    '  The second run, with --links, uploads the pieces and checks them. Anyone who has a link can upload that one piece with it, so keep the links file private.',
+    '  Exit 0: deliver the file. 1: the checks refuse it. 2: not ready. A later run carries on where the last one stopped.',
+    `example: ${me} terms.json flight-42 flight-42-packed --data flight-log.json --links links.txt`,
   ].join('\n');
 
 export interface PackOptions {
@@ -32,7 +34,8 @@ export interface PackOptions {
   folder: string;
   out: string;
   data?: string;
-  links?: readonly string[];
+  links?: string;
+  references?: string[];
   fetch?: typeof fetch;
   say?: (line: string) => void;
   now?: () => number;
@@ -91,7 +94,14 @@ export function fitProblems(found: Pick<FolderFiles, 'files' | 'bytes'>, { accep
   return out;
 }
 
+export function overLimit({ files, bytes }: Pick<FolderFiles, 'files' | 'bytes'>): string | undefined {
+  if (bytes <= FILES_LIMITS.maxBytes && files.length <= FILES_LIMITS.maxFiles) return undefined;
+  return `${count(files.length)} files, ${count(bytes)} bytes: an adjudicator takes at most ${count(FILES_LIMITS.maxFiles)} files and ${count(FILES_LIMITS.maxBytes)} bytes in one deal. Split the work into more deals, or put small files in one archive`;
+}
+
 export function planLines(found: FolderFiles): string[] {
+  const over = overLimit(found);
+  if (over) return [`${over}.`];
   const sec = Math.max(LEAST_WINDOW_SEC, filesWindowSec(found.bytes));
   return [
     `${count(found.files.length)} files, ${count(found.bytes)} bytes. Agree at least this in the terms:`,
@@ -99,6 +109,8 @@ export function planLines(found: FolderFiles): string[] {
     `  judgeWithinSec ${sec} (deliverBy to judgeBy)`,
     `  fallbackWithinSec ${sec} (judgeBy to fallbackBy)`,
     'A larger maxBytes needs longer times: run this with the terms file before you sign.',
+    'It packs these files. Check that none is private, such as a key:',
+    ...found.files.map((f) => `  ${f.path} (${count(f.bytes)} bytes)`),
     ...leftLines(found),
   ];
 }
@@ -127,43 +139,62 @@ export function putList(document: unknown, pointer: string, list: PackedList): u
   return root;
 }
 
+function decimal(text: string): string | undefined {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!m) return undefined;
+  const digits = `${m[2]}${m[3] ?? ''}`.replace(/^0+/, '');
+  const kept = digits.replace(/0+$/, '');
+  return kept === '' ? '0' : `${m[1]}${kept}e${Number(m[4] ?? 0) - (m[3] ?? '').length + digits.length - kept.length}`;
+}
+
 function dataOf(path: string): unknown {
   const text = textOf(path);
   const keepNumber = (key: string, value: unknown, context?: { source?: string }) => {
-    if (typeof value === 'number' && !Number.isSafeInteger(value) && /^-?\d+$/.test(context?.source ?? '')) throw new Stop(`${plain(path)}: the number ${context!.source!.slice(0, 40)} at "${plain(key)}" is too large for JSON to keep exactly; write it as a string`);
+    const source = context?.source;
+    if (typeof value === 'number' && (source === undefined || decimal(source) !== decimal(String(value)))) throw new Stop(`${plain(path)}: JSON cannot keep the number ${(source ?? '').slice(0, 40)} at "${plain(key)}" exactly. Write it as a string`);
     return value;
   };
+  let data: unknown;
   try {
-    return JSON.parse(text, keepNumber as (key: string, value: unknown) => unknown);
+    data = JSON.parse(text, keepNumber as (key: string, value: unknown) => unknown);
   } catch (e) {
     throw e instanceof Stop ? e : new Stop(`${plain(path)} is not a JSON file`);
   }
+  if (hasRepeatedKey(text)) throw new Stop(`${plain(path)} names the same key twice in one object, so one value would be lost: rename or remove one`);
+  return data;
 }
 
 export interface UploadLink {
   host: string;
   target: string;
-  url(hex: string): string;
+  hex: string;
+  url: string;
+  headers: Record<string, string>;
 }
 
-export function uploadLink(text: string): UploadLink {
-  let u: URL;
-  try {
-    u = new URL(text);
-  } catch {
-    throw new Stop('HOLDBACK_UPLOAD_LINKS holds something that is not a web address');
-  }
-  if (u.protocol !== 'https:' || u.username || u.password || u.hash || !u.pathname.endsWith('/')) throw new Stop(`the upload link for ${plain(u.host)} must be https, with no login, and its path must end in "/"`);
-  return { host: u.host, target: `${u.origin}${u.pathname}`, url: (hex) => `${u.origin}${u.pathname}${hex}${u.search}` };
+export function uploadLinks(text: string): UploadLink[] {
+  return text.split(/\s+/).filter(Boolean).map((line, i) => {
+    let u: URL;
+    try {
+      u = new URL(line);
+    } catch {
+      throw new Stop(`link ${i + 1} in the links file is not a web address`);
+    }
+    const [, target, hex] = /^(.*\/)([0-9a-f]{64})$/.exec(`${u.origin}${u.pathname}`) ?? [];
+    if (u.protocol !== 'https:' || u.username || u.password || u.hash || !target || !hex) throw new Stop(`link ${i + 1} in the links file must be https, with no login, and its path must end in the name of a piece`);
+    const signed = (u.searchParams.get('X-Amz-SignedHeaders') ?? '').split(';');
+    const checksum: Record<string, string> = signed.includes('x-amz-checksum-sha256') ? { 'x-amz-checksum-sha256': Buffer.from(hex, 'hex').toString('base64') } : {};
+    return { host: u.host, target, hex, url: u.href, headers: { 'content-type': 'application/octet-stream', ...checksum } };
+  });
 }
 
-async function upload(link: UploadLink, hex: string, piece: Uint8Array, send: typeof fetch, waitMs: number): Promise<void> {
+async function upload(link: UploadLink, piece: Uint8Array, send: typeof fetch, waitMs: number): Promise<void> {
   let last = 'no answer';
   for (let attempt = 1; attempt <= UPLOAD_TRIES; attempt++) {
     if (attempt > 1) await pause(waitMs * 2 ** (attempt - 2));
     let res: Response;
     try {
-      res = await send(link.url(hex), { method: 'PUT', redirect: 'manual', headers: { 'content-type': 'application/octet-stream' }, body: Uint8Array.from(piece), signal: AbortSignal.timeout(UPLOAD_MS) });
+      res = await send(link.url, { method: 'PUT', redirect: 'manual', headers: link.headers, body: Uint8Array.from(piece), signal: AbortSignal.timeout(UPLOAD_MS) });
     } catch {
       last = 'no answer';
       continue;
@@ -171,7 +202,7 @@ async function upload(link: UploadLink, hex: string, piece: Uint8Array, send: ty
     await res.body?.cancel().catch(() => undefined);
     if (res.ok || res.status === 409 || res.status === 412) return;
     last = `status ${res.status}`;
-    if (res.status !== 408 && res.status !== 429 && res.status < 500) throw new Stop(`the store at ${plain(link.host)} refused a piece (${last}). The upload link may have ended or reached its limit. Ask for a new one, then run the same command again: it sends only what is missing`);
+    if (res.status !== 408 && res.status !== 429 && res.status < 500) throw new Stop(`the store at ${plain(link.host)} refused a piece (${last}). The links may have ended. Ask the store's owner for new ones, then run the same command again: it sends only what is missing`);
   }
   throw new Stop(`the store at ${plain(link.host)} did not take a piece after ${UPLOAD_TRIES} tries (${last}). Run the same command again: it sends only what is missing`);
 }
@@ -186,10 +217,14 @@ async function packInto(out: string, found: FolderFiles, terms: FileTerms, data:
   const document = data === undefined ? undefined : dataOf(data);
   putList(structuredClone(document), terms.check.list, {} as PackedList);
   mkdirSync(dirname(out), { recursive: true });
-  const part = mkdtempSync(`${out}.part-`);
+  sweepParts(out);
+  const part = mkdtempSync(partOf(out));
   try {
     mkdirSync(join(part, 'pieces'), { mode: 0o700 });
     const list = await packFiles(found.files, { pieceBytes: PIECE_BYTES, put: async (id, piece) => writeNew(join(part, 'pieces', hexOf(id)), piece) });
+    if (!(await sameFiles(found, list))) throw new Stop('a file changed while it was being packed, so nothing was kept. Run this again when nothing writes to the folder');
+    writeNew(join(part, 'pieces.txt'), `${[...new Set(list.pieces)].map(hexOf).join('\n')}\n`);
+    writeNew(join(part, 'deal.txt'), `${terms.dealHash}\n`);
     writeNew(join(part, 'delivery.json'), `${JSON.stringify(putList(document, terms.check.list, list))}\n`);
     renameSync(part, out);
   } catch (e) {
@@ -207,52 +242,31 @@ async function sameFiles(found: FolderFiles, list: PackedList): Promise<boolean>
   return true;
 }
 
-async function lookBack(terms: FileTerms, text: string, send: typeof fetch, waitMs: number, readMs: number): Promise<Map<string, FilesResult> | string> {
+async function lookBack(terms: FileTerms, text: string, send: typeof fetch, waitMs: number, readMs: number): Promise<{ results: Map<string, FilesResult> } | { results: null; why: string; held: number; answered: boolean }> {
   const fetching = new FilesFetch(terms.acceptance.deterministicChecks, text);
   const read = httpsFileStore(send);
   for (let look = 1; ; look++) {
     const step = await fetching.advance(read, { readTimeoutMs: readMs, signal: new AbortController().signal });
-    if (step.kind === 'settled') return step.results;
-    if (look === LOOKS) return step.kind === 'no-answer' ? `a store the terms name does not serve a piece within ${readMs / 1000} s, the time an adjudicator gives it` : step.detail;
+    if (step.kind === 'settled') return { results: step.results };
+    if (look === LOOKS) return { results: null, held: fetching.taken, answered: step.kind !== 'no-answer', why: step.kind === 'no-answer' ? `a store the terms name does not serve a piece within ${readMs / 1000} s, the time an adjudicator gives it` : step.detail };
     await pause(waitMs);
   }
 }
 
-export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
-  const say = o.say ?? console.log;
-  const send = o.fetch ?? fetch;
-  const waitMs = o.waitMs ?? 2_000;
-  const terms = readFileTerms(o.terms);
-  const links = (o.links ?? []).map(uploadLink);
-  const out = resolve(o.out);
-  const found = filesIn(o.folder);
-  const source = realpathSync(o.folder);
-  const outParent = kindAt(dirname(out)) === 'none' ? dirname(out) : realpathSync(dirname(out));
-  if (`${join(outParent, basename(out))}${sep}`.startsWith(`${source}${sep}`)) throw new Stop('the output folder is inside the folder to pack: choose one outside it');
-  const problems = fitProblems(found, terms);
-  if (problems.length > 0) throw new Stop(`these terms do not fit these files, so nothing was packed or sent: ${problems.map(plain).join('. ')}`);
-  const deliverBy = Date.parse(String(terms.timing['deliverBy']));
-  if (!((o.now ?? Date.now)() < deliverBy)) throw new Stop(`deliverBy (${plain(String(terms.timing['deliverBy']))}) has passed, so nothing was packed or sent`);
+function sentIn(file: string): string[] {
+  return kindAt(file) === 'none' ? [] : readFileSync(file, 'utf8').split('\n').filter(Boolean);
+}
 
-  const deliveryFile = join(out, 'delivery.json');
-  const fresh = kindAt(out) === 'none';
-  if (fresh) await packInto(out, found, terms, o.data);
-  else if (kindAt(out) !== 'folder' || kindAt(deliveryFile) !== 'other') throw new Stop(`${plain(o.out)} is there already and was not made by this command: choose a new folder`);
-  const text = textOf(deliveryFile);
-  const list = fileListIn(terms.check, text);
-  if (!list.ok) throw new Stop(`${plain(deliveryFile)}: ${plain(list.error)}`);
-  if (!fresh && !(await sameFiles(found, list.value))) throw new Stop(`the files in ${plain(o.folder)} are not the ones packed in ${plain(o.out)}: pack them into a new folder`);
-  for (const line of leftLines(found)) say(line);
-  say(`${fresh ? 'Packed' : 'Already packed'}: ${count(list.value.files.length)} files, ${count(found.bytes)} bytes, in ${count(list.value.pieces.length)} encrypted pieces. ${plain(deliveryFile)} holds the key to them: send it only as the delivery.`);
-
-  if (links.length === 0 && fresh) {
-    say(`No upload link is set. Upload every file in ${plain(join(out, 'pieces'))}, under its own name, to a store the terms name, then run the same command again to check them.`);
-    return 2;
-  }
-  const sentFile = join(out, 'uploaded.txt');
-  for (const link of links) {
-    const sent = new Set(kindAt(sentFile) === 'none' ? [] : readFileSync(sentFile, 'utf8').split('\n'));
-    const due = [...new Set(list.value.pieces)].map(hexOf).filter((hex) => !sent.has(`${link.target}${hex}`));
+async function uploadAll(out: string, sentFile: string, list: PackedList, links: readonly UploadLink[], say: (line: string) => void, send: typeof fetch, waitMs: number): Promise<void> {
+  const names = [...new Set(list.pieces)].map(hexOf);
+  const stores = new Map<string, Map<string, UploadLink>>();
+  for (const link of links) stores.set(link.target, (stores.get(link.target) ?? new Map<string, UploadLink>()).set(link.hex, link));
+  for (const [target, byName] of stores) {
+    const sent = new Set(sentIn(sentFile));
+    const due = names.filter((hex) => !sent.has(`${target}${hex}`));
+    const host = new URL(target).host;
+    const without = due.filter((hex) => !byName.has(hex)).length;
+    if (without > 0) throw new Stop(`the links file has no link to ${plain(host)} for ${count(without)} of the pieces still to send. Send the store's owner ${plain(join(out, 'pieces.txt'))} and ask for one link per name`);
     await eachAtOnce(due, async (hex) => {
       let piece: Uint8Array;
       try {
@@ -261,19 +275,65 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
         throw new Stop(`piece ${hex} is gone from ${plain(out)}: pack the files into a new folder`);
       }
       if (sha256(piece) !== `sha256:${hex}`) throw new Stop(`piece ${hex} in ${plain(out)} was changed: pack the files into a new folder`);
-      await upload(link, hex, piece, send, waitMs);
-      appendFileSync(sentFile, `${link.target}${hex}\n`, { mode: 0o600 });
+      await upload(byName.get(hex)!, piece, send, waitMs);
+      appendFileSync(sentFile, `${target}${hex}\n`, { mode: 0o600 });
     });
-    say(`Uploaded to ${plain(link.host)}: ${count(due.length)} pieces now, ${count(list.value.pieces.length)} in all.`);
+    say(`Uploaded to ${plain(host)}: ${count(due.length)} pieces now, ${count(names.length)} in all.`);
   }
+}
 
-  const seen = await lookBack(terms, text, send, waitMs, o.readMs ?? ADJUDICATOR_READ_MS);
-  if (typeof seen === 'string') {
-    rmSync(sentFile, { force: true });
-    say(`Do not deliver yet: ${plain(seen)}. The stores are ${terms.check.stores.map(plain).join(' and ')}. Run the same command again: it sends every piece again and looks once more.`);
+export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
+  const say = o.say ?? console.log;
+  const send = o.fetch ?? fetch;
+  const waitMs = o.waitMs ?? 2_000;
+  const terms = readFileTerms(o.terms);
+  const links = o.links === undefined ? [] : uploadLinks(textOf(o.links));
+  if (o.links !== undefined && links.length === 0) throw new Stop(`${plain(o.links)} holds no link`);
+  const out = resolve(o.out);
+  const found = filesIn(o.folder);
+  if (`${realOf(out)}${sep}`.startsWith(`${realOf(resolve(o.folder))}${sep}`)) throw new Stop('the output folder is inside the folder to pack: choose one outside it');
+  const problems = fitProblems(found, terms);
+  if (problems.length > 0) throw new Stop(`these terms do not fit these files, so nothing was packed or sent: ${problems.map(plain).join('. ')}`);
+  const deliverBy = Date.parse(String(terms.timing['deliverBy']));
+  if (!((o.now ?? Date.now)() < deliverBy)) throw new Stop(`deliverBy (${plain(String(terms.timing['deliverBy']))}) has passed, so nothing was packed or sent`);
+
+  const deliveryFile = join(out, 'delivery.json');
+  const fresh = kindAt(out) === 'none';
+  if (fresh) await packInto(out, found, terms, o.data);
+  else if (kindAt(out) !== 'folder' || kindAt(deliveryFile) !== 'other' || kindAt(join(out, 'deal.txt')) !== 'other') throw new Stop(`${plain(o.out)} is there already and was not made by this command: choose a new folder`);
+  if (textOf(join(out, 'deal.txt')).trim() !== terms.dealHash) throw new Stop(`${plain(o.out)} was packed for other terms, and each deal needs its own key: pack into a new folder`);
+  const text = textOf(deliveryFile);
+  const list = fileListIn(terms.check, text);
+  if (!list.ok) throw new Stop(`${plain(deliveryFile)}: ${plain(list.error)}`);
+  if (!fresh && !(await sameFiles(found, list.value))) throw new Stop(`the files in ${plain(o.folder)} are not the ones packed in ${plain(o.out)}: pack them into a new folder`);
+  if (!fresh && o.data !== undefined && !isDeepStrictEqual(JSON.parse(text), JSON.parse(JSON.stringify(putList(dataOf(o.data), terms.check.list, list.value))))) {
+    throw new Stop(`${plain(deliveryFile)} does not hold what ${plain(o.data)} holds now, so nothing was sent. To use the new data, pack into a new folder. To keep delivery.json as it is, run this without --data`);
+  }
+  for (const line of leftLines(found)) say(line);
+  say(`${fresh ? 'Packed' : 'Already packed'}: ${count(list.value.files.length)} files, ${count(found.bytes)} bytes, in ${count(list.value.pieces.length)} encrypted pieces. ${plain(deliveryFile)} holds the key to them: send it only as the delivery.`);
+
+  const references = o.references ? { references: o.references } : {};
+  const before = checkDelivery({ terms: o.terms, file: deliveryFile, ...references });
+  if (before.preflight.refused || before.exitCode === 1 || before.preflight.inconclusive.length > 0 || before.needsReference) {
+    for (const line of before.lines) say(line);
+    say('Nothing was uploaded.');
+    return before.exitCode === 1 ? 1 : 2;
+  }
+  if (links.length === 0 && fresh) {
+    say(`Next: send ${plain(join(out, 'pieces.txt'))} to the owner of the store and ask for one upload link per name. It holds no key. Then run the same command again with --links <links file>. If you upload the files in ${plain(join(out, 'pieces'))} yourself, run it again without --links.`);
     return 2;
   }
-  const checked = checkDelivery({ terms: o.terms, file: deliveryFile, files: seen });
+  const sentFile = join(out, 'uploaded.txt');
+  await uploadAll(out, sentFile, list.value, links, say, send, waitMs);
+
+  const seen = await lookBack(terms, text, send, waitMs, o.readMs ?? ADJUDICATOR_READ_MS);
+  if (!seen.results) {
+    const unseen = new Set(list.value.pieces.slice(seen.held).map(hexOf));
+    if (seen.answered && kindAt(sentFile) !== 'none') writeFileSync(sentFile, sentIn(sentFile).filter((line) => !unseen.has(line.slice(-64))).map((line) => `${line}\n`).join(''));
+    say(`Do not deliver yet: ${plain(seen.why)}. The stores are ${terms.check.stores.map(plain).join(' and ')}. Run the same command again: it ${seen.answered ? 'sends the pieces it did not find and looks once more. If that does not help, pack into a new folder: a store that keeps its first copy never takes a better one' : 'looks once more'}.`);
+    return 2;
+  }
+  const checked = checkDelivery({ terms: o.terms, file: deliveryFile, files: seen.results, ...references });
   for (const line of checked.lines) say(line);
   if (checked.exitCode !== 0) return checked.exitCode;
   if ((o.now ?? Date.now)() >= deliverBy) {
@@ -284,21 +344,27 @@ export async function packFolder(o: PackOptions): Promise<0 | 1 | 2> {
   return 0;
 }
 
-export async function main(argv: readonly string[], env: Record<string, string | undefined> = process.env): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   const usage = usageOf(command('pack-files', import.meta.url));
   const asked = helpAsked(argv);
   if (asked !== null) {
     (asked === 0 ? console.log : console.error)(usage);
     return asked;
   }
-  const args = [...argv];
-  const at = args.indexOf('--data');
-  const data = at < 0 ? undefined : args.splice(at, 2)[1];
-  const bad = (at >= 0 && data === undefined) || args.some((a) => a.startsWith('--'));
+  const args: string[] = [];
+  const given = new Map<string, string[]>();
+  let bad = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (!a.startsWith('--')) args.push(a);
+    else if (!['--data', '--links', '--reference'].includes(a) || argv[i + 1] === undefined || (a !== '--reference' && given.has(a))) bad = true;
+    else given.set(a, [...(given.get(a) ?? []), argv[++i]!]);
+  }
   try {
-    if (!bad && args[0] === 'plan' && data === undefined && (args.length === 2 || args.length === 3)) {
+    if (!bad && args[0] === 'plan' && given.size === 0 && (args.length === 2 || args.length === 3)) {
       const found = filesIn(args[1]!);
       for (const line of planLines(found)) console.log(line);
+      if (overLimit(found)) return 1;
       if (args[2] === undefined) return 0;
       const problems = fitProblems(found, readFileTerms(args[2]));
       console.log(problems.length === 0 ? 'These terms fit these files.' : `Do not sign these terms: ${problems.map(plain).join('. ')}.`);
@@ -308,13 +374,12 @@ export async function main(argv: readonly string[], env: Record<string, string |
       console.error(usage);
       return 2;
     }
-    const links = (env['HOLDBACK_UPLOAD_LINKS'] ?? '').split(/\s+/).filter(Boolean);
-    return await packFolder({ terms: args[0]!, folder: args[1]!, out: args[2]!, links, ...(data === undefined ? {} : { data }) });
+    const [data, links, references] = [given.get('--data')?.[0], given.get('--links')?.[0], given.get('--reference')];
+    return await packFolder({ terms: args[0]!, folder: args[1]!, out: args[2]!, ...(data === undefined ? {} : { data }), ...(links === undefined ? {} : { links }), ...(references ? { references } : {}) });
   } catch (e) {
-    console.error(`${command('pack-files', import.meta.url)}: ${e instanceof Stop ? e.message : `could not run (${plain(e instanceof Error ? e.message : 'error')})`}`);
+    console.error(`${command('pack-files', import.meta.url)}: ${e instanceof Stop || e instanceof UsageError ? e.message : `could not run (${plain(e instanceof Error ? e.message : 'error')})`}`);
     return 2;
   }
 }
 
-if (isMain(import.meta.url, 'pack-files')) process.exitCode = await main(process.argv.slice(2));
-
+if (runsHere(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

@@ -1,10 +1,10 @@
 import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { openPackedFiles, PIECE_OVERHEAD_BYTES, sha256, type PackedList } from '@holdback/core/crypto';
+import { openPackedFiles, PIECE_OVERHEAD_BYTES, sha256 } from '@holdback/core/crypto';
 import { faultDetail, fileListIn, httpsFileStore, readPiece } from '@holdback/judgment';
 import { plain } from '@holdback/testkit';
-import { command, isMain } from './entry.ts';
-import { count, eachAtOnce, hexOf, kindAt, pause, PIECE_READ_MS, readFileTerms, Stop, textOf, writeNew } from './files-kit.ts';
+import { command } from './entry.ts';
+import { count, eachAtOnce, hexOf, kindAt, partOf, pause, PIECE_READ_MS, readFileTerms, runsHere, Stop, sweepParts, textOf, writeNew } from './files-kit.ts';
 import { helpAsked } from './help.ts';
 
 const TRIES = 3;
@@ -33,27 +33,29 @@ function heldPiece(cache: string, id: string): Uint8Array | null {
   return sha256(bytes) === id ? bytes : null;
 }
 
-async function download(list: PackedList, stores: readonly string[], cache: string, send: typeof fetch, waitMs: number): Promise<string[]> {
+async function download(pieces: readonly string[], size: number, stores: readonly string[], cache: string, send: typeof fetch, waitMs: number): Promise<{ missing: number; silent: boolean }> {
   const read = httpsFileStore(send);
   const order = [...stores];
-  const size = list.pieceBytes + PIECE_OVERHEAD_BYTES;
-  const faults: string[] = [];
-  await eachAtOnce([...new Set(list.pieces)], async (id) => {
-    if (heldPiece(cache, id)) return;
-    let got: Awaited<ReturnType<typeof readPiece>> = 'no-answer';
-    for (let attempt = 1; attempt <= TRIES && !(got instanceof Uint8Array); attempt++) {
-      if (attempt > 1) await pause(waitMs);
-      got = await readPiece(read, order, id, size, { readTimeoutMs: PIECE_READ_MS, signal: new AbortController().signal });
+  let missing = 0;
+  let silent = false;
+  await eachAtOnce(pieces, async (id) => {
+    for (let attempt = 1; !silent; attempt++) {
+      const got = await readPiece(read, order, id, size, { readTimeoutMs: PIECE_READ_MS, signal: new AbortController().signal });
+      if (got instanceof Uint8Array) {
+        const path = join(cache, hexOf(id));
+        rmSync(path, { force: true });
+        writeNew(path, got);
+        return;
+      }
+      if (got !== 'no-answer') {
+        missing++;
+        return;
+      }
+      if (attempt === TRIES) silent = true;
+      else await pause(waitMs);
     }
-    if (!(got instanceof Uint8Array)) {
-      faults.push(got === 'no-answer' ? 'a store does not answer' : 'no store holds a piece');
-      return;
-    }
-    const path = join(cache, hexOf(id));
-    rmSync(path, { force: true });
-    writeNew(path, got);
   });
-  return faults;
+  return { missing, silent };
 }
 
 export async function openFiles(o: OpenOptions): Promise<0 | 1 | 2> {
@@ -66,16 +68,20 @@ export async function openFiles(o: OpenOptions): Promise<0 | 1 | 2> {
   if (kindAt(folder) !== 'none') throw new Stop(`${plain(o.folder)} is there already: name a new folder, so no file of yours is written over`);
   const cache = `${folder}.pieces`;
   mkdirSync(dirname(folder), { recursive: true });
+  sweepParts(folder);
   if (kindAt(cache) === 'none') mkdirSync(cache, { mode: 0o700 });
   else if (kindAt(cache) !== 'folder') throw new Stop(`${plain(cache)} is a link or a file, not a folder: move it away`);
 
-  const faults = await download(list.value, terms.check.stores, cache, o.fetch ?? fetch, o.waitMs ?? 2_000);
-  if (faults.length > 0) {
-    say(`Not finished: ${count(faults.length)} of ${count(pieces.length)} pieces did not arrive (${[...new Set(faults)].join('; ')}). No file was written. The pieces that did arrive are in ${plain(cache)}: run the same command again to fetch the rest.`);
+  const due = [...new Set(pieces)].filter((id) => !heldPiece(cache, id));
+  say(`Fetching ${count(due.length)} of ${count(pieces.length)} pieces.`);
+  const { missing, silent } = await download(due, list.value.pieceBytes + PIECE_OVERHEAD_BYTES, terms.check.stores, cache, o.fetch ?? fetch, o.waitMs ?? 2_000);
+  if (missing > 0 || silent) {
+    const why = [...(missing > 0 ? [`no store holds ${count(missing)} of them`] : []), ...(silent ? [`a store did not answer ${TRIES} times in a row, so it stopped early`] : [])].join('; ');
+    say(`Not finished: ${why}. No file was written. The pieces that did arrive are in ${plain(cache)}: run the same command again to fetch the rest.`);
     return 2;
   }
 
-  const part = mkdtempSync(`${folder}.part-`);
+  const part = mkdtempSync(partOf(folder));
   let open: { file: number; fd: number } | null = null;
   const close = () => {
     if (open) closeSync(open.fd);
@@ -122,4 +128,4 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
 }
 
-if (isMain(import.meta.url, 'open-files')) process.exitCode = await main(process.argv.slice(2));
+if (runsHere(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
