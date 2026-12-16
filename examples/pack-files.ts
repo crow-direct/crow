@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { appendFileSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { packedPathFault, packFiles, sha256, type FileSource, type PackedList } from '@holdback/core/crypto';
 import { fileListIn, FILES_LIMITS, FilesFetch, filesProblem, filesWindowSec, hasRepeatedKey, httpsFileStore, type FilesResult } from '@holdback/judgment';
 import { plain } from '@holdback/testkit';
 import { checkDelivery, UsageError } from './check-delivery.ts';
 import { command } from './entry.ts';
-import { count, eachAtOnce, hexOf, kindAt, partOf, pause, readFileTerms, realOf, runsHere, Stop, sweepParts, textOf, writeNew, type FileTerms } from './files-kit.ts';
+import { count, eachAtOnce, hexOf, kindAt, newPart, pause, readFileTerms, realOf, runsHere, Stop, sweepParts, textOf, writeNew, type FileTerms } from './files-kit.ts';
 import { helpAsked } from './help.ts';
 
 export const PIECE_BYTES = 1_048_576;
@@ -236,7 +236,7 @@ async function packInto(out: string, found: FolderFiles, terms: FileTerms, data:
   putList(structuredClone(document), terms.check.list, {} as PackedList);
   mkdirSync(dirname(out), { recursive: true });
   sweepParts(out);
-  const part = mkdtempSync(partOf(out));
+  const part = newPart(out);
   try {
     mkdirSync(join(part, 'pieces'), { mode: 0o700 });
     const list = await packFiles(found.files, { pieceBytes: PIECE_BYTES, put: async (id, piece) => writeNew(join(part, 'pieces', hexOf(id)), piece) });

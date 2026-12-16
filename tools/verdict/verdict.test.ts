@@ -75,7 +75,9 @@ describe('pnpm verdict:check', () => {
     const sent = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
     expect(await check([example])).toBe(0);
     expect(sent).not.toHaveBeenCalled();
-    expect(said()).toContain('THIS VERDICT CHECKS OUT');
+    expect(out[0]).toMatch(/^THE SIGNATURES IN THIS FILE MATCH\. WHO THE JUDGE IS WAS NOT CHECKED\n/);
+    expect(await check([example, '--judge', JSON.parse(readFileSync(example, 'utf8')).terms.adjudicator])).toBe(0);
+    expect(out[1]).toMatch(/^THIS VERDICT CHECKS OUT\n/);
     expect(said()).toContain('these 3 judges are the ones the seed gives');
     expect(said()).toContain('that two different companies signed. One company can hold both keys');
   });

@@ -1,4 +1,5 @@
-import { closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalKeccak } from '@holdback/core';
@@ -94,14 +95,20 @@ export function realOf(path: string): string {
   return realpathSync.native(path);
 }
 
-export const partOf = (path: string) => `${path}.part-`;
+const partOf = (path: string) => `${path}.part-`;
+
+export function newPart(path: string): string {
+  const part = `${partOf(path)}${randomBytes(16).toString('hex')}`;
+  mkdirSync(part, { mode: 0o700 });
+  return part;
+}
 
 export function sweepParts(path: string): void {
   const parent = dirname(path);
   if (kindAt(parent) !== 'folder') return;
   const stem = partOf(basename(path));
   for (const name of readdirSync(parent)) {
-    if (name.startsWith(stem) && /^[A-Za-z0-9]{6}$/.test(name.slice(stem.length)) && kindAt(join(parent, name)) === 'folder') rmSync(join(parent, name), { recursive: true });
+    if (name.startsWith(stem) && /^[0-9a-f]{32}$/.test(name.slice(stem.length)) && kindAt(join(parent, name)) === 'folder') rmSync(join(parent, name), { recursive: true });
   }
 }
 

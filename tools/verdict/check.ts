@@ -31,11 +31,17 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
   if (draw.state === 'differs') return fails('the judges in the record are not the ones the seed gives');
   const { verdict: v, terms } = f;
   const yes = (text: string) => row('ok', text);
+  const alone = madeAlone(f);
+  const signers = alone === true
+    ? [...row('ONE PERSON', 'held both keys, and the signed terms say so. This verdict does not show that two people agreed.'), ...yes('both of that person\'s keys signed these terms')]
+    : alone === 'unknown'
+      ? [...yes('two keys signed these terms'), ...row('not known', 'whether one person held both keys: this file holds only a hash of the terms, not their text. Ask for the file with the terms in it.')]
+      : yes('both sides signed these terms');
   return {
     ok: true,
     lines: [
-      'THIS VERDICT CHECKS OUT',
-      ...(madeAlone(f) ? [...row('ONE PERSON', 'held both keys, and the signed terms say so. This verdict does not show that two people agreed.'), ...yes('both of that person\'s keys signed these terms')] : yes('both sides signed these terms')),
+      o.judge ? 'THIS VERDICT CHECKS OUT' : 'THE SIGNATURES IN THIS FILE MATCH. WHO THE JUDGE IS WAS NOT CHECKED',
+      ...signers,
       ...yes("the judge fixed its panel's seed before the seller signed the work"),
       ...yes('the judge signed this outcome and this record, and neither has changed since'),
       ...(draw.state === 'matches' ? yes(draw.seats < draw.pool ? `these ${draw.seats} judges are the ones the seed gives` : `the same ${draw.seats} judges sit on every panel, and these are they`) : []),

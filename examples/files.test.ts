@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,9 +9,13 @@ import { httpsFileStore } from '@holdback/judgment';
 import { startSimWorld, testAccount, type SimWorld } from '@holdback/operator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
+import { loadKeys } from './buyer-signer.ts';
+import { saveWork } from './deal-files.ts';
 import { HOST, lockedStore, STORE } from './files-store-kit.ts';
-import { limitLines, refusedLines } from './files.ts';
+import { limitLines, main, refusedLines } from './files.ts';
 import { LEAST_WINDOW_SEC, safePath, scanFolder } from './pack-files.ts';
+
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const built = fileURLToPath(new URL('../site/files.mjs', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'files-download-'));
@@ -28,9 +34,16 @@ const FILES: Record<string, Buffer> = {
 };
 const CHECK = { id: 'files', type: 'files_present', required: true, list: '/files', stores: [STORE], maxBytes: 4_000_000, maxFiles: 10 };
 
+const newWorld = () => startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
+
+const freshWorld = async () => {
+  await world.close();
+  world = await newWorld();
+};
+
 beforeAll(async () => {
   store = await lockedStore();
-  world = await startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
+  world = await newWorld();
   writeFileSync(join(root, 'hosts.mjs'), `const real = fetch;\nglobalThis.fetch = (url, init) => real(String(url).replace(${JSON.stringify(HOST)}, ${JSON.stringify(store.local)}), init);\n`);
 });
 afterAll(async () => {
@@ -53,9 +66,9 @@ function put(files: Record<string, Buffer | string>, folder = 'flight-42') {
   }
 }
 
-const run = (args: string[], env: Record<string, string> = {}) =>
+const run = (args: string[], env: Record<string, string> = {}, cwd = at) =>
   new Promise<{ code: number | null; out: string }>((done) => {
-    const p = spawn(process.execPath, ['--import', join(root, 'hosts.mjs'), 'files.mjs', ...args], { cwd: at, env: { PATH: process.env['PATH'] ?? '', HOLDBACK_OPERATORS: world.info.operators.join(','), ...env } });
+    const p = spawn(process.execPath, ['--import', join(root, 'hosts.mjs'), join(at, 'files.mjs'), ...args], { cwd, env: { PATH: process.env['PATH'] ?? '', HOLDBACK_OPERATORS: world.info.operators.join(','), ...env } });
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));
@@ -91,6 +104,8 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey });
     expect(delivered.code, delivered.out).toBe(0);
     expect((await buyer.waitFor(id, ['Released', 'Refunded'])).escrowState).toBe('Released');
+    expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 0, out: expect.stringContaining('This same delivery was made already.') });
+    writeFileSync(join(at, 'packed/delivery.json'), `${readFileSync(join(at, 'packed/delivery.json'), 'utf8')} `);
     expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 2, out: expect.stringContaining('the deal is Released, and a deal takes one delivery') });
     writeFileSync(join(at, `${id}.work.json`), await buyer.openDelivery(id));
     const opened = await run(['open', `${id}.work.json`, 'bought']);
@@ -154,6 +169,155 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     expect((await run(['plan', 'flight-42', id])).code).toBe(0);
     cpSync(join(at, `${id}.terms.json`), join(at, `${other}.terms.json`));
     expect(await run(['plan', 'flight-42', other])).toMatchObject({ code: 2, out: expect.stringContaining('does not hold the terms of that deal') });
+  }, 60_000);
+});
+
+const lying: Server[] = [];
+afterAll(() => lying.forEach((s) => (s.closeAllConnections(), s.close())));
+async function operatorThat(answer: (path: string, method: string, body: J) => J | undefined, target = world.info.operators[0]!): Promise<string> {
+  const s = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([k, v]) => typeof v === 'string' && !['host', 'content-length', 'connection'].includes(k))) as Record<string, string>;
+    const swallow = answer(req.url!, req.method!, undefined);
+    const up = req.method === 'POST' && swallow !== undefined ? undefined : await fetch(`${target}${req.url}`, { method: req.method!, headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
+    const text = up ? Buffer.from(await up.arrayBuffer()) : Buffer.alloc(0);
+    const json = up?.headers.get('content-type')?.includes('json') ? JSON.parse(text.toString()) : undefined;
+    const told = up ? (up.ok && json ? answer(req.url!, req.method!, json) : undefined) : swallow;
+    res.writeHead(up?.status ?? 200, { 'content-type': up?.headers.get('content-type') ?? 'application/json' }).end(told === undefined ? text : JSON.stringify(told));
+  });
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  lying.push(s);
+  return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+}
+
+async function bought(tool: 'buy' | 'take') {
+  const own = (await (await fetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
+  const address = String(own.address).toLowerCase();
+  const home = join(at, 'buyer');
+  const keys = join(home, 'keys');
+  mkdirSync(keys, { recursive: true, mode: 0o700 });
+  const seller = agentOf('seller-1');
+  writeFileSync(join(keys, `${address}.json`), JSON.stringify({ version: 1, address, privateKey: own.privateKey, encryptionSecretKey: own.encryptionSecretKey, createdAt: new Date().toISOString(), seller: seller.address.toLowerCase() }), { mode: 0o600 });
+  const signer = await loadKeys(keys, address, { operators: [...world.info.operators] });
+  const [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address);
+  const offer = await seller.offer({
+    disclosure: 'public', template: 'checks-only', clubId: world.info.clubId, seller: seller.address,
+    buyer: { address, encryptionPublicKey: signer.encryptionPublicKey }, adjudicators: { primary, fallback, appeal },
+    price: { token: 'tUSD', amount: '5000000' }, deliverable: { kind: 'dataset', description: 'One flight', format: 'application/json' },
+    checks: [CHECK], timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 600, judgeWithinSec: LEAST_WINDOW_SEC, fallbackWithinSec: LEAST_WINDOW_SEC },
+  });
+  const id = offer.id;
+  await signer.checkOffer(id, await signer.readOffer(id));
+  await signer.agreeAndFund(id);
+  put(FILES);
+  expect((await run(['pack', id, 'flight-42', 'packed', '--bucket', BUCKET], STORE_KEYS)).code).toBe(0);
+  expect((await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).code).toBe(0);
+  const done = await signer.openDelivery(id);
+  let work = join(keys, `${id}.work`);
+  if (tool === 'take') writeFileSync(work, done.work!);
+  else work = (await saveWork({ store: keys, commitmentId: id, work: done.work, format: 'application/json' })).work!;
+  for (let i = 0; ; i++) {
+    const served = (await Promise.all(world.info.operators.map(async (api) => (await fetch(`${api}/v1/commitments/${id}/terms`)).json()))) as J[];
+    if (served.every((t) => t.prunedTerms)) break;
+    if (i > 100) throw new Error('the operators kept the terms');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return { id, home, keys, work, address, secrets: [own.privateKey.slice(2), own.encryptionSecretKey] as string[] };
+}
+
+describe('after the operators delete the terms of a finished deal (ADR-0058)', () => {
+  beforeAll(freshWorld);
+
+  it.each(['buy', 'take'] as const)('a buyer in a folder of their own opens the files where %s.mjs saved the work', async (tool) => {
+    const b = await bought(tool);
+    const r = await run(['open', b.work, 'got'], {}, b.home);
+    expect(r.code, r.out).toBe(0);
+    for (const [path, body] of Object.entries(FILES)) expect(readFileSync(join(b.home, 'got', path)).equals(body), path).toBe(true);
+    const saved = readFileSync(join(b.home, `${b.id}.terms.json`), 'utf8');
+    for (const secret of b.secrets) for (const text of [r.out, saved]) expect(text).not.toContain(secret);
+  }, 60_000);
+
+  it('takes no hashes for terms: it saves nothing, says where the copy is, and works once it is given', async () => {
+    const b = await bought('buy');
+    const away = join(at, 'away');
+    mkdirSync(away);
+    cpSync(b.work, join(away, `${b.id}.work.json`));
+    const r = await run(['open', `${b.id}.work.json`, 'got'], {}, away);
+    expect(r.code).toBe(2);
+    expect(r.out).toMatch(/delete.* the terms.* once a deal is final[\s\S]*--deal <the folder/);
+    expect(readdirSync(away)).toEqual([`${b.id}.work.json`]);
+    const found = await run(['open', `${b.id}.work.json`, 'got', '--deal', b.keys], {}, away);
+    expect(found.code, found.out).toBe(0);
+  }, 60_000);
+
+  it('opens nothing of a private deal from the operators, and reads the terms from the buyer\'s key store', async () => {
+    const [buyer, seller] = [agentOf('buyer-1'), agentOf('seller-1')];
+    const offer = (await seller.offerPrivate({
+      level: 'private', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
+      adjudicators: Object.fromEntries(world.info.adjudicators.map((a, i) => [['primary', 'fallback', 'appeal'][i], a.address])), price: { token: 'tUSD', amount: '1000000' },
+      deliverable: { kind: 'dataset', description: 'A private flight', format: 'application/json' }, acceptance: { deterministicChecks: [CHECK], rubric: { criteria: [], passThreshold: 0 } },
+      timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 600, judgeWithinSec: LEAST_WINDOW_SEC, fallbackWithinSec: LEAST_WINDOW_SEC },
+    } as J)) as J;
+    const terms = await buyer.openTerms(offer.id);
+    const home = join(at, 'buyer');
+    mkdirSync(join(home, 'keys'), { recursive: true });
+    writeFileSync(join(home, 'keys', `${offer.id}.work`), '{}');
+    const before = await run(['open', `keys/${offer.id}.work`, 'got'], {}, home);
+    expect(before).toMatchObject({ code: 2, out: expect.stringContaining('does not show its terms in the open, as for a private deal') });
+    writeFileSync(join(home, 'keys', `${buyer.address.toLowerCase()}.json`), JSON.stringify({ commitmentId: offer.id, privateKey: 'SECRET', checked: { terms } }));
+    const after = await run(['open', `keys/${offer.id}.work`, 'got'], {}, home);
+    expect(after.out).toContain('copied from your own files and checked against its ID');
+    expect(after.out).not.toContain('SECRET');
+  }, 60_000);
+
+  it('refuses another deal\'s work, by the hash the operators recorded', async () => {
+    const b = await bought('buy');
+    writeFileSync(b.work, `${readFileSync(b.work, 'utf8')} `);
+    expect(await run(['open', b.work, 'got'], {}, b.home)).toMatchObject({ code: 1, out: expect.stringContaining('is not the file that was delivered in this deal') });
+    expect(existsSync(join(b.home, 'got'))).toBe(false);
+  }, 60_000);
+});
+
+describe('an operator that lies', () => {
+  beforeAll(freshWorld);
+
+  it('cannot pass made-up checks off as the terms of the deal', async () => {
+    const { id } = await fundedDeal();
+    const real = (await (await fetch(`${world.info.operators[0]}/v1/commitments/${id}/terms`)).json()) as J;
+    const { jcsHash } = await import('./verify.ts');
+    const hashes = { deliverableHash: jcsHash(real.deliverable), acceptanceHash: jcsHash(real.acceptance) };
+    put(FILES);
+    for (const shape of [{ prunedTerms: hashes }, { privateTerms: { deliverable: { hash: hashes.deliverableHash }, acceptance: { hash: hashes.acceptanceHash } } }]) {
+      const liar = await operatorThat((path, _m, body) => (path.endsWith('/terms') && body ? { ...body, ...shape, acceptance: { ...body.acceptance, deterministicChecks: [{ ...CHECK, stores: ['https://evil.example/'] }] } } : undefined));
+      const r = await run(['plan', 'flight-42', id], { HOLDBACK_OPERATORS: liar });
+      expect(r.code, r.out).toBe(2);
+      expect(readdirSync(at)).not.toContain(`${id}.terms.json`);
+      const other = await run(['plan', 'flight-42', id], { HOLDBACK_OPERATORS: `${liar},${world.info.operators[1]}` });
+      expect(other.code, other.out).toBe(0);
+      expect(readFileSync(join(at, `${id}.terms.json`), 'utf8')).not.toContain('evil.example');
+      rmSync(join(at, `${id}.terms.json`));
+    }
+  }, 60_000);
+
+  it('cannot make deliver say "Delivered" for a delivery it kept to itself', async () => {
+    const { id } = await fundedDeal();
+    put(FILES);
+    expect((await run(['pack', id, 'flight-42', 'packed', '--bucket', BUCKET], STORE_KEYS)).code).toBe(0);
+    const swallow = (target?: string) => operatorThat((path, method) => (method === 'POST' && path.endsWith('/deliveries') ? { escrowState: 'Delivered' } : undefined), target);
+    const state = () => agentOf('seller-1').trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+    const deliver = async (operators: string[]) => {
+      const said: string[] = [];
+      const code = await main(['deliver', join(at, `${id}.terms.json`), join(at, 'packed')], { fetch: store.fetch, env: { HOLDBACK_KEY: account('seller-1').privateKey, HOLDBACK_OPERATORS: operators.join(',') }, say: (l) => void said.push(l), err: (l) => void said.push(l), seenMs: 300 });
+      return { code, said: said.join('\n') };
+    };
+    const both = await deliver([await swallow(), await swallow(world.info.operators[1])]);
+    expect(both.code, both.said).toBe(2);
+    expect(both.said).toMatch(/not every operator shows the delivery[\s\S]*run the same command again/i);
+    expect(await state()).toBe('Held');
+    const one = await deliver([await swallow(), world.info.operators[1]!]);
+    expect(one.code, one.said).toBe(0);
+    expect(await state()).not.toBe('Held');
   }, 60_000);
 });
 
