@@ -7,7 +7,8 @@ import {ICrestBuyerModule} from "../../ICrestVault.sol";
 
 /// @title IHoldbackModule
 /// @notice Pays a hold in Holdback, the escrow behind Crow, from a Crest vault. One module serves one Holdback rules
-///         deployment and every vault that enables it; it holds no tokens and no state.
+///         deployment and every vault that enables it. It holds no tokens; its only state is the approvals a vault's
+///         principal stores (`approvedBy`).
 ///
 ///         A deal paid this way names the vault as `buyerPaymentAddress`, and the agent's key or the vault itself as
 ///         `buyer`. Anyone sends
@@ -30,8 +31,10 @@ import {ICrestBuyerModule} from "../../ICrestVault.sol";
 ///         accepted the work and no delivery was accepted early: an accept after a reject, and a settlement that pays
 ///         the seller. `earlyAcceptMessage` refuses the first and `mutualMessage` the second, whoever signs, so an agent's
 ///         settlement only ever returns the whole price to the vault. `principalAcceptMessage` and
-///         `principalMutualMessage` rebuild the same two digests, and answer only when the message carries the
-///         signature of the principal at the top of the vault's tree. A grant above the agent's is not enough: an
+///         `principalMutualMessage` rebuild the same two digests, and answer only when the principal at the
+///         top of the vault's tree approved that exact message: by a signature the message carries, or, for a principal
+///         that is a contract (a passkey wallet, a multisig), by a transaction (`approveAccept`, `approveMutual`). The
+///         vault still needs a key's signature beside it, so a contract principal's approval travels with the agent's. A grant above the agent's is not enough: an
 ///         agent that may delegate can pay through a second key of its own, and would then sign from above. An early
 ///         accept before any reject stays the agent's to sign, as before.
 ///
@@ -49,6 +52,9 @@ interface IHoldbackModule {
     error BadBuyerSignature();
     error BuyerNotTheVault();
     error OnlyThePrincipal();
+
+    /// @notice `principal` approved one message for `vault` on commitment `id`; `digest` is the message's EIP-712 digest.
+    event Approved(address indexed vault, bytes32 indexed id, address indexed principal, bytes32 digest);
 
     /// @notice Fixed when the module is deployed. True: the module pays only deals that name the paying vault as the
     ///         buyer too, so a stop on an agent always reaches its signature on deals already funded, and an agent
@@ -116,17 +122,34 @@ interface IHoldbackModule {
         returns (ICrestBuyerModule.BuyerMessage memory);
 
     /// @notice Any accept by the buyer on commitment `id`, for `buyer`, one after a reject included. `m.signature` is the
-    ///         65-byte ECDSA signature of the message's digest by the principal at the top of `buyer`'s tree; anything
-    ///         else is refused with `OnlyThePrincipal`.
+    ///         65-byte ECDSA signature of the message's digest by the principal at the top of `buyer`'s tree. Without
+    ///         one, that principal must have approved the same message with `approveAccept`. Anything else is refused
+    ///         with `OnlyThePrincipal`.
     function principalAcceptMessage(bytes32 id, address buyer, H.EarlyAccept calldata m)
         external
         view
         returns (ICrestBuyerModule.BuyerMessage memory);
 
     /// @notice The buyer's half of any settlement on commitment `id`, one that pays the seller included.
-    ///         `m.buyerSignature` is the principal's signature, as in `principalAcceptMessage`.
+    ///         `m.buyerSignature` is the principal's signature, or the approval is `approveMutual`'s, as in
+    ///         `principalAcceptMessage`.
     function principalMutualMessage(bytes32 id, address buyer, H.Mutual calldata m)
         external
         view
         returns (ICrestBuyerModule.BuyerMessage memory);
+
+    /// @notice The principal at the top of `buyer`'s tree approves one accept, by transaction. The approval covers the
+    ///         deal, the delivery and the end time, all in the message's digest; whoever changes one holds no approval. It
+    ///         moves no money: anyone may then send the accept, with the agent's signature beside it, and the rules
+    ///         contract pays the deal's price and closes the deal, so it counts once. `m.signature` is not read.
+    ///         Refuses any other caller with `OnlyThePrincipal`. A handover of the vault ends it.
+    function approveAccept(bytes32 id, address buyer, H.EarlyAccept calldata m) external;
+
+    /// @notice The same for the buyer's half of one settlement: its payouts are in the digest, and the rules contract
+    ///         takes them only when they add up to the deal's price. Neither signature in `m` is read.
+    function approveMutual(bytes32 id, address buyer, H.Mutual calldata m) external;
+
+    /// @notice The principal that approved the message with this digest for `vault`, or 0. It counts only while it is
+    ///         still the principal at the top of the vault's tree.
+    function approvedBy(address vault, bytes32 digest) external view returns (address principal);
 }

@@ -20,6 +20,8 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
     address internal immutable COLLECTOR;
     address internal immutable TOKEN;
     uint64 internal immutable EXPIRY_MARGIN;
+    /// @inheritdoc IHoldbackModule
+    mapping(address vault => mapping(bytes32 digest => address principal)) public approvedBy;
 
     constructor(HoldbackRules rules, bool vaultIsBuyer) {
         RULES = rules;
@@ -151,6 +153,22 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         _requirePrincipal(buyer, b.digest, m.buyerSignature);
     }
 
+    /// @inheritdoc IHoldbackModule
+    function approveAccept(bytes32 id, address buyer, H.EarlyAccept calldata m) external {
+        _approve(id, buyer, _earlyAccept(id, buyer, m).digest);
+    }
+
+    /// @inheritdoc IHoldbackModule
+    function approveMutual(bytes32 id, address buyer, H.Mutual calldata m) external {
+        _approve(id, buyer, _mutual(id, buyer, m).digest);
+    }
+
+    function _approve(bytes32 id, address vault, bytes32 digest) internal {
+        if (msg.sender != _principalOf(vault)) revert OnlyThePrincipal();
+        approvedBy[vault][digest] = msg.sender;
+        emit Approved(vault, id, msg.sender, digest);
+    }
+
     function _earlyAccept(bytes32 id, address buyer, H.EarlyAccept calldata m)
         internal
         view
@@ -163,13 +181,20 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         (b.digest, b.commitment, b.buyer) = (RULES.typedDataHash(H.mutualHash(id, H.tokenIdHash(TOKEN), m)), id, buyer);
     }
 
-    /// Requires `signature` to be the key of the principal at the top of `vault`'s tree.
+    /// Requires the principal at the top of `vault`'s tree to have approved `digest`, by transaction or by `signature`.
     function _requirePrincipal(address vault, bytes32 digest, bytes calldata signature) internal view {
+        address principal = _principalOf(vault);
+        if (approvedBy[vault][digest] == principal) return;
+        address signer = signature.length == 65 ? ECDSA.tryRecoverCalldata(digest, signature) : address(0);
+        if (signer != principal) revert OnlyThePrincipal();
+    }
+
+    function _principalOf(address vault) internal view returns (address principal) {
         for (address up = ICrestVault(vault).parent(); up != address(0); up = ICrestVault(vault).parent()) {
             vault = up;
         }
-        address signer = signature.length == 65 ? ECDSA.tryRecoverCalldata(digest, signature) : address(0);
-        if (signer == address(0) || signer != ICrestVault(vault).principal()) revert OnlyThePrincipal();
+        principal = ICrestVault(vault).principal();
+        if (principal == address(0)) revert OnlyThePrincipal();
     }
 
     function _beforeFunding(H.Terms calldata t, bytes32 id, bytes32 digest)
