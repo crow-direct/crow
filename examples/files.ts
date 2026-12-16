@@ -194,8 +194,8 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
   const work = sha256(bytes);
   const shownBy = async () => Promise.all(operators.map(async (api) => (await deliveredOn(api, id, io.fetch))?.includes(work) ?? false));
   const all = (shown: boolean[]) => shown.every(Boolean);
-  const done = (how: string) => (io.say(`${how} Every operator you named shows it. The adjudicator fetches the files and decides before ${plain(String(terms.timing['judgeBy']))}. Keep the files in the store until the buyer has them.`), 0);
-  if (all(await shownBy())) return done('This same delivery was made already.');
+  const done = () => (io.say(`Delivered. Every operator you named shows it. The adjudicator fetches the files and decides before ${plain(String(terms.timing['judgeBy']))}. Keep the files in the store until the buyer has them.`), 0);
+  if (all(await shownBy())) return (io.say('This same delivery was made already, and every operator you named shows it. Nothing was sent.'), 0);
   const now = await signer.trusted<string>(`/v1/commitments/${id}`, (x) => String(x.escrowState));
   if (now !== 'Held') throw new Stop(`the deal is ${plain(now)}, and a deal takes one delivery, while it is Held: ${['Offered', 'AcceptedByAdjudicator', 'Agreed'].includes(now) ? 'the buyer has not paid yet, so wait and run this again' : 'there is nothing to deliver now'}. Nothing was sent`);
   const { prepared, intent } = await signer.prepareDelivery(plainTerms, bytes);
@@ -205,7 +205,7 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
   for (const api of operators) {
     said.push(`${plain(new URL(api).host)} ${await signer.call('POST', to, body, api).then(() => 'took it', (e: Error) => `answered: ${plain(e.message).slice(0, 200)}`)}`);
     for (const end = Date.now() + (io.seenMs ?? SEEN_MS); !all((shown = await shownBy())) && Date.now() < end; ) await pause(Math.min(SEEN_EVERY_MS, io.seenMs ?? SEEN_MS));
-    if (all(shown)) return done('Delivered.');
+    if (all(shown)) return done();
   }
   throw new Stop(`sent, but not every operator shows the delivery: ${operators.map((api, i) => `${plain(new URL(api).host)} ${shown[i] ? 'shows it' : 'does not'}`).join(', ')} (${said.join('; ')}). Run the same command again in a minute: it looks first, and the deal takes one delivery only`);
 }
