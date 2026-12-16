@@ -138,8 +138,15 @@ describe.skipIf(!ready)(`the next contract version on a local fork of Base Sepol
     const times = await Promise.all(txs.map(async (t) => Number((await fork.getBlock({ blockNumber: t.block })).timestamp)));
     const shift = Math.max(0, now - times[0]! + 5);
     const blockStateCalls = txs.map((t, i) => ({ ...(i === 0 ? { stateOverrides } : {}), blockOverrides: { time: toHex(Math.max(times[i]! + shift, now + 5 + i)) }, calls: [{ from: t.from, ...(t.to ? { to: t.to } : {}), data: t.input }] }));
-    const sim = await rpcCall(upstream!, 'eth_simulateV1', [{ blockStateCalls, validation: false }, 'latest']).catch((e: Error) => ({ refused: e.message }));
-    report.simulated = Array.isArray(sim) ? txs.flatMap((t, i) => (wanted.has(t.hash) ? [{ tx: t.hash, status: sim[i].calls[0].status, gas: Number(sim[i].calls[0].gasUsed) }] : [])) : sim;
+    const sim = (await rpcCall(upstream!, 'eth_simulateV1', [{ blockStateCalls, validation: false }, 'latest'])) as J[];
+    report.simulated = txs.flatMap((t, i) => (wanted.has(t.hash) ? [{ tx: t.hash, status: sim[i].calls[0].status, gas: Number(sim[i].calls[0].gasUsed) }] : []));
+    expect(report.simulated).toHaveLength(wanted.size);
+    expect(report.simulated.filter((s: J) => s.status !== '0x1')).toEqual([]);
+    const onFork = new Map<string, number>([...report.steps, ...report.deals.flatMap((d: J) => d.txs)].map((t: J) => [t.tx, t.gas]));
+    for (const s of report.simulated) {
+      expect(Math.abs(s.gas - onFork.get(s.tx)!) / s.gas, s.tx).toBeLessThan(0.01);
+      expect(s.gas).toBeLessThan(16_777_216);
+    }
     const oracle = '0x420000000000000000000000000000000000000F' as const;
     const live = createPublicClient({ transport: http(upstream!) });
     const abi = [{ type: 'function', name: 'getL1Fee', stateMutability: 'view', inputs: [{ name: 'data', type: 'bytes' }], outputs: [{ type: 'uint256' }] }] as const;

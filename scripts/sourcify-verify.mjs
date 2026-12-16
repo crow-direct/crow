@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 export const SEPOLIA = 11155111;
 export const BASE_SEPOLIA = 84532;
 const NETWORKS = { [SEPOLIA]: 'Sepolia', [BASE_SEPOLIA]: 'Base Sepolia' };
+const NOT_OURS_ON_BASE = ['AuthCaptureEscrow', 'ERC3009PaymentCollector'];
 export const LOCAL = 31337;
 export const SOURCIFY = 'https://sourcify.dev/server';
 export const USER_AGENT = 'sourcify-v2-verify/1.0';
@@ -194,7 +195,7 @@ export async function main(argv, { log = console.log, fetchImpl = fetch, pause =
   if (chainId !== Number(record.chainId)) return say(`the RPC serves chain ${chainId}, but the record is for chain ${record.chainId}`), 1;
   const net = NETWORKS[chainId];
   const fork = net !== undefined && isDevNode(client);
-  const contracts = CONTRACTS.filter((c) => !record.existing?.[c.name]);
+  const contracts = CONTRACTS.filter((c) => !(chainId === BASE_SEPOLIA && NOT_OURS_ON_BASE.includes(c.name) && record.existing?.[c.name]));
   if (chainId === LOCAL && !LOOPBACK.test(a.rpc)) return say(`chain ${LOCAL} is a rehearsal on this machine only; the RPC URL is not a local RPC (http://127.0.0.1 or http://localhost)`), 1;
   if (!net && chainId !== LOCAL) return say(`chain ${chainId} is not Sepolia (${SEPOLIA}) or Base Sepolia (${BASE_SEPOLIA}), nor the local chain (${LOCAL}) for a rehearsal`), 1;
   let base = SOURCIFY;

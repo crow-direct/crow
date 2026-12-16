@@ -51,8 +51,7 @@ BASE_SEPOLIA=84532
 LOCAL=31337
 
 # Coinbase's deployment of the pinned contracts/lib/commerce-payments, version 1.1.0: every executable byte equals that
-# commit's `deploy` profile build; only the metadata hash differs (measured 2026-12-12 and 2026-12-16). The pinned
-# copy's README lists 0xBdEA0D1bcC5966192B070Fdf62aB4EF5b4420cff, which is version 1.0.0: never use it.
+# commit's `deploy` profile build (measured 2026-12-12 and 2026-12-16). The pinned copy's README lists 0xBdEA0D1bcC5966192B070Fdf62aB4EF5b4420cff, which is version 1.0.0: never use it.
 COINBASE_ESCROW=0xf96815976523E00e65Be8f34cA5e64b4f41EB19c
 COINBASE_ESCROW_CODEHASH=0x33558f6cb34733174fdd6ec5ca8257834a8e4302abc08a4542f73ddf07d8702a
 COINBASE_C3009=0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88

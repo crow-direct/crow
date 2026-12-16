@@ -36,13 +36,14 @@ The next contract version deploys here and never on Ethereum Sepolia (crow-spec 
 
 | Step | On Base Sepolia |
 | --- | --- |
+| Every step | The chain ID is 84532. Where a step says `sepolia.json`, read `base-sepolia.json`. Where it expects five contracts or five `exact` lines, expect three. To roll back step 2, delete `base-sepolia.json` |
 | The lane | `contracts-next`. Merge it into `main` only together with the new record, or the operators refuse to start |
-| The terminal | `R=https://base-sepolia-rpc.publicnode.com D=https://base-sepolia.gateway.tenderly.co`. Do not use `https://sepolia.base.org`: it allows log searches over 200 blocks only [measured, 2026-12-16] |
-| 0.7, test ETH | The deployer needs about 0.0001 ETH at today's 0.005 gwei; keep 0.01. The three creations use 6,738,488 gas [measured on the fork, and the same on Base's own node], and the largest, 5,098,741, is under Base's limit of 16,777,216 for one transaction |
-| 0.8, the relayer | A new key: `node apps/demo-cloud/scripts/relayer.mjs --network base-sepolia --worker <name>`. Its funding lane needs about 0.02 ETH |
+| The terminal | `R=https://base-sepolia-rpc.publicnode.com D=https://base-sepolia.gateway.tenderly.co`. Do not use `https://sepolia.base.org`: it allows at most 200 blocks in one log search [measured, 2026-12-16] |
+| 0.7, test ETH | The creations cost about 0.00004 ETH at 0.005 to 0.006 gwei, the price on 2026-12-16 [measured]; keep 0.01 ETH. The three creations use 6,738,488 gas [measured on the fork, and the same on Base's own node], and the largest, 5,098,741, is under Base's limit of 16,777,216 for one transaction [documented, the maintainers' chain research of 2026-12-10] |
+| 0.8, the relayer | A new key: `node apps/demo-cloud/scripts/relayer.mjs --network base-sepolia --worker <name>`. Its funding lane needs about 0.02 ETH: three deal lanes are filled to 0.004 each, and the rest is gas and spare [inferred from `apps/demo-cloud/src/world.ts`] |
 | 1.2, the rehearsal | `BASE_SEPOLIA_FORK_RPC=$R pnpm exec vitest run examples/base-fork.test.ts`. It deploys with this script, checks the record, settles the four kinds of deal and asks Base's own node for the gas. It sends nothing to the network |
 | 2.2, keep the record | Skip it: there is no earlier record |
-| 2.3, deploy | The same command. The script sees chain 84532, checks Coinbase's escrow 1.1.0 and its collector by code hash, and creates three contracts: the beacon, the test token and the rules. It then waits about 22 minutes for the block to be final on Ethereum, and writes `contracts/deployments/base-sepolia.json` |
+| 2.3, deploy | The same command. The script sees chain 84532, checks Coinbase's escrow 1.1.0 and its collector by code hash, and creates three contracts: the beacon, the test token and the rules. It then waits for the block to be final on Ethereum, about 22 minutes [measured on 2026-12-12 and 2026-12-16; 17 to 18 on 2026-12-10, ADR-0070], and writes `contracts/deployments/base-sepolia.json` |
 | 2.4 | Reads "Holdback" and `0.9`. `jq .appliesCure` on the record prints `true` |
 | 3.1, the copies | `scripts/record-copies.mjs` moves one network's record to the next and does not cover a first deployment. Add the token under `"84532"` in `packages/settlement/evm/accepted-tokens.json`: the script prints it. The agents' and the site's pins are crow-direct/crow#1149 |
 | 3.2 and 3.3 | The same commands. Three contracts are checked and sent to Sourcify; Coinbase's two are not ours to verify |
@@ -53,8 +54,8 @@ The next contract version deploys here and never on Ethereum Sepolia (crow-spec 
 
 **The margins** (ADR-0034, section 9.4; ADR-0032, BR-7). Both are seconds of chain time.
 
-- **Beacon, 29 s.** On Ethereum Sepolia it is two 12 s slots and a little more. That formula gives less than nothing for 200 ms blocks, so Base needs its own reason. The margin must exceed how far the chain's clock lags real time, plus the second that `block.timestamp` cuts off. The lag was at most 0.14 s over 203 readings [measured, 2026-12-12], so 2 s would do, and the other 27 s cover a short stall. No margin covers a halt of hours: [`neutrality.md`](neutrality.md), residual 2.
-- **Expiry, one day.** It is the time left to settle after a deal's last deadline before the escrow lets the buyer reclaim. A halt moves the deadline and the expiry together, so the day stays a day.
+- **Beacon, 29 s.** On Ethereum Sepolia it is two 12 s slots and a little more. That formula gives less than nothing for 200 ms blocks, so Base needs its own reason. The margin must exceed how far the chain's clock lags real time, plus the second that `block.timestamp` cuts off. The lag was at most 0.14 s over 203 readings [measured through public nodes, 2026-12-12, the maintainers' notes], so 2 s would do, and the other 27 s cover a short stall. No margin covers a halt of hours, and none binds the sequencer, which makes every block: [`neutrality.md`](neutrality.md), residual 2.
+- **Expiry, one day.** It is the time left to settle after a deal's last deadline before the escrow lets the buyer reclaim. A halt moves the deadline and the expiry together, so it stays a day of chain time. While the chain catches up, that day passes faster in real time.
 
 ## The day's terminal
 
