@@ -104,7 +104,7 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey });
     expect(delivered.code, delivered.out).toBe(0);
     expect((await buyer.waitFor(id, ['Released', 'Refunded'])).escrowState).toBe('Released');
-    expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 0, out: expect.stringContaining('This same delivery was made already.') });
+    expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 0, out: expect.stringContaining('This same delivery was made already, and every operator you named shows it. Nothing was sent.') });
     writeFileSync(join(at, 'packed/delivery.json'), `${readFileSync(join(at, 'packed/delivery.json'), 'utf8')} `);
     expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 2, out: expect.stringContaining('the deal is Released, and a deal takes one delivery') });
     writeFileSync(join(at, `${id}.work.json`), await buyer.openDelivery(id));
@@ -271,6 +271,28 @@ describe('after the operators delete the terms of a finished deal (ADR-0058)', (
     expect(after.out).not.toContain('SECRET');
   }, 60_000);
 
+  it('finds the key store from inside its -files folder, and the deal of a renamed work file', async () => {
+    const b = await bought('buy');
+    const inside = await run(['open', `${b.id}.work.json`, '../got-inside'], {}, dirname(b.work));
+    expect(inside.code, inside.out).toBe(0);
+    const away = join(at, 'away');
+    mkdirSync(away);
+    cpSync(b.work, join(away, 'flight.json'));
+    cpSync(b.keys, join(away, 'keys'), { recursive: true });
+    writeFileSync(join(away, 'keys/other.json'), JSON.stringify({ commitmentId: `0x${'ab'.repeat(32)}`, checked: { terms: {} } }));
+    const renamed = await run(['open', 'flight.json', 'got', '--deal', 'keys/'], {}, away);
+    expect(renamed.code, renamed.out).toBe(0);
+    for (const [path, body] of Object.entries(FILES)) expect(readFileSync(join(away, 'got', path)).equals(body), path).toBe(true);
+    const key = join(away, 'keys', `${b.address}.json`);
+    const { commitmentId, ...rest } = JSON.parse(readFileSync(key, 'utf8')) as J;
+    expect(commitmentId).toBe(b.id);
+    writeFileSync(key, JSON.stringify(rest));
+    rmSync(join(away, `${b.id}.terms.json`));
+    expect((await run(['open', 'flight.json', 'got-again', '--deal', 'keys'], {}, away)).code).toBe(0);
+    writeFileSync(join(away, 'flight.json'), '{}');
+    expect(await run(['open', 'flight.json', 'got2', '--deal', 'keys'], {}, away)).toMatchObject({ code: 2, out: expect.stringContaining('none of the 2 deals in keys was delivered with this file') });
+  }, 60_000);
+
   it('refuses another deal\'s work, by the hash the operators recorded', async () => {
     const b = await bought('buy');
     writeFileSync(b.work, `${readFileSync(b.work, 'utf8')} `);
@@ -298,6 +320,22 @@ describe('an operator that lies', () => {
       expect(readFileSync(join(at, `${id}.terms.json`), 'utf8')).not.toContain('evil.example');
       rmSync(join(at, `${id}.terms.json`));
     }
+  }, 60_000);
+
+  it.each(['prunedTerms', 'privateTerms'] as const)('cannot be helped by a buyer whose terms file carries real hashes in %s beside made-up checks', async (field) => {
+    const { id } = await fundedDeal();
+    const { jcsHash } = await import('./verify.ts');
+    const real = (await (await fetch(`${world.info.operators[0]}/v1/commitments/${id}/terms`)).json()) as J;
+    const [d, a] = [jcsHash(real.deliverable), jcsHash(real.acceptance)];
+    const hashes = field === 'prunedTerms' ? { deliverableHash: d, acceptanceHash: a } : { deliverable: { hash: d }, acceptance: { hash: a } };
+    put(FILES);
+    writeFileSync(join(at, 'forged.json'), JSON.stringify({ ...real, [field]: hashes, acceptance: { ...real.acceptance, deterministicChecks: [{ ...CHECK, id: 'made-up' }] } }));
+    for (const args of [['plan', 'flight-42', 'forged.json'], ['pack', 'forged.json', 'flight-42', 'packed', '--bucket', BUCKET], ['deliver', 'forged.json', 'packed']]) {
+      const r = await run(args, { ...STORE_KEYS, HOLDBACK_KEY: account('seller-1').privateKey });
+      expect(r, args[0]!).toMatchObject({ code: 2, out: expect.stringMatching(/forged\.json holds hashes of the terms \((pruned|private)Terms\), so its text cannot be trusted[\s\S]*ID/) });
+    }
+    expect(existsSync(join(at, 'packed'))).toBe(false);
+    expect(store.puts).toEqual([]);
   }, 60_000);
 
   it('cannot make deliver say "Delivered" for a delivery it kept to itself', async () => {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { FILES_LIMITS } from '@holdback/judgment';
 import { plain } from '@holdback/testkit';
 import type { Hex } from 'viem';
@@ -69,7 +69,7 @@ function isTermsOf(id: string, doc: J): boolean {
   }
 }
 
-function ownTerms(id: string, folders: readonly string[]): J | undefined {
+function* jsonIn(folders: readonly string[]): Generator<J> {
   for (const folder of folders) {
     if (kindAt(folder) !== 'folder') continue;
     for (const name of readdirSync(folder).filter((f) => f.endsWith('.json')).sort()) {
@@ -82,14 +82,41 @@ function ownTerms(id: string, folders: readonly string[]): J | undefined {
       } catch {
         continue;
       }
-      const found = [doc?.checked?.terms, doc?.terms?.signed, doc].find((t) => isTermsOf(id, t));
-      if (found) return found;
+      yield doc;
     }
+  }
+}
+
+function ownTerms(id: string, folders: readonly string[]): J | undefined {
+  for (const doc of jsonIn(folders)) {
+    const found = [doc?.checked?.terms, doc?.terms?.signed, doc].find((t) => isTermsOf(id, t));
+    if (found) return found;
   }
   return undefined;
 }
 
-const beside = (folder: string) => [folder, folder.endsWith('-files') ? folder.slice(0, -'-files'.length) : `${folder}-files`];
+function beside(folder: string): string[] {
+  const at = resolve(folder);
+  return [at, at.endsWith('-files') ? at.slice(0, -'-files'.length) : `${at}-files`];
+}
+
+function idIn(doc: J): string | undefined {
+  const named = String(doc?.commitmentId).toLowerCase();
+  if (DEAL_ID.test(named)) return named;
+  try {
+    return commitmentIdOf(unsigned(doc.checked.terms)).toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+async function dealOf(work: string, store: string, io: Io): Promise<string> {
+  const ids = [...new Set([...jsonIn([resolve(store)])].map(idIn).filter((id) => id !== undefined))];
+  if (ids.length === 0) throw new Stop(`${plain(store)} holds no deal: name the folder you gave take.mjs or buy.mjs as the key store`);
+  const hash = sha256(new Uint8Array(readFileSync(work)));
+  for (const id of ids) for (const api of operatorsIn(io.env)) if ((await deliveredOn(api, id, io.fetch))?.includes(hash)) return id;
+  throw new Stop(`none of the ${count(ids.length)} ${ids.length === 1 ? 'deal' : 'deals'} in ${plain(store)} was delivered with this file, or no operator answered. Use the file your buyer command saved, unchanged, or name its deal with --deal <the deal's ID>`);
+}
 
 export async function termsAt(deal: string, io: Io, own: readonly string[] = []): Promise<string> {
   if (!DEAL_ID.test(deal)) {
@@ -194,8 +221,8 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
   const work = sha256(bytes);
   const shownBy = async () => Promise.all(operators.map(async (api) => (await deliveredOn(api, id, io.fetch))?.includes(work) ?? false));
   const all = (shown: boolean[]) => shown.every(Boolean);
-  const done = (how: string) => (io.say(`${how} Every operator you named shows it. The adjudicator fetches the files and decides before ${plain(String(terms.timing['judgeBy']))}. Keep the files in the store until the buyer has them.`), 0);
-  if (all(await shownBy())) return done('This same delivery was made already.');
+  const done = () => (io.say(`Delivered. Every operator you named shows it. The adjudicator fetches the files and decides before ${plain(String(terms.timing['judgeBy']))}. Keep the files in the store until the buyer has them.`), 0);
+  if (all(await shownBy())) return (io.say('This same delivery was made already, and every operator you named shows it. Nothing was sent.'), 0);
   const now = await signer.trusted<string>(`/v1/commitments/${id}`, (x) => String(x.escrowState));
   if (now !== 'Held') throw new Stop(`the deal is ${plain(now)}, and a deal takes one delivery, while it is Held: ${['Offered', 'AcceptedByAdjudicator', 'Agreed'].includes(now) ? 'the buyer has not paid yet, so wait and run this again' : 'there is nothing to deliver now'}. Nothing was sent`);
   const { prepared, intent } = await signer.prepareDelivery(plainTerms, bytes);
@@ -205,7 +232,7 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
   for (const api of operators) {
     said.push(`${plain(new URL(api).host)} ${await signer.call('POST', to, body, api).then(() => 'took it', (e: Error) => `answered: ${plain(e.message).slice(0, 200)}`)}`);
     for (const end = Date.now() + (io.seenMs ?? SEEN_MS); !all((shown = await shownBy())) && Date.now() < end; ) await pause(Math.min(SEEN_EVERY_MS, io.seenMs ?? SEEN_MS));
-    if (all(shown)) return done('Delivered.');
+    if (all(shown)) return done();
   }
   throw new Stop(`sent, but not every operator shows the delivery: ${operators.map((api, i) => `${plain(new URL(api).host)} ${shown[i] ? 'shows it' : 'does not'}`).join(', ')} (${said.join('; ')}). Run the same command again in a minute: it looks first, and the deal takes one delivery only`);
 }
@@ -225,9 +252,10 @@ async function deliveredOn(api: string, id: string, send: typeof fetch): Promise
 
 async function open(work: string, folder: string, given: string | undefined, io: Io): Promise<number> {
   const store = given !== undefined && kindAt(given) === 'folder' ? given : undefined;
-  const id = (store === undefined ? given : undefined) ?? /^(0x[0-9a-f]{64})\.work/.exec(basename(work))?.[1];
-  if (id === undefined) throw new Stop(`the name of ${plain(work)} does not start with a deal's ID: add --deal <the deal's ID, or the file with its terms>`);
+  const named = (store === undefined ? given : undefined) ?? /^(0x[0-9a-f]{64})\.work/.exec(basename(work))?.[1];
+  if (named === undefined && store === undefined) throw new Stop(`the name of ${plain(work)} does not start with a deal's ID: add --deal <your key store folder, the deal's ID, or the file with its terms>`);
   if (kindAt(work) === 'none') throw new Stop(`${plain(work)} is not there. It is the file your buyer command saved after the payment: its last line names it`);
+  const id = named ?? (await dealOf(work, store!, io));
   const path = await termsAt(id, io, [...(store === undefined ? [] : beside(store)), ...beside(dirname(work))]);
   const deal = commitmentIdOf(unsigned(JSON.parse(textOf(path))));
   const recorded = (await Promise.all(operatorsIn(io.env).map((api) => deliveredOn(api, deal, io.fetch)))).filter((x) => x !== undefined && x.length > 0).flat();
