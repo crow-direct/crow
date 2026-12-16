@@ -25,6 +25,5 @@ describe('the test chains Crow runs on', () => {
   it('are Base Sepolia and Ethereum Sepolia, each with its block time, and no mainnet', () => {
     expect(Object.entries(TEST_CHAINS).map(([id, c]) => [Number(id), c.name, c.blockMs])).toEqual([[84532, 'Base Sepolia', 200], [11155111, 'Ethereum Sepolia', 12_000]]);
     for (const id of Object.keys(TEST_CHAINS)) expect(MAINNET_CHAIN_IDS).not.toContain(Number(id));
-    expect(Object.isFrozen(TEST_CHAINS)).toBe(true);
   });
 });

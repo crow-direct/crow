@@ -28,7 +28,7 @@ export interface TestChain {
   readonly explorer: string;
 }
 
-export const TEST_CHAINS: Readonly<Record<number, TestChain>> = Object.freeze({
-  84532: Object.freeze({ name: 'Base Sepolia', blockMs: 200, explorer: 'https://sepolia.basescan.org' }),
-  11155111: Object.freeze({ name: 'Ethereum Sepolia', blockMs: 12_000, explorer: 'https://sepolia.etherscan.io' }),
-});
+export const TEST_CHAINS: Readonly<Record<number, TestChain>> = {
+  84532: { name: 'Base Sepolia', blockMs: 200, explorer: 'https://sepolia.basescan.org' },
+  11155111: { name: 'Ethereum Sepolia', blockMs: 12_000, explorer: 'https://sepolia.etherscan.io' },
+};
