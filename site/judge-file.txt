@@ -120,7 +120,7 @@ node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync("request.json"
 | 4 | Seller | `node verdict.mjs send terms.json <file> --yes` | You have the verdict |
 | 5 | Buyer | `node verdict.mjs read terms.json` | You have the same verdict |
 
-Either side can write `request.json`. Send it back and forth until you both agree, then the seller uses it in step 2. The seller first runs `node verdict.mjs file request.json <file>`, which signs nothing and says whether the file can be judged. Before step 3, compare both addresses in the terms by phone, so that nobody can swap a file on the way. Never send the folder `verdict-keys`.
+Either side can write `request.json`. Send it back and forth until you both agree, then the seller uses it in step 2. The seller first runs `node verdict.mjs file request.json <file>`, which signs nothing and says whether the file can be judged. Before step 3, compare both addresses in the terms by phone, so that nobody can swap a file on the way. Never send the folder `verdict-keys`. **Both sides keep their own copy** of `terms.json`, the file and the verdict: Crow's service keeps none of them in readable form.
 
 ## Read the verdict
 
