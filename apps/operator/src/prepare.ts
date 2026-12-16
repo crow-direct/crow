@@ -1,6 +1,6 @@
 import {
+  realInstant,
   deliveryHash,
-  parseDelivery,
   parseCommitment,
   plusSeconds,
   wholeSecond,
@@ -44,6 +44,7 @@ import {
   PHASE_ONE_NO_APPEAL,
 } from '@holdback/core';
 import { validateCheck, type JudgmentCheck } from '@holdback/judgment';
+import { deliveryIn } from './delivery-reader.js';
 import type { ApiProblem } from './problems.js';
 import { checksOnlyTerms, completeTerms, defaultTerms, type AdjudicatorSlate, type RelativeTiming, type TermsDraft } from './terms.js';
 import { amountTokenRefusal, tokenRefusal, type AcceptedToken } from './token.js';
@@ -187,7 +188,7 @@ export const amountText = (a: TokenAmount) => {
 
 function timestamp(v: unknown, name: string): Timestamp | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== 'string' || !RFC3339.test(v) || !Number.isFinite(Date.parse(v))) bad(`${name} must be an RFC 3339 timestamp, e.g. 2026-11-01T09:00:00Z`, name);
+  if (typeof v !== 'string' || !RFC3339.test(v) || realInstant(v.replace(/\.\d+/, '')) === undefined) bad(`${name} must be an RFC 3339 timestamp of a real date, e.g. 2026-11-01T09:00:00Z`, name);
   return wholeSecond(Date.parse(v as Timestamp));
 }
 function nonceIn(v: unknown, name: string): Hex32 {
@@ -656,7 +657,7 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
 
 function lateDeliveryIn(c: AnyCommitment, v: unknown): Delivery | undefined {
   if (v === undefined) return undefined;
-  const r = parseDelivery(v);
+  const r = deliveryIn(v);
   if (!r.ok) return bad(`delivery is the seller-signed delivery you hold (delivery.schema.json): ${r.error.detail}`, 'delivery');
   const d = r.value;
   if (lc(d.commitmentId) !== lc(c.id)) bad(`delivery is for ${d.commitmentId}, not ${c.id}`, 'delivery.commitmentId');
