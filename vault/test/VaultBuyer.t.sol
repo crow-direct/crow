@@ -252,12 +252,12 @@ contract VaultBuyerTest is VaultBuyerBase {
 
         H.Payout[] memory toPrincipal = new H.Payout[](1);
         toPrincipal[0] = H.Payout(principal, PRICE);
-        _expectSettleRefused(t1, _mutualAs(t1, id1, toPrincipal, PRINCIPAL_PK), IHoldbackRules.InvalidMessage.selector);
+        _expectSettleRefused(t1, _mutualAsPrincipal(t1, id1, toPrincipal), IHoldbackRules.InvalidMessage.selector);
 
         H.Payout[] memory split = new H.Payout[](2);
         split[0] = H.Payout(t1.sellerPayoutAddress, PRICE - 1_000_000);
         split[1] = H.Payout(address(vault), 1_000_000);
-        _settle(t1, _mutualAs(t1, id1, split, PRINCIPAL_PK));
+        _settle(t1, _mutualAsPrincipal(t1, id1, split));
         Early memory e = _earlyAs(t2, id2, PRINCIPAL_PK);
         _acceptEarly(t2, e);
 

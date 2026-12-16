@@ -24,7 +24,9 @@ contract HoldbackDigestFuzzTest is CrestBase {
         uint32 deliver,
         uint32 judge,
         uint32 fallbackAfter,
-        uint32 appealDecide
+        uint32 appealDecide,
+        uint32 grace,
+        bool withKey
     ) public {
         H.Terms memory t = _vterms(address(vault), buyer);
         uint64 now_ = uint64(block.timestamp);
@@ -36,6 +38,8 @@ contract HoldbackDigestFuzzTest is CrestBase {
         t.timing.judgeBy = t.timing.deliverBy + uint64(bound(judge, 1, 365 days));
         t.timing.fallbackBy = t.timing.judgeBy + uint64(bound(fallbackAfter, 1, 365 days));
         t.timing.appealDecideSec = uint64(bound(appealDecide, 1, 365 days));
+        t.timing.rejectGraceSec = grace;
+        t.releaseHash = withKey ? H.RELEASE_ON_DECISION_AND_KEY : H.RELEASE_ON_DECISION;
         bytes32 id = _fundVia(t, BUYER_PK);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held));
     }

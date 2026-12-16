@@ -165,6 +165,10 @@ contract RedTeamVaultBuyerTest is VaultBuyerBase {
         bytes32 digest = _mutualDigest(t, id, m);
         assertEq(other.isValidSignature(digest, m.buyerSignature), MAGIC_1271, "the paying vault says yes");
         assertEq(vault.isValidSignature(digest, m.buyerSignature), NO_1271, "the blob names another buyer");
+        vm.expectRevert(IHoldbackModule.OnlyThePrincipal.selector);
+        module.mutualMessage(id, address(vault), m);
+        m.payouts[0].to = address(vault);
+        digest = _mutualDigest(t, id, m);
         bytes memory asThis = _wrap(abi.encodeCall(module.mutualMessage, (id, address(vault), m)), digest, BUYER_PK);
         assertEq(module.mutualMessage(id, address(vault), m).digest, digest, "the same settlement digest");
         assertEq(vault.isValidSignature(digest, asThis), NO_1271, "this vault never paid that deal");
@@ -429,7 +433,9 @@ contract RedTeamVaultBuyerTest is VaultBuyerBase {
     function test_observe_afterTheCommitmentEndsAtExpiry_theVaultSignsForNoOne() public {
         H.Terms memory t = _bterms(vault);
         bytes32 id = _fundAs(t, BUYER_PK);
-        vm.warp(uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         module.close(t);
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held), "the rules contract still holds it");
         H.Mutual memory m = _mutualAs(t, id, _fullRefund(t), PRINCIPAL_PK);
