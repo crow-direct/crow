@@ -423,6 +423,10 @@ export class EvmSettlement implements Settlement {
     return toTimestamp(this.wall ? Math.floor(this.wall() / 1000) * 1000 : this.clockMs);
   }
 
+  private surelyPast(dueMs: number): boolean {
+    return Date.parse(this.now()) - Math.max(0, this.world.clockSkewMs?.() ?? 0) >= dueMs;
+  }
+
   advance(seconds: number): void {
     if (this.wall) throw new RangeError('a live chain keeps the wall clock; it cannot be advanced');
     if (!Number.isSafeInteger(seconds) || seconds < 0) throw new RangeError(`advance takes whole non-negative seconds, got ${seconds}`);
@@ -1308,6 +1312,9 @@ export class EvmSettlement implements Settlement {
         const due = Math.min(Date.parse(timing.offerExpiresAt), Date.parse(timing.fundBy));
         if (this.wall && Number(block.timestamp) * 1000 < due) {
           refuse('invalid_state', `the chain's latest block (${toTimestamp(Number(block.timestamp) * 1000)}) is still before this offer's deadline ${toTimestamp(due)}, so it can still be funded; ask again after that block time`);
+        }
+        if (!this.surelyPast(due)) {
+          refuse('invalid_state', `the chain's clock is past this offer's deadline ${toTimestamp(due)}, but real time is not: one node may be wrong, so this operator marks no offer expired yet; ask again after that time`);
         }
         const onChain = await this.stage(id, block.number ?? undefined);
         if (onChain.stage !== 'None') {
@@ -2321,7 +2328,7 @@ export class EvmSettlement implements Settlement {
     const p = book.posted;
     if (!p) return;
     if (book.state.kind === 'Held' && !book.behind) {
-      if (!p.confirmed && Date.parse(this.now()) >= Date.parse(book.state.terms.timing.deliverBy) + OPEN_GRACE_MS) {
+      if (!p.confirmed && this.surelyPast(Date.parse(book.state.terms.timing.deliverBy) + OPEN_GRACE_MS)) {
         delete book.posted;
         this.dirty.add(id);
       }

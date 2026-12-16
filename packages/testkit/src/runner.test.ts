@@ -253,6 +253,7 @@ describe('pnpm snap', () => {
       'neutrality.adjudicator-and-fallback-offline',
       'neutrality.appeal-adjudicator-offline-after-escalation',
       'neutrality.fallback-lacks-check-kind',
+      'neutrality.sequencer-withholds-until-default',
       'neutrality.store-drops-standing-ciphertext',
       'neutrality.store-withholds-delivery',
       'neutrality.store-withholds-reference',
