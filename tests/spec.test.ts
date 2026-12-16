@@ -11,7 +11,7 @@ let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
 const validateExamples = () => (exampleResults ??= validateExamplesFresh(loadSpec()));
 
-const V = 'https://holdback.dev/schemas/v0.28';
+const V = 'https://holdback.dev/schemas/v0.29';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const example = (name: string): any => structuredClone(loadSpec().examples.find((e: { name: string }) => e.name === name).data);
 
@@ -73,9 +73,9 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  it('moves every schema $id to v0.28 and moves the commitment schemaVersion to 0.9', () => {
+  it('moves every schema $id to v0.29 and moves the commitment schemaVersion to 0.9', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.28\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.29\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.9');
@@ -109,7 +109,7 @@ describe('spec/', () => {
     ['the operator fee transfer', 'messages', () => example('messages.transfer'), ['signature']],
     ['a Delegation', 'messages', () => example('messages.delegation'), ['signature']],
   ];
-  it('takes a contract signature on a ReadToken, at most 2,048 bytes (v0.28)', () => {
+  it('takes a contract signature on a ReadToken, at most 2,048 bytes (v0.29)', () => {
     const validate = loadSpec().ajv.getSchema(`${V}/messages.schema.json`)!;
     const at = (signature: string) => validate({ ...example('messages.read-token'), signature });
     expect([at(sig(65)), at(sig(1)), at(sig(2048))]).toEqual([true, true, true]);

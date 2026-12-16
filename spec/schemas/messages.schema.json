@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.28/messages.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.29/messages.schema.json",
   "title": "Signed protocol messages (EIP-712)",
   "description": "Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.9, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).",
   "oneOf": [
@@ -853,7 +853,7 @@
     "ReadToken": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key, or its contract's ERC-1271 bytes since v0.28) or an involved adjudicator's key. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.",
+      "description": "Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key, or its contract's ERC-1271 bytes since v0.29) or an involved adjudicator's key. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.",
       "required": [
         "type",
         "viewer",
@@ -886,7 +886,7 @@
           "pattern": "^0x([0-9a-f]{2})+$",
           "maxLength": 4098,
           "x-holdback-untrusted": true,
-          "description": "The viewer's signature, at most 2,048 bytes (since v0.28). From a key: 65 bytes. From a buyer or a seller that is a contract: the bytes its ERC-1271 isValidSignature takes. An adjudicator signs with its key"
+          "description": "The viewer's signature, at most 2,048 bytes (since v0.29). From a key: 65 bytes. From a buyer or a seller that is a contract: the bytes its ERC-1271 isValidSignature takes. An adjudicator signs with its key"
         }
       }
     },

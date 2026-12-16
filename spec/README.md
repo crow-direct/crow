@@ -23,7 +23,7 @@ The `$id` URLs (`https://holdback.dev/schemas/v0.20/…`) are namespaces for res
 
 ## Changelog
 
-- **v0.28 (2026-12-16, D143, ADR-0024, crow#1273), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.28. A buyer or a seller that is a contract, such as a vault, can read its own private deal.
+- **v0.29 (2026-12-16, D143, ADR-0024, crow#1273), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.29, because 0.28 is taken by the files check on `main` (crow#1296). A buyer or a seller that is a contract, such as a vault, can read its own private deal.
   - **`messages.schema.json`:** `ReadToken.signature` takes 1 to 2,048 bytes; it took exactly 65. The typed data is unchanged, so a token signed by a key is the same as before. An operator on v0.27 or older refuses a longer one with 401 `unauthorized`.
   - **Discovery `limits`:** gains the optional `contractReads`.
 - **v0.27 (2026-12-12, D91, ADR-0046, crow#982), breaking, next contract version:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.27. A payment releases only the key the seller commits.

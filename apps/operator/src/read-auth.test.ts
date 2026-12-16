@@ -73,7 +73,7 @@ describe('read tokens (ADR-0024 §3)', () => {
   });
 });
 
-describe('a read token signed by a contract (schema v0.28)', () => {
+describe('a read token signed by a contract (schema v0.29)', () => {
   const VAULT = '0x00000000000000000000000000000000000c0de1' as Address;
   const AGENT = key('31');
   const long = `0x${'ab'.repeat(900)}` as const;
