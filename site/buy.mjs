@@ -3726,17 +3726,13 @@ function parseReleases(text) {
 	} catch {
 		return null;
 	}
-	if (!isRecord$1(v) || v["schema"] !== "crow.releases/1" || !isRecord$1(v["current"]) || !Array.isArray(v["ends"]) || v["ends"].length > MAX_ENDS) return null;
+	if (!isRecord$1(v) || v["schema"] !== "crow.releases/1" || !isRecord$1(v["current"]) || !Array.isArray(v["ends"])) return null;
 	const { release, date } = v["current"];
 	if (!isRelease(release) || typeof date !== "string" || !isTime(`${date}T00:00:00Z`)) return null;
-	const ends = [];
-	for (const e of v["ends"]) {
-		if (!isRecord$1(e) || !isRelease(e["before"]) || e["before"] > release || !isTime(e["at"])) return null;
-		ends.push({
-			before: e["before"],
-			at: e["at"]
-		});
-	}
+	const ends = v["ends"].flatMap((e) => isRecord$1(e) && isRelease(e["before"]) && isTime(e["at"]) ? [{
+		before: e["before"],
+		at: e["at"]
+	}] : []);
 	return {
 		current: {
 			release,
@@ -3748,13 +3744,14 @@ function parseReleases(text) {
 function noticeOf(r, nowMs, own = 1) {
 	const how = `To update, get the tool again from the https://crow.direct page it came from. First check that the signed list at ${SIGNED_LIST_URL} names its SHA-256 and a release above ${own}; if not, change nothing. Nothing updates itself.`;
 	const end = r.ends.filter((e) => own < e.before).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
+	const next = end && r.current.release < end.before ? "The release that replaces it is not out yet: this notice will name it when it is." : how;
 	if (end && Date.parse(end.at) <= nowMs) return {
 		kind: "ended",
-		line: `Crow says release ${own} of its tools, this one, stopped working on ${end.at}. Finish each deal you have agreed first. Update before you agree to a new one. ${how}`
+		line: `Crow's list of releases says that release ${own} of its tools, this one, was supported until ${end.at}. An offer or a deal that this tool still accepts can go on: once Crow's contract no longer fits, the tool refuses to sign by itself. Update after it, before the next one. ${next}`
 	};
 	if (end) return {
 		kind: "ending",
-		line: `Release ${own} of Crow's tools, this one, stops working on ${end.at}. Finish each deal you have agreed first, with this release. Until you update, agree to no deal that runs past that time. ${how}`
+		line: `Release ${own} of Crow's tools, this one, stops working on ${end.at}. An offer or a deal that ends before then is not affected: finish it with this release. Until you update, agree to no deal that runs past that time. ${next}`
 	};
 	if (own < r.current.release) return {
 		kind: "available",
@@ -3794,7 +3791,7 @@ async function readReleases(url, timeoutMs, stop) {
 			const { value, done } = await reader.read();
 			if (done) return parseReleases(text + decoder.decode());
 			bytes += value.byteLength;
-			if (bytes > MAX_BYTES) {
+			if (bytes > 16384) {
 				await reader.cancel();
 				return null;
 			}
@@ -3804,9 +3801,9 @@ async function readReleases(url, timeoutMs, stop) {
 		return null;
 	}
 }
-async function releaseNotice(url, nothingOpen) {
-	const read = url === null ? null : await readReleases(url, ONE_RUN_TIMEOUT_MS);
-	const notice = read && noticeOf(read, Date.now());
+async function releaseNotice(from, nothingOpen) {
+	const list = await (from instanceof Promise ? from : releaseList(from));
+	const notice = list && noticeOf(list, Date.now());
 	if (!notice) return null;
 	if (notice.kind !== "available") return notice.line;
 	try {
@@ -3815,7 +3812,7 @@ async function releaseNotice(url, nothingOpen) {
 		return null;
 	}
 }
-var RELEASE, RELEASES_URL, RELEASES_SCHEMA, SIGNED_RELEASE_URL, SIGNED_LIST_URL, ONE_RUN_TIMEOUT_MS, MAX_BYTES, MAX_ENDS, isRecord$1, isRelease, isTime, UNPINNED_HINT;
+var RELEASE, RELEASES_URL, RELEASES_SCHEMA, SIGNED_RELEASE_URL, SIGNED_LIST_URL, ONE_RUN_TIMEOUT_MS, MAX_BYTES, isRecord$1, isRelease, isTime, UNPINNED_HINT, releaseList;
 var init_release = __esmMin((() => {
 	RELEASE = 1;
 	RELEASES_URL = "https://crow.direct/releases.json";
@@ -3824,11 +3821,11 @@ var init_release = __esmMin((() => {
 	SIGNED_LIST_URL = `${SIGNED_RELEASE_URL}/download/certified.json`;
 	ONE_RUN_TIMEOUT_MS = 2e3;
 	MAX_BYTES = 16384;
-	MAX_ENDS = 20;
 	isRecord$1 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 	isRelease = (x) => Number.isSafeInteger(x) && x >= 1 && x <= 1e6;
 	isTime = (x) => typeof x === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString() === x.replace("Z", ".000Z");
 	UNPINNED_HINT = `Either these are not the operators you mean, or Crow moved to a new contract after this release (${1}) of its tools. Do not add the domain by hand. Compare it with "domain" in the signed list at ${SIGNED_LIST_URL} first. If they differ, stop; if they match, get the current tool, whose SHA-256 that list names. A deal you have agreed stays on the contract it was signed under`;
+	releaseList = (url) => url === null ? Promise.resolve(null) : readReleases(url, ONE_RUN_TIMEOUT_MS);
 }));
 
 // examples/buyer-signer.ts
@@ -5319,14 +5316,14 @@ var init_deal_files = __esmMin((() => {
 
 // examples/buy-with-signer.ts
 var buy_with_signer_exports = /* @__PURE__ */ __exportAll({});
-function tellOnce() {
-	return told ??= tellRelease().catch(() => void 0);
+function tellOnce(ended = true) {
+	return told ??= tellRelease(ended).catch(() => void 0);
 }
-async function tellRelease() {
-	const line = await releaseNotice(releasesUrl(defaultOperators(), process.env["CROW_RELEASES_URL"]), async () => !process.exitCode && (await openDeals(store, expect())).length === 0);
+async function tellRelease(ended) {
+	const line = await releaseNotice(list ?? readList(), async () => ended && !process.exitCode && (await openDeals(store, expect())).length === 0);
 	if (line) console.error(printable(line));
 }
-var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, records, expect, sh, approveOf, finish, told, testFunds, pay;
+var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, records, expect, sh, approveOf, finish, told, readList, list, testFunds, pay;
 var init_buy_with_signer = __esmMin((async () => {
 	init_help();
 	init_deal_files();
@@ -5389,8 +5386,11 @@ var init_buy_with_signer = __esmMin((async () => {
 		});
 	};
 	;
-	testFunds = (s, amount) => s.testFunds(amount).then(() => true, (e) => {
+	readList = () => releaseList(releasesUrl(defaultOperators(), process.env["CROW_RELEASES_URL"]));
+	list = first === "approve" || first === "resume" ? void 0 : readList();
+	testFunds = (s, amount) => s.testFunds(amount).then(() => true, async (e) => {
 		if (!(e instanceof FaucetLimited)) throw e;
+		await tellOnce(false);
 		console.error(printable(`Stopped: the faucet refused a grant (429: ${e.detail}). It grants again ${e.retryAfterSec === null ? "within the hour" : `in ${e.retryAfterSec} s`}. Nothing is signed or paid. Then, before offerExpiresAt, run: ${approveOf(s.commitmentId)}`));
 		process.exitCode = 1;
 		return false;
@@ -5406,6 +5406,7 @@ var init_buy_with_signer = __esmMin((async () => {
 				check: f.check,
 				summary: f.summary
 			});
+			await tellOnce(false);
 			console.error(printable(`Stopped for the payment address's signatures: nothing is paid. Where the wallet that holds ${s.paymentAddress} is, run each file's check above (with the terms file beside it) and sign only a file it passes, whose digest the wallet shows; then run: ${[...["HOLDBACK_OPERATORS", "CROW_EXPECT"].filter((k) => process.env[k]).map((k) => `${k}=${sh(process.env[k])}`), command$1("pay-from-wallet", import.meta.url)].join(" ")} fund ${sh(store)} ${offer.commitmentId} <funding signature> [<operator-fee signature>]`));
 			process.exitCode = 4;
 			return;
@@ -5496,6 +5497,7 @@ var init_buy_with_signer = __esmMin((async () => {
 				approve
 			})));
 			const clock = differences.filter((d) => ["createdAt", "settlementTime"].includes(d.field)), terms = differences.filter((d) => !clock.includes(d));
+			await tellOnce(false);
 			console.error(printable(`Stopped before funding: nothing is signed or paid. ${terms.length} ${terms.length === 1 ? "difference" : "differences"} from ${own ? "your terms" : defaults ? "the seller's defaults" : "no defaults (none given)"}${terms.length ? `: ${terms.map((d) => d.field).join(", ")}` : ""}${clock.length ? `; against the clock: ${clock.map((d) => d.field).join(", ")} (see timeline)` : ""}. To fund exactly this offer, run:`));
 			console.error(printable(approve));
 			process.exitCode = 3;

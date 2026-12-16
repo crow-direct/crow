@@ -92,6 +92,12 @@ async function fundedDeal() {
   return { buyer, id: offer.id };
 }
 
+async function newerRelease() {
+  const list = createServer((_q, r) => r.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}'));
+  await new Promise<void>((r) => list.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${(list.address() as AddressInfo).port}/`, close: () => (list.closeAllConnections(), list.close()) };
+}
+
 describe('files.mjs, the built download, in a folder with no checkout (crow#1315)', () => {
   it('sells and opens a folder of files, by the deal ID alone', async () => {
     const { buyer, id } = await fundedDeal();
@@ -101,14 +107,18 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     expect(packed.out).toContain(`Next: node files.mjs deliver ${id} packed`);
     const noKey = await run(['deliver', id, 'packed']);
     expect(noKey).toMatchObject({ code: 2, out: expect.stringContaining('set HOLDBACK_KEY') });
-    const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey });
+    const list = await newerRelease();
+    const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey, CROW_RELEASES_URL: list.url });
+    expect(delivered.out, 'the deal comes first').not.toContain('Release 999');
     expect(delivered.code, delivered.out).toBe(0);
     expect((await buyer.waitFor(id, ['Released', 'Refunded'])).escrowState).toBe('Released');
     expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 0, out: expect.stringContaining('This same delivery was made already, and every operator you named shows it. Nothing was sent.') });
     writeFileSync(join(at, 'packed/delivery.json'), `${readFileSync(join(at, 'packed/delivery.json'), 'utf8')} `);
     expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 2, out: expect.stringContaining('the deal is Released, and a deal takes one delivery') });
     writeFileSync(join(at, `${id}.work.json`), await buyer.openDelivery(id));
-    const opened = await run(['open', `${id}.work.json`, 'bought']);
+    const opened = await run(['open', `${id}.work.json`, 'bought'], { CROW_RELEASES_URL: list.url });
+    list.close();
+    expect(opened.out).toContain("Release 999 of Crow's tools is out");
     expect(opened.code, opened.out).toBe(0);
     for (const [path, body] of Object.entries(FILES)) expect(readFileSync(join(at, 'bought', path)).equals(body), path).toBe(true);
     for (const r of [packed, noKey, delivered, opened]) for (const secret of ['test-secret', account('seller-1').privateKey.slice(2)]) expect(r.out).not.toContain(secret);

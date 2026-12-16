@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { SIGNED_LIST_URL } from '../examples/release.ts';
-import { CERTIFIED_URL, certifiedChanges, KEY_PLACEHOLDER, releaseSteps, signatureOwed } from '../site/certified.mjs';
+import { readFileSync } from 'node:fs';
+import { RELEASE, SIGNED_LIST_URL } from '../examples/release.ts';
+import { CERTIFIED_URL, certifiedChanges, KEY_PLACEHOLDER, releasesProblem, releaseSteps, signatureOwed } from '../site/certified.mjs';
 
 const COMMIT = 'c261852c0123456789abcdef0123456789abcdef';
 const base = { commit: COMMIT, folder: '/home/me/crow', date: '2026-12-09' };
@@ -56,5 +57,24 @@ describe("the tools' release number in the signed list (crow#1325)", () => {
   ])('a deploy that owes a signature %s', (_, text, signed, says) => {
     const lines = signatureOwed({ text, signed: { text: signed }, command: 'pnpm site:deploy', steps: '' })!.lines.join('\n');
     expect(lines.includes('The release number is still 1, so installed tools will not be told about this build.')).toBe(says);
+  });
+});
+
+describe('the site build refuses a list of releases the tools would throw away (crow#1325)', () => {
+  const domain = { name: 'Holdback', version: '0.8', chainId: 11155111, verifyingContract: `0x${'a'.repeat(40)}` };
+  const end = { before: RELEASE + 1, at: '2027-02-01T00:00:00Z', domain };
+  const list = (o: object = {}) => JSON.stringify({ schema: 'crow.releases/1', current: { release: RELEASE, date: '2026-12-16' }, ends: [], ...o });
+  it.each([
+    ['the list in this repository', readFileSync(new URL('../site/releases.json', import.meta.url), 'utf8'), null],
+    ['an end date set before the next release is out', list({ ends: [end] }), null],
+    ['a list that is not JSON', '{', 'the tools would read it as no list'],
+    ['another current release than the tools say', list({ current: { release: RELEASE + 1, date: '2026-12-16' } }), `the tools in this build say ${RELEASE}`],
+    ['an end date that does not exist', list({ ends: [end, { ...end, at: '2027-02-30T00:00:00Z' }] }), 'the tools would drop 1 of its end dates'],
+    ['an end with no domain', list({ ends: [{ before: end.before, at: end.at }] }), 'names no "domain"'],
+    ['a list the tools would stop reading', list({ ends: Array.from({ length: 200 }, () => end) }), 'it is larger than the 16384 bytes'],
+  ])('%s', async (_, text, problem) => {
+    const said = await releasesProblem(text);
+    if (problem === null) expect(said).toBeNull();
+    else expect(said).toContain(problem);
   });
 });

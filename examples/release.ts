@@ -6,8 +6,7 @@ export const SIGNED_LIST_URL = `${SIGNED_RELEASE_URL}/download/certified.json`;
 export const CHECK_EVERY_MS = 86_400_000;
 const READ_TIMEOUT_MS = 5_000;
 const ONE_RUN_TIMEOUT_MS = 2_000;
-const MAX_BYTES = 16_384;
-const MAX_ENDS = 20;
+export const MAX_BYTES = 16_384;
 
 export type Releases = { current: { release: number; date: string }; ends: Array<{ before: number; at: string }> };
 export type Notice = { kind: 'available' | 'ending' | 'ended'; line: string };
@@ -23,22 +22,19 @@ export function parseReleases(text: string): Releases | null {
   } catch {
     return null;
   }
-  if (!isRecord(v) || v['schema'] !== RELEASES_SCHEMA || !isRecord(v['current']) || !Array.isArray(v['ends']) || v['ends'].length > MAX_ENDS) return null;
+  if (!isRecord(v) || v['schema'] !== RELEASES_SCHEMA || !isRecord(v['current']) || !Array.isArray(v['ends'])) return null;
   const { release, date } = v['current'];
   if (!isRelease(release) || typeof date !== 'string' || !isTime(`${date}T00:00:00Z`)) return null;
-  const ends: Releases['ends'] = [];
-  for (const e of v['ends'] as unknown[]) {
-    if (!isRecord(e) || !isRelease(e['before']) || e['before'] > release || !isTime(e['at'])) return null;
-    ends.push({ before: e['before'], at: e['at'] });
-  }
+  const ends = (v['ends'] as unknown[]).flatMap((e) => (isRecord(e) && isRelease(e['before']) && isTime(e['at']) ? [{ before: e['before'], at: e['at'] }] : []));
   return { current: { release, date }, ends };
 }
 
 export function noticeOf(r: Releases, nowMs: number, own: number = RELEASE): Notice | null {
   const how = `To update, get the tool again from the https://crow.direct page it came from. First check that the signed list at ${SIGNED_LIST_URL} names its SHA-256 and a release above ${own}; if not, change nothing. Nothing updates itself.`;
   const end = r.ends.filter((e) => own < e.before).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
-  if (end && Date.parse(end.at) <= nowMs) return { kind: 'ended', line: `Crow says release ${own} of its tools, this one, stopped working on ${end.at}. Finish each deal you have agreed first. Update before you agree to a new one. ${how}` };
-  if (end) return { kind: 'ending', line: `Release ${own} of Crow's tools, this one, stops working on ${end.at}. Finish each deal you have agreed first, with this release. Until you update, agree to no deal that runs past that time. ${how}` };
+  const next = end && r.current.release < end.before ? 'The release that replaces it is not out yet: this notice will name it when it is.' : how;
+  if (end && Date.parse(end.at) <= nowMs) return { kind: 'ended', line: `Crow's list of releases says that release ${own} of its tools, this one, was supported until ${end.at}. An offer or a deal that this tool still accepts can go on: once Crow's contract no longer fits, the tool refuses to sign by itself. Update after it, before the next one. ${next}` };
+  if (end) return { kind: 'ending', line: `Release ${own} of Crow's tools, this one, stops working on ${end.at}. An offer or a deal that ends before then is not affected: finish it with this release. Until you update, agree to no deal that runs past that time. ${next}` };
   if (own < r.current.release) return { kind: 'available', line: `Release ${r.current.release} of Crow's tools is out (${r.current.date}), and this is release ${own}. This one still works: update when no deal is open. ${how}` };
   return null;
 }
@@ -82,9 +78,11 @@ export async function readReleases(url: string, timeoutMs: number, stop?: AbortS
   }
 }
 
-export async function releaseNotice(url: string | null, nothingOpen: () => boolean | Promise<boolean>): Promise<string | null> {
-  const read = url === null ? null : await readReleases(url, ONE_RUN_TIMEOUT_MS);
-  const notice = read && noticeOf(read, Date.now());
+export const releaseList = (url: string | null): Promise<Releases | null> => (url === null ? Promise.resolve(null) : readReleases(url, ONE_RUN_TIMEOUT_MS));
+
+export async function releaseNotice(from: string | null | Promise<Releases | null>, nothingOpen: () => boolean | Promise<boolean>): Promise<string | null> {
+  const list = await (from instanceof Promise ? from : releaseList(from));
+  const notice = list && noticeOf(list, Date.now());
   if (!notice) return null;
   if (notice.kind !== 'available') return notice.line;
   try {
@@ -94,13 +92,15 @@ export async function releaseNotice(url: string | null, nothingOpen: () => boole
   }
 }
 
+export const dueAgain = (lastMs: number, nowMs: number): boolean => nowMs < lastMs || nowMs - lastMs >= CHECK_EVERY_MS;
+
 type JournalDeal = { stage?: string; terms?: { timing?: { fallbackBy?: string } } };
 export const underWay = (d: JournalDeal, nowMs: number): boolean => d.stage !== 'closed' && !(d.stage === 'delivered' && Date.parse(String(d.terms?.timing?.fallbackBy)) <= nowMs);
 
 export function followReleases(o: { url: string | null; log(line: string): void; open(): boolean; now?: () => number; read?: typeof readReleases }): { tick(): void; stop(): void } {
   const { url, log, open, now = Date.now, read = readReleases } = o;
   const stopped = new AbortController();
-  let next = 0, held: Notice | null = null, unread = false;
+  let checked: number | null = null, held: Notice | null = null, last: Releases | null = null;
   const tell = () => {
     if (!held || (held.kind === 'available' && open())) return;
     log(held.line);
@@ -110,17 +110,14 @@ export function followReleases(o: { url: string | null; log(line: string): void;
   return {
     tick() {
       if (url === null || stopped.signal.aborted) return;
-      if (now() < next) return tell();
-      next = now() + CHECK_EVERY_MS;
+      const t = now();
+      if (checked !== null && !dueAgain(checked, t)) return tell();
+      checked = t;
       void read(url, READ_TIMEOUT_MS, stopped.signal).then((r) => {
         if (stopped.signal.aborted) return;
-        if (r === null) {
-          if (!unread) log(`The list of releases at ${url} could not be read. No deal depends on it; the adapter tries again in ${CHECK_EVERY_MS / 3_600_000} h.`);
-          unread = true;
-          return;
-        }
-        unread = false;
-        held = noticeOf(r, now());
+        if (r === null) log(`The list of releases at ${url} could not be read. No deal depends on it; the adapter tries again in ${CHECK_EVERY_MS / 3_600_000} h. CROW_RELEASES_URL=off turns this off.`);
+        last = r ?? last;
+        held = last && noticeOf(last, now());
         tell();
       });
     },

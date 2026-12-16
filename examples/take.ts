@@ -6,7 +6,7 @@ import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem'
 import { Agent } from './agent.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
-import { releaseNotice, releasesUrl, UNPINNED_HINT } from './release.ts';
+import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
 import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
 
@@ -246,6 +246,16 @@ function timeline(terms: CommitmentTerms, nowMs: number): Record<string, { at: s
 
 const say = (x: unknown) => console.error(printable(JSON.stringify(x)));
 
+let list: Promise<Releases | null> | undefined;
+let told = false;
+const readList = () => (list ??= releaseList(releasesUrl(operators(), process.env['CROW_RELEASES_URL'])));
+async function tellRelease(nothingOpen: () => boolean | Promise<boolean> = () => false): Promise<void> {
+  if (told) return;
+  told = true;
+  const line = await releaseNotice(readList(), nothingOpen);
+  if (line) console.error(printable(line));
+}
+
 export function expectedSeller(seller: Address): void {
   const expected = process.env['CROW_SELLER'];
   if (expected && !isAddressText(expected)) refuse('CROW_SELLER is not an address: 0x and 40 hex characters, with a valid checksum if in mixed case');
@@ -254,6 +264,7 @@ export function expectedSeller(seller: Address): void {
 
 async function show(cardUrl: string, offerId: string, store: string, budget: string): Promise<number> {
   if (printable(store) !== store) throw new Error('the key store path holds a control or invisible character: pick a path the approve line can carry');
+  void readList();
   const { origin, card } = await fetchCard(cardUrl);
   const entry = entryOf(card, offerId);
   if (card.seller !== undefined && lc(card.seller) !== entry.seller) refuse(`the card's seller is ${shown(card.seller)}, and its standing entry names ${entry.seller}`);
@@ -282,6 +293,7 @@ async function show(cardUrl: string, offerId: string, store: string, budget: str
     console.error(printable(`The take costs ${offer.fees.total.amount} base units, above ${budget}: nothing is signed or paid.`));
     return 1;
   }
+  await tellRelease();
   console.error(printable(`Stopped before signing: nothing is signed or paid. The terms above are the seller's template filled for you, from ${origin}. Fund exactly this take before ${terms.timing.offerExpiresAt}: run`));
   console.error(printable(approve));
   return 3;
@@ -334,6 +346,7 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
     if (!(e instanceof FaucetLimited)) throw e;
     const held = String((await agent.trusted(`/v1/balances/${r.address}`, (x) => x.amount)) ?? '0');
     if (!DEC.test(held) || BigInt(held) < BigInt(offer.fees.total.amount)) {
+      await tellRelease();
       console.error(printable(`Stopped: the faucet refused a grant (429: ${e.detail}). It grants again ${e.retryAfterSec === null ? 'within the hour' : `in ${e.retryAfterSec} s`}. Nothing is signed or paid. Run the same approve line again before ${terms.timing.offerExpiresAt}.`));
       return 1;
     }
@@ -349,6 +362,7 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
 
 async function afterFunding(agent: Agent, store: string, r: TakeRecord, signer: BuyerSigner, stop: boolean): Promise<number> {
   if (stop) {
+    await tellRelease();
     console.error(printable(`Funded ${r.commitmentId} and stopped. Later, run: ${command('take', import.meta.url)} resume ${sh(store)} ${r.commitmentId}`));
     return 0;
   }
@@ -429,8 +443,7 @@ const USAGE = `usage:
 export async function main(args: string[]): Promise<number> {
   const code = await run(args);
   if (args.length < 2 || code === 2) return code;
-  const line = await releaseNotice(releasesUrl(operators(), process.env['CROW_RELEASES_URL']), async () => code === 0 && (await openDeals(args[1]!)).length === 0);
-  if (line) console.error(printable(line));
+  await tellRelease(async () => code === 0 && (await openDeals(args[1]!)).length === 0);
   return code;
 }
 

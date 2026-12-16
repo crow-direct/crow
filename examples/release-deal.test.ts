@@ -123,7 +123,9 @@ describe('a newer release is published while a deal is under way, on the built s
     transcript('---', 'The list now claims that release 1 stopped working in 2000. A new deal still runs.');
     const asked = start('buy.mjs', [second.quote, 'keys-2', SCOPE, '5000000'], {});
     expect(await asked.done, asked.err()).toBe(3);
-    expect(asked.err()).toContain('stopped working on 2000-01-01T00:00:00Z. Finish each deal you have agreed first.');
+    const said = asked.err().trimEnd().split('\n');
+    expect(said.at(-1), 'the last line is the command to run').toBe(JSON.parse(asked.out()).approve);
+    expect(said.at(-3)).toContain('2000-01-01T00:00:00Z');
     published = 'silent';
     transcript('---', 'The list now takes the request and never answers.');
     const again = start('buy.mjs', ['approve', 'keys-2', JSON.parse(asked.out()).commitmentId, '5000000'], {});

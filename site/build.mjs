@@ -11,7 +11,7 @@ import { headerBar, ICON_FILES, iconBytes, iconLinks, listRows, sectionHead, TOK
 import { HOME_CSS, HOME_JS, homeMain } from './home.mjs';
 export const LIVE_LINE = 'Test network only';
 import { writeInlineHashes } from './csp.mjs';
-import { CERTIFIED_FILE, certifiedText, RELEASES_FILE, VAULT_BUY_URL } from './certified.mjs';
+import { CERTIFIED_FILE, certifiedText, RELEASES_FILE, releasesProblem, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
 import { DESIGN_CSS, designPage } from './design.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
@@ -876,6 +876,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     return i > 0 ? process.argv[i + 1] : undefined;
   };
   const generatedOnly = process.argv.includes('--generated');
+  const badReleases = await releasesProblem(readFileSync(here(RELEASES_FILE), 'utf8'));
+  if (badReleases) throw new Error(`site/${RELEASES_FILE} cannot be published: ${badReleases}`);
   const out = arg('out');
   const sellerWorker = await sellerWorkerBundle();
   writeFileSync(here(SELLER_WORKER_PIN), sellerWorkerPin(sellerWorkerSha256(sellerWorker)));
