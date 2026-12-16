@@ -26,7 +26,7 @@ afterEach(() => vi.useRealTimers());
 function bench(p: typeof A, name: string, s: TestSettlement, over: Partial<AdjudicatorConfig> = {}) {
   const adj = new Adjudicator({
     address: p.address, name, signingKey: p.key, encryptionSecretKey: p.enc.secretKey, seedSecret: keccak256(p.key), policy: defaultPolicy(`${name}/p1`), registry: reg, registryUri: 'file:///config/judges.yaml',
-    fee: { min: tusd('25000000') }, domain: DOMAIN, provider: fakeProvider({}), settlement: s, trustedAdjudicators: [A.address, B.address, C.address], files: { sellers: [SELLER.address], maxOpenPerSeller: 100 }, ...over,
+    fee: { min: tusd('25000000') }, domain: DOMAIN, provider: fakeProvider({}), settlement: s, trustedAdjudicators: [A.address, B.address, C.address], files: { sellers: [SELLER.address], maxOpenPerSeller: 100, pieceMs: 0, bytesPerSec: 1e9 }, ...over,
   });
   s.register({ ...adj.registration(), pool: {} as never, poolTermsHash: `0x${'00'.repeat(32)}`, status: 'active' });
   return adj;
@@ -65,7 +65,7 @@ function world(read: StoreRead, over: Partial<AdjudicatorConfig> = {}) {
   return { s, a, b, add };
 }
 
-const lane = (readTimeoutMs: number) => ({ files: { sellers: [SELLER.address], maxOpenPerSeller: 100, readTimeoutMs } });
+const lane = (readTimeoutMs: number) => ({ files: { sellers: [SELLER.address], maxOpenPerSeller: 100, pieceMs: 0, bytesPerSec: 1e9, readTimeoutMs } });
 
 describe('files_present: fetching in its own lane', () => {
   it.each([[31, 'control: 31 other deals'], [32, '32 other deals'], [64, '64 other deals']])('attack.files-evict-progress: %i waiting deals must not wipe the progress of a long delivery (%s)', async (others) => {
@@ -153,7 +153,7 @@ describe('files_present: fetching in its own lane', () => {
     expect(w.s.state(d.id).kind).toBe('Released');
   });
 
-  it('attack.files-short-turn: a turn that ends 20 s after deliverBy still leaves the seller until deliverBy', async () => {
+  it('attack.files-short-turn: a turn that ends 20 s after deliverBy still leaves the seller until deliverBy, and leaves a single look to the fallback', async () => {
     const small = await pack(2);
     const w = world(async () => null);
     const d = await w.add([filesAt([GOOD])], { files: small.list }, { at: '2026-11-01T09:59:40Z', timing: { judgeBy: '2026-11-01T10:00:20Z', fallbackBy: '2026-11-01T10:02:00Z' } });
@@ -163,6 +163,10 @@ describe('files_present: fetching in its own lane', () => {
     expect(w.s.state(d.id).kind).toBe('Delivered');
     w.s.at('2026-11-01T10:00:02Z');
     await turn(w.a);
+    expect(w.s.state(d.id).kind).toBe('Delivered');
+    w.s.at('2026-11-01T10:01:40Z');
+    await w.b.runOnce();
+    await turn(w.b);
     expect(w.s.state(d.id).kind).toBe('Refunded');
   });
 

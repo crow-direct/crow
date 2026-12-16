@@ -1,5 +1,5 @@
 import type { StoreRead } from '@holdback/judgment';
-import type {
+import type { EscrowState, 
   SignerCheck,
   AdjudicatorAcceptance,
   AdjudicatorPolicy,
@@ -43,6 +43,7 @@ export interface AdjudicatorSettlement {
   triggerFallback(commitmentId: Hex32): Promise<Result<unknown, Problem>>;
   ciphertext(uri: string): Promise<Uint8Array>;
   file?: StoreRead | undefined;
+  stage?(commitmentId: Hex32): EscrowState['kind'] | null;
   publishRecord(record: Judgment): Promise<string>;
   dealKeysDue?(adjudicator: Hex32): Promise<Commitment[]>;
   publishDealKey?(key: DealKey): Promise<void>;

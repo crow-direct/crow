@@ -300,6 +300,10 @@ export class TestSettlement implements AdjudicatorSettlement {
 
   file: StoreRead | undefined = undefined;
 
+  stage(id: Hex32) {
+    return this.cases.get(id)?.state.kind ?? null;
+  }
+
   async ciphertext(uri: string) {
     const b = this.blobs.get(uri);
     if (!b) throw this.missingBlob === 'not_found' ? new StoreError('not_found') : new Error(`no blob ${uri}`);

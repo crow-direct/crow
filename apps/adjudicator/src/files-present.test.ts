@@ -220,7 +220,7 @@ describe('how many file deals it takes', () => {
   });
 
   it('declines more bytes than it can count on fetching between deliverBy and judgeBy', async () => {
-    expect((await offered([CHECK], over({ bytesPerSec: 10 }))).report.declined[0]!.reason).toContain('may not arrive in the 120 s');
+    expect((await offered([CHECK], over({ bytesPerSec: 10 }))).report.declined[0]!.reason).toContain('the terms leave 120 s between deliverBy and judgeBy');
   });
 
   it('takes a few at once from one seller, never counts a deal with no files, and frees the place when a deal is decided', async () => {

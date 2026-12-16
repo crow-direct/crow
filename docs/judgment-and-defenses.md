@@ -189,8 +189,10 @@ The adjudicator fetches encrypted files from stores the signed terms name (crow-
 - **Judging never waits for a fetch.** Each deal with files has a loop of its own (`apps/adjudicator/src/file-lane.ts`), and the judging pass only reads what the loop has finished. A deal without files is judged in the same pass, whatever the file deals wait for.
 - **Deals with files share nothing,** so one cannot slow, starve or evict another. Checked pieces stay in memory until the deal ends; a restart starts again.
 - **The number of loops is limited at the offer, not by a queue.** The primary takes files only from sellers its host names, a few open deals from each, and only as many bytes as fit its window. It declines the rest before funding. After a restart the count starts at zero. The fallback and the appeal adjudicator check the seller's name only. Opening file deals to any seller needs a limit across all sellers first.
-- **A reject for a missing piece rests on two looks after `deliverBy`,** 60 s apart, on stores that answered; near the end of the turn, on one.
+- **A reject for a missing piece rests on two looks after `deliverBy`,** on stores that answered. The second look starts 60 s or more after the first answer. The primary passes its turn if it has no time for a second look. Only the fallback, in its last 30 s, decides on one.
 - **A host must not reach its own network.** The terms choose the address, and a public name can point at a private one. Set `file` on the settlement port, and `files.sellers` in the adjudicator's configuration, only on a host that cannot reach a private network, such as a Cloudflare Worker, or with a fetcher that checks the address it connects to. No live host sets either yet. `files.background` hands the host each fetch, so a host that sleeps between requests can stay awake for it.
+- **Start with one or two open deals on a Worker** (`files.maxOpenPerSeller`). Four deals with 8 MiB pieces peaked at 77 to 87 MiB of buffers in Node (measured by a reviewer, 2026-12-16), and a Worker has 128 MB in all. Measure again on the host before raising it.
+- **Give the settlement port `stage`,** so an offer nobody funded frees its place at `fundBy`. Without it the place stays taken until `judgeBy`.
 
 `apps/adjudicator/src/files-present.redteam.test.ts` and `files-lane.redteam.test.ts` hold the attacks.
 

@@ -184,6 +184,10 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return this.#o.store.ciphertext(uri);
   }
 
+  stage(id: Hex32): EscrowState['kind'] | null {
+    return this.#o.chain.escrowState(id)?.kind ?? null;
+  }
+
   get file(): StoreRead | undefined {
     const { store } = this.#o;
     return store.file ? (url, options) => store.file!(url, options) : undefined;

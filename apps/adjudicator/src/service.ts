@@ -41,7 +41,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, filesChecks, filesProblem, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, FILES_LIMITS, filesChecks, filesProblem, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -94,6 +94,7 @@ export interface AdjudicatorConfig {
     maxOpenPerSeller?: number;
     readTimeoutMs?: number;
     bytesPerSec?: number;
+    pieceMs?: number;
     background?: (work: Promise<void>) => void;
   };
   affiliations?: string[];
@@ -194,6 +195,7 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
 const DEFAULT_FILE_READ_TIMEOUT_MS = 10_000;
 const DEFAULT_OPEN_FILE_DEALS = 4;
 const DEFAULT_FILE_BYTES_PER_SEC = 1_048_576;
+const DEFAULT_FILE_PIECE_MS = 100;
 
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
@@ -248,7 +250,7 @@ export class Adjudicator {
   readonly #stalled = new Set<Hex32>();
   readonly #issuing = new Map<Hex32, Promise<DealKey>>();
   readonly #lane: FileLane | null;
-  readonly #openFileDeals = new Map<Hex32, { seller: string; until: number }>();
+  readonly #openFileDeals = new Map<Hex32, { seller: string; fundBy: number; until: number }>();
 
   #timeouts = 0;
   #passWaitLeft: number | null = null;
@@ -274,6 +276,7 @@ export class Adjudicator {
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
       ...(p.file ? { file: (url, options) => p.file!(url, options) } : {}),
+      ...(p.stage ? { stage: (id: Hex32) => p.stage!(id) } : {}),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
       ...(p.policy ? { policy: (h: Hex32) => this.#read('the policy read', () => p.policy!(h), `policy|${h}`) } : {}),
       ...(p.signerCheck
@@ -429,6 +432,7 @@ export class Adjudicator {
     if (report.unavailable.length === unavailable) {
       const listed = new Set(tasks.map((t) => judgedKey(t)));
       for (const k of this.#drafts.keys()) if (!listed.has(k)) this.#drafts.delete(k);
+      this.#lane?.keep(new Set(tasks.map((t) => t.commitment.id.toLowerCase())));
     }
     for (const task of this.#ordered(tasks, (t) => t.commitment.id)) {
       await this.#unit(task.commitment.id, async () => {
@@ -577,7 +581,7 @@ export class Adjudicator {
     try {
       const r = await this.#signAccept(c);
       submitted = r.ok;
-      if (r.ok && filesChecks(c.acceptance.deterministicChecks).length > 0) this.#openFileDeals.set(c.id, { seller: c.seller.toLowerCase(), until: Date.parse(c.timing.judgeBy) });
+      if (r.ok && filesChecks(c.acceptance.deterministicChecks).length > 0) this.#openFileDeals.set(c.id, { seller: c.seller.toLowerCase(), fundBy: Date.parse(c.timing.fundBy), until: Date.parse(c.timing.judgeBy) });
       return r;
     } finally {
       if (!submitted) await this.#cfg.acceptLimit?.giveBack(c);
@@ -654,18 +658,29 @@ export class Adjudicator {
     return CHECK_TYPES.has(kind) && (kind !== 'files_present' || this.#lane !== null);
   }
 
+  #fileDealOver(id: Hex32, pastFunding: boolean): boolean {
+    const stage = this.#port.stage?.(id) ?? null;
+    if (stage === null || stage === 'Held' || stage === 'Delivered') return false;
+    return pastFunding || !(stage === 'Offered' || stage === 'AcceptedByAdjudicator' || stage === 'Agreed');
+  }
+
   #filesTurnedAway(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer'): string | undefined {
     const [check] = filesChecks(c.acceptance?.deterministicChecks ?? []);
     const { files } = this.#cfg;
     if (!check || !files) return undefined;
     const seller = c.seller.toLowerCase();
-    if (!files.sellers.some((s) => s.toLowerCase() === seller)) return 'it takes files only from sellers it names, and this seller is not one';
+    if (!files.sellers.some((s) => s.toLowerCase() === seller)) return 'it takes files only from sellers it names, by the address that signs the deal, and this seller is not one. A per-deal key counts as its own address';
     if (role !== 'offer') return undefined;
     const rate = files.bytesPerSec ?? DEFAULT_FILE_BYTES_PER_SEC;
-    const window = (Date.parse(c.timing.judgeBy) - Date.parse(c.timing.deliverBy)) / 1000;
-    if (check.maxBytes > rate * window) return `it counts on ${rate} bytes a second, so ${check.maxBytes} bytes may not arrive in the ${window} s between deliverBy and judgeBy. Agree a later judgeBy or a smaller maxBytes`;
+    const perPieceMs = files.pieceMs ?? DEFAULT_FILE_PIECE_MS;
+    const needs = Math.ceil((check.maxBytes + FILES_LIMITS.maxPieceBytes) / rate + (Math.min(FILES_LIMITS.maxPieces, check.maxBytes) * perPieceMs) / 1000);
+    const { deliverBy, judgeBy, fallbackBy } = c.timing;
+    for (const [from, to, name] of [[deliverBy, judgeBy, 'between deliverBy and judgeBy'], [judgeBy, fallbackBy, 'between judgeBy and fallbackBy']] as const) {
+      const window = (Date.parse(to) - Date.parse(from)) / 1000;
+      if (needs > window) return `fetching up to ${check.maxBytes} bytes can take ${needs} s, and the terms leave ${window} s ${name}. Agree later deadlines or a smaller maxBytes`;
+    }
     const now = Date.parse(this.#port.now());
-    for (const [id, d] of this.#openFileDeals) if (now >= d.until) this.#openFileDeals.delete(id);
+    for (const [id, d] of this.#openFileDeals) if (now >= d.until || this.#fileDealOver(id, now >= d.fundBy)) this.#openFileDeals.delete(id);
     const open = [...this.#openFileDeals].filter(([id, d]) => d.seller === seller && id !== c.id).length;
     const most = files.maxOpenPerSeller ?? DEFAULT_OPEN_FILE_DEALS;
     return open >= most ? `this seller already has ${most} deals with files open, the most it takes at once` : undefined;
@@ -676,7 +691,7 @@ export class Adjudicator {
     if (!unrun) {
       const files = c.acceptance?.deterministicChecks ? filesProblem(c.acceptance) : undefined;
       const turned = files ?? this.#filesTurnedAway(c, role);
-      return turned ? problem(files ? 'invalid_terms' : 'adjudicator_unavailable', hidesBodies(c) ? `${this.#cfg.name} cannot run a check in the sealed terms` : `${this.#cfg.name} cannot run the files check: ${turned}`) : null;
+      return turned ? problem(files ? 'invalid_terms' : 'adjudicator_unavailable', hidesBodies(c) ? `${this.#cfg.name} cannot run a check in the sealed terms${files ? '' : '. It takes some checks only from sellers it names, by the address that signs the deal, so a per-deal key is declined, and only a few such deals at once with enough time to judge'}` : `${this.#cfg.name} cannot run the files check: ${turned}`) : null;
     }
     const base = hidesBodies(c) ? `${this.#cfg.name} does not run a check kind the sealed terms name` : `${this.#cfg.name} does not run the check kind ${unrun.type}, which check ${unrun.id} names`;
     if (role === 'offer') return problem('adjudicator_unavailable', `${base}, so it declines the offer; checkKinds on its adjudicator record lists the kinds it runs`);
@@ -1165,7 +1180,7 @@ export class Adjudicator {
     if (task.role === 'appeal') return err(appealPass(fault));
     if (this.#mayCure(task)) return ok({ cure: true, fault });
     const deliverBy = Date.parse(task.commitment.timing.deliverBy);
-    if (state.kind === 'missing' && missIsFinal(miss, deliverBy, Date.parse(task.deadline))) return ok({ cure: false, fault });
+    if (state.kind === 'missing' && missIsFinal(miss, deliverBy, Date.parse(task.deadline), task.role === 'fallback')) return ok({ cure: false, fault });
     return wait(`${miss.detail}, and this adjudicator looks again before it decides`);
   }
 
@@ -1212,7 +1227,7 @@ export class Adjudicator {
     const until = task.commitment.timing.deliverBy;
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}`;
     const named = defect === 'file_missing' && !hidesBodies(task.commitment) ? ` Found: ${fault.detail}.` : '';
-    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict.${named} ${CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
+    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict.${named} ${defect === 'file_missing' && hidesBodies(task.commitment) ? 'The seller may cure it' : CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
     let record = this.#cured.get(key);
     if (!record) {
       const seedFields = task.role === 'primary' ? { seedSource: 'commit-reveal' as const, seedCommitment: keccak256(pre.seed) } : { seedSource: 'beacon' as const, beaconRound: pre.beacon!.round };

@@ -82,7 +82,7 @@ export class FileLane {
       return;
     }
     const last = 'miss' in entry.state && entry.state.kind === got.kind && entry.fetch!.taken === before && entry.state.miss.since >= notBefore ? entry.state.miss : null;
-    entry.state = { kind: got.kind, miss: { detail: got.detail, at, since: last?.since ?? at } };
+    entry.state = { kind: got.kind, miss: { detail: got.detail, at, since: last?.since ?? (at >= notBefore ? this.#o.now() : at) } };
     entry.stateTaken = entry.fetch!.taken;
   }
 
@@ -92,6 +92,10 @@ export class FileLane {
 
   drop(id: Hex32): void {
     for (const [key, e] of this.#entries) if (e.id.toLowerCase() === id.toLowerCase()) this.#remove(key, e);
+  }
+
+  keep(ids: ReadonlySet<string>): void {
+    for (const [key, e] of this.#entries) if (!ids.has(e.id.toLowerCase())) this.#remove(key, e);
   }
 
   prune(): void {
@@ -110,7 +114,7 @@ export class FileLane {
   }
 }
 
-export function missIsFinal(miss: FilesMiss, deliverBy: number, deadline: number): boolean {
+export function missIsFinal(miss: FilesMiss, deliverBy: number, deadline: number, lastTurn: boolean): boolean {
   if (miss.since < deliverBy) return false;
-  return miss.at - miss.since >= FILES_SECOND_LOOK_MS || deadline - miss.at <= FILES_SECOND_LOOK_MS / 2;
+  return miss.at - miss.since >= FILES_SECOND_LOOK_MS || (lastTurn && deadline - miss.at <= FILES_SECOND_LOOK_MS / 2);
 }
