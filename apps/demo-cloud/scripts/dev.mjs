@@ -11,7 +11,7 @@ if (build.status !== 0) process.exit(build.status ?? 1);
 
 const persist = runDeal ? ['--persist-to', here(`../.wrangler/e2e-${Date.now()}`)] : [];
 const nodes = [
-  { config: here('../wrangler.op1.jsonc'), port: 8787, inspector: 9331, vars: ['--var', 'SETTLEMENT:sim', '--var', 'OPERATOR_URLS:', '--var', `MIN_WINDOW_SEC:${window}`, ...persist] },
+  { config: here('../wrangler.op1.jsonc'), port: 8787, inspector: 9331, vars: ['--var', 'SETTLEMENT:sim', '--var', 'OPERATOR_URLS:', '--var', 'FILES_SELLERS:', '--var', `MIN_WINDOW_SEC:${window}`, ...persist] },
   { config: here('../wrangler.op2.jsonc'), port: 8788, inspector: 9332, vars: ['--var', 'SETTLEMENT:sim'] },
 ];
 const children = [];
