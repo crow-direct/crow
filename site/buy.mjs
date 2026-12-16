@@ -1484,13 +1484,13 @@ function schemaProblem(s, v, at) {
 	}
 	return s.if && schemaProblem(s.if, v, at) === null ? schemaProblem(s.then, v, at) : null;
 }
-function valueProblem(v, at) {
+function valueProblem(v, at, money = true) {
 	if (typeof v === "number") return Number.isInteger(v) && !Number.isSafeInteger(v) ? `${at} is not an exact integer` : null;
 	if (typeof v === "string") return ADDRESS$1.test(v) && !isAddress(v, { strict: true }) ? `${at} has an invalid address checksum` : null;
 	if (!v || typeof v !== "object") return null;
-	if (Object.keys(v).sort().join() === "amount,token" && (v.token === "" || !DEC$1.test(v.amount) || BigInt(v.amount) >= 2n ** 256n)) return `${at}/amount is not a uint256 base-units amount`;
+	if (money && Object.keys(v).sort().join() === "amount,token" && (v.token === "" || !DEC$1.test(v.amount) || BigInt(v.amount) >= 2n ** 256n)) return `${at}/amount is not a uint256 base-units amount`;
 	for (const [k, x] of Object.entries(v)) {
-		const bad = valueProblem(x, `${at}/${printableText(k)}`);
+		const bad = valueProblem(x, `${at}/${printableText(k)}`, money && !(k === "schema" && v.type === "json_schema"));
 		if (bad) return bad;
 	}
 	return null;

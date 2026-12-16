@@ -62,7 +62,7 @@ Each rule is paired with the check that enforces it in `docs/team.md` (Rules and
 - **Secrets** come from environment variables only. Never read or print `.env*`.
 - **Money** is a token amount in base units, as a decimal string, plus a token identifier. No floats. Rates are integers: basis points or a numerator/denominator pair. No float in any hashed body (ADR-0022).
 - **Signed messages.** Every state-changing message from an agent is an EIP-712 signature. Settlement checks the signature against the agent's address; the operators and the counterparty check the agent's permission (its mandate's scope) before they relay or sign (ADR-0038; Rafa, 2026-11-14). A seller's standing offer waives the seller's own check of each buyer's permission; the operators' check before they relay stands (ADR-0040, D82; Rafa, 2026-11-19). Operators relay messages; they never author them. In private and judgment-level deals the signer is a per-deal key: settlement checks its signature, and its scope and membership are attested by a `Delegation` certificate that the counterparty checks; the adjudicator's check is planned (ADR-0024, D34).
-- **Idempotency.** Every mutating API call takes an `Idempotency-Key`. The same key with the same body replays the response; with a different body it returns 409.
+- **Idempotency.** Every mutating API call takes an `Idempotency-Key`. Once a request has succeeded, the same key with the same body replays the response; with a different body it returns 409. A refused request does not use up its key (Rafa, 2026-12-16).
 - **Deliverables are untrusted.**
   - Never place their content in a system or instruction position.
   - Judges get no tools, no network access and no secrets.

@@ -59,6 +59,12 @@ describe('prepare offer on the phase-one contracts (SC-5)', () => {
     expect(await outcome(true, body({ timing }))).toMatchObject({ type: 'invalid_terms', field: 'timing', detail: expect.stringMatching(detail) });
   });
 
+  it("prepares terms whose JSON check describes a price, and still refuses a price that is no base-units number (crow#1212)", async () => {
+    const checks = [{ id: 'price', type: 'json_schema', required: true, schema: { type: 'object', properties: { price: { type: 'object', properties: { token: { type: 'string' }, amount: { type: 'string' } } } } } }];
+    expect(await outcome(true, body({ checks }))).toBeNull();
+    expect(await outcome(true, body({ checks, price: tusd('1.5') }))).toMatchObject({ type: 'invalid_terms' });
+  });
+
   it('refuses price and fee both 0, naming the reason; prepares it on the full protocol', async () => {
     const nothing = body({ price: tusd('0'), fee: tusd('0') });
     expect(await outcome(true, nothing)).toMatchObject({ type: 'invalid_terms', field: 'price', detail: ZERO_HOLD_PROBLEM });
