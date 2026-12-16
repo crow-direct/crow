@@ -57,12 +57,12 @@ Keep one folder per run, with nothing else in it. `<deal>` is the deal's ID or a
 1. **Before you sign:** `node files.mjs plan <folder> <deal>` names every file it will pack and says whether the terms fit. Check that none is private.
 2. **Pack:** `node files.mjs pack <deal> <folder> <output folder> --data delivery.json`. `delivery.json` is the signed run. The command encrypts the files and writes `pieces.txt`.
 3. **Upload.** For a store somebody else runs, send its owner `pieces.txt`, which holds no key, and run the same command again with `--links links.txt`, the links the owner sends back. For your own bucket, add `--bucket <its https address>` instead. The command fetches every piece back as a judge will. Go on only at exit 0.
-4. **Deliver:** `node files.mjs deliver <deal> <output folder>`, with `HOLDBACK_KEY` set to the key that signed the offer. A deal takes one delivery.
+4. **Deliver:** `node files.mjs deliver <deal> <output folder>`, with `HOLDBACK_KEY` set to the key that signed the offer. Worked: it says Delivered, and that every operator shows it. If it does not, run the same command again: it looks first, and a deal takes one delivery.
 
 ## Buyer: fetch and look
 
 1. Pay as for a single-file run. `take.mjs` or `buy.mjs` saves the work file and prints its name.
-2. Fetch the files at once, because a store keeps them for a limited time: `node files.mjs open <work file> <new folder>`. It writes them only if every one matches the list.
+2. Fetch the files at once, because a store keeps them for a limited time: `node files.mjs open <work file> <new folder>`. Run it in the folder where you bought, because your own copy of the terms is in `keys` there, and the operators delete theirs once the deal is final. If you moved the work file, add `--deal <your keys folder>`. It writes the files only if every one matches the list.
 3. Open every file. Check that each video is as long as the run, that the photos show the agreed place and that the logs open in your software.
 4. Keep your own copy of the files, the work file and the terms. Crow's operators delete the terms after the deal ends.
 
