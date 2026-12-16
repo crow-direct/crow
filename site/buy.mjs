@@ -855,6 +855,14 @@ function knownPins(o = {}) {
 		...fromEnv ? [fromEnv] : []
 	];
 }
+function servedDomain(d, pins = []) {
+	if (typeof d !== "object" || d === null || Array.isArray(d)) return "a malformed EIP-712 domain";
+	const { chainId, verifyingContract } = d;
+	const chain = Number.isSafeInteger(chainId) && chainId > 0 ? `chain ID ${chainId}` : "a malformed chain ID";
+	const contract = typeof verifyingContract === "string" && /^0x[0-9a-fA-F]{40}$/.test(verifyingContract) ? verifyingContract.toLowerCase() : null;
+	const near = pins.some((p) => p.domain.chainId === chainId && p.domain.verifyingContract.toLowerCase() === contract);
+	return `an EIP-712 domain with ${chain} and ${contract === null ? "a malformed contract address" : `contract ${contract}`}${near ? ", whose name, version or another field is not the pinned one" : ""}`;
+}
 /**
 * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
 * report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
@@ -862,7 +870,7 @@ function knownPins(o = {}) {
 */
 function checkServedSettlement(pin, settlement) {
 	const s = settlement ?? null;
-	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? `chain ${printableText(s.chainId, 20)}` : "no settlement";
+	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? /^[1-9][0-9]{0,15}$/.test(typeof s.chainId === "number" || typeof s.chainId === "string" ? String(s.chainId) : "") ? `chain ${String(s.chainId)}` : "a malformed chain ID" : "no settlement";
 	if (!pin.chain) {
 		if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) === 31337) return;
 		throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
@@ -3144,7 +3152,7 @@ async function view(a, id, o, cache) {
 		verifyingContract: lc(domain?.verifyingContract)
 	}));
 	if (pin?.unpinned) add("domain is pinned", true, `the operator serves EIP-712 domain ${jcs(domain)}, an earlier deployment HOLDBACK_DEPLOYMENT names, which verify.ts does not pin: these results hold only if you trust that file`);
-	else add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
+	else add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves ${servedDomain(domain, knownPins({ readOnly: true }))}, which verify.ts does not pin`);
 	const events = a.events;
 	const of = (type) => events.filter((e) => e.type === type);
 	const first = (type) => of(type)[0] ?? null;
@@ -4173,10 +4181,10 @@ var init_buyer_signer = __esmMin((() => {
 				}), false, !funded);
 				const found = served.domain;
 				const pins = knownPins();
-				const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(" or ")}). ${"Either these are not the operators you mean, or Crow moved to a new contract after this release (1) of its tools. Do not add the domain by hand. Compare it with \"domain\" in the signed list at https://github.com/crow-direct/crow/releases/latest/download/certified.json first. If they differ, stop; if they match, get the current tool, whose SHA-256 that list names. A deal you have agreed stays on the contract it was signed under"}`);
+				const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(" or ")}). ${"Either these are not the operators you mean, or Crow moved to a new contract after this release (1) of its tools. Do not add the domain by hand. Compare it with \"domain\" in the signed list at https://github.com/crow-direct/crow/releases/latest/download/certified.json first. If they differ, stop; if they match, get the current tool, whose SHA-256 that list names. A deal you have agreed stays on the contract it was signed under"}`);
 				checkServedSettlement(pin, served.settlement);
 				const domain = jcs(lowerHex(pin.domain));
-				if (this.#saved.domain !== void 0 && this.#saved.domain !== domain) refuse(`the operators serve EIP-712 domain ${shown(found)}, and this key agreed on ${this.#saved.domain}`);
+				if (this.#saved.domain !== void 0 && this.#saved.domain !== domain) refuse(`the operators serve ${servedDomain(found)}, and this key agreed on ${this.#saved.domain}`);
 				if (this.#saved.domain === void 0) {
 					this.#saved.domain = domain;
 					save(this.store, this.#saved);
