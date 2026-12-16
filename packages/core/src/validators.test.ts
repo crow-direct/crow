@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
-import { UNTRUSTED } from './parse.js';
+import { holdbackDomain, requestId, typedDataOf } from './eip712.js';
+import { parseMessage, UNTRUSTED } from './parse.js';
 import { messageTypes, schemaFiles, termsBodiesSource, UNTRUSTED_KEYWORD, validatorsSource } from './validators-codegen.js';
 import { plainValidators, signedTimestamp, signedValidators, type SchemaValidator } from './validators.js';
 
@@ -124,6 +125,42 @@ describe('the precompiled validators', () => {
       expect(refused).toBeGreaterThan(all.length / 2);
     });
   }
+
+  it.each([
+    ['2026-12-09T10:30:00Z', true],
+    ['2026-12-09T10:30:00.0Z', true],
+    ['2026-12-09T10:30:00.000Z', true],
+    ['2026-12-09T10:30:00+01:00', true],
+    ['2026-12-09T10:30:00-00:00', true],
+    ['2028-02-29T23:59:59Z', true],
+    ['2026-12-31T23:59:59-23:59', true],
+    ['9999-12-31T23:59:59Z', true],
+    ['2026-02-29T00:00:00Z', false],
+    ['2026-02-30T00:00:00.000Z', false],
+    ['2026-04-31T00:00:00+02:00', false],
+    ['2100-02-29T00:00:00Z', false],
+    ['2026-12-32T00:00:00Z', false],
+    ['2026-13-01T00:00:00Z', false],
+    ['2026-00-10T00:00:00Z', false],
+    ['2026-12-09T24:00:00Z', false],
+    ['2026-12-09T23:59:60Z', false],
+    ['2026-12-09T10:30:00.0001Z', false],
+    [`2026-12-09T10:30:00.${'0'.repeat(20)}1Z`, false],
+    ['2026-12-09T10:30:00.001Z', false],
+    ['2026-12-09t10:30:00z', false],
+    ['2026-12-09 10:30:00Z', false],
+    ['1969-12-31T23:59:59Z', false],
+  ])('signed timestamp %s: %s (crow#1255)', (t, ok) => {
+    const request = JSON.parse(readFileSync(new URL('messages.request.example.json', EXAMPLES), 'utf8')) as Record<string, unknown>;
+    expect([signedTimestamp(t), parseMessage({ ...request, expiresAt: t }).ok]).toEqual([ok, ok]);
+    if (!ok) return;
+    expect(Number(typedDataOf({ ...request, expiresAt: t } as never).message['expiresAt'])).toBe(Date.parse(t) / 1000);
+  });
+
+  it('refuses to encode a date that does not exist (crow#1255)', () => {
+    const request = JSON.parse(readFileSync(new URL('messages.request.example.json', EXAMPLES), 'utf8')) as Record<string, unknown>;
+    expect(() => requestId(holdbackDomain(31337), { ...request, expiresAt: '2026-02-29T00:00:00Z' } as never)).toThrow(/cannot encode timestamp/);
+  });
 
   it('read date-time differently in the two sets, as before', () => {
     const t = '2026-11-06T12:00:00.500Z';

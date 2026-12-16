@@ -19,7 +19,7 @@ import {
 } from 'viem';
 import { bodyHashes, commitmentId, eip712Types, messageDigest, termsDigest, typedDataOf, typedTermsOf, type HoldbackDomain } from './eip712.js';
 import { recoversFrom } from './signer.js';
-import { toTimestamp } from './timing.js';
+import { instant, toTimestamp } from './timing.js';
 import type { UnsignedMessage } from './eip712.js';
 import type { Address, CommitmentTerms, Delivery, EncryptedKey, Hex32, Timestamp } from './types.js';
 
@@ -65,8 +65,8 @@ export interface StandingOffer {
 type Encoded = Record<string, unknown>;
 const str = (s: string): Hex32 => keccak256(stringToBytes(s));
 const secs = (t: Timestamp): bigint => {
-  const ms = Date.parse(t);
-  if (!Number.isFinite(ms) || ms % 1000 !== 0) throw new RangeError(`${t} is not a whole second`);
+  const ms = instant(t);
+  if (ms === undefined) throw new RangeError(`${t} is not a whole second`);
   return BigInt(ms / 1000);
 };
 const settlementOf = (o: TemplateTerms): CommitmentTerms['settlement'] => ({ mode: 'guaranteed_on_decision', token: o.price.token });
