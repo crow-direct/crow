@@ -50,7 +50,7 @@ describe('protocol pin', () => {
   });
 
   it.each([
-    ['a hold tag that is not v0.2NNNN', (p: Pin) => { (p.documents.hold as { tag: string }).tag = 'latest'; }, 'hold: tag must look like v0.2NNNN'],
+    ['a hold tag that is not v0.2NNNN or v0.3NNNN', (p: Pin) => { (p.documents.hold as { tag: string }).tag = 'latest'; }, 'hold: tag must look like v0.2NNNN or v0.3NNNN'],
     ['the old file name', (p: Pin) => { (p.documents.hold as { files: Record<string, string> }).files['protocol.md'] = 'x'; }, 'hold: files["protocol.md"] is not one of hold.md, lineage.md, standards.md'],
     ['a missing hash', (p: Pin) => { delete (p.documents.vault as { files: Record<string, string> }).files['vault.md']; }, 'vault: files["vault.md"] must be a 64-character lowercase hex SHA-256'],
     ['a missing document', (p: Pin) => { delete p.documents.adjudication; }, 'documents["adjudication"] is missing'],
@@ -62,7 +62,7 @@ describe('protocol pin', () => {
   });
 
   it('finds the document a tag names', () => {
-    expect([TAGS.hold, TAGS.adjudication, TAGS.vault, 'v0.10001', 'latest'].map(documentForTag)).toEqual(['hold', 'adjudication', 'vault', null, null]);
+    expect([TAGS.hold, 'v0.30001', TAGS.adjudication, TAGS.vault, 'v0.10001', 'v0.40001', 'latest'].map(documentForTag)).toEqual(['hold', 'hold', 'adjudication', 'vault', null, null, null]);
   });
 
   it('updates the documents its tags name and keeps the others', async () => {

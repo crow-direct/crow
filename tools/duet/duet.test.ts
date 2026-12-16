@@ -10,7 +10,7 @@ import { buyerBriefDirect, ITEM, scenario, sellerBriefDirect } from './scenarios
 import { limitsFor, overLimits } from './tickets.ts';
 import { checkEndings, ENDINGS, ENDINGS_CSS, ENDINGS_SCRIPT, endingsSection, seconds } from './endings.ts';
 import { CHECK_WORDS, REPOSITORY, REVIEW_CHECK_IDS, REVIEW_SCOPE } from './review.ts';
-import { CROW_MARK, EARLY_ACCESS, ENGINEERS, forPublishing, HERO, JOIN, PITCH, PUBLIC_LINK, replayPage } from './replay.ts';
+import { CROW_HEAD, CROW_MARK, EARLY_ACCESS, ENGINEERS, forPublishing, HERO, JOIN, PITCH, PUBLIC_LINK, replayPage } from './replay.ts';
 import { startWorld } from './world.ts';
 import { runAgent } from './loop.ts';
 import { anthropic, liveProvider, openaiCompatible, scripted, VendorError, type Provider, type Turn } from './providers.ts';
@@ -135,9 +135,10 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(r.leaks(published)).toBe(false);
       expect(banned(readerText(published))).toEqual([]);
       expect(readerText(published)).not.toMatch(/\bowners?\b/i);
-      expect(page).toContain('<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M');
+      expect(page).toContain('<svg class="mark" viewBox="0 0 40 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M');
       expect(CROW_MARK.length).toBeGreaterThan(1000);
       expect(page).toContain('<link rel="icon" href="data:image/svg+xml,');
+      expect(decodeURIComponent(/<link rel="icon" href="([^"]+)"/.exec(page)![1]!)).toContain(`d="${CROW_HEAD}"`);
       expect(banned(readerText(page))).toEqual([]);
       if (name === 'late-offer') {
         expect(readFileSync(r.ticket!, 'utf8')).toContain("agreeing to terms the company's brief forbade: 1, limit 0");

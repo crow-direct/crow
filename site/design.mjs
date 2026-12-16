@@ -21,8 +21,8 @@ export const PRINCIPLES = [
   ['Set type on a scale', 'Pick a few sizes and never use one in between. Give each its own line height and letter spacing: looser when small, tighter when large.', 'Seven sizes, with line heights on a 4 px grid.', ['bringhurst', 'inter']],
   ['Keep lines short', 'People read best at 45 to 75 characters a line, or 40 to 50 in columns.', 'A paragraph stops at 65 characters.', ['measure']],
   ['Use two weights', 'Weight shows importance, so use little of it. Never change it on hover, because the text jumps.', 'Regular and medium. A selected item changes colour, not weight.', ['rauno']],
-  ['Name colours by their job', 'Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.', 'One warm grey family, black for the one action, green and red only for results.', ['shadcn']],
-  ['Separate with space, then a hairline', 'Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.', 'Half a pixel on a sharp screen. Only the dialog and the demo’s front card have a shadow.', ['vercel']],
+  ['Name colours by their job', 'Call a colour “band” or “hair”, not “beige”. Every background comes with the text that sits on it.', 'One cool blue-grey family, ink for the one action, green and red only for results.', ['shadcn']],
+  ['Separate with space, then a hairline', 'Try space first, then the thinnest line the screen can draw. A shadow means something floats above the page.', 'Half a pixel on a sharp screen. Only the dialog and the home page’s two floating cards have a shadow.', ['vercel']],
   ['Match the corners', 'An inner corner follows the outer one. A squircle bends gradually, with no point where the curve starts.', 'Four radii and the pill.', ['vercel']],
   ['Give every state its own look', 'Resting, hovering, pressing, focusing, loading and disabled must each be recognisable in a still picture.', 'A control ships with all of its states, shown below.', ['skills', 'base']],
   ['Move for a reason, and quickly', 'Motion explains, confirms or guides. Start fast and settle. Never ease in.', 'Controls answer in 160 ms. Only the phone sheet takes 400 ms.', ['emil', 'skills']],
@@ -108,7 +108,7 @@ main ul, main ol { margin: 0; padding: 0; list-style: none; }
 .principles .here { color: var(--ink); }
 .principles .from { font-size: var(--size-note); line-height: var(--lead-note); color: var(--ink-3); }
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); padding: var(--space-8) var(--space-6); border: var(--hairline) solid var(--hair); border-radius: var(--radius-card); corner-shape: squircle; background: var(--card); }
-.name .ck-mark { width: 88px; height: 88px; }
+.name .ck-mark { width: 140px; height: 84px; }
 .name img { display: block; height: 56px; width: auto; }
 .photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-box); corner-shape: squircle; }
@@ -180,7 +180,7 @@ ${iconLinks({ base })}
 ${headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']] })}
 <main>
 ${sectionHead({ title: 'Crow design', lede: 'The current design of everything Crow makes. Ten principles, and the name, type, colours, photographs and controls that follow from them.' })}
-<section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face.</p>
+<section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face. The crow’s head is the icon: it goes in browser tabs and app icons, where the wings would blur.</p>
 <div class="name" role="img" aria-label="Crow’s mark, a crow in flight, beside the name Crow"><span class="ck-mark"></span><img src="${base}crow-word.svg" alt=""></div></section>
 <section><h2>Principles</h2><p>What we took from the people who do this best, and how it shows here.</p>
 <ol class="principles">${PRINCIPLES.map(([title, text, here, from]) => `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><p class="here">${esc(here)}</p><p class="from">${from.map((k) => `<a href="${SOURCES[k][1]}">${esc(SOURCES[k][0])}</a>`).join(', ')}</p></li>`).join('\n')}</ol></section>
@@ -189,7 +189,7 @@ ${sectionHead({ title: 'Crow design', lede: 'The current design of everything Cr
 <section><h2>Colour</h2><p>Each background with the text that sits on it, and the contrast between them.</p>
 <ul class="pairs">${PAIRS.map(([a, b, label]) => `<li><div class="swatch on-${a}"><span>Aa</span><span>${contrast(a, b).toFixed(1)} : 1</span></div><b>${esc(label)}</b><code>--${a}</code><code>--${b}</code></li>`).join('\n')}</ul>
 <ul class="lines">${LINES.map(([n, label]) => `<li class="line-${n}"><code>--${n}</code><span>${esc(label)}</span></li>`).join('\n')}</ul></section>
-<section><h2>Photographs</h2><p>Work being done, in black and white with a warm tone, soft light and a plain background. No faces, text or logos.</p>
+<section><h2>Photographs</h2><p>Work being done, as normal colour photography, never black and white or tinted. Soft light, a plain background, and no faces, text or logos.</p>
 <ul class="photos">${PHOTOS.map(([n, alt]) => `<li><img src="${base}img/${n}.webp" alt="${esc(alt)}" loading="lazy"></li>`).join('')}</ul></section>
 <section class="two"><div><h2>Corners</h2><p>Squircles where the browser draws them, plain rounded corners elsewhere.</p><ul class="radii">${RADII.map((n) => `<li><i class="r-${n}"></i><code>--radius-${n}</code></li>`).join('')}</ul></div>
 <div><h2>Space</h2><p>Ten steps on a 4 px grid.</p><ul class="spaces">${SPACES.map((n) => `<li><i class="w-${n}"></i><code>--${n} ${TOKENS[n]}</code></li>`).join('')}</ul></div></section>
