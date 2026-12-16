@@ -13,6 +13,7 @@
   "dependencies": {
     "@holdback/adjudicator": "workspace:*",
     "@holdback/core": "workspace:*",
+    "@holdback/judgment": "workspace:*",
     "@holdback/operator": "workspace:*",
     "@holdback/settlement": "workspace:*",
     "tweetnacl": "^1.0.3",

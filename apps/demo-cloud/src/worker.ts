@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { httpsFileStore } from '@holdback/judgment';
 import { PROBLEM_BASE, PROBLEMS } from '@holdback/operator';
 import { BASE_SEPOLIA_PUBLIC_RPCS, LiveChain, SEPOLIA_PUBLIC_RPCS, type DeploymentFile } from '@holdback/settlement/live';
 import { networkOf, PublicWorld, type LiveNetwork, type LiveSettlement, type Via } from './world.js';
 import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
+import { fileSellers, type HostFiles } from './files.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
 import type { WorldStorage } from './storage.js';
 import { SECURITY_TXT_URL, secured } from './headers.js';
@@ -14,6 +16,7 @@ interface DurableObjectStorage extends WorldStorage {
 interface DurableObjectState {
   storage: DurableObjectStorage;
   blockConcurrencyWhile<T>(f: () => Promise<T>): Promise<T>;
+  waitUntil?(work: Promise<unknown>): void;
 }
 interface DurableObjectStub {
   fetch(request: Request): Promise<Response>;
@@ -27,6 +30,7 @@ export interface Env {
   WORLD: DurableObjectNamespace;
   NODE_INDEX: string;
   MIN_WINDOW_SEC?: string;
+  FILES_SELLERS?: string;
   FEEDBACK?: KvNamespace;
   SETTLEMENT?: string;
   SEPOLIA_RELAYER_KEY?: string;
@@ -133,6 +137,7 @@ export class World {
         ...(this.env.MIN_WINDOW_SEC ? { minWindowSec: Number(this.env.MIN_WINDOW_SEC) } : {}),
         ...(this.env.FEEDBACK ? { feedbackStore: new KvFeedbackStore(this.env.FEEDBACK) } : {}),
         ...(kind === 'sim' ? {} : { live: liveOn(kind, this.env) }),
+        ...this.files(),
         onError: (e) => console.error(`demo world: ${redact(e.message, this.env)}`),
       });
     });
@@ -141,6 +146,17 @@ export class World {
       if (this.world === opening) this.world = undefined;
     });
     return opening;
+  }
+
+  private files(): { files?: HostFiles } {
+    try {
+      const sellers = fileSellers(this.env.FILES_SELLERS);
+      if (sellers.length === 0) return {};
+      return { files: { read: httpsFileStore((url, init) => fetch(url, init)), sellers, background: (work) => this.state.waitUntil?.(work) } };
+    } catch (e) {
+      console.error(`demo world: ${(e as Error).message}`);
+      return {};
+    }
   }
 
   private async schedule(world: PublicWorld): Promise<void> {
