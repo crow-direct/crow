@@ -1399,7 +1399,7 @@ describe('a stored sim world whose journal an older build wrote (crow-spec ADR-0
     const message = await opened.catch((e: Error) => e.message);
     expect(message).toContain(`(${kind}) was refused`);
     expect(message).toMatch(problem);
-    expect(message).toMatch(/Open the world with the build that wrote it, or start a new sim world name \(WORLD_NAMES\.sim\)\.$/);
+    expect(message).toMatch(/Open the world with the build that wrote it, or start a new sim world name \(worldName\)\.$/);
     expect(await dump(w.storage)).toEqual(before);
   }, 60_000);
 

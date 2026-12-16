@@ -1,4 +1,4 @@
-import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toFunctionSelector, type AbiFunction, type Address, type Hex, type RpcLog } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Address, type Hex, type RpcLog } from 'viem';
 import type { Hex32 } from '@holdback/core';
 import type { EvmChain } from './chain.js';
 import type { EvmSettlement, ObserveReport } from './evm-settlement.js';
@@ -9,7 +9,18 @@ export interface Cursor {
 }
 
 export const LOG_RANGE = 50_000n;
-export const OVERLAP = 3n;
+const OVERLAP_MS = 36_000;
+const SEQUENCER_OVERLAP_MS = 180_000;
+const REWRITE_WINDOW_MS = 1_800_000;
+const REMOVED_AFTER_MS = 60_000;
+const IDLE_RANGES = 20n;
+const HEAD_LEAD_MAX_MS = 1_860_000;
+const HEAD_DRIFT_MAX_MS = 3_600_000;
+
+export function overlapOf(chain: Pick<EvmChain, 'blockMs'>): bigint {
+  const blockMs = chain.blockMs ?? 12_000;
+  return BigInt(Math.ceil((blockMs < 2_000 ? SEQUENCER_OVERLAP_MS : OVERLAP_MS) / blockMs));
+}
 
 export interface ChainTx {
   hash: Hex;
@@ -33,6 +44,9 @@ export interface SyncReport extends ObserveReport {
   logs: number;
   txs: number;
   rpc: number;
+  more?: boolean;
+  rewritten?: boolean;
+  rolledBack?: number;
 }
 
 const MULTICALL3 = parseAbi([
@@ -45,9 +59,20 @@ const MULTICALL3 = parseAbi([
 ]);
 
 const lc = (a: string) => a.toLowerCase();
-const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limit exceeded|exceeds? (the )?(max|limit)/i;
+const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
 const RATED = /too many requests|rate.?limit|status:?\s*(429|5\d\d)\b/i;
 const MAX_HALVINGS = 16;
+
+export async function halving<T>(start: bigint, end: bigint, range: (start: bigint, end: bigint) => Promise<T[]>, depth = 0): Promise<T[]> {
+  try {
+    return await range(start, end);
+  } catch (e) {
+    const text = `${(e as Error).message} ${String((e as { details?: unknown }).details ?? '')}`;
+    if (end <= start || depth >= MAX_HALVINGS || !CAPPED.test(text) || RATED.test(text)) throw e;
+    const mid = start + (end - start) / 2n;
+    return [...(await halving(start, mid, range, depth + 1)), ...(await halving(mid + 1n, end, range, depth + 1))];
+  }
+}
 
 export function rulesCalls(chain: Pick<EvmChain, 'deployment' | 'abis'>, tx: Pick<ChainTx, 'to' | 'input'>): RulesCall[] | null {
   const { rules, multicall, token } = chain.deployment;
@@ -139,7 +164,10 @@ export function idsOf(chain: Pick<EvmChain, 'deployment'>, logs: ReadonlyArray<{
 class Reader {
   rpc = 0;
   private readonly times = new Map<bigint, { timestamp: number; hash: Hex }>();
-  constructor(private readonly chain: EvmChain) {}
+  private readonly opening: Hex;
+  constructor(private readonly chain: EvmChain) {
+    this.opening = toEventSelector(chain.abis.rules.find((x): x is AbiEvent => x.type === 'event' && x.name === 'JobCreated')!);
+  }
 
   head(): Promise<bigint> {
     this.rpc++;
@@ -156,25 +184,17 @@ class Reader {
     return out;
   }
 
-  async logs(from: bigint, to: bigint, id?: Hex32, after = from - 1n): Promise<{ count: number; txs: Array<{ hash: Hex; block: bigint; ids: Hex32[] }> }> {
+  async logs(from: bigint, to: bigint, id?: Hex32, after = from - 1n): Promise<{ count: number; opened: boolean; txs: Array<{ hash: Hex; block: bigint; ids: Hex32[] }> }> {
+    let opened = false;
     const byTx = new Map<Hex, { order: [bigint, number]; logs: Array<{ address: Address; topics: Hex[] }> }>();
     let count = 0;
-    const read = async (start: bigint, end: bigint, depth = 0): Promise<RpcLog[]> => {
-      try {
-        return await this.range(start, end, id);
-      } catch (e) {
-        const text = `${(e as Error).message} ${String((e as { details?: unknown }).details ?? '')}`;
-        if (end <= start || depth >= MAX_HALVINGS || !CAPPED.test(text) || RATED.test(text)) throw e;
-        const mid = start + (end - start) / 2n;
-        return [...(await read(start, mid, depth + 1)), ...(await read(mid + 1n, end, depth + 1))];
-      }
-    };
     for (let start = from; start <= to; start += LOG_RANGE) {
       const end = start + LOG_RANGE - 1n < to ? start + LOG_RANGE - 1n : to;
-      const logs = await read(start, end);
+      const logs = await halving(start, end, (a, b) => this.range(a, b, id));
       for (const l of logs) {
         if (l.removed) continue;
         if (BigInt(l.blockNumber!) > after) count++;
+        if (l.topics[0] === this.opening) opened = true;
         const hash = l.transactionHash as Hex;
         const entry = byTx.get(hash) ?? { order: [BigInt(l.blockNumber!), Number(l.transactionIndex)], logs: [] };
         entry.logs.push({ address: getAddress(l.address), topics: l.topics as Hex[] });
@@ -184,7 +204,7 @@ class Reader {
     const txs = [...byTx.entries()]
       .sort(([, a], [, b]) => (a.order[0] === b.order[0] ? a.order[1] - b.order[1] : a.order[0] < b.order[0] ? -1 : 1))
       .map(([hash, e]) => ({ hash, block: e.order[0], ids: idsOf(this.chain, e.logs) }));
-    return { count, txs };
+    return { count, opened, txs };
   }
 
   private range(start: bigint, end: bigint, id?: Hex32): Promise<RpcLog[]> {
@@ -225,14 +245,25 @@ export async function commitmentTxs(evm: EvmSettlement, id: Hex32, atLeast?: big
   const read = new Reader(evm.world);
   const head = await read.head();
   if (atLeast !== undefined && head < atLeast) throw new Error(`the RPC node's latest block ${head} trails block ${atLeast}`);
-  const { txs } = await read.logs(evm.world.deployment.fromBlock, head, id);
+  const stages = await read.stages(evm, [id], head);
+  if (stages.get(id)?.stage === 'None') return { txs: [], stages };
+  const { fromBlock } = evm.world.deployment;
+  const txs: Array<{ hash: Hex }> = [];
+  for (let end = head, opened = false; !opened && end >= fromBlock; end -= LOG_RANGE) {
+    const start = end - LOG_RANGE + 1n > fromBlock ? end - LOG_RANGE + 1n : fromBlock;
+    const part = await read.logs(start, end, id);
+    txs.unshift(...part.txs);
+    opened = part.opened;
+  }
   const out: ChainTx[] = [];
   for (const t of txs) if (!evm.applied(id, t.hash)) out.push(await read.tx(t.hash));
-  return { txs: out, stages: await read.stages(evm, [id], head) };
+  return { txs: out, stages };
 }
 
 export class ChainSync {
   private stored: Cursor | null;
+  private recheckFrom: bigint | null | undefined;
+  private readonly suspects = new Map<Hex32, number>();
 
   constructor(
     private readonly evm: EvmSettlement,
@@ -255,8 +286,30 @@ export class ChainSync {
     if (last >= head) return null;
     const floor = chain.floor?.() ?? 0n;
     if (head < floor) throw new Error(`the RPC node's latest block ${head} trails block ${floor}, which this node has already read the state at; the pass reads nothing until a node has it`);
-    const from = last + 1n - OVERLAP > chain.deployment.fromBlock ? last + 1n - OVERLAP : chain.deployment.fromBlock;
-    const { count, txs } = await read.logs(from, head, undefined, last);
+    const overlap = overlapOf(chain);
+    const sequenced = (chain.blockMs ?? 12_000) < 2_000;
+    const window = BigInt(Math.ceil(REWRITE_WINDOW_MS / (chain.blockMs ?? 12_000)));
+    const floorAt = (n: bigint) => (n > chain.deployment.fromBlock ? n : chain.deployment.fromBlock);
+    const rewritten = sequenced && this.stored !== null && (await read.block(last)).hash !== this.stored.hash;
+    if (sequenced && this.stored !== null) await this.checkHead(read, last, head, chain.blockMs!);
+    if (rewritten) chain.rewritten?.();
+    if (sequenced && this.stored !== null && (rewritten || this.recheckFrom === undefined)) this.recheckFrom = [this.recheckFrom ?? last, floorAt(last - window)].reduce((a, b) => (a < b ? a : b));
+    const from = floorAt(last + 1n - (rewritten ? window : overlap));
+    const relevant = (t: { hash: Hex; ids: Hex32[] }) => t.ids.some((id) => this.evm.follows(id) && !this.evm.applied(id, t.hash));
+    const step = from + IDLE_RANGES * LOG_RANGE - 1n;
+    let part = step < head ? await read.logs(from, step, undefined, last) : null;
+    if (part && !part.txs.some(relevant)) {
+      const unknown = new Set(part.txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
+      return {
+        cursor: { block: step.toString(), hash: (await read.block(step)).hash },
+        report: { applied: 0, seen: 0, behind: 0, retry: 0, unknown: unknown.size, from: from.toString(), to: step.toString(), logs: part.count, txs: part.txs.length, rpc: read.rpc, more: true, ...(rewritten ? { rewritten } : {}) },
+      };
+    }
+    if (part) {
+      const rest = await read.logs(step + 1n, head, undefined, last);
+      part = { count: part.count + rest.count, opened: rest.opened, txs: [...part.txs, ...rest.txs] };
+    }
+    const { count, txs } = part ?? (await read.logs(from, head, undefined, last));
     const fetched: ChainTx[] = [];
     const touched = new Set<Hex32>();
     for (const t of txs) {
@@ -265,15 +318,57 @@ export class ChainSync {
       for (const id of want) touched.add(id);
       fetched.push(await read.tx(t.hash));
     }
-    const stages = await read.stages(this.evm, touched, head);
+    const recent = sequenced ? this.evm.dealsIn(this.recheckFrom ?? last + 1n, head) : [];
+    const checked = new Set([...recent, ...this.suspects.keys()].filter((id) => !touched.has(id)));
+    const stages = await read.stages(this.evm, [...touched, ...checked], head);
+    const held = new Map([...checked].map((id) => [id, stages.get(id)!.stage] as const));
+    for (const id of checked) stages.delete(id);
     const { hash } = await read.block(head);
     chain.saw?.(head);
     const observed = await this.evm.observe(fetched, stages, mark);
+    this.recheckFrom = null;
+    const rolledBack = await this.settleSuspects(held);
     const unknown = new Set(txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
     return {
       cursor: { block: head.toString(), hash },
-      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc },
+      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc, ...(rewritten ? { rewritten } : {}), ...(rolledBack ? { rolledBack } : {}) },
     };
+  }
+
+  private async checkHead(read: Reader, last: bigint, head: bigint, blockMs: number): Promise<void> {
+    const [a, b] = [await read.block(last), await read.block(head)];
+    const lead = b.timestamp * 1000 - Date.parse(this.evm.now());
+    const drift = Number(head - last) * blockMs - (b.timestamp - a.timestamp) * 1000;
+    if (lead <= HEAD_LEAD_MAX_MS && drift <= HEAD_DRIFT_MAX_MS) return;
+    throw new Error(`a node answers newest block ${head}, ${lead > HEAD_LEAD_MAX_MS ? `${Math.round(lead / 1000)} s ahead of the time` : `${head - last} blocks on while its time moved ${b.timestamp - a.timestamp} s`}: this pass reads nothing and keeps its place at block ${last}`);
+  }
+
+  private async settleSuspects(held: ReadonlyMap<Hex32, string>): Promise<number> {
+    const now = held.size ? Date.parse(this.evm.now()) : 0;
+    let rolledBack = 0;
+    for (const [id, stage] of held) {
+      const since = this.suspects.get(id);
+      if (await this.evm.agrees(id, stage)) this.suspects.delete(id);
+      else if (since === undefined) {
+        this.suspects.set(id, now);
+        this.evm.world.rewritten?.();
+      }
+      else if (now - since >= REMOVED_AFTER_MS && (await this.evm.rollBack(id, stage))) {
+        this.suspects.delete(id);
+        rolledBack++;
+      }
+    }
+    return rolledBack;
+  }
+
+  missing(minAgeMs: number): Hex32[] {
+    if (!this.suspects.size) return [];
+    const now = Date.parse(this.evm.now());
+    return [...this.suspects].filter(([, since]) => now - since >= minAgeMs).map(([id]) => id);
+  }
+
+  suspected(): number {
+    return this.suspects.size;
   }
 
   commit(c: Cursor): void {

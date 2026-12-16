@@ -1302,6 +1302,7 @@ describe('sealed checks in an offer (crow#1025)', () => {
 describe('offer times and tokens', () => {
   it('reads deadlines only as RFC 3339 times, so a loose date with extra lines is refused', () => {
     expect(timeOf('2026-12-02T11:00:00Z')).toBe(Date.parse('2026-12-02T11:00:00Z') / 1000);
+    for (const t of ['2026-02-29T11:00:00Z', '2026-04-31T11:00:00Z', '2026-12-02T24:00:00Z']) expect(timeOf(t), t).toBeNaN();
     expect(timeOf('2026-12-02T12:00:00.5+01:00')).toBe(Date.parse('2026-12-02T11:00:00.5Z') / 1000);
     expect(Number.isFinite(Date.parse('Dec 2 2026 11:00 UTC (\namount: 0.01 tUSDC)'))).toBe(true);
     expect(timeOf('Dec 2 2026 11:00 UTC (\namount: 0.01 tUSDC)')).toBeNaN();

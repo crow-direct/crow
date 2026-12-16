@@ -14,7 +14,6 @@ import {
   parseAnyCommitment,
   // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the appeals route parses one to refuse it.
   parseAppeal,
-  parseDelivery,
   parseDisclosure,
   parseMessage,
   PHASE_ONE_NO_APPEAL,
@@ -64,6 +63,7 @@ import { amountText, operatorFeeText, prepare, PrepareError, refusedCheckNotices
 import { firstStored, MAX_REGISTRATION_BYTES, register, RegistrationError, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
+import { deliveryIn } from './delivery-reader.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
@@ -275,7 +275,7 @@ function checkShape(op: Operation): void {
       message(op.message, 'FundingAuthorization');
       return;
     case 'deliver':
-      parsed(parseDelivery(op.delivery));
+      parsed(deliveryIn(op.delivery));
       return;
     case 'early_accept':
       message(op.message, 'EarlyAccept');
@@ -285,7 +285,7 @@ function checkShape(op: Operation): void {
       return;
     case 'settle':
       message(op.message, 'MutualSettlement');
-      if (op.delivery) parsed(parseDelivery(op.delivery), 'delivery');
+      if (op.delivery) parsed(deliveryIn(op.delivery), 'delivery');
       return;
     case 'trigger':
       return;
@@ -705,7 +705,7 @@ export class Operator {
       const r = await this.withinQuota(subject, () => this.relay(ctx, op, notices));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
-    });
+    }, undefined, commitmentIdOf(op));
   }
 
   private async refusePartyAppeal(ctx: Ctx, id: Hex32, raw: unknown, dryRun: boolean, budget: number): Promise<void> {
@@ -926,7 +926,7 @@ export class Operator {
     }
   }
 
-  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>, about?: Hex32): Promise<void> {
+  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>, about?: Hex32, step?: Hex32): Promise<void> {
     const key = ctx.req.headers['idempotency-key'];
     if (typeof key !== 'string' || key.length < 1 || key.length > 255) fail('invalid_terms', 'mutating requests need an Idempotency-Key header (1 to 255 characters)', { field: 'Idempotency-Key' });
     const k = key as string;
@@ -937,7 +937,7 @@ export class Operator {
         if (e instanceof HttpProblem) return this.problemResponse(ctx, e.problem, e.headers);
         throw e;
       }
-    }, about);
+    }, about, step);
     if (outcome.kind === 'conflict') fail('idempotency_conflict', `Idempotency-Key ${k} was used with another request`);
     if (outcome.kind === 'gone') goneProblem(outcome.gone);
     const response = (outcome as Extract<typeof outcome, { response: StoredResponse }>).response;
@@ -1029,6 +1029,10 @@ export class Operator {
     this.refuseDeleted(sealed.id);
     this.disclosures.set(sealed.id, { level, disclosed });
     return this.ok(this.projection(sealed));
+  }
+
+  reopen(id: Hex32): void {
+    this.idempotency.reopen(id);
   }
 
   forget(id: Hex32, state: string): Array<{ kind: 'terms_body' | 'cached_response'; sha256: Sha256 }> {
@@ -1161,6 +1165,7 @@ export class Operator {
       ...(this.o.contracts ? { contracts: this.o.contracts } : {}),
       ...(this.o.token ? { token: this.o.token } : {}),
       beaconMarginSec: this.o.settlement.beaconMarginSec ?? 0,
+      ...(this.o.settlement.blockSec !== undefined ? { blockSec: this.o.settlement.blockSec } : {}),
     };
   }
 
@@ -1238,8 +1243,8 @@ export class Operator {
     if (ctx.method === 'GET') {
       this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
       const { viewer } = await this.listViewerOf(ctx);
-      const page = paginate(await inbox!.list(viewer, this.inboxNow()), (r) => r.seq, ctx.url.searchParams);
-      return this.send(ctx, this.ok({ items: page.items.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.nextCursor }));
+      const page = await inbox!.page(viewer, this.inboxNow(), pageWindow(ctx.url.searchParams));
+      return this.send(ctx, this.ok({ items: page.rows.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.next === null ? null : encodeCursor(page.next) }));
     }
     if (ctx.method !== 'POST') fail('not_found', `no route ${ctx.method} ${ctx.url.pathname}`);
     const budget = this.o.rateLimit?.writes ?? 0;

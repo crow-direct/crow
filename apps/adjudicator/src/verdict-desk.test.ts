@@ -1,4 +1,4 @@
-import { parseSignedVerdict, parseVerdictReceipt, parseVerdictView, verdictNotesOf, verdictSeedOf, verifySignedVerdict, type Hex32, type SignedVerdictFile } from '@holdback/core';
+import { parseSignedVerdict, parseVerdictReceipt, parseVerdictView, readVerdictReceipt, readVerdictView, verdictNotesOf, verdictSeedOf, verifySignedVerdict, type Hex32, type SignedVerdictFile } from '@holdback/core';
 import { checkDraw } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
 import { accepted, BUYER, counted, deskOf, JUDGE, judged, NOW, SELLER, signedTerms, STRANGER, termsFor, tokenOf, withWork } from './_verdicts.js';
@@ -194,5 +194,35 @@ describe('what is kept and who reads it', () => {
     const [there, not] = [await ask(a.id), await ask(missing)];
     expect(there).toEqual(not);
     expect(there.every((r) => !r.ok)).toBe(true);
+  });
+});
+
+describe('attack.impossible-date-stored-verdict-terms (crow#1255)', () => {
+  const REAL = '2027-03-01T00:00:00Z' as const;
+  const OLD = '2027-02-29T00:00:00Z' as const;
+
+  it('refuses new terms with a date that does not exist, and keeps nothing', async () => {
+    const store = memoryVerdictStore();
+    const desk = deskOf({ store });
+    const post = await signedTerms(desk, termsFor(desk, { workBy: OLD }));
+    expect(await desk.post(post)).toMatchObject({ ok: false, error: { type: 'invalid_terms', detail: expect.stringContaining('workBy') } });
+    expect(await store.open()).toEqual([]);
+  });
+
+  it('judges work under terms it accepted with such a date, and the file still checks', async () => {
+    const store = memoryVerdictStore();
+    const a = await accepted(deskOf({ store }), { workBy: REAL });
+    const row = (await store.get(a.id))!;
+    await store.put(a.id, { ...row, terms: { ...row.terms, workBy: OLD } });
+    const stored = { ...a, terms: { ...a.terms, workBy: OLD }, post: { ...a.post, terms: { ...a.post.terms, workBy: OLD } } };
+    const desk = deskOf({ store });
+    expect(await desk.post(stored.post)).toMatchObject({ ok: true, value: { state: 'accepted' } });
+    const { view } = await judged(desk, stored, GOOD);
+    expect(view.verdicts[0]!.verdict.outcome).toBe('accept');
+    const served = { ...view, acceptance: { ...view.acceptance, acceptedAt: OLD } };
+    expect([parseVerdictView(served).ok, readVerdictView(served).ok]).toEqual([false, true]);
+    const receipt = { termsId: a.id, state: 'accepted', acceptance: { ...a.acceptance, acceptedAt: OLD } };
+    expect([parseVerdictReceipt(receipt).ok, readVerdictReceipt(receipt).ok]).toEqual([false, true]);
+    expect(await verifySignedVerdict(fileOf(stored, view), { adjudicator: JUDGE.address })).toEqual({ ok: true, value: true });
   });
 });

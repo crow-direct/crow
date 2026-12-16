@@ -1,29 +1,26 @@
-/* Crow's tokens (site/brand/README.md): the only place a colour or a font stack is written. Light only (Rafa,
-   2026-11-13). Named by role; site/check.mjs fails the build when a page writes
-   its own. */
+/* Crow's values, named by job. The rules are in README.md. No other file writes a colour or a font stack */
 :root { color-scheme: light;
-  /* one cool blue-grey family around #BECAE0, on a white page with #121A26 ink (Rafa, 2026-12-15): every
-     background has the text that sits on it, at 4.5 to 1 or more */
-  --page: #ffffff; --card: #ffffff; --band: #f5f7fa; --ink: #121a26; --ink-2: #5d5d60; --ink-3: #6b6964;
+  /* every text colour reads at 4.5 to 1 or more on the backgrounds it sits on */
+  --page: #ffffff; --card: #ffffff; --band: #f5f7fa; --ink: #121a26; --ink-2: #4a5568; --ink-3: #5f6b80;
   --hair: #e6ebf3; --line: #d8dfec; --edge: #9ca7bb; --wire: #d8dfec; --groove: #becae0;
   --hair-fine: #c9d2e2; --line-fine: #9ca7bb;
-  --paid: #1d6b45; --paid-wash: #e2eee4; --warn: #b0233c; --warn-wash: #f7e1e4;
-  /* the one action a view asks for, and the focus ring: black (Rafa, 2026-12-11) */
+  --paid: #1d6b45; --paid-wash: #e0efe8; --warn: #b0233c; --warn-wash: #fae6eb;
+  /* pictures, drawings and charts only: the blue-grey steps, the winter sun, and the crow's feathers */
+  --hood: #08090e; --indigo: #2e3954; --slate: #536587; --haze: #899ab8; --frost: #e9edf3;
+  --first-light: #ffb581; --afterglow: #f66b43; --afterglow-line: #cb4a23;
+  --wing: #111018; --tail: #151723; --primaries: #201e28; --flight-grey: #484b57; --rump: #767582; --mantle: #81808a; --pale-back: #b2acaa;
+  /* the one action, and the focus ring */
   --accent: var(--ink); --accent-hover: #2c3546; --accent-press: #0b1019; --accent-ink: var(--page);
   --focus-glow: rgba(18, 26, 38, .12); --scrim: rgba(18, 26, 38, .34); --lift: 0 24px 64px -16px rgba(18, 26, 38, .22); --lift-sheet: 0 -12px 40px rgba(18, 26, 38, .12);
-  /* over a photograph: marks and their shadow, the shade at the photo's foot, and a panel's lift */
+  /* over a photograph */
   --on-photo: #ffffff; --photo-ink-shadow: rgba(0, 0, 0, .45); --photo-shade: rgba(18, 26, 38, .18); --photo-lift: 0 1px 2px rgba(18, 26, 38, .12), 0 12px 32px -6px rgba(18, 26, 38, .28);
-  /* a card that floats over the page: six faint cool layers, and no line around it (Rafa, 2026-12-11) */
+  /* a page's own panel that floats */
   --float: 0 0 2px rgba(18, 26, 38, .07), 0 1px 2px rgba(18, 26, 38, .04), 0 4px 8px -1px rgba(18, 26, 38, .04), 0 12px 24px -4px rgba(18, 26, 38, .05), 0 32px 56px -12px rgba(18, 26, 38, .08), 0 64px 96px -32px rgba(18, 26, 38, .08);
-  /* depth (Rafa, 2026-12-15): a drop shadow that follows a part's curved outline, offset down, with a blur deviation of
-     twice the offset. A button rests at 4 px, a card at 8 px and lifts to 12 px under the pointer; status stays flat */
+  /* a button; a card; a card under the pointer */
   --depth-low: drop-shadow(0 4px 8px rgba(18, 26, 38, .12)); --depth-rest: drop-shadow(0 8px 16px rgba(18, 26, 38, .10)); --depth-lift: drop-shadow(0 12px 24px rgba(18, 26, 38, .14));
-  /* the corner of a part on the curve (README.md, "The corner"), from the 3:2 scale */
+  /* the curved corner, for the kit's parts */
   --corner-control: 12px; --corner-box: 16px; --corner-card: 24px;
-  /* one seasonal accent at a time, by the date in Berlin (Mar 1, Jun 1, Sep 1, Dec 1); a small pill, a thin rule, a
-     labelled chart series or the season's drawing; never body text, a large area or a state */
-  --accent-spring: #6f7a14; --accent-summer: #8f6c14; --accent-autumn: #a55a17; --accent-winter: #24466e;
-  /* the site deploy adds the ABC Areal files (README.md, "Typefaces"); without them Arial shows */
+  /* the site deploy adds ABC Areal; without it Arial shows */
   --font: "ABC Areal", Arial, "Helvetica Neue", Helvetica, sans-serif;
   --display: var(--font);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;

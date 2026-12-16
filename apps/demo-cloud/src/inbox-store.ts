@@ -1,5 +1,5 @@
 import type { Address, Hex32, Timestamp } from '@holdback/core';
-import type { InboxStore, NewRequest, StoredRequest } from '@holdback/operator';
+import { newestFirst, type InboxSlice, type InboxStore, type InboxWindow, type NewRequest, type StoredRequest } from '@holdback/operator';
 import type { WorldStorage } from './storage.js';
 
 const ROW = 'rq:';
@@ -68,16 +68,28 @@ export class StorageInbox implements InboxStore {
     return { row: structuredClone(kept), stored: true };
   }
 
-  async list(to: Address, now: number): Promise<StoredRequest[]> {
-    const mine = this.byTo.get(lc(to)) ?? [];
-    const gone = mine.filter((e) => passed(e, now));
+  private async live(to: Address, now: number): Promise<readonly Entry[]> {
+    const gone = (this.byTo.get(lc(to)) ?? []).filter((e) => passed(e, now));
     if (gone.length) await this.drop(gone);
+    return this.byTo.get(lc(to)) ?? [];
+  }
+
+  private async rows(entries: readonly Entry[]): Promise<StoredRequest[]> {
     const rows: StoredRequest[] = [];
-    for (const e of this.byTo.get(lc(to)) ?? []) {
+    for (const e of entries) {
       const r = await this.storage.get<StoredRequest>(`${ROW}${e.id}`);
       if (r) rows.push(r);
     }
     return rows;
+  }
+
+  async list(to: Address, now: number): Promise<StoredRequest[]> {
+    return this.rows(await this.live(to, now));
+  }
+
+  async page(to: Address, now: number, window: InboxWindow): Promise<InboxSlice> {
+    const { rows, next } = newestFirst(await this.live(to, now), window);
+    return { rows: await this.rows(rows), next };
   }
 
   async latest(to: Address): Promise<number> {

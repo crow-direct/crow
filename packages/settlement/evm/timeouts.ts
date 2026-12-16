@@ -41,13 +41,13 @@ const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Re
 const PER_PASS = 4;
 const READS_PER_PASS = 16;
 const GRACE_MS = 60_000;
+export const CLOCK_RETREAT_MS = 120_000;
 const PAUSE = { first: 60_000, max: 900_000 } as const;
 const ORDER: readonly string[] = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'];
 const rankOf = (d: { stage: string }) => ORDER.indexOf(d.stage);
 const FUNDED_ON_CHAIN = /the contract holds this deal \w+: it was funded/;
 
 const BACKOFF = {
-  early: { first: 12_000, max: 300_000 },
   refused: { first: 60_000, max: 3_600_000 },
   failed: { first: 30_000, max: 900_000 },
   reverted: { first: 3_600_000, max: 86_400_000 },
@@ -107,20 +107,35 @@ export class OperatorTimeouts {
   private readonly closed = { all: 0, offers: 0 };
   private pausedUntil = 0;
   private pauses = 0;
+  private latest = -Infinity;
+  private reopenedAt = 0;
   private readonly grace: number;
+  private readonly early: { first: number; max: number };
 
   constructor(
     private readonly evm: EvmSettlement,
     private readonly o: OperatorTimeoutsOptions,
   ) {
     this.grace = o.graceMs ?? GRACE_MS;
+    this.early = { first: Math.max(1_000, evm.world.blockMs ?? 12_000), max: 300_000 };
   }
 
   private now(): number {
-    return Date.parse(this.evm.now());
+    const now = Date.parse(this.evm.now());
+    if (this.latest - now > CLOCK_RETREAT_MS) {
+      for (const w of this.watched.values()) Object.assign(w, { notBefore: 0, misses: 0 });
+      Object.assign(this.closed, { all: 0, offers: 0 });
+      this.pausedUntil = 0;
+      this.latest = now;
+    }
+    this.latest = Math.max(this.latest, now);
+    return now;
   }
 
   private ingest(): void {
+    const reopened = this.evm.reopenedSince?.(this.reopenedAt);
+    for (const id of reopened?.ids ?? []) this.watched.set(id, { notBefore: 0, misses: 0 });
+    this.reopenedAt = reopened?.next ?? 0;
     if (this.evm.eventCount() <= this.seq) return;
     const log = this.evm.log();
     for (const e of log.slice(this.seq)) {
@@ -232,7 +247,7 @@ export class OperatorTimeouts {
         if (why !== null) {
           report.refused.push({ commitmentId: id, kind: c.kind, detail: `contract revert ${why} at block ${block}` });
           if (why === 'WrongStage') await this.resync(id);
-          this.backOff(w, now, why === 'TooEarly' ? BACKOFF.early : BACKOFF.refused);
+          this.backOff(w, now, why === 'TooEarly' ? this.early : BACKOFF.refused);
           continue;
         }
         chain.saw?.(block);
@@ -283,7 +298,7 @@ export class OperatorTimeouts {
       report.reads++;
       const d = await this.dealAt(id, block);
       if (rankOf(d) < rankOf(behind)) {
-        this.backOff(w, now, BACKOFF.early);
+        this.backOff(w, now, this.early);
         report.deferred++;
         return null;
       }

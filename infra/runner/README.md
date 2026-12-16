@@ -291,7 +291,7 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 3. **Deploy with the code,** typed with hyphens, and type `yes` when the deploy shows the passkey name the page showed:
 
 ```bash
-cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --register-owner brave-otter-paints-golden-lanterns
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --register-owner brave-otter-paints-golden-lanterns
 ```
 
 The deploy reads the server's current agent, reads the code once, refuses a code from a link another agent made, shows the code and the passkey's name, and asks for `yes`. `--yes` does not answer it, and without a terminal the deploy stops. After `yes` it adds your passkey to `owner.wallets` in `~/crow-slack/config.json`, then goes on with the usual deploy, which writes it into the server's `owner.json`. If the name differs from the page's, answer no: the code is not yours. A code that expired or was used already stops the deploy before anything is sent; register again for a new one. The address is written only to `~/crow-slack/owner-registrations.log`.
@@ -305,7 +305,7 @@ Once you are registered:
 3. **Deploy with the staged rules:**
 
 ```bash
-cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
 ```
 
 4. **Ask in `#procurement`,** or let the ops agent ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
@@ -314,7 +314,7 @@ cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/c
 7. **Deploy once more, without `--agent`,** so `@Crow show limits` and the limit, seller and pause commands use the new vault. Until then they refuse.
 
 ```bash
-cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER
 ```
 
 8. **Back up the new keys,** as after a new seller ("Rafa's step after each new seller" above).

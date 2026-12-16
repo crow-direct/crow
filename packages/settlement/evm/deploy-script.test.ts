@@ -689,6 +689,12 @@ describe.skipIf(!ready)('the chain the deploy script is pointed at (T-410)', () 
     const d = await fork.deploy(out);
     expect(d.code, d.stderr).toBe(0);
     expect(JSON.parse(readFileSync(out, 'utf8')).chainId).toBe(11155111);
+    const empty = join(fork.dir, 'no-entry.json');
+    writeFileSync(empty, '{}');
+    const unlisted = await fork.deploy(join(fork.dir, 'unlisted.json'), { ACCEPTED_TOKENS: empty });
+    expect(unlisted.code).not.toBe(0);
+    expect(unlisted.stderr).toContain('has no entry for Sepolia');
+    expect(existsSync(join(fork.dir, 'unlisted.json'))).toBe(false);
     expect(untouched()).toBe(before);
   }, 300_000);
 
@@ -724,12 +730,34 @@ describe.skipIf(!ready)('the chain the deploy script is pointed at (T-410)', () 
     expect(untouched()).toBe(before);
   }, 300_000);
 
-  it('a mainnet chain id, or any chain but Sepolia and the local one, is refused', async () => {
+  it("on Base Sepolia it takes Coinbase's escrow 1.1.0 only, by code hash, and never names that network's record from a fork (crow#1146)", async () => {
+    const base = await Rehearsal.start(['--chain-id', '84532']);
+    try {
+      const none = await run('bash', [SCRIPT, base.rpc, base.keystore, base.passwordFile], { DEPLOY_RECORD: '', DEPLOY_FINALITY: 'latest' });
+      expect(none.stderr).toMatch(/a rehearsal on a fork of Base Sepolia \(anvil\S*\) needs DEPLOY_RECORD/);
+      const real = await base.deploy(join(root, 'contracts', 'deployments', 'base-sepolia.json'));
+      expect(real.stderr).toContain('a rehearsal must not write or check');
+      await base.rpcCall('anvil_setCode', ['0xf96815976523E00e65Be8f34cA5e64b4f41EB19c', '0x6001']);
+      const other = await base.deploy(join(base.dir, 'base.json'));
+      expect(other.stderr).toMatch(/the code at 0xf968\S+ is not Coinbase's version 1\.1\.0/);
+      expect(await base.nonce()).toBe(0);
+      for (const r of [none, real, other]) expect(r.code).not.toBe(0);
+    } finally {
+      base.stop();
+    }
+    const live = await posingAs('0x14a34', 'base-reth-node/v1.7.0');
+    const knob = await run('bash', [SCRIPT, live, fork.keystore, fork.passwordFile], { DEPLOY_RECORD: '', DEPLOY_FORGE: '1' });
+    expect(knob.stderr).toContain('on Base Sepolia DEPLOY_FORGE is not taken; unset it');
+    const alone = await run('bash', [SCRIPT, live, fork.keystore, fork.passwordFile], { DEPLOY_RECORD: '' });
+    expect(alone.stderr).toContain('a deploy on Base Sepolia needs DEPLOY_CROSSCHECK_RPC');
+  }, 300_000);
+
+  it('a mainnet chain id, or any chain but the two test networks and the local one, is refused', async () => {
     for (const [id, dec] of [['0x1', '1'], ['0x2105', '8453'], ['0x4268', '17000']] as const) {
       const other = await posingAs(id, 'Geth/v1.15.0');
       const d = await run('bash', [SCRIPT, other, fork.keystore, fork.passwordFile], { DEPLOY_RECORD: '' });
       expect(d.code, id).not.toBe(0);
-      expect(d.stderr, id).toContain(`chain id ${dec} is not Sepolia (11155111), nor the local chain (31337) for a rehearsal`);
+      expect(d.stderr, id).toContain(`chain id ${dec} is not Sepolia (11155111) or Base Sepolia (84532), nor the local chain (31337) for a rehearsal`);
       const v = await run('node', [join(root, 'scripts', 'sourcify-verify.mjs'), '--record', sepoliaRecord, '--rpc', other, '--submit']);
       expect(v.code, id).not.toBe(0);
       expect(v.stdout, id).toContain(`the RPC serves chain ${dec}, but the record is for chain 11155111`);

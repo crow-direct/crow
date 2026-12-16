@@ -276,7 +276,11 @@ export function limitsFor(rules: Rules, task: Task, narrowing: Array<bigint | un
 }
 
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-export const timeOf = (v: unknown): number => (typeof v === 'string' && RFC3339.test(v) ? Date.parse(v) / 1000 : NaN);
+const realDay = (day: string): boolean => {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(day);
+};
+export const timeOf = (v: unknown): number => (typeof v === 'string' && RFC3339.test(v) && realDay(v.slice(0, 10)) && v.slice(11, 13) !== '24' ? Date.parse(v) / 1000 : NaN);
 
 export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Limits, nowSec: number, vaultAllows: boolean | undefined, refusedTexts: (checks: J[]) => string[]): string[] {
   const out: string[] = [];

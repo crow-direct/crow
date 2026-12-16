@@ -18,6 +18,8 @@ Crow's adjudicators now judge `private` deals, and the client helpers offer at t
 - **An offer nobody takes** loses its terms 60 s after it expires (measured), replaced offers included. At `private` a stranger never reads them.
 - **A reference file** a check reads is stored in the clear until the deal ends. Whoever learns its hash can read it; the operators publish that hash nowhere for a private deal.
 
+- **How long Crow's servers keep readable content** (Rafa, 2026-12-16; crow-spec D146). It is deleted once the settlement is final: at once on Ethereum Sepolia, and about 25 minutes after it on Base, whose sequencer can still take back its newest blocks. This covers the terms' bodies, the adjudicators' copies and the keys that open them, for refunds as for payments. If Ethereum stops making blocks final, the content stays until it does, and the operators log it every hour.
+
 ## The answer
 
 **Every deal on the live service is public today, and a stranger learns almost all of it.** The live service judges only `disclosure.level: "public"`: Crow's adjudicators decline `private` and `judgment` offers, so those stay unfunded (`site/ref/adjudicators.txt`, "Private deals"). All 29 deals on the operators on 2026-11-14 were public (measured).

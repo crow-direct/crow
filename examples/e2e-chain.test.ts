@@ -31,10 +31,11 @@ describe('assertRoundChain', () => {
     expect(() => assertRoundChain(8453, SEPOLIA_CHAIN_ID)).toThrow(/mainnet/);
   });
   it('refuses any chain but Sepolia and anvil, and an RPC on another chain than the pin', () => {
-    expect(() => assertRoundChain(17000, 17000)).toThrow(/neither Sepolia \(11155111\) nor anvil \(31337\)/);
+    expect(() => assertRoundChain(17000, 17000)).toThrow(/not Sepolia \(11155111\), Base Sepolia \(84532\) or anvil \(31337\)/);
     expect(() => assertRoundChain(ANVIL_CHAIN_ID, SEPOLIA_CHAIN_ID)).toThrow(/the RPC serves chain 31337, but the pinned deployment is on chain 11155111/);
   });
-  it('accepts Sepolia and anvil when the RPC matches the pin', () => {
+  it('accepts Sepolia, Base Sepolia and anvil when the RPC matches the pin', () => {
+    expect(() => assertRoundChain(84532, 84532)).not.toThrow();
     expect(() => assertRoundChain(SEPOLIA_CHAIN_ID, SEPOLIA_CHAIN_ID)).not.toThrow();
     expect(() => assertRoundChain(ANVIL_CHAIN_ID, ANVIL_CHAIN_ID)).not.toThrow();
   });

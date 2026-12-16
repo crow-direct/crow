@@ -86,6 +86,7 @@ export const LOCAL_KNOWN_DIFFERENCES: Readonly<Record<string, { reason: string; 
   'neutrality.appeal-adjudicator-offline-after-escalation': defaultDifference(10, 'Escalated'),
   'neutrality.fallback-lacks-check-kind': defaultDifference(11, 'FallbackJudging'),
   'neutrality.key-check-both-offline': defaultDifference(11, 'FallbackJudging'),
+  'neutrality.sequencer-withholds-until-default': defaultDifference(12, 'FallbackJudging'),
   'neutrality.store-drops-standing-ciphertext': defaultDifference(12, 'FallbackJudging'),
   'neutrality.store-withholds-delivery': defaultDifference(11, 'FallbackJudging'),
   'neutrality.store-withholds-reference': defaultDifference(10, 'FallbackJudging'),

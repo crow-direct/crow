@@ -23,7 +23,7 @@ import {
   type PublicClient,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry, sepolia } from 'viem/chains';
+import { baseSepolia, foundry, sepolia } from 'viem/chains';
 import type { DeploymentFile } from './deployments.ts';
 import { MAX_FEE_PER_GAS } from './e2e-keys.ts';
 import { jcsHash, Refusal, TYPES } from './verify.ts';
@@ -31,12 +31,14 @@ import { jcsHash, Refusal, TYPES } from './verify.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const SEPOLIA_CHAIN_ID = 11155111;
+export const BASE_SEPOLIA_CHAIN_ID = 84532;
 export const ANVIL_CHAIN_ID = 31337;
+const VIEM_CHAINS = { [SEPOLIA_CHAIN_ID]: sepolia, [BASE_SEPOLIA_CHAIN_ID]: baseSepolia, [ANVIL_CHAIN_ID]: foundry } as const;
 const MAINNETS = [1, 10, 25, 56, 100, 130, 137, 250, 324, 1101, 5000, 8453, 34443, 42161, 42170, 42220, 43114, 59144, 81457, 534352, 7777777];
 
 export function assertRoundChain(rpcChainId: number, pinnedChainId: number): void {
   if (MAINNETS.includes(rpcChainId)) throw new Refusal(`refusing: chain ${rpcChainId} is a mainnet (hard rule: no real money)`);
-  if (rpcChainId !== SEPOLIA_CHAIN_ID && rpcChainId !== ANVIL_CHAIN_ID) throw new Refusal(`refusing: chain ${rpcChainId} is neither Sepolia (${SEPOLIA_CHAIN_ID}) nor anvil (${ANVIL_CHAIN_ID})`);
+  if (!(rpcChainId in VIEM_CHAINS)) throw new Refusal(`refusing: chain ${rpcChainId} is not Sepolia (${SEPOLIA_CHAIN_ID}), Base Sepolia (${BASE_SEPOLIA_CHAIN_ID}) or anvil (${ANVIL_CHAIN_ID})`);
   if (rpcChainId !== pinnedChainId) throw new Refusal(`refusing: the RPC serves chain ${rpcChainId}, but the pinned deployment is on chain ${pinnedChainId}`);
 }
 
@@ -271,7 +273,7 @@ export class RoundChain {
 
   async send(key: Hex, contract: keyof typeof ABIS, functionName: string, args: unknown[]): Promise<TxRecord> {
     const account = privateKeyToAccount(key);
-    const chain = this.deployment.chainId === SEPOLIA_CHAIN_ID ? sepolia : foundry;
+    const chain = VIEM_CHAINS[this.deployment.chainId as keyof typeof VIEM_CHAINS];
     const address = getAddress(contract === 'token' ? this.deployment.token.address : (this.deployment as J)[contract]);
     const abi = ABIS[contract];
     const at = await this.fresh();
