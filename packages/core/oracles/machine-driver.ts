@@ -242,12 +242,13 @@ class Run {
         const value = beaconValue(st.round);
         const seed = f === 'seed' ? OTHER_SEED : role === 'primary' ? SEED : panelSeedOf(this.id, role, attempt, value);
         const proof = f === 'signed_beacon' ? { beacon: { source: d.source, round: st.round, value } } : f === 'signed_beacon_differs' ? { beacon: { source: d.source, round: st.round, value: OTHER_HASH } } : {};
+        const turn: Role = this.state?.kind === 'Delivered' ? 'primary' : this.state?.kind === 'FallbackJudging' ? 'fallback' : 'appeal';
         const message = reg({
           type: 'Decision',
           commitmentId: commitmentIdOf,
           attempt,
           deliveryHash: f === 'other_delivery' ? OTHER_HASH : this.postedHash,
-          adjudicator: f === 'wrong_adjudicator' ? (role === 'primary' ? FALLBACK : PRIMARY) : addressOf(role),
+          adjudicator: f === 'wrong_adjudicator' ? (role === 'primary' ? FALLBACK : PRIMARY) : addressOf(f === 'turn_address' ? turn : role),
           role,
           outcome: st.outcome,
           seed,

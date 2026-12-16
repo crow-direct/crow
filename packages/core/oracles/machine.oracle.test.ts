@@ -1,7 +1,7 @@
 import { differs, oracleProperty, pass, violation, type Observation, type Verdict } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { drive, type StepObservation } from './machine-driver.js';
-import { EVENTS, FAULTS, isTimeEdge, model, resolve, ROUTES, type Code, type Edge, type Ev, type Expected, type History, type Plan, type Probe, type Route } from './machine-model.js';
+import { EVENTS, FAULTS, isTimeEdge, model, resolve, ROUTES, type Code, type Edge, type Ev, type Expected, type History, type Plan, type Probe, type Role, type Route, type When } from './machine-model.js';
 import { quietReach } from './quiet-reach.js';
 
 quietReach();
@@ -11,7 +11,7 @@ const probe: fc.Arbitrary<Probe> = fc.record({
   ev: fc.constantFrom(...EVENTS),
   fault: fc.integer({ min: 0, max: 40 }),
   edge: fc.constantFrom<Edge>(-1, 0, 1),
-  when: fc.constantFrom('normal' as const, 'normal' as const, 'before' as const, 'at' as const, 'after' as const),
+  when: fc.constantFrom('normal' as const, 'normal' as const, 'before' as const, 'at' as const, 'after' as const, 'last' as const),
   role: fc.constantFrom('primary' as const, 'fallback' as const, 'appeal' as const),
   outcome: fc.constantFrom('accept' as const, 'reject' as const, 'escalate' as const),
 });
@@ -74,7 +74,8 @@ const offerProbes: Probe[] = [
   P(0, 'offer', 'none', 0, { when: 'before' }),
 ];
 
-const wrongState = (stage: number, skip: Ev[]): Probe[] => EVENTS.filter((ev) => ev !== 'offer' && !skip.includes(ev)).map((ev) => P(stage, ev, 'none', 0, { when: 'before', role: 'fallback' }));
+const wrongState = (stage: number, skip: Ev[], when: When = 'before'): Probe[] => EVENTS.filter((ev) => ev !== 'offer' && !skip.includes(ev)).map((ev) => P(stage, ev, 'none', 0, { when, role: 'fallback' }));
+const otherRoles = (stage: number, turn: Role): Probe[] => (['primary', 'fallback', 'appeal'] as const).filter((role) => role !== turn).map((role) => P(stage, 'decide', 'turn_address', 0, { role }));
 
 const final = (stage: number): Probe[] => (['primary', 'fallback', 'appeal'] as const).flatMap((role) => (['accept', 'reject'] as const).map((outcome) => P(stage, 'decide', 'none', 0, { role, outcome })));
 
@@ -103,17 +104,17 @@ const FAMILIES: Array<{ name: string; enters: string[]; build: Build }> = [
   {
     name: 'primary decision refusals',
     enters: ['refused-not_your_turn', 'refused-seed_mismatch', 'refused-policy_mismatch', 'refused-registry_mismatch', 'refused-invalid_terms', 'refused-deadline_passed'],
-    build: route('release', [P(5, 'decide', 'none', 0, { role: 'fallback' }), P(5, 'decide', 'none', 0, { role: 'appeal' }), ...all(5, 'decide', [...decideFaults, 'appeal_ground']), ...expiring(5, 'decide', 'msg_expired'), ...late(5, 'decide'), P(5, 'decide', 'signed_beacon'), P(5, 'decide', 'signed_beacon_differs')]),
+    build: route('release', [...otherRoles(5, 'primary'), P(5, 'decide', 'none', 0, { role: 'fallback' }), P(5, 'decide', 'none', 0, { role: 'appeal' }), ...all(5, 'decide', [...decideFaults, 'appeal_ground']), ...expiring(5, 'decide', 'msg_expired'), ...late(5, 'decide'), P(5, 'decide', 'signed_beacon'), P(5, 'decide', 'signed_beacon_differs')]),
   },
   {
     name: 'fallback decision refusals',
     enters: ['refused-not_your_turn', 'refused-seed_mismatch', 'refused-invalid_terms', 'refused-deadline_passed'],
-    build: route('fallback-accept', [P(6, 'decide', 'none', 0, { role: 'primary' }), P(6, 'decide', 'none', 0, { role: 'appeal' }), ...all(6, 'decide', [...decideFaults, 'appeal_ground'], { role: 'fallback' }), ...beaconFaults(6, 'fallback'), ...expiring(6, 'decide', 'msg_expired', { role: 'fallback' }), ...late(6, 'decide', { role: 'fallback' }), P(6, 'decide', 'signed_beacon', 0, { role: 'fallback' })]),
+    build: route('fallback-accept', [...otherRoles(6, 'fallback'), P(6, 'decide', 'none', 0, { role: 'primary' }), P(6, 'decide', 'none', 0, { role: 'appeal' }), ...all(6, 'decide', [...decideFaults, 'appeal_ground'], { role: 'fallback' }), ...beaconFaults(6, 'fallback'), ...expiring(6, 'decide', 'msg_expired', { role: 'fallback' }), ...late(6, 'decide', { role: 'fallback' }), P(6, 'decide', 'signed_beacon', 0, { role: 'fallback' })]),
   },
   {
     name: 'escalation decision refusals',
     enters: ['refused-not_your_turn', 'refused-seed_mismatch', 'refused-invalid_terms', 'refused-deadline_passed'],
-    build: route('escalate-accept', [P(6, 'decide', 'none', 0, { role: 'primary' }), P(6, 'decide', 'none', 0, { role: 'fallback' }), ...all(6, 'decide', decideFaults, { role: 'appeal' }), ...beaconFaults(6, 'appeal'), P(6, 'decide', 'none', 0, { role: 'appeal', outcome: 'escalate' }), ...expiring(6, 'decide', 'msg_expired', { role: 'appeal' }), ...late(6, 'decide', { role: 'appeal' }), P(6, 'decide', 'appeal_ground', 0, { role: 'appeal' })]),
+    build: route('escalate-accept', [...otherRoles(6, 'appeal'), P(6, 'decide', 'none', 0, { role: 'primary' }), P(6, 'decide', 'none', 0, { role: 'fallback' }), ...all(6, 'decide', decideFaults, { role: 'appeal' }), ...beaconFaults(6, 'appeal'), P(6, 'decide', 'none', 0, { role: 'appeal', outcome: 'escalate' }), ...expiring(6, 'decide', 'msg_expired', { role: 'appeal' }), ...late(6, 'decide', { role: 'appeal' }), P(6, 'decide', 'appeal_ground', 0, { role: 'appeal' })]),
   },
   {
     name: 'early acceptance refusals',
@@ -150,6 +151,16 @@ const FAMILIES: Array<{ name: string; enters: string[]; build: Build }> = [
     name: 'wrong state',
     enters: ['refused-invalid_state', 'refused-acceptance_missing', 'refused-invalid_terms'],
     build: route('release', [...wrongState(1, ['adjudicator_accept']), ...wrongState(2, ['agree']), ...wrongState(3, ['fund']), ...wrongState(4, ['deliver', 'mutual_settle']), ...wrongState(5, ['decide', 'early_accept', 'mutual_settle']), ...wrongState(6, []), P(6, 'fund', 'bad_time')]),
+  },
+  {
+    name: 'wrong state after every deadline',
+    enters: ['refused-invalid_state', 'fallback-judging', 'defaulted', 'Refunded-default_outcome'],
+    build: route('fallback-default', [...wrongState(4, ['reclaim', 'mutual_settle'], 'last'), ...wrongState(5, ['trigger_fallback', 'early_accept', 'mutual_settle'], 'last'), ...wrongState(6, ['trigger_default', 'mutual_settle'], 'last'), ...wrongState(7, ['apply_default_outcome'], 'last'), ...wrongState(8, [], 'last')]),
+  },
+  {
+    name: 'escalated after every deadline',
+    enters: ['refused-invalid_state', 'escalated', 'defaulted'],
+    build: route('escalate-default', wrongState(6, ['trigger_default', 'mutual_settle'], 'last')),
   },
   {
     name: 'valid variants',

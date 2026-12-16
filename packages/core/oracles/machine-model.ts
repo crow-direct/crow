@@ -4,7 +4,7 @@ export type Profile = 'phase_one' | 'full';
 export type Source = 'sim' | 'drand-quicknet';
 export type Role = 'primary' | 'fallback' | 'appeal';
 export type Outcome = 'accept' | 'reject' | 'escalate';
-export type When = 'normal' | 'before' | 'at' | 'after';
+export type When = 'normal' | 'before' | 'at' | 'after' | 'last';
 export type Edge = -1 | 0 | 1;
 export type Code =
   | 'invalid_signature'
@@ -32,7 +32,7 @@ export const FAULTS = {
   fund: ['none', 'bad_time', 'permit2', 'wrong_from', 'other_commitment', 'msg_expired', 'valid_after', 'valid_before', 'scope_expired', 'scope_role', 'scope_cap', 'value', 'value_malformed', 'value_token', 'balance', 'balance_token', 'gas_token'],
   deliver: ['none', 'bad_time', 'other_commitment', 'attempt', 'no_key_primary', 'no_key_fallback', 'no_key_appeal', 'no_key_buyer', 'key_case'],
   early_accept: ['none', 'bad_time', 'wrong_buyer', 'other_commitment', 'attempt', 'other_delivery', 'msg_expired'],
-  decide: ['none', 'bad_time', 'wrong_adjudicator', 'msg_expired', 'other_commitment', 'policy', 'registry', 'attempt', 'other_delivery', 'appeal_ground', 'signed_beacon', 'signed_beacon_differs', 'seed', 'no_beacon', 'beacon_round'],
+  decide: ['none', 'bad_time', 'wrong_adjudicator', 'msg_expired', 'other_commitment', 'policy', 'registry', 'attempt', 'other_delivery', 'appeal_ground', 'signed_beacon', 'signed_beacon_differs', 'seed', 'no_beacon', 'beacon_round', 'turn_address'],
   mutual_settle: ['none', 'bad_time', 'other_commitment', 'payout_stranger', 'payout_stranger_parties', 'msg_expired', 'named_delivery', 'release_key', 'release_key_no_dh', 'late_key', 'late_key_missing', 'late_key_other_commitment', 'late_key_hash', 'late_key_no_buyer', 'rule_disallowed', 'payout_token', 'payout_sum', 'payout_malformed'],
   expire: ['none', 'bad_time'],
   reclaim: ['none', 'bad_time'],
@@ -239,6 +239,7 @@ const TRIGGER_DEADLINE = (d: Deal, s: Snap | null, ev: Ev): number | undefined =
 export function timeOf(d: Deal, s: Snap | null, ev: Ev, when: When): number {
   const action = ACTION_DEADLINE(d, s, ev);
   const trigger = TRIGGER_DEADLINE(d, s, ev);
+  if (when === 'last') return d.fallbackBy + 3600 * S;
   const deadline = action ?? trigger;
   if (deadline === undefined) return d.t0 + 4000 * S;
   if (when === 'before') return deadline - S;
