@@ -414,7 +414,9 @@ contract Sf4RedTeamTest is Sf4Base {
         vm.warp(t2.timing.fallbackBy);
         this.tx_pendingThen(3, t2);
         assertEq(uint8(_stage(id2)), uint8(IHoldbackRules.Stage.Refunded));
-        vm.warp(uint256(t3.timing.fallbackBy) + t3.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t3.timing.fallbackBy) + t3.timing.appealDecideSec + t3.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         this.tx_pendingThen(4, t3);
     }
 

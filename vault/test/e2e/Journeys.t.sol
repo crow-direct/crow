@@ -481,7 +481,9 @@ contract JourneysTest is JourneyBase {
         // The delivered hold whose adjudicators never decide: after the escrow's expiry the vault's own reclaim, sent
         // by anyone, returns it, and only to the vault. Its commitment then ends. Switching the module back on is
         // needed for the vault's reclaim, which goes only through an enabled module.
-        vm.warp(uint256(t2.timing.fallbackBy) + t2.timing.appealDecideSec + rules.EXPIRY_MARGIN());
+        vm.warp(
+            uint256(t2.timing.fallbackBy) + t2.timing.appealDecideSec + t2.timing.rejectGraceSec + rules.EXPIRY_MARGIN()
+        );
         address payee = module.payee();
         vm.prank(owner);
         ov.setModule(address(module), payee, "Holdback back on");

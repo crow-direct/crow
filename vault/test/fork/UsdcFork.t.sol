@@ -24,12 +24,12 @@ interface IFiatToken {
     function cancelAuthorization(address authorizer, bytes32 nonce, bytes memory signature) external;
 }
 
-/// Circle's USDC on a fork of Sepolia, a proxy whose implementation checks ERC-1271 through an external library: a
+/// Circle's USDC on a fork of Base Sepolia, a proxy whose implementation checks ERC-1271 through an external library: a
 /// vault pays through a module whose pinned payee is itself, so the token asks the vault, and the vault answers only
-/// because the caller is the token's proxy address. Runs only when `CREST_FORK_URL` names a Sepolia RPC; skipped
+/// because the caller is the token's proxy address. Runs only when `CREST_FORK_URL` names a Base Sepolia RPC; skipped
 /// otherwise, as in CI.
 contract UsdcForkTest is Test {
-    address internal constant USDC = 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238;
+    address internal constant USDC = 0x036CbD53842c5426634e7929541eC2318f3dCF7e;
     uint256 internal constant ROOT = 1;
     uint256 internal constant AMOUNT = 5_000_000; // 5 USDC
 
@@ -73,7 +73,7 @@ contract UsdcForkTest is Test {
         deal(USDC, address(vault), 10 * AMOUNT);
     }
 
-    function test_onSepoliaUsdc_theVaultPaysThroughTheTokensProxy() public {
+    function test_onBaseSepoliaUsdc_theVaultPaysThroughTheTokensProxy() public {
         emit log_named_string("USDC version", IFiatToken(USDC).version());
         uint256 vaultBefore = IFiatToken(USDC).balanceOf(address(vault));
         bytes32 commitment = module.pay(vault, agent, AMOUNT, keccak256("anyone"));
@@ -83,14 +83,14 @@ contract UsdcForkTest is Test {
         assertEq(vault.getGrant(vault.grantOf(agent)).spent, AMOUNT);
     }
 
-    function test_onSepoliaUsdc_overThePerSpendLimit_refused() public {
+    function test_onBaseSepoliaUsdc_overThePerSpendLimit_refused() public {
         vm.expectRevert(abi.encodeWithSelector(ICrestVault.OverPerSpend.selector, vault.grantOf(agent)));
         module.pay(vault, agent, AMOUNT + 1, keccak256("anyone"));
     }
 
     /// Without a charge, the token's own ERC-3009 paths get no from the vault: a transfer authorization and a cancel
     /// that would burn a nonce.
-    function test_onSepoliaUsdc_noTransferOrCancelWithoutACharge() public {
+    function test_onBaseSepoliaUsdc_noTransferOrCancelWithoutACharge() public {
         bytes32 nonce = keccak256("grief");
         vm.expectRevert();
         IFiatToken(USDC).transferWithAuthorization(

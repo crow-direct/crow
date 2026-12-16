@@ -145,7 +145,7 @@ abstract contract RedTeamBase is CrestBase {
 
     /// The agent (Holdback's `buyer`, `BUYER_PK`) accepts the work early, carrying the seller's delivery.
     function _earlyAcceptAsAgent(H.Terms memory t, bytes32 id) internal {
-        (H.Delivery memory d, H.KeyProof memory k) = _delivery();
+        (H.Delivery memory d, H.SealedKey memory k) = _delivery();
         bytes memory dsig = _deliverySig(id, d, SELLER_PK);
         H.EarlyAccept memory m = _early(t, id, BUYER_PK);
         rules.earlyAccept(t, m, d, dsig, k);

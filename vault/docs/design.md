@@ -702,6 +702,40 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
     - **O-3:** a stop later in the charge's own transaction does not revoke its approval. That comes from the earlier design, not from SF-4.
     - **O-4:** at a rate above 0 the fee is owed when the vault approves a payment, not when the token pulls it. So an enabled module that charges again with a nonce the token has already spent, or abandons a charge, has the vault owe the fee for a payment that never left. The cost is at most the rate times that amount. It predates SF-4, needs an enabled module, and cannot happen at the deployed rate of 0. The smallest fix is to refuse in `charge` a nonce the token already reports as used. Not built: it is known limit K-21 in the readiness note, to take with the next contract version or before any factory with a rate above 0.
 
+### 21. Holdback 0.9 on Base Sepolia (built 2026-12-16; not deployed)
+
+**State:** the Holdback module is built for the 0.9 contracts (crow#1148) and refuses what crow#1167 reported. The vault, the factory and the default list are unchanged. `lib/holdback` is pinned to `bfe9352b`, the tip of `contracts-next` on 2026-12-12. The red team's result is below.
+
+**What 0.9 changed for the module:**
+- **The hold's expiry includes the terms' grace period** (`rejectGraceSec`). The module derives it as the rules contract does. Without that, the token refuses every funding with a grace period [measured].
+- **A reject can hold the price.** The deal then stands in `Rejected` until the grace period ends. `close` refuses there, so the deal counts as open until the price is back.
+- **Two messages after a reject can pay the seller:** the buyer's accept, and a settlement.
+
+**The rule: only the principal pays the seller without an adjudicator's accept, except by an early accept.**
+
+| Message signed for the vault | The agent, or a grant above it | The principal at the top of the tree |
+| --- | --- | --- |
+| A settlement that returns the whole price to the vault | yes | yes |
+| A settlement that pays the seller anything | no | yes |
+| An accept before any reject | yes, as before | yes |
+| An accept after a reject | no | yes |
+
+- **How it holds.** `mutualMessage` and `earlyAcceptMessage` refuse the two "no" rows whoever signs. `principalMutualMessage` and `principalAcceptMessage` rebuild the same digests, and answer only when the message carries the principal's own 65-byte signature. The principal signs the same EIP-712 message as before; only the wrapper around it differs. This keeps the maintainer's decision of 2026-11-19 that the owner may act on a funded deal.
+- **Why a grant above the agent is not enough.** An agent that may delegate can grant a second key of its own, buy through it, and sign from above. The same holds for an agent that is a child vault's principal. So the module walks to the top vault and asks for its principal.
+- **What changes for an owner who delegates through a middle key.** With the 0.8 module, the key of a grant above the agent's could sign a settlement that pays the seller. Here it cannot. That owner does one of three things: signs with the vault's own principal key; lets the deal return the price and has the agent buy again on new terms; or, when the owner is a passkey wallet or another contract, takes the refund, since it cannot sign (K-10).
+- **The tests:** `test/redteam/PrincipalOnly.t.sol`, and the random deals of `test/invariant/HoldbackHandler.sol`, which now reject with a grace period and try to pay the seller with every key.
+
+**Known limits** (`audit/readiness.md`, K-28 to K-32):
+- **The guard is not a guard on paying the seller.** Before a decision the agent can still accept a delivery early, which pays the seller the whole price, within the caps. An agent and a seller that work together can use that path in place of a settlement. What bounds the loss is the grant's limits and its seller list. A delivery returned for cure counts as such a delivery until `deliverBy`.
+- A principal with a passkey is a contract, so it cannot sign either of its two rows (K-10). It gets the refund instead. Letting it sign needs a new approval screen, which is the maintainer's decision.
+- The agent agrees to the terms, so it agrees to the grace period, as it already agrees to every deadline. Nothing in the vault bounds how long a hold may last.
+
+**Red team (2026-12-16, before review).** No way was found for any key but the top principal's to pay the seller in either "no" row. Five Low or Info points, all answered: the deploy check named only the version, and now also compares the build's size; K-1, K-28, K-30 and K-31 state their limits exactly. Its attacks on encodings, handovers, hostile buyers and a second module are kept as tests.
+
+**The maintainer's decisions, 2026-12-16:** "'Agents can accept delivered work early' Yes of course. Allow owners to pay for rejected work and agree to split the money." So the agent's early accept stays as it is, and an owner with a passkey gets both "no" rows, in a pull request of its own on top of this build. Until that lands, such an owner gets the refund.
+
+**Not in this build.** Contract signers (T-711) stay on `vault-next-version`, unreviewed: they change the vault and what a signed grant contains. `vault.md`'s fee recipients in the counterparty and its variations (crow#1040, items 1 and 2) have nothing to apply to: 0.9 pays one fee, to an adjudicator the counterparty already names, and changes no deal after funding [measured, by reading `contracts/src` at `bfe9352b`].
+
 ## Open, for the maintainer
 
 1. **The fee** (section 14): decided and built. The sweeper's destination is decided when a fee is switched on. The red team's three questions are decided as built (2026-11-19). Asked "Do you want to keep all three as built?", the maintainer said "Yes, keep all three":

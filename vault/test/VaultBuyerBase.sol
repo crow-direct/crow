@@ -40,7 +40,7 @@ abstract contract VaultBuyerBase is RedTeamBase {
         H.EarlyAccept m;
         H.Delivery d;
         bytes dsig;
-        H.KeyProof k;
+        H.SealedKey k;
     }
 
     /// Terms that `v` both buys and pays.
@@ -87,20 +87,6 @@ abstract contract VaultBuyerBase is RedTeamBase {
         module.agreeAndFund(t, s, acc, a, H.Funding({signature: new bytes(65)}));
     }
 
-    /// A delivery whose buyer envelope is addressed to `recipient`, the deal's buyer, as Holdback's key proof asks.
-    function _deliveryTo(address recipient) internal view returns (H.Delivery memory d, H.KeyProof memory k) {
-        k = _buyerKey();
-        k.keyHashes[1] = hx.key(recipient, k);
-        d = H.Delivery({
-            attempt: 1,
-            ciphertextHash: keccak256("ciphertext"),
-            plaintextSha256Hash: keccak256("sha256:plain"),
-            plaintextMimeHash: keccak256("text/csv"),
-            encryptedKeysHash: keccak256(abi.encodePacked(k.keyHashes)),
-            submittedAt: 1_790_000_000
-        });
-    }
-
     function _earlyDigest(H.Terms memory t, bytes32 id, H.EarlyAccept memory m) internal view returns (bytes32) {
         return rules.typedDataHash(hx.early(id, t.buyer, m));
     }
@@ -112,6 +98,7 @@ abstract contract VaultBuyerBase is RedTeamBase {
         e.m = H.EarlyAccept({
             attempt: 1,
             deliveryHash: hx.delivery(id, e.d),
+            afterReject: false,
             nonce: keccak256("early"),
             expiresAt: type(uint64).max,
             signature: ""
@@ -147,6 +134,34 @@ abstract contract VaultBuyerBase is RedTeamBase {
         m.sellerSignature = _sign(SELLER_PK, hx.mutual(id, t.token, m));
     }
 
+    /// The same settlement, signed for the vault by its principal through the view that only the principal's key opens.
+    function _mutualAsPrincipal(H.Terms memory t, bytes32 id, H.Payout[] memory payouts)
+        internal
+        view
+        returns (H.Mutual memory m)
+    {
+        m = _mutualAs(t, id, payouts, PRINCIPAL_PK);
+        _signMutual(t, id, m, PRINCIPAL_PK, PRINCIPAL_PK);
+    }
+
+    /// Wraps `m` for the vault through `principalMutualMessage`: `approverPk` signs inside the message, `signerPk` as
+    /// the vault's signer.
+    function _signMutual(H.Terms memory t, bytes32 id, H.Mutual memory m, uint256 approverPk, uint256 signerPk)
+        internal
+        view
+    {
+        bytes32 digest = _mutualDigest(t, id, m);
+        m.buyerSignature = _ecdsa(approverPk, digest);
+        m.buyerSignature = _wrap(abi.encodeCall(module.principalMutualMessage, (id, t.buyer, m)), digest, signerPk);
+        m.sellerSignature = _sign(SELLER_PK, hx.mutual(id, t.token, m));
+    }
+
+    /// The whole price to the seller.
+    function _allToTheSeller(H.Terms memory t) internal pure returns (H.Payout[] memory p) {
+        p = new H.Payout[](1);
+        p[0] = H.Payout(t.sellerPayoutAddress, t.price);
+    }
+
     /// The whole price back to the payment address.
     function _fullRefund(H.Terms memory t) internal pure returns (H.Payout[] memory p) {
         p = new H.Payout[](1);
@@ -154,12 +169,12 @@ abstract contract VaultBuyerBase is RedTeamBase {
     }
 
     function _settle(H.Terms memory t, H.Mutual memory m) internal {
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         rules.mutualSettle(t, m, _noDelivery(), none);
     }
 
     function _expectSettleRefused(H.Terms memory t, H.Mutual memory m, bytes4 err) internal {
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         H.Delivery memory nod = _noDelivery();
         vm.expectRevert(err);
         rules.mutualSettle(t, m, nod, none);

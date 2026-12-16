@@ -20,7 +20,7 @@ contract HoldbackHandler is VaultBuyerBase {
         H.Terms t;
         bytes32 id;
         uint256 leaf;
-        bool inEscrow;
+        uint256 held;
         bool ended; // its commitment ended in the vault
     }
 
@@ -37,6 +37,9 @@ contract HoldbackHandler is VaultBuyerBase {
     uint256 public settled;
     uint256 public steppedIn; // a release or settlement signed by someone other than the paying grant's controller
     uint256 public stopsLanded;
+    uint256 public rejectedWithGrace;
+    uint256 public paidAfterReject;
+    uint256 public settledToTheSeller;
 
     function setUp() public override {
         super.setUp();
@@ -52,6 +55,7 @@ contract HoldbackHandler is VaultBuyerBase {
         address key = vm.addr(pk);
         uint256 leaf = vault.grantOf(key);
         H.Terms memory t = _bterms(vault);
+        if (deals.length % 4 != 0) t.timing.rejectGraceSec = 1 days;
         H.Agree memory ag = _agreeAs(t, pk);
         bytes memory s = _sellerSig(t, SELLER_PK);
         H.Acceptance memory acc = _acceptance(t, ADJ_PK);
@@ -59,14 +63,14 @@ contract HoldbackHandler is VaultBuyerBase {
         try module.agreeAndFund(t, s, acc, ag, H.Funding({signature: new bytes(65)})) returns (bytes32 id) {
             if (!live) _violation("a funding by a key without a live grant landed");
             Deal storage d = deals.push();
-            (d.t, d.id, d.leaf, d.inEscrow) = (t, id, leaf, true);
+            (d.t, d.id, d.leaf, d.held) = (t, id, leaf, HOLD);
             funded++;
         } catch {}
     }
 
     function deliver(uint256 i) external {
         if (deals.length == 0) return;
-        Deal storage d = deals[i % deals.length];
+        Deal storage d = deals[_pick(i)];
         if (_stage(d.id) != IHoldbackRules.Stage.Held || vm.getBlockTimestamp() >= d.t.timing.deliverBy) return;
         (H.Delivery memory dv,) = _deliveryTo(d.t.buyer);
         rules.deliver(d.t, dv, _deliverySig(d.id, dv, SELLER_PK));
@@ -74,62 +78,109 @@ contract HoldbackHandler is VaultBuyerBase {
 
     function decide(uint256 i, bool accept) external {
         if (deals.length == 0) return;
-        Deal storage d = deals[i % deals.length];
+        Deal storage d = deals[_pick(i)];
         if (_stage(d.id) != IHoldbackRules.Stage.Delivered || vm.getBlockTimestamp() >= d.t.timing.judgeBy) return;
-        rules.decide(d.t, _primary(d.t, d.id, accept ? H.OUTCOME_ACCEPT : H.OUTCOME_REJECT), _noDelivery(), "");
-        d.inEscrow = false;
+        (H.Delivery memory dv,) = _deliveryTo(d.t.buyer);
+        rules.decide(d.t, _primary(d.t, d.id, accept ? H.OUTCOME_ACCEPT : H.OUTCOME_REJECT), dv, "");
+        d.held = _stage(d.id) == IHoldbackRules.Stage.Rejected ? PRICE : 0;
+        if (d.held != 0) {
+            rejectedWithGrace++;
+            return;
+        }
         if (accept) released++;
         else refunded++;
     }
 
     function early(uint256 i, uint256 k) external {
         if (deals.length == 0) return;
-        Deal storage d = deals[i % deals.length];
+        Deal storage d = deals[_pick(i)];
         uint256 pk = pks[k % pks.length];
+        bool rejected = _stage(d.id) == IHoldbackRules.Stage.Rejected;
         Early memory e = _earlyAs(d.t, d.id, pk);
-        bool may = _signsFor(vm.addr(pk), d);
+        if (rejected) {
+            e.m.afterReject = true;
+            bytes32 digest = _earlyDigest(d.t, d.id, e.m);
+            e.m.signature = _ecdsa(pk, digest);
+            bytes memory message = k % 2 == 0
+                ? abi.encodeCall(module.principalAcceptMessage, (d.id, d.t.buyer, e.m))
+                : abi.encodeCall(module.earlyAcceptMessage, (d.id, d.t.buyer, e.m));
+            e.m.signature = _wrap(message, digest, pk);
+        }
+        bool may = _signsFor(vm.addr(pk), d) && (!rejected || pk == PRINCIPAL_PK);
         try rules.earlyAccept(d.t, e.m, e.d, e.dsig, e.k) {
             if (!may) _violation("an early accept by a key that may not sign for the vault landed");
-            if (!d.inEscrow) _violation("an early accept of a hold no longer in the escrow landed");
+            if (d.held == 0) _violation("an early accept of a hold no longer in the escrow landed");
             if (vm.addr(pk) != vault.getGrant(d.leaf).controller) steppedIn++;
-            d.inEscrow = false;
+            d.held = 0;
             released++;
+            if (rejected) paidAfterReject++;
         } catch {}
     }
 
     function settle(uint256 i, uint256 k) external {
         if (deals.length == 0) return;
-        Deal storage d = deals[i % deals.length];
+        Deal storage d = deals[_pick(i)];
         uint256 pk = pks[k % pks.length];
-        H.Mutual memory m = _mutualAs(d.t, d.id, _fullRefund(d.t), pk);
-        bool may = _signsFor(vm.addr(pk), d);
-        H.KeyProof memory none;
+        IHoldbackRules.Stage s = _stage(d.id);
+        bool paysTheSeller = (k >> 8) % 2 == 0;
+        H.Mutual memory m;
+        m.payouts = paysTheSeller ? _allToTheSeller(d.t) : _fullRefund(d.t);
+        m.hasDelivery = s != IHoldbackRules.Stage.Held;
+        if (m.hasDelivery) m.deliveryHash = rules.deliveryHashOf(d.id);
+        m.afterReject = s == IHoldbackRules.Stage.Rejected;
+        m.nonce = keccak256("mutual");
+        m.expiresAt = type(uint64).max;
+        if ((k >> 9) % 2 == 0) {
+            _signMutual(d.t, d.id, m, pk, pk);
+        } else {
+            bytes32 digest = _mutualDigest(d.t, d.id, m);
+            m.buyerSignature = _wrap(abi.encodeCall(module.mutualMessage, (d.id, d.t.buyer, m)), digest, pk);
+            m.sellerSignature = _sign(SELLER_PK, hx.mutual(d.id, d.t.token, m));
+        }
+        bool may = _signsFor(vm.addr(pk), d) && (!paysTheSeller || pk == PRINCIPAL_PK);
+        H.SealedKey memory none;
         try rules.mutualSettle(d.t, m, _noDelivery(), none) {
             if (!may) _violation("a settlement by a key that may not sign for the vault landed");
             if (vm.addr(pk) != vault.getGrant(d.leaf).controller) steppedIn++;
-            d.inEscrow = false;
+            d.held = 0;
             settled++;
+            if (paysTheSeller) settledToTheSeller++;
         } catch {}
     }
 
     function reclaim(uint256 i) external {
         if (deals.length == 0) return;
-        Deal storage d = deals[i % deals.length];
+        Deal storage d = deals[_pick(i)];
         IHoldbackRules.Stage s = _stage(d.id);
-        if (s == IHoldbackRules.Stage.Held && vm.getBlockTimestamp() >= d.t.timing.deliverBy && d.inEscrow) {
+        if (s == IHoldbackRules.Stage.Held && vm.getBlockTimestamp() >= d.t.timing.deliverBy && d.held != 0) {
             rules.reclaim(d.t);
-            d.inEscrow = false;
+            d.held = 0;
             refunded++;
             return;
         }
+        if (s == IHoldbackRules.Stage.Rejected && d.held != 0) {
+            try rules.triggerRefund(d.t) {
+                d.held = 0;
+                refunded++;
+            } catch {}
+            return;
+        }
         // After the escrow's expiry, the vault's own reclaim returns any hold still in it, and only to the vault.
-        uint256 expiry = uint256(d.t.timing.fallbackBy) + d.t.timing.appealDecideSec + rules.EXPIRY_MARGIN();
-        if (d.inEscrow && vm.getBlockTimestamp() >= expiry) {
+        uint256 expiry = uint256(d.t.timing.fallbackBy) + d.t.timing.appealDecideSec + d.t.timing.rejectGraceSec
+            + rules.EXPIRY_MARGIN();
+        if (d.held != 0 && vm.getBlockTimestamp() >= expiry) {
             vm.prank(stranger);
             vault.reclaim(address(module), _pi(d.t));
-            d.inEscrow = false;
+            d.held = 0;
             refunded++;
         }
+    }
+
+    /// Three moves in four go to one of the last four deals, so that a deal is followed to its end.
+    function _pick(uint256 i) internal view returns (uint256) {
+        uint256 n = deals.length;
+        uint256 recent = n < 4 ? n : 4;
+        return (i >> 128) % 4 == 0 ? i % n : n - 1 - i % recent;
     }
 
     function endDeal(uint256 i) external {
@@ -138,7 +189,8 @@ contract HoldbackHandler is VaultBuyerBase {
         if (d.ended) return;
         try module.close(d.t) {
             IHoldbackRules.Stage s = _stage(d.id);
-            uint256 expiry = uint256(d.t.timing.fallbackBy) + d.t.timing.appealDecideSec + rules.EXPIRY_MARGIN();
+            uint256 expiry = uint256(d.t.timing.fallbackBy) + d.t.timing.appealDecideSec + d.t.timing.rejectGraceSec
+                + rules.EXPIRY_MARGIN();
             bool over = s == IHoldbackRules.Stage.Released || s == IHoldbackRules.Stage.Refunded
                 || s == IHoldbackRules.Stage.Settled || vm.getBlockTimestamp() >= expiry;
             if (!over) _violation("a commitment ended before its deal");
@@ -209,9 +261,9 @@ contract HoldbackHandler is VaultBuyerBase {
         return deals.length;
     }
 
-    function inEscrowCount() external view returns (uint256 n) {
+    function heldTotal() external view returns (uint256 n) {
         for (uint256 i; i < deals.length; i++) {
-            if (deals[i].inEscrow) n++;
+            n += deals[i].held;
         }
     }
 

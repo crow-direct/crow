@@ -252,7 +252,7 @@ contract RedTeamFrontRunTest is RedTeamBase {
         H.Payout[] memory refund = new H.Payout[](1);
         refund[0] = H.Payout(address(vault), PRICE);
         H.Mutual memory m = _mutualAsAgent(t2, id2, refund);
-        H.KeyProof memory none;
+        H.SealedKey memory none;
         rules.mutualSettle(t2, m, _noDelivery(), none);
         assertEq(uint8(_stage(id2)), uint8(IHoldbackRules.Stage.Settled));
 

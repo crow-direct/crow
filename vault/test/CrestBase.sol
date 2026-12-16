@@ -108,9 +108,21 @@ abstract contract CrestBase is Base {
         module.agreeAndFund(t, s, a, ag, H.Funding({signature: new bytes(65)}));
     }
 
+    /// A delivery that commits the buyer's key sealed to `recipient`, the deal's buyer (ADR-0046).
+    function _deliveryTo(address recipient) internal view returns (H.Delivery memory d, H.SealedKey memory k) {
+        (d, k) = _delivery();
+        d.buyerSealedKeyHash = _keyHash(recipient, k);
+        d.encryptedKeysHash = keccak256(abi.encodePacked(d.buyerSealedKeyHash));
+    }
+
+    function _deliverTo(H.Terms memory t, bytes32 id) internal returns (H.Delivery memory d) {
+        (d,) = _deliveryTo(t.buyer);
+        rules.deliver(t, d, _deliverySig(id, d, SELLER_PK));
+    }
+
     function _release(H.Terms memory t, bytes32 id) internal {
-        _deliver(t, id);
-        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), _noDelivery(), "");
+        H.Delivery memory d = _deliverTo(t, id);
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), d, "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
