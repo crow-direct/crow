@@ -93,6 +93,7 @@ export interface LiveChainOptions {
   relayerKey: Hex;
   maxFeeGwei?: number;
   blockMs?: number;
+  ownClock?: boolean;
   pollMs?: number;
   rebroadcastMs?: number;
   receiptTimeoutMs?: number;
@@ -108,6 +109,7 @@ const MAX_TIP = 2n * GWEI;
 export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
 const PINNED_WAITS = [1, 2, 4, 8];
+const CLOCK_SLACK_MS = 5_000;
 
 interface Pace {
   pollMs: number;
@@ -172,6 +174,8 @@ const refused = (e: unknown): boolean => e instanceof RelayRefused || REFUSED.te
 export class LiveChain implements EvmChain {
   readonly clock = 'wall' as const;
   readonly blockMs: number;
+  readonly ownClock: boolean;
+  private head: { block: bigint; chainMs: number; readAt: number } | null = null;
   readonly chainId: number;
   readonly deployment: Deployment;
   readonly abis: Abis = LIVE_ABIS;
@@ -222,6 +226,7 @@ export class LiveChain implements EvmChain {
     this.lanes = this.keys.map((k) => privateKeyToAccount(k));
     this.maxFee = parseGwei(String(o.maxFeeGwei ?? 20));
     this.blockMs = o.blockMs ?? TEST_CHAINS[id]?.blockMs ?? 12_000;
+    this.ownClock = o.ownClock ?? TEST_CHAINS[id]?.ownClock ?? false;
     this.pace = paceOf(this.blockMs, o.pollMs);
     this.rebroadcastMs = o.rebroadcastMs ?? this.pace.rebroadcastMs;
     this.orphanMs = o.rebroadcastMs ?? 36_000;
@@ -279,6 +284,28 @@ export class LiveChain implements EvmChain {
     // eslint-disable-next-line no-restricted-syntax -- read before any write, and BEACON_MARGIN is a constant of the deployed contract.
     const beaconMargin = (await this.publicClient.readContract({ address: this.deployment.rules, abi: this.abis.rules, functionName: 'BEACON_MARGIN' })) as bigint;
     if (BigInt(beaconMargin) !== BigInt(this.beaconMarginSec)) throw new RangeError(`the rules contract's BEACON_MARGIN is ${beaconMargin}, the deployment file says ${this.beaconMarginSec}`);
+  }
+
+  async readClock(now: () => number = Date.now): Promise<void> {
+    if (!this.ownClock) return;
+    const b = await this.publicClient.getBlock({ blockNumber: await this.publicClient.getBlockNumber({ cacheTime: 0 }) });
+    if (this.head && b.number < this.head.block) return;
+    this.head = { block: b.number, chainMs: Number(b.timestamp) * 1000, readAt: now() };
+  }
+
+  clockReadAt(): number | null {
+    return this.ownClock ? (this.head?.readAt ?? -Infinity) : null;
+  }
+
+  clockSkewMs(): number {
+    if (!this.head) return 0;
+    const skew = this.head.chainMs - this.head.readAt;
+    return Math.abs(skew) <= CLOCK_SLACK_MS ? 0 : skew;
+  }
+
+  time(wall: number): number {
+    const skew = this.clockSkewMs();
+    return skew === 0 ? wall : Math.min(wall + skew, this.head!.chainMs + CLOCK_SLACK_MS);
   }
 
   floor(): bigint {

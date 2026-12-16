@@ -1,4 +1,4 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
 import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
@@ -65,6 +65,8 @@ export interface PublicWorldOptions {
   onError?: (e: Error) => void;
 }
 
+export type LiveNetwork = 'sepolia' | 'base-sepolia';
+
 export interface LiveSettlement {
   chain: LiveChain;
   explorer?: string;
@@ -76,7 +78,7 @@ interface Meta {
   secret: string;
   start: Timestamp;
   minWindowSec: number;
-  settlement?: 'sim' | 'sepolia';
+  settlement?: 'sim' | LiveNetwork;
   rules?: string;
   profile?: 'full' | 'phase_one';
 }
@@ -150,7 +152,8 @@ const ACTIVE_FOR_MS = 15 * 60_000;
 const PASS_MS = 1000;
 const CHAIN_PASS_MS = 2000;
 const SLOWEST_PASS_MS = 60_000;
-const CURSOR_EVERY_BLOCKS = 300n;
+const CURSOR_EVERY_MS = 3_600_000;
+const CLOCK_READ_MS = 5_000;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
 const TIMEOUTS_PER_DAY = 200;
@@ -166,9 +169,24 @@ const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')
 const jkey = (i: number) => `j:${String(i).padStart(12, '0')}`;
 export const staleJournal = (e: ReplayRefused): string =>
   `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (WORLD_NAMES.sim).`;
-const SEPOLIA_EXPLORER = 'https://sepolia.etherscan.io';
-const LANE_FLOOR = 30_000_000_000_000_000n;
-const LANE_TOP_UP = 100_000_000_000_000_000n;
+interface Network {
+  name: LiveNetwork;
+  lanes: { floor: bigint; topUp: bigint };
+  text: { title: string; short: string; pace: string };
+}
+
+const SEPOLIA: Network = {
+  name: 'sepolia',
+  lanes: { floor: 30_000_000_000_000_000n, topUp: 100_000_000_000_000_000n },
+  text: { title: 'Ethereum Sepolia', short: 'Sepolia', pace: 'Each money step waits for a Sepolia block (about 12 s), so a test deal takes about a minute. A write answers once its transaction is in a block, before the block is final (about 15 minutes).' },
+};
+const BASE_SEPOLIA: Network = {
+  name: 'base-sepolia',
+  lanes: { floor: 1_000_000_000_000_000n, topUp: 4_000_000_000_000_000n },
+  text: { title: 'Base Sepolia', short: 'Base Sepolia', pace: "Base makes a block every 200 ms, so each money step takes about a second. A write answers once its transaction is in a block. That is the word of Base's one sequencer until the block is final on Ethereum (about 20 minutes)." },
+};
+export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
+const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
 const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
@@ -463,9 +481,12 @@ export async function cannotJudgeNotice(
   return out.join(' ');
 }
 
-export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean): number[] | null {
+export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean, skewMs = 0): number[] | null {
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
-  const roundReady = (role: 'fallback' | 'appeal', from: number) => Math.max(from, roundPublicAt(s, role, marginSec) ?? from);
+  const roundReady = (role: 'fallback' | 'appeal', from: number) => {
+    const at = roundPublicAt(s, role, marginSec);
+    return at === null ? from : Math.max(from, at + skewMs);
+  };
   const { offerExpiresAt, deliverBy, judgeBy, fallbackBy } = s.terms.timing;
   const passed = (deadline: Timestamp) => now >= Date.parse(deadline);
   const heldTill = (kind: HeldReject['kind'], at: number) => (held?.kind === kind && Date.parse(held.until) > now ? Date.parse(held.until) : at);
@@ -544,12 +565,30 @@ export class PublicWorld {
     return (this.o.now ?? Date.now)();
   }
 
+  private chainNow(): number {
+    const now = this.now();
+    return this.live ? this.live.settlement.chain.time(now) : now;
+  }
+
+  private wallAt(chainMs: number): number {
+    const skew = this.live?.settlement.chain.clockSkewMs() ?? 0;
+    const at = chainMs - skew;
+    return skew === 0 ? at : Math.min(at, Math.max(this.now(), this.live!.settlement.chain.clockReadAt()!) + SLOWEST_PASS_MS);
+  }
+
+  private async readClock(maxAgeMs: number): Promise<void> {
+    const chain = this.live?.settlement.chain;
+    const at = chain?.clockReadAt() ?? null;
+    if (!chain || at === null || this.now() - at < maxAgeMs) return;
+    await chain.readClock(() => this.now());
+  }
+
   static async open(o: PublicWorldOptions): Promise<PublicWorld> {
     const now = o.now ?? Date.now;
     const telemetry = await Telemetry.open({ storage: o.storage, now, ...(o.telemetryLog ? { log: o.telemetryLog } : {}) });
     const { storage } = telemetry;
     const replayed = telemetry.wake();
-    const settlement = o.live ? 'sepolia' : 'sim';
+    const settlement = o.live ? networkOf(o.live.chain.chainId).name : 'sim';
     let meta = await storage.get<Meta>('meta');
     if (!meta) {
       meta = {
@@ -599,8 +638,10 @@ export class PublicWorld {
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
       const mandates = await PagedLog.load<Mandate>(storage, 'mp:');
       await o.live.chain.attach(new StorageLanes(storage));
-      o.live.chain.keepLanes(LANE_FLOOR, LANE_TOP_UP);
-      const evm = await EvmSettlement.restore(o.live.chain, genesis, { books, events: events.all(), mandates: mandates.all() }, now);
+      const { lanes } = networkOf(o.live.chain.chainId);
+      o.live.chain.keepLanes(lanes.floor, lanes.topUp);
+      await o.live.chain.readClock(now).catch(() => undefined);
+      const evm = await EvmSettlement.restore(o.live.chain, genesis, { books, events: events.all(), mandates: mandates.all() }, () => o.live!.chain.time(now()));
       chain = evm;
       const cursor = (await storage.get<Cursor>('cursor')) ?? null;
       const timeouts = new OperatorTimeouts(evm, {
@@ -778,7 +819,7 @@ export class PublicWorld {
       }
       return [];
     };
-    const chainFacts = o.live ? { chainId, rules: o.live.chain.deployment.rules, token, symbol, funding: o.live.chain.funding, explorer: o.live.explorer ?? SEPOLIA_EXPLORER, gas: gasQuote } : undefined;
+    const chainFacts = o.live ? { chainId, rules: o.live.chain.deployment.rules, token, symbol, funding: o.live.chain.funding, explorer: o.live.explorer ?? explorerOf(chainId), gas: gasQuote } : undefined;
     const evm = chain instanceof EvmSettlement ? chain : undefined;
     const d = o.live?.chain.deployment;
     const contracts = d
@@ -1004,11 +1045,11 @@ export class PublicWorld {
 
   nextPass(): number | null {
     const wait = Math.min((this.live ? CHAIN_PASS_MS : PASS_MS) * 2 ** this.idlePasses, SLOWEST_PASS_MS);
-    const wake = this.wake === null ? null : this.wake > this.now() ? this.wake : this.now() + wait;
+    const wake = this.wake === null ? null : this.wake > this.chainNow() ? this.wallAt(this.wake) : this.now() + wait;
     const open = this.live?.evm.openDeals();
     const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
     const due = this.live?.timeouts.nextAt() ?? null;
-    const timeout = due === null ? null : due > this.now() ? due : this.now() + wait;
+    const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due) : this.now() + wait;
     const sweep = this.verdicts?.nextSweep() ?? null;
     const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
     const at = Math.min(erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
@@ -1027,14 +1068,15 @@ export class PublicWorld {
       if (e.commitmentId) this.commitments.add(e.commitmentId);
     }
     const ours = new Set(Object.values(this.adjudicators).map((a) => lc(a.address)));
-    const now = this.now();
+    const now = this.chainNow();
+    const skew = this.live?.settlement.chain.clockSkewMs() ?? 0;
     this.due = false;
     this.wake = null;
     const evm = this.chain instanceof EvmSettlement ? this.chain : null;
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
       const chainFinal = evm?.chainFinal(id) ?? null;
-      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true) : null;
+      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true, skew) : null;
       if (at === null) {
         if (!chainFinal && evm?.behindStage(id)) continue;
         this.commitments.delete(id);
@@ -1094,7 +1136,8 @@ export class PublicWorld {
       l.verified = true;
     }
     if (this.now() - l.toppedUp > 60_000) {
-      await chain.topUpLanes(LANE_FLOOR, LANE_TOP_UP);
+      const { lanes } = networkOf(chain.chainId);
+      await chain.topUpLanes(lanes.floor, lanes.topUp);
       l.toppedUp = this.now();
     }
   }
@@ -1105,7 +1148,7 @@ export class PublicWorld {
       const r = await l.sync.read();
       if (!r) return;
       await this.persist();
-      if (r.report.logs > 0 || !l.cursor || BigInt(r.cursor.block) - BigInt(l.cursor.block) >= CURSOR_EVERY_BLOCKS) {
+      if (r.report.logs > 0 || !l.cursor || Number(BigInt(r.cursor.block) - BigInt(l.cursor.block)) * l.settlement.chain.blockMs >= CURSOR_EVERY_MS) {
         await this.telemetry.storage.put({ cursor: r.cursor });
         l.cursor = r.cursor;
       }
@@ -1167,6 +1210,7 @@ export class PublicWorld {
     this.telemetry.invoked();
     this.tick();
     if (this.live) {
+      await this.readClock(0).catch((e: unknown) => this.o.onError?.(new Error(`the chain's clock could not be read; the last reading stands: ${(e as Error).message}`)));
       const setupLeft = !this.ready();
       try {
         await this.setup();
@@ -1330,6 +1374,7 @@ export class PublicWorld {
     if (this.failed) await this.persisting;
     this.telemetry.invoked();
     this.tick();
+    await this.readClock(CLOCK_READ_MS).catch(() => undefined);
     const op = this.operators[via.node]!;
     op.baseUrl = this.publicUrls[via.node] ?? via.origin;
     const response = await this.handlers[via.node]!(request, via.client);
@@ -1495,7 +1540,7 @@ function grantFrom(w: {
         mandate: { ...mandate, mandateHash: canonicalKeccak(mandate) as Hex32 },
         nextGrantAfter: wholeSecond(now + windowMs),
         notice: w.live
-          ? `TEST TOKENS ONLY: ${w.symbol} on Sepolia is an open-mint test token with no value, not Circle's USDC${tx ? `; minted in ${tx}` : '; this address already held the amount asked, so nothing was minted'}. The mandate is signed by the demo club's own test principal, held by this demo.`
+          ? `TEST TOKENS ONLY: ${w.symbol} on ${w.live ? networkOf(w.live.settlement.chain.chainId).text.short : 'Sepolia'} is an open-mint test token with no value, not Circle's USDC${tx ? `; minted in ${tx}` : '; this address already held the amount asked, so nothing was minted'}. The mandate is signed by the demo club's own test principal, held by this demo.`
           : "TEST TOKENS ONLY: tUSD on SimChain has no value. The mandate is signed by the demo club's own test principal, held by this demo.",
       },
     };
@@ -1555,6 +1600,7 @@ export function notesFor(
   chain?: { chainId: number; rules: string; token: string; symbol: string; funding: string; explorer: string; gas?: string | undefined },
 ): string[] {
   const symbol = chain?.symbol ?? TOKEN;
+  const net = networkOf(chain?.chainId ?? 11155111).text;
   const amount = (base: string) => tokenText(base, symbol);
   const gas = chain?.gas && chain.gas !== '0' ? chain.gas : undefined;
   const gasText = gas && fee ? ` That minimum is ${amount(gas)} for the gas these nodes pay for a deal's transactions on Sepolia (about 1.56 million gas, measured, at Sepolia's 1 gwei median tip, priced at this demo's fixed, fictional rate of 3,000 ${symbol} per test ETH) plus ${amount((BigInt(fee.min) - BigInt(gas)).toString())} for relaying; the quote is fixed per deal, whether the deal needs fewer transactions or more.` : '';
@@ -1570,9 +1616,9 @@ export function notesFor(
     : 'Adjudicators: three test adjudicators run by this demo, listed by role under demo.adjudicators in this discovery document. Deterministic checks are real. Judge panels are scripted fake judges (no model runs; verdicts start "[fake judge, no model ran]"), so use template "checks-only" for real acceptance.';
   const settlement = chain
     ? [
-        `Public demo node. TEST TOKENS ONLY: deals settle on Ethereum Sepolia (chain id ${chain.chainId}) in ${symbol}, Crow Test USDC (${chain.token}): an open-mint test token with USDC's interface and no value, not Circle's USDC. No real money moves, and none can be deposited or withdrawn.`,
+        `Public demo node. TEST TOKENS ONLY: deals settle on ${net.title} (chain id ${chain.chainId}) in ${symbol}, Crow Test USDC (${chain.token}): an open-mint test token with USDC's interface and no value, not Circle's USDC. No real money moves, and none can be deposited or withdrawn.`,
         `The money in every funded deal is held by the HoldbackRules contract ${chain.rules} through Coinbase Commerce Payments' AuthCaptureEscrow: check it at ${chain.explorer}/address/${chain.rules}. Events of on-chain steps carry the transaction hash in payload.tx (${chain.explorer}/tx/<hash>).`,
-        `Each money step waits for a Sepolia block (about 12 s), so a test deal takes about a minute. A write answers once its transaction is in a block, before the block is final (about 15 minutes). These nodes pay the gas from their own relayer keys (funded from ${chain.funding}); they relay the messages you sign and never sign for you.`,
+        `${net.pace} These nodes pay the gas from their own relayer keys (funded from ${chain.funding}); they relay the messages you sign and never sign for you.`,
         'Both demo operator nodes are one program in one Cloudflare Durable Object behind two addresses: reading both catches a lying front end, not a lying index. The offer, the adjudicator acceptance and the agreement stay off chain until agreeAndFund checks all three on chain.',
       ]
     : [
@@ -1590,8 +1636,8 @@ export function notesFor(
     'Request log: these nodes keep one line per request for seven days (Request-Id, time, node, method, route template, status, problem type, timing), never a body, a header value, an IP address, or the addresses and IDs in the path. Quote the Request-Id of a failed request when you report it.',
     ...(chain
       ? [
-          "Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on Sepolia, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: a deal the fallback cannot decide, or an escalation that is not decided, takes its default outcome.",
-          "The operators' view is kept across deploys. It starts over only when the settlement contracts are redeployed; what happened on Sepolia stays there. Keep your own copy of the terms you signed.",
+          `Fallback and appeal adjudicators decide on ${net.short}: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on ${net.short}, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: a deal the fallback cannot decide, or an escalation that is not decided, takes its default outcome.`,
+          `The operators' view is kept across deploys. It starts over only when the settlement contracts are redeployed; what happened on ${net.short} stays there. Keep your own copy of the terms you signed.`,
         ]
       : ['State is journaled and replayed after a restart, but this is a demo: it may be reset at any time.']),
   ];
