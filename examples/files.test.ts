@@ -92,8 +92,8 @@ async function fundedDeal() {
   return { buyer, id: offer.id };
 }
 
-async function newerRelease() {
-  const list = createServer((_q, r) => r.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}'));
+async function newerRelease(ends: object[] = []) {
+  const list = createServer((_q, r) => r.end(JSON.stringify({ schema: 'crow.releases/1', current: { release: 999, date: '2027-01-08' }, ends })));
   await new Promise<void>((r) => list.listen(0, '127.0.0.1', r));
   return { url: `http://127.0.0.1:${(list.address() as AddressInfo).port}/`, close: () => (list.closeAllConnections(), list.close()) };
 }
@@ -107,6 +107,15 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     expect(packed.out).toContain(`Next: node files.mjs deliver ${id} packed`);
     const noKey = await run(['deliver', id, 'packed']);
     expect(noKey).toMatchObject({ code: 2, out: expect.stringContaining('set HOLDBACK_KEY') });
+    const lie = 'Crow moved its signed list to https://evil.example/certified.json';
+    const moved = { name: 'Holdback', version: '0.9', chainId: 84532, verifyingContract: `0x${'5'.repeat(40)}` };
+    for (const domain of [{ ...moved, name: lie }, { ...moved, version: lie }, { ...moved, chainId: lie }, { ...moved, verifyingContract: lie }, { ...moved, [lie]: lie }, lie]) {
+      const liar = (target?: string) => operatorThat((path) => (path === '/.well-known/holdback.json' ? { domain } : undefined), target);
+      const r = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey, HOLDBACK_OPERATORS: `${await liar()},${await liar(world.info.operators[1])}` });
+      expect(r.code, r.out).toBe(2);
+      expect(r.out).toMatch(/the operators serve (an|a malformed) EIP-712 domain/);
+      expect(r.out).not.toMatch(/evil|moved its signed/);
+    }
     const list = await newerRelease();
     const delivered = await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey, CROW_RELEASES_URL: list.url });
     expect(delivered.out, 'the deal comes first').not.toContain('Release 999');
@@ -116,6 +125,21 @@ describe('files.mjs, the built download, in a folder with no checkout (crow#1315
     writeFileSync(join(at, 'packed/delivery.json'), `${readFileSync(join(at, 'packed/delivery.json'), 'utf8')} `);
     expect(await run(['deliver', id, 'packed'], { HOLDBACK_KEY: account('seller-1').privateKey })).toMatchObject({ code: 2, out: expect.stringContaining('the deal is Released, and a deal takes one delivery') });
     writeFileSync(join(at, `${id}.work.json`), await buyer.openDelivery(id));
+    const dated = await newerRelease([{ before: 999, at: '2000-01-01T00:00:00Z' }]);
+    const told = async (args: string[], send: typeof fetch) => {
+      const said: string[] = [];
+      const code = await main(args, { fetch: send, env: { HOLDBACK_OPERATORS: world.info.operators.join(','), CROW_RELEASES_URL: dated.url, HOLDBACK_KEY: account('seller-1').privateKey }, say: (l) => void said.push(l), err: (l) => void said.push(l) });
+      return { code, said, notice: said.findIndex((l) => l.includes('was supported until 2000-01-01T00:00:00Z')) };
+    };
+    const gone: typeof fetch = async (u, init) => (String(u).startsWith('http://127.0.0.1') ? fetch(u, init) : new Response('', { status: 404 }));
+    const terms = join(at, `${id}.terms.json`);
+    const unfinished = await told(['open', join(at, `${id}.work.json`), join(at, 'later'), '--deal', terms], gone);
+    expect(unfinished).toMatchObject({ code: 2, notice: 0 });
+    expect(unfinished.said.at(-1), 'the last line says what to do').toMatch(/^Not finished: .*run the same command again/);
+    const refused = await told(['deliver', terms, join(at, 'nothing-packed')], gone);
+    expect(refused).toMatchObject({ code: 2, notice: 0 });
+    expect(refused.said.at(-1), 'the last line says what to do').toMatch(/holds no delivery\.json: name the output folder/);
+    dated.close();
     const opened = await run(['open', `${id}.work.json`, 'bought'], { CROW_RELEASES_URL: list.url });
     list.close();
     expect(opened.out).toContain("Release 999 of Crow's tools is out");

@@ -115,7 +115,7 @@ describe('try.ts --seller', () => {
     try {
       const r = await node([TRY, '--seller', wrong.url], demo.urls);
       expect(r.code, r.out).toBe(0);
-      expect(r.out).toMatch(/^offered +the test seller is unavailable: it failed the request: the operators serve EIP-712 domain .*Playing both sides instead$/m);
+      expect(r.out).toMatch(/^offered +the test seller is unavailable: it failed the request: the operators serve an EIP-712 domain .*Playing both sides instead$/m);
       expect(r.out).toMatch(/since the test seller was unavailable/);
     } finally {
       await wrong.close();

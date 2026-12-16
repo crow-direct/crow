@@ -8,7 +8,7 @@ import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSign
 import { command } from './entry.ts';
 import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
-import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, servedDomain, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -162,8 +162,9 @@ async function connect(privateKey: Hex, encryptionSecretKey: string): Promise<{ 
   const boot = new Agent(operators(), privateKey, secret);
   const served = await boot.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }));
   const found = served.domain;
-  const pin = knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...found, verifyingContract: lc(found?.verifyingContract) }));
-  if (!pin) return refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here. ${UNPINNED_HINT}`);
+  const pins = knownPins();
+  const pin = pins.find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...found, verifyingContract: lc(found?.verifyingContract) }));
+  if (!pin) return refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here. ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { agent: new Agent(operators(), privateKey, secret, pin.domain, pin.chain), pin };
 }

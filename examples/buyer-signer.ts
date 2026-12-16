@@ -7,7 +7,7 @@ import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
 import { UNPINNED_HINT } from './release.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -369,10 +369,10 @@ export class BuyerSigner {
       const served = await this.#agreed(boot.sources(), '/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }), false, !funded);
       const found = served.domain;
       const pins = knownPins();
-      const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
+      const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
       checkServedSettlement(pin, served.settlement);
       const domain = jcs(lowerHex(pin.domain));
-      if (this.#saved.domain !== undefined && this.#saved.domain !== domain) refuse(`the operators serve EIP-712 domain ${shown(found)}, and this key agreed on ${this.#saved.domain}`);
+      if (this.#saved.domain !== undefined && this.#saved.domain !== domain) refuse(`the operators serve ${servedDomain(found)}, and this key agreed on ${this.#saved.domain}`);
       if (this.#saved.domain === undefined) {
         this.#saved.domain = domain;
         save(this.store, this.#saved);

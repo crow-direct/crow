@@ -11,7 +11,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -737,7 +737,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   }));
   const pins = knownPins();
   const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
-  if (!pin) throw new Error(`the operators serve EIP-712 domain ${plain(jcs(served.domain)).slice(0, 300)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
+  if (!pin) throw new Error(`the operators serve ${servedDomain(served.domain, pins)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { seller: new Agent(operators, key as Hex, termsKeyOf(key as Hex), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
 }

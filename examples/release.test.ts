@@ -91,7 +91,7 @@ describe('the three notices (crow#1325)', () => {
     const operators = await Promise.all([0, 1].map(async () => new URL(await serveList((_q, r) => r.writeHead(200, { 'content-type': 'application/json' }).end(discovery))).origin));
     const key = generatePrivateKey();
     for (const start of [() => pinnedAgent(operators, key, new Uint8Array(32)), () => pinnedSeller(operators, key)]) {
-      await expect(start()).rejects.toThrow(/"version":"0\.9".*not one pinned in verify\.ts/);
+      await expect(start()).rejects.toThrow(/chain ID 84532 and contract 0x5{40}, not one pinned in verify\.ts/);
       await expect(start()).rejects.toThrow(UNPINNED_HINT);
     }
   });

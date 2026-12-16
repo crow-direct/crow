@@ -10,7 +10,7 @@ import { helpAsked } from './help.ts';
 import { openFiles } from './open-files.ts';
 import { fitProblems, lookBack, overLimit, packFolder, planLines, scanFolder, type FolderFiles, type Refused } from './pack-files.ts';
 import { pinnedSeller, signerFor } from './seller-adapter-core.ts';
-import { releaseNotice, releasesUrl } from './release.ts';
+import { releaseList, releaseNotice, releasesUrl } from './release.ts';
 import { linksFor, main as linksMain, signerIn } from './upload-links.ts';
 import { commitmentIdOf } from './verify.ts';
 
@@ -301,9 +301,26 @@ async function pack([deal, folder, out]: string[], given: Map<string, string[]>,
   return code;
 }
 
-async function toldAfter(code: number, dealOver: boolean, io: Io): Promise<number> {
-  const line = await releaseNotice(releasesUrl(operatorsIn(io.env), io.env['CROW_RELEASES_URL']), () => dealOver && code === 0);
-  if (line) io.err(line);
+const listIn = (io: Io) => releaseList(releasesUrl(operatorsIn(io.env), io.env['CROW_RELEASES_URL']));
+
+async function withDeliverNotice(io: Io, run: (to: Io) => Promise<number>): Promise<number> {
+  const list = listIn(io), closing: string[] = [];
+  try {
+    return await run({ ...io, say: (line) => void closing.push(line) });
+  } finally {
+    const line = await releaseNotice(list, () => false);
+    if (line) io.err(line);
+    closing.forEach(io.say);
+  }
+}
+
+async function withOpenNotice(io: Io, run: () => Promise<number>): Promise<number> {
+  const list = listIn(io);
+  const dated = await releaseNotice(list, () => false);
+  if (dated) io.err(dated);
+  const code = await run();
+  const newer = dated === null && code === 0 ? await releaseNotice(list, () => true) : null;
+  if (newer) io.err(newer);
   return code;
 }
 
@@ -320,8 +337,8 @@ export async function main(argv: readonly string[], io: Io = { fetch, env: proce
     const n = p?.args.length;
     if (p && name === 'plan' && (n === 1 || n === 2)) return await plan(p.args[0]!, p.args[1], io);
     if (p && name === 'pack' && n === 3) return await pack(p.args, p.given, io);
-    if (p && name === 'deliver' && n === 2) return await toldAfter(await deliver(p.args[0]!, p.args[1]!, io), false, io);
-    if (p && name === 'open' && n === 2) return await toldAfter(await open(p.args[0]!, p.args[1]!, p.given.get('--deal')?.[0], io), true, io);
+    if (p && name === 'deliver' && n === 2) return await withDeliverNotice(io, (to) => deliver(p.args[0]!, p.args[1]!, to));
+    if (p && name === 'open' && n === 2) return await withOpenNotice(io, () => open(p.args[0]!, p.args[1]!, p.given.get('--deal')?.[0], io));
     io.err(USAGE);
     return 2;
   } catch (e) {
