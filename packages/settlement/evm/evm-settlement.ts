@@ -52,7 +52,7 @@ import {
   type TransferAuthorization,
   PHASE_ONE_NO_APPEAL,
 } from '@holdback/core';
-import { decodeEventLog, decodeFunctionData, encodeFunctionData, encodePacked, getAddress, hashTypedData, keccak256, parseTransaction, stringToBytes, toHex, type Abi, type AbiEvent, type Hex, type Log } from 'viem';
+import { decodeEventLog, decodeFunctionData, encodeFunctionData, encodePacked, getAddress, hashTypedData, keccak256, parseTransaction, stringToBytes, toHex, TransactionReceiptNotFoundError, type Abi, type AbiEvent, type Hex, type Log } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Genesis } from '../sim/simchain.js';
 import { NothingSent, type DryRunSubmission, type Settlement, type StateOptions, type Submission, type SubmitOptions, type SubmitResult, type TimeoutKind } from '../src/interface.js';
@@ -132,6 +132,14 @@ export interface Book {
   retry?: Retry;
   posted?: PostedCopy;
   deployed?: Array<{ day: string; gasUsed: string }>;
+  sent?: KeptStep[];
+}
+
+export interface KeptStep {
+  tx: string;
+  block: string;
+  to: Address;
+  data: Hex;
 }
 
 export interface DeployBudget {
@@ -227,6 +235,7 @@ const FAST_RECEIPT_READ_RETRY_MS = [100, 200, 400, 800, 1_200, 1_600, 3_200];
 const RECEIPT_READ_BUDGET_MS = 10_000;
 const FEE_SEARCH_MS = 600_000_000;
 const SETTLED_WATCH_MS = 300_000;
+const KEPT_STEPS_MAX = 12;
 const SETTLED_WATCH_LONG_MS = 1_800_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -583,6 +592,10 @@ export class EvmSettlement implements Settlement {
       for (const [key, r] of Object.entries(book.replays ?? {})) {
         for (const e of r.result.events) legacy(e);
         for (const e of this.idempotency.get(key)?.result.events ?? []) legacy(e);
+      }
+      if (book.sent) {
+        delete book.sent;
+        this.dirty.add(id);
       }
       if (out.removed.length || out.events.length) this.dirty.add(id);
       return out;
@@ -1445,6 +1458,7 @@ export class EvmSettlement implements Settlement {
       if (stored !== want) throw new Error(`EVM/core divergence after ${fn}: the contract stores delivery ${stored}, core holds ${want}`);
     }
     this.record(id, book, fn, before, after, logs, mined, blockAt, options.via ?? 'direct', actor, ctx);
+    this.keepStep(book, { tx: mined.hash, block: mined.blockNumber.toString(), to, data });
     this.relayedAt.set(id, this.log_.length);
     this.done(mined.hash, options);
   }
@@ -1609,6 +1623,41 @@ export class EvmSettlement implements Settlement {
     return [...last].filter(([id, b]) => b >= from && b <= to && !this.books.get(id)?.behind).map(([id]) => id);
   }
 
+  private keepStep(book: Book, step: KeptStep): void {
+    const { rules, multicall } = this.world.deployment;
+    if ((this.world.blockMs ?? 12_000) >= 2_000 || ![lc(rules), lc(multicall)].includes(lc(step.to))) return;
+    book.sent = [...(book.sent ?? []), step].slice(-KEPT_STEPS_MAX);
+  }
+
+  resend(id: Hex32): Promise<string[]> {
+    return this.enqueue(id, async () => {
+      const book = this.books.get(id);
+      const sent: string[] = [];
+      if (!book || book.behind || book.retry) return sent;
+      for (const step of book.sent ?? []) {
+        if (this.matches(id, (await this.stage(id)).stage)) break;
+        if (await this.world.publicClient.getTransactionReceipt({ hash: step.tx as Hex }).then(() => true, (e: unknown) => (e instanceof TransactionReceiptNotFoundError ? false : Promise.reject(e)))) continue;
+        const from = this.world.senderFor(id);
+        await this.world.simulate({ from, to: step.to, data: step.data });
+        const mined = await this.world.send({ lane: id, to: step.to, data: step.data });
+        this.seen(id, mined.hash, book);
+        if (mined.status !== 'success') break;
+        Object.assign(step, { tx: mined.hash, block: mined.blockNumber.toString() });
+        this.dirty.add(id);
+        sent.push(mined.hash);
+      }
+      return sent;
+    });
+  }
+
+  async settledForGood(id: Hex32): Promise<boolean> {
+    if ((this.world.blockMs ?? 12_000) >= 2_000) return true;
+    const book = this.books.get(id);
+    if (!book || book.state.kind === 'Expired') return true;
+    const final = await this.world.publicClient.getBlock({ blockTag: 'finalized' });
+    return CHAIN_FINAL.includes((await this.stage(id, final.number!)).stage);
+  }
+
   takeReopened(): Hex32[] {
     const ids = [...this.reopened];
     this.reopened.clear();
@@ -1744,6 +1793,7 @@ export class EvmSettlement implements Settlement {
       r = transportFailed(e) ? this.retryLater(id, book, tx, stage, e) : this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`);
     }
     if (r === 'retry') return r;
+    if (r === 'applied' && tx.to) this.keepStep(book, { tx: tx.hash, block: tx.block, to: tx.to, data: tx.input });
     if (note) {
       if (r === 'applied') {
         this.feeNote(id, note);

@@ -163,6 +163,53 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect([sync.suspected(), s.behindStage(deal.id), (await s.state(deal.id))!.escrowState]).toEqual([0, null, 'Released']);
   }, 120_000);
 
+  it('the operator sends the same signed decision again, and the seller is paid once (crow#1304)', async () => {
+    const { s, sync, deal, past } = await released('rewrite-resent');
+    const seller = async () => s.tokenBalance(deal.terms.sellerPayoutAddress as Address, true);
+    const unpaid = await seller();
+    await past();
+    await sync.pass();
+    expect(sync.missing(5_000)).toEqual([]);
+    skew += 6_000;
+    expect(sync.missing(5_000)).toEqual([deal.id]);
+    const events = s.eventCount();
+    const sent = await s.resend(deal.id);
+    expect(sent).toHaveLength(1);
+    expect(await s.resend(deal.id)).toEqual([]);
+    await sleep(500);
+    expect((await sync.pass())!.behind).toBe(0);
+    expect([sync.suspected(), s.behindStage(deal.id), s.eventCount()]).toEqual([0, null, events]);
+    expect((await s.stage(deal.id)).stage).toBe('Released');
+    expect(await seller()).toBe(unpaid + BigInt(deal.terms.price.amount));
+  }, 120_000);
+
+  it('a decision whose deadline passed is not sent: the resend fails and spends nothing', async () => {
+    const { s, sync, deal, past } = await released('rewrite-too-late');
+    await past();
+    await sync.pass();
+    const late = Math.ceil((Date.parse(deal.terms.timing.judgeBy) - Date.now() - skew) / 1000) + 5;
+    skew += late * 1000;
+    await anvil.rpc('evm_increaseTime', [late + 130]);
+    await sleep(1_000);
+    const before = s.transactions().length;
+    await expect(s.resend(deal.id)).rejects.toThrow();
+    expect(s.transactions()).toHaveLength(before);
+    expect((await s.stage(deal.id)).stage).toBe('Delivered');
+  }, 120_000);
+
+  it('a settled deal is final only once the contract shows it at the finalized block', async () => {
+    const s = await EvmSettlement.restore(chain, { ...genesis.genesis, simSeed: `0x${'00'.repeat(32)}` }, undefined, wall);
+    const deal = new EvmDeal(s, cast, genesis.club, 'final-block');
+    for (const step of [() => deal.offer(), () => deal.accept(), () => deal.agreeAndFund(), () => deal.deliver(), () => deal.decide('primary', 'accept')]) {
+      const r = await s.submit(await step(), { via: 'op-1' });
+      if (!r.ok) throw new Error(`${r.problem.type}: ${r.problem.detail}`);
+    }
+    expect((await s.state(deal.id))!.escrowState).toBe('Released');
+    expect(await s.settledForGood(deal.id)).toBe(false);
+    await sleep(16_000);
+    expect(await s.settledForGood(deal.id)).toBe(true);
+  }, 120_000);
+
   it('a restart after the rewrite finds it too', async () => {
     const { s, deal, past } = await released('rewrite-restart');
     await past();
