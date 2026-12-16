@@ -15,7 +15,7 @@ export const short = (address: string) => `${address.slice(0, 8)}...${address.sl
 export function wrap(text: string, max = 4000, width = 92): string[] {
   const out: string[] = [];
   let line = '';
-  for (const word of plain(text, max).split(/\s+/).filter(Boolean)) {
+  for (const word of (max === Infinity ? text : plain(text, max)).split(/\s+/).filter(Boolean)) {
     if (line && line.length + word.length + 1 > width) {
       out.push(line);
       line = word;

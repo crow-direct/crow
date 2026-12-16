@@ -30,7 +30,9 @@ describe('pnpm verdict', () => {
     for (const line of ['1. WHAT BOTH SIDES AGREE', '4. WHO JUDGED', 'ACCEPTED     attempt 1 of 3', 'stand-ins: no model read the report', 'reads nothing, and cannot tell that this verdict exists', 'in a copy, and the check fails']) expect(said()).toContain(line);
     expect(said()).not.toMatch(/certified|guaranteed|audited|random|pool|drawn/i);
     const [report, verdict] = [/report\.md$/, /verdict\.json$/].map((re) => join(dir, readdirSync(dir).find((f) => re.test(f))!)) as [string, string];
-    expect(await check([verdict, '--work', report])).toBe(0);
+    const judge = ['--judge', JSON.parse(readFileSync(verdict, 'utf8')).terms.adjudicator as string];
+    expect(await check([verdict, '--work', report, ...judge])).toBe(0);
+    expect(await check([verdict, '--work', report])).toBe(2);
     expect(await check([verdict, '--work', example])).toBe(1);
     expect(said()).toContain('the work you gave is not the work that was judged');
   }, 60_000);
@@ -73,11 +75,11 @@ describe('pnpm verdict:check', () => {
 
   it('passes the published example with no network, and says what it does not show', async () => {
     const sent = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
-    expect(await check([example])).toBe(0);
+    expect(await check([example])).toBe(2);
     expect(sent).not.toHaveBeenCalled();
-    expect(out[0]).toMatch(/^THE SIGNATURES IN THIS FILE MATCH\. WHO THE JUDGE IS WAS NOT CHECKED\n/);
+    expect(out[0]).toMatch(/^THE SIGNATURES IN THIS FILE MATCH\. NOT CHECKED: WHO THE JUDGE IS, WHICH FILE WAS JUDGED\n/);
     expect(await check([example, '--judge', JSON.parse(readFileSync(example, 'utf8')).terms.adjudicator])).toBe(0);
-    expect(out[1]).toMatch(/^THIS VERDICT CHECKS OUT\n/);
+    expect(out[1]).toMatch(/^THE SIGNATURES IN THIS FILE MATCH\. NOT CHECKED: WHICH FILE WAS JUDGED\n/);
     expect(said()).toContain('these 3 judges are the ones the seed gives');
     expect(said()).toContain('that two different companies signed. One company can hold both keys');
   });
