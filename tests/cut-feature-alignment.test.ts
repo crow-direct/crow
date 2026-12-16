@@ -98,6 +98,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'apps/test-agents/src/agent-payment-protocols.json': "the test seller's product: Crow's dataset describing other agent payment protocols (Permit2 is x402's and the Commerce Payments Protocol's), not a Crow feature in use",
   'vault/': "Crow Vault is a protocol of its own with its own gate, the vault (forge test) job; the phase-one cut covers Holdback's own code",
   'tests/cut-feature-alignment.test.ts': 'this test lists the identifiers',
+  'tests/strict-date-readers.test.ts': 'this test names every strict parser, the appeal parser among them',
   'tests/cut-feature-alignment.known.json': 'the known list names the files, not the features',
 };
 

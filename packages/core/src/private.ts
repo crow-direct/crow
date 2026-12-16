@@ -7,7 +7,7 @@ import { CryptoError } from './crypto/errors.js';
 import { draw, systemRandom, type RandomSource } from './crypto/random.js';
 import { bodyHashes, commitmentId, isPruned, isSealed, termsOf, verifyMessage, type HoldbackDomain } from './eip712.js';
 import { gte } from './money/index.js';
-import { parseCommitment, parseMessage } from './parse.js';
+import { parseMessage, readCommitment } from './parse.js';
 import { problem, type Problem } from './problem.js';
 import { err, ok, type Result } from './result.js';
 import type {
@@ -122,7 +122,7 @@ export async function openCommitment(c: AnyCommitment, recipient: Address, secre
   } catch (e) {
     return err(problem('invalid_terms', `the sealed terms do not open for ${recipient} to the hashes the commitment binds (${e instanceof CryptoError ? e.code : 'unreadable'})`));
   }
-  const parsed = parseCommitment({ ...terms, disclosure: { level: 'public' }, id: c.id, signatures: c.signatures });
+  const parsed = readCommitment({ ...terms, disclosure: { level: 'public' }, id: c.id, signatures: c.signatures });
   if (!parsed.ok) return err(problem('invalid_terms', 'the sealed terms opened, and their bodies do not fit the commitment schema'));
   return ok({ ...parsed.value, disclosure: c.disclosure, ...(c.adjudicatorAcceptance ? { adjudicatorAcceptance: c.adjudicatorAcceptance } : {}) });
 }

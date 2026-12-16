@@ -1,6 +1,6 @@
 import {
+  realInstant,
   deliveryHash,
-  parseDelivery,
   parseCommitment,
   plusSeconds,
   wholeSecond,
@@ -44,6 +44,7 @@ import {
   PHASE_ONE_NO_APPEAL,
 } from '@holdback/core';
 import { validateCheck, type JudgmentCheck } from '@holdback/judgment';
+import { deliveryIn } from './delivery-reader.js';
 import type { ApiProblem } from './problems.js';
 import { checksOnlyTerms, completeTerms, defaultTerms, type AdjudicatorSlate, type RelativeTiming, type TermsDraft } from './terms.js';
 import { amountTokenRefusal, tokenRefusal, type AcceptedToken } from './token.js';
@@ -88,6 +89,7 @@ export interface PrepareContext {
   contracts?: ReadonlyArray<{ name: string; address: Address }>;
   token?: AcceptedToken;
   beaconMarginSec?: number;
+  blockSec?: number;
 }
 
 export interface Erc3009Signing {
@@ -187,7 +189,7 @@ export const amountText = (a: TokenAmount) => {
 
 function timestamp(v: unknown, name: string): Timestamp | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== 'string' || !RFC3339.test(v) || !Number.isFinite(Date.parse(v))) bad(`${name} must be an RFC 3339 timestamp, e.g. 2026-11-01T09:00:00Z`, name);
+  if (typeof v !== 'string' || !RFC3339.test(v) || realInstant(v.replace(/\.\d+/, '')) === undefined) bad(`${name} must be an RFC 3339 timestamp of a real date, e.g. 2026-11-01T09:00:00Z`, name);
   return wholeSecond(Date.parse(v as Timestamp));
 }
 function nonceIn(v: unknown, name: string): Hex32 {
@@ -334,7 +336,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     }
   }
   const notices = [
-    ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0),
+    ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0, ctx.blockSec),
     ...addressDefaultNotices(terms, { payment: buyer!['paymentAddress'] === undefined, payout: input['sellerPayoutAddress'] === undefined }),
     ...(input['deliverable'] !== PLACEHOLDER_BODY.deliverable && (input['deliverable'] as { sellerEncryptionPublicKey?: unknown }).sellerEncryptionPublicKey === undefined ? [SELLER_KEY_NOTICE] : []),
     ...moneyAddressNotices(ctx, terms),
@@ -405,17 +407,17 @@ export const escalationFloorSec = (marginSec: number, periodSec: number, blockSe
 
 export const fallbackFloorSec = (marginSec: number, periodSec: number, blockSec = CHAIN_BLOCK_SEC): number => marginSec + periodSec + blockSec;
 
-export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCommitmentTerms, 'timing'>, marginSec: number): string[] {
+export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCommitmentTerms, 'timing'>, marginSec: number, blockSec = CHAIN_BLOCK_SEC): string[] {
   if (!(marginSec > 0)) return [];
   const clock = beaconClockOf(club.rulebook.randomness?.source);
   if (!clock) return [];
   const out: string[] = [];
-  const esc = escalationFloorSec(marginSec, clock.period);
+  const esc = escalationFloorSec(marginSec, clock.period, blockSec);
   const w = t.timing.appealDecideSec;
   if (w < esc) {
     out.push(`timing.appealDecideSec is ${w} s, below the ${esc} s the appeal adjudicator needs on this deployment to decide an escalation after the beacon's round is public (its beacon margin is ${marginSec} s, ADR-0032): every escalation under these terms would end in the default outcome, a refund. A panel needs more; the repository's terms use 300 s. You may still choose it`);
   }
-  const fb = fallbackFloorSec(marginSec, clock.period);
+  const fb = fallbackFloorSec(marginSec, clock.period, blockSec);
   const fw = (Date.parse(t.timing.fallbackBy) - Date.parse(t.timing.judgeBy)) / 1000;
   if (fw < fb) {
     out.push(`the fallback window (fallbackBy − judgeBy) is ${fw} s, below the ${fb} s that can always be decided on this deployment once the beacon's round is public (its beacon margin is ${marginSec} s, ADR-0032): a fallback decision may not fit, and the deal would take its default outcome. The repository's terms use 120 s. You may still choose it`);
@@ -656,7 +658,7 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
 
 function lateDeliveryIn(c: AnyCommitment, v: unknown): Delivery | undefined {
   if (v === undefined) return undefined;
-  const r = parseDelivery(v);
+  const r = deliveryIn(v);
   if (!r.ok) return bad(`delivery is the seller-signed delivery you hold (delivery.schema.json): ${r.error.detail}`, 'delivery');
   const d = r.value;
   if (lc(d.commitmentId) !== lc(c.id)) bad(`delivery is for ${d.commitmentId}, not ${c.id}`, 'delivery.commitmentId');

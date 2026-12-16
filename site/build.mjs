@@ -695,7 +695,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/machined-aluminium-gearbox-housing.webp', 'img/refrigerated-truck-alpine-motorway.webp', 'img/pipetting-robot-microplate-lab.webp', 'img/wind-turbine-inspection-drone.webp', 'img/hooded-crows-flying-blue-sky.webp'];
+export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/machined-aluminium-gearbox-housing.webp', 'img/refrigerated-truck-alpine-motorway.webp', 'img/pipetting-robot-microplate-lab.webp', 'img/wind-turbine-inspection-drone.webp', 'img/hooded-crows-flying-blue-sky.webp', 'img/crow-from-noise-stage-1.webp', 'img/crow-from-noise-stage-2.webp', 'img/crow-from-noise-stage-3.webp', 'img/winter-sun-through-fog.webp'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
