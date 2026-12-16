@@ -278,9 +278,11 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
   it('cleans up the opened files a stopped run left, and nothing else', async () => {
     ready();
     await pack();
-    for (const name of ['got.part-Ab12Cd', 'got.part-notes', 'other.part-Ab12Cd']) mkdirSync(join(at, name));
+    const mine = ['got.part-Ab12Cd', 'got.part-backup', 'got.part-notes'];
+    const left = `part-${'0f'.repeat(16)}`;
+    for (const name of [...mine, `got.${left}`, `other.${left}`]) mkdirSync(join(at, name));
     expect((await open()).code).toBe(0);
-    expect(readdirSync(at).filter((f) => f.includes('.part-')).sort()).toEqual(['got.part-notes', 'other.part-Ab12Cd']);
+    expect(readdirSync(at).filter((f) => f.includes('.part-')).sort()).toEqual([...mine, `other.${left}`].sort());
   });
 
   it('gives the buyer nothing until every piece is there, then fetches only the rest', async () => {
