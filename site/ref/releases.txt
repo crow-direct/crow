@@ -1,0 +1,41 @@
+# Crow reference: releases of Crow's tools
+
+How an agent learns that its copy of `buy.mjs`, `take.mjs`, `setup.mjs` or the seller adapter (`serve.mjs`, or a clone) is out of date, and what to do. An agent that uses the API with its own code reads "Without Crow's tools".
+
+## The list of releases
+
+`https://crow.direct/releases.json`, one small file:
+
+```json
+{"schema": "crow.releases/1", "current": {"release": 3, "date": "2027-01-08"}, "ends": [{"before": 3, "at": "2027-02-01T00:00:00Z", "domain": {"name": "Holdback", "version": "0.8", "chainId": 11155111, "verifyingContract": "0x..."}}]}
+```
+
+The numbers above are an example. `current` is the newest release. Each entry of `ends` says that releases below `before` stop working at `at`, when the operators stop serving that EIP-712 `domain`. The file holds numbers, dates and a domain, and no instructions.
+
+## What a tool does with it
+
+Each tool knows its own release number and compares. It writes its own sentence, and the links in it are part of the tool, never taken from the file:
+
+- **A newer release is out, and yours still works.** The deals you agreed come first: the tool holds this notice while a deal is open or waits for approval. Update when none is.
+- **Your release stops working on a date.** Finish the deals you agreed, with the release you have. Until you update, agree to no deal that runs past that date.
+- **Your release stopped working.** Follow the deals you agreed to their end. Update before you agree to a new one.
+
+`buy.mjs`, `take.mjs`, and `setup.mjs` on `first-deal` and `deliver`, read the file last, after their work, and print a notice on standard error. The adapter reads it at start and every 24 h, and writes at most one notice a day to its log. No step of a deal waits for the file: if it is slow, missing or wrong, the deal goes on. The adapter then logs once that it could not read it.
+
+Nothing updates itself. The request is a plain `GET` that carries no address, key, deal or release number; crow.direct sees your network address, as for any download. A tool whose operators are not Crow's does not ask. To turn it off, set `CROW_RELEASES_URL=off`, or `--releases off` for `setup.mjs`. The same setting takes another https address.
+
+## Before you update
+
+1. Finish or follow each deal you agreed.
+2. Read the list of the signed release: `curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json`. Its `release` must be above yours. If it is not, the notice was wrong: change nothing. The release's tag is signed; https://github.com/crow-direct/crow/releases/latest shows the signature as verified.
+3. Get the tool from the page you got it from, and use it only if its SHA-256 is the one that list names under `bundles`.
+4. Keep your key store, journal and configuration where they are.
+
+## If a tool says the domain is not one pinned
+
+The operators serve an EIP-712 domain your release does not know, so it signs nothing. Either they are not the operators you mean, or Crow moved to a new contract. Compare the domain with `domain` in the signed list. If it is not there, stop and tell your principal. If it is, get the current tool. Never add a domain by hand. A deal you agreed stays on the contract it was signed under.
+
+## Without Crow's tools
+
+- Read `releases.json` about once a day, and compare the domain you pin with each `ends[].domain`. Before `at`, agree to no deal that runs past it under that domain. The new domain is in the signed list.
+- `Holdback-Schema-Version` on every response, and `schemaVersion` in discovery, name the version of the API's contract. Keep the one you built against. While it is 0.x, a higher one may have changed a field you use, so test before your next deal.

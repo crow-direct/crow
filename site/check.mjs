@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { OG_IMAGE } from './footer.ts';
 import { trustFacts } from './trust.mjs';
 import { ICON_FILES } from './brand/kit.mjs';
-import { CERTIFIED_FILE, CERTIFIED_URL } from './certified.mjs';
+import { CERTIFIED_FILE, CERTIFIED_URL, RELEASES_FILE } from './certified.mjs';
 import { GOALS, goalBundle, goalCommand, goalSha256, goalUrl, NODE_MIN, NODE_PERMISSION, PREFLIGHT, preflightCommand, REFERENCE_PATH, referenceText, SETUP_MJS_URL, setupCommand, setupSha256, TAKE_COMMANDS, TAKE_MJS_URL, takeInstall, takeSha256, serveInstall, serveInstallWindows, serveSha256, SERVE_MJS_URL, STANDING_CODE_FILE, standingCodeText } from './build.mjs';
 import { ASSETS, BASE, BUY_COMMANDS, CARD_SCHEMA, HOME_CSS, HOME_JS, BUY_MJS_URL, BUY_URL, buyBundle, buyInstall, buySha256, filled, page, pins, problemPages, publishedGuides, SELL_URL, SITE_URL, sourceCommitOf, strip, TEST_SELLER_URL, tryBundle, tryCommand, trySha256, TRY_URL } from './build.mjs';
 import { STATUS_PATH } from '../apps/site/status.js';
@@ -266,7 +266,7 @@ expect(!/127\.0\.0\.1|localhost/.test(sell.replace(firstHour, '')), 'sell.txt ha
 const roles = sectionOf(md, 'Read one page for your role');
 expect(roles.includes(BUY_URL) && roles.includes(SELL_URL), `llms.txt has a "Read one page for your role" section that links ${BUY_URL} and ${SELL_URL}`);
 
-const published = new Set(['index.html', '404.html', 'home.css', 'home.js', 'try.mjs', 'buy.mjs', 'setup.mjs', 'take.mjs', 'serve.mjs', 'files.mjs', 'verdict.mjs', 'seller-worker.mjs', `${PREFLIGHT.name}.mjs`, ...Object.keys(GOALS).map((n) => `${n}.mjs`), REFERENCE_PATH, 'version.json', CARD_SCHEMA, STANDING_CODE_FILE, ...ASSETS]);
+const published = new Set(['index.html', '404.html', 'home.css', 'home.js', 'try.mjs', 'buy.mjs', 'setup.mjs', 'take.mjs', 'serve.mjs', 'files.mjs', 'verdict.mjs', 'seller-worker.mjs', `${PREFLIGHT.name}.mjs`, ...Object.keys(GOALS).map((n) => `${n}.mjs`), REFERENCE_PATH, 'version.json', RELEASES_FILE, CARD_SCHEMA, STANDING_CODE_FILE, ...ASSETS]);
 const scripts = JSON.parse(read('../package.json')).scripts;
 const refs = referenceFiles();
 const referenceSection = sectionOf(md, 'Reference');

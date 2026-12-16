@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { certifiedChanges, KEY_PLACEHOLDER, releaseSteps } from '../site/certified.mjs';
+import { SIGNED_LIST_URL } from '../examples/release.ts';
+import { CERTIFIED_URL, certifiedChanges, KEY_PLACEHOLDER, releaseSteps, signatureOwed } from '../site/certified.mjs';
 
 const COMMIT = 'c261852c0123456789abcdef0123456789abcdef';
 const base = { commit: COMMIT, folder: '/home/me/crow', date: '2026-12-09' };
@@ -41,5 +42,19 @@ describe('what differs between a build and the signed list', () => {
     ['the pins', { ...set, domain: { chainId: 2 }, deployment: {}, npm: {} }, ['the EIP-712 domain: changed', 'the deployment: changed', 'the npm packages buy.mjs installs: changed']],
   ])('names %s', (_, built, expected) => {
     expect(changes(built)).toEqual(expected);
+  });
+});
+
+describe("the tools' release number in the signed list (crow#1325)", () => {
+  it('the notice in the tools names the signed list this file publishes', () => expect(SIGNED_LIST_URL).toBe(CERTIFIED_URL));
+
+  const list = (release: number | undefined, buy: string) => JSON.stringify({ release, bundles: { 'buy.mjs': buy.repeat(64) } });
+  it.each([
+    ['says so when a download changed and the number did not', list(1, 'a'), list(1, 'b'), true],
+    ['is silent when the number went up', list(2, 'a'), list(1, 'b'), false],
+    ['is silent against a list from before the number', list(1, 'a'), list(undefined, 'b'), false],
+  ])('a deploy that owes a signature %s', (_, text, signed, says) => {
+    const lines = signatureOwed({ text, signed: { text: signed }, command: 'pnpm site:deploy', steps: '' })!.lines.join('\n');
+    expect(lines.includes('The release number is still 1, so installed tools will not be told about this build.')).toBe(says);
   });
 });

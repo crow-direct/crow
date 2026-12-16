@@ -6,7 +6,7 @@ import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem'
 import { Agent } from './agent.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
-import { releaseCheck, releasesUrl, UNPINNED_HINT } from './release.ts';
+import { releaseNotice, releasesUrl, UNPINNED_HINT } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
 import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
 
@@ -427,10 +427,9 @@ const USAGE = `usage:
   node take.mjs resume <key store directory> [<commitment ID>]   follow each funded take to its outcome`;
 
 export async function main(args: string[]): Promise<number> {
-  const deal = args.length > 1;
-  const check = releaseCheck(deal ? releasesUrl(operators(), process.env['CROW_RELEASES_URL']) : null);
   const code = await run(args);
-  const line = deal && code !== 2 ? await check.line(async () => code === 0 && (await openDeals(args[1]!)).length === 0) : null;
+  if (args.length < 2 || code === 2) return code;
+  const line = await releaseNotice(releasesUrl(operators(), process.env['CROW_RELEASES_URL']), async () => code === 0 && (await openDeals(args[1]!)).length === 0);
   if (line) console.error(printable(line));
   return code;
 }

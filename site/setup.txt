@@ -74,14 +74,14 @@ What the person gives up: the request shows Crow the website and this machine's 
 
 Before the commitment ID goes to the buyer, the command stops unless the signed terms name the person's payout address. The buyer funds, the command delivers, the checks decide. Allow 20 minutes or run it in the background. It ends with `"step": "first-deal"`, `"state": "Released"` and the deal record's path under `deals/`: report those. Then run the preflight (llms.txt); on `reports taken` and the person's yes, send a first-deal report (`ref/limits.txt`). If `first-deal` stops early, run it again: it continues the same deal and makes no second offer.
 
-- `first-deal --again` offers a new deal after one that ended unreleased (expired or refused).
+- `first-deal --again` offers a new deal after one that ended unreleased.
 - `first-deal --buyer <URL>` names another test buyer.
 
 ## What leans on Crow-run hosts
 
 No step needs Crow's permission. It leans on Crow-run hosts in five ways:
 
-1. crow.direct serves this page and `setup.mjs`. The repository holds both.
+1. crow.direct serves this page, `setup.mjs` and `releases.json`, read after a deal (`ref/releases.txt`).
 2. The operators relay the offer and the agreement. Both are Crow's; `--operators` names others.
 3. The faucet gives each deal's fresh key its mandate; every quote needs it.
 4. The default adjudicators are Crow's three.
