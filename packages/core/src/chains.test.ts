@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAINNET_CHAIN_IDS } from './index.js';
+import { MAINNET_CHAIN_IDS, TEST_CHAINS } from './index.js';
 
 describe('the mainnet chain IDs every guard refuses (hard rule: no real money)', () => {
   it('lists 21 mainnets, each once, in ascending order', () => {
@@ -18,5 +18,13 @@ describe('the mainnet chain IDs every guard refuses (hard rule: no real money)',
 
   it('cannot be changed by code that imports it', () => {
     expect(Object.isFrozen(MAINNET_CHAIN_IDS)).toBe(true);
+  });
+});
+
+describe('the test chains Crow runs on', () => {
+  it('are Base Sepolia and Ethereum Sepolia, each with its block time, and no mainnet', () => {
+    expect(Object.entries(TEST_CHAINS).map(([id, c]) => [Number(id), c.name, c.blockMs])).toEqual([[84532, 'Base Sepolia', 200], [11155111, 'Ethereum Sepolia', 12_000]]);
+    for (const id of Object.keys(TEST_CHAINS)) expect(MAINNET_CHAIN_IDS).not.toContain(Number(id));
+    expect(Object.isFrozen(TEST_CHAINS)).toBe(true);
   });
 });
