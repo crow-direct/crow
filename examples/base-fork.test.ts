@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,7 +78,23 @@ describe.skipIf(!ready)(`the next contract version on a local fork of Base Sepol
     await rpcCall(rpc, 'anvil_setBalance', [/0x[0-9a-fA-F]{40}/.exec(made.out)![0], '0x8ac7230489e80000']);
     const file = join(dir, 'record.json');
     const env = { DEPLOY_RECORD: file, DEPLOY_FINALITY: 'latest', DEPLOY_POLL_SEC: '1' };
-    const d = await run('bash', [SCRIPT, rpc, join(keys, readdirSync(keys)[0]!), join(dir, 'password')], env);
+    const keystore = join(keys, readdirSync(keys)[0]!);
+    const liar = createHttpServer((req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString()));
+      req.on('end', async () => {
+        const call = JSON.parse(body) as J;
+        if (call.method === 'eth_getCode') return res.end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: '0x6001' }));
+        res.end(await (await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).text());
+      });
+    });
+    const second = await new Promise<string>((ok) => liar.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${(liar.address() as AddressInfo).port}`)));
+    const refused = await run('bash', [SCRIPT, rpc, keystore, join(dir, 'password')], { ...env, DEPLOY_CROSSCHECK_RPC: second });
+    liar.close();
+    expect(refused.code).not.toBe(0);
+    expect(refused.out).toMatch(/on DEPLOY_CROSSCHECK_RPC the code at 0xf968\S+ is not Coinbase's version 1\.1\.0/);
+    expect(refused.out).not.toContain('deploy-sepolia: created');
+    const d = await run('bash', [SCRIPT, rpc, keystore, join(dir, 'password')], env);
     expect(d.code, d.out).toBe(0);
     expect(d.out.match(/^deploy-sepolia: created /gm)).toHaveLength(3);
     record = JSON.parse(readFileSync(file, 'utf8'));

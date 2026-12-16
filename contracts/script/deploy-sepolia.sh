@@ -148,11 +148,11 @@ expect() {
   [ "$got" = "$want" ] || fail "$what is $got, expected $want"
 }
 
-# codehash <address>: keccak256 of eth_getCode, the same value as EXTCODEHASH (`cast codehash` needs eth_getProof,
+# codehash <address> [rpc]: keccak256 of eth_getCode, the same value as EXTCODEHASH (`cast codehash` needs eth_getProof,
 # which not every RPC serves).
 codehash() {
   local code
-  code="$(cast code "$1" --rpc-url "$RPC")" || fail "reading the code at $1 failed"
+  code="$(cast code "$1" --rpc-url "${2:-$RPC}")" || fail "reading the code at $1 failed"
   cast keccak "$code" || fail "hashing the code at $1 failed"
 }
 
@@ -318,6 +318,10 @@ if [ "$OWN_ESCROW" = no ]; then
   for pinned in "$COINBASE_ESCROW=$COINBASE_ESCROW_CODEHASH" "$COINBASE_C3009=$COINBASE_C3009_CODEHASH"; do
     PINNED_GOT="$(codehash "${pinned%%=*}")" || fail "hashing the code at ${pinned%%=*} failed"
     [ "$PINNED_GOT" = "${pinned#*=}" ] || fail "the code at ${pinned%%=*} is not Coinbase's version 1.1.0: it hashes to $PINNED_GOT, expected ${pinned#*=}"
+    if [ -n "$CROSSCHECK" ]; then
+      PINNED_CROSS="$(codehash "${pinned%%=*}" "$CROSSCHECK")" || fail "hashing the code at ${pinned%%=*} on DEPLOY_CROSSCHECK_RPC failed"
+      [ "$PINNED_CROSS" = "${pinned#*=}" ] || fail "on DEPLOY_CROSSCHECK_RPC the code at ${pinned%%=*} is not Coinbase's version 1.1.0: it hashes to $PINNED_CROSS, expected ${pinned#*=}"
+    fi
   done
 fi
 
@@ -599,11 +603,11 @@ expect "rules curesOf" 0 call "$RULES" 'curesOf(bytes32)(uint32)' 0x000000000000
 TOKEN_CODE="$(cast code "$TOKEN" --rpc-url "$RPC")" || fail "reading the code at the token $TOKEN failed"
 [ "$TOKEN_CODE" != 0x ] || fail "no contract at the token address $TOKEN: no deal could fund"
 TABLE_TOKEN="$(jq -r --arg chain "$CHAIN" 'if has($chain) then (.[$chain].address // "none") else "" end' "$TABLE")" || fail "reading the accepted-token table $TABLE failed"
-# Only the local chain may have no entry (review of PR 423, M4), and a network whose first deployment creates the token
-# the entry will name.
+# Only the local chain may have no entry (review of PR 423, M4), and Base Sepolia until its first deployment has created
+# the token the entry will name.
 ADDRESS_FORM='^0x[0-9a-fA-F]{40}$'
 if [ "$CHAIN" != "$LOCAL" ] && [ -z "$TABLE_TOKEN" ]; then
-  if [ "$MODE" = check ] || [ -e "$LIVE_RECORD" ]; then fail "the accepted-token table $TABLE has no entry for $NET"; fi
+  if [ "$CHAIN" != "$BASE_SEPOLIA" ] || [ "$MODE" = check ] || [ -e "$LIVE_RECORD" ]; then fail "the accepted-token table $TABLE has no entry for $NET"; fi
   echo "deploy-sepolia: the accepted-token table has no entry for $NET yet; add $TOKEN under \"$CHAIN\" in $TABLE before --check"
 fi
 if [ -n "$TABLE_TOKEN" ] && ! [[ "$TABLE_TOKEN" =~ $ADDRESS_FORM ]]; then fail "the accepted-token table's entry for chain $CHAIN names no address"; fi

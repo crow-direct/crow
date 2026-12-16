@@ -689,6 +689,12 @@ describe.skipIf(!ready)('the chain the deploy script is pointed at (T-410)', () 
     const d = await fork.deploy(out);
     expect(d.code, d.stderr).toBe(0);
     expect(JSON.parse(readFileSync(out, 'utf8')).chainId).toBe(11155111);
+    const empty = join(fork.dir, 'no-entry.json');
+    writeFileSync(empty, '{}');
+    const unlisted = await fork.deploy(join(fork.dir, 'unlisted.json'), { ACCEPTED_TOKENS: empty });
+    expect(unlisted.code).not.toBe(0);
+    expect(unlisted.stderr).toContain('has no entry for Sepolia');
+    expect(existsSync(join(fork.dir, 'unlisted.json'))).toBe(false);
     expect(untouched()).toBe(before);
   }, 300_000);
 
