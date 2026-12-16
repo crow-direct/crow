@@ -41,7 +41,7 @@ describe('the seller half', () => {
     assert.match(ask.text, /^<@USELLER> Quote request from Robot buyer \(agent 0x7660\) for squares \(rows: 6\)\./);
     assert.match(ask.text, /About: buys test data &lt;!channel&gt;/);
     assert.match(ask.text, /Proposed price: 3\.00 tUSDC/);
-    assert.equal(ask.attachments[0].color, '#9a9a9a');
+    assert.equal(ask.attachments[0].color, '#9ca7bb');
     assert.equal(await app.handle(reply({ thread: ts, user: 'USTRANGER' })), true);
     assert.match(made('chat.postEphemeral')[0]!.body.text, /Only the listed owners/);
     await app.handle(reply({ thread: ts, user: 'UOTHER', bot_id: 'BOTHER' }));
@@ -53,7 +53,7 @@ describe('the seller half', () => {
     const up = made('chat.update')[0]!.body;
     assert.equal(up.ts, ts);
     assert.equal(up.attachments[0].text, 'Status: Offered 2.50 tUSDC by <@USELLER>.');
-    assert.equal(up.attachments[0].color, '#2f6fd6');
+    assert.equal(up.attachments[0].color, '#121a26');
     assert.match(made('chat.postEphemeral').at(-1)!.body.text, /already answered/);
   });
 
@@ -63,7 +63,7 @@ describe('the seller half', () => {
     await app.handle(reply({ thread: ts }));
     const up = made('chat.update')[0]!.body;
     assert.match(up.attachments[0].text, /^Status: not sent\. offers from Slack wait for the seller tool/);
-    assert.equal(up.attachments[0].color, '#c0392b');
+    assert.equal(up.attachments[0].color, '#b0233c');
     await app.handle(reply({ thread: ts }));
     assert.equal(made('chat.update').length, 2);
   });

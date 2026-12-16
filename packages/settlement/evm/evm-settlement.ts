@@ -80,7 +80,7 @@ import { missingBlock, problemFromRevert, revertData, revertName, transportFaile
 import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
-import { commitmentTxs, embeddedCalls, feeLegs, idsOf, rulesCalls, type ChainTx, type RulesCall } from './sync.js';
+import { commitmentTxs, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, rulesCalls, type ChainTx, type RulesCall } from './sync.js';
 import type { EvmWorld } from './world.js';
 
 export interface EvmSubmitOptions extends SubmitOptions {
@@ -223,7 +223,10 @@ const PRE_FUNDING: readonly EscrowStateKind[] = ['Offered', 'AcceptedByAdjudicat
 const chainStageOf = (kind: EscrowStateKind): string => (PRE_FUNDING.includes(kind) || kind === 'Expired' ? 'None' : kind);
 const BALANCE_TTL_MS = 4000;
 const RECEIPT_READ_RETRY_MS = [500, 1_000, 2_000, 4_000];
+const FAST_RECEIPT_READ_RETRY_MS = [100, 200, 400, 800, 1_200, 1_600, 3_200];
 const RECEIPT_READ_BUDGET_MS = 10_000;
+const FEE_SEARCH_MS = 600_000_000;
+const FEE_SEARCH_SLACK_MS = 600_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const LOG_TYPES: Record<string, Record<string, SettlementEventType>> = {
@@ -303,6 +306,10 @@ const decidedBy = (m: Decision) => ({
 
 export class EvmSettlement implements Settlement {
   readonly kind: 'local' | 'testnet';
+  get blockSec(): number {
+    return Math.max(1, (this.world.blockMs ?? 12_000) / 1000);
+  }
+
   get beaconMarginSec(): number {
     return this.world.beaconMarginSec;
   }
@@ -319,6 +326,7 @@ export class EvmSettlement implements Settlement {
   private readonly abi: Abi;
   private readonly lanes = new Map<string, Promise<unknown>>();
   private clockMs: number;
+  private readonly readRetryMs: readonly number[];
   private domainSeparator: Hex32 | null = null;
   private readonly balanceCache = new Map<string, { at: number; value: bigint; floor: bigint }>();
   private dirty = new Set<Hex32>();
@@ -343,6 +351,7 @@ export class EvmSettlement implements Settlement {
     const start = Date.parse(genesis.start);
     if (!Number.isFinite(start) || start % 1000 !== 0) throw new RangeError(`genesis start ${genesis.start} must be a whole-second timestamp`);
     this.clockMs = start;
+    this.readRetryMs = (world.blockMs ?? 12_000) < 2_000 ? FAST_RECEIPT_READ_RETRY_MS : RECEIPT_READ_RETRY_MS;
     this.domain = holdbackDomain(world.chainId, world.deployment.rules);
     this.token = lc(world.deployment.token);
     if (lc(genesis.token) !== this.token) throw new RangeError(`genesis token ${genesis.token} is not the deployed token ${this.token} (ADR-0025: token identifiers are addresses)`);
@@ -497,7 +506,7 @@ export class EvmSettlement implements Settlement {
     for (let tries = 0; ; tries++) {
       const last = await read().then((value) => ({ value }), (error: unknown) => ({ error }));
       if ('value' in last && settled(last.value)) return last.value;
-      const ms = RECEIPT_READ_RETRY_MS[tries];
+      const ms = this.readRetryMs[tries];
       if (ms === undefined || Date.now() + ms > deadline) {
         if ('error' in last) throw last.error;
         return last.value;
@@ -1257,10 +1266,15 @@ export class EvmSettlement implements Settlement {
     if (!event) return null;
     const { token, fromBlock } = this.world.deployment;
     const latest = await this.world.publicClient.getBlockNumber();
-    const span = BigInt(Math.min(50_000, Math.ceil(Math.max(0, Date.parse(this.now()) - Date.parse(since)) / 12_000) + 50));
+    const blockMs = this.world.blockMs ?? 12_000;
+    const elapsed = Math.max(0, Date.parse(this.now()) - Date.parse(since));
+    const span = BigInt(Math.min(FEE_SEARCH_MS / blockMs, Math.ceil(elapsed / blockMs) + FEE_SEARCH_SLACK_MS / blockMs));
     const from = this.wall && latest - span > fromBlock ? latest - span : fromBlock;
-    const used = await this.world.publicClient.getLogs({ address: token, event, args: { authorizer: getAddress(fee.from), nonce: fee.nonce }, fromBlock: from, toBlock: latest });
-    const at = used[0];
+    let at: { transactionHash: Hex | null; logIndex: number | null } | undefined;
+    for (let end = latest; !at && end >= from; end -= LOG_RANGE) {
+      const start = end - LOG_RANGE + 1n > from ? end - LOG_RANGE + 1n : from;
+      [at] = await halving(start, end, (a, b) => this.world.publicClient.getLogs({ address: token, event, args: { authorizer: getAddress(fee.from), nonce: fee.nonce }, fromBlock: a, toBlock: b }));
+    }
     if (!at) return false;
     const receipt = await this.world.publicClient.getTransactionReceipt({ hash: at.transactionHash! });
     const next = receipt.logs.find((l) => l.logIndex === at.logIndex! + 1);
@@ -2267,7 +2281,7 @@ export class EvmSettlement implements Settlement {
       }
       if (this.joined(book, want)) return 'joined';
       if (book.behind) return refuse('invalid_state', this.lag(id)!);
-      const ms = RECEIPT_READ_RETRY_MS[tries];
+      const ms = this.readRetryMs[tries];
       if (ms === undefined || Date.now() + ms > deadline) return kept;
       if (this.wall) await sleep(ms);
     }

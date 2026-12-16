@@ -46,7 +46,6 @@ const rankOf = (d: { stage: string }) => STAGES.indexOf(d.stage as (typeof STAGE
 const FUNDED_ON_CHAIN = /the contract holds this deal \w+: it was funded/;
 
 const BACKOFF = {
-  early: { first: 12_000, max: 300_000 },
   refused: { first: 60_000, max: 3_600_000 },
   failed: { first: 30_000, max: 900_000 },
   reverted: { first: 3_600_000, max: 86_400_000 },
@@ -102,12 +101,14 @@ export class OperatorTimeouts {
   private pausedUntil = 0;
   private pauses = 0;
   private readonly grace: number;
+  private readonly early: { first: number; max: number };
 
   constructor(
     private readonly evm: EvmSettlement,
     private readonly o: OperatorTimeoutsOptions,
   ) {
     this.grace = o.graceMs ?? GRACE_MS;
+    this.early = { first: Math.max(1_000, evm.world.blockMs ?? 12_000), max: 300_000 };
   }
 
   private now(): number {
@@ -219,7 +220,7 @@ export class OperatorTimeouts {
         if (why !== null) {
           report.refused.push({ commitmentId: id, kind: c.kind, detail: `contract revert ${why} at block ${block}` });
           if (why === 'WrongStage') await this.resync(id);
-          this.backOff(w, now, why === 'TooEarly' ? BACKOFF.early : BACKOFF.refused);
+          this.backOff(w, now, why === 'TooEarly' ? this.early : BACKOFF.refused);
           continue;
         }
         chain.saw?.(block);
@@ -270,7 +271,7 @@ export class OperatorTimeouts {
       report.reads++;
       const d = await this.dealAt(id, block);
       if (rankOf(d) < rankOf(behind)) {
-        this.backOff(w, now, BACKOFF.early);
+        this.backOff(w, now, this.early);
         report.deferred++;
         return null;
       }

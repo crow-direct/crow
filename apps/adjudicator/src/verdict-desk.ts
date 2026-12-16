@@ -6,6 +6,7 @@ import {
   ok,
   openVerdictTerms,
   parseVerdictPost,
+  readVerdictPost,
   parseVerdictReadHeader,
   problem,
   sealJudgment,
@@ -190,7 +191,7 @@ export class VerdictDesk {
   }
 
   async post(raw: unknown, admit: Admit = free): Promise<Result<VerdictReceipt, VerdictProblem>> {
-    const parsed = parseVerdictPost(raw);
+    const parsed = readVerdictPost(raw);
     if (!parsed.ok) return parsed;
     const p = parsed.value;
     if (p.terms.adjudicator.toLowerCase() !== this.address) return no('not_your_turn', `these terms name adjudicator ${p.terms.adjudicator}; this service judges as ${this.address}. Send them to the adjudicator they name`);
@@ -204,6 +205,8 @@ export class VerdictDesk {
       } catch (e) {
         return no('adjudicator_unavailable', `${this.#cfg.name} could not read its record of these terms (${errorClass(e)}); nothing was judged, send the same request again`);
       }
+      const fresh = row ? parsed : parseVerdictPost(raw);
+      if (!fresh.ok) return fresh;
       return p.work ? this.#work(id, p, p.work, row, admit) : this.#terms(id, p, row, admit);
     });
   }

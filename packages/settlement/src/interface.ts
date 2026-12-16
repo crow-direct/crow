@@ -80,6 +80,7 @@ export interface StateOptions {
 export interface Settlement {
   readonly kind: 'sim' | 'local' | 'testnet';
   readonly beaconMarginSec?: number;
+  readonly blockSec?: number;
   submit(submission: Submission, options?: SubmitOptions): Promise<SubmitResult>;
   validate(submission: DryRunSubmission): Promise<SubmitResult>;
   trigger(commitmentId: Hex32, timeout: TimeoutKind, options?: SubmitOptions): Promise<SubmitResult>;
