@@ -14,7 +14,6 @@ import {
   parseAnyCommitment,
   // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the appeals route parses one to refuse it.
   parseAppeal,
-  parseDelivery,
   parseDisclosure,
   parseMessage,
   PHASE_ONE_NO_APPEAL,
@@ -64,6 +63,7 @@ import { amountText, operatorFeeText, prepare, PrepareError, refusedCheckNotices
 import { firstStored, MAX_REGISTRATION_BYTES, register, RegistrationError, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
+import { deliveryIn } from './delivery-reader.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
@@ -273,7 +273,7 @@ function checkShape(op: Operation): void {
       message(op.message, 'FundingAuthorization');
       return;
     case 'deliver':
-      parsed(parseDelivery(op.delivery));
+      parsed(deliveryIn(op.delivery));
       return;
     case 'early_accept':
       message(op.message, 'EarlyAccept');
@@ -283,7 +283,7 @@ function checkShape(op: Operation): void {
       return;
     case 'settle':
       message(op.message, 'MutualSettlement');
-      if (op.delivery) parsed(parseDelivery(op.delivery), 'delivery');
+      if (op.delivery) parsed(deliveryIn(op.delivery), 'delivery');
       return;
     case 'trigger':
       return;
@@ -1214,8 +1214,8 @@ export class Operator {
     if (ctx.method === 'GET') {
       this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
       const { viewer } = await this.listViewerOf(ctx);
-      const page = paginate(await inbox!.list(viewer, this.inboxNow()), (r) => r.seq, ctx.url.searchParams);
-      return this.send(ctx, this.ok({ items: page.items.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.nextCursor }));
+      const page = await inbox!.page(viewer, this.inboxNow(), pageWindow(ctx.url.searchParams));
+      return this.send(ctx, this.ok({ items: page.rows.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.next === null ? null : encodeCursor(page.next) }));
     }
     if (ctx.method !== 'POST') fail('not_found', `no route ${ctx.method} ${ctx.url.pathname}`);
     const budget = this.o.rateLimit?.writes ?? 0;

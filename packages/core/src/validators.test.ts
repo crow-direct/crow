@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
-import { UNTRUSTED } from './parse.js';
+import { holdbackDomain, requestId, typedDataOf } from './eip712.js';
+import { parseCommitment, parseDelivery, parseMessage, readCommitment, readDelivery, UNTRUSTED } from './parse.js';
+import { parseSignedVerdict, parseVerdictPost, parseVerdictReceipt, parseVerdictTerms, parseVerdictView, readSignedVerdict, readVerdictPost, readVerdictReceipt, readVerdictTerms, readVerdictView } from './signed-verdict.js';
 import { messageTypes, schemaFiles, termsBodiesSource, UNTRUSTED_KEYWORD, validatorsSource } from './validators-codegen.js';
 import { plainValidators, signedTimestamp, signedValidators, type SchemaValidator } from './validators.js';
 
@@ -124,6 +126,78 @@ describe('the precompiled validators', () => {
       expect(refused).toBeGreaterThan(all.length / 2);
     });
   }
+
+  it.each([
+    ['2026-12-09T10:30:00Z', true],
+    ['2026-12-09T10:30:00.0Z', true],
+    ['2026-12-09T10:30:00.000Z', true],
+    ['2026-12-09T10:30:00+01:00', true],
+    ['2026-12-09T10:30:00-00:00', true],
+    ['2028-02-29T23:59:59Z', true],
+    ['2026-12-31T23:59:59-23:59', true],
+    ['9999-12-31T23:59:59Z', true],
+    ['2026-02-29T00:00:00Z', false],
+    ['2026-02-30T00:00:00.000Z', false],
+    ['2026-04-31T00:00:00+02:00', false],
+    ['2100-02-29T00:00:00Z', false],
+    ['2026-12-32T00:00:00Z', false],
+    ['2026-13-01T00:00:00Z', false],
+    ['2026-00-10T00:00:00Z', false],
+    ['2026-12-09T24:00:00Z', false],
+    ['2026-12-09T23:59:60Z', false],
+    ['2026-12-09T10:30:00.0001Z', false],
+    [`2026-12-09T10:30:00.${'0'.repeat(20)}1Z`, false],
+    ['2026-12-09T10:30:00.001Z', false],
+    ['2026-12-09t10:30:00z', false],
+    ['2026-12-09 10:30:00Z', false],
+    ['1969-12-31T23:59:59Z', false],
+  ])('signed timestamp %s: %s (crow#1255)', (t, ok) => {
+    const request = JSON.parse(readFileSync(new URL('messages.request.example.json', EXAMPLES), 'utf8')) as Record<string, unknown>;
+    expect([signedTimestamp(t), parseMessage({ ...request, expiresAt: t }).ok]).toEqual([ok, ok]);
+    if (!ok) return;
+    expect(Number(typedDataOf({ ...request, expiresAt: t } as never).message['expiresAt'])).toBe(Date.parse(t) / 1000);
+  });
+
+  it('still hashes a stored message whose date does not exist, to the second it was signed for (crow#1255)', () => {
+    const request = JSON.parse(readFileSync(new URL('messages.request.example.json', EXAMPLES), 'utf8')) as Record<string, unknown>;
+    const id = (expiresAt: string) => requestId(holdbackDomain(31337), { ...request, expiresAt } as never);
+    expect(id('2026-02-29T00:00:00Z')).toBe(id('2026-03-01T00:00:00Z'));
+  });
+
+  const commitment = JSON.parse(readFileSync(new URL('commitment.example.json', EXAMPLES), 'utf8')) as Record<string, unknown> & { timing: Record<string, unknown>; deliverable: Record<string, unknown> };
+  const withTime = (fallbackBy: string) => ({ ...commitment, timing: { ...commitment.timing, fallbackBy } });
+
+  it('reads a stored date that does not exist, and gives the message back as it was signed (crow#1255)', () => {
+    const stored = withTime('2027-02-29T00:00:00Z');
+    expect(parseCommitment(stored).ok).toBe(false);
+    expect(readCommitment(stored)).toEqual({ ok: true, value: stored });
+    for (const bad of ['2027-02-32T00:00:00Z', '2027-02-28T00:00:00.5Z', '2027-02-28', '1969-12-31T00:00:00Z']) expect(readCommitment(withTime(bad)).ok, bad).toBe(false);
+    expect(readCommitment({ ...stored, extra: 1 }).ok).toBe(false);
+  });
+
+  it('attack.stored-reader-skips-a-limit: a stored message meets every other rule of the schema (crow#1255)', () => {
+    const description = `2027-03-01T00:00:00.${'0'.repeat(5_000)}Z`;
+    for (const read of [parseCommitment, readCommitment]) expect(read({ ...commitment, deliverable: { ...commitment.deliverable, description } }).ok).toBe(false);
+  });
+
+  it('attack.last-second-of-9999: a stored message is read whenever a new one is taken (crow#1255)', () => {
+    for (const read of [parseCommitment, readCommitment]) expect(read(withTime('9999-12-31T23:59:59-00:01')).ok).toBe(true);
+  });
+
+  it.each([
+    ['delivery', 'delivery.example.json', parseDelivery, readDelivery],
+    ['signed verdict request', null, parseVerdictPost, readVerdictPost],
+    ['verdict terms', null, parseVerdictTerms, readVerdictTerms],
+    ['verdict receipt', null, parseVerdictReceipt, readVerdictReceipt],
+    ['verdict view', null, parseVerdictView, readVerdictView],
+    ['signed verdict', null, parseSignedVerdict, readSignedVerdict],
+  ])('a stored %s has a reader of its own, with the same schema (crow#1255)', (_name, example, parse, read) => {
+    expect(read).not.toBe(parse);
+    expect(read({})).toEqual(parse({}));
+    if (example === null) return;
+    const d = { ...(JSON.parse(readFileSync(new URL(example, EXAMPLES), 'utf8')) as object), submittedAt: '2026-02-30T00:00:00Z' };
+    expect([parse(d).ok, read(d).ok]).toEqual([false, true]);
+  });
 
   it('read date-time differently in the two sets, as before', () => {
     const t = '2026-11-06T12:00:00.500Z';

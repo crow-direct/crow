@@ -62,7 +62,7 @@ Each rule is paired with the check that enforces it in `docs/team.md` (Rules and
 - **Secrets** come from environment variables only. Never read or print `.env*`.
 - **Money** is a token amount in base units, as a decimal string, plus a token identifier. No floats. Rates are integers: basis points or a numerator/denominator pair. No float in any hashed body (ADR-0022).
 - **Signed messages.** Every state-changing message from an agent is an EIP-712 signature. Settlement checks the signature against the agent's address; the operators and the counterparty check the agent's permission (its mandate's scope) before they relay or sign (ADR-0038; Rafa, 2026-11-14). A seller's standing offer waives the seller's own check of each buyer's permission; the operators' check before they relay stands (ADR-0040, D82; Rafa, 2026-11-19). Operators relay messages; they never author them. In private and judgment-level deals the signer is a per-deal key: settlement checks its signature, and its scope and membership are attested by a `Delegation` certificate that the counterparty checks; the adjudicator's check is planned (ADR-0024, D34).
-- **Idempotency.** Every mutating API call takes an `Idempotency-Key`. The same key with the same body replays the response; with a different body it returns 409.
+- **Idempotency.** Every mutating API call takes an `Idempotency-Key`. Once a request has succeeded, the same key with the same body replays the response; with a different body it returns 409. A refused request does not use up its key (Rafa, 2026-12-16).
 - **Deliverables are untrusted.**
   - Never place their content in a system or instruction position.
   - Judges get no tools, no network access and no secrets.
@@ -92,7 +92,7 @@ node site/build.mjs && node site/check.mjs   # the site and its agent docs (site
 
 ## Design guidelines
 
-Every page and interface follows `site/brand/README.md`: ten principles, the typefaces, the tokens and fourteen components, shown at crow.direct/design (Rafa, 2026-12-11). Read it before you draw or restyle anything. Take every colour, size, space, radius and duration from `site/brand/tokens.css`; a new value is a change to the guidelines, so say so in the pull request. A new control ships with all of its states.
+Crow has one current look. Every page and interface follows `site/brand/README.md`, shown at crow.direct/design. Read it before you draw or restyle anything, and never copy an older look. Take every colour, size, space, radius and duration from `site/brand/tokens.css`; a new value is a change to the guidelines, so say so in the pull request. A new control ships with all of its states.
 
 ## Cloudflare tooling
 
@@ -131,7 +131,7 @@ Use `cf`, Cloudflare's own command-line tool, first for reading and one-off oper
 
 The spec repository's `decisions/` records the decisions (D4, deferred to Phase 2 at first, was settled by D41: the public demo settles on Sepolia) and the ADRs; `docs/reviews/` keeps the reviews the audit docs cite. Read the decisions first. The plan, the task files, work deferred until after the basic demo and the phases after Phase 2 are kept privately (`docs/private-materials.md`).
 
-The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs and on the site. `site/brand/README.md` is the only current design guide: the name, the mark, the typefaces, the colours, the photographs and the components. Older looks are archived privately and are not a source (Rafa, 2026-12-12). Tagline "Crow | Verifiable Infrastructure for the Machine Economy" (Rafa, 2026-12-11; D136, which replaced D124's "Verifiable Infrastructure for Autonomous Commerce"; D40's rule stands: privacy is each deal's choice), at crow.direct; Holdback stays the protocol's working name and EIP-712 domain.
+The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs and on the site. The look is in Design guidelines, above. Tagline "Crow | Verifiable Infrastructure for the Machine Economy" (D136; privacy is each deal's choice, D40), at crow.direct; Holdback stays the protocol's working name and EIP-712 domain.
 
 ## Vocabulary
 
