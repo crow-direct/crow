@@ -1,0 +1,99 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { crestAbi, encode, verify, viem, type J } from './holdback.ts';
+import { VaultBuyer, type Hex } from './vault-buyer.ts';
+
+const USAGE = `Only your principal can pay for work the adjudicator rejected, or agree a split with the seller. These commands ask for it.
+  vault-buy pay-rejected <commitment ID>                          prints an approval link for your principal
+  vault-buy split <commitment ID> <base units to the seller>      writes the split for the seller to sign: split-<commitment ID>.json
+  vault-buy split <commitment ID> <the file the seller signed>    prints an approval link for your principal
+  vault-buy send-approved <commitment ID>                         sends what your principal approved, if the page could not
+Run them with node --env-file=buy.env. Then follow the deal with vault-buy resume <commitment ID>.`;
+
+const APPROVE = (process.env['CROW_APPROVE'] || 'https://approve.crow.direct').replace(/\/+$/, '');
+const LATEST_SEC = 7200;
+const fail = (why: string, code = 2): never => { console.error(why.replace(/[^\x20-\x7e\n]/g, '?').slice(0, 1200)); process.exit(code); };
+const env = (k: string): string => process.env[k] || fail(`${k} is not set: run with --env-file=buy.env`);
+const [cmd, idRaw, what] = process.argv.slice(2);
+if (idRaw === '--help' || !/^0x[0-9a-fA-F]{64}$/.test(idRaw ?? '')) fail(USAGE, idRaw === '--help' ? 0 : 2);
+const id = idRaw!.toLowerCase() as Hex;
+
+const v = await viem();
+const { typedOf, freshNonce, latestDelivery } = await verify();
+const keyFile = JSON.parse(readFileSync(env('CREST_KEY_FILE'), 'utf8')) as { privateKey: Hex };
+const account = v.accounts.privateKeyToAccount(keyFile.privateKey);
+const vault = env('CREST_VAULT').toLowerCase();
+const module = env('CREST_MODULE').toLowerCase();
+const operators = env('HOLDBACK_OPERATORS').split(',').map((s) => s.trim()).filter(Boolean);
+const MODULE = crestAbi('HoldbackModule');
+const chainId = await v.createPublicClient({ transport: v.http(env('CREST_RPC')) }).getChainId();
+if (chainId !== 84532 && chainId !== 31337) fail(`CREST_RPC answers chain ${chainId}: only Base Sepolia or a local chain`);
+const dealSecret = (JSON.parse(readFileSync(env('CREST_DEAL_KEY_FILE'), 'utf8')) as { encryptionSecretKey: string }).encryptionSecretKey;
+const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey, dealSecret, store: env('CREST_STORE'), expect: {}, moduleAbi: MODULE, log: (l) => console.error(l) });
+const { agent } = await vb.connect();
+const askFile = join(process.cwd(), `approval-${id}.json`);
+const splitFile = join(process.cwd(), `split-${id}.json`);
+
+async function standing(): Promise<{ terms: J; posted: J; until: number }> {
+  const state = (await agent.trusted(`/v1/commitments/${id}`, (x: J) => ({ is: x.escrowState, ends: x.deadlines?.rejectGraceEndsAt ?? null }))) as J;
+  if (state.is !== 'Rejected') fail(`the deal is ${state.is}, not Rejected: there is nothing to ask for`, 3);
+  const until = Math.min(Math.floor(Date.parse(String(state.ends)) / 1000), Math.floor(Date.now() / 1000) + LATEST_SEC);
+  const { id: _id, signatures: _s, ...terms } = await vb.contract(id); // eslint-disable-line @typescript-eslint/no-unused-vars
+  const posted = await agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x: J) => latestDelivery(x.items));
+  return { terms, posted, until };
+}
+const iso = (s: number) => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
+
+async function ask(message: J, extra: Record<string, string>): Promise<void> {
+  const until = Math.floor(Date.parse(message.expiresAt) / 1000);
+  const agentSig = await account.signTypedData(typedOf(message.type, message, agent.domain));
+  writeFileSync(askFile, `${JSON.stringify({ message, agentSig, ...extra })}\n`, { mode: 0o600 });
+  const query = new URLSearchParams({ action: message.type === 'EarlyAccept' ? 'pay-rejected' : 'split-rejected', vault, deal: id, nonce: message.nonce, until: String(until), agentSig, ...extra }).toString();
+  const expiresAt = until;
+  const signature = await account.signMessage({ message: `Crow request\n${query}\nexpires ${expiresAt}` });
+  const res = await fetch(`${APPROVE}/requests`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, agent: account.address, expiresAt, signature }), signal: AbortSignal.timeout(60_000) });
+  const out = (await res.json().catch(() => ({}))) as J;
+  if (!res.ok) fail(`${APPROVE} answered ${res.status}: ${String(out?.detail ?? '')}`, 1);
+  if (!String(out.url ?? '').startsWith(`${APPROVE}/a/`)) fail(`${APPROVE} answered no link on its own origin: nothing to send`, 1);
+  console.log(JSON.stringify({ sentence: out.sentence, url: out.url, expiresAt: out.expiresAt, decideBy: message.expiresAt, next: `Send your principal the link with the hand-off block, then run vault-buy resume ${id}. If they do nothing, the price comes back to the vault.` }));
+}
+
+if (cmd === 'pay-rejected') {
+  const { posted, until } = await standing();
+  await ask({ type: 'EarlyAccept', commitmentId: id, buyer: vault, attempt: Number(posted.attempt), deliveryHash: String(posted.deliveryHash).toLowerCase(), afterReject: true, nonce: freshNonce(), expiresAt: iso(until) }, {});
+} else if (cmd === 'split' && /^[1-9][0-9]{0,29}$/.test(what ?? '')) {
+  const { terms, posted, until } = await standing();
+  const price = BigInt(terms.price.amount), toSeller = BigInt(what!);
+  if (toSeller >= price) fail(`the seller's share must be below the price, ${price} base units`);
+  const pay = (to: string, amount: bigint) => ({ to: to.toLowerCase(), amount: { token: terms.price.token, amount: amount.toString() } });
+  const message = { type: 'MutualSettlement', commitmentId: id, deliveryHash: String(posted.deliveryHash).toLowerCase(), payouts: [pay(terms.sellerPayoutAddress, toSeller), pay(terms.buyerPaymentAddress, price - toSeller)], releaseKey: true, afterReject: true, nonce: freshNonce(), expiresAt: iso(until) };
+  writeFileSync(splitFile, `${JSON.stringify({ ...message, buyerSignature: null, sellerSignature: null }, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify({ forTheSeller: splitFile, next: `Ask the seller to sign this settlement and fill in sellerSignature. Then run vault-buy split ${id} <the signed file> before ${message.expiresAt}.` }));
+} else if (cmd === 'split' && what && existsSync(what)) {
+  const { buyerSignature: _b, sellerSignature, ...message } = JSON.parse(readFileSync(what, 'utf8')) as J; // eslint-disable-line @typescript-eslint/no-unused-vars
+  if (!/^0x[0-9a-fA-F]{130}$/.test(String(sellerSignature)) || message.type !== 'MutualSettlement' || String(message.commitmentId).toLowerCase() !== id) fail('that file is not this deal\'s split with the seller\'s signature');
+  const { terms } = await standing();
+  const share = message.payouts.find((p: J) => String(p.to).toLowerCase() === String(terms.sellerPayoutAddress).toLowerCase());
+  await ask(message, { toSeller: String(share?.amount?.amount ?? ''), sellerSig: String(sellerSignature) });
+} else if (cmd === 'send-approved') {
+  if (!existsSync(askFile)) fail(`no ${askFile}: ask your principal first`);
+  const saved = JSON.parse(readFileSync(askFile, 'utf8')) as J;
+  const enc = await encode();
+  const accept = saved.message.type === 'EarlyAccept';
+  const view = accept ? enc.earlyAcceptView({ ...saved.message, signature: '0x' }) : enc.mutualView({ ...saved.message, buyerSignature: '0x', sellerSignature: '0x' });
+  const data = v.encodeFunctionData({ abi: MODULE, functionName: accept ? 'principalAcceptMessage' : 'principalMutualMessage', args: [id, vault, view] });
+  const signature = v.encodeAbiParameters([{ type: 'address' }, { type: 'bytes' }, { type: 'bytes' }], [module, data, saved.agentSig]);
+  const body = accept ? { ...saved.message, signature } : { ...saved.message, buyerSignature: signature, sellerSignature: saved.sellerSig };
+  const key = randomBytes(16).toString('hex');
+  const tried: string[] = [];
+  for (const api of operators) {
+    const res = await fetch(`${api}/v1/commitments/${id}/${accept ? 'accept' : 'settlements'}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) }).catch((e: Error) => e);
+    if (res instanceof Error) { tried.push(res.message); continue; }
+    const out = (await res.json().catch(() => ({}))) as J;
+    if (res.ok) { console.log(JSON.stringify({ sent: true, escrowState: out.escrowState })); process.exit(0); }
+    tried.push(`${new URL(api).host} ${res.status} ${String(out?.detail ?? '').slice(0, 300)}`);
+  }
+  fail(`no operator took it. It needs your principal's approval first.\n${tried.join('\n')}`, 5);
+} else fail(USAGE);
+process.exit(0);

@@ -11,7 +11,8 @@ import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type 
 import { cleanLabel } from './labels.ts';
 import { homeAt, type Pages } from './pages.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
-import { checkLink, checkRequest, knownSellers } from './request.ts';
+import { readRejected, sendRelay, type RejectedDeal } from './rejected.ts';
+import { checkLink, checkRequest, knownSellers, type CheckedLink } from './request.ts';
 import { FundGate, gateCheckout, UNSIGNED_FUND } from './fund-gate.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
 import { b64urlToBytes } from './webauthn.ts';
@@ -217,6 +218,18 @@ export async function createApp(input: AppInput): Promise<Handler> {
       }),
   };
 
+  const operators = (env['RAMP_DISCOVERY'] ?? '').split(',').map((u) => u.trim()).filter(Boolean).map((u) => new URL(u).origin);
+  const rejectedDeal = async (c: CheckedLink, asker?: string): Promise<RejectedDeal> => {
+    if (operators.length < 2 || !paymentModule) throw new RangeError('This server cannot read purchases, so it cannot approve this.');
+    const { chainId, rules } = await owner.rules();
+    const found = await readRejected(c.ask!, {
+      operators, domain: { name: 'Holdback', version: '0.9', chainId, verifyingContract: rules.toLowerCase() as Hex }, module: paymentModule as Address, token,
+      openDeal: (vault, deal) => owner.openDeal(vault, deal), signsFor: (vault, who, grant) => owner.signsFor(vault, who, grant),
+    });
+    if (asker !== undefined && found.agent.toLowerCase() !== asker.toLowerCase()) throw new RangeError('This request was not signed by the agent that bought this. Nothing can be paid here.');
+    return found;
+  };
+
   const originOf = (req: Request): string => {
     if (fixedOrigin) return fixedOrigin;
     const url = new URL(req.url);
@@ -266,6 +279,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const c = checkLink(new URLSearchParams(query));
         if (c.action === 'setup' && c.request!.agent.toLowerCase() !== agent.toLowerCase()) throw new RangeError('A setup request must name your own address as agent=.');
         if (c.action !== 'setup' && !(await owner.holdsBudget(c.vault!, agent as Address))) throw new RangeError('You hold no budget in that vault, so you cannot request changes to it.');
+        if (c.ask) await rejectedDeal(c, agent);
         const opened = await book.open({ query, agent: agent as Address, expiresAt: Number(input['expiresAt']), signature: str(input['signature'], 'signature') as Hex });
         return send(201, { sentence: showCode(opened.code), url: `${origin}/a/${opened.code}`, typeAt: `${origin}/a`, expiresAt: opened.expiresAt, ...(c.action === 'setup' ? { vaultName: c.request!.vaultName } : {}), ...(c.warnings.length ? { warnings: c.warnings } : {}) });
       }
@@ -293,6 +307,11 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const src = queryFrom(input, client);
         await freshSellers();
         const checked = checkLink(new URLSearchParams(src.query));
+        if (checked.ask) {
+          if (!src.code) throw new RangeError('This link works only with your agent\'s five-word code. Ask your agent for a new one.');
+          checked.rejected = (await rejectedDeal(checked, book.get(src.code)!.agent)).view;
+          delete checked.ask;
+        }
         const ownerPasskey = checked.action === 'fund' && (await fundGate.ownerOf(checked.vault!)) !== null;
         if (ownerPasskey && !src.code) throw new RangeError(UNSIGNED_FUND);
         if (!src.code) return send(200, checked);
@@ -316,7 +335,19 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (c.action === 'withdraw') act = { kind: 'withdraw', usd: c.usd! };
         else if (c.action === 'limits') act = { kind: 'limits', grant: BigInt(c.grant!), ...c.limits };
         else if (c.action === 'budget') act = { kind: 'budget', agent: c.agent!, close: c.close === true, sellers: c.add ?? [], ...(c.rules ? { rules: c.rules } : {}), ...(c.from ? { from: BigInt(c.from) } : {}), ...(c.limits ? { limits: c.limits as { perPurchase: string; perDay: string; total: string; days: string } } : {}) };
-        else if (c.action === 'sellers') act = { kind: 'sellers', grant: BigInt(c.grant!), add: c.add ?? [], remove: c.remove ?? [] };
+        else if (c.ask) {
+          if (!src.code) throw new RangeError('This link works only with your agent\'s five-word code. Ask your agent for a new one.');
+          const { view, approval, relay, toSeller } = await rejectedDeal(c, book.get(src.code)!.agent);
+          const until = new Date(view.decideBy * 1000).toUTCString().slice(5, 22);
+          act = {
+            kind: 'rejected', approval, relay, baseUnits: toSeller,
+            display: [
+              view.kind === 'pay' ? `Pay the seller ${view.toSeller} for work the judges rejected` : `Split ${view.price} for rejected work: ${view.toSeller} to the seller, ${view.toVault} back to you`,
+              `What was ordered: “${view.ordered}”`,
+              `Only for this purchase, once, and only until ${until} UTC`,
+            ],
+          };
+        } else if (c.action === 'sellers') act = { kind: 'sellers', grant: BigInt(c.grant!), add: c.add ?? [], remove: c.remove ?? [] };
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause', ...(c.action === 'claim' ? { claim: true as const } : {}) };
         const account = await owner.principalOf(c.vault);
         const prepared = await owner.prepare(account, c.vault, act);
@@ -446,6 +477,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (fundUsd && (await fundGate.ownerOf(done.vault).catch(() => null))) out['fundTicket'] = fundGate.ticket(done.vault, fundUsd);
         if (done.agent) out['agent'] = done.agent;
         if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
+        if (done.action.kind === 'rejected') {
+          const sent = await sendRelay(done.action.relay, operators, `owner-${hash.slice(2)}`);
+          out['payment'] = sent ? 'sent' : 'waiting';
+        }
         if (done.action.kind === 'withdraw') {
           const source = refundable(store, done.vault, done.baseUnits);
           if (!source) {

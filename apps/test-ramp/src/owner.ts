@@ -4,6 +4,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
 import { chainGuard } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT, usdToCents } from './money.ts';
+import type { Relay } from './rejected.ts';
 import { sellerLines, type SetupRequest } from './request.ts';
 import { ownerBytes, wrapSignature, type Assertion } from './webauthn.ts';
 
@@ -42,8 +43,11 @@ const VAULT_ABI = parseAbi([
   'function pendingPrincipal() view returns (address)',
   'function setModule(address module, address payee, bytes note)',
   'function payeeOf(address module) view returns (address)',
+  'struct Open { uint256 grant; uint128 amount; address module; }',
+  'function getOpen(bytes32 commitment) view returns (Open)',
+  'function signsFor(address who, uint256 id) view returns (bool)',
 ]);
-const MODULE_ABI = parseAbi(['function payee() view returns (address)']);
+const MODULE_ABI = parseAbi(['function payee() view returns (address)', 'function RULES() view returns (address)']);
 const ALLOW_LIST_ABI = parseAbi(['function set(address vault, uint256 grant, bytes32 counterparty, bool ok, bytes note)']);
 const VAULT_CREATED = parseAbiItem('event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)');
 const LOG_SPAN = 49_000n;
@@ -65,7 +69,8 @@ export type Action =
   | { kind: 'limits'; grant: bigint; perPurchase?: string; perDay?: string; total?: string; days?: string }
   | { kind: 'pause'; grant: bigint; paused: boolean; claim?: true }
   | { kind: 'budget'; agent: Address; rules?: Hex; from?: bigint; limits?: { perPurchase: string; perDay: string; total: string; days: string }; close: boolean; sellers: string[] }
-  | { kind: 'sellers'; grant: bigint; add: string[]; remove: string[] };
+  | { kind: 'sellers'; grant: bigint; add: string[]; remove: string[] }
+  | { kind: 'rejected'; approval: Hex; display: string[]; baseUnits: bigint; relay: Relay };
 
 type Call = { target: Address; value: bigint; data: Hex };
 
@@ -170,6 +175,9 @@ export interface OwnerChain {
   gasAllowed(agent: Address): boolean;
   allowGas(agent: Address): void;
   forget(hash: Hex): void;
+  openDeal(vault: Address, deal: Hex): Promise<{ grant: bigint; module: Address }>;
+  signsFor(vault: Address, who: Address, grant: bigint): Promise<boolean>;
+  rules(): Promise<{ chainId: number; rules: Address }>;
 }
 
 export interface WalletReads {
@@ -504,6 +512,11 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         for (const e of action.remove) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), false, '0x'] }) });
         if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}:`, ...action.add.flatMap((e) => sellerLines(e)));
         if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}:`, ...action.remove.flatMap((e) => sellerLines(e)));
+      } else if (action.kind === 'rejected') {
+        if (!cfg.module) throw new RangeError('This server has no payment module, so it cannot approve this.');
+        extra = [{ target: cfg.module, value: 0n, data: action.approval }];
+        baseUnits = action.baseUnits;
+        display = action.display;
       } else {
         throw new RangeError('Setup goes through its own request.');
       }
@@ -609,6 +622,18 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         });
       }
       return out;
+    },
+
+    async openDeal(vault, deal) {
+      if (!(await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'isVault', args: [vault] }).catch(() => false))) throw new RangeError('That address is not a Crow Vault on the test network.');
+      return reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getOpen', args: [deal] });
+    },
+
+    signsFor: (vault, who, grant) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'signsFor', args: [who, grant] }),
+
+    async rules() {
+      if (!cfg.module) throw new RangeError('This server has no payment module.');
+      return { chainId, rules: await reader.readContract({ address: cfg.module, abi: MODULE_ABI, functionName: 'RULES' }) };
     },
 
     gasAllowed: (agent) => agents.has(agent.toLowerCase()),

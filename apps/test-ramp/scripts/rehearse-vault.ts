@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Address, Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
-import { pinOf } from '../../../examples/verify.ts';
+import { pinOf, typedOf } from '../../../examples/verify.ts';
 import { GAS_HELPER, startWorld } from '../../../vault/client/agents/world.ts';
 import { VAULT_ABI } from '../../../vault/client/agents/principal.ts';
 import { createApp } from '../src/app.ts';
@@ -99,7 +99,7 @@ async function rehearse(): Promise<void> {
   closers.push(() => page.close());
   const contracts = { RAMP_FACTORY: w.factory, RAMP_TOKEN: w.token, RAMP_MODULE: w.module, RAMP_ALLOW_LIST: w.allowList, RAMP_FACTORY_FROM_BLOCK: String(firstBlock - 60) };
   app.handle = await createApp({
-    env: { ...contracts, STRIPE_SECRET_KEY: 'sk_test_rehearsal', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_HELPER, RAMP_ORIGIN: page.origin },
+    env: { ...contracts, STRIPE_SECRET_KEY: 'sk_test_rehearsal', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_HELPER, RAMP_ORIGIN: page.origin, RAMP_DISCOVERY: w.operators.map((o) => `${o}/.well-known/holdback.json`).join(',') },
     pages: { home: HOME_PAGE, request: REQUEST_PAGE },
     store: memoryStore(),
     vaultIndex: { initial: [], save: () => {} },
@@ -150,6 +150,7 @@ async function rehearse(): Promise<void> {
   const demo = (await (await realFetch(`${w.operators[0]}/.well-known/holdback.json`)).json() as J).demo;
   const role = (r: string): string => demo.adjudicators.find((a: J) => a.role === r).address;
   let price = 40n * USD;
+  let graceSec = GRACE_SEC;
   const offers: J[] = [];
   const shop = await serve(async (req) => {
     const q = (await req.json()) as J;
@@ -158,7 +159,7 @@ async function rehearse(): Promise<void> {
       buyer: { address: q.buyer, encryptionPublicKey: q.buyerEncryptionPublicKey }, adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') },
       price: { token: pinOf(w.deployment).token.id, amount: price.toString() }, deliverable: { kind: 'dataset', description: `three customers, offer ${offers.length + 1}`, format: 'text/csv' },
       checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }], cureCap: 0,
-      timing: { offerExpiresInSec: 120, fundWithinSec: 180, deliverWithinSec: 240, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: GRACE_SEC },
+      timing: { offerExpiresInSec: 120, fundWithinSec: 180, deliverWithinSec: 240, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, rejectGraceSec: graceSec },
     });
     offers.push(offer);
     return new Response(JSON.stringify({ commitmentId: offer.id, price: offer.terms.price, expiresAt: offer.terms.timing.offerExpiresAt }), { headers: { 'content-type': 'application/json' } });
@@ -187,16 +188,65 @@ async function rehearse(): Promise<void> {
   const closed = (await w.read(vault, VAULT_ABI, 'getOpen', [offer.id])) as J;
   check('the vault counts the deal as ended', closed.amount === 0n, closed);
 
-  const whole = after / USD;
+  graceSec = 600;
+  const rejectedDeal = async () => {
+    const deal = await buy(`${shop.origin}/quote`, '{}', 20n * USD);
+    await deal.approve(['--stop-after-funding']);
+    const made = offers.at(-1)!;
+    await seller.waitFor(made.id, ['Held'], 90_000);
+    await seller.deliver(made.terms, new TextEncoder().encode('customer_id\n1\n'));
+    await seller.waitFor(made.id, ['Rejected'], 90_000);
+    return made;
+  };
+  const decide = async (code: string, key: ReturnType<typeof passkey>) => {
+    const p = await call('/r/prepare-action', { code });
+    return p.status === 201 ? call('/demo/submit', key.assert(p.json.hash)) : p;
+  };
+
+  const first = await rejectedDeal();
+  const wanted = await run(['pay-rejected', first.id], agentEnv, true);
+  const seen = await call('/r/check', { code: codeOf(wanted.json ?? { url: wanted.err }) });
+  const told = seen.json.rejected;
+  check('the owner is asked to pay for rejected work, in plain words', seen.status === 200 && told?.toSeller === '$10.00' && told.opens === 'yes' && !/0x|chain|sepolia|holdback/i.test(JSON.stringify(told)), told ?? seen.json);
+  const stranger = await decide(codeOf(wanted.json), passkey());
+  check('another passkey cannot approve it', stranger.status === 400, stranger.json.detail);
+  const sellerBefore = await w.balance(first.terms.sellerPayoutAddress);
+  const early = await run(['send-approved', first.id], agentEnv, true);
+  check('the agent cannot send it without the owner', early.code === 5 && (await w.balance(first.terms.sellerPayoutAddress)) === sellerBefore, early.err.slice(0, 200));
+  const payFor = await decide(codeOf(wanted.json), owner);
+  const followed = await run(['resume', first.id], agentEnv, true);
+  check('the owner pays for rejected work with the passkey', payFor.json.payment === 'sent' && (await w.balance(first.terms.sellerPayoutAddress)) - sellerBefore === price && followed.json?.outcome === 'Released' && /customer_id/.test(String(followed.json?.work)), { payment: payFor.json.payment, outcome: followed.json?.outcome, work: followed.json?.work, detail: payFor.json.detail });
+  const again = await decide(codeOf(wanted.json), owner);
+  check('the same request works once', again.status === 400, again.json.detail);
+
+  const second = await rejectedDeal();
+  const proposed = await run(['split', second.id, String(4n * USD)], agentEnv, true);
+  const proposal = JSON.parse(readFileSync(proposed.json.forTheSeller, 'utf8'));
+  const { buyerSignature: _b, sellerSignature: _s, ...split } = proposal; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const forged = join(folder, 'forged.json');
+  writeFileSync(forged, JSON.stringify({ ...proposal, sellerSignature: await v.accounts.privateKeyToAccount(v.accounts.generatePrivateKey()).signTypedData(typedOf('MutualSettlement', split, seller.domain)) }));
+  const lie = await run(['split', second.id, forged], agentEnv, true);
+  check('a split the seller did not sign is refused', lie.code === 1, lie.err.trim());
+  const signed = join(folder, 'signed.json');
+  writeFileSync(signed, JSON.stringify({ ...proposal, sellerSignature: await seller.account.signTypedData(typedOf('MutualSettlement', split, seller.domain)) }));
+  const offered = await run(['split', second.id, signed], agentEnv, true);
+  const shares = (await call('/r/check', { code: codeOf(offered.json ?? { url: offered.err }) })).json.rejected;
+  const [vaultWas, sellerWas] = [await w.balance(vault), await w.balance(second.terms.sellerPayoutAddress)];
+  const halved = await decide(codeOf(offered.json), owner);
+  await seller.waitFor(second.id, ['Settled'], 60_000).catch(() => undefined);
+  check('the owner splits the money with the passkey', shares?.toSeller === '$4.00' && shares.toVault === '$6.00' && halved.json.payment === 'sent' && (await w.balance(second.terms.sellerPayoutAddress)) - sellerWas === 4n * USD && (await w.balance(vault)) - vaultWas === 6n * USD, { shown: [shares?.toSeller, shares?.toVault], payment: halved.json.payment, detail: halved.json.detail });
+
+  const left = await w.balance(vault);
+  const whole = left / USD;
   const out = await run(['request', `action=withdraw&vault=${vault}&usd=${whole}`], agentEnv);
   const withdraw = async (key: ReturnType<typeof passkey>) => {
     const p = await call('/r/prepare-action', { code: codeOf(out.json) });
     return call('/demo/submit', key.assert(p.json.hash));
   };
   const thief = await withdraw(passkey());
-  check('another passkey cannot withdraw', thief.status === 400 && (await w.balance(vault)) === after, thief.json.detail);
+  check('another passkey cannot withdraw', thief.status === 400 && (await w.balance(vault)) === left, thief.json.detail);
   const paid = await withdraw(owner);
-  check('the owner withdraws with its passkey', paid.status === 200 && (await w.balance(vault)) === after - whole * USD, paid.json.payout ?? paid.json);
+  check('the owner withdraws with its passkey', paid.status === 200 && (await w.balance(vault)) === left - whole * USD, paid.json.payout ?? paid.json);
 
   if (process.env['REHEARSAL_HOLD']) {
     console.log(`The world stays up at ${RPC}. Its contracts:\n${Object.entries(contracts).map(([k, x]) => `${k}=${x}`).join(' ')}`);

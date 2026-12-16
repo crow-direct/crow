@@ -14,6 +14,9 @@ const PAGE_STYLE = `${STYLE}
 .steps{margin:var(--space-2) 0}.step{display:flex;gap:var(--space-2);margin:var(--space-1) 0;color:var(--ink-3)}.step.on{color:var(--ink)}.step span:first-child{flex:none;width:16px}.step.did span:first-child{color:var(--paid)}
 #status .ck-fact{padding:0}#incoming,#budgetrow{margin-top:var(--space-5)}
 .track{height:var(--space-2);margin-top:var(--space-3);overflow:hidden;border-radius:var(--radius-pill);background:var(--groove)}.track span{display:block;height:100%;border-radius:inherit;background:var(--bar);transition:width var(--time-sheet) var(--ease-out)}
+.rej{margin:0}.rej dt{margin-top:var(--space-4);font-size:var(--size-small);line-height:var(--lead-small);color:var(--ink-2)}.rej dd{margin:var(--space-1) 0 0}.rej dd ul{padding-left:20px}
+.share{display:flex;justify-content:space-between;gap:var(--space-4);padding:var(--space-2) 0;border-bottom:var(--hairline) solid var(--hair)}.share span:last-child{font-weight:var(--weight-strong);font-variant-numeric:tabular-nums}
+#judged{margin-bottom:var(--space-4)}
 .asks{display:grid;gap:var(--space-2)}
 .ask{min-height:44px;padding:var(--space-3) var(--space-4);border:var(--hairline) solid var(--line);border-radius:var(--radius-field);corner-shape:squircle;background:transparent;color:var(--ink);font:inherit;letter-spacing:inherit;text-align:left;cursor:pointer;touch-action:manipulation;transition:background-color var(--time-hover) ease,transform var(--time-press) var(--ease-out)}
 @media (hover:hover) and (pointer:fine){.ask:hover{background:var(--band)}}.ask:active{background:var(--hair);transform:scale(.99)}.ask:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -35,16 +38,39 @@ function list(el,items){const ul=document.createElement('ul');items.forEach(t=>{
 function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='count';const t=document.createElement('span');const u=document.createElement('button');u.className='ck-btn ck-btn-out';u.textContent='Undo';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Going ahead in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
 function busy(b,on){b.disabled=on;if(on)b.setAttribute('aria-busy','true');else b.removeAttribute('aria-busy')}
 function dollars(n){return '$'+String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
-function headline(c){const amt=c.usd?dollars(c.usd):'';const n=(c.request&&c.request.agentName)||c.agentName||'';const who=n||'Your agent';const whom=n||'your agent';return {setup:who+' is asking for a budget',status:'Your vault',fund:'Add '+amt+' to your vault',withdraw:'Send '+amt+' back to your bank',limits:who+' is asking to change its budget',pause:'Pause '+whom+(n?'’s':"'s")+' spending',resume:'Let '+whom+' spend again',claim:'Confirm this vault is yours',budget:who+' is asking for a new budget',sellers:who+' is asking to change its approved sellers'}[c.action]}
-function doing(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Setting up your vault and budget…',limits:'Updating the budget…',pause:'Pausing spending…',resume:'Turning spending back on…',claim:'Confirming your vault…',budget:'Setting up the new budget…',sellers:'Updating the approved sellers…',withdraw:'Sending '+amt+' back to your bank…'}[c.action]||'Saving…'}
+function headline(c){const amt=c.usd?dollars(c.usd):'';const n=(c.request&&c.request.agentName)||c.agentName||'';const who=n||'Your agent';const whom=n||'your agent';return {setup:who+' is asking for a budget',status:'Your vault',fund:'Add '+amt+' to your vault',withdraw:'Send '+amt+' back to your bank',limits:who+' is asking to change its budget',pause:'Pause '+whom+(n?'’s':"'s")+' spending',resume:'Let '+whom+' spend again',claim:'Confirm this vault is yours',budget:who+' is asking for a new budget',sellers:who+' is asking to change its approved sellers','pay-rejected':'Pay for work the judges rejected?','split-rejected':'Split the money for rejected work?'}[c.action]}
+function doing(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Setting up your vault and budget…',limits:'Updating the budget…',pause:'Pausing spending…',resume:'Turning spending back on…',claim:'Confirming your vault…',budget:'Setting up the new budget…',sellers:'Updating the approved sellers…',withdraw:'Sending '+amt+' back to your bank…','pay-rejected':'Paying the seller…','split-rejected':'Splitting the money…'}[c.action]||'Saving…'}
 function label(state){$('eyebrow').textContent='Crow Vault · '+state}
-const BUTTONS={setup:'Create passkey and approve',fund:'Continue to Stripe',withdraw:'Approve withdrawal with your passkey',limits:'Approve with your passkey',pause:'Pause now with your passkey',resume:'Resume with your passkey',claim:'Confirm with your passkey',budget:'Approve with your passkey',sellers:'Approve with your passkey'};
+const BUTTONS={setup:'Create passkey and approve',fund:'Continue to Stripe',withdraw:'Approve withdrawal with your passkey',limits:'Approve with your passkey',pause:'Pause now with your passkey',resume:'Resume with your passkey',claim:'Confirm with your passkey','pay-rejected':'Pay for the rejected work','split-rejected':'Agree to this split',budget:'Approve with your passkey',sellers:'Approve with your passkey'};
 let C=null;
 let ARRIVING=false;
 const PATH=location.pathname;
 const CODE=(PATH.match(/^\\/a\\/([a-z-]{7,60})$/)||[])[1]||null;
 const ENTRY=PATH==='/a'||PATH==='/a/';
 const SRC=CODE?{code:CODE}:{query:location.search.slice(1)};
+const REJ=()=>C&&C.rejected;
+const when=t=>new Date(t*1000).toLocaleString(undefined,{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+function rejected(r){
+  const s=$('summary');s.textContent='';
+  const j=document.createElement('div');j.id='judged';j.className='ck-notice ck-notice-warn';j.setAttribute('role','alert');
+  if(r.opens==='yes'){line(j,'The judges rejected this work','ck-notice-title');line(j,'You do not have to pay for it.','ck-notice-text')}
+  else{line(j,'This work may not open','ck-notice-title');line(j,r.opens==='key-failed'?'The judges rejected it because the seller’s key did not pass its check. If you pay, you may get a file that you cannot open.':'The judges rejected it, and Crow cannot read why. If you pay, you may get a file that is wrong or that you cannot open.','ck-notice-text')}
+  s.appendChild(j);
+  const dl=document.createElement('dl');dl.className='rej';
+  const row=(t,f)=>{const a=document.createElement('dt');a.textContent=t;const b=document.createElement('dd');f(b);dl.append(a,b)};
+  row('What was ordered, in the seller’s words',b=>{b.textContent='“'+(r.ordered||'No description')+'”'});
+  row('Why the judges rejected it',b=>{if(r.reasons.length===1)b.textContent=r.reasons[0];else if(r.reasons.length)list(b,r.reasons);else b.textContent='Crow cannot read the reason.'});
+  const share=(b,t,v)=>{const d=document.createElement('div');d.className='share';const x=document.createElement('span');x.textContent=t;const y=document.createElement('span');y.textContent=v;d.append(x,y);b.appendChild(d)};
+  row(r.kind==='pay'?'If you pay':'If you agree to the split',b=>{share(b,'To the seller',r.toSeller);share(b,'Back to your vault',r.toVault)});
+  row('If you do nothing',b=>{b.textContent=r.price+' comes back to your vault by itself after '+when(r.returnsAt)+'.'});
+  s.appendChild(dl);
+  line(s,'You can decide until '+when(r.decideBy)+'. The '+r.fee+' checking fee is already paid and does not come back.','note');
+  const go=$('go'),no=$('notme');go.className='ck-btn ck-btn-out';go.textContent=(r.opens==='yes'?'':'Pay anyway: ')+(r.kind==='pay'?(r.opens==='yes'?'Pay ':'')+r.toSeller+' for rejected work':(r.opens==='yes'?'Agree: ':'')+r.toSeller+' to the seller');go.disabled=false;
+  no.textContent='Don’t pay: get '+r.price+' back';go.before(no);
+  $('safe').textContent='Nothing is paid without your Face ID or Touch ID.';
+  $('detailsbody').textContent='';line($('detailsbody'),'This page can pay only this seller, for this one purchase, once, and never more than the '+r.price+' already set aside for it.');
+  const h=C.handshake;if(h){$('hs-agent').textContent='Requested by your agent';line($('detailsbody'),'Your agent’s key starts '+h.agent.slice(0,6)+' and ends '+h.agent.slice(-4)+'.')}
+}
 function minutesLeft(t){return Math.max(0,Math.round((t*1000-Date.now())/60000))}
 
 async function status(){
@@ -113,6 +139,7 @@ async function start(){
     if(C.action==='setup'&&!C.request.registered)SETUP_NAME=nameField($('summary'),defaultLabel(C.request.vaultName||'Crow Vault',new Date()));
     if(C.action==='status'){$('go').style.display='none';$('intro').textContent='What your vault holds and what your agent may spend.'}
     else{$('go').textContent=C.action==='setup'&&C.request.registered?'Continue with your registered passkey':C.ownerPasskey?'Add funds with passkey':BUTTONS[C.action];$('go').disabled=false}
+    if(REJ()){rejected(C.rejected);return}
     if(C.action!=='setup')status();
   }catch(e){$('summary').textContent='';label(/expired/i.test(e.message)?'Expired':/cancelled/i.test(e.message)?'Cancelled':'Link problem');$('title').textContent=/expired/i.test(e.message)?'This request expired':/cancelled/i.test(e.message)?'This request was cancelled':'This link does not work';line($('summary'),e.message+' Nothing has changed.','ck-error');$('go').style.display='none';$('notme').style.display='none';$('safe').style.display='none'}
 }
@@ -133,7 +160,7 @@ async function signAndSend(prepared,secs,out,btn,reviewed){
 }
 
 $('go').onclick=async()=>{
-  const btn=$('go'),out=$('out');if(!SETUP)out.textContent='';busy(btn,true);const idle=SETUP?'Looks right, approve with Face ID or Touch ID':C.ownerPasskey?'Add funds with passkey':BUTTONS[C.action];
+  const btn=$('go'),out=$('out');if(!SETUP)out.textContent='';busy(btn,true);const idle=REJ()?btn.textContent:SETUP?'Looks right, approve with Face ID or Touch ID':C.ownerPasskey?'Add funds with passkey':BUTTONS[C.action];
   try{
     if(C.action==='fund'){let pk={};if(C.ownerPasskey){btn.textContent='Waiting for your Face ID or Touch ID…';const ch=(await post('/fund/challenge',{code:CODE})).challenge;const a=await navigator.credentials.get({publicKey:{challenge:fromB64u(ch),userVerification:'preferred',timeout:60000}});pk={challenge:ch,credentialId:b64u(a.rawId),authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)}}btn.textContent='Opening the payment page…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined,...pk});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'&&!SETUP){
@@ -169,8 +196,9 @@ $('go').onclick=async()=>{
     }
     btn.textContent='Getting this ready…';
     const p=await post('/r/prepare-action',SRC);
-    const r=await signAndSend(p,C.action==='withdraw'?5:3,out,btn);
+    const r=await signAndSend(p,C.action==='withdraw'||REJ()?5:3,out,btn);
     if(!r){line(out,'Cancelled. Nothing was sent.');busy(btn,false);btn.textContent=idle;return}
+    if(REJ()){const x=C.rejected;done();label(r.payment==='sent'?'Paid':'Approved');$('title').textContent=r.payment==='sent'?(x.kind==='pay'?'You paid '+x.toSeller:'You split the money'):'Approved, not paid yet';line(out,r.payment==='sent'?(x.kind==='pay'?x.toSeller+' went to the seller. Your agent can now open the work.':x.toSeller+' went to the seller and '+x.toVault+' came back to your vault.'):'Your approval is saved, and nobody can change it. The payment has not gone out yet. Your agent can send it until '+when(x.decideBy)+'. If nobody does, the money comes back to your vault.','ck-notice done'+(r.payment==='sent'?' paid':''));status();return}
     done();btn.textContent='Done';label('Approved');$('title').textContent={limits:'Budget updated',pause:'Spending paused',resume:'Spending is back on',claim:'Vault confirmed',budget:'New budget set',sellers:'Approved sellers updated',withdraw:'Withdrawal sent'}[C.action]||'Approved';const d=line(out,'Approved and sent. ','ck-notice done'+(C.action==='withdraw'?' paid':''));link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
     if(C.action==='limits'&&C.usd){const f=document.createElement('button');f.className='ck-btn';f.textContent='Add '+dollars(C.usd)+' by bank or card';f.onclick=async()=>{busy(f,true);f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',ticket:r.fundTicket});location.href=x.url}catch(e){line(out,e.message,'ck-error');busy(f,false)}};out.appendChild(f);f.scrollIntoView({block:'nearest'})}
     status();
@@ -197,7 +225,7 @@ document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{awai
 $('notme').onclick=async()=>{
   $('go').disabled=true;$('notme').style.display='none';const p=$('notmepanel');p.style.display='';
   label('Cancelled');
-  if(CODE){try{await post('/a/'+CODE+'/cancel',{})}catch{}$('notmestate').textContent='This request is cancelled. Nothing changed.'}else{$('notmestate').textContent='Nothing changed. Close this page.'}
+  if(CODE){try{await post('/a/'+CODE+'/cancel',{})}catch{}$('notmestate').textContent='This request is cancelled. Nothing changed.';if(REJ()){const x=C.rejected;fold(true);$('go').style.display='none';label('Not paid');$('title').textContent='You did not pay';$('notmestate').textContent=x.price+' comes back to your vault by itself after '+when(x.returnsAt)+'.';p.querySelector('.ck-notice-text').textContent='You have nothing else to do. If you change your mind before then, ask your agent for a new request.'}}else{$('notmestate').textContent='Nothing changed. Close this page.'}
 };
 start();
 `;

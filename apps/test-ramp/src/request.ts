@@ -1,4 +1,5 @@
 import { vaultNameFor } from './codes.ts';
+import { rejectedAsk, type RejectedAsk, type RejectedView } from './rejected.ts';
 const WHOLE = /^[1-9][0-9]{0,9}$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
@@ -155,7 +156,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   return { request, summary, warnings };
 }
 
-export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'claim' | 'budget' | 'sellers';
+export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'claim' | 'budget' | 'sellers' | 'pay-rejected' | 'split-rejected';
 
 const COUNTERPARTY = /^0x[0-9a-fA-F]{64}$/;
 
@@ -189,6 +190,8 @@ export interface CheckedLink {
   close?: boolean;
   add?: string[];
   remove?: string[];
+  ask?: RejectedAsk;
+  rejected?: RejectedView;
 }
 
 function luminance(hex: string): number {
@@ -342,6 +345,10 @@ function checkAction(params: URLSearchParams): CheckedLink {
       'Your agent can pay only the sellers on its approved list',
     ];
     return { action, passkey: true, summary, warnings: [], vault, grant, add, remove };
+  }
+  if (action === 'pay-rejected' || action === 'split-rejected') {
+    const vault = vaultOf(params);
+    return { action, passkey: true, summary: [], warnings: [], vault, ask: rejectedAsk(params, action === 'pay-rejected' ? 'pay' : 'split', vault) };
   }
   throw new RangeError('Unknown action. Ask your agent for a new link.');
 }
