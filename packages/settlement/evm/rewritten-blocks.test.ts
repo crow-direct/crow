@@ -32,7 +32,7 @@ describe('a long idle gap is read in steps that are kept (crow#1304)', () => {
         },
       },
     };
-    const evm = { world, eventCount: () => 0, now: () => '2027-01-04T12:00:00Z', follows: () => true, applied: () => false, dealsIn: () => [], matches: () => true, stage: async () => ({ stage: 'Held' }), observe: async (txs: unknown[]) => ({ applied: txs.length, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
+    const evm = { world, eventCount: () => 0, now: () => '2027-01-04T12:00:00Z', follows: () => true, applied: () => false, dealsIn: () => [], agrees: () => true, stage: async () => ({ stage: 'Held' }), observe: async (txs: unknown[]) => ({ applied: txs.length, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
     return { evm, calls: () => calls };
   };
   const at = (n: bigint): Cursor => ({ block: n.toString(), hash: hash(n) });
@@ -178,7 +178,10 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect(await s.resend(deal.id)).toEqual([]);
     await sleep(500);
     expect((await sync.pass())!.behind).toBe(0);
-    expect([sync.suspected(), s.behindStage(deal.id), s.eventCount()]).toEqual([0, null, events]);
+    expect([sync.suspected(), s.behindStage(deal.id)]).toEqual([0, null]);
+    const again = s.log().slice(events);
+    expect(again.map((e) => e.type)).toEqual(['judgment.decided', 'settlement.released', 'key.released']);
+    expect(new Set(again.map((e) => e.payload['tx']))).toEqual(new Set(sent));
     expect((await s.stage(deal.id)).stage).toBe('Released');
     expect(await seller()).toBe(unpaid + BigInt(deal.terms.price.amount));
   }, 120_000);
@@ -228,6 +231,55 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect(await s.resend(deal.id)).toHaveLength(1);
     expect(performance.now() - from).toBeLessThan(10_000);
     expect((await s.stage(deal.id)).stage).toBe('Released');
+  }, 60_000);
+
+  it('with two nodes set, one that misses the release changes nothing; once both miss it, the record goes back', async () => {
+    const { s, sync, deal, past } = await released('two-nodes');
+    const honest = chain.publicClient;
+    let sees = true;
+    const other = { getBlockNumber: () => honest.getBlockNumber({ cacheTime: 0 }), request: async (a: never) => {
+      const logs = (await honest.request(a)) as Array<Record<string, unknown>>;
+      const [last] = logs.slice(-1);
+      return sees ? [...logs, { ...last, transactionHash: `0x${'cd'.repeat(32)}` }] : logs;
+    } };
+    Object.assign(chain, { nodes: [honest, other] });
+    await past();
+    for (let i = 0; i < 3; i++) { await sync.pass(); skew += 61_000; await sleep(300); }
+    expect([sync.suspected(), (await s.state(deal.id))!.escrowState]).toEqual([1, 'Released']);
+    sees = false;
+    await sync.pass();
+    Object.assign(chain, { nodes: [] });
+    expect([sync.suspected(), (await s.state(deal.id))!.escrowState]).toEqual([0, 'Delivered']);
+  }, 120_000);
+
+  it('the final block the read starts from never moves past a deal in doubt, so a restart still finds it', async () => {
+    const { s, sync, deal, past } = await released('anchor-in-doubt');
+    await past();
+    await sleep(14_000);
+    await sync.pass();
+    expect(sync.suspected()).toBe(1);
+    const held = sync.cursor!.anchor;
+    expect(held).toBeDefined();
+    Object.assign(chain, { nodes: [{ getBlockNumber: async () => { throw new Error('no answer'); } }] });
+    for (let i = 0; i < 3; i++) { skew += 400_000; await sleep(300); await sync.pass(); }
+    expect([sync.suspected(), sync.cursor!.anchor]).toEqual([1, held]);
+    const again = new ChainSync(s, sync.cursor);
+    await sleep(300);
+    await again.pass();
+    expect(again.suspected()).toBe(1);
+    skew += 1_900_000;
+    await sleep(300);
+    await again.pass();
+    Object.assign(chain, { nodes: [] });
+    expect((await s.state(deal.id))!.escrowState).toBe('Delivered');
+  }, 120_000);
+
+  it('two nodes that call different blocks final end no wait', async () => {
+    const at = async () => Number((await chain.publicClient.getBlock({ blockTag: 'finalized' })).number);
+    while ((await at()) === 0) await sleep(500);
+    const node = (hash?: Hex) => ({ getBlockNumber: (a: never) => chain.publicClient.getBlockNumber(a), getBlock: async (a: never) => ({ ...(await chain.publicClient.getBlock(a)), ...(hash ? { hash } : {}) }) });
+    const says = async (nodes: unknown[]) => { chain.rewritten(); Object.assign(chain, { nodes }); const b = await chain.finalBlock(); Object.assign(chain, { nodes: [] }); return b !== null; };
+    expect([await says([node(), node()]), await says([node(), node(`0x${'ee'.repeat(32)}`)])]).toEqual([true, false]);
   }, 60_000);
 
   it('a restart after the rewrite finds it too', async () => {

@@ -24,8 +24,8 @@ function world(dealBlock: bigint) {
     },
   };
   const evm = {
-    world: chain, eventCount: () => 0, now: () => new Date(Number(timeOf(c.now)) * 1000).toISOString(), rollBack: async () => false, follows: () => true, applied: () => false,
-    dealsIn: (a: bigint, b: bigint) => (dealBlock >= a && dealBlock <= b ? [DEAL] : []), matches: () => false, forgetFrom: () => undefined,
+    world: chain, eventCount: () => 0, now: () => new Date(Number(timeOf(c.now)) * 1000).toISOString(), reconcile: async () => 'missing', follows: () => true, applied: () => false,
+    dealsIn: (a: bigint, b: bigint) => (dealBlock >= a && dealBlock <= b ? [DEAL] : []), agrees: () => dealBlock === 0n,
     stage: async () => ({ stage: 'Delivered' }), observe: async () => ({ applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 }),
   } as unknown as EvmSettlement;
   return { c, evm };

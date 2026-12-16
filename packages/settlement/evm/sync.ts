@@ -1,25 +1,35 @@
-import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Address, type Hex, type RpcLog } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Address, type Hex, type PublicClient, type RpcLog } from 'viem';
 import type { Hex32 } from '@holdback/core';
 import type { EvmChain } from './chain.js';
+import { missingBlock } from './errors.js';
 import type { EvmSettlement, ObserveReport } from './evm-settlement.js';
 
 export interface Cursor {
   block: string;
   hash: Hex;
+  anchor?: { block: string; hash: Hex };
+}
+
+export interface FoundStep {
+  tx: Hex;
+  block: string;
+  hash?: Hex;
 }
 
 export const LOG_RANGE = 50_000n;
 const OVERLAP_MS = 36_000;
-const SEQUENCER_OVERLAP_MS = 180_000;
 const REWRITE_WINDOW_MS = 1_800_000;
 const REMOVED_AFTER_MS = 60_000;
 const IDLE_RANGES = 20n;
+const ANCHOR_HELD_MS = 600_000;
+const WRONG_CHAIN_MS = 1_800_000;
+const HEAD_BACK_MS = 30_000;
+const CHECKS_PER_PASS = 20;
 const HEAD_LEAD_MAX_MS = 1_860_000;
 const HEAD_DRIFT_MAX_MS = 3_600_000;
 
 export function overlapOf(chain: Pick<EvmChain, 'blockMs'>): bigint {
-  const blockMs = chain.blockMs ?? 12_000;
-  return BigInt(Math.ceil((blockMs < 2_000 ? SEQUENCER_OVERLAP_MS : OVERLAP_MS) / blockMs));
+  return BigInt(Math.ceil(OVERLAP_MS / (chain.blockMs ?? 12_000)));
 }
 
 export interface ChainTx {
@@ -47,6 +57,7 @@ export interface SyncReport extends ObserveReport {
   more?: boolean;
   rewritten?: boolean;
   rolledBack?: number;
+  refused?: string;
 }
 
 const MULTICALL3 = parseAbi([
@@ -161,32 +172,46 @@ export function idsOf(chain: Pick<EvmChain, 'deployment'>, logs: ReadonlyArray<{
   return ids;
 }
 
+interface LoggedTx {
+  hash: Hex;
+  block: bigint;
+  blockHash: Hex | null;
+  ids: Hex32[];
+}
+
+const found = (t: LoggedTx): FoundStep => ({ tx: t.hash, block: t.block.toString(), ...(t.blockHash ? { hash: t.blockHash } : {}) });
+const windowOf = (chain: Pick<EvmChain, 'blockMs'>): bigint => BigInt(Math.ceil(REWRITE_WINDOW_MS / (chain.blockMs ?? 12_000)));
+
 class Reader {
   rpc = 0;
   private readonly times = new Map<bigint, { timestamp: number; hash: Hex }>();
   private readonly opening: Hex;
-  constructor(private readonly chain: EvmChain) {
+  constructor(
+    private readonly chain: EvmChain,
+    private readonly client: PublicClient = chain.publicClient,
+  ) {
     this.opening = toEventSelector(chain.abis.rules.find((x): x is AbiEvent => x.type === 'event' && x.name === 'JobCreated')!);
   }
 
   head(): Promise<bigint> {
     this.rpc++;
-    return this.chain.publicClient.getBlockNumber({ cacheTime: 0 });
+    return this.client.getBlockNumber({ cacheTime: 0 });
   }
 
   async block(n: bigint): Promise<{ timestamp: number; hash: Hex }> {
     const hit = this.times.get(n);
     if (hit) return hit;
     this.rpc++;
-    const b = await this.chain.publicClient.getBlock({ blockNumber: n });
+    const get = () => this.client.getBlock({ blockNumber: n });
+    const b = await (this.chain.pinned && (this.chain.blockMs ?? 12_000) < 2_000 ? this.chain.pinned(get, missingBlock) : get());
     const out = { timestamp: Number(b.timestamp), hash: b.hash! };
     this.times.set(n, out);
     return out;
   }
 
-  async logs(from: bigint, to: bigint, id?: Hex32, after = from - 1n): Promise<{ count: number; opened: boolean; txs: Array<{ hash: Hex; block: bigint; ids: Hex32[] }> }> {
+  async logs(from: bigint, to: bigint, id?: Hex32, after = from - 1n): Promise<{ count: number; opened: boolean; txs: LoggedTx[] }> {
     let opened = false;
-    const byTx = new Map<Hex, { order: [bigint, number]; logs: Array<{ address: Address; topics: Hex[] }> }>();
+    const byTx = new Map<Hex, { order: [bigint, number]; blockHash: Hex | null; logs: Array<{ address: Address; topics: Hex[] }> }>();
     let count = 0;
     for (let start = from; start <= to; start += LOG_RANGE) {
       const end = start + LOG_RANGE - 1n < to ? start + LOG_RANGE - 1n : to;
@@ -196,20 +221,20 @@ class Reader {
         if (BigInt(l.blockNumber!) > after) count++;
         if (l.topics[0] === this.opening) opened = true;
         const hash = l.transactionHash as Hex;
-        const entry = byTx.get(hash) ?? { order: [BigInt(l.blockNumber!), Number(l.transactionIndex)], logs: [] };
+        const entry = byTx.get(hash) ?? { order: [BigInt(l.blockNumber!), Number(l.transactionIndex)], blockHash: l.blockHash ?? null, logs: [] };
         entry.logs.push({ address: getAddress(l.address), topics: l.topics as Hex[] });
         byTx.set(hash, entry);
       }
     }
     const txs = [...byTx.entries()]
       .sort(([, a], [, b]) => (a.order[0] === b.order[0] ? a.order[1] - b.order[1] : a.order[0] < b.order[0] ? -1 : 1))
-      .map(([hash, e]) => ({ hash, block: e.order[0], ids: idsOf(this.chain, e.logs) }));
+      .map(([hash, e]) => ({ hash, block: e.order[0], blockHash: e.blockHash, ids: idsOf(this.chain, e.logs) }));
     return { count, opened, txs };
   }
 
   private range(start: bigint, end: bigint, id?: Hex32): Promise<RpcLog[]> {
     this.rpc++;
-    return this.chain.publicClient.request({
+    return this.client.request({
       method: 'eth_getLogs',
       params: [{ address: this.chain.deployment.rules, fromBlock: `0x${start.toString(16)}`, toBlock: `0x${end.toString(16)}`, ...(id ? { topics: [null, id] } : {}) }],
     });
@@ -217,7 +242,7 @@ class Reader {
 
   async tx(hash: Hex): Promise<ChainTx> {
     this.rpc += 2;
-    const [tx, receipt] = await Promise.all([this.chain.publicClient.getTransaction({ hash }), this.chain.publicClient.getTransactionReceipt({ hash })]);
+    const [tx, receipt] = await Promise.all([this.client.getTransaction({ hash }), this.client.getTransactionReceipt({ hash })]);
     const { timestamp } = await this.block(receipt.blockNumber);
     return {
       hash,
@@ -260,9 +285,33 @@ export async function commitmentTxs(evm: EvmSettlement, id: Hex32, atLeast?: big
   return { txs: out, stages };
 }
 
+export interface DealHistory {
+  head: bigint;
+  steps: FoundStep[];
+}
+
+export async function dealHistory(chain: EvmChain, id: Hex32, from: bigint, client: PublicClient = chain.publicClient): Promise<DealHistory> {
+  const read = new Reader(chain, client);
+  const head = await read.head();
+  const { fromBlock } = chain.deployment;
+  const start = from - windowOf(chain);
+  const { txs } = await read.logs(start > fromBlock ? start : fromBlock, head, id);
+  return { head, steps: txs.map(found) };
+}
+
+export async function stepTxs(chain: EvmChain, steps: readonly FoundStep[]): Promise<ChainTx[]> {
+  const read = new Reader(chain);
+  const out: ChainTx[] = [];
+  for (const x of steps) out.push(await read.tx(x.tx));
+  return out;
+}
+
 export class ChainSync {
   private stored: Cursor | null;
-  private recheckFrom: bigint | null | undefined;
+  private candidate: { block: bigint; hash: Hex; at: number } | undefined;
+  private wrongSince: number | undefined;
+  private lowSince: number | undefined;
+  private turn = 0;
   private readonly suspects = new Map<Hex32, number>();
 
   constructor(
@@ -279,6 +328,7 @@ export class ChainSync {
 
   async read(): Promise<{ cursor: Cursor; report: SyncReport } | null> {
     const chain = this.evm.world;
+    if ((chain.blockMs ?? 12_000) < 2_000) return this.readSequenced();
     const read = new Reader(chain);
     const mark = this.evm.eventCount();
     const head = await read.head();
@@ -287,29 +337,8 @@ export class ChainSync {
     const floor = chain.floor?.() ?? 0n;
     if (head < floor) throw new Error(`the RPC node's latest block ${head} trails block ${floor}, which this node has already read the state at; the pass reads nothing until a node has it`);
     const overlap = overlapOf(chain);
-    const sequenced = (chain.blockMs ?? 12_000) < 2_000;
-    const window = BigInt(Math.ceil(REWRITE_WINDOW_MS / (chain.blockMs ?? 12_000)));
-    const floorAt = (n: bigint) => (n > chain.deployment.fromBlock ? n : chain.deployment.fromBlock);
-    const rewritten = sequenced && this.stored !== null && (await read.block(last)).hash !== this.stored.hash;
-    if (sequenced && this.stored !== null) await this.checkHead(read, last, head, chain.blockMs!);
-    if (rewritten) chain.rewritten?.();
-    if (sequenced && this.stored !== null && (rewritten || this.recheckFrom === undefined)) this.recheckFrom = [this.recheckFrom ?? last, floorAt(last - window)].reduce((a, b) => (a < b ? a : b));
-    const from = floorAt(last + 1n - (rewritten ? window : overlap));
-    const relevant = (t: { hash: Hex; ids: Hex32[] }) => t.ids.some((id) => this.evm.follows(id) && !this.evm.applied(id, t.hash));
-    const step = from + IDLE_RANGES * LOG_RANGE - 1n;
-    let part = step < head ? await read.logs(from, step, undefined, last) : null;
-    if (part && !part.txs.some(relevant)) {
-      const unknown = new Set(part.txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
-      return {
-        cursor: { block: step.toString(), hash: (await read.block(step)).hash },
-        report: { applied: 0, seen: 0, behind: 0, retry: 0, unknown: unknown.size, from: from.toString(), to: step.toString(), logs: part.count, txs: part.txs.length, rpc: read.rpc, more: true, ...(rewritten ? { rewritten } : {}) },
-      };
-    }
-    if (part) {
-      const rest = await read.logs(step + 1n, head, undefined, last);
-      part = { count: part.count + rest.count, opened: rest.opened, txs: [...part.txs, ...rest.txs] };
-    }
-    const { count, txs } = part ?? (await read.logs(from, head, undefined, last));
+    const from = last + 1n - overlap > chain.deployment.fromBlock ? last + 1n - overlap : chain.deployment.fromBlock;
+    const { count, txs } = await read.logs(from, head, undefined, last);
     const fetched: ChainTx[] = [];
     const touched = new Set<Hex32>();
     for (const t of txs) {
@@ -318,21 +347,119 @@ export class ChainSync {
       for (const id of want) touched.add(id);
       fetched.push(await read.tx(t.hash));
     }
-    const recent = sequenced ? this.evm.dealsIn(this.recheckFrom ?? last + 1n, head) : [];
-    const checked = new Set([...recent, ...this.suspects.keys()].filter((id) => !touched.has(id)));
-    const stages = await read.stages(this.evm, [...touched, ...checked], head);
-    const held = new Map([...checked].map((id) => [id, stages.get(id)!.stage] as const));
-    for (const id of checked) stages.delete(id);
+    const stages = await read.stages(this.evm, touched, head);
     const { hash } = await read.block(head);
     chain.saw?.(head);
     const observed = await this.evm.observe(fetched, stages, mark);
-    this.recheckFrom = null;
-    const rolledBack = await this.settleSuspects(held);
     const unknown = new Set(txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
     return {
       cursor: { block: head.toString(), hash },
-      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc, ...(rewritten ? { rewritten } : {}), ...(rolledBack ? { rolledBack } : {}) },
+      report: { ...observed, unknown: unknown.size, from: from.toString(), to: head.toString(), logs: count, txs: txs.length, rpc: read.rpc },
     };
+  }
+
+  private async readSequenced(): Promise<{ cursor: Cursor; report: SyncReport } | null> {
+    const chain = this.evm.world;
+    const read = new Reader(chain);
+    const mark = this.evm.eventCount();
+    const now = Date.parse(this.evm.now());
+    const { fromBlock } = chain.deployment;
+    const floorAt = (n: bigint) => (n > fromBlock ? n : fromBlock);
+    const head = await read.head();
+    const last = this.stored ? BigInt(this.stored.block) : fromBlock - 1n;
+    const floor = chain.floor?.() ?? 0n;
+    if (head < last || head < floor) {
+      this.lowSince ??= now;
+      if (now - this.lowSince < HEAD_BACK_MS) return null;
+      chain.rewritten?.(head);
+    } else this.lowSince = undefined;
+    if (head === last) return null;
+    const known = head > last ? last : head;
+    if (this.stored && head > last) await this.checkHead(read, last, head, chain.blockMs!);
+    const rewritten = this.stored !== null && (head < last || (await read.block(last)).hash !== this.stored.hash);
+    if (rewritten) chain.rewritten?.();
+
+    let anchor = this.stored?.anchor;
+    if (anchor && (await read.block(BigInt(anchor.block))).hash !== anchor.hash) {
+      this.wrongSince ??= now;
+      const refused = `the node holds another block ${anchor.block} than the one Ethereum made final there (${anchor.hash}), so it follows another chain: this pass changes nothing`;
+      if (now - this.wrongSince < WRONG_CHAIN_MS) return { cursor: this.stored!, report: { applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0, from: anchor.block, to: anchor.block, logs: 0, txs: 0, rpc: read.rpc, refused } };
+      anchor = undefined;
+      this.candidate = undefined;
+    }
+    this.wrongSince = undefined;
+
+    const window = windowOf(chain);
+    const oldest = anchor ? undefined : this.evm.oldestStep?.();
+    const recent = known + 1n - window;
+    const from = floorAt(anchor ? BigInt(anchor.block) + 1n : oldest !== undefined && oldest < recent ? oldest : recent);
+    const step = from + IDLE_RANGES * LOG_RANGE - 1n;
+    let to = step < head ? step : head;
+    let part = await read.logs(from, to, undefined, last);
+    const extended = (txs: readonly LoggedTx[]) => txs.filter((t) => t.ids.some((id) => this.evm.follows(id) && !this.evm.applied(id, t.hash)));
+    if (to < head && extended(part.txs).length) {
+      const rest = await read.logs(to + 1n, head, undefined, last);
+      part = { count: part.count + rest.count, opened: rest.opened, txs: [...part.txs, ...rest.txs] };
+      to = head;
+    }
+    const steps = new Map<Hex32, FoundStep[]>(this.evm.dealsIn(from, to).map((id) => [id, []]));
+    for (const t of part.txs) for (const id of t.ids) if (this.evm.follows(id)) steps.set(id, [...(steps.get(id) ?? []), found(t)]);
+    const changed = new Set(this.suspects.keys());
+    for (const [id, list] of steps) if (!this.evm.agrees(id, list, from, to)) changed.add(id);
+    const unknown = new Set(part.txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id)))).size;
+    const more = to < head;
+
+    const fetched: ChainTx[] = [];
+    const touched = new Set<Hex32>();
+    for (const t of extended(part.txs)) {
+      const want = t.ids.filter((id) => !changed.has(id) && this.evm.follows(id) && !this.evm.applied(id, t.hash));
+      if (want.length === 0) continue;
+      for (const id of want) touched.add(id);
+      fetched.push(await read.tx(t.hash));
+    }
+    const stages = await read.stages(this.evm, touched, head);
+    const { hash } = await read.block(to);
+    if (!more) chain.saw?.(head);
+    const observed = more ? { applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 } : await this.evm.observe(fetched, stages, mark);
+    const rolledBack = await this.settleChanged(changed, from, now);
+    const next = more ? await this.blockAt(read, floorAt(to - window)) : anchor && (this.suspects.size || changed.size > CHECKS_PER_PASS) ? anchor : await this.nextAnchor(read, anchor, last, head, now);
+    return {
+      cursor: { block: to.toString(), hash, ...(next ? { anchor: next } : {}) },
+      report: { ...observed, unknown, from: from.toString(), to: to.toString(), logs: part.count, txs: part.txs.length, rpc: read.rpc, ...(more ? { more } : {}), ...(rewritten ? { rewritten } : {}), ...(rolledBack ? { rolledBack } : {}) },
+    };
+  }
+
+  private async blockAt(read: Reader, n: bigint): Promise<{ block: string; hash: Hex }> {
+    return { block: n.toString(), hash: (await read.block(n)).hash };
+  }
+
+  private async nextAnchor(read: Reader, anchor: Cursor['anchor'], last: bigint, head: bigint, now: number): Promise<Cursor['anchor']> {
+    const c = this.candidate;
+    const due = !c || now - c.at >= ANCHOR_HELD_MS;
+    if (!due && anchor) return anchor;
+    const kept = c && due && c.block <= head && (await read.block(c.block)).hash === c.hash ? { block: c.block.toString(), hash: c.hash } : undefined;
+    const final = await this.evm.world.finalBlock?.().catch(() => null);
+    if (final) this.candidate = { block: final.number, hash: final.hash, at: now };
+    return kept ?? anchor ?? (final && final.number <= last ? { block: final.number.toString(), hash: final.hash } : undefined);
+  }
+
+  private async settleChanged(ids: ReadonlySet<Hex32>, from: bigint, now: number): Promise<number> {
+    let rolledBack = 0;
+    const all = [...ids];
+    const start = all.length > CHECKS_PER_PASS ? this.turn % all.length : 0;
+    this.turn = start + CHECKS_PER_PASS;
+    for (const id of [...all.slice(start), ...all.slice(0, start)].slice(0, CHECKS_PER_PASS)) {
+      const since = this.suspects.get(id);
+      const waited = since === undefined ? 0 : now - since;
+      const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
+      if (r !== 'missing') this.suspects.delete(id);
+      else if (since === undefined) {
+        this.suspects.set(id, now);
+        this.evm.world.rewritten?.();
+      }
+      if (r === 'rolled back') rolledBack++;
+    }
+    return rolledBack;
   }
 
   private async checkHead(read: Reader, last: bigint, head: bigint, blockMs: number): Promise<void> {
@@ -341,24 +468,6 @@ export class ChainSync {
     const drift = Number(head - last) * blockMs - (b.timestamp - a.timestamp) * 1000;
     if (lead <= HEAD_LEAD_MAX_MS && drift <= HEAD_DRIFT_MAX_MS) return;
     throw new Error(`a node answers newest block ${head}, ${lead > HEAD_LEAD_MAX_MS ? `${Math.round(lead / 1000)} s ahead of the time` : `${head - last} blocks on while its time moved ${b.timestamp - a.timestamp} s`}: this pass reads nothing and keeps its place at block ${last}`);
-  }
-
-  private async settleSuspects(held: ReadonlyMap<Hex32, string>): Promise<number> {
-    const now = held.size ? Date.parse(this.evm.now()) : 0;
-    let rolledBack = 0;
-    for (const [id, stage] of held) {
-      const since = this.suspects.get(id);
-      if (this.evm.matches(id, stage)) this.suspects.delete(id);
-      else if (since === undefined) {
-        this.suspects.set(id, now);
-        this.evm.world.rewritten?.();
-      }
-      else if (now - since >= REMOVED_AFTER_MS && (await this.evm.rollBack(id, stage))) {
-        this.suspects.delete(id);
-        rolledBack++;
-      }
-    }
-    return rolledBack;
   }
 
   missing(minAgeMs: number): Hex32[] {

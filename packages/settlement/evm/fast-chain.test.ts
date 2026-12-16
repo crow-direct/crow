@@ -99,7 +99,7 @@ describe('reads cover time, not a count of blocks (crow#1144)', () => {
 
   it.each([
     ['Ethereum Sepolia', SEPOLIA, 3n],
-    ['Base Sepolia, past what its sequencer can still rewrite', BASE, 900n],
+    ['Base Sepolia, half an hour while it knows no final block', BASE, 9_000n],
   ])('a pass on %s reads its last blocks again', async (_name, blockMs, blocks) => {
     const { evm, ranges } = stub({ head: 10_000n, fromBlock: 1n, blockMs });
     await new ChainSync(evm, { block: '9000', hash: `0x${'1'.padStart(64, '0')}` }).pass();

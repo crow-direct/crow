@@ -1210,7 +1210,8 @@ export class PublicWorld {
   private async syncOnce(l: LiveWorld): Promise<boolean> {
     const r = await l.sync.read();
     if (!r) return false;
-    if (r.report.rewritten) this.o.onError?.(new Error(`the chain was rewritten below block ${r.cursor.block}: this pass reads the last half hour again and checks each deal settled in it`));
+    if (r.report.rewritten) this.o.onError?.(new Error(`the chain was rewritten below block ${r.cursor.block}: each deal whose steps are not final is checked against it`));
+    if (r.report.refused && !l.lastSync?.refused) this.o.onError?.(new Error(r.report.refused));
     await this.persist();
     if (r.report.logs > 0 || !l.cursor || Number(BigInt(r.cursor.block) - BigInt(l.cursor.block)) * l.settlement.chain.blockMs >= CURSOR_EVERY_MS) {
       await this.telemetry.storage.put({ cursor: r.cursor });
@@ -1406,7 +1407,7 @@ export class PublicWorld {
     });
     if (!good) {
       this.unfinal.set(id, this.now() + FINAL_CHECK_MS);
-      const settled = (this.chain as EvmSettlement).finality(id)?.settledAt;
+      const settled = (this.chain as EvmSettlement).chainFinal(id)?.seenAt ?? (this.chain as EvmSettlement).finality(id)?.settledAt;
       if (settled && this.now() - Date.parse(settled) > FINAL_LATE_MS && this.now() >= this.finalLateAt) {
         this.finalLateAt = this.now() + FINAL_LATE_MS;
         this.o.onError?.(new Error(`Ethereum has not made the block that settled ${id} at ${settled} final for over an hour: the deal's readable content is kept until it does`));

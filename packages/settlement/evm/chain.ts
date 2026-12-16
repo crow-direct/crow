@@ -54,6 +54,12 @@ export interface LaneRow {
   note?: RelayNote;
 }
 
+export interface FinalBlock {
+  number: bigint;
+  hash: Hex;
+  timestamp: number;
+}
+
 export interface EvmChain {
   readonly chainId: number;
   readonly deployment: Deployment;
@@ -77,7 +83,9 @@ export interface EvmChain {
   release?(hashes: readonly string[]): Promise<void>;
   floor?(): bigint;
   saw?(block: bigint): void;
-  rewritten?(): void;
+  rewritten?(head?: bigint): void;
+  finalBlock?(): Promise<FinalBlock | null>;
+  readonly nodes?: readonly PublicClient[];
   newest?(head?: 'now' | 'cached'): Promise<bigint>;
   pinned?<T>(read: (block: bigint) => Promise<T>, again?: (e: unknown) => boolean, head?: 'now' | 'cached'): Promise<T>;
 }

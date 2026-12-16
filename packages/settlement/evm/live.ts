@@ -20,7 +20,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { holdbackDomain, TEST_CHAINS, type HoldbackDomain } from '@holdback/core';
 import abisJson from './abis.json' with { type: 'json' };
 import acceptedTokensJson from './accepted-tokens.json' with { type: 'json' };
-import { RelayRefused, type Abis, type Deployment, type EvmChain, type LaneRow, type Mined, type RelayNote } from './chain.js';
+import { RelayRefused, type Abis, type Deployment, type EvmChain, type FinalBlock, type LaneRow, type Mined, type RelayNote } from './chain.js';
 import { missingBlock, revertData } from './errors.js';
 import { assertSafeChain } from './guard.js';
 
@@ -113,6 +113,9 @@ const CLOCK_SLACK_MS = 5_000;
 const CLOCK_LEAD_MAX_MS = 1_860_000;
 const CLOCK_STALE_MS = 30_000;
 const CLOCK_RUN_ON_MS = 90_000;
+const FINAL_DEPTH: Readonly<Record<number, bigint>> = { 84532: 3_000n };
+const FINAL_DEPTH_LOCAL = 32n;
+const FINAL_CACHE_MS = 1_000;
 
 interface Pace {
   pollMs: number;
@@ -183,6 +186,7 @@ export class LiveChain implements EvmChain {
   readonly deployment: Deployment;
   readonly abis: Abis = LIVE_ABIS;
   readonly publicClient: PublicClient;
+  readonly nodes: readonly PublicClient[];
   readonly token: DeploymentFile['token'];
   readonly tokenDomain: { name: string; version: string };
   readonly expiryMargin: bigint;
@@ -208,6 +212,7 @@ export class LiveChain implements EvmChain {
   private readonly orphans = new Map<string, LaneRow>();
   private readonly resolved = new Map<string, Mined>();
   private seenBlock = 0n;
+  private final: { at: number; block: Promise<FinalBlock | null> } | null = null;
 
   constructor(o: LiveChainOptions) {
     const id = o.deployment.chainId;
@@ -235,11 +240,9 @@ export class LiveChain implements EvmChain {
     this.orphanMs = o.rebroadcastMs ?? 36_000;
     this.timeoutMs = o.receiptTimeoutMs ?? 180_000;
     this.mintBatchMs = o.mintBatchMs ?? 1000;
-    const transport = fallback(
-      o.rpcUrls.map((u) => http(u, { batch: { wait: 10 }, retryCount: 1, timeout: 8_000 })),
-      { rank: false, retryCount: 2, retryDelay: 150 },
-    );
-    this.publicClient = createPublicClient({ transport, cacheTime: this.pace.headCacheMs }) as PublicClient;
+    const urls = o.rpcUrls.map((u) => http(u, { batch: { wait: 10 }, retryCount: 1, timeout: 8_000 }));
+    this.publicClient = createPublicClient({ transport: fallback(urls, { rank: false, retryCount: 2, retryDelay: 150 }), cacheTime: this.pace.headCacheMs }) as PublicClient;
+    this.nodes = urls.length < 2 ? [] : urls.map((transport) => createPublicClient({ transport, cacheTime: 0 }) as PublicClient);
   }
 
   secretsForTest(): readonly Hex[] {
@@ -325,7 +328,30 @@ export class LiveChain implements EvmChain {
     if (block > this.seenBlock) this.seenBlock = block;
   }
 
-  rewritten(): void {
+  finalBlock(): Promise<FinalBlock | null> {
+    if (!this.final || Date.now() - this.final.at >= FINAL_CACHE_MS) {
+      const block = this.readFinal();
+      this.final = { at: Date.now(), block };
+      block.catch(() => (this.final = null));
+    }
+    return this.final.block;
+  }
+
+  private async readFinal(): Promise<FinalBlock | null> {
+    const nodes = this.nodes.length ? this.nodes : [this.publicClient];
+    const said = await Promise.all(nodes.map(async (n) => [await n.getBlock({ blockTag: 'finalized' }), await n.getBlockNumber({ cacheTime: 0 })] as const));
+    const [lowest] = said.map(([b]) => b).sort((a, b) => (a.number! < b.number! ? -1 : 1));
+    const depth = FINAL_DEPTH[this.chainId] ?? FINAL_DEPTH_LOCAL;
+    const number = lowest!.number!;
+    if (said.some(([, head]) => head < number + depth)) return null;
+    const same = await Promise.all(nodes.map((n) => n.getBlock({ blockNumber: number })));
+    if (same.some((b) => b.hash !== lowest!.hash)) return null;
+    return { number, hash: lowest!.hash!, timestamp: Number(lowest!.timestamp) };
+  }
+
+  rewritten(head?: bigint): void {
+    if (head !== undefined) this.seenBlock = head;
+    this.final = null;
     this.nonces.clear();
     this.blockTimes.clear();
     this.estimates.clear();

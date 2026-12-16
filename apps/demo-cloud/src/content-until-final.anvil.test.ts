@@ -30,7 +30,7 @@ describe.skipIf(!ready)(`a settled deal's readable content on a chain with a seq
     for (const end = Date.now() + 90_000; !world.ready() && Date.now() < end; ) await sleep(250);
     return { deployment, chain, errors, world, demo, evm: world.chain as EvmSettlement, clock, storage };
   }
-  async function held(w: Awaited<ReturnType<typeof operators>>, timing: Record<string, number> = {}) {
+  async function held(w: Awaited<ReturnType<typeof operators>>, timing: Record<string, number> = {}, fund = true) {
     const d = (await (await fetch(`${w.demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
     const role = (r: string) => d.demo.adjudicators.find((x: J) => x.role === r).address as string;
     const [buyer, seller] = [party(w.demo.urls, w.deployment), party(w.demo.urls, w.deployment)];
@@ -45,7 +45,7 @@ describe.skipIf(!ready)(`a settled deal's readable content on a chain with a seq
       timing: { offerExpiresInSec: 600, fundWithinSec: 700, deliverWithinSec: 800, judgeWithinSec: 900, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, ...timing },
     });
     await untilBoth(buyer.agent, offer.id, ['AcceptedByAdjudicator'], 30_000);
-    await buyer.agent.agreeAndFund(offer.terms, 40_000_000n);
+    if (fund) await buyer.agent.agreeAndFund(offer.terms, 40_000_000n);
     const id = offer.id as Hex;
     return {
       id, offer, buyer: buyer.agent, seller: seller.agent,
@@ -76,7 +76,7 @@ describe.skipIf(!ready)(`a settled deal's readable content on a chain with a seq
 
       await takeBack(snapshot);
       expect(await until(async () => (await w.evm.stage(d.id)).stage === 'Released', 60_000), w.errors.join('\n')).toBe(true);
-      expect(w.errors.join('\n')).toMatch(/sent the same signed message again/);
+      expect(await until(async () => /sent the same signed message again/.test(w.errors.join('\n')), 20_000), w.errors.join('\n')).toBe(true);
       w.clock.ahead += 61_000;
       await sleep(3_000);
       expect([await d.content(), await d.deleted()]).toEqual([true, false]);
@@ -101,6 +101,10 @@ describe.skipIf(!ready)(`a settled deal's readable content on a chain with a seq
       await untilBoth(d.buyer, d.id, ['Refunded'], 60_000);
       await sleep(1_500);
       expect([await d.content(), await d.deleted()]).toEqual([true, false]);
+      Object.assign(w.chain, { finalBlock: async () => null });
+      w.clock.ahead += 2 * 3_600_000;
+      expect(await until(async () => /final for over an hour: the deal's readable content is kept/.test(w.errors.join('\n')), 20_000), w.errors.join('\n')).toBe(true);
+      expect([await d.content(), await d.deleted()]).toEqual([true, false]);
     } finally {
       await w.demo.close();
     }
@@ -115,6 +119,20 @@ describe.skipIf(!ready)(`a settled deal's readable content on a chain with a seq
       await world.work();
     }
     expect(JSON.stringify(await w.storage.get(`b:${id}`)).includes(MARKER)).toBe(false);
+  }, 300_000);
+
+  it('an offer nobody funded keeps its terms until no rewrite can bring a funding back', async () => {
+    const w = await operators();
+    try {
+      const d = await held(w, { offerExpiresInSec: 8, fundWithinSec: 60 }, false);
+      expect(await until(async () => (await w.evm.state(d.id))?.escrowState === 'Expired', 90_000), w.errors.join('\n')).toBe(true);
+      expect([await d.content(), await d.deleted()]).toEqual([true, false]);
+      await sleep(16_000);
+      w.clock.ahead += 61_000;
+      expect(await until(async () => !(await d.content()), 30_000), w.errors.join('\n')).toBe(true);
+    } finally {
+      await w.demo.close();
+    }
   }, 300_000);
 
   it('a release that cannot be sent again in time goes to the fallback, which judges the content still held', async () => {
