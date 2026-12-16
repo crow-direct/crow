@@ -9551,6 +9551,48 @@ const TERMS_DEFS = {
 					}
 				}
 			}
+		},
+		{
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"type",
+				"required",
+				"list",
+				"stores",
+				"maxBytes",
+				"maxFiles"
+			],
+			"properties": {
+				"id": {
+					"type": "string",
+					"pattern": "^[a-z0-9_-]{1,40}$"
+				},
+				"required": { "const": true },
+				"type": { "const": "files_present" },
+				"list": { "$ref": "JsonPointer" },
+				"stores": {
+					"type": "array",
+					"minItems": 1,
+					"maxItems": 4,
+					"items": {
+						"type": "string",
+						"maxLength": 1024,
+						"pattern": "^https://[a-z0-9.-]+/([A-Za-z0-9._~-]+/)*$"
+					}
+				},
+				"maxBytes": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 9007199254740991
+				},
+				"maxFiles": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 9007199254740991
+				}
+			}
 		}
 	] },
 	"Hex32": {
