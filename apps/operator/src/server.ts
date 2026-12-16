@@ -12,6 +12,8 @@ import {
   openPart,
   operatorFeeDue,
   parseAnyCommitment,
+  isStandingDeliverySignature,
+  readDelivery,
   // Party appeals are not in phase one, nor on SimChain (crow-spec ADR-0072): the appeals route parses one to refuse it.
   parseAppeal,
   parseDelivery,
@@ -245,6 +247,11 @@ function message<T>(value: unknown, type: string, prefix?: string): T {
   if (r.ok && r.value.type !== type) fail('invalid_terms', `expected a ${type}, got ${r.value.type}`, { field: prefix ? `${prefix}.type` : 'type' });
   return (r as Extract<typeof r, { ok: true }>).value as T;
 }
+const deliveryReader = (d: unknown) => {
+  const signature = (d as { signature?: unknown } | null | undefined)?.signature;
+  const standing = typeof signature === 'string' && signature.length > 132 && isStandingDeliverySignature(signature as `0x${string}`);
+  return standing ? readDelivery : parseDelivery;
+};
 function parsed<T>(r: Result<T, Problem>, prefix?: string): T {
   if (!r.ok) refusal(r.error, prefix);
   return (r as Extract<typeof r, { ok: true }>).value;
@@ -273,7 +280,7 @@ function checkShape(op: Operation): void {
       message(op.message, 'FundingAuthorization');
       return;
     case 'deliver':
-      parsed(parseDelivery(op.delivery));
+      parsed(deliveryReader(op.delivery)(op.delivery));
       return;
     case 'early_accept':
       message(op.message, 'EarlyAccept');
@@ -283,7 +290,7 @@ function checkShape(op: Operation): void {
       return;
     case 'settle':
       message(op.message, 'MutualSettlement');
-      if (op.delivery) parsed(parseDelivery(op.delivery), 'delivery');
+      if (op.delivery) parsed(deliveryReader(op.delivery)(op.delivery), 'delivery');
       return;
     case 'trigger':
       return;

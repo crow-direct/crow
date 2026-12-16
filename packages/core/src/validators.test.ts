@@ -3,7 +3,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { holdbackDomain, requestId, typedDataOf } from './eip712.js';
-import { parseMessage, UNTRUSTED } from './parse.js';
+import { parseCommitment, parseMessage, readCommitment, UNTRUSTED } from './parse.js';
 import { messageTypes, schemaFiles, termsBodiesSource, UNTRUSTED_KEYWORD, validatorsSource } from './validators-codegen.js';
 import { plainValidators, signedTimestamp, signedValidators, type SchemaValidator } from './validators.js';
 
@@ -161,6 +161,18 @@ describe('the precompiled validators', () => {
     const request = JSON.parse(readFileSync(new URL('messages.request.example.json', EXAMPLES), 'utf8')) as Record<string, unknown>;
     const id = (expiresAt: string) => requestId(holdbackDomain(31337), { ...request, expiresAt } as never);
     expect(id('2026-02-29T00:00:00Z')).toBe(id('2026-03-01T00:00:00Z'));
+  });
+
+  it('readAgain takes a stored date that does not exist and gives the message back as it was signed (crow#1255)', () => {
+    const c = JSON.parse(readFileSync(new URL('commitment.example.json', EXAMPLES), 'utf8')) as { timing: Record<string, unknown>; deliverable: Record<string, unknown> };
+    const stored = { ...c, timing: { ...c.timing, fallbackBy: '2027-02-29T00:00:00Z' }, deliverable: { ...c.deliverable, description: '2027-02-29T00:00:00Z' } };
+    expect(parseCommitment(stored).ok).toBe(false);
+    expect(readCommitment(stored)).toEqual({ ok: true, value: stored });
+    for (const bad of ['2027-02-32T00:00:00Z', '2027-02-28T00:00:00.5Z', '2027-02-28']) expect(readCommitment({ ...c, timing: { ...c.timing, fallbackBy: bad } }).ok, bad).toBe(false);
+    expect(readCommitment({ ...stored, extra: 1 }).ok).toBe(false);
+    let deep: unknown = '2027-02-29T00:00:00Z';
+    for (let i = 0; i < 200_000; i++) deep = [deep];
+    expect(readCommitment({ ...stored, extra: deep }).ok).toBe(false);
   });
 
   it('read date-time differently in the two sets, as before', () => {

@@ -7,7 +7,7 @@ import { CryptoError } from './crypto/errors.js';
 import { draw, systemRandom, type RandomSource } from './crypto/random.js';
 import { bodyHashes } from './eip712.js';
 import { openJudgmentNotes } from './notes.js';
-import { parseRules, repeatedCheckId } from './parse.js';
+import { parseRules, readAgain, repeatedCheckId } from './parse.js';
 import { encryptPart, openPart, partKey } from './private.js';
 import { problem, type Problem } from './problem.js';
 import { err, ok, type Result } from './result.js';
@@ -258,7 +258,7 @@ export async function openVerdictTerms(sealed: VerdictTermsSealed, recipient: Ad
   const { privateTerms, ...head } = sealed;
   const body = async (name: 'deliverable' | 'acceptance') => openPart(privateTerms[name], id, name, partKey(privateTerms[name], recipient, secretKey));
   try {
-    return parseVerdictTerms({ ...head, deliverable: await body('deliverable'), acceptance: await body('acceptance') });
+    return readVerdictTerms({ ...head, deliverable: await body('deliverable'), acceptance: await body('acceptance') });
   } catch (e) {
     return err(problem('invalid_terms', `the sealed terms do not open for ${recipient} to the hashes both sides signed (${e instanceof CryptoError ? e.code : 'unreadable'})`));
   }
@@ -312,11 +312,16 @@ export function verdictTermsRule(t: AnyVerdictTerms): string | undefined {
 }
 
 export const parseVerdictPost = parseRules<VerdictPost>('signed-verdict#post', 'signed verdict request', (p) => verdictTermsRule(p.terms));
+export const readVerdictPost = readAgain(parseVerdictPost);
 export const parseVerdictRead = parseRules<VerdictRead>('signed-verdict#read', 'read request');
 export const parseVerdictTerms = parseRules<VerdictTerms>('signed-verdict#terms', 'verdict terms', verdictTermsRule);
+export const readVerdictTerms = readAgain(parseVerdictTerms);
 export const parseVerdictReceipt = parseRules<VerdictReceipt>('signed-verdict#receipt', 'verdict receipt');
+export const readVerdictReceipt = readAgain(parseVerdictReceipt);
 export const parseVerdictView = parseRules<VerdictView>('signed-verdict#view', 'verdict view');
+export const readVerdictView = readAgain(parseVerdictView);
 export const parseSignedVerdict = parseRules<SignedVerdictFile>('signed-verdict', 'signed verdict', (f) => verdictTermsRule(f.terms));
+export const readSignedVerdict = readAgain(parseSignedVerdict);
 
 export const VERDICT_READ_SCHEME = 'Signed-Verdict-Read';
 export const verdictReadHeader = (r: VerdictRead): string => `${VERDICT_READ_SCHEME} ${Buffer.from(JSON.stringify(r), 'utf8').toString('base64url')}`;
@@ -334,7 +339,7 @@ export function parseVerdictReadHeader(header: string): VerdictRead | null {
 const fail = (detail: string) => err(problem('invalid_signature', detail));
 
 export async function verifySignedVerdict(file: SignedVerdictFile, expected: { adjudicator?: Address } = {}): Promise<Result<true, Problem>> {
-  const parsed = parseSignedVerdict(file);
+  const parsed = readSignedVerdict(file);
   if (!parsed.ok) return parsed;
   const { terms, signatures, acceptance, work, verdict, record, notes } = file;
   const { adjudicator } = terms;

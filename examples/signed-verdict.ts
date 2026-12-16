@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
-  parseVerdictReceipt,
-  parseVerdictView,
+  readVerdictReceipt,
+  readVerdictView,
   sealVerdictTerms,
   sealVerdictWork,
   signVerdictRead,
@@ -110,14 +110,14 @@ export async function postWork(send: Send, seller: Side, terms: VerdictTerms, ac
 }
 
 async function send1(send: Send, body: VerdictPost): Promise<VerdictReceipt> {
-  const r = parseVerdictReceipt(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) })));
+  const r = readVerdictReceipt(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) })));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }
 
 export async function readVerdicts(send: Send, side: Side, termsId: Hex32, now: number): Promise<VerdictView> {
   const token = await signVerdictRead(side.key, { viewer: side.address, termsId, expiresAt: wholeSecond(now + 600_000) });
-  const r = parseVerdictView(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } })));
+  const r = readVerdictView(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } })));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }
@@ -158,6 +158,6 @@ export function judgeLists(dir = new URL('../config/', import.meta.url.includes(
 }
 
 export { checkDraw, OUTSIDE_FACTS_ADVICE, outsideFacts } from '@holdback/judgment';
-export { parseSignedVerdict, verdictOutcomeOf, verdictTermsId, verifySignedVerdict } from '@holdback/core';
+export { readSignedVerdict, verdictOutcomeOf, verdictTermsId, verifySignedVerdict } from '@holdback/core';
 export { sha256 } from '@holdback/core/crypto';
 export type { AcceptanceSpec, SignedVerdictFile, VerdictTerms } from '@holdback/core';
