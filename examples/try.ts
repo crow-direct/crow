@@ -4,7 +4,7 @@ import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { finality } from './finality.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -161,7 +161,7 @@ async function main() {
   faucetLimits = limits.sort((a, b) => a.perClient - b.perClient)[0];
   const pins = knownPins();
   const pin = pins.find((p) => same(p.domain, found.domain));
-  if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${jcs(found.domain)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+  if (!pin) throw new Refusal(`refusing to sign: the operators serve ${servedDomain(found.domain, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
   checkServedSettlement(pin, found.settlement);
   const PRICE = { token: pin.token.id, amount: PRICE_UNITS };
   symbol = pin.token.symbol;
