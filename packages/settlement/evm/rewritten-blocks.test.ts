@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EvmSettlement } from './evm-settlement.js';
 import { LIVE_ABIS, LiveChain } from './live.js';
 import { ChainSync, LOG_RANGE, type Cursor } from './sync.js';
+import { OperatorTimeouts } from './timeouts.js';
 import { evmCast, evmGenesis, EvmDeal, testActor } from './testing.js';
 import { anvilAvailable, EvmWorld } from './world.js';
 
@@ -85,6 +86,8 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
       deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin) },
       rpcUrls: [anvil.rpcUrl], relayerKey: testActor('rewrite-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50,
     });
+    const estimate = chain.publicClient.estimateGas;
+    Object.assign(chain.publicClient, { estimateGas: (a: Parameters<typeof estimate>[0]) => estimate(a).catch((e: Error) => (/gas floor exceeds the gas limit/.test(e.message) ? 1_000_000n : Promise.reject(e))) });
     for (const l of chain.lanes) await anvil.rpc('anvil_setBalance', [l.address, '0x56bc75e2d63100000']);
     genesis = await evmGenesis({ cast, token: d.token.toLowerCase(), chainId: anvil.chainId, rules: d.rules, start: wholeSecond(Date.now()), buyer: 0n });
     await chain.mint(cast.buyer.address, 10n ** 12n);
@@ -121,6 +124,10 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
 
   it('a release that a rewrite removed: the operator shows what the contract holds once a minute has passed', async () => {
     const { s, sync, deal, past } = await released('rewrite-removed');
+    const faults: string[] = [];
+    const timeouts = new OperatorTimeouts(s, { via: 'op-1', key: (id, kind) => `rewrite/${id}/${kind}`, graceMs: 0, onError: (e) => faults.push(e.message) });
+    expect(timeouts.nextAt()).toBeNull();
+    s.pruneSettled(deal.id);
     await past();
     expect((await s.stage(deal.id)).stage).toBe('Delivered');
     expect(s.openDeals().recent).toBe(1);
@@ -131,6 +138,17 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     expect((await sync.pass())!.behind).toBe(1);
     expect(s.behindStage(deal.id)).toEqual({ stage: 'Delivered' });
     expect(s.lag(deal.id)).toMatch(/Delivered/);
+
+    const due = (Date.parse(deal.terms.timing.fallbackBy) - Date.now()) / 1000 + 5;
+    skew += due * 1000;
+    await anvil.rpc('evm_increaseTime', [Math.ceil(due + 61)]);
+    await sleep(1_000);
+    for (let i = 0; i < 4 && s.behindStage(deal.id)?.stage !== 'Refunded'; i++) {
+      await timeouts.run();
+      await sleep(500);
+    }
+    expect(faults).toEqual([]);
+    expect((await s.stage(deal.id)).stage).toBe('Refunded');
   }, 120_000);
 
   it('a release that a rewrite moved to a later block stays Released', async () => {

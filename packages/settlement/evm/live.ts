@@ -289,6 +289,12 @@ export class LiveChain implements EvmChain {
     if (block > this.seenBlock) this.seenBlock = block;
   }
 
+  rewritten(): void {
+    this.nonces.clear();
+    this.blockTimes.clear();
+    this.estimates.clear();
+  }
+
   async newest(head: 'now' | 'cached' = 'now'): Promise<bigint> {
     const latest = await this.publicClient.getBlockNumber(head === 'now' ? { cacheTime: 0 } : {});
     return latest > this.seenBlock ? latest : this.seenBlock;

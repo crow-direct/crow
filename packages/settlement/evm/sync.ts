@@ -287,6 +287,7 @@ export class ChainSync {
     const sequenced = (chain.blockMs ?? 12_000) < 2_000;
     const window = BigInt(Math.ceil(REWRITE_WINDOW_MS / (chain.blockMs ?? 12_000)));
     const rewritten = sequenced && this.stored !== null && (await read.block(last)).hash !== this.stored.hash;
+    if (rewritten) chain.rewritten?.();
     const floorAt = (n: bigint) => (n > chain.deployment.fromBlock ? n : chain.deployment.fromBlock);
     const from = floorAt(last + 1n - (rewritten ? window : overlap));
     const relevant = (t: { hash: Hex; ids: Hex32[] }) => t.ids.some((id) => this.evm.follows(id) && !this.evm.applied(id, t.hash));

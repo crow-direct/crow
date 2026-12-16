@@ -342,6 +342,7 @@ export class EvmSettlement implements Settlement {
   private readonly deploying = new Map<string, Promise<void>>();
   private readonly runtimes = new Map<string, Promise<Hex>>();
   private readonly struck = new Map<string, number>();
+  private readonly reopened = new Set<Hex32>();
 
   private constructor(
     readonly world: EvmChain,
@@ -1601,6 +1602,12 @@ export class EvmSettlement implements Settlement {
     return [...last].filter(([id, b]) => b >= from && b <= to && !this.books.get(id)?.behind).map(([id]) => id);
   }
 
+  takeReopened(): Hex32[] {
+    const ids = [...this.reopened];
+    this.reopened.clear();
+    return ids;
+  }
+
   matches(id: Hex32, stage: string): boolean {
     const book = this.books.get(id);
     return !book || book.behind !== undefined || book.retry !== undefined || chainStageOf(book.state.kind) === stage;
@@ -1609,6 +1616,7 @@ export class EvmSettlement implements Settlement {
   forgetFrom(id: Hex32, from: bigint): void {
     const book = this.books.get(id);
     if (!book) return;
+    this.reopened.add(id);
     for (const e of this.log_) if (e.commitmentId === id && typeof e.payload['tx'] === 'string' && BigInt(String(e.payload['block'] ?? 0)) >= from) this.unsee(id, e.payload['tx'], book);
   }
 
