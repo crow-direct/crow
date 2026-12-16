@@ -1797,7 +1797,7 @@ export class EvmSettlement implements Settlement {
         try {
           await this.world.simulate({ from: this.world.senderFor(id), ...tx });
         } catch (e) {
-          if (transportFailed(e)) throw e;
+          if (transportFailed(e) || e instanceof RelayRefused) throw e;
           refused = e;
           continue;
         }

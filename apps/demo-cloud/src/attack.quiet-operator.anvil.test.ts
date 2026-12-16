@@ -1,6 +1,6 @@
 import { canonicalKeccak } from '@holdback/core';
 import type { Hex } from 'viem';
-import { LiveChain, type EvmSettlement } from '@holdback/settlement/live';
+import { LiveChain, RelayRefused, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CSV, deploymentOf, ENV, estimateShim, lc, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth, type J } from '../test/anvil.ts';
@@ -123,5 +123,62 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     } finally {
       if (open) await w.demo.close();
     }
+  }, 300_000);
+
+  type W = Awaited<ReturnType<typeof operators>>;
+  async function lost() {
+    const w = await operators();
+    const d = await held(w);
+    const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+    await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
+    await untilBoth(d.buyer, d.id, ['Released'], 60_000);
+    await w.demo.close();
+    await takeBack(snapshot);
+    const [delivery] = (w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(d.id)!.steps.slice(1);
+    return { w, id: d.id, delivery: delivery!.data };
+  }
+  async function drive(w: W, id: Hex, seconds: number, ends: readonly string[] = []) {
+    const back = () => w.errors.some((e) => /its record is set back/.test(e));
+    let at = 0;
+    let backAt: number | null = null;
+    while (at < seconds && !ends.includes((await w.evm.stage(id)).stage)) {
+      const next = w.world.nextPass();
+      if (next === null) break;
+      const wait = Math.max(0, Math.ceil((next - (Date.now() + w.clock.ahead)) / 1000));
+      if (wait > 0) {
+        w.clock.ahead += wait * 1000;
+        await anvil.rpc('evm_increaseTime', [wait]);
+      }
+      await sleep(450);
+      await w.world.work();
+      at += wait;
+      if (back()) backAt ??= at;
+    }
+    return { stage: (await w.evm.stage(id)).stage, shown: (await w.evm.state(id))!.escrowState, backAt };
+  }
+  const refuses = () => new RelayRefused("test-network gas is above this node's cap; try again later");
+  const silent = () => Object.assign(new Error('HTTP request failed. Status: 503'), { name: 'HttpRequestError', status: 503 });
+
+  it.each([
+    ['its own relayer refuses to send', 'send', refuses],
+    ['its own relayer refuses the delivery before it is sent, and the contract the release that needs it', 'simulate', refuses],
+    ['the node does not answer', 'simulate', silent],
+  ] as const)('attack.round5.no-answer: for 90 s %s; nothing is set back, and the lost steps are sent once that ends', async (_, on, fault) => {
+    const { w, id, delivery } = await lost();
+    const honest = w.chain[on].bind(w.chain) as (a: { data: Hex }) => Promise<never>;
+    Object.assign(w.chain, { [on]: async (a: { data: Hex }) => { if (a.data === delivery) throw fault(); return honest(a); } });
+    expect(await drive(w, id, 90), w.errors.join('\n')).toEqual({ stage: 'Held', shown: 'Released', backAt: null });
+    Object.assign(w.chain, { [on]: honest });
+    expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toEqual({ stage: 'Released', shown: 'Released', backAt: null });
+  }, 300_000);
+
+  it('attack.round5.poison-call: the node fails on the one lost call for good and answers all else; after 30 minutes the record goes back, and the buyer is refunded', async () => {
+    const { w, id, delivery } = await lost();
+    const honest = w.chain.simulate.bind(w.chain);
+    Object.assign(w.chain, { simulate: async (a: Parameters<typeof honest>[0]) => { if (a.data === delivery) throw silent(); return honest(a); } });
+    const r = await drive(w, id, 3_600, ['Released', 'Refunded']);
+    expect([r.stage, r.shown], w.errors.join('\n')).toEqual(['Refunded', 'Refunded']);
+    expect(r.backAt).toBeGreaterThanOrEqual(1_790);
+    expect(r.backAt).toBeLessThanOrEqual(1_930);
   }, 300_000);
 });

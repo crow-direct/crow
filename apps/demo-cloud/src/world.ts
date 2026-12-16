@@ -1442,7 +1442,7 @@ export class PublicWorld {
         Object.assign(r, { tries: r.tries + 1, answered: true });
         if (sent.length) this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
       } catch (e) {
-        if (!transportFailed(e)) Object.assign(r, { tries: r.tries + 1, answered: true });
+        if (!transportFailed(e) && !(e instanceof RelayRefused)) Object.assign(r, { tries: r.tries + 1, answered: true });
         this.o.onError?.(new Error(`the chain took back a step of ${id}, and sending it again failed: ${(e as Error).message}`));
       }
       await this.persist();
