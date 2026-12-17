@@ -342,7 +342,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
 
   it('rule 1: a judge that lost its key for a deal signs nothing for it, and raises an alert before judgeBy', async () => {
     const point = await storage.at();
-    const x = await offered({ offerExpiresInSec: 40, fundWithinSec: 50, deliverWithinSec: 60 });
+    const x = await offered({ offerExpiresInSec: 20, fundWithinSec: 25, deliverWithinSec: 30 });
     await fund(x);
     await demo.pause();
     const { signed, ciphertext } = await deliver(x);
@@ -351,7 +351,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await post(x.signedOffer.path, x.signedOffer.body);
     expect(await upload(ciphertext)).toBe(200);
     expect((await post(signed.path, signed.body)).status).toBe(200);
-    for (const end = Date.parse(x.terms.timing.deliverBy) + 15_000; Date.now() < end; ) await sleep(1000);
+    for (const end = Date.parse(x.terms.timing.deliverBy) + 10_000; Date.now() < end; ) await sleep(1000);
     expect(await records(x.id)).toEqual([]);
     expect(await stage(x.id)).toBe('Delivered');
     const said = await alerts();
