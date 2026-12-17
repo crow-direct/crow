@@ -1,0 +1,87 @@
+import { sha256 } from '@holdback/core/crypto';
+import type { WorldStorage } from './storage.js';
+
+export const RECOVERY_PATH = '/recovery';
+export const RECOVERY_ALARM_MS = 60_000;
+const HISTORY_MS = 30 * 86_400_000;
+const RESTART_AFTER_MS = 250;
+const KEY = /^[0-9a-f]{64}$/;
+const BOOKMARK = /^[0-9a-zA-Z-]{16,256}$/;
+const FINAL = new Set(['Released', 'Refunded', 'Settled', 'Expired']);
+
+export interface RecoverableStorage extends WorldStorage {
+  getCurrentBookmark?(): Promise<string>;
+  getBookmarkForTime?(at: number): Promise<string>;
+  onNextSessionRestoreBookmark?(bookmark: string): Promise<string>;
+}
+
+export interface RecoverableState {
+  storage: RecoverableStorage;
+  abort?(reason?: string): void;
+}
+
+export interface Stored {
+  meta: { start: string; rules: string | null } | null;
+  deals: { total: number; open: Array<{ id: string; state: string }> };
+  deletionRecords: number;
+  openRelayerRows: number;
+  cursorBlock: string | null;
+}
+
+const digest = (s: string) => sha256(new TextEncoder().encode(s));
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+
+export const stoppedForRecovery = (env: Readonly<Record<string, unknown>>): boolean => typeof env['RECOVERY_KEY'] === 'string' && env['RECOVERY_KEY'] !== '';
+
+function stopped(): Response {
+  const detail = 'This service is stopped while its operator restores its records. Nothing was sent. The money of a funded deal is in the settlement contract, which still enforces every deadline. Retry later with the same Idempotency-Key.';
+  return json(503, { type: 'internal', title: 'Stopped for recovery', status: 503, detail, retryAfterSec: 300 }, { 'content-type': 'application/problem+json', 'retry-after': '300' });
+}
+
+export async function storedNow(storage: WorldStorage): Promise<Stored> {
+  const meta = await storage.get<{ start: string; rules?: string }>('meta');
+  const books = [...(await storage.list<{ state: { kind: string }; behind?: { stage: string } }>({ prefix: 'b:' }))].map(([k, b]) => ({ id: k.slice(2), state: b.behind?.stage ?? b.state.kind }));
+  return {
+    meta: meta ? { start: meta.start, rules: meta.rules ?? null } : null,
+    deals: { total: books.length, open: books.filter((b) => !FINAL.has(b.state)) },
+    deletionRecords: (await storage.list({ prefix: 'dl:' })).size,
+    openRelayerRows: (await storage.list({ prefix: 'lane:' })).size,
+    cursorBlock: (await storage.get<{ block: string }>('cursor'))?.block ?? null,
+  };
+}
+
+export async function recover(request: Request, env: Readonly<Record<string, unknown>>, state: RecoverableState, now: () => number = Date.now): Promise<Response> {
+  const key = String(env['RECOVERY_KEY']);
+  if (new URL(request.url).pathname !== RECOVERY_PATH || request.method !== 'POST') return stopped();
+  const given = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
+  if (!KEY.test(key) || given === undefined || digest(given) !== digest(key)) return stopped();
+  const body = (await request.json().catch(() => null)) as { action?: unknown; at?: unknown; bookmark?: unknown } | null;
+  try {
+    return await act(body, state, now);
+  } catch (e) {
+    return json(502, { error: `the storage refused: ${(e as Error).message}` });
+  }
+}
+
+async function act(body: { action?: unknown; at?: unknown; bookmark?: unknown } | null, state: RecoverableState, now: () => number): Promise<Response> {
+  const { storage } = state;
+  if (body?.action === 'look') {
+    if (!storage.getCurrentBookmark || !storage.getBookmarkForTime) return json(501, { error: 'this runtime keeps no restore history' });
+    let before: { at: string; bookmark: string } | undefined;
+    if (body.at !== undefined) {
+      const at = typeof body.at === 'string' ? Date.parse(body.at) : NaN;
+      if (!(at < now() && at > now() - HISTORY_MS)) return json(400, { error: '`at` must be a time in the last 30 days, such as 2026-12-17T09:30:00Z' });
+      before = { at: new Date(at).toISOString(), bookmark: await storage.getBookmarkForTime(at) };
+    }
+    return json(200, { now: await storage.getCurrentBookmark(), ...(before ? { before } : {}), stored: await storedNow(storage) });
+  }
+  if (body?.action === 'restore') {
+    if (!storage.onNextSessionRestoreBookmark || !state.abort) return json(501, { error: 'this runtime keeps no restore history' });
+    if (typeof body.bookmark !== 'string' || !BOOKMARK.test(body.bookmark)) return json(400, { error: '`bookmark` must be one that `look` returned' });
+    const undo = await storage.onNextSessionRestoreBookmark(body.bookmark);
+    console.warn(`demo world: recovery: restoring bookmark ${body.bookmark}; to undo it, restore ${undo}`);
+    setTimeout(() => state.abort!('recovery: the object restarts to restore its storage'), RESTART_AFTER_MS);
+    return json(202, { restoring: body.bookmark, undo });
+  }
+  return json(400, { error: '`action` must be `look` or `restore`' });
+}

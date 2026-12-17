@@ -1,0 +1,172 @@
+import nacl from 'tweetnacl';
+import { generatePrivateKey } from 'viem/accounts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Agent } from '../../../examples/agent.ts';
+import { MemoryStorage } from './storage.js';
+import worker, { World, type Env } from './worker.js';
+
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const URLS = ['http://127.0.0.1:8787', 'http://localhost:8788'] as const;
+const KEY = 'ab'.repeat(32);
+
+class HistoryStorage extends MemoryStorage {
+  alarm: number | null = null;
+  writes = 0;
+  next: string | undefined;
+  readonly history = new Map<string, { at: number; rows: Map<string, unknown> }>();
+
+  override async put(entries: Record<string, unknown>): Promise<void> {
+    this.writes++;
+    await super.put(entries);
+  }
+  getAlarm = async () => this.alarm;
+  setAlarm = async (at: number) => void (this.alarm = at);
+  async mark(): Promise<string> {
+    const bookmark = `${String(this.history.size).padStart(8, '0')}-bookmark`;
+    this.history.set(bookmark, { at: Date.now(), rows: await this.list({ prefix: '' }) });
+    return bookmark;
+  }
+  getCurrentBookmark = () => this.mark();
+  getBookmarkForTime = async (at: number) => [...this.history].filter(([, h]) => h.at <= at).at(-1)![0];
+  onNextSessionRestoreBookmark = async (bookmark: string) => {
+    if (!this.history.has(bookmark)) throw new Error('no such bookmark');
+    this.next = bookmark;
+    return this.mark();
+  };
+  async session(): Promise<void> {
+    if (!this.next) return;
+    const { rows } = this.history.get(this.next)!;
+    this.next = undefined;
+    for (const k of (await this.list({ prefix: '' })).keys()) await this.delete([k]);
+    for (const [k, v] of rows) await super.put({ [k]: v });
+  }
+}
+
+function service() {
+  const storage = new HistoryStorage();
+  let restarted: Promise<void> | undefined;
+  let object: World;
+  let env: Record<string, string> = {};
+  const WORLD = { idFromName: (name: string) => name, get: () => object };
+  const envs: Env[] = ['0', '1'].map((NODE_INDEX) => ({ WORLD, NODE_INDEX, SETTLEMENT: 'sim', MIN_WINDOW_SEC: '2' }));
+  const state = { storage, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f(), abort: () => void (restarted = storage.session().then(boot)) };
+  const boot = () => void (object = new World(state, { ...envs[0]!, ...env }));
+  boot();
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => worker.fetch(new Request(input, init), envs[input.startsWith(URLS[1]) ? 1 : 0]!));
+  return {
+    storage,
+    deploy: (next: Record<string, string>) => ((env = next), boot()),
+    alarm: () => object.alarm(),
+    restarted: async () => {
+      for (let i = 0; i < 50 && !restarted; i++) await new Promise((r) => setTimeout(r, 20));
+      await restarted;
+    },
+  };
+}
+
+const ask = async (body: unknown, key = KEY, url: string = URLS[0]) => {
+  const res = await fetch(`${url}/recovery`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as J };
+};
+const agent = () => new Agent([...URLS], generatePrivateKey(), nacl.randomBytes(32));
+const start = async () => ((await (await fetch(`${URLS[0]}/`)).json()) as J).demo.adjudicators.map((a: J) => a.address) as string[];
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('stopping the service and restoring its stored data', () => {
+  it('without RECOVERY_KEY the path is an unknown route, whatever the request carries', async () => {
+    service();
+    expect((await ask({ action: 'look' })).status).toBe(404);
+    expect((await ask({ action: 'restore', bookmark: '00000000-bookmark' })).status).toBe(404);
+  });
+
+  it.each([['a full key', KEY], ['a malformed one', 'short']])('with %s set, both nodes answer 503, nothing is written, and the alarm only sets the next one', async (_name, value) => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: value });
+    const writes = s.storage.writes;
+    for (const url of URLS) {
+      const res = await fetch(`${url}/v1/status`);
+      expect([res.status, res.headers.get('retry-after'), ((await res.json()) as J).title]).toEqual([503, '300', 'Stopped for recovery']);
+      expect((await fetch(`${url}/v1/faucet`, { method: 'POST', body: '{}' })).status).toBe(503);
+    }
+    await s.alarm();
+    expect(s.storage.alarm).toBe(Date.now() + 60_000);
+    expect(s.storage.writes).toBe(writes);
+  });
+
+  it.each([['no key', ''], ['another key', 'cd'.repeat(32)], ['a malformed key that matches', 'short']])('%s opens nothing', async (_name, given) => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: given === 'short' ? 'short' : KEY });
+    const r = await ask({ action: 'restore', bookmark: await s.storage.mark() }, given);
+    expect([r.status, r.body.title, s.storage.next]).toEqual([503, 'Stopped for recovery', undefined]);
+  });
+
+  it('look, restore, look, start: the data is back at the moment asked for with the same judges; the undo bookmark brings the later data back', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const s = service();
+    const judges = await start();
+    const [early, late] = [agent(), agent()];
+    await early.call('POST', '/v1/faucet', { address: early.address });
+    await s.storage.mark();
+    vi.setSystemTime(Date.now() + 60_000);
+    const good = new Date().toISOString();
+    vi.setSystemTime(Date.now() + 60_000);
+    await late.call('POST', '/v1/faucet', { address: late.address });
+
+    s.deploy({ RECOVERY_KEY: KEY });
+    const look = await ask({ action: 'look', at: good });
+    expect(look.status).toBe(200);
+    expect(look.body.before.at).toBe(good);
+    expect(look.body.stored.meta).toEqual({ start: expect.any(String), rules: null });
+    expect(JSON.stringify(look.body)).not.toContain((await s.storage.get<{ secret: string }>('meta'))!.secret);
+
+    const restore = await ask({ action: 'restore', bookmark: look.body.before.bookmark });
+    expect(restore.status).toBe(202);
+    expect(warned.mock.calls.flat().join(' ')).toContain(`to undo it, restore ${restore.body.undo}`);
+    await s.restarted();
+    expect((await ask({ action: 'look' })).body.stored.meta).toEqual(look.body.stored.meta);
+    s.deploy({});
+    expect(await start()).toEqual(judges);
+    const known = async (a: Agent) => (await fetch(`${URLS[0]}/v1/agents/${a.address}`)).status;
+    expect([await known(early), await known(late)]).toEqual([200, 404]);
+
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'restore', bookmark: restore.body.undo });
+    await new Promise((r) => setTimeout(r, 400));
+    await s.restarted();
+    s.deploy({});
+    expect([await known(early), await known(late)]).toEqual([200, 200]);
+  });
+
+  it('look says when the stored data is gone, and makes no new keys', async () => {
+    const s = service();
+    s.deploy({ RECOVERY_KEY: KEY });
+    const { body } = await ask({ action: 'look' });
+    expect(body.stored).toEqual({ meta: null, deals: { total: 0, open: [] }, deletionRecords: 0, openRelayerRows: 0, cursorBlock: null });
+    expect((await s.storage.list({ prefix: '' })).size).toBe(0);
+  });
+
+  it('answers 502 with the reason when the storage refuses a bookmark, and does not restart', async () => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: KEY });
+    const r = await ask({ action: 'restore', bookmark: '99999999-unknown-bookmark' });
+    expect([r.status, r.body.error]).toEqual([502, 'the storage refused: no such bookmark']);
+  });
+
+  it.each([[{}], [{ action: 'wipe' }], [{ action: 'restore' }], [{ action: 'restore', bookmark: 'x y' }], [{ action: 'look', at: 'yesterday' }], [{ action: 'look', at: '2020-01-01T00:00:00Z' }], [{ action: 'look', at: '2999-01-01T00:00:00Z' }]])('refuses %j with 400 and changes nothing', async (body) => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: KEY });
+    expect((await ask(body)).status).toBe(400);
+    expect(s.storage.next).toBeUndefined();
+  });
+});
