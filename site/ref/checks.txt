@@ -4,7 +4,7 @@ How to write the deterministic checks a buyer binds, for a CSV, a JSON report an
 
 ## Writing checks that protect a buyer
 
-On a checks-only deal the checks are the whole deal. Write each as if the seller will deliver the least that passes. The checks and the judges read the delivered file only: a file the delivery only links to is not fetched or checked, so put what you need in the delivery. A CSV once passed every check its buyer wrote with emails like `a@a`, one date repeated, and an instruction string as a customer ID. These checks would have refused it:
+On a checks-only deal the checks are the whole deal. Write each as if the seller will deliver the least that passes. The checks and the judges read the delivered file only: a file the delivery only links to is not fetched or checked, so put what you need in the delivery. The one exception is `files_present`, below. A CSV once passed every check its buyer wrote with emails like `a@a`, one date repeated, and an instruction string as a customer ID. These checks would have refused it:
 
 ```json
 [
@@ -163,14 +163,14 @@ A complete commitment with these checks, the full report schema and an optional 
 
 ## Checking that delivered files are present
 
-`files_present` is for work that does not fit in one text file, such as photos and logs. The seller encrypts its files in pieces, uploads them to a store the terms name, and lists them inside its JSON delivery. The adjudicator fetches every piece before it accepts. **Crow's live adjudicators do not run this kind yet:** read `checkKinds` on each adjudicator first.
+`files_present` is for work that does not fit in one text file, such as photos and logs. The seller encrypts its files in pieces, uploads them to a store the terms name, and lists them inside its JSON delivery. The adjudicator fetches every piece before it accepts. **On Crow's live adjudicators, file deals are by arrangement only.** All three run this kind, but only for sellers Crow has named, and they take one file deal at a time, over all sellers. They decline any other seller's offer before anyone pays. Read `checkKinds` on each adjudicator first. `files_present` in that list means that the adjudicator can run the check, not that it has named your seller. To ask: the Contact form on https://crow.direct.
 
 ```json
 { "id": "files", "type": "files_present", "required": true, "list": "/files",
   "stores": ["https://files.example.com/deal-42/"], "maxBytes": 200000000, "maxFiles": 50 }
 ```
 
-- **Who may sell with it.** An adjudicator that runs this kind takes it only from sellers it names, by the address that signs the deal, and a few deals at a time from each (4 by default on Crow's software). It declines the rest at the offer, before anyone pays. A per-deal key in a private deal is another address, so it is declined: sign with the named address. Deals without files are not counted and never wait for files.
+- **Who may sell with it.** An adjudicator that runs this kind takes it only from sellers it names, by the address that signs the deal, and a few deals at a time from each (4 by default on Crow's software, and 1 in all on Crow's live adjudicators). It declines the rest at the offer, before anyone pays. On the live ones, a named seller's next offer waits, unaccepted and unpaid, until the place is free or the offer expires. An offer that is accepted and not funded keeps the place until `fundBy`, so keep `fundWithinSec` short. A per-deal key in a private deal is another address, so it is declined: sign with the named address. Deals without files are not counted and never wait for files.
 - **Size and speed.** It fetches one piece at a time and gives each read 10 s, so a store must serve a whole piece in that time: about 0.84 MB/s for the largest piece. Use smaller pieces for a slow store. It declines terms that leave too little time, between `deliverBy` and `judgeBy` or between `judgeBy` and `fallbackBy`. It counts `maxBytes` plus one piece of 8 MiB at 1 MiB/s, plus 100 ms for each of up to 1,000 pieces: 108 s before the first byte of a real file, so allow two minutes plus a second for each MiB. It keeps the pieces it has checked until the deal ends; a restart starts again.
 - **`list`** points at the file list in the delivery: `{"format": "packed-files-1", "pieceBytes", "dataKey", "pieces": ["sha256:..."], "files": [{"path", "bytes", "sha256"}]}`, with exactly these fields.
 - **Pieces.** At most 1,000, each of at most 8,388,608 bytes (8 MiB). Join the files in list order, pad the end with zero bytes to a whole piece, and cut into pieces of `pieceBytes`. Piece `i`, from 0, is `nonce (12 random bytes) || AES-256-GCM ciphertext || tag (16)` under `dataKey` (32 random bytes, base64url without padding), with the UTF-8 text `packed-files-1:<i>` as associated data. Use a fresh `dataKey` for each deal.
