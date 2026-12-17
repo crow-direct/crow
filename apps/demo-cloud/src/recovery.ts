@@ -20,6 +20,54 @@ export interface RecoverableState {
   abort?(reason?: string): void;
 }
 
+export type Row = [string, unknown];
+
+export interface Carry {
+  keep(rows: Row[]): Promise<void>;
+  take(): Promise<Row[]>;
+  drop(): Promise<void>;
+}
+
+export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:'] as const;
+const KEPT = 'carried:';
+
+export async function carriedRows(storage: WorldStorage): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (const prefix of CARRIED) for (const [k, v] of await storage.list({ prefix })) rows.push([k, v]);
+  return rows;
+}
+
+const decidedAt = (v: unknown): number => Date.parse(String((v as { decidedAt?: unknown } | null)?.decidedAt ?? ''));
+
+export async function carryBack(storage: WorldStorage, rows: readonly Row[]): Promise<number> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of rows) {
+    if (!CARRIED.some((p) => k.startsWith(p))) continue;
+    const here = await storage.get(k);
+    if (here === undefined || (k.startsWith('jr:') && decidedAt(v) > decidedAt(here))) out[k] = v;
+  }
+  const keys = Object.keys(out);
+  for (let i = 0; i < keys.length; i += 100) await storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
+  return keys.length;
+}
+
+export const encodeRows = (rows: readonly Row[]): string => JSON.stringify(rows, (_k, v: unknown) => (v instanceof Uint8Array ? { $bytes: btoa(String.fromCharCode(...v)) } : v));
+export const decodeRows = (text: string): Row[] =>
+  JSON.parse(text, (_k, v: unknown) => (v && typeof v === 'object' && typeof (v as { $bytes?: unknown }).$bytes === 'string' && Object.keys(v).length === 1 ? Uint8Array.from(atob((v as { $bytes: string }).$bytes), (c) => c.charCodeAt(0)) : v)) as Row[];
+
+export function carryThrough(object: { fetch(r: Request): Promise<Response> }, key: string): Carry {
+  const call = async (action: string, rows?: readonly Row[]) => {
+    const res = await object.fetch(new Request(`https://carry.invalid${RECOVERY_PATH}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ action, ...(rows ? { rows: encodeRows(rows) } : {}) }) }));
+    if (!res.ok) throw new Error(`the carry object answered ${res.status} to ${action}`);
+    return (await res.json()) as { rows?: string };
+  };
+  return {
+    keep: async (rows) => void (await call('carry-keep', rows)),
+    take: async () => decodeRows((await call('carry-take')).rows ?? '[]'),
+    drop: async () => void (await call('carry-drop')),
+  };
+}
+
 export interface Stored {
   meta: { start: string; settlement: string; rules: string | null } | null;
   deals: { total: number; open: Array<{ id: string; state: string }>; unreadable: string[] };
@@ -67,21 +115,44 @@ export async function storedNow(storage: WorldStorage): Promise<Stored> {
   };
 }
 
-export async function recover(request: Request, env: Readonly<Record<string, unknown>>, state: RecoverableState, now: () => number = Date.now): Promise<Response> {
+export async function recover(request: Request, env: Readonly<Record<string, unknown>>, state: RecoverableState, now: () => number = Date.now, carry?: Carry): Promise<Response> {
   const key = String(env['RECOVERY_KEY']);
   if (new URL(request.url).pathname !== RECOVERY_PATH || request.method !== 'POST') return stopped();
   const given = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
   if (!KEY.test(key) || given === undefined || digest(given) !== digest(key)) return stopped();
-  const body = (await request.json().catch(() => null)) as { action?: unknown; at?: unknown; bookmark?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as Body | null;
   try {
-    return await act(body, state, now);
+    return await act(body, state, now, carry);
   } catch (e) {
     return json(502, { error: `the storage refused: ${(e as Error).message}` });
   }
 }
 
-async function act(body: { action?: unknown; at?: unknown; bookmark?: unknown } | null, state: RecoverableState, now: () => number): Promise<Response> {
+type Body = { action?: unknown; at?: unknown; bookmark?: unknown; rows?: unknown };
+
+async function act(body: Body | null, state: RecoverableState, now: () => number, carry?: Carry): Promise<Response> {
   const { storage } = state;
+  if (body?.action === 'carry-keep') {
+    if (typeof body.rows !== 'string') return json(400, { error: '`rows` must be the encoded rows' });
+    const fresh: Record<string, unknown> = {};
+    for (const [k, v] of decodeRows(body.rows)) if ((await storage.get(KEPT + k)) === undefined) fresh[KEPT + k] = v;
+    const keys = Object.keys(fresh);
+    for (let i = 0; i < keys.length; i += 100) await storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, fresh[k]])));
+    return json(200, { kept: keys.length });
+  }
+  if (body?.action === 'carry-take') return json(200, { rows: encodeRows([...(await storage.list({ prefix: KEPT }))].map(([k, v]): Row => [k.slice(KEPT.length), v])) });
+  if (body?.action === 'carry-drop') {
+    const keys = [...(await storage.list({ prefix: KEPT })).keys()];
+    for (let i = 0; i < keys.length; i += 100) await storage.delete(keys.slice(i, i + 100));
+    return json(200, { dropped: keys.length });
+  }
+  if (body?.action === 'carry') {
+    if (!carry) return json(200, { carriedBack: 0 });
+    const carriedBack = await carryBack(storage, await carry.take());
+    await carry.drop();
+    console.warn(`demo world: recovery: put back ${carriedBack} rows the restore would have lost`);
+    return json(200, { carriedBack });
+  }
   if (body?.action === 'look') {
     if (!storage.getCurrentBookmark || !storage.getBookmarkForTime) return json(501, { error: 'this runtime keeps no restore history' });
     let before: { at: string; bookmark: string } | undefined;
@@ -97,10 +168,12 @@ async function act(body: { action?: unknown; at?: unknown; bookmark?: unknown } 
   if (body?.action === 'restore') {
     if (!storage.onNextSessionRestoreBookmark || !state.abort) return json(501, { error: 'this runtime keeps no restore history' });
     if (typeof body.bookmark !== 'string' || !BOOKMARK.test(body.bookmark)) return json(400, { error: '`bookmark` must be one that `look` returned' });
+    const rows = carry ? await carriedRows(storage) : [];
+    if (carry) await carry.keep(rows);
     const undo = await storage.onNextSessionRestoreBookmark(body.bookmark);
     console.warn(`demo world: recovery: restoring bookmark ${body.bookmark}; to undo it, restore ${undo}`);
     setTimeout(() => state.abort!('recovery: the object restarts to restore its storage'), RESTART_AFTER_MS);
-    return json(202, { restoring: body.bookmark, undo });
+    return json(202, { restoring: body.bookmark, undo, carried: carry ? rows.length : null });
   }
-  return json(400, { error: '`action` must be `look` or `restore`' });
+  return json(400, { error: '`action` must be `look`, `restore` or `carry`' });
 }

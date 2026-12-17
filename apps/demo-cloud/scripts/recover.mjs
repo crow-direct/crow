@@ -207,6 +207,8 @@ function steps(o, io) {
       io.log(`Restoring. To undo it: node apps/demo-cloud/scripts/recover.mjs restore --bookmark ${undo}\nThe Worker's log keeps this bookmark too. Wait 10 s, then run look and compare before you run start.`);
     },
     async start() {
+      const { carriedBack } = await ask({ action: 'carry' });
+      if (carriedBack) io.log(`Put back ${carriedBack} rows that the restore would have lost: the judges' keys and verdicts, and the signed deletions.`);
       if (!o.anyway) {
         const { stored, storedError } = await ask({ action: 'look' });
         if (!stored) refuse(`The stored data cannot be read (${storedError}), so the service would not work. Restore an earlier moment, or add --anyway.`);
