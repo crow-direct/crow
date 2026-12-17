@@ -52,5 +52,16 @@
         "floorWei": "20000000000000000"
       }
     ]
+  },
+  "service": {
+    "nodes": [
+      "https://api.crow.direct/.well-known/holdback.json",
+      "https://api2.crow.direct/.well-known/holdback.json"
+    ],
+    "everyMinutes": 2,
+    "failChecks": 3,
+    "backChecks": 2,
+    "disagreeMinutes": 30,
+    "calmMinutes": 60
   }
 }
