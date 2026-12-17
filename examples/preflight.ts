@@ -1,5 +1,6 @@
 import { SEPOLIA } from './deployments.ts';
 import { isMain } from './entry.ts';
+import { AnswerRefused, takeIn } from './answers.ts';
 
 export type Level = 'ok' | 'note' | 'warn' | 'fail';
 export type Row = { level: Level; check: string; text: string };
@@ -44,13 +45,14 @@ const atLeast = (v: string, [maj, min]: readonly [number, number]) => {
 };
 
 type Got = { ok: true; ms: number; body: unknown } | { ok: false; why: string };
-async function get(f: typeof fetch, now: () => number, url: string): Promise<Got> {
+async function get(f: typeof fetch, now: () => number, url: string, route: string): Promise<Got> {
   const t = now();
   try {
     const r = await f(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r.ok) return { ok: false, why: `answered ${r.status}` };
-    return { ok: true, ms: Math.max(0, Math.round(now() - t)), body: await r.json() };
+    return { ok: true, ms: Math.max(0, Math.round(now() - t)), body: takeIn(route, await r.json(), new URL(url).host) };
   } catch (e) {
+    if (e instanceof AnswerRefused) return { ok: false, why: `answered with a field this tool does not take (${e.message})` };
     const name = (e as Error)?.name;
     return { ok: false, why: name === 'TimeoutError' || name === 'AbortError' ? `no answer in ${TIMEOUT_MS / 1000} s` : 'does not answer (DNS, TLS or network)' };
   }
@@ -78,7 +80,7 @@ export async function preflight(input: Input): Promise<Row[]> {
   if (set.length === 0) add('ok', 'env', 'no HOLDBACK_ or CROW_ variable set');
 
   const pin = pinned();
-  const got = await Promise.all(operators.map((o) => get(input.fetch, input.now, `${o}/.well-known/holdback.json`)));
+  const got = await Promise.all(operators.map((o) => get(input.fetch, input.now, `${o}/.well-known/holdback.json`, 'GET /.well-known/holdback.json')));
   const seen: Array<{ op: string; d: any }> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
   got.forEach((g, i) => {
     const op = shown(operators[i]!);
@@ -116,7 +118,7 @@ export async function preflight(input: Input): Promise<Row[]> {
   if (first) add('note', 'report', first.feedback?.path === '/v1/feedback' ? 'reports taken: POST /v1/feedback (ref/limits.txt)' : 'these operators take no reports: tell your principal what went wrong instead');
 
   const agents = Object.entries(TEST_AGENTS);
-  const cards = await Promise.all(agents.map(([, url]) => get(input.fetch, input.now, url)));
+  const cards = await Promise.all(agents.map(([, url]) => get(input.fetch, input.now, url, 'card')));
   cards.forEach((c, i) => {
     const [name, url] = agents[i]!;
     add(c.ok ? 'ok' : 'warn', name, c.ok ? `card answers in ${c.ms} ms` : `${url} ${c.why}: the try commands that use it will fail; run again later`);

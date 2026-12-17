@@ -208,6 +208,8 @@ describe("what a tool says about another server's answer (crow#1328)", () => {
   it('only a problem type from our own list is named, with our own words', () => {
     expect(problem(400, { type: 'invalid_terms', title: LIE, detail: LIE })).toBe('invalid_terms: the request or the terms are malformed');
     for (const type of [LIE, 'toString', '__proto__', 7, undefined]) expect(problem(500, { type, detail: LIE })).toBe('status 500, with no problem type this tool knows');
+    expect(problem(429, { type: 'rate_limited', detail: LIE, retryAfterSec: 12 })).toBe('rate_limited: too many requests; try again in 12 s');
+    for (const retryAfterSec of [LIE, -1, 1.5, 1e9]) expect(problem(429, { type: 'rate_limited', retryAfterSec })).toBe('rate_limited: too many requests');
     expect(stateName('Held')).toBe('Held');
     expect(stateName(LIE)).toBe('in a state this tool does not know');
   });

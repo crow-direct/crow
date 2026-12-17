@@ -6,7 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
-import { ownValue, problem, routeOf, stateName, takeIn, theirWords, withWords } from './answers.ts';
+import { AnswerRefused, ownValue, problem, routeOf, stateName, takeIn, theirWords, withWords } from './answers.ts';
 import { UNPINNED_HINT } from './release.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
@@ -409,17 +409,21 @@ export class BuyerSigner {
   }
 
   async #answers(sources: string[], path: string): Promise<Array<{ api: string; body: J }>> {
+    const refused: AnswerRefused[] = [];
     const got = await Promise.all(
       sources.map(async (api) => {
         try {
           const res = await fetch(`${api}${path}`, { signal: AbortSignal.timeout(15_000) });
           return res.ok ? { api, body: takeIn(routeOf('GET', path), (await res.json()) as J, new URL(api).host) } : null;
-        } catch {
+        } catch (e) {
+          if (e instanceof AnswerRefused) refused.push(e);
           return null;
         }
       }),
     );
-    return got.filter((a): a is { api: string; body: J } => a !== null);
+    const answered = got.filter((a): a is { api: string; body: J } => a !== null);
+    if (answered.length === 0 && refused.length > 0) throw refused[0]!;
+    return answered;
   }
 
   async #agreed<T>(sources: string[], path: string, pick: (x: J) => T, again = false, all = false): Promise<T> {

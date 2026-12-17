@@ -6,6 +6,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { Agent } from '../../../examples/agent.ts';
 import { jobStubSellerApi, startJobStub, type JobStub } from '../../../examples/seller-adapter-job-stub.ts';
 import { verifyMessage } from 'viem';
+import { spoilingFetch } from '../../../examples/marker-preload.ts';
+import { MARK, problemsIn } from '../../../examples/marker-kit.ts';
 import { baseOf, exportMessage, OwnSellerObject, proofMessage, proofRequestMessage, setupOf, workerFor, type Env, type OwnBundle } from './worker.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -156,6 +158,64 @@ describe("a seller's own Worker (T-478): a deal", () => {
     expect(body.journal.deals[id].stage).toBe('delivered');
     for (const secret of [...Object.values(SECRETS), (env.HOLDBACK_KEY as string).slice(2)]) expect(JSON.stringify(body)).not.toContain(secret);
   }, 45_000);
+});
+
+describe("a seller's own Worker (crow#1328): the operators' answers, spoiled field by field", () => {
+  const real = globalThis.fetch;
+  let mark = { route: '', all: true, on: false };
+  const seen = new Set<string>(), spoiled = new Set<string>();
+  const note = (line: string) => void (line.startsWith('seen ') ? seen.add(line.slice(5)) : spoiled.add(line.slice(8).replace(/ \d+$/, '')));
+  const routed = (input: string | URL | Request, init?: RequestInit) => (mark.on ? spoilingFetch(real, { route: mark.route, all: mark.all, note })(input, init) : real(input, init));
+  const inWorker = async <T>(f: () => Promise<T>): Promise<T> => {
+    mark.on = true;
+    try {
+      return await f();
+    } finally {
+      mark.on = false;
+    }
+  };
+  async function deal(): Promise<{ shown: string; logs: string[] }> {
+    const { object, storage } = await seller();
+    const buyer = agent('buyer-1');
+    const q = await inWorker(() => quote(object, buyer));
+    let shown = JSON.stringify(q.body);
+    if (q.status === 200) {
+      const id = q.body.commitmentId as Hex;
+      await fund(buyer, id).catch(() => undefined);
+      await inWorker(() => alarmsUntil(object, storage, 'the delivery', async () => (await stageOf(storage, id)) === 'delivered', 4_000)).catch(() => undefined);
+    }
+    shown += await inWorker(async () => JSON.stringify(await (await get(object, '/health')).json()) + (await (await get(object, '/agent.json')).text()));
+    return { shown, logs: [...logs] };
+  }
+
+  it('every route the Worker reads is refused or kept as data, and no operator writes a line of its log or an answer to a buyer', async () => {
+    vi.stubGlobal('fetch', routed);
+    try {
+      mark = { route: '', all: true, on: false };
+      const honest = await deal();
+      expect(problemsIn({ code: 0, out: honest.shown, err: honest.logs.join('\n') }, false)).toEqual([]);
+      const routes = [...seen].sort();
+      expect(routes.length).toBeGreaterThan(3);
+      const found: string[] = [];
+      const runOf = async (route: string, all: boolean) => {
+        spoiled.clear();
+        mark = { route, all, on: false };
+        const r = await deal();
+        const label = `${all ? 'all' : 'free'} ${route}`;
+        for (const p of problemsIn({ code: 0, out: r.shown, err: r.logs.join('\n') }, false)) found.push(`${label}: ${p}`);
+        if (r.shown.includes(MARK)) found.push(`${label}: an answer to the buyer carries the operator's words`);
+        return new Set(spoiled);
+      };
+      const freely = await runOf('*', false);
+      for (const route of routes) {
+        if (!freely.has(route) && !(await runOf(route, false)).has(route)) found.push(`free ${route}: the spoiled route was not reached`);
+        if (!(await runOf(route, true)).has(route)) found.push(`all ${route}: the spoiled route was not reached`);
+      }
+      expect(found.join("\n"), `${routes.length} routes: ${routes.join(", ")}`).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 600_000);
 });
 
 describe("a seller's own Worker (T-478): the day's cap", () => {

@@ -2,6 +2,7 @@ import { getAddress, verifyMessage, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { createSellerAdapter, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
 import { checkBundle, type HostedSeller } from '../../hosted-sellers/src/bundle.ts';
+import { told } from '../../../examples/voice.ts';
 import { journalStore, TEST_CHAINS, type DurableObjectState } from '../../hosted-sellers/src/worker.ts';
 
 export { TEST_CHAINS };
@@ -115,9 +116,9 @@ export class OwnSellerObject {
       return core;
     })().catch((e: Error) => {
       this.core = undefined;
-      this.failure = e.message;
+      this.failure = told(e);
       this.retryAt = Date.now() + RETRY_MS;
-      console.log(`The seller did not start: ${e.message}`);
+      console.log(`The seller did not start: ${this.failure}`);
       throw e;
     });
     return this.core;

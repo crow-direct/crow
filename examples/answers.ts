@@ -69,6 +69,8 @@ export function problem(status: number, body: unknown): string {
   const type = problemType(body);
   if (type === null) return status >= 502 && status <= 504 ? `down for now (status ${status})` : `status ${status}, with no problem type this tool knows`;
   const field = (body as { field?: unknown }).field;
+  const wait = (body as { retryAfterSec?: unknown }).retryAfterSec;
+  if (type === 'rate_limited' && Number.isSafeInteger(wait) && (wait as number) >= 0 && (wait as number) <= 86_400) return `rate_limited: too many requests; try again in ${wait as number} s`;
   return `${type}: ${PROBLEMS[type]!}${typeof field === 'string' && field.length < 80 && field.split('.').every((w) => TERM_WORDS.has(w)) ? ` (the field ${field})` : ''}`;
 }
 export const refusedBy = (who: string, call: string, status: number, body: unknown): Error =>
@@ -101,7 +103,7 @@ const either = (...fs: Array<(v: unknown) => boolean>) => (v: unknown) => fs.som
 const ADDRESS = is(/^0x[0-9a-fA-F]{40}$/);
 const HEX32 = is(/^0x[0-9a-fA-F]{64}$/);
 const SHA256 = is(/^sha256:[0-9a-f]{64}$/);
-const SIGNATURE = is(/^0x[0-9a-fA-F]{0,1000}$/);
+const SIGNATURE = (v: unknown) => typeof v === 'string' && v.length <= 2_000_000 && /^0x[0-9a-fA-F]*$/.test(v);
 const AMOUNT = is(/^(0|[1-9][0-9]{0,77})$/);
 const WHOLE = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v)) || is(/^-?(0|[1-9][0-9]{0,15})$/)(v);
 const NUMBER = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
@@ -136,13 +138,17 @@ const KINDS: Array<[(name: string, parent: string) => boolean, (v: unknown) => b
   [(n) => ['clubId', 'policyId', 'offerId', 'operatorId', 'keyId', 'quoteId', 'jobId', 'checkId', 'feedbackId', 'aggregationVersion', 'screenVersion'].includes(n), (v) => v === null || SLUG(v) || VERSION(v) || (is(/^[A-Za-z0-9_.:@/-]{1,120}$/)(v) && !LINKISH(v as string)), 'an identifier'],
   [(n) => ['version', 'schemaVersion', 'apiVersion'].includes(n), (v) => VERSION(v) || (typeof v === 'number' && Number.isSafeInteger(v)), 'a version'],
   [(n) => n === 'token', TOKEN, 'a token'],
+  [(n) => n === 'commit', (v) => v === null || SLUG(v), 'a build name'],
   [(n, p) => n === 'path' && p === 'submit', OWN_PATH, 'a path of the API'],
-  [(n) => ['apiBaseUrl', 'api', 'quote', 'defaults'].includes(n), (v) => typeof v !== 'string' || WEB(v), 'an address on the web'],
+  [(n) => ['apiBaseUrl', 'api', 'quote', 'defaults', 'operators'].includes(n), (v) => typeof v !== 'string' || WEB(v), 'an address on the web'],
   [(n) => n === 'uri', (v) => typeof v !== 'string' || (v.length <= 2000 && /^[a-z][a-z0-9+.-]*:[^\s"'<>\\^`{|}]+$/.test(v)), 'an address'],
 ];
 const LINKISH = (v: string) => /\.[A-Za-z]{2,}/.test(v) && !/^[0-9.]+$/.test(v);
 
 const DATA_FIELDS = new Set(['message', 'types', 'deliverable', 'acceptance', 'rubric', 'deterministicChecks', 'sealedChecks', 'schema', 'checks', 'privateTerms', 'prunedTerms', 'sealed', 'notes', 'evidence', 'record', 'scores', 'panel']);
+
+export const checkedField = (name: string, parent: string): boolean => KINDS.some(([named]) => named(name, parent));
+export const isDataField = (name: string): boolean => DATA_FIELDS.has(name);
 
 export class AnswerRefused extends Error {}
 

@@ -111,10 +111,13 @@ describe('preflight (T-491)', () => {
     expect(rows.some((r) => r.text.startsWith('https://op.example '))).toBe(true);
   });
 
-  it('never throws on a malformed discovery', async () => {
+  it('never throws on a malformed discovery, and fails the operator by the field it does not take (crow#1328)', async () => {
     const d = discovery({ domain: { name: 'Holdback', verifyingContract: 42, chainId: 'x' }, token: null, demo: 7 });
     const rows = await preflight(world(healthy(d, d)).input);
-    expect(levels(rows, 'pins')).toEqual(['fail', 'fail']);
+    expect(levels(rows, 'operator')).toEqual(['fail', 'fail']);
+    expect(rows.find((r) => r.check === 'operator')!.text).toMatch(/the field domain\.verifyingContract is not an address/);
+    const odd = discovery({ domain: { name: 'Holdback', version: '0.8', chainId: 1, verifyingContract: `0x${'1'.repeat(40)}` } });
+    expect(levels(await preflight(world(healthy(odd, odd)).input), 'pins')).toEqual(['fail', 'fail']);
   });
 
   it('prints no operator text it did not parse', async () => {
