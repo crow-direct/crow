@@ -133,7 +133,6 @@ const OPERATOR_ROUTES = [
 	"POST /v1/prepare/agree-and-fund",
 	"POST /v1/prepare/delivery",
 	"POST /v1/prepare/early-accept",
-	"POST /v1/prepare/appeal",
 	"POST /v1/prepare/settlement",
 	"POST /v1/ciphertext",
 	"GET /v1/ciphertext/{ciphertextId}",
