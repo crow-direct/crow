@@ -49,7 +49,7 @@ describe('reads cover time, not a count of blocks (crow#1144)', () => {
       ...(o.blockMs ? { blockMs: o.blockMs } : {}),
       publicClient: {
         getBlockNumber: async () => o.head,
-        getBlock: async () => ({ timestamp: 0n, hash: hash(1n) }),
+        getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({ timestamp: 1_700_000_000n + (blockNumber * BigInt(o.blockMs ?? 12_000)) / 1000n, hash: hash(1n) }),
         getTransaction: async ({ hash: h }: { hash: Hex }) => ({ hash: h, from: PAYER, to: RULES, input: '0x' }),
         getTransactionReceipt: async ({ hash: h }: { hash: Hex }) => ({ blockNumber: BigInt(h), gasUsed: 1n, logs: [] }),
         request: async ({ params }: { params: [{ fromBlock: Hex; toBlock: Hex }] }) => {
@@ -61,7 +61,7 @@ describe('reads cover time, not a count of blocks (crow#1144)', () => {
         },
       },
     };
-    const evm = { world, eventCount: () => 0, follows: () => true, applied: () => false, stage: async () => ({ stage: o.stage ?? 'Held' }), observe: async () => ({ applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
+    const evm = { world, eventCount: () => 0, now: () => '2027-01-04T12:00:00Z', dealsIn: () => [], follows: () => true, applied: () => false, stage: async () => ({ stage: o.stage ?? 'Held' }), observe: async () => ({ applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 }) } as unknown as EvmSettlement;
     return { evm, ranges };
   };
   const head = 100_000_000n;
@@ -99,10 +99,10 @@ describe('reads cover time, not a count of blocks (crow#1144)', () => {
 
   it.each([
     ['Ethereum Sepolia', SEPOLIA, 3n],
-    ['Base Sepolia, past what its sequencer can still rewrite', BASE, 900n],
+    ['Base Sepolia, half an hour while it knows no final block', BASE, 9_000n],
   ])('a pass on %s reads its last blocks again', async (_name, blockMs, blocks) => {
     const { evm, ranges } = stub({ head: 10_000n, fromBlock: 1n, blockMs });
-    await new ChainSync(evm, { block: '9000', hash: ID }).pass();
+    await new ChainSync(evm, { block: '9000', hash: `0x${'1'.padStart(64, '0')}` }).pass();
     expect(ranges).toEqual([[9001n - blocks, 10_000n]]);
   });
 

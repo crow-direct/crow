@@ -52,6 +52,36 @@ const RECEIPT_POLL_MS = 25;
 const RECEIPT_TIMEOUT_MS = 10_000;
 const RECEIPT_TIMEOUT_BLOCKS = 3;
 
+class Miner {
+  private last: Promise<unknown> = Promise.resolve();
+  private held = false;
+  private readonly timer: ReturnType<typeof setInterval>;
+  private busy = false;
+
+  constructor(client: PublicClient, everyMs: number) {
+    this.timer = setInterval(() => {
+      if (this.held || this.busy) return;
+      this.busy = true;
+      this.last = client.request({ method: 'evm_mine' as never, params: [] as never }).catch(() => undefined).finally(() => (this.busy = false));
+    }, everyMs);
+  }
+
+  async paused<T>(f: () => Promise<T>): Promise<T> {
+    this.held = true;
+    try {
+      await this.last;
+      return await f();
+    } finally {
+      this.held = false;
+    }
+  }
+
+  stop(): void {
+    this.held = true;
+    clearInterval(this.timer);
+  }
+}
+
 export class EvmWorld implements EvmChain {
   readonly chainId = LOCAL_CHAIN_ID;
   readonly clock = 'scenario' as const;
@@ -59,6 +89,7 @@ export class EvmWorld implements EvmChain {
   readonly expiryMargin = EXPIRY_MARGIN;
   readonly beaconMarginSec: number;
   private snapshotId: Hex | null = null;
+  private miner: Miner | null = null;
 
   private constructor(
     readonly rpcUrl: string,
@@ -79,10 +110,11 @@ export class EvmWorld implements EvmChain {
     options: { rpcUrl?: string; blockTimeSec?: number; token?: 'local-usdc' | 'test-usdc'; receiptTimeoutMs?: number; beaconMarginSec?: number; startAt?: number } = {},
   ): Promise<EvmWorld> {
     let proc: ChildProcess | null = null;
+    let miner: Miner | null = null;
     let rpcUrl = options.rpcUrl;
     if (!rpcUrl) {
       const port = await freePort();
-      const clock = options.blockTimeSec ? ['--block-time', String(options.blockTimeSec), ...(options.startAt ? ['--timestamp', String(options.startAt)] : [])] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
+      const clock = options.blockTimeSec ? [...(options.blockTimeSec < 1 ? ['--no-mining'] : ['--block-time', String(options.blockTimeSec)]), ...(options.startAt ? ['--timestamp', String(options.startAt)] : [])] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
       proc = spawn('anvil', ['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent'], {
         stdio: 'ignore',
       });
@@ -93,6 +125,7 @@ export class EvmWorld implements EvmChain {
     const receiptTimeoutMs = options.receiptTimeoutMs ?? Math.max(RECEIPT_TIMEOUT_MS, RECEIPT_TIMEOUT_BLOCKS * 1000 * (options.blockTimeSec ?? 0));
     try {
       await waitFor(publicClient);
+      if (proc && options.blockTimeSec && options.blockTimeSec < 1) miner = new Miner(publicClient, options.blockTimeSec * 1000);
       const chainId = await publicClient.getChainId();
       assertSafeChain(chainId);
       if (chainId !== LOCAL_CHAIN_ID) throw new RangeError(`kind local expects anvil chain id ${LOCAL_CHAIN_ID}, got ${chainId}`);
@@ -104,15 +137,18 @@ export class EvmWorld implements EvmChain {
       const tokenDomain = testUsdc ? { name: 'Crow Test USDC', version: '1' } : { name: 'USD Coin', version: '1' };
       const world = new EvmWorld(rpcUrl, publicClient, { ...base, ...rules }, abis, tokenDomain, proc, deployRules, receiptTimeoutMs, beaconMarginSec);
       world.snapshotId = snapshotId;
+      world.miner = miner;
       return world;
     } catch (e) {
+      miner?.stop();
       proc?.kill();
       throw e;
     }
   }
 
   async rpc<T>(method: string, params: unknown[]): Promise<T> {
-    return (await this.publicClient.request({ method: method as never, params: params as never })) as T;
+    const ask = async () => (await this.publicClient.request({ method: method as never, params: params as never })) as T;
+    return this.miner && method === 'evm_revert' ? this.miner.paused(ask) : ask();
   }
 
   async fresh(simSeed: Hex = BOOT_SIM_SEED): Promise<void> {
@@ -164,6 +200,7 @@ export class EvmWorld implements EvmChain {
   }
 
   async stop(): Promise<void> {
+    this.miner?.stop();
     if (!this.proc) return;
     const p = this.proc;
     await new Promise<void>((resolve) => {
