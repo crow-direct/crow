@@ -208,7 +208,7 @@ const ROUTE_TESTS = OPERATOR_ROUTES.map((r) => {
 	return {
 		route: r,
 		method,
-		test: new RegExp(`^${path.replace(/\./g, "\\.").replace(SEGMENT, "[A-Za-z0-9:_.-]{1,200}")}$`)
+		test: new RegExp(`^${path.split(SEGMENT).map((part) => part.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&")).join("[A-Za-z0-9:_.-]{1,200}")}$`)
 	};
 });
 function routeOf(method, path) {

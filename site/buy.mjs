@@ -218,7 +218,7 @@ var init_answers = __esmMin((() => {
 		return {
 			route: r,
 			method,
-			test: new RegExp(`^${path.replace(/\./g, "\\.").replace(SEGMENT, "[A-Za-z0-9:_.-]{1,200}")}$`)
+			test: new RegExp(`^${path.split(SEGMENT).map((part) => part.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&")).join("[A-Za-z0-9:_.-]{1,200}")}$`)
 		};
 	});
 	is = (r) => (v) => typeof v === "string" && r.test(v);
