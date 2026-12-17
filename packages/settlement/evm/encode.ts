@@ -8,6 +8,7 @@ import {
   type Agree,
   type AdjudicatorAcceptance,
   type AnyCommitmentTerms,
+  type Cancel,
   type Decision,
   type Delivery,
   type EarlyAccept,
@@ -115,6 +116,8 @@ export const NO_KEY = { scheme: '', ciphertext: '' };
 
 export const acceptanceView = (a: AdjudicatorAcceptance) => ({ seedCommitment: a.seedCommitment, bondReserved: BigInt(a.bondReserved.amount), nonce: a.nonce, expiresAt: enc<{ expiresAt: bigint }>(a).expiresAt, signature: a.signature });
 export const agreeView = (a: Agree) => ({ nonce: a.nonce, expiresAt: enc<{ expiresAt: bigint }>(a).expiresAt, signature: a.signature });
+export const cancelView = (m: Cancel) => ({ reasonCode: m.reasonCode ?? NO_REASON, nonce: m.nonce, expiresAt: enc<{ expiresAt: bigint }>(m).expiresAt, signature: m.signature });
+const NO_REASON = `0x${'00'.repeat(32)}` as Hex32;
 export const earlyAcceptView = (m: EarlyAccept) => ({ attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, nonce: m.nonce, expiresAt: enc<{ expiresAt: bigint }>(m).expiresAt, signature: m.signature });
 
 export function decisionView(m: Decision) {
