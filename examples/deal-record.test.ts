@@ -10,8 +10,8 @@ import type { Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { dealRecord, lateWorkLine, lateWorkOf, type DealRecord } from './deal-record.ts';
-import { deliveryHashOf, freshNonce, typedOf, type Intent } from './verify.ts';
-import { cancelFor, cancelPath } from './cancel.ts';
+import { deliveryHashOf, freshNonce, type Intent } from './verify.ts';
+import { cancelFor, cancelPath, cancelTyped } from './cancel.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -64,7 +64,7 @@ async function deal(work: string | null | 'cancel'): Promise<Deal> {
   if (work === 'cancel') {
     await buyer.waitFor(offer.id, ['Held']);
     const m = cancelFor(offer.terms, { now: Date.parse(((await (await realFetch(`${world.url}/clock`)).json()) as J).now), reason: 'cannot-deliver' });
-    await seller.call('POST', cancelPath(m), { ...m, signature: await seller.account.signTypedData(typedOf('Cancel', m, seller.domain)) });
+    await seller.call('POST', cancelPath(m), { ...m, signature: await seller.account.signTypedData(cancelTyped(m, seller.domain)) });
   } else if (work !== null) delivery = (await seller.deliverAndShare(offer.terms, new TextEncoder().encode(work))).delivery;
   else {
     await buyer.waitFor(offer.id, ['Held']);

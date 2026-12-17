@@ -10,7 +10,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { cancelDeal, CancelRefused, REASON_CODES, type ReasonCode, type SignedCancel } from './cancel.ts';
+import { cancelDeal, CancelRefused, cancelTyped, REASON_CODES, type ReasonCode, type SignedCancel } from './cancel.ts';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1965,7 +1965,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
               if (!remote.cancel) throw new CancelRefused('bad_signature', "this adapter's signer signs no cancel");
               return remote.cancel({ kind: 'cancel', terms: deal.terms, ...(r ? { reason: r } : {}) });
             }
-          : async (m: Parameters<Parameters<typeof cancelDeal>[0]['sign']>[0]) => ({ message: m, signature: await signer.account.signTypedData(typedOf('Cancel', m, signer.domain)) });
+          : async (m: Parameters<Parameters<typeof cancelDeal>[0]['sign']>[0]) => ({ message: m, signature: await signer.account.signTypedData(cancelTyped(m, signer.domain)) });
         const { signed, state, again } = await cancelDeal({
           terms: deal.terms,
           domain: signer.domain,

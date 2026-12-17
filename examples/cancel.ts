@@ -1,5 +1,5 @@
 import { keccak256, recoverTypedDataAddress, stringToBytes, type Hex } from 'viem';
-import { commitmentIdOf, typedOf, type Domain } from './verify.ts';
+import { commitmentIdOf, type Domain } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -31,7 +31,14 @@ export function cancelFor(terms: J, o: { now: number; reason?: ReasonCode; ttlSe
   return { type: 'Cancel', commitmentId, seller: String(terms.seller).toLowerCase(), ...(reasonCode ? { reasonCode } : {}), nonce: keccak256(stringToBytes(`cancel/${commitmentId}/${o.salt ?? o.now}`)), expiresAt };
 }
 
-export const cancelTyped = (m: CancelMessage, domain: Domain): J => typedOf('Cancel', m, domain);
+const CANCEL_TYPE = ['commitmentId:bytes32', 'seller:address', 'reasonCode:bytes32', 'nonce:bytes32', 'expiresAt:uint64'].map((x) => ({ name: x.split(':')[0]!, type: x.split(':')[1]! }));
+
+export const cancelTyped = (m: CancelMessage, domain: Domain): J => ({
+  domain,
+  types: { Cancel: CANCEL_TYPE },
+  primaryType: 'Cancel',
+  message: { commitmentId: m.commitmentId, seller: m.seller, reasonCode: m.reasonCode ?? NO_REASON, nonce: m.nonce, expiresAt: BigInt(Date.parse(m.expiresAt) / 1000) },
+});
 
 export const cancelPath = (m: { commitmentId: string }): string => `/v1/commitments/${m.commitmentId}/cancel`;
 

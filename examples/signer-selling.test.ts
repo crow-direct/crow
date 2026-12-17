@@ -7,6 +7,7 @@ import { ACCEPTANCE, cast, cleanup, DELIVERABLE, fresh, iso, mandateFor, rulesFo
 import { commitmentIdOf, sealedKeyHashOf, SIMCHAIN_DOMAIN, typedDataFile, typedOf } from './verify.ts';
 import { createHash } from 'node:crypto';
 import { matchesTemplate } from './signer.ts';
+import { cancelTyped } from './cancel.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n';
@@ -262,7 +263,7 @@ describe("S7: the seller's cancel (ADR-0073, crow#1159)", () => {
     const out = signed(await s.post(cancel(t, 'cannot-deliver')));
     expect(out.message).toMatchObject({ type: 'Cancel', commitmentId: commitmentIdOf(t), seller: c.sellingAddress, reasonCode: `0x${Buffer.from('cannot-deliver').toString('hex').padEnd(64, '0')}` });
     expect(Date.parse(out.message.expiresAt) - Date.now()).toBeLessThanOrEqual(300_000);
-    expect((await recoverTypedDataAddress({ ...typedOf('Cancel', out.message, SIMCHAIN_DOMAIN), signature: out.signature as Hex })).toLowerCase()).toBe(c.sellingAddress);
+    expect((await recoverTypedDataAddress({ ...cancelTyped(out.message, SIMCHAIN_DOMAIN), signature: out.signature as Hex })).toLowerCase()).toBe(c.sellingAddress);
     expect(signed(await s.post(cancel(t, 'cannot-deliver')))).toMatchObject({ signature: out.signature, replay: true });
     refused(await s.post(delivery(t)), 'S6', /cancelled deal .* it delivers nothing after its own cancel/);
     await s.kill();

@@ -7,8 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { loadConfig, startSellerAdapter, type RunningAdapter } from './seller-adapter.ts';
 import { jobStubSellerApi, startJobStub, type JobStub, type JobStubOptions } from './seller-adapter-job-stub.ts';
-import { typedOf } from './verify.ts';
-import { cancelledIn } from './cancel.ts';
+import { cancelledIn, cancelTyped } from './cancel.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const KEY = 'cancel-test-credential-7d1a';
@@ -100,7 +99,7 @@ describe("POST /deals/<id>/cancel: the seller's cancel (ADR-0073, crow#1159)", (
     const a = (await res.json()) as J;
     expect(res.status, JSON.stringify(a)).toBe(200);
     expect(a).toMatchObject({ commitmentId: id, escrowState: 'Refunded', cancel: { message: { type: 'Cancel', commitmentId: id, seller: terms.seller.toLowerCase() } } });
-    const by = await recoverTypedDataAddress({ ...typedOf('Cancel', a.cancel.message, buyer.domain), signature: a.cancel.signature });
+    const by = await recoverTypedDataAddress({ ...cancelTyped(a.cancel.message, buyer.domain), signature: a.cancel.signature });
     expect(isAddressEqual(by, terms.seller)).toBe(true);
     expect(Date.parse(a.cancel.message.expiresAt) - Date.now()).toBeLessThanOrEqual(300_000);
     expect(dealOf(running, id)).toMatchObject({ stage: 'closed', cancel: a.cancel });
