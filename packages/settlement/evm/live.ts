@@ -514,8 +514,10 @@ export class LiveChain implements EvmChain {
     const late: Address[] = [];
     const started: Array<{ lane: Address; filled: Promise<Mined> }> = [];
     for (const { address: lane } of this.lanes.slice(1)) {
-      if (this.fills.has(lc(lane))) late.push(lane);
-      else if ((await this.ethBalance(lane)) < floor) started.push({ lane, filled: this.fill(lane, topUp) });
+      const filling = this.fills.has(lc(lane));
+      if ((await this.ethBalance(lane)) >= floor) continue;
+      if (filling || this.fills.has(lc(lane))) late.push(lane);
+      else started.push({ lane, filled: this.fill(lane, topUp) });
     }
     const mined = await within(Promise.all(started.map((x) => x.filled)), waitMs);
     if (!mined) late.push(...started.map((x) => x.lane).filter((x) => this.fills.has(lc(x))));
