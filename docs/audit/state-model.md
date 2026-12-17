@@ -66,6 +66,7 @@ Every entry point of the rules contract is permissionless: the contract never re
 | `earlyAccept` | P02 carrying a delivery (under `_acceptDelivery`'s guards), or P03 | P13 | stage Held or Delivered (`WrongStage`); message expiry (`MessageExpired`); the message names the carried and posted delivery and its attempt (`InvalidMessage`); the buyer's envelope is in the delivery's key list (`_requireKeyProof`, `BadKeyProof`). No deadline of its own | the buyer; the seller's delivery signature when carried |
 | `mutualSettle` | P02, P03, P04, P05 | P15 (from P02), P16 (from P03), P17 (from P04 or P05) | stage (`WrongStage`); message expiry (`MessageExpired`); without a delivery only in Held, with no key and no named hash (`InvalidMessage`); outside Held it names the posted delivery (`InvalidMessage`); with a key, the carried delivery hashes to the named one and holds the buyer's envelope (`BadKeyProof`); in `_payOut`, each payout is above zero and names the seller's payout address or the buyer's payment address, and the payouts sum to `P` (`InvalidMessage`). No deadline of its own | the buyer and the seller |
 | `reclaim` | P02 | P14 | stage Held (`WrongStage`); `now ≥ deliverBy` (`TooEarly`) | nobody |
+| `cancel` (next contract version only; ADR-0073, crow#1159) | P02 | P29 | stage Held (`WrongStage`); message expiry (`MessageExpired`); `now < deliverBy` (`DeadlinePassed`); `dh = 0`, so never from P18 (`DeliveryPosted`) | the seller (`H.cancelHash`, which names the commitment and the terms' seller) |
 | `triggerFallback` | P03 | P04 | stage Delivered (`WrongStage`); `now ≥ judgeBy` (`TooEarly`) | nobody |
 | `triggerDefault` | P04, P05 | P12 | from P04: `now ≥ fallbackBy`; from P05: `now ≥ t1 + D` (`TooEarly`); any other stage (`WrongStage`) | nobody |
 
@@ -201,6 +202,7 @@ The closing reason is the outcome. `decided` reads released or refunded from the
 | defaulted | P12 | yes | 0 | 0 | 0 |
 | accepted_early | P13 | yes | `−P`; the buyer holds the key | `+P` | 0 |
 | reclaimed | P14 | yes | 0 | 0 | 0 |
+| cancelled (next contract version only) | P29 | yes | 0 | 0 | 0 |
 | settled | P15, P16, P17 | yes | `−s`, with `s` the seller's share; the buyer holds the key when the settlement released it | `+s` | 0 |
 
 ## 8. The signed-field register
@@ -344,6 +346,7 @@ The reason fixes the stage: `decided` gives Released or Refunded, `accepted_earl
 | P20, P21, P22 | Rejected | 1 | open | primary (P20), fallback (P21), appeal (P22) | > 0, the reject's time | ≠ 0 | `_firstInstance` (P20, P21) and `_escalationDecision` (P22), on a reject when `rejectGraceSec > 0`; next contract version only (ADR-0048, crow#982) |
 | P23, P24, P25 | Released | 1 | accepted_after_reject | the decider of P20, P21, P22 | > 0, the reject's time | ≠ 0 | `earlyAccept` from Rejected, before the grace period ends; next contract version only |
 | P26, P27, P28 | Settled | 1 | settled | the decider of P20, P21, P22 | > 0, the reject's time | ≠ 0 | `mutualSettle` from Rejected, before the grace period ends; next contract version only |
+| P29 | Refunded | 0 | cancelled | none | 0 | 0 | `_refundAll`, from `cancel`; next contract version only (ADR-0073, crow#1159) |
 
 `seedTag` is zero in P01 and unchanged from funding in every other row.
 
@@ -392,13 +395,13 @@ The escrow only: phase one has no vault.
 | P02 to P05, P18 | `H`, or 0 after the payment address's own reclaim from the escrow's expiry (5.2) | 0 | none, or `H` to the payment address |
 | P06, P08, P10 | 0 | `H` | `P` to the payout address, `F` to the decider (`_settleDecision`) |
 | P07, P09, P11 | 0 | `F` | `P` to the payment address, `F` to the decider |
-| P12, P14, P19 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
+| P12, P14, P19, P29 | 0 | 0 | `H` to the payment address (`_refundAll`, or the address's own reclaim) |
 | P13 | 0 | `P` | `P` to the payout address, `F` back to the payment address (`earlyAccept`) |
 | P15, P16, P17 | 0 | `s` | With `s` the seller's share: `s` to the payout address, `P − s + F` to the payment address (`_payOut`) |
 
 On the next contract version a deal with `rejectGraceSec > 0` adds: P20 to P22 hold `P` (or 0 after the payment address's own reclaim from the escrow's expiry) with `F` refundable, paid to the decider at the reject; P23 to P25 hold 0 with `H` refundable, `P` of it to the payout address; P26 to P28 hold 0 with `F + s` refundable, `s` to the payout address and `P − s` to the payment address. When the period ends with no accept and no settlement, `triggerRefund` writes P07, P09 or P11: the same row as a reject that refunds at once, with `P` to the payment address. A deal with `rejectGraceSec = 0` never stands in P20 to P28.
 
-From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery, before `deliverBy` (D142), writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them.
+From P18, a redelivery writes P03 again, the buyer's accept of the returned delivery, before `deliverBy` (D142), writes P13, a settlement P16, and the reclaim P19. A cure moves no money, so P18 holds `H` like P02. P18 and P19 exist on the next contract version only; the phase-one contracts never write them. So does P29, which the next version's `Reason.Cancelled` (7) tells apart from P14: the money is the same, and the seller's signature ended the deal instead of a deadline.
 
 A settlement whose two money addresses are equal counts every payout as the seller's share, so `s = P` [measured: `_payOut`].
 

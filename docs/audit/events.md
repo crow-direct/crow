@@ -45,6 +45,8 @@ The first eight are shaped after the draft ERC-8183 (job ID = commitment ID, cli
 | `Defaulted` | `id` *(i)*, `from` (the stage) | `triggerDefault`, before the refund | `default.triggered` | That the fallback or the appeal adjudicator missed its deadline |
 | `MutuallySettled` | `id` *(i)*, `keyReleased` | `mutualSettle` | `commitment.settled` | That the parties settled, and whether the key went to the buyer. A late-work settlement shows as `keyReleased` true with a `KeyReleased` path 2, on a deal with no `JobSubmitted` |
 
+**On the next contract version** the seller's cancel (ADR-0073) emits `Cancelled`: `commitmentId` *(i)* and `cancelHash`, the struct hash of the signed Cancel, then `Refunded` with price + fee. It reveals that the seller ended the deal before any delivery. The optional reason code is in the call's data and in no event: at most 32 bytes the seller chose, which a reader treats as untrusted data.
+
 An unfunded offer's expiry has no event. The operators record `offer.expired` by their own clock, with no transaction (ADR-0031 §7; `contracts/test/unit/NoOfferExpiry.t.sol`, `test_jobExpired_isStillEmittedByReclaim`).
 
 CPP's `AuthCaptureEscrow` emits its own events in the same transactions (`PaymentAuthorized`, `PaymentCaptured`, `PaymentVoided`, `PaymentReclaimed`, `PaymentRefunded`, `PaymentCharged`, `TokenStoreCreated`), keyed by the `PaymentInfo` hash, not the commitment ID [measured: `contracts/lib/commerce-payments/src/AuthCaptureEscrow.sol:78-105` at `6b0a5ef`]. CPP is out of scope; the adapter maps none of them.

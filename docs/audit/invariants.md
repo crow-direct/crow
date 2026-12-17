@@ -108,7 +108,7 @@ The contract refuses at funding terms whose deadlines are not strictly ordered `
 | `SignersHoldNothing` | invariant | both | A signing address apart from its money address holds nothing | `invariant_signingAddressesMoveNoMoney` |
 | `OfferEnds` | liveness | full; SimChain only | Every offer ends, expired or paid out | none: not in phase one |
 
-On `contracts-next` the model also has the return for cure and the grace period after a reject, with four more properties: `DeliveryFitsStage`, `GraceOnlyByTerms`, `RejectStands` and `MessageFits` (`formal/README.md`, "Properties"). The deployed contracts have neither; a deal with no grace period and no cure is the machine described here.
+On `contracts-next` the model also has the return for cure and the grace period after a reject, with four more properties: `DeliveryFitsStage`, `GraceOnlyByTerms`, `RejectStands` and `MessageFits` (`formal/README.md`, "Properties"). It has the seller's cancel (ADR-0073) too, with `CancelRefundsBuyer`. The deployed contracts have none of these; a deal with no grace period and no cure is the machine described here.
 
 `formal/README.md` lists each planted fault with the property it must fail ("Configs") and maps each phase-one action and variable to a contract line ("Model to code: phase one"), and the full profile to SimChain ("Model to code: full profile"). Its citations are pinned at the lane's commit `74fa299`, before the freeze, and are not yet pinned at the tag `contracts-phase-one-1`. Not in phase one: the model's `Expire` and `ApplyDefault` steps, which the phase-one profile disables.
 
