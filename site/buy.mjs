@@ -1736,7 +1736,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
+var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, RECEIPT_TYPES, receiptSigner, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
 	init_terms_schema();
@@ -2156,6 +2156,29 @@ var init_verify = __esmMin((() => {
 		primaryType,
 		message: ENCODE[primaryType](message)
 	});
+	RECEIPT_TYPES = { Receipt: [
+		"operator:address",
+		"eventSeq:uint64",
+		"eventHash:bytes32",
+		"hasCommitment:bool",
+		"commitmentId:bytes32"
+	].map((x) => ({
+		name: x.split(":")[0],
+		type: x.split(":")[1]
+	})) };
+	receiptSigner = (r, domain) => recoverTypedDataAddress({
+		domain,
+		types: RECEIPT_TYPES,
+		primaryType: "Receipt",
+		message: {
+			operator: r.operator,
+			eventSeq: BigInt(r.eventSeq),
+			eventHash: r.eventHash,
+			hasCommitment: r.commitmentId !== void 0,
+			commitmentId: r.commitmentId ?? `0x${"0".repeat(64)}`
+		},
+		signature: r.signature
+	}).then((a) => a.toLowerCase()).catch(() => "");
 	ADDRESS$1 = /^0x[0-9a-fA-F]{40}$/;
 	isAddressText = (a) => {
 		if (typeof a !== "string" || !ADDRESS$1.test(a)) return false;
@@ -3205,21 +3228,7 @@ async function view(a, id, o, cache) {
 		for (const e of events) {
 			const r = a.receipts.find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
 			if (!r) continue;
-			const message = {
-				operator: r.operator,
-				eventSeq: BigInt(r.eventSeq),
-				eventHash: r.eventHash,
-				hasCommitment: r.commitmentId !== void 0,
-				commitmentId: r.commitmentId ?? `0x${"0".repeat(64)}`
-			};
-			const got = await recoverTypedDataAddress({
-				domain: pin.domain,
-				types: RECEIPT_TYPES,
-				primaryType: "Receipt",
-				message,
-				signature: r.signature
-			}).catch(() => "");
-			if (lc(got) === signerOf) good++;
+			if (await receiptSigner(r, pin.domain) === signerOf) good++;
 		}
 		add("operator receipts", events.length > 0 && good === events.length, `${good} of ${events.length} events carry a receipt that recovers to the operator's receipt signer ${signerOf}`);
 	}
@@ -3668,7 +3677,7 @@ async function main(argv) {
 	process.stderr.write(`Record of ${r.commitmentId} written${out ? ` to ${out}` : ""}: ${count(true)} checks passed, ${count(null)} not run, ${count(false)} failed. ${r.disagreements.length ? `Operators differ on ${r.disagreements.map((d) => d.section).join(", ")}.` : `The ${r.operators.filter((x) => x.answered).length} answering operators agree.`}\n`);
 	return count(false) || r.disagreements.length ? 1 : 0;
 }
-var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, RECEIPT_TYPES, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
+var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
 var init_deal_record = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -3701,16 +3710,6 @@ var init_deal_record = __esmMin((() => {
 		"settlement.reclaimed",
 		"commitment.settled"
 	];
-	RECEIPT_TYPES = { Receipt: [
-		"operator:address",
-		"eventSeq:uint64",
-		"eventHash:bytes32",
-		"hasCommitment:bool",
-		"commitmentId:bytes32"
-	].map((s) => ({
-		name: s.split(":")[0],
-		type: s.split(":")[1]
-	})) };
 	lc = (s) => String(s).toLowerCase();
 	lowerAll = (v) => JSON.parse(JSON.stringify(v ?? null), (_k, x) => typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x);
 	sha256$2 = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex")}`;

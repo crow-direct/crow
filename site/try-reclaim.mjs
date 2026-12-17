@@ -10137,6 +10137,16 @@ const typedOf = (primaryType, message, domain) => ({
 	primaryType,
 	message: ENCODE[primaryType](message)
 });
+const RECEIPT_TYPES = { Receipt: [
+	"operator:address",
+	"eventSeq:uint64",
+	"eventHash:bytes32",
+	"hasCommitment:bool",
+	"commitmentId:bytes32"
+].map((x) => ({
+	name: x.split(":")[0],
+	type: x.split(":")[1]
+})) };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const isAddressText = (a) => {
 	if (typeof a !== "string" || !ADDRESS.test(a)) return false;
