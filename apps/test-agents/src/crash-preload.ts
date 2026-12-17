@@ -4,6 +4,7 @@ const at = process.env['CRASH_AT'] ? new RegExp(process.env['CRASH_AT']) : null;
 const mode = process.env['CRASH_MODE'] ?? 'kill';
 const nth = Number(process.env['CRASH_NTH'] ?? 1);
 const log = process.env['CRASH_LOG'];
+const forge = process.env['CRASH_FORGE'] ? new RegExp(process.env['CRASH_FORGE']) : null;
 const note = (line: string): void => void (log && appendFileSync(log, `${line}\n`));
 let seen = 0;
 
@@ -16,8 +17,13 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     note(`killed before ${key}`);
     process.kill(process.pid, 'SIGKILL');
   }
-  const res = await real(input, init);
+  let res = await real(input, init);
   note(`${key} ${res.status}`);
+  if (forge && forge.test(key) && res.ok) {
+    const forged = (await res.text()).replace(/("signature":"0x[0-9a-fA-F]{120})[0-9a-fA-F]{10}"/g, '$1ab12cd34e"');
+    note(`forged ${key}`);
+    res = new Response(forged, { status: res.status, headers: { 'content-type': 'application/json' } });
+  }
   if (mode !== 'before' && at && at.test(key) && res.ok && ++seen === nth) {
     if (mode === 'kill') {
       note(`killed after ${key}`);

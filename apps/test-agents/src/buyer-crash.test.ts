@@ -61,7 +61,7 @@ function crowBuy(): string {
 }
 
 type Run = { code: number | null; signal: string | null; stdout: string; stderr: string; log: string[] };
-type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before'; nth?: number };
+type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before'; nth?: number; forge?: string };
 let runs = 0;
 function buy(dir: string, operators: readonly string[], args: string[], crash: Crash = {}, extra: Record<string, string> = {}): Promise<Run> {
   const log = join(dir, `requests-${++runs}.log`);
@@ -69,6 +69,7 @@ function buy(dir: string, operators: readonly string[], args: string[], crash: C
   return new Promise((resolve) => {
     const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', HOME: dir, HOLDBACK_OPERATORS: operators.join(','), CROW_RELEASES_URL: 'off', CRASH_LOG: log, ...extra };
     if (crash.at) Object.assign(env, { CRASH_AT: crash.at, CRASH_MODE: crash.mode ?? 'kill', CRASH_NTH: String(crash.nth ?? 1) });
+    if (crash.forge) env['CRASH_FORGE'] = crash.forge;
     const child = spawn(process.execPath, ['--import', PRELOAD, 'buy.mjs', ...args], { cwd: dir, env });
     let stdout = '';
     let stderr = '';
@@ -166,6 +167,23 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
     s = await serveSeller(world.urls);
   });
   afterAll(() => s?.close());
+
+  it('killed once the agree and funding is accepted, then resumed while the receipts are forged: pending, nothing sent again; then resumed with honest answers', async () => {
+    const dir = crowBuy();
+    try {
+      const id = await offer(dir, s.url);
+      await buy(dir, world.urls, ['approve', 'deal-1', id, BUDGET], { at: AGREE });
+      const forged = await buy(dir, world.urls, ['resume', 'deal-1'], { forge: '^GET /v1/commitments/0x[0-9a-f]{64}/receipts$' });
+      expect(forged.code, forged.stderr).toBe(5);
+      expect(forged.stderr).toMatch(/"pending":"0x[0-9a-f]{64}".*no operator serves a receipt for its funding event signed by that operator's receipt signer/);
+      expect(forged.log.filter((l) => /^POST /.test(l)), 'nothing is sent while the evidence does not add up').toEqual([]);
+      const honest = await buy(dir, world.urls, ['resume', 'deal-1']);
+      expect(honest.code, honest.stderr).toBe(0);
+      expect(await settled(dir, id)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 240_000);
 
   it.each(REGRESSIONS)('$name', async (row) => {
     const dir = crowBuy();
