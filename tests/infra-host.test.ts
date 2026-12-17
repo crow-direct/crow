@@ -451,7 +451,7 @@ describe('heartbeat: the live service', () => {
 
   it('counts a redirect, a page that is not discovery and a hung server as failures', async () => {
     const a = await node();
-    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8`, alerts: 0 });
+    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8`, alerts: 0, lost: [] });
     for (const body of ['<html>', '{}', 'null']) {
       a.answer.body = body;
       expect(await readNode(a.url)).toEqual({ host: a.host, why: "an answer without Crow's discovery" });
@@ -466,7 +466,10 @@ describe('heartbeat: the live service', () => {
     const a = await node();
     const said = (lostKeys: unknown) => JSON.stringify({ ...JSON.parse(discovery()), demo: { build: { commit: A }, judges: { lostKeys } } });
     a.answer.body = said([{ commitmentId: '<!channel> https://evil.example', role: 'primary' }]);
-    expect((await readNode(a.url)).alerts).toBe(1);
+    expect(await readNode(a.url)).toMatchObject({ alerts: 1, lost: [] });
+    const id = `0x${'Ab'.repeat(32)}`;
+    a.answer.body = said([{ commitmentId: id, role: 'fallback', deadline: 'fallbackBy', at: '2026-12-18T10:00:00Z', note: '<!channel>' }, { commitmentId: id, role: 'primary', deadline: 'judgeBy', at: 'tomorrow <!here>' }]);
+    expect(await readNode(a.url)).toMatchObject({ alerts: 2, lost: [{ deal: id.toLowerCase(), role: 'fallback', deadline: 'fallbackBy', at: '2026-12-18T10:00:00Z' }] });
     a.answer.body = said(Array.from({ length: 500 }, (_, i) => `x${i}`));
     expect((await readNode(a.url)).alerts).toBe(99);
     a.answer.body = said('not a list');
@@ -475,7 +478,9 @@ describe('heartbeat: the live service', () => {
 
   it('posts at the first check that sees a judge alert, and once more when the alerts are gone', () => {
     const cfg = real();
-    const read = (alerts: number) => [{ host: 'api.crow.direct', build: A, contract: C1, alerts }, { host: 'api2.crow.direct', build: A, contract: C1, alerts }];
+    const deal = `0x${'ab'.repeat(32)}`;
+    const lost = (n: number) => Array.from({ length: Math.min(n, 1) }, () => ({ deal, role: 'primary', deadline: 'judgeBy', at: '2026-12-18T10:00:00Z' }));
+    const read = (alerts: number) => [{ host: 'api.crow.direct', build: A, contract: C1, alerts, lost: lost(alerts) }, { host: 'api2.crow.direct', build: A, contract: C1, alerts, lost: lost(alerts) }];
     let state: Record<string, unknown> = {};
     const texts: string[] = [];
     const run = (alerts: number, i: number) => {
@@ -486,7 +491,10 @@ describe('heartbeat: the live service', () => {
     run(0, 0);
     expect(texts).toEqual([]);
     run(2, 1);
-    expect(texts).toEqual([expect.stringMatching(/^High · a judge of the live service cannot judge 2 deals: it lost its key, .*https:\/\/api\.crow\.direct\/\.well-known\/holdback\.json/)]);
+    expect(texts).toEqual([expect.stringMatching(/^High · a judge of the live service cannot judge 2 deals: it lost its key, so it signs nothing, and no record blames the seller\.\n/)]);
+    expect(texts[0]).toContain(`• deal ${deal}: the primary adjudicator's turn ends at judgeBy 2026-12-18T10:00:00Z`);
+    expect(texts[0]).toContain('• and 1 more, in demo.judges.lostKeys at https://api.crow.direct/.well-known/holdback.json');
+    expect(texts[0]).toMatch(/Before each deadline, ask the buyer to accept the delivery, or both parties to settle/);
     run(2, 2);
     run(1, 3);
     expect(texts).toHaveLength(1);

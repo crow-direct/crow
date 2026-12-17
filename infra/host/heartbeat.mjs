@@ -19,6 +19,8 @@ const DISCOVERY_TIMEOUT_MS = 10_000;
 const POST_TIMEOUT_MS = 10_000;
 const TIMER_SLACK_MS = 30_000;
 const MAX_ANSWER_BYTES = 64 * 1024;
+const LOST_SHOWN = 5;
+const lostKeyShape = (k) => /^0x[0-9a-fA-F]{64}$/.test(String(k?.commitmentId)) && ['primary', 'fallback', 'appeal'].includes(k?.role) && ['judgeBy', 'fallbackBy', 'appealDecideBy'].includes(k?.deadline) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(k?.at));
 
 export function readConfig(raw) {
   const bad = (why) => { throw new Error(`heartbeat config: ${why}`); };
@@ -135,8 +137,10 @@ export async function readNode(url, send = fetch) {
     const { chainId, verifyingContract, version } = d?.domain ?? {};
     if (!ADDRESS.test(String(verifyingContract)) || !/^[0-9]{1,20}$/.test(String(chainId)) || !/^[0-9.]{1,10}$/.test(String(version))) return { host, why: "an answer without Crow's discovery" };
     const commit = d.demo?.build?.commit;
-    const alerts = Array.isArray(d.demo?.judges?.lostKeys) ? Math.min(d.demo.judges.lostKeys.length, 99) : 0;
-    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts };
+    const listed = Array.isArray(d.demo?.judges?.lostKeys) ? d.demo.judges.lostKeys : [];
+    const alerts = Math.min(listed.length, 99);
+    const lost = listed.filter(lostKeyShape).slice(0, LOST_SHOWN).map((k) => ({ deal: k.commitmentId.toLowerCase(), role: k.role, deadline: k.deadline, at: k.at }));
+    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost };
   } catch (e) {
     if (e?.name === 'TimeoutError') return { host, why: `no answer in ${DISCOVERY_TIMEOUT_MS / 1000} s` };
     if (e instanceof TooLong) return { host, why: e.message };
@@ -169,13 +173,15 @@ export function serviceStep(state, reads, cfg, now) {
   }
 
   const alerting = reads.filter((r) => !r.why && r.alerts > 0);
-  if (reads.some((r) => !r.why)) see('judges', alerting.length > 0, alerting.map((r) => ({ host: r.host, alerts: r.alerts })));
+  if (reads.some((r) => !r.why)) see('judges', alerting.length > 0, alerting.map((r) => ({ host: r.host, alerts: r.alerts, lost: r.lost ?? [] })));
 
   const posts = [];
   const j = incidents.judges;
   if (j && !j.told && j.bad >= 1) {
     const worst = j.facts.reduce((a, b) => (b.alerts > a.alerts ? b : a));
-    posts.push({ keys: ['judges'], over: false, text: `High · a judge of the live service cannot judge ${worst.alerts} deal${worst.alerts === 1 ? '' : 's'}: it lost its key, so it signs nothing for ${worst.alerts === 1 ? 'it' : 'them'}. Read demo.judges.lostKeys at https://${worst.host}/.well-known/holdback.json, and ask both parties of each deal to settle, or the buyer to accept, before its next deadline (docs/world-recovery.md).` });
+    const lines = worst.lost.map((k) => `• deal ${k.deal}: the ${k.role} adjudicator's turn ends at ${k.deadline} ${k.at}`);
+    const more = worst.alerts > worst.lost.length ? `\n• and ${worst.alerts - worst.lost.length} more, in demo.judges.lostKeys at https://${worst.host}/.well-known/holdback.json` : '';
+    posts.push({ keys: ['judges'], over: false, text: `High · a judge of the live service cannot judge ${worst.alerts} deal${worst.alerts === 1 ? '' : 's'}: it lost its key, so it signs nothing, and no record blames the seller.\n${lines.join('\n')}${more}\nBefore each deadline, ask the buyer to accept the delivery, or both parties to settle; otherwise the deal ends by its terms (docs/world-recovery.md).` });
   }
   if (j?.told && j.good >= cfg.backChecks) posts.push({ keys: ['judges'], over: true, at: now, text: `Info · the live service's judges report no deal they cannot judge since ${utc(j.goodSince)}.` });
   const hosts = reads.map((r) => ({ host: r.host, key: `answer:${r.host}`, i: incidents[`answer:${r.host}`] })).filter((h) => h.i);
