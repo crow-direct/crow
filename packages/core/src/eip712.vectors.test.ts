@@ -69,6 +69,14 @@ const values: Record<string, Hex32> = {
     expiresAt: terms.timing.deliverBy,
   }),
   mutualDigest: messageDigest(domain, msg('messages.mutual-settlement', { commitmentId: id })),
+  cancelDigest: messageDigest(domain, {
+    type: 'Cancel',
+    commitmentId: id,
+    seller: terms.seller,
+    reasonCode: '0x63616e6e6f742d64656c69766572000000000000000000000000000000000000',
+    nonce: fill('66'),
+    expiresAt: '2026-10-31T07:00:00Z',
+  }),
   appealDigest: messageDigest(domain, { ...msg('appeal', { commitmentId: id }), type: 'Appeal' } as UnsignedMessage),
   panelSeed: panelSeed(id, 'fallback', 1, fill('33')),
 };
@@ -83,6 +91,7 @@ const pins: Record<string, Hex32> = {
   agreeDigest: '0xdc29159efe8a183cf7ed8400c6bee88e421d1a471cafe5b16d6c2c29956908dc',
   earlyAcceptDigest: '0x9ee704570be4ac63225c20bdb695b99619393966b7db747ccf8c8de21c12a9ec',
   mutualDigest: '0xa7dfd6f617476f2805cfd912310edcf308318ed1d900a87a4292b26a25f035a8',
+  cancelDigest: '0xd3ad7b13d0952fd5cd57d2475a5afd5b17c48edc552d5c989c38e2af5a38c99c',
   appealDigest: '0xd7a93d36d13d8b1bb2bcbbab056e534558ebc43d92325d6edf6b3aa6d9a67ea6',
   panelSeed: '0xe04c4e0fd2d24e325a89b0d6729af57c42e14f491ef6a14ed1b6cb326c19bdaf',
 };

@@ -251,6 +251,14 @@ export interface EarlyAccept extends MessageBase {
   afterReject: boolean;
 }
 
+export interface Cancel extends MessageBase {
+  type: 'Cancel';
+  commitmentId: Hex32;
+  seller: Address;
+  reasonCode?: Hex32;
+  signature: PartySignature;
+}
+
 export type AdjudicatorRole = 'primary' | 'fallback' | 'appeal';
 export type DecisionOutcome = 'accept' | 'reject' | 'escalate' | 'cure';
 export type AppealGround = 'wrong-outcome' | 'missing-or-wrong-key' | 'policy-or-panel-violation' | 'mislabeled-model';
@@ -394,6 +402,7 @@ export type SignedMessage =
   | AdjudicatorAcceptance
   | FundingAuthorization
   | EarlyAccept
+  | Cancel
   | Decision
   | AgentRevocation
   | MemberAdmission
@@ -631,6 +640,7 @@ export type SettlementEventType =
   | 'settlement.released'
   | 'settlement.refunded'
   | 'settlement.reclaimed'
+  | 'settlement.cancelled'
   | 'key.released'
   | 'bond.paid'
   | 'bond.deposited'

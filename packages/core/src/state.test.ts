@@ -8,8 +8,8 @@ import { NO_SEALED_KEY, commitmentId, committedKeyOf, deliveryHash, holdbackDoma
 import type { TokenAmount } from './money/index.js';
 import { parseClub, parseCommitment, parseDelivery, parseMessage } from './parse.js';
 import { PROBLEM_TYPES, type ProblemType } from './problem.js';
-import { APPEAL_WINDOW_PROBLEM, CURE_NOT_APPLIED, DELIVERY_RETURNED, ENDED_BY_REJECT, HOLD_TOO_LARGE_PROBLEM, REJECT_FIRST, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, WRONG_KEY, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
-import type { AdjudicatorAcceptance, Agree, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope, Timestamp } from './types.js';
+import { APPEAL_WINDOW_PROBLEM, CANCEL_AFTER_DELIVERY, CANCEL_LATE, CANCEL_NOT_APPLIED, CURE_NOT_APPLIED, DELIVERY_RETURNED, ENDED_BY_REJECT, HOLD_TOO_LARGE_PROBLEM, REJECT_FIRST, ZERO_SEED, MAX_HOLD, NO_PARTY_APPEAL, beaconRoundFor, WRONG_KEY, offer, panelSeed, postedDeliveryHash, step, type EscrowEvent, type EscrowState, type OfferInput, type SettlementProfile } from './state.js';
+import type { AdjudicatorAcceptance, Agree, Cancel, Commitment, CommitmentTerms, Decision, Delivery, EarlyAccept, FundingAuthorization, MutualSettlement, Rulebook, Scope, Timestamp } from './types.js';
 
 function load(file: string): unknown {
   return JSON.parse(readFileSync(new URL(`../../../spec/examples/${file}`, import.meta.url), 'utf8'));
@@ -194,6 +194,11 @@ const ev = {
       ...over,
     },
     rule,
+  }),
+  cancel: (at: string, over: Partial<Cancel> = {}): EscrowEvent => ({
+    type: 'cancel',
+    at,
+    message: { type: 'Cancel', commitmentId: id, seller, nonce: ZERO32, expiresAt: far, signature: SIG, ...over },
   }),
   at: (type: 'reclaim' | 'trigger_fallback' | 'trigger_default' | 'expire' | 'apply_default_outcome' | 'trigger_refund', at: string): EscrowEvent => ({ type, at }),
 };
@@ -562,6 +567,7 @@ describe('totality', () => {
     ev.decide('fallback', 'reject', T.fallbackDecide),
     ev.decide('appeal', 'accept', T.afterDecide),
     ev.mutual(T.deliver),
+    ev.cancel(T.deliver),
     ...(['reclaim', 'trigger_fallback', 'trigger_default', 'expire', 'apply_default_outcome', 'trigger_refund'] as const).map((t) => ev.at(t, far)),
   ];
 
@@ -1557,3 +1563,74 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
     }
   });
 });
+
+describe("the seller's cancel (ADR-0073, crow#1159)", () => {
+  const stepX = (st: EscrowState, e: EscrowEvent, applies = true) => step(st, fill(st, e), 'phase_one', 0, true, applies);
+  const before = '2026-11-01T09:59:59Z';
+  const cureAt = '2026-11-01T09:10:00Z';
+
+  it('refunds a Held deal with no delivery, by the cancel itself, until the second before deliverBy', () => {
+    const r = stepX(run(toHeld), ev.cancel(before, { reasonCode: `0x${'63'.repeat(32)}` }));
+    expect(r.ok && r.value).toMatchObject({ kind: 'Refunded', settledAt: before, via: { kind: 'cancel', cancel: { seller, reasonCode: `0x${'63'.repeat(32)}` } } });
+    if (r.ok) expect(postedDeliveryHash(r.value)).toBeUndefined();
+  });
+
+  it.each([
+    ['at deliverBy, where the reclaim begins', () => run(toHeld), ev.cancel(T.deliverBy), 'deadline_passed', CANCEL_LATE],
+    ['after a return for cure', () => runCure(), ev.cancel(before), 'invalid_state', CANCEL_AFTER_DELIVERY],
+    ['by another account', () => run(toHeld), ev.cancel(before, { seller: buyer }), 'invalid_signature', undefined],
+    ['for another commitment', () => run(toHeld), ev.cancel(before, { commitmentId: `0x${'cd'.repeat(32)}` }), 'invalid_terms', undefined],
+    ['after its own expiry', () => run(toHeld), ev.cancel(before, { expiresAt: '2026-11-01T09:00:00Z' }), 'deadline_passed', undefined],
+  ] as const)('refuses a cancel %s', (_, from, e, type, detail) => {
+    const r = stepX(from(), e);
+    expect(!r.ok && r.error.type).toBe(type);
+    if (detail) expect(!r.ok && r.error.detail).toBe(detail);
+  });
+
+  function runCure(): EscrowState {
+    let st = offered();
+    for (const e of [...toDelivered, ev.decide('primary', 'cure', cureAt, { seed: ZERO_SEED, expiresAt: T.deliverBy })]) {
+      const r = step(st, fill(st, e), 'phase_one', 0, true, true);
+      if (!r.ok) throw new Error(`${e.type}: ${r.error.detail}`);
+      st = r.value;
+    }
+    return st;
+  }
+
+  it.each([
+    ['Delivered', () => run(toDelivered)],
+    ['FallbackJudging', () => run(toFallback)],
+    ['Escalated', () => run(toEscalated)],
+    ['Rejected', () => rejectedState()],
+  ] as const)('refuses a cancel in %s, where the buyer may still take the work', (_, from) => {
+    const r = stepX(from(), ev.cancel(before));
+    expect(!r.ok && r.error.type).toBe('invalid_state');
+    expect(!r.ok && r.error.detail).toContain(CANCEL_AFTER_DELIVERY);
+  });
+
+  it('applies at most once: a second cancel, the same or another, finds the deal Refunded', () => {
+    const done = stepX(run(toHeld), ev.cancel(before));
+    if (!done.ok) throw new Error(done.error.detail);
+    for (const again of [ev.cancel(before), ev.cancel(before, { nonce: `0x${'01'.repeat(32)}` })]) {
+      const r = stepX(done.value, again);
+      expect(!r.ok && r.error.type).toBe('invalid_state');
+    }
+    const reclaim = stepX(done.value, ev.at('reclaim', T.deliverBy));
+    expect(!reclaim.ok && reclaim.error.type).toBe('invalid_state');
+  });
+
+  it('applies only where the deployment states it does (hold.md 14)', () => {
+    const r = stepX(run(toHeld), ev.cancel(before), false);
+    expect(!r.ok && r.error.detail).toBe(CANCEL_NOT_APPLIED);
+  });
+
+  it("a race with the seller's own delivery: whichever lands first wins", () => {
+    const held = run(toHeld);
+    const cancelled = stepX(held, ev.cancel(T.deliver));
+    const delivered = stepX(held, ev.deliver());
+    if (!cancelled.ok || !delivered.ok) throw new Error('both are allowed alone');
+    expect(stepX(cancelled.value, ev.deliver()).ok).toBe(false);
+    expect(stepX(delivered.value, ev.cancel(T.deliver)).ok).toBe(false);
+  });
+});
+

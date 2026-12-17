@@ -3,6 +3,7 @@ import {
   type AdjudicatorAcceptance,
   type Agree,
   type AnyCommitment,
+  type Cancel,
   type Commitment,
   type Decision,
   type Delivery,
@@ -24,6 +25,7 @@ export type Operation =
   | { kind: 'fund'; message: FundingAuthorization }
   | { kind: 'deliver'; delivery: Delivery }
   | { kind: 'early_accept'; message: EarlyAccept }
+  | { kind: 'cancel'; message: Cancel }
   | { kind: 'decide'; message: Decision }
   | { kind: 'settle'; message: MutualSettlement; delivery?: Delivery }
   | { kind: 'trigger'; commitmentId: Hex32; timeout: TimeoutKind };
@@ -61,6 +63,8 @@ export function requestOf(op: Operation): { path: string; body: unknown } {
       return { path: c('deliveries'), body: op.delivery };
     case 'early_accept':
       return { path: c('accept'), body: op.message };
+    case 'cancel':
+      return { path: c('cancel'), body: op.message };
     case 'decide':
       return { path: c('decisions'), body: op.message };
     case 'settle':
@@ -118,6 +122,9 @@ export function operationOf(segments: readonly string[], body: unknown): Result<
     case 'accept':
       op = { kind: 'early_accept', message: b as unknown as EarlyAccept };
       break;
+    case 'cancel':
+      op = { kind: 'cancel', message: b as unknown as Cancel };
+      break;
     case 'decisions':
       op = { kind: 'decide', message: b as unknown as Decision };
       break;
@@ -154,6 +161,8 @@ export function submissionsOf(op: Operation): Submission[] {
       return [{ kind: 'deliver', delivery: op.delivery }];
     case 'early_accept':
       return [{ kind: 'early_accept', message: op.message }];
+    case 'cancel':
+      return [{ kind: 'cancel', message: op.message }];
     case 'decide':
       return [{ kind: 'decide', message: op.message }];
     case 'settle':
@@ -186,6 +195,7 @@ export function unsigned(op: Operation): Operation {
         : { ...op, message: drop(op.message, 'signature') };
     case 'fund':
     case 'early_accept':
+    case 'cancel':
       return { ...op, message: drop(op.message, 'signature') } as Operation;
     case 'deliver':
       return { ...op, delivery: drop(op.delivery, 'signature') };

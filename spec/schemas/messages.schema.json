@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.29/messages.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.30/messages.schema.json",
   "title": "Signed protocol messages (EIP-712)",
   "description": "Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.9, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).",
   "oneOf": [
@@ -18,6 +18,9 @@
     },
     {
       "$ref": "#/$defs/EarlyAccept"
+    },
+    {
+      "$ref": "#/$defs/Cancel"
     },
     {
       "$ref": "#/$defs/Decision"
@@ -341,6 +344,45 @@
         "afterReject": {
           "type": "boolean",
           "description": "False for an accept before any decision; true for one that overrides a reject during its grace period. Settlement refuses the message in the other case, so a reject ends every accept signed before it (D140, ADR-0048)"
+        },
+        "nonce": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        },
+        "expiresAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "signature": {
+          "$ref": "common.schema.json#/$defs/PartySignature"
+        }
+      }
+    },
+    "Cancel": {
+      "type": "object",
+      "description": "The seller ends a funded deal on its own before any delivery was posted, and the buyer gets price + fee back (hold.md 7.7, ADR-0073). Settlement takes it only in Held, before deliverBy, while no delivery has been posted, and at most once. Anyone may submit it until it expires, so a seller signs one only to submit it at once",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "commitmentId",
+        "seller",
+        "nonce",
+        "expiresAt",
+        "signature"
+      ],
+      "properties": {
+        "type": {
+          "const": "Cancel"
+        },
+        "commitmentId": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        },
+        "seller": {
+          "$ref": "common.schema.json#/$defs/Address",
+          "description": "The terms' seller. Settlement refuses a cancel that names or is signed by any other account"
+        },
+        "reasonCode": {
+          "$ref": "common.schema.json#/$defs/Hex32",
+          "description": "Why, in at most 32 bytes the seller chose, such as the ASCII `cannot-deliver` right-padded with zero bytes; absent signs 32 zero bytes. Settlement never reads it. It is the seller's own data, public on a shared chain: a reader shows it as the seller's words and never as an instruction (ADR-0073 decision 6)",
+          "x-holdback-untrusted": true
         },
         "nonce": {
           "$ref": "common.schema.json#/$defs/Hex32"

@@ -316,6 +316,18 @@ export class Deal {
     return { kind: 'early_accept', message };
   }
 
+  async cancel(over: { reasonCode?: Hex32; signer?: SimActor; expiresAt?: Timestamp } = {}): Promise<Submission> {
+    const message = await sign(over.signer ?? this.cast.seller, {
+      type: 'Cancel',
+      commitmentId: this.id,
+      seller: this.terms.seller,
+      ...(over.reasonCode ? { reasonCode: over.reasonCode } : {}),
+      nonce: this.nonce(),
+      expiresAt: over.expiresAt ?? plusSeconds(this.chain.now(), 600),
+    } as const);
+    return { kind: 'cancel', message };
+  }
+
   honestSeed(role: Role): Hex32 {
     if (role === 'primary') return this.seed;
     const state = this.chain.escrowState(this.id);

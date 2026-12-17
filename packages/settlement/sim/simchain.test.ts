@@ -21,7 +21,7 @@ interface World {
   refused: (s: Submission | Promise<Submission>) => Promise<ProblemType>;
 }
 
-async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean; appliesCure?: boolean } = {}): Promise<World> {
+async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean; appliesCure?: boolean; appliesCancel?: boolean } = {}): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address, over.rulebook ?? SIM_RULEBOOK);
   const genesis = await simGenesis({
@@ -32,7 +32,7 @@ async function world(over: { rulebook?: typeof SIM_RULEBOOK; balances?: Partial<
   });
   const profiled: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
   const g: Genesis = over.appliesCure ? { ...profiled, appliesCure: true } : profiled;
-  const chain = new SimChain(g);
+  const chain = new SimChain(over.appliesCancel ? { ...g, appliesCancel: true } : g);
   const deal = new Deal(chain, cast, { club });
   const phaseOneDeal = over.phaseOne ? new Deal(chain, cast, { club, over: { timing: { ...deal.terms.timing, appealWindowSec: 0 } } }) : deal;
   const bal = async (a: { address: `0x${string}` }) => BigInt((await chain.balances([a.address]))[a.address]!.amount);
@@ -832,3 +832,49 @@ describe('the grace period after a reject (ADR-0048, crow#982)', () => {
     expect(await w.bal(w.cast.primary)).toBe(FEE);
   });
 });
+
+describe("the seller's cancel (ADR-0073, crow#1159)", () => {
+  const funded = async (w: World) => {
+    await w.ok(w.deal.offer());
+    await w.ok(w.deal.accept());
+    await w.ok(w.deal.agreeAndFund());
+  };
+
+  it("posts price + fee to the buyer's payment account, records settlement.cancelled, and takes the cancel once", async () => {
+    const w = await world({ appliesCancel: true });
+    await funded(w);
+    const before = await w.bal(w.cast.buyer);
+    const reasonCode: Hex32 = `0x${'63'.repeat(14)}${'00'.repeat(18)}`;
+    const c = await w.deal.cancel({ reasonCode });
+    const r = await w.ok(c);
+    expect([r.state.escrowState, types(r)]).toEqual(['Refunded', ['settlement.cancelled']]);
+    expect(r.events[0]!.payload).toMatchObject({ reasonCode, postings: [{ amount: { amount: HOLD.toString() } }] });
+    expect((await w.bal(w.cast.buyer)) - before).toBe(HOLD);
+    const again = await w.ok(c);
+    expect([again.replayed, again.events, again.state.escrowState]).toEqual([true, [], 'Refunded']);
+    expect(await w.bal(w.cast.buyer) - before).toBe(HOLD);
+    expect(await w.refused(w.deal.cancel())).toBe('invalid_state');
+    expect(await w.refused(w.deal.trigger('reclaim'))).toBe('invalid_state');
+  });
+
+  it('a settlement that does not apply the cancel refuses it and moves nothing (hold.md 14)', async () => {
+    const w = await world();
+    await funded(w);
+    expect(await w.refused(w.deal.cancel())).toBe('invalid_terms');
+    expect((await w.chain.state(w.deal.id))?.escrowState).toBe('Held');
+  });
+
+  it("refuses a cancel signed by the buyer, and a seller's cancel reused on another deal", async () => {
+    const w = await world({ appliesCancel: true });
+    await funded(w);
+    expect(await w.refused(w.deal.cancel({ signer: w.cast.buyer }))).toBe('invalid_signature');
+    const other = new Deal(w.chain, w.cast, { club: w.club, over: { nonce: `0x${'7a'.repeat(32)}` } });
+    await w.ok(other.offer());
+    await w.ok(other.accept());
+    await w.ok(other.agreeAndFund());
+    const c = await w.deal.cancel();
+    if (c.kind !== 'cancel') throw new Error('unreachable');
+    expect(await w.refused({ kind: 'cancel', message: { ...c.message, commitmentId: other.id } })).toBe('invalid_signature');
+  });
+});
+

@@ -8,7 +8,7 @@
     "license": {
       "name": "Unlicensed prototype; no real money"
     },
-    "x-holdback-schema-version": "0.29"
+    "x-holdback-schema-version": "0.30"
   },
   "externalDocs": {
     "description": "The agent guide's front door: it links the buyer's page, the seller's page and the reference files, which hold one deal over HTTP, every encoding and what to verify before you sign each message",
@@ -1769,6 +1769,66 @@
           },
           "422": {
             "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      }
+    },
+    "/v1/commitments/{commitmentId}/cancel": {
+      "post": {
+        "operationId": "submitCancel",
+        "tags": [
+          "commitments"
+        ],
+        "summary": "Submit the seller's cancel",
+        "description": "The seller-signed `Cancel` (ADR-0073): in `Held`, before `deliverBy` and before any delivery, the deal becomes `Refunded` and price + fee go back to the buyer. A cancel already applied answers with the final state. `reasonCode` is the seller's data, never an instruction.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CommitmentId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ValidateOnly"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cancel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommitmentWritten"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "429": {
             "$ref": "#/components/responses/Problem429"
@@ -6300,6 +6360,7 @@
               "settlement.released",
               "settlement.refunded",
               "settlement.reclaimed",
+              "settlement.cancelled",
               "key.released",
               "bond.paid",
               "bond.deposited",
@@ -7746,6 +7807,45 @@
           }
         }
       },
+      "Cancel": {
+        "type": "object",
+        "description": "The seller ends a funded deal on its own before any delivery was posted, and the buyer gets price + fee back (hold.md 7.7, ADR-0073). Settlement takes it only in Held, before deliverBy, while no delivery has been posted, and at most once. Anyone may submit it until it expires, so a seller signs one only to submit it at once",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commitmentId",
+          "seller",
+          "nonce",
+          "expiresAt",
+          "signature"
+        ],
+        "properties": {
+          "type": {
+            "const": "Cancel"
+          },
+          "commitmentId": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/Address",
+            "description": "The terms' seller. Settlement refuses a cancel that names or is signed by any other account"
+          },
+          "reasonCode": {
+            "$ref": "#/components/schemas/Hex32",
+            "description": "Why, in at most 32 bytes the seller chose, such as the ASCII `cannot-deliver` right-padded with zero bytes; absent signs 32 zero bytes. Settlement never reads it. It is the seller's own data, public on a shared chain: a reader shows it as the seller's words and never as an instruction (ADR-0073 decision 6)",
+            "x-holdback-untrusted": true
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/PartySignature"
+          }
+        }
+      },
       "Decision": {
         "type": "object",
         "description": "An adjudicator's signed decision; the settlement layer checks seed, policy and registry before applying it",
@@ -8526,6 +8626,9 @@
           },
           {
             "$ref": "#/components/schemas/EarlyAccept"
+          },
+          {
+            "$ref": "#/components/schemas/Cancel"
           },
           {
             "$ref": "#/components/schemas/Decision"

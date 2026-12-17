@@ -185,6 +185,7 @@ export class Holdback {
   fund = (message: Extract<Operation, { kind: 'fund' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'fund', message }, o);
   deliver = (delivery: Extract<Operation, { kind: 'deliver' }>['delivery'], o?: SubmitCallOptions) => this.submit({ kind: 'deliver', delivery }, o);
   earlyAccept = (message: Extract<Operation, { kind: 'early_accept' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'early_accept', message }, o);
+  cancel = (message: Extract<Operation, { kind: 'cancel' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'cancel', message }, o);
   decide = (message: Extract<Operation, { kind: 'decide' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'decide', message }, o);
   settle = (message: Extract<Operation, { kind: 'settle' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'settle', message }, o);
   trigger = (commitmentId: Hex32, timeout: Extract<Operation, { kind: 'trigger' }>['timeout'], o?: SubmitCallOptions) => this.submit({ kind: 'trigger', commitmentId, timeout }, o);

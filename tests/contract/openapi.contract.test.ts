@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROBLEM_TYPES } from '../../packages/core/src/problem.ts';
 import { canonicalKeccak } from '../../packages/core/src/canonical.ts';
-import { holdbackDomain, signMessage } from '../../packages/core/src/eip712.ts';
+import { eip712Types, holdbackDomain, signMessage, typedDataOf } from '../../packages/core/src/eip712.ts';
 import { readTokenHeader } from '../../packages/core/src/private.ts';
 import { sealProposal } from '../../packages/core/src/crypto/proposal.ts';
 import { testAccount } from '../../apps/operator/src/accounts.ts';
@@ -325,7 +325,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect((await http('POST', `${api}/v1/prepare/delivery`, { commitmentId: a.id, ciphertext: { uri: 'x', sha256: 'sha256:00', bytes: 1 }, plaintextSha256: 'sha256:00', encryptedKeys: [] })).status).toBe(400);
     expect((await http('POST', `${api}/v1/commitments`, draft.submit.body)).status).toBe(400);
     expect((await http('POST', `${api}/v1/holds`, {}, key('hold'))).status).toBe(400);
-    for (const route of ['acceptance', 'fund', 'decisions']) expect((await http('POST', `${api}/v1/commitments/${a.id}/${route}`, { commitmentId: a.id }, key(route))).status, route).toBe(400);
+    for (const route of ['acceptance', 'fund', 'decisions', 'cancel']) expect((await http('POST', `${api}/v1/commitments/${a.id}/${route}`, { commitmentId: a.id }, key(route))).status, route).toBe(400);
     expect((await http('POST', `${api}/v1/commitments/${a.id}/accept`, { ...settled.body, type: 'EarlyAccept' }, key('accept'))).status).toBe(400);
     expect((await http('POST', `${api}/v1/commitments/${b.id}/triggers/fallback`, {}, key('early-trigger'))).status).toBe(409);
 
@@ -396,6 +396,12 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const lt = { type: 'ReadToken' as const, viewer: lister.address, commitmentId: `0x${'00'.repeat(32)}` as `0x${string}`, audience: status.receiptSigner, nonce: nonce() as `0x${string}`, expiresAt: until };
     const listed = await http('GET', `${api}/v1/requests`, undefined, { authorization: readTokenHeader({ ...lt, signature: await signMessage(lister.privateKey, dom, lt) }) });
     expect(listed.body.items.map((x: J) => x.id)).toEqual([posted.body.id]);
+
+    const toCancel = await held();
+    const cm = { type: 'Cancel' as const, commitmentId: toCancel.id as `0x${string}`, seller: toCancel.seller.address as `0x${string}`, nonce: nonce() as `0x${string}`, expiresAt: until };
+    const cancelSig = await toCancel.seller.account.signTypedData({ domain: dom, types: eip712Types, ...typedDataOf(cm) } as never);
+    const cancelled = await http('POST', `${api}/v1/commitments/${toCancel.id}/cancel`, { ...cm, signature: cancelSig }, key('cancel-ok'));
+    expect([cancelled.status, cancelled.body.escrowState]).toEqual([200, 'Refunded']);
 
     const send: Send = async (path, init = {}) => {
       const r = await http(init.method === 'POST' ? 'POST' : 'GET', `${api}${path}`, init.body ? JSON.parse(String(init.body)) : undefined, init.headers as Record<string, string>);
