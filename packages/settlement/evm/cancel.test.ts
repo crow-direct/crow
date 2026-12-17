@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Submission } from '../src/interface.js';
 import { cancelView, termsView } from './encode.js';
 import { EvmSettlement } from './evm-settlement.js';
+import { ChainSync } from './sync.js';
 import { must } from './gas.js';
 import { EvmDeal, evmCast, evmGenesis, testActor, type EvmCast } from './testing.js';
 import { anvilAvailable, artifact, EvmWorld } from './world.js';
@@ -132,6 +133,25 @@ describe.skipIf(!ready)(`the seller's cancel on the EVM adapter (ADR-0073, crow#
     expect(x.chain.escrowState(d.id)).toMatchObject({ kind: 'Refunded', via: { kind: 'cancel', cancel: { signature: m.signature, reasonCode: m.reasonCode } } });
     const ev = ours(d.id).at(-1)!;
     expect([ev.type, ev.payload['cancelHash'], ev.payload['reasonCode'], ev.submittedVia]).toEqual(['settlement.cancelled', cancelHash(m), m.reasonCode, 'direct']);
+  }, 120_000);
+
+  it('after a cancel sent straight to the contract, the node is not behind: the deal reads settled, and a later delivery and the reclaim are refused as on a refunded deal, with nothing sent (review of crow#1339, finding 1)', async () => {
+    const d = await funded('cancel-direct-then');
+    const m = message(await d.cancel());
+    const tx = await world.send({ key: x.cast.stranger.key, to: world.deployment.rules, data: encodeFunctionData({ abi: world.abis.rules, functionName: 'cancel', args: [termsView(d.terms), cancelView(m)] }) }, at());
+    expect(tx.status).toBe('success');
+    x.chain.advance(2);
+    const sync = new ChainSync(x.chain);
+    for (let r = await sync.read(); r; r = await sync.read()) sync.commit(r.cursor);
+    expect([x.chain.escrowState(d.id)?.kind, x.chain.behindStage(d.id), x.chain.lag(d.id) ?? null]).toEqual(['Refunded', null, null]);
+    expect(x.chain.finality(d.id)?.settledAt).toBeTruthy();
+    const n = sent();
+    const late = await x.chain.submit(await d.deliver(), { via: 'op-1', sender: x.cast.operator.key });
+    expect(late.ok ? 'ok' : [late.problem.type, /behind/i.test(late.problem.detail)]).toEqual(['invalid_state', false]);
+    x.chain.advanceTo(d.terms.timing.deliverBy);
+    const reclaim = await x.chain.submit(d.trigger('reclaim'), { via: 'op-1', sender: x.cast.operator.key });
+    expect(reclaim.ok ? 'ok' : reclaim.problem.type).toBe('invalid_state');
+    expect(sent()).toBe(n);
   }, 120_000);
 
   it('a seller that is a contract wallet cancels a deal its buyer pays from a contract wallet (a vault); the wallet decides, and a no stops it before anything is sent', async () => {

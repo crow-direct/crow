@@ -22,6 +22,10 @@ describe('every operator world posts a delivery before a decision or an accept t
     expect(Object.keys(MEASUREMENT_HARNESSES).every((f) => creators.includes(f))).toBe(true);
   });
 
+  it('carries an unposted delivery nowhere but in the gas measurement: no other code calls carryDelivery (review of crow#1339, finding 3)', () => {
+    expect(calling(/\.carryDelivery\(/)).toEqual(['packages/settlement/evm/gas.ts']);
+  });
+
   it('gives restore no way to switch it off', () => {
     const code = readFileSync(join(root, 'packages/settlement/evm/evm-settlement.ts'), 'utf8');
     const restore = code.slice(code.indexOf('static async restore('), code.indexOf('\n  }\n', code.indexOf('static async restore(')));
