@@ -28,7 +28,7 @@ import {
   type TestAccount,
 } from '@holdback/operator';
 import { decodePublicKey } from '@holdback/core/crypto';
-import { ChainSync, CLOCK_RETREAT_MS, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, transportFailed, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
+import { ChainSync, CLOCK_RETREAT_MS, ContractRefused, EvmSettlement, OperatorTimeouts, rebindToken, NotMined, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
@@ -161,7 +161,7 @@ const CATCH_UP_SPEED = 20;
 const CLOCK_REQUEST_WAIT_MS = 1_000;
 const IDLE_READS_PER_PASS = 10;
 const RESEND_AFTER_MS = 5_000;
-const RESENDS_MAX = 3;
+const REFUSALS_IN_A_ROW = 2;
 const DOUBT_HASTE_MS = 120_000;
 const FINAL_LATE_MS = 3_600_000;
 const FINAL_CHECK_MS = 60_000;
@@ -700,8 +700,8 @@ export class PublicWorld {
         sent: (kind) => telemetry.timeout(kind),
         ...(o.onError ? { onError: o.onError } : {}),
       });
-      const resends: LiveWorld['resends'] = new Map();
-      live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => resends.get(id)?.answered ?? false), cursor, timeouts, resends };
+      const refusals = new Map<Hex32, number>();
+      live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -1302,12 +1302,12 @@ export class PublicWorld {
       }
       if (this.live.verified) await this.recoverLanes();
       if (this.live.verified) await this.syncChain();
-      if (this.live.verified) await this.resendMissing(this.live);
       this.reopenDeals(this.live);
       if (!this.ready()) {
         if (this.live.verified && this.clockKnown()) await this.closeDue();
         await this.persist();
         await this.look();
+        if (this.live.verified) await this.resendMissing(this.live);
         return;
       }
     }
@@ -1342,6 +1342,7 @@ export class PublicWorld {
     await this.persist();
     if ((await this.look()) || closed || retiring) this.stir();
     else this.idlePasses++;
+    if (this.live?.verified) await this.resendMissing(this.live);
     await this.flushTelemetry(false);
   }
 
@@ -1448,20 +1449,25 @@ export class PublicWorld {
 
   private async resendMissing(l: LiveWorld): Promise<void> {
     const missing = l.sync.missing(RESEND_AFTER_MS);
-    for (const id of l.resends.keys()) if (!missing.includes(id)) l.resends.delete(id);
-    for (const id of missing) {
-      const r = l.resends.get(id) ?? { tries: 0, answered: false };
-      if (r.tries >= RESENDS_MAX) continue;
-      l.resends.set(id, r);
+    for (const id of l.refusals.keys()) if (!missing.includes(id)) l.refusals.delete(id);
+    const start = missing.indexOf(l.stuck as Hex32) + 1;
+    for (const id of [...missing.slice(start), ...missing.slice(0, start)]) {
+      const before = l.refusals.get(id) ?? 0;
+      l.refusals.set(id, 0);
+      let stuck = false;
       try {
         const sent = await l.evm.resend(id);
-        Object.assign(r, { tries: r.tries + 1, answered: true });
-        if (sent.length) this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
+        if (!sent.length) l.refusals.set(id, REFUSALS_IN_A_ROW);
+        else this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
       } catch (e) {
-        if (!transportFailed(e)) Object.assign(r, { tries: r.tries + 1, answered: true });
+        if (e instanceof ContractRefused) l.refusals.set(id, before + 1);
+        stuck = e instanceof NotMined;
         this.o.onError?.(new Error(`the chain took back a step of ${id}, and sending it again failed: ${(e as Error).message}`));
       }
       await this.persist();
+      if (!stuck) continue;
+      l.stuck = id;
+      return;
     }
   }
 
@@ -1550,7 +1556,8 @@ interface LiveWorld {
   verified: boolean;
   toppedUp: number;
   sync: ChainSync;
-  resends: Map<Hex32, { tries: number; answered: boolean }>;
+  refusals: Map<Hex32, number>;
+  stuck?: Hex32;
   cursor: Cursor | null;
   lastSync?: SyncReport;
   lastRecovery?: RecoverReport;

@@ -452,7 +452,7 @@ export class ChainSync {
     for (const id of [...all.slice(start), ...all.slice(0, start)].slice(0, CHECKS_PER_PASS)) {
       const since = this.suspects.get(id);
       const waited = since === undefined ? 0 : now - since;
-      const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS && (this.resent?.(id) ?? true) ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
+      const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS && (waited >= WRONG_CHAIN_MS || (this.resent?.(id) ?? true)) ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
       if (r !== 'missing') this.suspects.delete(id);
       else if (since === undefined) {
         this.suspects.set(id, now);
