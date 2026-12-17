@@ -102,12 +102,20 @@ export interface LiveChainOptions {
 
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function within<T>(p: Promise<T>, ms: number | undefined): Promise<T | undefined> {
+  if (ms === undefined) return p;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = new Promise<undefined>((ok) => { timer = setTimeout(() => ok(undefined), ms); });
+  return Promise.race([p, end]).finally(() => clearTimeout(timer));
+}
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/;
 const GWEI = 1_000_000_000n;
 const MIN_TIP = GWEI / 10n;
 const MAX_TIP = 2n * GWEI;
 export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
+const TOP_UP_WAIT_MS = 20_000;
+const TOP_UP_TRIES = 3;
 const PINNED_WAITS = [1, 2, 4, 8];
 const CLOCK_SLACK_MS = 5_000;
 const CLOCK_LEAD_MAX_MS = 1_860_000;
@@ -202,6 +210,7 @@ export class LiveChain implements EvmChain {
   private readonly mintBatchMs: number;
   private readonly nonces = new Map<string, number>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly fills = new Map<string, Promise<Mined>>();
   private readonly estimates = new Map<string, bigint>();
   private verified: Promise<void> | undefined;
   private fees: { at: number; base: bigint; tip: bigint } | null = null;
@@ -496,13 +505,28 @@ export class LiveChain implements EvmChain {
     return this.pinned((blockNumber) => this.publicClient.getBalance({ address: a, blockNumber }));
   }
 
-  async topUpLanes(floor: bigint, topUp: bigint): Promise<Hex[]> {
-    const sent: Hex[] = [];
-    for (const lane of this.lanes.slice(1)) {
-      if ((await this.ethBalance(lane.address)) >= floor) continue;
-      sent.push((await this.send({ lane: FUNDING_LANE, to: lane.address, data: '0x', value: topUp })).hash);
+  async topUpLanes(floor: bigint, topUp: bigint, waitMs = TOP_UP_WAIT_MS): Promise<Hex[]> {
+    const late: Address[] = [];
+    const started: Array<{ lane: Address; filled: Promise<Mined> }> = [];
+    for (const { address: lane } of this.lanes.slice(1)) {
+      if (this.fills.has(lc(lane))) late.push(lane);
+      else if ((await this.ethBalance(lane)) < floor) started.push({ lane, filled: this.fill(lane, topUp) });
     }
-    return sent;
+    const mined = await within(Promise.all(started.map((x) => x.filled)), waitMs);
+    if (!mined) late.push(...started.map((x) => x.lane).filter((x) => this.fills.has(lc(x))));
+    if (late.length) throw new NotMined(`the top-up of relayer ${late.join(', ')} has not landed yet; it is still followed, and no second one is sent meanwhile`);
+    return (mined ?? (await Promise.all(started.map((x) => x.filled)))).map((m) => m.hash);
+  }
+
+  private fill(lane: Address, value: bigint): Promise<Mined> {
+    const key = lc(lane);
+    const open = this.fills.get(key);
+    if (open) return open;
+    const filled = this.send({ lane: FUNDING_LANE, to: lane, data: '0x', value });
+    this.fills.set(key, filled);
+    const end = () => void this.fills.delete(key);
+    filled.then(end, end);
+    return filled;
   }
 
   keepLanes(floor: bigint, topUp: bigint): void {
@@ -511,16 +535,22 @@ export class LiveChain implements EvmChain {
 
   private async coverLane(lane: Address, cost: bigint, waitMs?: number): Promise<void> {
     const { topUp } = this.laneGas!;
-    const held = await this.ethBalance(lane);
-    if (held >= cost) return;
-    try {
-      await this.send({ lane: FUNDING_LANE, to: lane, data: '0x', value: cost - held + topUp, ...(waitMs !== undefined ? { waitMs } : {}) });
-    } catch (e) {
-      if (e instanceof NotMined) throw new NotMined(`the top-up of relayer ${lane}: ${e.message}`);
-      if (!(e instanceof RelayRefused) && /insufficient funds|total cost|exceeds the balance/i.test(String((e as Error | undefined)?.message ?? e))) {
-        throw new RelayRefused(`the funding lane ${this.lanes[0]!.address} has too little test ETH to fill relayer ${lane} for this transaction's gas`);
+    const until = waitMs === undefined ? undefined : Date.now() + waitMs;
+    for (let tries = 0; ; tries++) {
+      const open = this.fills.get(lc(lane));
+      const held = await this.ethBalance(lane);
+      if (held >= cost) return;
+      if (tries >= TOP_UP_TRIES) throw new RelayRefused(`relayer ${lane} holds ${held} wei after ${tries} top-ups, and this transaction may need ${cost} wei`);
+      try {
+        if (await within(open ?? this.fill(lane, cost - held + topUp), until && Math.max(0, until - Date.now()))) continue;
+      } catch (e) {
+        if (e instanceof NotMined) throw new NotMined(`the top-up of relayer ${lane}: ${e.message}`);
+        if (!(e instanceof RelayRefused) && /insufficient funds|total cost|exceeds the balance/i.test(String((e as Error | undefined)?.message ?? e))) {
+          throw new RelayRefused(`the funding lane ${this.lanes[0]!.address} has too little test ETH to fill relayer ${lane} for this transaction's gas`);
+        }
+        throw e;
       }
-      throw e;
+      throw new NotMined(`the top-up of relayer ${lane} has not landed within ${Math.round(waitMs! / 1000)} s; it is still followed, and no second one is sent meanwhile`);
     }
   }
 

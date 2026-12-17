@@ -288,4 +288,44 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       await w.demo.close();
     }
   }, 300_000);
+
+  it('attack.round8.top-up: every relayer lane is below its floor and its top-up never lands; a deal is decided and another refunded on time in the same pass, the next pass waits for nothing, and each lane is filled once', async () => {
+    const w = await operators(undefined, undefined, undefined, host);
+    const server = w.demo as Awaited<ReturnType<typeof host>>;
+    try {
+      const decided = await held(w, { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 });
+      const due = await held(w);
+      await server.pause();
+      const [funding, ...lanes] = w.chain.lanes.map((l) => l.address);
+      for (const a of lanes) await anvil.rpc('anvil_setBalance', [a, `0x${(2n * 10n ** 16n).toString(16)}`]);
+      const used = () => anvil.publicClient.getTransactionCount({ address: funding! });
+      const before = await used();
+      const pc = w.chain.publicClient;
+      const honest = pc.sendRawTransaction;
+      const end = await replaced(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => (parseTransaction(a.serializedTransaction as never).value ? keccak256(a.serializedTransaction) : honest(a as never)) });
+      await decided.seller.deliver(decided.offer.terms, new TextEncoder().encode(CSV));
+      await move(w, 870);
+      await sleep(500);
+      const passMs = async () => {
+        const from = performance.now();
+        await w.world.work();
+        return performance.now() - from;
+      };
+      expect(await passMs()).toBeLessThan(40_000);
+      expect([(await w.evm.stage(decided.id)).stage, (await w.evm.stage(due.id)).stage], w.errors.join('\n')).toEqual(['Released', 'Refunded']);
+      await move(w, 61);
+      expect(await passMs()).toBeLessThan(8_000);
+      expect(await used()).toBe(before);
+      await end();
+      const filled = async () => (await Promise.all(lanes.map((a) => anvil.publicClient.getBalance({ address: a })))).every((b) => b > 10n ** 17n);
+      for (let i = 0; i < 60 && !(await filled()); i++) await sleep(500);
+      expect([await filled(), await used()]).toEqual([true, before + 3]);
+      await move(w, 61);
+      w.errors.length = 0;
+      await w.world.work();
+      expect([w.errors, await used()]).toEqual([[], before + 3]);
+    } finally {
+      await w.demo.close();
+    }
+  }, 300_000);
 });
