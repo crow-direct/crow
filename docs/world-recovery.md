@@ -113,6 +113,8 @@ node apps/demo-cloud/scripts/recover.mjs look
 
 ### 5. Start and check
 
+**What the restore carries over.** Before the restart, the `restore` step hands the judges' deal keys, their kept verdicts and records, held rejects and the signed deletion records to a second object of the same class, inside Cloudflare. `start` puts back each of those rows that the restored data lacks, and keeps any the restored data already holds, so the judges never judge an attempt twice and no deletion comes undone. A restore without the recovery path, or a total loss, carries nothing.
+
 ```bash
 node apps/demo-cloud/scripts/recover.mjs start
 ```
@@ -141,13 +143,10 @@ Write to both parties of every deal that is not `ok`, nearest deadline first. Ra
 | --- | --- | --- |
 | `missing`, contract `Held` | The seller or the buyer posts the signed offer again. Then the deal goes on | "Crow restored its records to <time>. Your deal <id> is safe in the contract, but our servers no longer know it. Post the same signed offer again to POST /v1/commitments. Nothing is charged again. The delivery deadline has not moved: <deliverBy>." |
 | `behind`, contract `Delivered` | The seller posts the same signed delivery **and** the same ciphertext again | "Crow restored its records to <time>. Our servers lost your delivery for deal <id>; the contract still has it on record. Post the same signed delivery to POST /v1/commitments/<id>/deliveries and the same bytes to POST /v1/ciphertext before <judgeBy>. Do not encrypt the work again: the contract accepts only the delivery you signed." |
-| `missing`, contract `Delivered` | **The judge cannot open this delivery any more** (below). The buyer accepts it, or both sign a settlement | "Crow restored its records to <time>. Our judge lost the key to the delivery of deal <id>, so it cannot judge the work. This is our fault, not the seller's. Please agree now how to close the deal. If nobody acts, the contract refunds the buyer." |
+| `missing`, contract `Delivered` | The seller or the buyer posts the signed offer again, and the seller the delivery and its ciphertext. The judge kept its key for the deal through the restore, so it judges as usual. If it lost the key anyway (the carry failed, or the data was lost without a restore), it signs nothing and the heartbeat posts an alert: then the buyer accepts the delivery, or both sign a settlement | "Crow restored its records to <time>. Your deal <id> is safe in the contract, but our servers no longer know it. Post the same signed offer again to POST /v1/commitments, and the same delivery and ciphertext. Nothing is charged again." |
 | `ok` | Nothing | Only if the party asks |
 
-For the third kind, look at `deliverBy` **before** anyone posts anything:
-
-- **More than 30 minutes left:** the seller posts the offer, the ciphertext and the delivery again. The judge then waits until `deliverBy`. The buyer accepts the work in that time (`POST /v1/commitments/<id>/accept`), or both settle (`…/settlements`).
-- **Less, or already past:** do not post the delivery through Crow. The judge would sign a reject at once, with a record that wrongly blames the seller. The parties send the settlement or the buyer's accept to the contract themselves.
+A judge that cannot open a delivery signs a reject only when it can show the seller's fault: it holds a key for the deal that it published before the seller sealed the delivery. Otherwise it signs nothing, says so in the deal's notice, lists the deal in discovery under `demo.judges.lostKeys`, and the heartbeat posts to `#alerts` at its next check. The deal then ends by its terms unless the parties act: the buyer accepts the delivery (`POST /v1/commitments/<id>/accept`), or both settle (`…/settlements`).
 
 Tell everyone who reads events by number to start again from a fresh read of the deal: the numbers after the restored moment are used a second time, for other events.
 
@@ -162,10 +161,10 @@ M: measured on a local chain (`apps/demo-cloud/src/restore.anvil.test.ts`). C: r
 | An offer not funded yet | No | Gone; the seller offers again (C) | The same |
 | A delivery's envelopes and ciphertext | The hash only | The seller's copy (M) | The seller's copy, but no judge can open it |
 | The judges', the operators' and the test club's signing keys | No | The same keys: all derive from one secret in the row `meta` (M) | **Gone for good.** New judges appear (M) |
-| A judge's own key for one deal (ADR-0059) | No | **Gone for good** for deals accepted after the moment (M) | Gone for good |
-| A verdict not signed on the chain yet | No | Gone; the judge judges the attempt again and signs a second record (M) | Gone for good |
-| Judgment records | The decision and the record's hash | Gone for good; the parties' copies still verify (C) | The same |
-| Signed deletion records | No | Gone; a second one is signed (M) | Gone for good |
+| A judge's own key for one deal (ADR-0059) | No | Carried over the restore, so the judge still opens the delivery (M) | Gone for good; the judge signs nothing for the deal and an alert goes out (M) |
+| A verdict not signed on the chain yet | No | Carried over; the judge does not judge the attempt again (M) | Gone for good |
+| Judgment records | The decision and the record's hash | Carried over; the same record is served (M) | Gone for good; the parties' copies still verify (C) |
+| Signed deletion records | No | Carried over; the terms of a deleted deal are pruned again before anything is served, and the same record is served (M) | Gone for good |
 | Receipts | No | Not stored: the operator signs one from its event log when asked. Later events, and so their receipts, are gone; a party's own copy still verifies (C) | The same |
 | Answers kept by Idempotency-Key | No | Forgotten; the contract refuses a repeated step (M for funding) | The same |
 | Mandates and faucet counts | No | Gone; the faucet grants again (C). A deal that joins from the chain needs none (M) | The same |
@@ -193,9 +192,9 @@ The chain is ahead of the restored data. Measured:
 
 - **No step is sent twice and nobody is paid twice.** The relayer's transaction count and the seller's balance did not move.
 - **No transaction number is used twice.** The relayer asks the chain for its next number. A transaction that was in flight at the restored moment is found by its stored row.
-- **A signed deletion comes undone.** The deal's readable terms are back. The first passes delete them again, 25 deals a pass, and sign a second record with a later time. Between the two, the first record is not true. Tell the parties if they ask. Until crow#1336 is built, nothing prevents it.
-- **A verdict that was still held is made again.** With live models the second one can differ from the first (inferred).
-- **A correct delivery can be rejected** when the judge has lost its key for the deal (step 6, crow#1336).
+- **A signed deletion stays.** The restore carries the deletion records over, and World prunes those deals' terms when it opens, before it serves anything (measured).
+- **A verdict is not made twice.** The judges' kept verdicts and records are carried over, so a held reject keeps its one record (measured).
+- **A correct delivery is never rejected for a lost key.** The judge's deal keys are carried over. A judge that lost one anyway signs nothing and raises an alert (measured).
 
 Pull requests crow#1305, crow#1327, crow#1330 and crow#1331 change the sync and the relayer. With all four merged in, every measurement above was the same.
 
