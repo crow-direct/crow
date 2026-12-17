@@ -1,0 +1,254 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, panelSeed, rulebookHash, signMessage, wholeSecond, type Club, type Decision, type Hex32, type Mandate, type SettlementEvent } from '@holdback/core';
+import { keccak256, sha256, stringToBytes, toHex, type Address, type Hex } from 'viem';
+import { foundry } from 'viem/chains';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { revertData, revertName } from './errors.js';
+import { ContractRefused, EvmSettlement, type Book } from './evm-settlement.js';
+import { LiveChain } from './live.js';
+import { ChainSync } from './sync.js';
+import { evmCast, evmGenesis, EvmDeal, testActor } from './testing.js';
+import { anvilAvailable, ANVIL_DEPLOYER_KEY, artifact, EvmWorld } from './world.js';
+
+const root = join(import.meta.dirname, '..', '..', '..');
+const ready = anvilAvailable() && ['HoldbackRules', 'DrandQuicknetBeacon'].every((n) => existsSync(join(root, 'contracts', 'out', `${n}.sol`, `${n}.json`)));
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const MARGIN = 29;
+const ROUND = 32456478;
+const { signature } = (JSON.parse(readFileSync(join(root, 'fixtures/beacon/drand-quicknet.json'), 'utf8')) as { rounds: Array<{ round: number; signature: string }> }).rounds.find((r) => r.round === ROUND)!;
+const JUDGE_BY = DRAND_QUICKNET.genesis + 3 * (ROUND - 2) + 1 - MARGIN;
+const iso = (sec: number) => wholeSecond(sec * 1000);
+
+type Setup = { anvil: EvmWorld; chain: LiveChain; genesis: Awaited<ReturnType<typeof evmGenesis>>; now: () => number; pass: (sec: number) => Promise<void>; club: Club };
+
+async function setup(o: { startAt?: number; drand?: boolean; receiptTimeoutMs?: number } = {}): Promise<Setup> {
+  const anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc', ...(o.startAt ? { startAt: o.startAt } : {}) });
+  const d = anvil.deployment;
+  let { rules, beacon } = d;
+  if (o.drand) {
+    beacon = await put(anvil, 'DrandQuicknetBeacon.sol', 'DrandQuicknetBeacon', [250_000n]);
+    rules = await put(anvil, 'HoldbackRules.sol', 'HoldbackRules', [d.escrow, d.erc3009Collector, anvil.expiryMargin, beacon, d.token, BigInt(MARGIN)]);
+  }
+  const chain = new LiveChain({
+    deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules, beacon, expiryMarginSec: Number(anvil.expiryMargin), ...(o.drand ? { beaconMarginSec: MARGIN } : {}) },
+    rpcUrls: [anvil.rpcUrl], relayerKey: testActor('answers-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50, ...(o.receiptTimeoutMs ? { receiptTimeoutMs: o.receiptTimeoutMs } : {}),
+  });
+  const estimate = chain.publicClient.estimateGas;
+  Object.assign(chain.publicClient, { estimateGas: (a: Parameters<typeof estimate>[0]) => estimate(a).catch((e: Error) => (/gas floor exceeds the gas limit/.test(e.message) ? 1_000_000n : Promise.reject(e))) });
+  for (const l of chain.lanes) await anvil.rpc('anvil_setBalance', [l.address, '0x56bc75e2d63100000']);
+  let ahead = Number((await anvil.publicClient.getBlock()).timestamp) * 1000 - Date.now();
+  const now = () => Date.now() + ahead;
+  const cast = evmCast();
+  const genesis = await evmGenesis({ cast, token: d.token.toLowerCase(), chainId: anvil.chainId, rules, start: wholeSecond(now()), buyer: 0n });
+  let { club } = genesis;
+  if (o.drand) {
+    const rulebook = { ...club.rulebook, randomness: { source: 'drand-quicknet' as const, chainHash: DRAND_QUICKNET_CHAIN_HASH } };
+    club = { ...club, rulebook, rulebookHash: rulebookHash(rulebook) };
+    genesis.genesis.clubs = [club];
+  }
+  await chain.mint(cast.buyer.address, 10n ** 12n);
+  return { anvil, chain, genesis, club, now, pass: async (sec) => { ahead += sec * 1000; await anvil.rpc('evm_increaseTime', [sec]); await sleep(500); } };
+}
+
+async function put(anvil: EvmWorld, file: string, name: string, args: unknown[]): Promise<Address> {
+  const a = artifact(root, file, name);
+  const w = anvil.wallet(ANVIL_DEPLOYER_KEY);
+  const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, args, account: w.account!, chain: foundry } as Parameters<typeof w.deployContract>[0]);
+  return (await anvil.receipt(hash)).contractAddress!;
+}
+
+const restore = (x: Setup, saved?: { books: Map<Hex32, Book>; events: SettlementEvent[] }) => EvmSettlement.restore(x.chain, { ...x.genesis.genesis, simSeed: `0x${'00'.repeat(32)}` }, saved && { books: [...saved.books], events: saved.events, mandates: [] }, x.now);
+const must = async (s: EvmSettlement, sub: Parameters<EvmSettlement['submit']>[0]) => {
+  const r = await s.submit(sub, { via: 'op-1' });
+  if (!r.ok) throw new Error(`${r.problem.type}: ${r.problem.detail}`);
+};
+const stepsOf = (s: EvmSettlement, deal: EvmDeal) => (s as unknown as { books: Map<Hex32, Book> }).books.get(deal.id)!.steps!;
+const why = (p: Promise<string[]>) => p.then((sent) => `sent ${sent.length}`, (e: Error) => (e instanceof ContractRefused ? `CONTRACT REFUSED: ${e.message}` : `no answer: ${e.message}`));
+
+async function loseLast(x: Setup, s: EvmSettlement, before: () => Promise<void>) {
+  const head = await x.chain.publicClient.getBlockNumber({ cacheTime: 0 });
+  const sync = new ChainSync(s, { block: head.toString(), hash: (await x.chain.publicClient.getBlock({ blockNumber: head })).hash! });
+  const snapshot = await x.anvil.rpc<Hex>('evm_snapshot', []);
+  await before();
+  await sleep(400);
+  await sync.pass();
+  const top = await x.chain.publicClient.getBlockNumber({ cacheTime: 0 });
+  expect(await x.anvil.rpc<boolean>('evm_revert', [snapshot])).toBe(true);
+  while ((await x.chain.publicClient.getBlockNumber({ cacheTime: 0 })) <= top + 1n) await sleep(100);
+  await sync.pass();
+  expect(sync.suspected()).toBe(1);
+  return sync;
+}
+
+async function lowLane(x: Setup, s: EvmSettlement, deal: EvmDeal, named: string) {
+  const step = stepsOf(s, deal).at(-1)!;
+  const from = x.chain.senderFor(deal.id);
+  const tx = { account: from, to: step.to!, data: step.data };
+  const enough = await x.chain.publicClient.estimateGas(tx);
+  const abi = (s as unknown as { abi: Parameters<typeof revertName>[0] }).abi;
+  const fees = () => (x.chain as unknown as { feesNow(): Promise<{ max: bigint; tip: bigint }> }).feesNow();
+  const answers: string[] = [];
+  let seen = 0;
+  for (let gas = 22_000n; gas < enough; gas += enough > 200_000n ? 12_000n : 2_000n) {
+    const fee = await fees();
+    await x.anvil.rpc('anvil_setBalance', [from, toHex(gas * fee.max)]);
+    const name = await x.chain.publicClient.estimateGas({ ...tx, maxFeePerGas: fee.max, maxPriorityFeePerGas: fee.tip }).then(() => undefined, (e: unknown) => revertName(abi, revertData(e)));
+    if (name !== named) continue;
+    seen++;
+    answers.push(await why(s.resend(deal.id)));
+  }
+  await x.anvil.rpc('anvil_setBalance', [from, '0x56bc75e2d63100000']);
+  return { seen, answers };
+}
+
+describe.skipIf(!ready)(`attack.answers: what counts as the contract's answer to a resend (crow#1329)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  it("attack.answers.drand: a lane with too little gas for the drand proof of a fallback's decision; the contract's NotEnoughGas is no answer, and the decision is sent once the lane is filled", async () => {
+    const x = await setup({ startAt: JUDGE_BY - 1_800, drand: true });
+    try {
+      const s = await restore(x);
+      const cast = evmCast();
+      const t = Math.floor(x.now() / 1000);
+      const timing = { offerExpiresAt: iso(t + 300), fundBy: iso(t + 600), deliverBy: iso(JUDGE_BY - 600), judgeBy: iso(JUDGE_BY), fallbackBy: iso(JUDGE_BY + 3_600), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 as const };
+      const deal = new EvmDeal(s, cast, x.club, 'drand-low-lane', undefined, undefined, undefined, { timing });
+      for (const k of ['offer', 'accept', 'agreeAndFund', 'deliver'] as const) await must(s, await deal[k]());
+      await x.pass(JUDGE_BY + 90 - Math.floor(x.now() / 1000));
+      await must(s, deal.trigger('fallback'));
+      const value = sha256(`0x${signature}`);
+      Object.assign(s, { beacon: () => value });
+      const sub = await deal.decide('fallback', 'accept', ROUND);
+      if (sub.kind !== 'decide') throw new Error('unreachable');
+      const { signature: _s, ...body } = { ...sub.message, seed: panelSeed(deal.id, 'fallback', 1, value), beacon: { source: 'drand-quicknet' as const, round: ROUND, value, signature: `0x${signature}` as Hex } }; // eslint-disable-line @typescript-eslint/no-unused-vars
+      const message = { ...body, signature: await signMessage(cast.fallback.key, s.domain, body) } as Decision;
+      await loseLast(x, s, async () => {
+        await must(s, { kind: 'decide', message });
+        expect((await s.stage(deal.id)).stage).toBe('Released');
+      });
+      const { seen, answers } = await lowLane(x, s, deal, 'NotEnoughGas');
+      expect(seen).toBeGreaterThan(0);
+      expect(answers.filter((a) => a.startsWith('CONTRACT'))).toEqual([]);
+      expect(answers.filter((a) => /short of test ETH/.test(a)).length).toBeGreaterThan(0);
+      expect(await why(s.resend(deal.id))).toBe('sent 1');
+      expect((await s.stage(deal.id)).stage).toBe('Released');
+    } finally {
+      await x.anvil.stop();
+    }
+  }, 180_000);
+
+  it('attack.answers.wallet: a seller whose signer is a contract wallet, and a lane with too little gas to check it; BadSignature is no answer, and the delivery is sent once the lane is filled', async () => {
+    const x = await setup();
+    try {
+      const cast = evmCast();
+      const wallet = await put(x.anvil, 'ContractSigners.sol', 'SwitchWallet', [cast.seller.address]);
+      const principal = testActor('answers-principal');
+      const base = x.genesis.genesis.mandates.find((m) => m.agent === cast.seller.address)!;
+      const { signature: _s, ...body } = { ...base, type: 'Mandate' as const, principal: principal.address, agent: wallet, nonce: keccak256(stringToBytes('answers')) }; // eslint-disable-line @typescript-eslint/no-unused-vars
+      const { type: _t, ...mandate } = body; // eslint-disable-line @typescript-eslint/no-unused-vars
+      x.genesis.genesis.mandates.push({ ...mandate, signature: await signMessage(principal.key, holdbackDomain(x.chain.chainId, x.chain.deployment.rules), body) } as Mandate);
+      const s = await restore(x);
+      const deal = new EvmDeal(s, cast, x.club, 'wallet-low-lane', undefined, undefined, undefined, { seller: wallet, sellerPayoutAddress: cast.seller.address });
+      for (const k of ['offer', 'accept', 'agreeAndFund'] as const) await must(s, await deal[k]());
+      await loseLast(x, s, async () => must(s, await deal.deliver()));
+      const { seen, answers } = await lowLane(x, s, deal, 'BadSignature');
+      expect(seen).toBeGreaterThan(0);
+      expect(answers.filter((a) => a.startsWith('CONTRACT'))).toEqual([]);
+      expect(await why(s.resend(deal.id))).toBe('sent 1');
+      expect((await s.stage(deal.id)).stage).toBe('Delivered');
+    } finally {
+      await x.anvil.stop();
+    }
+  }, 180_000);
+});
+
+describe.skipIf(!ready)(`attack.late: a resend that lands after the operator stopped waiting (crow#1329)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  let x: Setup;
+  beforeAll(async () => { x = await setup({ receiptTimeoutMs: 1_500 }); }, 120_000);
+  afterAll(async () => { await x?.anvil.stop(); });
+
+  async function lostDelivery(tag: string) {
+    const s = await restore(x);
+    const deal = new EvmDeal(s, evmCast(), x.club, tag);
+    for (const k of ['offer', 'accept', 'agreeAndFund'] as const) await must(s, await deal[k]());
+    const sync = await loseLast(x, s, async () => must(s, await deal.deliver()));
+    const from = x.chain.senderFor(deal.id);
+    const used = () => x.anvil.publicClient.getTransactionCount({ address: from });
+    return { s, deal, sync, used, at: await used(), from };
+  }
+  const held = async <T>(f: () => Promise<T>): Promise<T> => (x.anvil as unknown as { miner: { paused<U>(f: () => Promise<U>): Promise<U> } }).miner.paused(f);
+  const swallow = () => {
+    const pc = x.chain.publicClient;
+    const honest = pc.sendRawTransaction;
+    const raws: Hex[] = [];
+    Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => (raws.push(a.serializedTransaction), keccak256(a.serializedTransaction)) });
+    return { raws, end: () => void Object.assign(pc, { sendRawTransaction: honest }) };
+  };
+
+  it('attack.late.between: it lands between two tries; it is found, not sent again, and not counted as failed', async () => {
+    const { s, deal, sync, used, at } = await lostDelivery('late-between');
+    const node = swallow();
+    expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+    node.end();
+    await x.anvil.rpc('eth_sendRawTransaction', [node.raws[0]]);
+    await sleep(700);
+    expect(await why(s.resend(deal.id))).toBe('sent 1');
+    expect([await used(), (await s.stage(deal.id)).stage, stepsOf(s, deal).at(-1)!.reverts]).toEqual([at + 1, 'Delivered', undefined]);
+    await sync.pass();
+    expect([sync.suspected(), (await s.state(deal.id))!.escrowState]).toEqual([0, 'Delivered']);
+  }, 120_000);
+
+  it('attack.late.waiting: it sits in the node through two tries and a restart; one transaction is sent in all, and it lands once', async () => {
+    const { s, deal, used, at, from } = await lostDelivery('late-waiting');
+    const again = await held(async () => {
+      expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+      const { books, events } = s.drain();
+      const b = await restore(x, { books: new Map(books), events });
+      expect(await why(b.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+      expect(await x.anvil.publicClient.getTransactionCount({ address: from, blockTag: 'pending' })).toBe(at + 1);
+      return b;
+    });
+    await sleep(700);
+    expect(await why(again.resend(deal.id))).toBe('sent 1');
+    expect([await used(), (await s.stage(deal.id)).stage, stepsOf(again, deal).at(-1)!.reverts]).toEqual([at + 1, 'Delivered', undefined]);
+  }, 120_000);
+
+  it('attack.late.fee: gas went up while the first try was lost; the same place in the lane is used again with a higher fee, and it lands', async () => {
+    const { s, deal, used, at } = await lostDelivery('late-fee');
+    const node = swallow();
+    expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+    node.end();
+    await x.anvil.rpc('anvil_setNextBlockBaseFeePerGas', [toHex(8_000_000_000n)]);
+    await sleep(400);
+    Object.assign(x.chain, { fees: null });
+    expect(await why(s.resend(deal.id))).toBe('sent 1');
+    expect([await used(), (await s.stage(deal.id)).stage]).toEqual([at + 1, 'Delivered']);
+  }, 120_000);
+
+  it('attack.late.nonce-used: the node lost it and another transaction took its place in the lane; it is sent anew and lands', async () => {
+    const { s, deal, used, at } = await lostDelivery('late-nonce');
+    const node = swallow();
+    expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+    node.end();
+    const other = await x.chain.send({ lane: deal.id, to: evmCast().stranger.address, data: '0x' });
+    expect([other.status, await used()]).toEqual(['success', at + 1]);
+    expect(await why(s.resend(deal.id))).toBe('sent 1');
+    expect([await used(), (await s.stage(deal.id)).stage]).toEqual([at + 2, 'Delivered']);
+  }, 120_000);
+});
+
+describe.skipIf(!ready)(`attack.wait: how long one resend may hold a pass (crow#1329)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  it('attack.wait.default: on the live settings a resend that never lands is given 20 s, not 180 s', async () => {
+    const x = await setup();
+    try {
+      const s = await restore(x);
+      const deal = new EvmDeal(s, evmCast(), x.club, 'wait-default');
+      for (const k of ['offer', 'accept', 'agreeAndFund'] as const) await must(s, await deal[k]());
+      await loseLast(x, s, async () => must(s, await deal.deliver()));
+      Object.assign(x.chain.publicClient, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => keccak256(a.serializedTransaction) });
+      const from = performance.now();
+      expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within 20 s/);
+      expect(performance.now() - from).toBeLessThan(25_000);
+    } finally {
+      await x.anvil.stop();
+    }
+  }, 60_000);
+});

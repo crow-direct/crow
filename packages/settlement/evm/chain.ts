@@ -33,6 +33,20 @@ export interface Mined {
 
 export class RelayRefused extends Error {}
 
+export interface SentTx {
+  nonce: number;
+  gas: string;
+  max: string;
+  tip: string;
+  hashes: Hex[];
+}
+
+export class NotMined extends Error {
+  constructor(message: string, readonly sent?: SentTx) {
+    super(message);
+  }
+}
+
 export interface RelayNote {
   commitmentId: Hex32;
   call: string;
@@ -75,7 +89,7 @@ export interface EvmChain {
   simulate(tx: { from: Address; to: Address; data: Hex; overrides?: ReadonlyArray<{ address: Address; code: Hex }> }, at?: number): Promise<void>;
   callAt?(tx: CheckCall, at: number): Promise<Hex>;
   gasPrice?(): Promise<bigint>;
-  send(tx: { key?: Hex; lane?: string; to: Address; data: Hex; value?: bigint; note?: RelayNote; gasCap?: bigint; gasMarginPct?: number; onBroadcast?: () => void }, at?: number): Promise<Mined>;
+  send(tx: { key?: Hex; lane?: string; to: Address; data: Hex; value?: bigint; note?: RelayNote; gasCap?: bigint; gasMarginPct?: number; onBroadcast?: () => void; waitMs?: number; prior?: SentTx }, at?: number): Promise<Mined>;
   inFlight?(): readonly LaneRow[];
   rowOf?(hash: string): LaneRow | undefined;
   openRows?(): readonly LaneRow[];
