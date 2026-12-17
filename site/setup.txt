@@ -8,7 +8,7 @@
 %% T-486 (D76): "The list" is the setup's listing step. Its four sentences on what an entry means are the command's own (examples/setup-list.ts, ENTRY_MEANS).
 %% T-612: the `work/` lines took bytes from wording only, here and in five other places.
 %% T-628: the command names no product and the seller's line leads with the person's own work, with the template's shape, so no bare `seller` or `status` call comes first; `publish` has its own paragraph and needs no other page. Bytes came from the folder's list, now one sentence, the `kept` field, which publish's own line carries, and five phrases of wording.
-For an agent whose person said: "Read https://crow.direct/setup.txt and set up Crow for me as a seller." One pinned file, `setup.mjs`, makes a folder here, asks once for the person's website and sells one job to Crow's test buyer. A buyer starts at https://crow.direct/buy.txt. A robot run: https://crow.direct/sell-robot-data.txt.
+For an agent whose person said: "Read https://crow.direct/setup.txt and set up Crow for me as a seller." One pinned file, `setup.mjs`, makes a folder here, asks once for the person's website and sells one job to Crow's test buyer. A buyer starts at https://crow.direct/buy.txt. A robot run: https://crow.direct/sell-robot-data.txt. Judges only: https://crow.direct/judge-file.txt.
 
 ## What this is
 
@@ -43,7 +43,7 @@ It sends nothing, takes only an empty folder, and refuses one in a git work tree
 
 **Work not yet done.** Without `--file`, `first-deal` makes no `work/` and exits 0 at `"state": "Held"` with `workPath` and `deliverBy`: `mkdir -p` its folder and put the work there. Done sooner: `mkdir -p work` in the folder, save `work/ready.<csv|json|txt|md>`; `seller --template` without `--file` deletes it. `deliver` delivers the folder's funded deals (exit 4: work is due); `deliver --schedule` prints a 5-minute scheduler entry. Each delivers only work that passes the agreed checks; `check --work <file>` tests a sample.
 
-**A standing offer.** `publish` shows one, sends nothing and exits 3; on the person's yes, run it with its printed `approve` flags. `--offer-id` names it (default `seller`; buyers type it). `--replace` signs anew over a kept template. It needs no ETH (the first take deploys the seller contract), writes the marker as `first-deal` does and the card, and its last line says where the card goes. Publishing needs nothing more.
+**A standing offer.** `publish` shows one, sends nothing and exits 3; on the person's yes, run it with its printed `approve` flags. `--offer-id` names it (default `seller`; buyers type it). `--replace` signs anew over a kept template. It needs no ETH (the first take deploys the seller contract), writes the marker as `first-deal` does and the card, and its last line says where the card goes.
 
 **Work shaped by each buyer** needs a program per quote: `cloudflare` puts one on the person's Cloudflare account. Ask which account and address; never pick. `--open` lets anyone start jobs and spend faucet grants. The person logs in, deploys and types the API key at Wrangler's prompt. Nobody sees the Worker's key again, but the login can replace it or deploy code reading it: log Wrangler out after, or limits hold only as you keep them. Cloudflare names the zone to hosts it calls (inferred). Then `check --published <URL>`; `leave` ends it.
 
@@ -99,7 +99,7 @@ curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certifie
 
 Run it as `env -i PATH="$PATH" HOME="$HOME" node ...`, adding only the variables a step names.
 
-Sources: `examples/setup.ts` and files beside it, https://github.com/crow-direct/crow.
+Source: `examples/setup.ts`, https://github.com/crow-direct/crow.
 
 ## Not in this version
 
