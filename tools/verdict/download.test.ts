@@ -79,8 +79,16 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     expect((await buyer.run(['read', 'terms.json'])).code).toBe(2);
     buyer.give('terms.json', seller);
     await ok(seller, 3, 'send', 'terms.json', 'work.md');
-    expect(await ok(seller, 0, 'send', 'terms.json', 'work.md', '--yes')).toMatch(/the work you gave is the work that was judged[\s\S]*ACCEPTED, attempt 1 of 3/);
-    expect(await ok(buyer, 0, 'read', 'terms.json')).toMatch(/ACCEPTED, attempt 1 of 3[\s\S]*no copy of the file that was judged/);
+    expect(await ok(seller, 0, 'send', 'terms.json', 'work.md', '--yes')).toMatch(/the work you gave is the work that was judged[\s\S]*ACCEPTED, attempt 1 of 3[\s\S]*Send them the file too/);
+    expect(await ok(buyer, 0, 'read', 'terms.json')).toMatch(/NOT CHECKED: WHICH FILE WAS JUDGED[\s\S]*ACCEPTED, attempt 1 of 3[\s\S]*no copy of the file that was judged[\s\S]*node verdict\.mjs read terms\.json <the file>/);
+    seller.give('work.md', buyer);
+    const whole = await ok(buyer, 0, 'read', 'terms.json', 'work.md');
+    expect(whole).toContain('THIS VERDICT CHECKS OUT');
+    expect(whole).not.toContain('NOT CHECKED');
+    writeFileSync(join(buyer.dir, 'other.md'), 'another file');
+    const other = await ok(buyer, 1, 'read', 'terms.json', 'other.md');
+    expect(other).toContain('THE FILE YOU GAVE IS NOT THE ONE THAT WAS JUDGED');
+    expect(other).not.toContain('THIS VERDICT CHECKS OUT');
     expect(await ok(seller, 0, 'send', 'terms.json', 'work.md', '--yes')).toContain('No attempt was used');
 
     const [a, b] = [buyer, seller].map((p) => JSON.parse(readFileSync(join(p.dir, verdictIn(p.dir)), 'utf8')));
@@ -276,6 +284,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
   it('start writes a request once, and an unreachable service is said plainly', async () => {
     const me = person('me', { 'work.md': WORK });
     expect((await me.run(['start'])).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(me.dir, 'request.json'), 'utf8')).hours).toBe(72);
     expect((await me.run(['start'])).out).toContain('is there already, and was left as it is');
     writeFileSync(join(me.dir, 'request.json'), request());
     expect((await me.run(['file', 'request.json', 'work.md'], 'http://127.0.0.1:9')).out).toContain('did not answer. Check your connection');

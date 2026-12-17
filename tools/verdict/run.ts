@@ -14,7 +14,7 @@ import { doWork } from '../contract/agents.ts';
 import type { Contract } from '../contract/contract.ts';
 import { scenarioOf } from '../contract/scenarios.ts';
 import { checkFile } from './check.ts';
-import { judgeLines, mark, MEANS, row, short, standIns, WORDS } from './show.ts';
+import { judgeLines, mark, MEANS, row, ruleLines, short, standIns, WORDS } from './show.ts';
 
 const USAGE = [
   "verdict: a buyer's agent and a seller's agent sign terms, the seller sends its work, and both get a verdict the judge signed. Nothing is held.",
@@ -170,6 +170,7 @@ async function play(api: string, o: Options, model: Provider | undefined, given:
   head('4. WHO JUDGED, AND WHAT EACH SAID');
   console.log(judgeLines(file).join('\n'));
   if (standIns(file)) say('Note', 'stand-ins: no model read the report');
+  console.log(ruleLines(file, work).join('\n'));
 
   head('5. THE VERDICT');
   say(WORDS[file.verdict.outcome], `attempt ${file.verdict.attempt} of ${file.verdict.attempts}: ${MEANS[file.verdict.outcome]}`);
