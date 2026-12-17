@@ -108,7 +108,7 @@ const TSC = 'pnpm exec tsc -b';
 const CLEAN = 'empty reports/site-out';
 const STATUS = 'deployments status --name crow-site --json';
 const UPLOAD = 'deploy --config apps/site/wrangler.jsonc';
-const ROLLBACK = `rollback ${BEFORE} --name crow-site --message pnpm site:deploy failed a check --yes`;
+const ROLLBACK = `rollback ${BEFORE} --name crow-site --message pnpm site:deploy failed a check --yes --durable-objects-code-update-mode deferred 60s`;
 
 describe('pnpm site:deploy', () => {
   it('builds, checks, reads the live version, uploads, waits for the live files, and exits 0', async () => {
@@ -244,7 +244,7 @@ describe('pnpm site:deploy', () => {
   it('says so, and gives the command, when the rollback does not take', async () => {
     const r = await run({ tryMjs: [{ status: 404, body: Buffer.alloc(0) }], live: [BEFORE, AFTER, AFTER] });
     expect(r.code).toBe(1);
-    expect(r.err).toContain(`ROLLBACK FAILED for crow-site. Run: pnpm exec wrangler rollback ${BEFORE} --name crow-site`);
+    expect(r.err).toContain(`ROLLBACK FAILED for crow-site. Run: pnpm exec wrangler rollback ${BEFORE} --name crow-site --durable-objects-code-update-mode deferred 60s`);
     expect(r.record).toContain(`(rollback target \`${BEFORE}\`, ROLLBACK FAILED).`);
   });
 });
