@@ -11079,10 +11079,12 @@ var Agent = class Agent {
 		const id = terms.id;
 		delete terms.id;
 		delete terms.signatures;
+		const signed = await this.sign(prepared, intent);
 		return {
 			id,
 			terms,
-			state: await this.signAndSubmit(prepared, intent)
+			signed,
+			state: await this.call("POST", signed.path, signed.body)
 		};
 	}
 	async offerDirect(given) {
@@ -11235,7 +11237,7 @@ var Agent = class Agent {
 			delivery: body
 		};
 	}
-	async prepareDelivery(terms, plaintext) {
+	async sealingKeys(terms) {
 		const a = terms.adjudication;
 		const recipients = [];
 		for (const address of [
@@ -11272,6 +11274,11 @@ var Agent = class Agent {
 			const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
 			if (deal) r.encryptionPublicKey = deal;
 		}
+		return recipients;
+	}
+	async prepareDelivery(terms, plaintext) {
+		const recipients = await this.sealingKeys(terms);
+		const id = commitmentIdOf(terms);
 		const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 		const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 		const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
@@ -11315,7 +11322,11 @@ var Agent = class Agent {
 				encryptedKeys
 			}),
 			intent,
-			ciphertext
+			ciphertext,
+			sealedTo: recipients.map((r) => ({
+				address: r.address.toLowerCase(),
+				encryptionPublicKey: r.encryptionPublicKey
+			}))
 		};
 	}
 	async envelopeMaterial(terms, delivery) {
