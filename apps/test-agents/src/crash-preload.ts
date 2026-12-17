@@ -12,9 +12,13 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const key = `${method} ${url.pathname}`;
+  if (mode === 'before' && at && at.test(key) && ++seen === nth) {
+    note(`killed before ${key}`);
+    process.kill(process.pid, 'SIGKILL');
+  }
   const res = await real(input, init);
   note(`${key} ${res.status}`);
-  if (at && at.test(key) && res.ok && ++seen === nth) {
+  if (mode !== 'before' && at && at.test(key) && res.ok && ++seen === nth) {
     if (mode === 'kill') {
       note(`killed after ${key}`);
       process.kill(process.pid, 'SIGKILL');

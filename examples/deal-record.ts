@@ -57,7 +57,7 @@ const termsKey = (x: J): J => {
   return { ...x, signed: rest };
 };
 const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
-const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! })) };
+export const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! })) };
 const lc = (s: unknown) => String(s).toLowerCase();
 const lowerAll = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
 const sha256 = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;

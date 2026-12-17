@@ -95,7 +95,7 @@ export class Agent {
   }
   async call<T = J>(method: 'GET' | 'POST', path: string, body?: unknown, api = this.operators[0], extra: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json', ...extra };
-    if (method === 'POST' && !path.startsWith('/v1/prepare/')) headers['idempotency-key'] = crypto.randomUUID();
+    if (method === 'POST' && !path.startsWith('/v1/prepare/') && !headers['idempotency-key']) headers['idempotency-key'] = crypto.randomUUID();
     const init = { method, headers, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }) };
     let res: Response | undefined;
     for (let attempt = 1; !res; attempt++) {
@@ -212,7 +212,7 @@ export class Agent {
     const { slots } = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
     return { prepared, intent, slots };
   }
-  async submitAgreeAndFund(prepared: J, intent: Intent, outside: Record<string, Hex>): Promise<J> {
+  async submitAgreeAndFund(prepared: J, intent: Intent, outside: Record<string, Hex>, o: { before?: (body: J) => string } = {}): Promise<J> {
     const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
     const put = (body: J, slot: string, sig: Hex) => {
       const keys = slot.split('.');
@@ -230,7 +230,8 @@ export class Agent {
     }
     for (const s of v.toSign) put(v.body, s.slot, await this.account.signTypedData(s.typed));
     for (const slot of Object.keys(outside)) if (!v.slots.some((s) => s.slot === slot && s.signer !== this.address)) refusal(`there is no ${slot} slot for another signer in this funding`);
-    return this.call('POST', v.path, v.body);
+    const key = o.before?.(v.body);
+    return this.call('POST', v.path, v.body, undefined, key ? { 'idempotency-key': key } : {});
   }
   async waitFor(id: Hex, states: string[], timeoutMs = 20_000): Promise<{ escrowState: string; deadlines: Record<string, string> }> {
     let notices: string[] = [];

@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ENDINGS: ReadonlyMap<unknown, string> = new Map([['text/csv', 'csv'], ['application/json', 'json'], ['text/markdown', 'md']]);
@@ -82,6 +82,13 @@ function holds(path: string, bytes: Buffer): boolean {
 }
 
 const sha256 = async (text: string) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')}`;
+
+export function kept(store: string, commitmentId: string): { work: boolean; record: boolean } {
+  const folder = `${resolve(store)}-files`;
+  const id = commitmentId.toLowerCase();
+  const names = existsSync(folder) ? readdirSync(folder).filter((n) => !n.includes('.part-')) : [];
+  return { work: names.some((n) => n.startsWith(`${id}.work.`)), record: names.some((n) => n.startsWith(`${id}.record`) && n.endsWith('.json')) };
+}
 
 export async function saveWork(d: Deal & { work: string | null; format?: unknown; signedSha256?: unknown }): Promise<WorkSaved> {
   if (d.work === null) return { work: null };
