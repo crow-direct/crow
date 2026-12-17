@@ -23,7 +23,7 @@ class HistoryStorage extends MemoryStorage {
   getAlarm = async () => this.alarm;
   setAlarm = async (at: number) => void (this.alarm = at);
   async mark(): Promise<string> {
-    const bookmark = `${String(this.history.size).padStart(8, '0')}-bookmark`;
+    const bookmark = `${String(this.history.size).padStart(8, '0')}-00000000-00005144-${'ab'.repeat(16)}`;
     this.history.set(bookmark, { at: Date.now(), rows: await this.list({ prefix: '' }) });
     return bookmark;
   }
@@ -83,7 +83,7 @@ describe('stopping the service and restoring its stored data', () => {
   it('without RECOVERY_KEY the path is an unknown route, whatever the request carries', async () => {
     service();
     expect((await ask({ action: 'look' })).status).toBe(404);
-    expect((await ask({ action: 'restore', bookmark: '00000000-bookmark' })).status).toBe(404);
+    expect((await ask({ action: 'restore', bookmark: `00000000-00000000-00005144-${'ab'.repeat(16)}` })).status).toBe(404);
   });
 
   it.each([['a full key', KEY], ['a malformed one', 'short']])('with %s set, both nodes answer 503, nothing is written, and the alarm only sets the next one', async (_name, value) => {
@@ -125,7 +125,7 @@ describe('stopping the service and restoring its stored data', () => {
     const look = await ask({ action: 'look', at: good });
     expect(look.status).toBe(200);
     expect(look.body.before.at).toBe(good);
-    expect(look.body.stored.meta).toEqual({ start: expect.any(String), rules: null });
+    expect(look.body.stored.meta).toEqual({ start: expect.any(String), settlement: 'sim', rules: null });
     expect(JSON.stringify(look.body)).not.toContain((await s.storage.get<{ secret: string }>('meta'))!.secret);
 
     const restore = await ask({ action: 'restore', bookmark: look.body.before.bookmark });
@@ -150,19 +150,44 @@ describe('stopping the service and restoring its stored data', () => {
     const s = service();
     s.deploy({ RECOVERY_KEY: KEY });
     const { body } = await ask({ action: 'look' });
-    expect(body.stored).toEqual({ meta: null, deals: { total: 0, open: [] }, deletionRecords: 0, openRelayerRows: 0, cursorBlock: null });
+    expect(body.stored).toEqual({ meta: null, deals: { total: 0, open: [], unreadable: [] }, deletionRecords: 0, openRelayerRows: 0, cursorBlock: null });
     expect((await s.storage.list({ prefix: '' })).size).toBe(0);
+  });
+
+  it('look gives the bookmarks and names the damaged rows when deals cannot be read', async () => {
+    const s = service();
+    await start();
+    await s.storage.put({ 'b:0x01': null, 'b:0x02': {}, 'b:0x03': { state: { kind: 'Held' } } });
+    const at = new Date().toISOString();
+    await s.storage.mark();
+    vi.setSystemTime(Date.now() + 1000);
+    s.deploy({ RECOVERY_KEY: KEY });
+    const { status, body } = await ask({ action: 'look', at });
+    expect([status, typeof body.now, typeof body.before.bookmark]).toEqual([200, 'string', 'string']);
+    expect(body.stored.deals).toEqual({ total: 3, open: [{ id: '0x03', state: 'Held' }], unreadable: ['0x01', '0x02'] });
+  });
+
+  it('look gives the bookmarks when the stored data cannot be listed at all', async () => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: KEY });
+    const mark = await s.storage.mark();
+    s.storage.getCurrentBookmark = async () => mark;
+    vi.spyOn(s.storage, 'list').mockRejectedValue(new Error('disk image is malformed'));
+    const { status, body } = await ask({ action: 'look' });
+    expect([status, body.now, body.stored]).toEqual([200, mark, null]);
+    expect(body.storedError).toBe('the stored data could not be summed up: disk image is malformed');
   });
 
   it('answers 502 with the reason when the storage refuses a bookmark, and does not restart', async () => {
     const s = service();
     await start();
     s.deploy({ RECOVERY_KEY: KEY });
-    const r = await ask({ action: 'restore', bookmark: '99999999-unknown-bookmark' });
+    const r = await ask({ action: 'restore', bookmark: `99999999-00000000-00005144-${'cd'.repeat(16)}` });
     expect([r.status, r.body.error]).toEqual([502, 'the storage refused: no such bookmark']);
   });
 
-  it.each([[{}], [{ action: 'wipe' }], [{ action: 'restore' }], [{ action: 'restore', bookmark: 'x y' }], [{ action: 'look', at: 'yesterday' }], [{ action: 'look', at: '2020-01-01T00:00:00Z' }], [{ action: 'look', at: '2999-01-01T00:00:00Z' }]])('refuses %j with 400 and changes nothing', async (body) => {
+  it.each([[{}], [{ action: 'wipe' }], [{ action: 'restore' }], [{ action: 'restore', bookmark: 'x y' }], [{ action: 'restore', bookmark: '0000000d-00000000-00005144-b2ca9819e58025' }], [{ action: 'restore', bookmark: '0000000D-00000000-00005144-B2CA9819E58025DB7AC01D59BAA7ACC4' }], [{ action: 'look', at: 'yesterday' }], [{ action: 'look', at: '2020-01-01T00:00:00Z' }], [{ action: 'look', at: '2999-01-01T00:00:00Z' }]])('refuses %j with 400 and changes nothing', async (body) => {
     const s = service();
     await start();
     s.deploy({ RECOVERY_KEY: KEY });

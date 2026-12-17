@@ -6,7 +6,7 @@ export const RECOVERY_ALARM_MS = 60_000;
 const HISTORY_MS = 30 * 86_400_000;
 const RESTART_AFTER_MS = 250;
 const KEY = /^[0-9a-f]{64}$/;
-const BOOKMARK = /^[0-9a-zA-Z-]{16,256}$/;
+const BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}$/;
 const FINAL = new Set(['Released', 'Refunded', 'Settled', 'Expired']);
 
 export interface RecoverableStorage extends WorldStorage {
@@ -21,8 +21,8 @@ export interface RecoverableState {
 }
 
 export interface Stored {
-  meta: { start: string; rules: string | null } | null;
-  deals: { total: number; open: Array<{ id: string; state: string }> };
+  meta: { start: string; settlement: string; rules: string | null } | null;
+  deals: { total: number; open: Array<{ id: string; state: string }>; unreadable: string[] };
   deletionRecords: number;
   openRelayerRows: number;
   cursorBlock: string | null;
@@ -39,11 +39,15 @@ function stopped(): Response {
 }
 
 export async function storedNow(storage: WorldStorage): Promise<Stored> {
-  const meta = await storage.get<{ start: string; rules?: string }>('meta');
-  const books = [...(await storage.list<{ state: { kind: string }; behind?: { stage: string } }>({ prefix: 'b:' }))].map(([k, b]) => ({ id: k.slice(2), state: b.behind?.stage ?? b.state.kind }));
+  const meta = await storage.get<{ start: string; settlement?: string; rules?: string }>('meta');
+  const books = [...(await storage.list<{ state?: { kind?: string }; behind?: { stage?: string } } | null>({ prefix: 'b:' }))].map(([k, b]) => ({ id: k.slice(2), state: b?.behind?.stage ?? b?.state?.kind }));
   return {
-    meta: meta ? { start: meta.start, rules: meta.rules ?? null } : null,
-    deals: { total: books.length, open: books.filter((b) => !FINAL.has(b.state)) },
+    meta: meta ? { start: meta.start, settlement: meta.settlement ?? 'sim', rules: meta.rules ?? null } : null,
+    deals: {
+      total: books.length,
+      open: books.flatMap((b) => (b.state === undefined || FINAL.has(b.state) ? [] : [{ id: b.id, state: b.state }])),
+      unreadable: books.filter((b) => b.state === undefined).map((b) => b.id),
+    },
     deletionRecords: (await storage.list({ prefix: 'dl:' })).size,
     openRelayerRows: (await storage.list({ prefix: 'lane:' })).size,
     cursorBlock: (await storage.get<{ block: string }>('cursor'))?.block ?? null,
@@ -73,7 +77,9 @@ async function act(body: { action?: unknown; at?: unknown; bookmark?: unknown } 
       if (!(at < now() && at > now() - HISTORY_MS)) return json(400, { error: '`at` must be a time in the last 30 days, such as 2026-12-17T09:30:00Z' });
       before = { at: new Date(at).toISOString(), bookmark: await storage.getBookmarkForTime(at) };
     }
-    return json(200, { now: await storage.getCurrentBookmark(), ...(before ? { before } : {}), stored: await storedNow(storage) });
+    const current = await storage.getCurrentBookmark();
+    const summary = await storedNow(storage).then((stored) => ({ stored }), (e: unknown) => ({ stored: null, storedError: `the stored data could not be summed up: ${(e as Error).message}` }));
+    return json(200, { now: current, ...(before ? { before } : {}), ...summary });
   }
   if (body?.action === 'restore') {
     if (!storage.onNextSessionRestoreBookmark || !state.abort) return json(501, { error: 'this runtime keeps no restore history' });
