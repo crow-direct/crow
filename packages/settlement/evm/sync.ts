@@ -70,7 +70,7 @@ const MULTICALL3 = parseAbi([
 ]);
 
 const lc = (a: string) => a.toLowerCase();
-const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
+const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|invalid param(eter)?s|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
 const RATED = /too many requests|rate.?limit|status:?\s*(429|5\d\d)\b/i;
 const MAX_HALVINGS = 16;
 

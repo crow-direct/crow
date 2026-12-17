@@ -1,0 +1,14 @@
+{
+  "name": "crow-recovery-rehearsal",
+  "main": "rehearsal/worker.js",
+  "compatibility_date": "2025-09-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "OPERATOR_URLS": "", "NODE_INDEX": "0", "SETTLEMENT": "sim", "MIN_WINDOW_SEC": "60", "FILES_SELLERS": "" },
+  "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "World" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["World"] }],
+  "alias": { "node:fs": "./worker/fs-shim.js" },
+  "define": { "import.meta.url": "\"file:///holdback/bundle/a/b/worker.js\"" },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

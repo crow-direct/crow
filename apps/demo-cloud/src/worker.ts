@@ -6,10 +6,10 @@ import { networkOf, PublicWorld, type LiveNetwork, type LiveSettlement, type Via
 import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
 import { fileSellers, type HostFiles } from './files.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
-import type { WorldStorage } from './storage.js';
+import { recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
 import { SECURITY_TXT_URL, secured } from './headers.js';
 
-interface DurableObjectStorage extends WorldStorage {
+interface DurableObjectStorage extends RecoverableStorage {
   getAlarm(): Promise<number | null>;
   setAlarm(at: number): Promise<void>;
 }
@@ -17,6 +17,7 @@ interface DurableObjectState {
   storage: DurableObjectStorage;
   blockConcurrencyWhile<T>(f: () => Promise<T>): Promise<T>;
   waitUntil?(work: Promise<unknown>): void;
+  abort?(reason?: string): void;
 }
 interface DurableObjectStub {
   fetch(request: Request): Promise<Response>;
@@ -40,6 +41,7 @@ export interface Env {
   BASE_SEPOLIA_RELAYER_KEY?: string;
   BASE_SEPOLIA_RPC_URLS?: string;
   BASE_SEPOLIA_MAX_FEE_GWEI?: string;
+  RECOVERY_KEY?: string;
   FLOOD?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   CF_VERSION_METADATA?: { id?: string; timestamp?: string };
   [name: string]: unknown;
@@ -215,6 +217,7 @@ export class World {
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (stoppedForRecovery(this.env)) return recover(request, this.env, this.state);
     const asked = settlementOf(request.headers.get(SETTLEMENT));
     if (!asked) return unconfigured(request.headers.has(SETTLEMENT));
     const opened = this.open(asked);
@@ -233,6 +236,7 @@ export class World {
   }
 
   async alarm(info?: { isRetry?: boolean }): Promise<void> {
+    if (stoppedForRecovery(this.env)) return this.state.storage.setAlarm(Date.now() + RECOVERY_ALARM_MS);
     const opened = this.open();
     const world = await opened.catch((e: unknown) => (e instanceof NoWorld ? null : Promise.reject(e as Error)));
     if (!world) return;
