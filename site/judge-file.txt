@@ -4,7 +4,17 @@
 
 For a person who wants Crow's judges to say whether one file meets agreed terms, with no payment held. The protocol behind it: `ref/verdicts.txt`.
 
-**This is a test service. Do not rely on its verdict for a real decision.** It is free. It judges a few files a day for each internet connection, so people who share one share the limit.
+**This is a test service. Do not rely on its verdict for a real decision.** It is free, and needs no account.
+
+## Before you start
+
+You need:
+
+- **A Mac or a Linux computer,** and its Terminal app. The commands on this page are not written for Windows PowerShell. On Windows, use WSL, which runs Linux inside Windows.
+- **Node 22.18 or later.** Type `node --version` to see yours. If the number is lower, or the command is not found, install Node from https://nodejs.org. You also need curl, which a Mac already has.
+- **An editor that saves plain text,** not a word processor.
+- **One text file with nothing secret in it,** and the rules it must meet. The next sections help with both.
+- **Room in the daily limit.** The service judges at most 4 files a day for each internet connection, so people who share one share the limit. Everybody together shares 30 calls to the judges a day, and each file takes 3 or more. A new day starts at 00:00 UTC.
 
 ## What you get, and what you don't
 
@@ -76,11 +86,19 @@ Did you order before 4 January? You can collect your order at Harbour Road until
 
 ## Try it alone
 
-The tool needs Node 22.18 or later, and curl to fetch it. This makes a folder, `crow-verdict`, and puts one checked file in it. Put `request.json` and `notice.md` there too, and run the rest there.
+This makes a folder, `crow-verdict`, and puts one checked file in it. Put `request.json` and `notice.md` there too, and run the rest there.
 
 ```sh
 {{VERDICT_INSTALL}}
 ```
+
+Worked: the last line is `verdict.mjs.part: OK`. That compares the tool with the hash on this page. Crow also publishes the hash in a signed list, on another site. To compare the two:
+
+```sh
+curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json | grep '"verdict.mjs"'
+```
+
+Worked: it prints the hash that the command above holds. If it prints another one, or nothing, do not run the tool. Try both commands again later. Crow signs the release that holds the list: its tag at https://github.com/crow-direct/crow/tags carries the mark "Verified".
 
 1. **Check the file.** This signs nothing and sends nothing.
 
@@ -117,8 +135,10 @@ node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync("request.json"
 | 1 | Buyer | `node verdict.mjs card` | Send `buyer.card.json` to the seller |
 | 2 | Seller | `node verdict.mjs offer request.json <file> --buyer buyer.card.json --yes` | Send `terms.json` to the buyer |
 | 3 | Buyer | `node verdict.mjs sign terms.json --yes` | Send `terms.json` back |
-| 4 | Seller | `node verdict.mjs send terms.json <file> --yes` | You have the verdict |
-| 5 | Buyer | `node verdict.mjs read terms.json` | You have the same verdict |
+| 4 | Seller | `node verdict.mjs send terms.json <file> --yes` | You have the verdict. Send the same file to the buyer |
+| 5 | Buyer | `node verdict.mjs read terms.json <file>` | You have the same verdict, and know that your file is the one judged |
+
+**The buyer signs the terms before seeing the file.** The service never sends the buyer a copy, so the file has to come from the seller. Step 5 worked when it prints `THIS VERDICT CHECKS OUT`. Without the file, `read` still shows the verdict, and says `NOT CHECKED: WHICH FILE WAS JUDGED`.
 
 The tool shows the buyer everything in the terms before `sign`, and refuses terms that it did not write or cannot show whole. If it refuses your own text for a character a screen does not show, it names the character: take it out. Either side can write `request.json`. Send it back and forth until you both agree, then the seller uses it in step 2. The seller first runs `node verdict.mjs file request.json <file>`, which signs nothing and says whether the file can be judged. Before step 3, compare both addresses in the terms by phone, so that nobody can swap a file on the way. Never send the folder `verdict-keys`. **Both sides keep their own copy** of `terms.json`, the file and the verdict: Crow's service keeps none of them in readable form.
 
@@ -127,7 +147,7 @@ The tool shows the buyer everything in the terms before `sign`, and refuses term
 - **ACCEPTED:** the judges found that the file meets the terms. The terms are then finished.
 - **REJECTED:** a required check failed, or the judges scored it too low. The seller can change the file and send it again while attempts are left.
 - **NOT SETTLED:** the judges could not decide. Look for a line that can be read two ways, or a file that is too long.
-- **The scores** show which of your lines cost points, in the order you wrote them.
+- **The scores** come under each of your lines, with the reasons each judge gave. Where a line lost points, the tool also quotes the places in the file that the judges point to. The judges pick their reasons from a fixed list and write no text of their own.
 
 The same file under the same terms always brings back its first verdict. The verdict shows the attempt number, such as 2 of 3.
 
@@ -158,7 +178,7 @@ curl -fsSL https://api.crow.direct/.well-known/holdback.json | node -p 'JSON.par
 
 The lines about a "seed" mean that the judge fixed how its panel is picked before it saw the file.
 
-`check` prints the scores in the order of the lines. The lines themselves, their weights and the pass mark are in the verdict file, under `terms`, so send it only to people who may read them.
+`check` prints your lines with their scores, and quotes the file when you give it. The verdict file holds all of the terms, so send it only to people who may read them.
 
 ## What one person trying it alone learns
 

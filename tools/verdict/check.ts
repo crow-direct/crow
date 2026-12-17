@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { command, isMain } from '../../examples/entry.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { checkDraw, judgeLists, readSignedVerdict, sha256, verifySignedVerdict, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
-import { judgeLines, madeAlone, MEANS, row, standIns, WORDS } from './show.ts';
+import { judgeLines, madeAlone, MEANS, row, ruleLines, standIns, WORDS } from './show.ts';
 
 const inDownload = Object.hasOwn(globalThis, 'crowEntry');
 const USAGE = [
@@ -61,6 +61,7 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
       ...row('Decided', v.decidedAt),
       ...judgeLines(f),
       ...(standIns(f) ? row('Note', 'these judges are stand-ins for a rehearsal: no model read the work') : []),
+      ...ruleLines(f, o.work),
       '',
       'WHAT IT DOES NOT SHOW',
       ...row('-', 'that two different companies signed. One company can hold both keys, so ask who holds the buyer\'s.'),

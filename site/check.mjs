@@ -646,6 +646,14 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
   if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here(`../reports/site-out/${STANDING_CODE_FILE}`)) && read(`../reports/site-out/${STANDING_CODE_FILE}`) === standingCodeText(), `reports/site-out/${STANDING_CODE_FILE} is missing or differs from examples/standing-seller-code.ts: build with --out again`);
 }
 
+{
+  const page = guides.get('judge-file.txt') ?? '';
+  const perClient = /\bverdictWork: (\d+)/.exec(read('../apps/demo-cloud/src/limits.ts'))?.[1];
+  const calls = /DEFAULT_LIVE_VERDICT_CALLS_PER_DAY = (\d+);/.exec(read('../apps/demo-cloud/src/judges.ts'))?.[1];
+  expect(perClient !== undefined && page.includes(`at most ${perClient} files a day for each internet connection`), `judge-file.txt must say that each connection gets ${perClient} files a day, as verdictWork in apps/demo-cloud/src/limits.ts`);
+  expect(calls !== undefined && page.includes(`shares ${calls} calls to the judges a day`), `judge-file.txt must say that everybody shares ${calls} judge calls a day, as DEFAULT_LIVE_VERDICT_CALLS_PER_DAY in apps/demo-cloud/src/judges.ts`);
+}
+
 for (const name of ['files', 'verdict']) {
   const code = read(`${name}.mjs`);
   const imports = [...new Set([...code.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];

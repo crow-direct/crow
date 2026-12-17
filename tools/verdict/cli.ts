@@ -29,7 +29,7 @@ export const USAGE = [
   `  2. seller  ${ME} offer <${REQUEST}> <file> --buyer buyer.card.json     checks the file and signs terms.json. Send it to the buyer`,
   `  3. buyer   ${ME} sign terms.json              shows the terms, and signs them. Send terms.json back`,
   `  4. seller  ${ME} send terms.json <file>       sends the file to the judges and saves the verdict`,
-  `  5. buyer   ${ME} read terms.json              reads the same verdict and saves it`,
+  `  5. buyer   ${ME} read terms.json <file>       reads the same verdict, checks that your copy of the file is the one judged, and saves it`,
   '',
   'One person trying it alone, with both keys:',
   `  ${ME} alone <${REQUEST}> <file>`,
@@ -51,7 +51,7 @@ export const SAMPLE_REQUEST = {
   passMark: 300,
   checks: [{ id: 'no-hidden-text', type: 'hidden_characters_max', required: true, max: { total: 0 } }],
   attempts: 3,
-  hours: 24,
+  hours: 72,
 };
 
 class Stop extends Error {}
@@ -157,7 +157,7 @@ export function requestFrom(v: unknown): Request {
   if (!isRecord(v)) return bad('it is not a JSON object');
   const unknown = Object.keys(v).filter((k) => !Object.hasOwn(SAMPLE_REQUEST, k));
   if (unknown.length) return bad(`it has a field this tool does not know, "${plain(unknown[0], 60)}"`);
-  const { work, format, criteria, passMark, checks = [], attempts = 1, hours = 24 } = v;
+  const { work, format, criteria, passMark, checks = [], attempts = 1, hours = SAMPLE_REQUEST.hours } = v;
   if (typeof work !== 'string' || work.trim() === '') return bad('"work" must say what the file must be');
   if (work.length > MAX_WORK_CHARS) return bad(`"work" has ${count(work.length)} characters, and the judges take at most ${count(MAX_WORK_CHARS)}`);
   const hidden = hiddenText(v);
@@ -338,8 +338,10 @@ function saveNew(name: string, value: unknown): string {
   }
 }
 
-async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clock: () => number, work?: Uint8Array): Promise<number> {
-  const wait = work && sha256(work);
+async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clock: () => number, sent?: Uint8Array, copy?: { terms: string; bytes?: Uint8Array }): Promise<number> {
+  const work = sent ?? copy?.bytes;
+  const given = work && sha256(work);
+  const wait = sent && given;
   const id = verdictTermsId(f.terms);
   const end = Date.now() + (io.forMs ?? 300_000);
   let view = await readVerdicts(io.send, side, id, clock());
@@ -356,7 +358,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
   let sure = true;
   for (const d of view.verdicts) {
     const file: SignedVerdictFile = await fileFor(side, f.terms, { post: { terms: undefined as never, signatures: f.signatures as never }, acceptance: view.acceptance }, view, d.work.workSha256);
-    const checked = await checkFile(file, { ...(f.terms.adjudicator === judge ? { judge } : {}), ...(work && d.work.workSha256 === wait ? { work } : {}) });
+    const checked = await checkFile(file, { ...(f.terms.adjudicator === judge ? { judge } : {}), ...(work && d.work.workSha256 === given ? { work } : {}) });
     if (!checked.ok) {
       ok = false;
       all(io, checked.lines);
@@ -368,9 +370,17 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
     all(io, checked.lines);
     io.say('');
     io.say(`Saved: ${name}. It shows the terms and the details of the checks, so send it only to people who may read them.`);
-    if (!work) io.say('The service sends you no copy of the file that was judged: get it from the other person.');
+    if (!work) {
+      io.say('The service sends you no copy of the file that was judged. Get it from the other person, then check that it is the one:');
+      io.say(`   ${ME} read ${plain(copy?.terms)} <the file>`);
+    }
     io.say('Anyone who has both can check them offline:');
     io.say(`   ${ME} check ${name} --judge ${f.terms.adjudicator} --work <the file>`);
+  }
+  if (copy?.bytes && !view.verdicts.some((d) => d.work.workSha256 === given)) {
+    io.say('');
+    io.say('THE FILE YOU GAVE IS NOT THE ONE THAT WAS JUDGED. Its SHA-256 differs from each file judged under these terms. Ask the other person for the file they sent to the judges.');
+    return 1;
   }
   return ok ? (sure ? 0 : 2) : 1;
 }
@@ -445,7 +455,7 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     if (!yes) return stopForYes(io, argv, 'To sign these terms as the buyer, run:');
     writeFileSync(a!, `${JSON.stringify({ ...f, signatures: { ...f.signatures, buyer: await signTermsAs(buyer, f.terms) } }, null, 2)}\n`);
     io.say('');
-    io.say(`Signed. Send ${plain(a)} back to the seller. After the seller sends the file to the judges, run: ${ME} read ${plain(a)}`);
+    io.say(`Signed. Send ${plain(a)} back to the seller. After the seller sends the file to the judges, and to you, run: ${ME} read ${plain(a)} <the file>`);
     return 0;
   }
   if (name === 'send' && takes(2)) {
@@ -460,16 +470,19 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     io.say(modeLine(f.terms, 'seller'));
     all(io, [...noticeLines(judge), '', 'THE FILE', ...file.lines]);
     if (!yes) return stopForYes(io, argv, 'To send the file to the judges, run:');
-    return sendWork(seller, f, judge, now, work, io);
+    const code = await sendWork(seller, f, judge, now, work, io);
+    if (code === 0 && modeLine(f.terms, 'seller') !== ALONE) io.say('The buyer can read this verdict now, and gets no copy of the file from the service. Send them the file too, so that they can check it is the one that was judged.');
+    return code;
   }
-  if (name === 'read' && takes(1)) {
+  if (name === 'read' && (takes(1) || takes(2))) {
+    const bytes = b === undefined ? undefined : bytesAt(b);
     const f = await termsFileAt(a!, 'both');
     const mine = heldKeys().find((h) => h.side.address === f.terms.buyer || h.side.address === f.terms.seller);
     if (!mine) throw new Stop(`only the two people who signed can read the verdict, and neither key is in ${KEYS} here`);
     const { judge, now } = await service(io);
     const skew = now - (io.now ?? Date.now)();
     io.say(modeLine(f.terms, mine.role));
-    return saveVerdicts(mine.side, f, judge.adjudicator, io, () => (io.now ?? Date.now)() + skew);
+    return saveVerdicts(mine.side, f, judge.adjudicator, io, () => (io.now ?? Date.now)() + skew, undefined, { terms: a!, ...(bytes ? { bytes } : {}) });
   }
   if (name === 'alone' && takes(2)) {
     if (yes && existsSync('terms.json')) throw new Stop('terms.json is there already: to send the same file again use "send", or move it away for new terms');
