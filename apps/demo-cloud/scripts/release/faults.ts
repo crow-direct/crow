@@ -182,13 +182,13 @@ export const CASES: Case[] = [
   buy('restart.operators.funded', 'operators', 'the operators restart from storage right after the funding', operatorRestart(funded)),
   buy('restart.operators.delivered', 'operators', 'the operators restart from storage right after the delivery', operatorRestart(delivered)),
   buy('restart.operators.down-30s', 'operators', 'the operators are down for 30 s after the funding, then start from storage', operatorRestart(funded, 30_000)),
-  buy('restore.world.offered-to-funded', 'operators', 'World is restored to just after the offer once the deal is funded', restore(offered, heldOnChain)),
-  buy('restore.world.funded-to-delivered', 'judges', 'World is restored to just after the funding once the work is delivered', restore(heldOnChain, delivered)),
+  buy('restore.world.offered-to-funded', 'seller', 'World is restored to just after the offer once the deal is funded', restore(offered, heldOnChain)),
+  buy('restore.world.funded-to-delivered', 'operators', 'World is restored to just after the funding once the work is delivered', restore(heldOnChain, delivered)),
   buy('restore.world.funded-to-released', 'operators', 'World is restored to just after the funding once the deal is released', restore(heldOnChain, released)),
   buy('chain.slow-12s', 'operators', 'blocks every 12 s, as on Sepolia', () => ({}), { world: { blockTimeSec: 12 } }),
   buy('rpc.slow-2s', 'operators', 'the only RPC node answers each call 2 s late', () => ({}), { world: { rpc: { delayMs: 2_000 } } }),
-  buy('rpc.narrow-ranges', 'operators', 'the only RPC node refuses a log query wider than 5 blocks (-32602, as public nodes do)', () => ({}), { world: { rpc: { maxLogRange: 5 } } }),
-  buy('rpc.narrow-ranges.restart', 'operators', 'the only RPC node refuses ranges wider than 5 blocks, and the operators are down 30 s after the funding', operatorRestart(funded, 30_000), { world: { rpc: { maxLogRange: 5 } } }),
+  buy('rpc.narrow-ranges.restart', 'operators', 'the only RPC node refuses a log query wider than 5 blocks (-32602, as public nodes do), and the operators are down 30 s after the funding, so they must catch up in narrow ranges', operatorRestart(funded, 30_000), { world: { rpc: { maxLogRange: 5 } } }),
+  buy('rpc.pruned-history.down-90s', 'operators', 'the first of two RPC nodes keeps logs for the last 50 blocks only (4444, as a public node does), and the operators are down 90 s after the funding', operatorRestart(funded, 90_000), { world: { rpc: { prunedBelow: 50 }, twoNodes: true } }),
   buy('rpc.lagging', 'operators', 'the only RPC node lags the head by 5 blocks', () => ({}), { world: { rpc: { lagBlocks: 5 } } }),
   buy('rpc.one-of-two-lagging', 'operators', 'the first of two RPC nodes lags the head by 10 blocks; the second is current', () => ({}), { world: { rpc: { lagBlocks: 10 }, twoNodes: true } }),
   buy('fee.operator-on', 'operators', 'the operator fee is switched on (100 bps, at least 10000 base units)', () => ({}), { world: { fee: FEE_ON } }),
@@ -221,6 +221,9 @@ export async function runCase(k: Case, keep: boolean, log: (s: string) => void):
     await k.before?.(c);
     run = k.flow === 'buy' ? await buyOnce(c as BuyContext, 1, k.buy!(c as BuyContext)) : await verdictOnce(c as VerdictContext, 1, k.verdict!(c as VerdictContext));
     problems.push(...run.problems);
+    const refused = c.world.rpcNodes.reduce((a, n) => a + n.refused, 0);
+    if ((k.world?.rpc?.maxLogRange || k.world?.rpc?.prunedBelow) && refused === 0) problems.push('the fault never fired: the RPC node refused no request');
+    if (refused) log(`  the RPC node refused ${refused} of ${c.world.rpcNodes.reduce((a, n) => a + n.calls, 0)} calls`);
   } catch (e) {
     problems.push(`the case did not run: ${(e as Error).message}`);
   } finally {

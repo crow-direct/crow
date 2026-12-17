@@ -1,1 +1,12 @@
-{ "failures": [] }
+{
+  "failures": [
+    { "case": "verdict", "ticket": "crow#1370", "owner": "verdict", "says": "the fifth verdict in a day from one client is refused with 429" },
+    { "case": "lost-reply.buyer.faucet", "ticket": "crow#1371", "owner": "buyer", "says": "buy.mjs approve exits 1 with fetch failed" },
+    { "case": "kill.buyer.prepared", "ticket": "crow#1371", "owner": "buyer", "says": "the second approve is refused by the faucet for an hour" },
+    { "case": "restore.world.offered-to-funded", "ticket": "crow#1372", "owner": "seller", "says": "serve.mjs closes the funded deal as Offered; no job starts" },
+    { "case": "restore.world.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the delivery record has no ciphertext address and the buyer cannot open the work" },
+    { "case": "restore.world.funded-to-released", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the delivery record has no ciphertext address and the buyer cannot open the work" },
+    { "case": "restore.world.verdict", "ticket": "crow#1374", "owner": "operators", "says": "the buyer's read answers 404" },
+    { "case": "rpc.slow-2s", "ticket": "crow#1375", "owner": "buyer", "says": "Released, but no receipt: the record read stops at 30 s" }
+  ]
+}

@@ -201,14 +201,12 @@ export async function measureLocal(log: (s: string) => void, runs = 3): Promise<
       }
       log(`run ${i}: ${r.clean ? 'clean' : 'unclean'}; ${JSON.stringify(transitions.filter((t) => t.run === i))}`);
     }
-    const ev = await readEvents(c.world.urls[0], 0, Number(((await (await fetch(`${c.world.urls[0]}/.well-known/holdback.json`)).json()) as J).head.eventSeq), 30_000);
-    const recorded = await recordedLag(c.client, ev, log);
     const fin = await c.client.getBlock({ blockTag: 'finalized' });
     const head = await c.client.getBlock({ blockTag: 'latest' });
     sampling = false;
     await blockWatch;
     const lags = transitions.flatMap((t) => [t.op1AfterChainMs, t.op2AfterChainMs]).filter((x): x is number => x !== null);
-    const r = { when: new Date().toISOString(), blockTimeSec: 1, pollMs: 200, transitions, operatorAfterChainMs: spread(lags), recordedLag: recorded, finalizedBehindHeadBlocks: Number(head.number - fin.number!) };
+    const r = { when: new Date().toISOString(), blockTimeSec: 1, pollMs: 200, transitions, operatorAfterChainMs: spread(lags), finalizedBehindHeadBlocks: Number(head.number - fin.number!) };
     log(`operators show a state ${r.operatorAfterChainMs.p50} ms (p50), ${r.operatorAfterChainMs.max} ms (max) after the chain does; anvil's finalized block trails head by ${r.finalizedBehindHeadBlocks} blocks`);
     return r;
   } finally {

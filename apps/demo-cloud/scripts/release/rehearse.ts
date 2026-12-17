@@ -114,7 +114,7 @@ async function faults(names: string[]): Promise<number> {
     const r = await runCase(c, keep, log);
     results.push(r);
     const k = known(c.name);
-    log(`  ${r.ok ? 'AS EXPECTED' : k ? `NOT AS EXPECTED, known (${k.ticket})` : 'NOT AS EXPECTED'}: expected ${r.expected}; got ${r.got}`);
+    log(`  ${r.ok ? (k ? `AS EXPECTED, and ${k.ticket} lists it as failing: take it out of expected.json` : 'AS EXPECTED') : k ? `NOT AS EXPECTED, known (${k.ticket}, ${k.owner})` : 'NOT AS EXPECTED'}: expected ${r.expected}; got ${r.got}`);
     for (const p of r.problems.slice(0, 6)) log(`  problem: ${p.split('\n')[0].slice(0, 400)}`);
     for (const w of r.warnings.slice(0, 4)) log(`  warning: ${w.slice(0, 300)}`);
   }

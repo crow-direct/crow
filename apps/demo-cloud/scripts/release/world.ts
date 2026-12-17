@@ -38,6 +38,7 @@ export interface RpcFaults {
   delayMs?: number;
   maxLogRange?: number;
   lagBlocks?: number;
+  prunedBelow?: number;
 }
 
 interface Rpc {
@@ -88,6 +89,13 @@ export class RpcNode {
         q.toBlock = tag(q.toBlock ?? 'latest');
         if (q.toBlock.startsWith('0x') && Number(q.toBlock) > seen) q.toBlock = toHex(seen);
         if (typeof q.fromBlock === 'string' && q.fromBlock.startsWith('0x') && Number(q.fromBlock) > seen) return { jsonrpc: '2.0', id: r.id, result: [] };
+      }
+      if (f.prunedBelow && !q.blockHash) {
+        const bottom = q.fromBlock && q.fromBlock.startsWith('0x') ? Number(q.fromBlock) : 0;
+        if (bottom < (await this.head()) - f.prunedBelow) {
+          this.refused++;
+          return { jsonrpc: '2.0', id: r.id, error: { code: 4444, message: 'pruned history unavailable' } };
+        }
       }
       if (f.maxLogRange && !q.blockHash) {
         const top = q.toBlock && q.toBlock.startsWith('0x') ? Number(q.toBlock) : await this.head();
