@@ -108,7 +108,7 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
-      appliesCure: anvil.appliesCure,
+      appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel,
     };
     chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: relayer.key, pollMs: 100, rebroadcastMs: 10_000, mintBatchMs: 50 });
     const everyone = chain.lanes.map((l) => l.address).concat(Object.values(cast).map((a) => a.address), watcher.address);
