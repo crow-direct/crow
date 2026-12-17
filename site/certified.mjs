@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 export const CERTIFIED_FILE = 'certified.json';
 export const CERTIFIED_REPO = 'crow-direct/crow';
@@ -23,6 +24,54 @@ export function certifiedText({ domain, deployment, npm, bundles, elsewhere = ne
   return `${JSON.stringify(set, null, 2)}\n`;
 }
 
+const starts = (hash) => String(hash).slice(0, 12);
+
+export function certifiedChanges(builtText, signedText) {
+  const built = JSON.parse(builtText), signed = JSON.parse(signedText);
+  const changes = [];
+  const files = (now = {}, before = {}, urlOf) => {
+    for (const name of [...new Set([...Object.keys(now), ...Object.keys(before)])].sort()) {
+      if (now[name] === before[name]) continue;
+      changes.push(`${urlOf(name)}: ${before[name] === undefined ? `new, and the signed list does not name it (this build ${starts(now[name])})` : now[name] === undefined ? 'the signed list names it, and this build does not serve it' : `changed (signed ${starts(before[name])}, this build ${starts(now[name])})`}`);
+    }
+  };
+  files(built.bundles, signed.bundles, (name) => `https://crow.direct/${name}`);
+  files(built.elsewhere, signed.elsewhere, (url) => url);
+  const named = { domain: 'the EIP-712 domain', deployment: 'the deployment', npm: 'the npm packages buy.mjs installs' };
+  for (const key of new Set([...Object.keys(named), ...Object.keys(built), ...Object.keys(signed)])) {
+    if (!['about', 'bundles', 'elsewhere'].includes(key) && !isDeepStrictEqual(built[key], signed[key])) changes.push(`${Object.hasOwn(named, key) ? named[key] : `the field "${key}"`}: changed`);
+  }
+  return changes;
+}
+
+export const ARRANGED_FLAG = '--signature-arranged';
+export const certifiedDigest = (text) => sha256(text);
+
+export function signatureOwed({ text, signed, command, steps }) {
+  let changes;
+  try {
+    changes = certifiedChanges(text, signed.text);
+  } catch {
+    const why = signed.error ?? 'it is not the JSON file this build writes';
+    return { owed: false, unread: why, lines: [
+      `STOP: the signed list at ${CERTIFIED_URL} could not be read (${why}), so this deploy cannot tell whether a new signature is owed. Nothing was uploaded.`,
+      `Run ${command} again when GitHub answers. If you know the signature is arranged, run: ${command} ${ARRANGED_FLAG} ${starts(sha256(text))}`,
+    ] };
+  }
+  if (changes.length === 0) return null;
+  return { owed: true, changes, lines: [
+    `STOP: a new signed release is owed. This build differs from the signed list at ${CERTIFIED_URL} in ${changes.length} ${changes.length === 1 ? 'place' : 'places'}:`,
+    ...changes.map((c) => `  - ${c}`),
+    'Once the site serves this build, agents that compare the two stop before they use these downloads, until the new list is signed and published. Nothing was uploaded.',
+    'What to do:',
+    "  1. Ask the holder of the signing key to sign this list right after the deploy, and wait for their yes.",
+    `  2. Then run: ${command} ${ARRANGED_FLAG} ${starts(sha256(text))}`,
+    '     The code names this one list: a build with other downloads needs a new yes.',
+    '  3. Right after the deploy passes, the key holder runs these four commands, from this checkout:',
+    steps,
+  ] };
+}
+
 export const KEY_PLACEHOLDER = '<path to your SSH public key, such as ~/.ssh/id_ed25519.pub>';
 const shellWord = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
@@ -41,6 +90,14 @@ export function releaseSteps(text, { commit, folder, signingKey, date = new Date
   ].join('\n');
 }
 
+export const gitSigningKey = () => {
+  try {
+    return execFileSync('git', ['config', '--get', 'user.signingkey'], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+};
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
   const at = argv.indexOf('--signing-key');
@@ -49,8 +106,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(2);
   }
   const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
-  const config = (name) => { try { return git('config', '--get', name); } catch { return ''; } };
-  const signingKey = at >= 0 ? argv[at + 1] : config('user.signingkey');
+  const signingKey = at >= 0 ? argv[at + 1] : gitSigningKey();
   if (git('status', '--porcelain')) throw new Error('the checkout has uncommitted changes: release from a clean checkout of main');
   execFileSync('pnpm', ['build'], { stdio: ['ignore', 2, 2] });
   const text = readFileSync(new URL(CERTIFIED_FILE, import.meta.url), 'utf8');
