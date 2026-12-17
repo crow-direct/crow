@@ -6,10 +6,10 @@ import { networkOf, PublicWorld, type LiveNetwork, type LiveSettlement, type Via
 import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
 import { fileSellers, type HostFiles } from './files.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
-import type { WorldStorage } from './storage.js';
+import { recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
 import { SECURITY_TXT_URL, secured } from './headers.js';
 
-interface DurableObjectStorage extends WorldStorage {
+interface DurableObjectStorage extends RecoverableStorage {
   getAlarm(): Promise<number | null>;
   setAlarm(at: number): Promise<void>;
 }
@@ -17,6 +17,7 @@ interface DurableObjectState {
   storage: DurableObjectStorage;
   blockConcurrencyWhile<T>(f: () => Promise<T>): Promise<T>;
   waitUntil?(work: Promise<unknown>): void;
+  abort?(reason?: string): void;
 }
 interface DurableObjectStub {
   fetch(request: Request): Promise<Response>;
@@ -30,6 +31,7 @@ export interface Env {
   WORLD: DurableObjectNamespace;
   NODE_INDEX: string;
   MIN_WINDOW_SEC?: string;
+  NEW_WORLD?: string;
   FILES_SELLERS?: string;
   FEEDBACK?: KvNamespace;
   SETTLEMENT?: string;
@@ -39,6 +41,7 @@ export interface Env {
   BASE_SEPOLIA_RELAYER_KEY?: string;
   BASE_SEPOLIA_RPC_URLS?: string;
   BASE_SEPOLIA_MAX_FEE_GWEI?: string;
+  RECOVERY_KEY?: string;
   FLOOD?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   CF_VERSION_METADATA?: { id?: string; timestamp?: string };
   [name: string]: unknown;
@@ -57,6 +60,7 @@ function deploymentOn(network: LiveNetwork): DeploymentFile {
   return d;
 }
 const worldName = (s: Settlement): string => (s === 'sim' ? 'holdback-public-demo-sim-2026-11-12' : `holdback-public-demo-${s}-${deploymentOn(s).rules.toLowerCase()}`);
+const NEW_WORLD_MAX_MS = 48 * 3_600_000;
 const RETRY_MS = 1000;
 const QUICK_RETRIES = 4;
 const NODE = 'x-holdback-node';
@@ -115,6 +119,30 @@ function liveOn(network: LiveNetwork, env: Env): LiveSettlement {
   return { chain: new LiveChain({ deployment, rpcUrls: [...keyed, ...rpcs], relayerKey: key as `0x${string}`, ...(maxFee > 0 ? { maxFeeGwei: maxFee } : {}) }) };
 }
 
+class NoWorld extends Error {}
+
+function mayStartWorld(env: Pick<Env, 'NEW_WORLD'>, rules: string, now: number): boolean {
+  const [, named, until] = /^(0x[0-9a-fA-F]{40}) until (\S+)$/.exec(env.NEW_WORLD ?? '') ?? [];
+  const left = Date.parse(until ?? '') - now;
+  return named?.toLowerCase() === rules.toLowerCase() && left > 0 && left <= NEW_WORLD_MAX_MS;
+}
+
+function whyNoWorld(stored: Settlement | null, asked: Settlement | undefined, env: Env): string | null {
+  const stays = 'It serves nothing and stores nothing, so the data can still be restored (docs/world-recovery.md).';
+  if (stored) return asked && asked !== stored ? `This node settles on ${asked}, and its stored data is a world on ${stored}. ${stays}` : null;
+  if (!asked) return `An alarm found no stored data. ${stays}`;
+  if (asked === 'sim') return null;
+  const { rules } = deploymentOn(asked);
+  return mayStartWorld(env, rules, Date.now()) ? null : `This node settles on ${asked}, and it has no stored data for the rules contract ${rules.toLowerCase()}. ${stays} Only for a planned new world, its operator sets NEW_WORLD (docs/redeploy-contracts.md).`;
+}
+
+function withoutWorld(e: NoWorld): Response {
+  return new Response(JSON.stringify({ type: 'internal', title: PROBLEMS.internal.title, status: 500, detail: e.message }), {
+    status: 500,
+    headers: { 'content-type': 'application/problem+json', link: `<${PROBLEM_BASE}internal>; rel="type"` },
+  });
+}
+
 export class World {
   private world: Promise<PublicWorld> | undefined;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -127,9 +155,12 @@ export class World {
 
   private open(asked?: Settlement): Promise<PublicWorld> {
     if (this.world) return this.world;
-    const opening = this.state.blockConcurrencyWhile(async () => {
+    const opened = this.state.blockConcurrencyWhile(async () => {
       const meta = await this.state.storage.get<{ settlement?: Settlement }>('meta');
-      const kind = meta ? (meta.settlement ?? 'sim') : (asked ?? 'sim');
+      const stored = meta ? (meta.settlement ?? 'sim') : null;
+      const why = whyNoWorld(stored, asked, this.env) ?? (meta || (await this.state.storage.list({ prefix: 'b:' })).size === 0 ? null : 'The stored data holds deals and no record of its world, so it is damaged. This node serves nothing and stores nothing (docs/world-recovery.md).');
+      if (why) return new NoWorld(why);
+      const kind = stored ?? asked!;
       return PublicWorld.open({
         storage: this.state.storage,
         env: strings(this.env),
@@ -140,6 +171,11 @@ export class World {
         ...this.files(),
         onError: (e) => console.error(`demo world: ${redact(e.message, this.env)}`),
       });
+    });
+    const opening = opened.then((w) => {
+      if (!(w instanceof NoWorld)) return w;
+      console.error(`demo world: ${w.message}`);
+      throw w;
     });
     this.world = opening;
     opening.catch(() => {
@@ -181,10 +217,12 @@ export class World {
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (stoppedForRecovery(this.env)) return recover(request, this.env, this.state);
     const asked = settlementOf(request.headers.get(SETTLEMENT));
     if (!asked) return unconfigured(request.headers.has(SETTLEMENT));
     const opened = this.open(asked);
-    const world = await opened;
+    const world = await opened.catch((e: unknown) => (e instanceof NoWorld ? e : Promise.reject(e as Error)));
+    if (world instanceof NoWorld) return withoutWorld(world);
     const via: Via = {
       node: request.headers.get(NODE) === '1' ? 1 : 0,
       origin: request.headers.get(ORIGIN) ?? new URL(request.url).origin,
@@ -198,8 +236,10 @@ export class World {
   }
 
   async alarm(info?: { isRetry?: boolean }): Promise<void> {
+    if (stoppedForRecovery(this.env)) return this.state.storage.setAlarm(Date.now() + RECOVERY_ALARM_MS);
     const opened = this.open();
-    const world = await opened;
+    const world = await opened.catch((e: unknown) => (e instanceof NoWorld ? null : Promise.reject(e as Error)));
+    if (!world) return;
     try {
       await world.work().finally(() => this.retire(opened, world));
     } catch (e) {

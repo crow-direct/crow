@@ -102,6 +102,7 @@ export class OperatorTimeouts {
   private pausedUntil = 0;
   private pauses = 0;
   private latest = -Infinity;
+  private reopenedAt = 0;
   private readonly grace: number;
   private readonly early: { first: number; max: number };
 
@@ -126,6 +127,9 @@ export class OperatorTimeouts {
   }
 
   private ingest(): void {
+    const reopened = this.evm.reopenedSince?.(this.reopenedAt);
+    for (const id of reopened?.ids ?? []) this.watched.set(id, { notBefore: 0, misses: 0 });
+    this.reopenedAt = reopened?.next ?? 0;
     if (this.evm.eventCount() <= this.seq) return;
     const log = this.evm.log();
     for (const e of log.slice(this.seq)) {

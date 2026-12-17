@@ -102,6 +102,15 @@ describe('ChainSync reads', () => {
     });
     await new ChainSync(evm).pass();
     expect(ranges.filter(([a, b]) => b - a + 1n <= 10_000n).reduce((n, [a, b]) => n + (b - a + 1n), 0n)).toBe(40_001n);
+    const terse = stub({
+      head: 100n + 40_000n,
+      logs: ([a, b]) => {
+        if (b - a + 1n > 1_400n) throw Object.assign(new Error('Invalid parameters were provided to the RPC method.'), { details: 'invalid params' });
+        return [];
+      },
+    });
+    await new ChainSync(terse.evm).pass();
+    expect(terse.ranges.filter(([a, b]) => b - a + 1n <= 1_400n).reduce((n, [a, b]) => n + (b - a + 1n), 0n)).toBe(40_001n);
     const down = stub({
       head: 50_000n,
       logs: () => {
