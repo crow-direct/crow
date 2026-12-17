@@ -1,11 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
-import { balancesOf, beat, checkGas, eth, gasStep, logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
+import { balancesOf, beat, checkGas, eth, gasStep, logLines, main, readConfig, readNode, servicePosted, serviceStep, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
+// @ts-expect-error: plain .mjs modules with no type declarations
+import { FAILED_SECONDS_AFTER_ANSWER } from '../scripts/deploy-lib.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const H = join(ROOT, 'infra/host');
@@ -210,6 +214,162 @@ describe('heartbeat', () => {
     r = step(r.state, p, 3 * MIN, 5);
     expect(step(r.state, p, 7 * MIN, 5).posts).toEqual([]);
     expect(step(r.state, p, 8 * MIN, 5).posts).toHaveLength(1);
+  });
+});
+
+describe('heartbeat: the live service', () => {
+  const real = () => readConfig(JSON.parse(readFileSync(join(ROOT, 'infra/runner/heartbeat.json'), 'utf8'))).service;
+  const A = 'a'.repeat(40);
+  const B = 'b'.repeat(40);
+  const C1 = `0x${'1'.repeat(40)}`;
+  const C2 = `0x${'2'.repeat(40)}`;
+  const discovery = (commit = A, contract = C1) => JSON.stringify({ domain: { name: 'Holdback', version: '0.8', chainId: 11155111, verifyingContract: contract }, demo: { build: { commit } } });
+  const open: Server[] = [];
+  const stop = (s: Server) => new Promise<void>((ok) => { s.closeAllConnections(); s.close(() => ok()); });
+  afterEach(async () => { for (const s of open.splice(0)) if (s.listening) await stop(s); });
+  const node = async (port = 0) => {
+    const answer = { status: 200, body: discovery() };
+    const server = createServer((_q, r) => r.writeHead(answer.status, { 'content-type': 'application/json', connection: 'close' }).end(answer.body));
+    await new Promise<void>((ok) => server.listen(port, '127.0.0.1', ok));
+    open.push(server);
+    const at = (server.address() as AddressInfo).port;
+    return { server, answer, port: at, host: `127.0.0.1:${at}`, url: `http://127.0.0.1:${at}/.well-known/holdback.json` };
+  };
+  const machine = (nodes: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'crow-beat-'));
+    writeFileSync(join(dir, 'systemctl'), '#!/bin/sh\necho ActiveState=active\necho SubState=running\n');
+    chmodSync(join(dir, 'systemctl'), 0o755);
+    writeFileSync(join(dir, 'heartbeat.json'), JSON.stringify({ role: 'runner', units: [units[0]], service: { ...real(), nodes } }));
+    const slack = { up: true, texts: [] as string[] };
+    const send = (url: string, init: { body: string }) => {
+      if (!url.startsWith('https://hooks.slack.com/')) return fetch(url, init);
+      if (!slack.up) return Promise.reject(new TypeError('fetch failed'));
+      slack.texts.push((JSON.parse(init.body) as { text: string }).text);
+      return Promise.resolve({ ok: true, status: 200 });
+    };
+    const run = async (now: number) => {
+      const said = vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.stubEnv('PATH', `${dir}:${process.env['PATH']}`);
+      try { await main({ CROW_HEARTBEAT_CONFIG: join(dir, 'heartbeat.json'), STATE_DIRECTORY: dir, CROW_ALERTS_WEBHOOK: 'https://hooks.slack.com/services/T0/B0/test' }, now, send); } finally { vi.unstubAllEnvs(); said.mockRestore(); }
+    };
+    return { slack, run };
+  };
+  const T0 = Date.parse('2026-12-17T09:00:00Z');
+  const TICK = 70_000;
+  const minutes = async (m: ReturnType<typeof machine>, from: number, ticks: number, each?: (i: number) => void) => {
+    for (let i = 0; i < ticks; i++) { each?.(i); await m.run(from + i * TICK); }
+    return from + ticks * TICK;
+  };
+
+  it('alerts once within 10 minutes of a stopped server, and once when it is back', async () => {
+    const [a, b] = [await node(), await node()];
+    const m = machine([a.url, b.url]);
+    let now = await minutes(m, T0, 1);
+    await stop(a.server);
+    await stop(b.server);
+    const stopped = T0 + 1;
+    let alertedAt = 0;
+    for (let i = 0; i < 60; i++, now += TICK) {
+      await m.run(now);
+      if (m.slack.texts.length && !alertedAt) alertedAt = now;
+    }
+    expect(alertedAt - stopped).toBeGreaterThan(4 * MIN);
+    expect(alertedAt - stopped).toBeLessThan(7.5 * MIN);
+    expect(m.slack.texts).toHaveLength(1);
+    expect(m.slack.texts[0]).toMatch(new RegExp(`^Critical · the live service is Down\\.\n• ${a.host}: no connection \\(ECONNREFUSED\\), 3 failed checks in a row since 2026-12-17 09:02 UTC\n• ${b.host}: no connection .*\nA delivery that is due can miss its deadline\\..*\nSeen from runner `));
+    await node(a.port);
+    await node(b.port);
+    await minutes(m, now, 12);
+    expect(m.slack.texts).toHaveLength(2);
+    expect(m.slack.texts[1]).toMatch(new RegExp(`^Info · the live service answers again\\.\n• ${a.host}: back since .*, after 70 min\n• ${b.host}: `));
+  });
+
+  it('names the one server that fails, and says nothing about a short blip', async () => {
+    const [a, b] = [await node(), await node()];
+    const m = machine([a.url, b.url]);
+    const now = await minutes(m, T0, 30, (i) => { b.answer.status = i % 6 < 4 ? 503 : 200; });
+    expect(m.slack.texts).toEqual([]);
+    b.answer.status = 503;
+    await minutes(m, now, 12);
+    expect(m.slack.texts).toHaveLength(1);
+    expect(m.slack.texts[0]).toContain(`High · the live service is Degraded.\n• ${b.host}: HTTP 503, 3 failed checks`);
+    expect(m.slack.texts[0]).not.toContain(a.host);
+  });
+
+  it('tries an alert again after Slack did not take it, and sends it once', async () => {
+    const a = await node();
+    const m = machine([a.url]);
+    await stop(a.server);
+    m.slack.up = false;
+    const now = await minutes(m, T0, 10);
+    expect(m.slack.texts).toEqual([]);
+    m.slack.up = true;
+    await minutes(m, now, 10);
+    expect(m.slack.texts).toHaveLength(1);
+  });
+
+  it('alerts when the servers name another build or contract for longer than a deploy takes', async () => {
+    for (const [other, shown] of [[discovery(B), 'build bbbbbbb'], [discovery(A, C2), `contract ${C2}`]] as const) {
+      const [a, b] = [await node(), await node()];
+      const m = machine([a.url, b.url]);
+      b.answer.body = other;
+      let now = await minutes(m, T0, 24);
+      expect(m.slack.texts).toEqual([]);
+      now = await minutes(m, now, 20);
+      expect(m.slack.texts).toHaveLength(1);
+      expect(m.slack.texts[0]).toMatch(/^High · the API servers have disagreed for 3[0-3] min/);
+      expect(m.slack.texts[0]).toContain(shown);
+      b.answer.body = discovery();
+      await minutes(m, now, 12);
+      expect(m.slack.texts).toHaveLength(2);
+      expect(m.slack.texts[1]).toMatch(/^Info · the API servers agree again since /);
+    }
+  });
+
+  it('sends one message when the second server fails or recovers one check after the first', () => {
+    const cfg = real();
+    const down = (host: string) => ({ host, why: 'HTTP 503' });
+    const up = (host: string) => ({ host, build: A, contract: C1 });
+    const texts: string[] = [];
+    let state = {};
+    [[down('a'), up('b')], [down('a'), down('b')], [down('a'), down('b')], [down('a'), down('b')], [up('a'), down('b')], [up('a'), up('b')], [up('a'), up('b')]].forEach((reads, i) => {
+      const r = serviceStep(state, reads, cfg, T0 + i * 2 * MIN);
+      state = r.state;
+      for (const p of r.posts as { keys: string[]; over: boolean; text: string }[]) {
+        texts.push(p.text);
+        state = servicePosted(state, p);
+      }
+    });
+    expect(texts).toHaveLength(2);
+    for (const t of texts) expect(t).toMatch(/• a: .*\n• b: /);
+  });
+
+  it('outlasts what the deploy script allows a normal deploy', () => {
+    const cfg = real();
+    const deploy = readFileSync(join(ROOT, 'apps/demo-cloud/scripts/deploy.mjs'), 'utf8');
+    const limit = (name: string) => Number(deploy.match(new RegExp(`^const ${name} = ([\\d_]+);`, 'm'))![1]!.replaceAll('_', ''));
+    expect((cfg.failChecks - 1) * cfg.everyMinutes * 60).toBeGreaterThan(FAILED_SECONDS_AFTER_ANSWER);
+    expect(cfg.disagreeMinutes * MIN).toBeGreaterThan(limit('STATUS_TIMEOUT_MS') + limit('COMMIT_TIMEOUT_MS') + limit('SMOKE_TIMEOUT_MS'));
+  });
+
+  it('counts a redirect, a page that is not discovery and a hung server as failures', async () => {
+    const a = await node();
+    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8` });
+    for (const body of ['<html>', '{}', 'null']) {
+      a.answer.body = body;
+      expect(await readNode(a.url)).toEqual({ host: a.host, why: "an answer without Crow's discovery" });
+    }
+    a.answer.status = 301;
+    expect(await readNode(a.url)).toEqual({ host: a.host, why: 'HTTP 301' });
+    const hung = () => Promise.reject(new DOMException('timed out', 'TimeoutError'));
+    expect(await readNode(a.url, hung)).toEqual({ host: a.host, why: 'no answer in 10 s' });
+  });
+
+  it('reads both live servers from the runner config and refuses a malformed section', () => {
+    expect(real().nodes.map((n: string) => new URL(n).host)).toEqual(['api.crow.direct', 'api2.crow.direct']);
+    for (const bad of [{ nodes: [] }, { nodes: ['http://api.crow.direct/'] }, { nodes: ['https://a.test/x', 'https://a.test/y'] }, { failChecks: 0 }, { everyMinutes: '2' }]) {
+      expect(() => readConfig({ role: 'runner', units, service: { ...real(), ...bad } })).toThrow(/service\./);
+    }
   });
 });
 

@@ -90,9 +90,23 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sud
 "gas": { "rpc": "https://…", "everyMinutes": 15, "addresses": [{ "name": "the relayer's funding lane", "address": "0x…", "floorWei": "250000000000000000" }] }
 ```
 
+**The live service.** With a `service` section, the heartbeat also reads the discovery address of each of Crow's API servers, every `everyMinutes` minutes, and keeps each incident apart from the machine's own `down:` and `back:`.
+
+```json
+"service": { "nodes": ["https://api.crow.direct/.well-known/holdback.json", "https://api2.crow.direct/.well-known/holdback.json"], "everyMinutes": 2, "failChecks": 3, "backChecks": 2, "disagreeMinutes": 30 }
+```
+
+- **No answer:** a check fails on anything but HTTP 200 with Crow's discovery in it, within 10 s. After `failChecks` failed checks in a row, it posts one message that names each failing server, the cause and the time of the first failed check. One good check starts the count again, so a server that fails on and off below that count posts nothing.
+- **The servers disagree:** when both answer and name a different build or contract domain for `disagreeMinutes`, it posts one message with both. Both servers read one World, so in a normal deploy they change together. A lasting difference means that one server points at another World.
+- **Over:** after `backChecks` good checks in a row, it posts one message with how long the incident lasted. There is no hourly reminder.
+- **Time from failure to alert:** 4 to about 7.5 minutes with the values above and a timer that runs every 60 to 70 s. When Slack does not take a message, the next check tries again. An incident that ends before Slack takes its alert stays in the journal only.
+- **Deploys:** `tests/infra-host.test.ts` fails when either limit is shorter than what the deploy script allows a normal deploy.
+- **One machine only:** give one machine this section, or each incident posts twice.
+- **The beat to the outside watch** stays `up` in these incidents, since the machine itself is well.
+
 **The outside watch.** A server that is off cannot post anything. So with `CROW_WATCH_URL` and `CROW_WATCH_TOKEN` in the same `/etc/crow/alerts.env`, every run of the heartbeat also sends one beat there: an HTTPS `POST` with `Authorization: Bearer <token>` and the body `{"state":"up"}`, or `{"state":"down"}` while an alert is open. It follows no redirect, stops after 10 s, and logs neither value. A watcher outside the machine alerts when the beats stop; Crow runs its own, whose address and setup are in the maintainers' private repository. The token only lets its holder send beats. Without the two lines, nothing is sent.
 
-The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from its own file system (`InaccessiblePaths`), and the rest is read-only to it but for its state folder. That sandbox is not a boundary: as root on systemd's socket, the heartbeat could start any unit, and so read the token. What keeps it safe is what it runs: `systemctl show`, `journalctl`, a fixed webhook post and a fixed beat, over its own config and log lines it only matches against patterns. A check it cannot make becomes an alert, like any problem.
+The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from its own file system (`InaccessiblePaths`), and the rest is read-only to it but for its state folder. That sandbox is not a boundary: as root on systemd's socket, the heartbeat could start any unit, and so read the token. What keeps it safe is what it runs: `systemctl show`, `journalctl`, a fixed webhook post and a fixed beat, over its own config and log lines it only matches against patterns. From the API servers' answers it keeps only a build hash and a contract domain that match fixed patterns. A check it cannot make becomes an alert, like any problem.
 
 ## Testing a machine
 
