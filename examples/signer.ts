@@ -9,6 +9,7 @@ import { privateKeyToAccount, signTypedData } from 'viem/accounts';
 import { hashTypedData, type Hex } from 'viem';
 import { SEPOLIA } from './deployments.ts';
 import { isMain } from './entry.ts';
+import { cancelFor, cancelTyped, type CancelMessage } from './cancel.ts';
 import { buildDelegation, parseStrictJson, typedOf as mandateTyped, verifyDocument } from './mandate.ts';
 import { sealedKeyHashOf, checkPaymentFile, commitmentIdOf, digestOfFile, jcs, jcsHash, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, typedOf, type Pin } from './verify.ts';
 
@@ -108,7 +109,7 @@ export function pinOfRules(r: Rules): Pin {
 
 type Entry = { commitmentId: string; total: string; signedAt: string; day: string; seller: string; payoutAddress: string; dealKey: string; delegation: J; fundBy: string; endsBy: string; endedAt?: string; ended?: string };
 const SIMCHAIN_EXPIRY_MARGIN_SEC = 86_400;
-type Sale = { commitmentId: string; signedAt: string; day: string; buyer: string; price: string; fundBy: string; endsBy: string; endedAt?: string; ended?: string; delivered?: { at: string; digest: string; signature: string } };
+type Sale = { commitmentId: string; signedAt: string; day: string; buyer: string; price: string; fundBy: string; endsBy: string; endedAt?: string; ended?: string; delivered?: { at: string; digest: string; signature: string }; cancelled?: { at: string; message: J; signature: string } };
 type Ledger = { version: 1; entries: Entry[]; sales?: Sale[] };
 const DEAL_PLACEHOLDER = '{{deal}}';
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -279,9 +280,9 @@ export class Signer {
       this.#running();
       no('request', 'the request is not a JSON object');
     }
-    if (req.kind === 'offer' || req.kind === 'delivery') {
+    if (req.kind === 'offer' || req.kind === 'delivery' || req.kind === 'cancel') {
       if (!this.#selling || !this.#rules.selling) no('B14', `this signer has no selling half: it signs no ${req.kind}`);
-      return req.kind === 'offer' ? this.#signOffer(req, now, saw) : this.#signDelivery(req, now, saw);
+      return req.kind === 'offer' ? this.#signOffer(req, now, saw) : req.kind === 'delivery' ? this.#signDelivery(req, now, saw) : this.#signCancel(req, now, saw);
     }
     this.#running();
     if (req.kind !== 'payment') no('B14', `this signer signs a deal's funding only (kind "payment"), not ${JSON.stringify(req.kind)}: no other transfer, no operator fee, no message of another kind`);
@@ -420,6 +421,7 @@ export class Signer {
     saw({ kind: 'delivery', commitmentId: id });
     const sale = (this.#ledger.sales ?? []).find((x) => x.commitmentId === id);
     if (!sale) no('S6', `this signer never offered deal ${id}: it delivers only its own`);
+    if (sale!.cancelled) no('S6', `this signer cancelled deal ${id} at ${sale!.cancelled.at}: it delivers nothing after its own cancel`);
     if (sale!.delivered) {
       let again: string | null = null;
       try {
@@ -475,6 +477,36 @@ export class Signer {
     saw({ digest, bytes: bytes.length });
     this.#writeStatus();
     return { commitmentId: id, signature, digest };
+  }
+
+  async #signCancel(req: J, now: number, saw: (x: J) => void): Promise<J> {
+    this.#rulesUnchanged();
+    const extra = Object.keys(req).filter((k) => !['kind', 'terms', 'reason'].includes(k));
+    if (extra.length || !req.terms) no('request', `a cancel request holds kind, terms and an optional reason${extra.length ? `, not ${extra.join(', ')}` : ''}`);
+    const t = req.terms;
+    const id = this.#termsShape(t);
+    saw({ kind: 'cancel', commitmentId: id });
+    const sale = (this.#ledger.sales ?? []).find((x) => x.commitmentId === id);
+    if (!sale) no('S7', `this signer never offered deal ${id}: it cancels only its own`);
+    if (sale!.cancelled) {
+      saw({ replay: true });
+      return { commitmentId: id, message: sale!.cancelled.message, signature: sale!.cancelled.signature, replay: true };
+    }
+    if (sale!.delivered) no('S7', `deal ${id} was delivered at ${sale!.delivered.at}: a cancel comes only before any delivery (hold.md 7.7 rule 2)`);
+    let message: CancelMessage;
+    try {
+      message = cancelFor(t, { now, ...(req.reason === undefined ? {} : { reason: req.reason }), salt: String(now) });
+    } catch (e) {
+      return no('S7', (e as Error).message);
+    }
+    if (now >= Date.parse(t.timing.deliverBy)) no('S7', `deal ${id} is past its deliverBy ${t.timing.deliverBy}: anyone may reclaim it now, and a cancel is refused`);
+    const states = await Promise.all(this.#rules.reads.operators.map((op: string) => readState(op, id)));
+    if (!states.includes('Held') || states.some((x) => x !== null && x !== 'Held')) no('S7', `deal ${id} is not funded and waiting for its delivery by the reads (${states.map((x) => x ?? 'no answer').join(', ')})`);
+    const signature = await this.#selling!.signTypedData(cancelTyped(message, this.#pin.domain));
+    this.#commit({ ...this.#ledger, sales: (this.#ledger.sales ?? []).map((x) => (x.commitmentId === id ? { ...x, cancelled: { at: iso(now), message, signature } } : x)) });
+    saw({ expiresAt: message.expiresAt, reason: req.reason ?? null });
+    this.#writeStatus();
+    return { commitmentId: id, message, signature };
   }
 
   #sellingState(now: number): string {

@@ -10,6 +10,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
+import { cancelDeal, CancelRefused, REASON_CODES, type ReasonCode, type SignedCancel } from './cancel.ts';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -47,7 +48,7 @@ export interface SellerAdapterConfig {
   reportMapping?: string;
   reportSalt?: boolean;
   alerts?: { callback?: string; secretEnv?: string; timeoutMs?: number };
-  redelivery?: { refetchEverySec?: number; readyAuth?: { kind: 'bearer'; env: string } };
+  redelivery?: { refetchEverySec?: number; readyAuth?: { kind: 'bearer'; env: string }; cancelOnRefusal?: boolean };
   shareDelivery?: 'held-reject' | 'delivered' | 'never';
   inbox?: InboxConfig;
   scope: Record<string, ScopeRule>;
@@ -232,6 +233,7 @@ export interface Deal {
   jobMovedTo?: Hex;
   reason?: RefusalReason;
   refund?: { path: string; body: J; at: string };
+  cancel?: SignedCancel;
   requestId?: string;
 }
 export interface InboxEntry {
@@ -610,7 +612,9 @@ function refusalSettings(c: SellerAdapterConfig, env: Readonly<Record<string, st
     if (list.length === 0) throw new Error(`set ${r.readyAuth.env} to one or more ready credentials, comma-separated`);
     ready = list.map(sha256);
   }
-  return { callback, secret, timeoutMs: a.timeoutMs ?? 10_000, refetchEverySec: r.refetchEverySec, ready };
+  if (r.cancelOnRefusal !== undefined && typeof r.cancelOnRefusal !== 'boolean') throw new Error('redelivery.cancelOnRefusal must be true or false');
+  if (r.cancelOnRefusal === true && !ready) throw new Error('redelivery.cancelOnRefusal needs redelivery.readyAuth: a person must be able to see and stop what the adapter does');
+  return { callback, secret, timeoutMs: a.timeoutMs ?? 10_000, refetchEverySec: r.refetchEverySec, ready, cancelOnRefusal: r.cancelOnRefusal === true };
 }
 
 export type FailedCheck = { checkId: string; required: boolean; outcome: 'fail' | 'open'; detail?: string };
@@ -744,6 +748,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
 export interface RemoteSigner {
   address: string;
   sign(request: { kind: 'offer'; terms: J } | { kind: 'delivery'; terms: J; file: J; plaintext: string }): Promise<Hex>;
+  cancel?(request: { kind: 'cancel'; terms: J; reason?: ReasonCode }): Promise<SignedCancel>;
 }
 
 export interface AdapterIO {
@@ -817,7 +822,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     ['mandate', c.mandate, ['fromFaucet', 'renewBeforeSec']],
     ['quoteAuth', c.quoteAuth, ['kind', 'env']],
     ['alerts', c.alerts, ['callback', 'secretEnv', 'timeoutMs']],
-    ['redelivery', c.redelivery, ['refetchEverySec', 'readyAuth']],
+    ['redelivery', c.redelivery, ['refetchEverySec', 'readyAuth', 'cancelOnRefusal']],
     ['redelivery.readyAuth', c.redelivery?.readyAuth, ['kind', 'env']],
   ];
   for (const [at, block, keys] of blocks) {
@@ -1403,6 +1408,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     }
     const attempt = (deal.refusals ?? 0) + 1;
     record(deal, { stage: 'refused', refusals: attempt, refusedSha256: resultSha256, ready: false, nextFetchAt, reason, note: `the result is not delivered: ${why}. ${waits}` });
+    if (refusal.cancelOnRefusal && attempt === 1) void cancelWhenFree(deal);
     const reasons = [
       ...(typeof detail['refused'] === 'object' && detail['refused'] ? [`REFUSED ${plain(String((detail['refused'] as J).code))}: ${plain(String((detail['refused'] as J).detail))}`] : []),
       ...detail.checks.map(checkLine),
@@ -1944,6 +1950,77 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     return work.then((a) => send(a.status, a.body));
   }
 
+  const cancelling = new Map<string, Promise<{ status: number; body: J }>>();
+  function cancelOne(deal: Deal, reason: ReasonCode | undefined): Promise<{ status: number; body: J }> {
+    const id = deal.id;
+    const running = cancelling.get(id);
+    if (running) return running;
+    if (advancing.has(id)) return Promise.resolve({ status: 409, body: { type: 'deal_busy', detail: 'the deal is being worked on now; send the request again in a few seconds' } });
+    if (deal.stage === 'delivering' || deal.stage === 'delivered' || deal.signedDelivery !== undefined) return Promise.resolve({ status: 409, body: { type: 'delivered', detail: `the deal is ${deal.stage}: a seller cancels only before any delivery (ADR-0073)` } });
+    const work = (async () => {
+      try {
+        const signer = signerOf(deal);
+        const sign = remote
+          ? (_m: unknown, r: ReasonCode | undefined) => {
+              if (!remote.cancel) throw new CancelRefused('bad_signature', "this adapter's signer signs no cancel");
+              return remote.cancel({ kind: 'cancel', terms: deal.terms, ...(r ? { reason: r } : {}) });
+            }
+          : async (m: Parameters<Parameters<typeof cancelDeal>[0]['sign']>[0]) => ({ message: m, signature: await signer.account.signTypedData(typedOf('Cancel', m, signer.domain)) });
+        const { signed, state, again } = await cancelDeal({
+          terms: deal.terms,
+          domain: signer.domain,
+          now: await seller.settlementNow(),
+          ...(reason ? { reason } : {}),
+          ...(deal.cancel ? { kept: deal.cancel } : {}),
+          stateOf: () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState),
+          sign,
+          submit: (p, body) => seller.call('POST', p, body),
+        });
+        deal.cancel = signed;
+        record(deal, { stage: 'closed', ready: false, note: `the seller cancelled the deal before any delivery; the buyer gets price + fee back (${String(state.escrowState)})` });
+        emit('deal.cancelled', { commitmentId: id, again });
+        return { status: 200, body: { commitmentId: id, escrowState: state.escrowState, cancel: signed } };
+      } catch (e) {
+        const type = e instanceof CancelRefused ? e.type : 'not_cancelled';
+        log(`${id} no cancel was sent: ${plain((e as Error).message)}.`);
+        return { status: e instanceof CancelRefused && e.type !== 'bad_signature' ? 409 : 502, body: { type, detail: `no cancel was sent: ${plain((e as Error).message)}` } };
+      }
+    })().finally(() => cancelling.delete(id));
+    cancelling.set(id, work);
+    return work;
+  }
+
+  async function cancelWhenFree(deal: Deal): Promise<void> {
+    for (let tries = 0; tries < 300; tries++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (advancing.has(deal.id)) continue;
+      if (deal.stage !== 'refused') return;
+      const a = await cancelOne(deal, 'checks-cannot-pass');
+      if (a.body?.type === 'deal_busy') continue;
+      log(`${deal.id} cancelOnRefusal: ${a.status === 200 ? `cancelled; the deal is ${String(a.body.escrowState)}` : plain(String(a.body.detail ?? a.status))}`);
+      return;
+    }
+  }
+
+  async function cancelRoute(req: Request, commitmentId: string): Promise<Response> {
+    if (req.method !== 'POST') return send(405, { type: 'method_not_allowed', detail: 'this route takes POST' });
+    if (!bearerOk(req, refusal.ready!)) return send(401, { type: 'unauthorized', detail: 'this route needs Authorization: Bearer <credential>' }, { 'www-authenticate': 'Bearer realm="cancel"' });
+    const id = commitmentId.toLowerCase();
+    const deal = Object.hasOwn(journal.deals, id) ? journal.deals[id]! : undefined;
+    if (!deal) return send(404, { type: 'not_found', detail: 'this adapter holds no such deal' });
+    const bytes = await bodyOf(req, 1024);
+    if (bytes === null) return send(413, { type: 'too_large', detail: 'the body is empty or one small JSON object' });
+    let reason: unknown;
+    try {
+      reason = bytes.length === 0 ? undefined : JSON.parse(new TextDecoder().decode(bytes)).reason;
+    } catch {
+      return send(400, { type: 'invalid_body', detail: `the body is empty or JSON: {"reason": one of ${REASON_CODES.join(', ')}}` });
+    }
+    if (reason !== undefined && !(REASON_CODES as readonly unknown[]).includes(reason)) return send(400, { type: 'invalid_body', detail: `reason is one of ${REASON_CODES.join(', ')}; the adapter sends no free text` });
+    const a = await cancelOne(deal, reason as ReasonCode | undefined);
+    return send(a.status, a.body);
+  }
+
   async function handle(req: Request, path: string = new URL(req.url).pathname): Promise<Response> {
     const fromInbox = await inboxRoute(req, path);
     if (fromInbox) return fromInbox;
@@ -1952,6 +2029,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (readyFor) return readySignal(req, readyFor);
     const jobFor = refusal.ready ? /^\/deals\/(0x[0-9a-fA-F]{64})\/job$/.exec(path)?.[1] : undefined;
     if (jobFor) return jobNamed(req, jobFor).catch(() => send(400, { type: 'invalid_body', detail: 'the body could not be read' }));
+    const cancelFor = refusal.ready ? /^\/deals\/(0x[0-9a-fA-F]{64})\/cancel$/.exec(path)?.[1] : undefined;
+    if (cancelFor) return cancelRoute(req, cancelFor);
     const refundFor = refusal.ready ? /^\/deals\/(0x[0-9a-fA-F]{64})\/refund$/.exec(path)?.[1] : undefined;
     if (refundFor) return refundSigned(req, refundFor);
     const deliveryFor = /^\/deals\/(0x[0-9a-fA-F]{64})\/delivery$/.exec(path)?.[1];
