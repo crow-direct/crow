@@ -33,6 +33,7 @@
     "contract": "tsc -b examples && node tools/contract/run.ts",
     "verdict": "tsc -b examples && node tools/verdict/run.ts",
     "verdict:check": "tsc -b examples && node tools/verdict/check.ts",
+    "verdict:rehearse": "tsc -b && node site/build.mjs --generated && node tools/verdict/scenarios.ts",
     "make-or-buy": "tsc -b examples && node tools/make-or-buy/run.ts",
     "demo-cloud:dev": "node apps/demo-cloud/scripts/dev.mjs",
     "demo-cloud:e2e": "node apps/demo-cloud/scripts/dev.mjs --deal",
