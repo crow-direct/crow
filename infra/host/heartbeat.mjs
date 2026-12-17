@@ -135,7 +135,8 @@ export async function readNode(url, send = fetch) {
     const { chainId, verifyingContract, version } = d?.domain ?? {};
     if (!ADDRESS.test(String(verifyingContract)) || !/^[0-9]{1,20}$/.test(String(chainId)) || !/^[0-9.]{1,10}$/.test(String(version))) return { host, why: "an answer without Crow's discovery" };
     const commit = d.demo?.build?.commit;
-    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}` };
+    const alerts = Array.isArray(d.demo?.judges?.lostKeys) ? Math.min(d.demo.judges.lostKeys.length, 99) : 0;
+    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts };
   } catch (e) {
     if (e?.name === 'TimeoutError') return { host, why: `no answer in ${DISCOVERY_TIMEOUT_MS / 1000} s` };
     if (e instanceof TooLong) return { host, why: e.message };
@@ -167,7 +168,16 @@ export function serviceStep(state, reads, cfg, now) {
     see('disagree', builds.size > 1 || contracts.size > 1, reads.map((r) => `• ${r.host}: build ${r.build?.slice(0, 7) ?? 'not named'}, contract ${r.contract}`).join('\n'));
   }
 
+  const alerting = reads.filter((r) => !r.why && r.alerts > 0);
+  if (reads.some((r) => !r.why)) see('judges', alerting.length > 0, alerting.map((r) => ({ host: r.host, alerts: r.alerts })));
+
   const posts = [];
+  const j = incidents.judges;
+  if (j && !j.told && j.bad >= 1) {
+    const worst = j.facts.reduce((a, b) => (b.alerts > a.alerts ? b : a));
+    posts.push({ keys: ['judges'], over: false, text: `High · a judge of the live service cannot judge ${worst.alerts} deal${worst.alerts === 1 ? '' : 's'}: it lost its key, so it signs nothing for ${worst.alerts === 1 ? 'it' : 'them'}. Read demo.judges.lostKeys at https://${worst.host}/.well-known/holdback.json, and ask both parties of each deal to settle, or the buyer to accept, before its next deadline (docs/world-recovery.md).` });
+  }
+  if (j?.told && j.good >= cfg.backChecks) posts.push({ keys: ['judges'], over: true, at: now, text: `Info · the live service's judges report no deal they cannot judge since ${utc(j.goodSince)}.` });
   const hosts = reads.map((r) => ({ host: r.host, key: `answer:${r.host}`, i: incidents[`answer:${r.host}`] })).filter((h) => h.i);
   const down = hosts.filter(({ i }) => !i.told && i.bad >= cfg.failChecks - 1);
   if (down.some(({ i }) => i.bad >= cfg.failChecks)) {

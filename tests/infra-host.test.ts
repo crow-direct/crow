@@ -451,7 +451,7 @@ describe('heartbeat: the live service', () => {
 
   it('counts a redirect, a page that is not discovery and a hung server as failures', async () => {
     const a = await node();
-    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8` });
+    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8`, alerts: 0 });
     for (const body of ['<html>', '{}', 'null']) {
       a.answer.body = body;
       expect(await readNode(a.url)).toEqual({ host: a.host, why: "an answer without Crow's discovery" });
@@ -460,6 +460,40 @@ describe('heartbeat: the live service', () => {
     expect(await readNode(a.url)).toEqual({ host: a.host, why: 'HTTP 301' });
     const hung = () => Promise.reject(new DOMException('timed out', 'TimeoutError'));
     expect(await readNode(a.url, hung)).toEqual({ host: a.host, why: 'no answer in 10 s' });
+  });
+
+  it('counts the judges\' alerts in discovery, and passes on no text of theirs', async () => {
+    const a = await node();
+    const said = (lostKeys: unknown) => JSON.stringify({ ...JSON.parse(discovery()), demo: { build: { commit: A }, judges: { lostKeys } } });
+    a.answer.body = said([{ commitmentId: '<!channel> https://evil.example', role: 'primary' }]);
+    expect((await readNode(a.url)).alerts).toBe(1);
+    a.answer.body = said(Array.from({ length: 500 }, (_, i) => `x${i}`));
+    expect((await readNode(a.url)).alerts).toBe(99);
+    a.answer.body = said('not a list');
+    expect((await readNode(a.url)).alerts).toBe(0);
+  });
+
+  it('posts at the first check that sees a judge alert, and once more when the alerts are gone', () => {
+    const cfg = real();
+    const read = (alerts: number) => [{ host: 'api.crow.direct', build: A, contract: C1, alerts }, { host: 'api2.crow.direct', build: A, contract: C1, alerts }];
+    let state: Record<string, unknown> = {};
+    const texts: string[] = [];
+    const run = (alerts: number, i: number) => {
+      const r = serviceStep(state, read(alerts), cfg, T0 + i * cfg.everyMinutes * MIN);
+      for (const p of r.posts) texts.push(p.text);
+      state = r.posts.reduce((st, p) => servicePosted(st, p), r.state);
+    };
+    run(0, 0);
+    expect(texts).toEqual([]);
+    run(2, 1);
+    expect(texts).toEqual([expect.stringMatching(/^High · a judge of the live service cannot judge 2 deals: it lost its key, .*https:\/\/api\.crow\.direct\/\.well-known\/holdback\.json/)]);
+    run(2, 2);
+    run(1, 3);
+    expect(texts).toHaveLength(1);
+    for (let i = 4; i < 4 + cfg.backChecks; i++) run(0, i);
+    expect(texts).toHaveLength(2);
+    expect(texts[1]).toMatch(/^Info · the live service's judges report no deal they cannot judge since /);
+    expect(texts.join(' ')).not.toMatch(/evil|<!/);
   });
 
   it('reads both live servers from the runner config and refuses a malformed section', () => {
