@@ -329,6 +329,31 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     }
   }, 300_000);
 
+  it('attack.round8.not-in-a-row: after a minute, a refusal, then no answer, then another refusal are not two in a row; nothing is set back', async () => {
+    const { w, id } = await lost();
+    const steps = new Set((w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(id)!.steps.map((x) => x.data));
+    const pc = w.chain.publicClient;
+    const honest = { simulate: w.chain.simulate.bind(w.chain), call: pc.call };
+    const stale = Object.assign(new Error('execution reverted: WrongStage'), { code: 3, data: encodeErrorResult({ abi: w.chain.abis.rules, errorName: 'WrongStage', args: [0] }) });
+    let says: () => Error | null = silent;
+    Object.assign(w.chain, { simulate: async (a: Parameters<typeof honest.simulate>[0]) => { const e = says(); if (e) throw e; return honest.simulate(a); } });
+    Object.assign(pc, { call: async (a: { data?: Hex }) => { const e = a.data && steps.has(a.data) ? says() : null; if (e) throw e; return honest.call(a as never); } });
+    await drive(w, id, 15);
+    await move(w, 55);
+    await drive(w, id, 1);
+    const answers = () => w.errors.flatMap((e) => /sending it again failed: (execution reverted: WrongStage|HTTP request failed)/.exec(e)?.[1]?.slice(0, 4) ?? []);
+    const before = answers().length;
+    for (const next of [() => stale, silent, () => stale]) {
+      says = next;
+      const had = answers().length;
+      for (let i = 0; i < 3 && answers().length === had; i++) await drive(w, id, 1);
+      expect(answers().length).toBe(had + 1);
+    }
+    expect(answers().slice(before)).toEqual(['exec', 'HTTP', 'exec']);
+    says = () => null;
+    expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+  }, 300_000);
+
   it.each([
     ['delivery', { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 }, { deliverWithinSec: 200, judgeWithinSec: 3_000, fallbackWithinSec: 600, offerExpiresInSec: 120, fundWithinSec: 130 }],
     ['decision', { deliverWithinSec: 200, judgeWithinSec: 9_000, fallbackWithinSec: 600, offerExpiresInSec: 120, fundWithinSec: 130 }, { deliverWithinSec: 260, judgeWithinSec: 60, fallbackWithinSec: 600, offerExpiresInSec: 120, fundWithinSec: 130 }],
