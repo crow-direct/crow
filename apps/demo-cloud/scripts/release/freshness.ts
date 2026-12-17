@@ -165,12 +165,16 @@ export async function measureLocal(log: (s: string) => void, runs = 3): Promise<
   try {
     await c.start();
     const seenAt = new Map<number, number>();
+    const cursorLag: Array<{ blocks: number; ms: number }> = [];
     let sampling = true;
     const blockWatch = (async () => {
       while (sampling) {
         const n = Number(await c.client.getBlockNumber({ cacheTime: 0 }));
-        if (!seenAt.has(n)) seenAt.set(n, Date.now());
-        await sleep(50);
+        const t = Date.now();
+        for (let b = n; b >= 0 && !seenAt.has(b); b--) seenAt.set(b, t);
+        const read = c.world.readCursor();
+        if (read !== null) cursorLag.push({ blocks: Math.max(0, n - read), ms: read >= n ? 0 : t - (seenAt.get(read + 1) ?? t) });
+        await sleep(100);
       }
     })();
     for (let i = 1; i <= runs; i++) {
@@ -206,8 +210,8 @@ export async function measureLocal(log: (s: string) => void, runs = 3): Promise<
     sampling = false;
     await blockWatch;
     const lags = transitions.flatMap((t) => [t.op1AfterChainMs, t.op2AfterChainMs]).filter((x): x is number => x !== null);
-    const r = { when: new Date().toISOString(), blockTimeSec: 1, pollMs: 200, transitions, operatorAfterChainMs: spread(lags), finalizedBehindHeadBlocks: Number(head.number - fin.number!) };
-    log(`operators show a state ${r.operatorAfterChainMs.p50} ms (p50), ${r.operatorAfterChainMs.max} ms (max) after the chain does; anvil's finalized block trails head by ${r.finalizedBehindHeadBlocks} blocks`);
+    const r = { when: new Date().toISOString(), blockTimeSec: 1, pollMs: 200, transitions, operatorAfterChainMs: spread(lags), cursorBehindHeadBlocks: spread(cursorLag.map((x) => x.blocks)), oldestUnreadBlockWaitMs: spread(cursorLag.map((x) => x.ms)), samples: cursorLag.length, finalizedBehindHeadBlocks: Number(head.number - fin.number!) };
+    log(`operators show a state ${r.operatorAfterChainMs.p50} ms (p50), ${r.operatorAfterChainMs.max} ms (max) after the chain does; World's read cursor trails the head by ${r.cursorBehindHeadBlocks.p50} blocks (p50), ${r.cursorBehindHeadBlocks.max} (max), and the oldest unread block has waited ${r.oldestUnreadBlockWaitMs.p50} ms (p50), ${r.oldestUnreadBlockWaitMs.p95} ms (p95), ${r.oldestUnreadBlockWaitMs.max} ms (max), over ${r.samples} samples; anvil's finalized block trails head by ${r.finalizedBehindHeadBlocks} blocks`);
     return r;
   } finally {
     await c.close().catch(() => undefined);

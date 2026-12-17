@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -28,10 +28,14 @@ export class Program {
     this.env = env;
   }
 
+  preload: string | null = null;
+
   start(args: string[]): Promise<number | string> {
-    const child = spawn(process.execPath, [this.file, ...args], { cwd: this.dir, env: { PATH: process.env['PATH'] ?? '', HOME: this.dir, ...this.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const pre = this.preload ? ['--import', this.preload] : [];
+    this.preload = null;
+    const child = spawn(process.execPath, [...pre, this.file, ...args], { cwd: this.dir, env: { PATH: process.env['PATH'] ?? '', HOME: this.dir, ...this.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
-    this.out += `\n$ node ${this.file} ${args.join(' ')}\n`;
+    this.out += `\n$ node ${pre.length ? '(fault preload) ' : ''}${this.file} ${args.join(' ')}\n`;
     child.stdout!.on('data', (d: Buffer) => (this.out += d.toString()));
     child.stderr!.on('data', (d: Buffer) => (this.out += d.toString()));
     this.done = new Promise((resolve) =>
@@ -200,3 +204,32 @@ export function verdictFolder(dir: string): void {
 }
 
 export const token = () => randomBytes(32).toString('base64url');
+
+export function outsideGit(dir: string): void {
+  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
+  if (r.stdout.trim() === 'true') throw new Error(`${dir} is inside a Git working tree; the parties' folders must not be (the seller's tools refuse keys inside one)`);
+}
+
+export function clientFault(dir: string, o: { method: string; path: string; times: number; then: 'throw' | 'exit' }): string {
+  const file = join(dir, `client-fault-${randomBytes(4).toString('hex')}.mjs`);
+  writeFileSync(
+    file,
+    [
+      `let left = ${o.times};`,
+      'const original = globalThis.fetch;',
+      'globalThis.fetch = async (input, init) => {',
+      '  const u = new URL(String(input?.url ?? input));',
+      "  if (!['127.0.0.1', 'localhost'].includes(u.hostname)) throw new Error('the rehearsal lets no request leave this machine');",
+      '  const r = await original(input, init);',
+      `  if ((init?.method ?? 'GET') === ${JSON.stringify(o.method)} && new RegExp(${JSON.stringify(o.path)}).test(u.pathname) && r.ok && left-- > 0) {`,
+      '    await r.arrayBuffer();',
+      "    process.stderr.write('FAULT: a successful reply was lost on the client side\\n');",
+      o.then === 'exit' ? '    process.exit(93);' : "    throw new TypeError('fetch failed');",
+      '  }',
+      '  return r;',
+      '};',
+      '',
+    ].join('\n'),
+  );
+  return file;
+}

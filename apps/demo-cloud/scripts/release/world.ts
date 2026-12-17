@@ -179,6 +179,7 @@ export class LocalWorld {
   world!: PublicWorld;
   storage = new History();
   verdict: 'pass' | 'fail';
+  aheadMs = 0;
   readonly deployment: DeploymentFile;
   readonly rpcNodes: RpcNode[];
 
@@ -220,7 +221,7 @@ export class LocalWorld {
   private async open(storage: History): Promise<void> {
     const chain = new LiveChain({ deployment: this.deployment, rpcUrls: this.rpcNodes.map((n) => n.url), relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     this.storage = storage;
-    this.world = await PublicWorld.open({ storage, env: { ...deployedEnv(), ...(process.env['REHEARSAL_LIFT_CAPS'] === '1' ? LIFTED_CAPS : {}), ...(this.o.fee ?? {}) }, live: { chain }, requireLiveJudges: false, judgeProvider: this.judge(), liveCallsPerDay: 1_000_000, verdictCallsPerDay: 1_000_000, minWindowSec: this.o.minWindowSec ?? 4, faucetPerClient: 1_000, telemetryLog: () => {}, onError: (e) => this.errors.push(`${new Date().toISOString()} ${e.message}`) } as J);
+    this.world = await PublicWorld.open({ storage, env: { ...deployedEnv(), ...(process.env['REHEARSAL_LIFT_CAPS'] === '1' ? LIFTED_CAPS : {}), ...(this.o.fee ?? {}) }, live: { chain }, now: () => Date.now() + this.aheadMs, requireLiveJudges: false, judgeProvider: this.judge(), liveCallsPerDay: 1_000_000, verdictCallsPerDay: 1_000_000, minWindowSec: this.o.minWindowSec ?? 4, faucetPerClient: 1_000, telemetryLog: () => {}, onError: (e) => this.errors.push(`${new Date().toISOString()} ${e.message}`) } as J);
   }
 
   private async ready(): Promise<void> {
@@ -306,6 +307,11 @@ export class LocalWorld {
       this.paused = false;
     }
     await this.ready();
+  }
+
+  readCursor(): number | null {
+    const c = (this.world as J).live?.sync?.cursor as { block: string } | null | undefined;
+    return c ? Number(c.block) : null;
   }
 
   async rpc(method: string, params: unknown[] = []): Promise<J> {

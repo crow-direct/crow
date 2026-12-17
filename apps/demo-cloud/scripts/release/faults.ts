@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BuyContext, buyOnce, type Hooks, type RunResult } from './buy-flow.ts';
 import { VerdictContext, verdictOnce, type VerdictHooks } from './verdict-flow.ts';
+import { clientFault } from './parties.ts';
 import { FEE_ON, sleep, type History, type LocalWorld, type WorldOptions } from './world.ts';
 
 export type Owner = 'buyer' | 'seller' | 'verdict' | 'judges' | 'operators';
@@ -15,6 +16,7 @@ export interface Case {
   expected: string;
   world?: WorldOptions;
   before?: (c: BuyContext | VerdictContext) => Promise<void>;
+  runAs?: number;
   buy?: (c: BuyContext) => Hooks;
   verdict?: (c: VerdictContext) => VerdictHooks;
 }
@@ -138,17 +140,40 @@ const released = async (c: BuyContext) => {
 const buy = (name: string, owner: Owner, what: string, hooks: (c: BuyContext) => Hooks, o: Partial<Case> = {}): Case => ({ name, flow: 'buy', owner, what, expected: CLEAN_RELEASE, buy: hooks, ...o });
 const verdict = (name: string, owner: Owner, what: string, hooks: (c: VerdictContext) => VerdictHooks, o: Partial<Case> = {}): Case => ({ name, flow: 'verdict', owner, what, expected: CLEAN_VERDICT, verdict: hooks, ...o });
 
-const sendWith = (fault: (c: VerdictContext) => Promise<void>, rerun = true) => (): VerdictHooks => ({
+const PRINTED = /node verdict\.mjs (read|send) terms\.json \S+( --yes)?/;
+
+async function recoverAsPrinted(cc: VerdictContext, r: { code: number | string; out: string }, before?: () => void): Promise<{ code: number | string; out: string; problems: string[]; recovered: string[] }> {
+  if (r.code === 0) return { ...r, problems: [], recovered: [] };
+  const printed = PRINTED.exec(r.out);
+  const problems = printed ? [] : [`verdict.mjs exited ${r.code} and printed no recovery command: "${r.out.trim().split('\n').at(-1)!.slice(0, 200)}"`];
+  const args = printed ? printed[0].split(/\s+/).slice(2) : ['send', 'terms.json', 'work.md', '--yes'];
+  before?.();
+  const again = await cc.seller.run(args);
+  return { code: again.code, out: `${r.out}\n${again.out}`, problems, recovered: [`node verdict.mjs ${args.join(' ')}${printed ? ' (printed by the tool)' : ' (not printed: what the harness ran instead)'}`] };
+}
+
+const sendWith = (fault: (c: VerdictContext) => Promise<void>, restart: 'printed' | 'same' = 'printed') => (): VerdictHooks => ({
   send: async (cc: VerdictContext) => {
     const faulted = within(fault(cc), 120_000, 'no fault point');
     const first = cc.seller.run(['send', 'terms.json', 'work.md', '--yes']);
     await faulted.catch(() => undefined);
     const r = await first;
-    if (r.code === 0 || !rerun) return r;
+    if (restart === 'printed' || r.code === 0) return recoverAsPrinted(cc, r);
     const again = await cc.seller.run(['send', 'terms.json', 'work.md', '--yes']);
-    return { code: again.code, out: `${r.out}\n${again.out}` };
+    return { code: again.code, out: `${r.out}\n${again.out}`, problems: [], recovered: ['node verdict.mjs send terms.json work.md --yes (the same command, run again by its supervisor)'] };
   },
 });
+
+function clientSide(times: number, then: 'throw' | 'exit'): (c: BuyContext) => Hooks {
+  return (c) => ({
+    approve: async (cc, args) => {
+      cc.buyer.preload = clientFault(c.dir, { method: 'POST', path: '/v1/commitments/0x[0-9a-f]{64}/agree$', times, then });
+      const r = await cc.buyer.run(args);
+      return { ...r, args };
+    },
+    resumeBoth: times > 1 || then === 'exit',
+  });
+}
 const nthVerdictPost = (c: VerdictContext, n: number) => {
   let seen = 0;
   return c.world.dropReply((m, p) => m === 'POST' && p === '/v1/verdicts' && ++seen === n);
@@ -163,6 +188,9 @@ export const CASES: Case[] = [
   buy('lost-reply.buyer.faucet', 'buyer', "the reply to the buyer's test-funds request is lost", lostReply('POST', /^\/v1\/faucet$/)),
   buy('lost-reply.buyer.prepare', 'buyer', "the reply to the buyer's prepare call is lost", lostReply('POST', /^\/v1\/prepare\/agree-and-fund/)),
   buy('lost-reply.buyer.fund', 'buyer', "the reply to the buyer's signed agree-and-fund is lost", lostReply('POST', /^\/v1\/commitments\/0x[0-9a-f]{64}\/agree$/)),
+  buy('lost-reply.buyer.fund.client-1', 'buyer', "the buyer's client loses the first successful reply to its agree-and-fund", clientSide(1, 'throw')),
+  buy('lost-reply.buyer.fund.client-3', 'buyer', "the buyer's client loses all three successful replies to its agree-and-fund; then buy.mjs resume, both forms", clientSide(3, 'throw')),
+  buy('crash.buyer.fund-reply', 'buyer', 'buy.mjs exits (93) the moment its first agree-and-fund succeeds, before it saves; then buy.mjs resume, both forms', clientSide(1, 'exit')),
   buy('lost-reply.seller.ciphertext', 'seller', "the reply to the seller's ciphertext upload is lost", lostReply('POST', /^\/v1\/ciphertext$/)),
   buy('lost-reply.seller.deliver', 'seller', "the reply to the seller's signed delivery is lost", lostReply('POST', /^\/v1\/commitments\/0x[0-9a-f]{64}\/deliveries$/)),
   buy('lost-reply.buyer.key', 'buyer', "the reply to the buyer's read of its key is lost", lostReply('GET', /^\/v1\/commitments\/0x[0-9a-f]{64}\/key/)),
@@ -197,11 +225,25 @@ export const CASES: Case[] = [
   verdict('kill.verdict.sent', 'verdict', 'verdict.mjs send is killed right after it posted the work; the seller runs send again', sendWith(async (c) => {
     await verdictPosts(c, 2);
     await c.seller.kill('SIGKILL');
-  })),
+  }, 'same')),
   verdict('restart.operators.verdict', 'operators', 'the operators restart from storage right after the work is posted', sendWith(async (c) => {
     await verdictPosts(c, 2);
     await c.world.restart();
   })),
+  verdict('quota.verdict.reset', 'verdict', "the seller's fifth verdict of the day is refused (429); a day later it runs the command the tool printed", () => ({
+    send: async (cc) => {
+      const r = await cc.seller.run(['send', 'terms.json', 'work.md', '--yes']);
+      if (!/429|rate_limited/.test(r.out)) return { ...r, problems: [`the fifth send was not refused: exit ${r.code}`] };
+      return recoverAsPrinted(cc, r, () => void (cc.world.aheadMs += 86_400_000));
+    },
+  }), { before: async (c) => {
+    const v = c as VerdictContext;
+    for (let i = 1; i <= 4; i++) {
+      const r = await verdictOnce(v, i);
+      if (!r.clean) throw new Error(`verdict ${i} of 4 before the quota was not clean: ${r.problems[0] ?? r.warnings[0]}`);
+    }
+  }, runAs: 5 }),
+  verdict('verdict.reject', 'verdict', 'the judges reject the work: a signed REJECTED verdict both people read and a third person checks', () => ({ expect: /REJECTED, attempt 1 of 2/ }), { before: async (c) => void (c.world.verdict = 'fail') }),
   verdict('restore.world.verdict', 'operators', 'World is restored to before the terms were posted, after the work was posted; the seller runs send again', sendWith(async (c) => {
     const snap = await c.world.snapshot();
     await verdictPosts(c, 2);
@@ -219,7 +261,13 @@ export async function runCase(k: Case, keep: boolean, log: (s: string) => void):
   try {
     await c.start();
     await k.before?.(c);
-    run = k.flow === 'buy' ? await buyOnce(c as BuyContext, 1, k.buy!(c as BuyContext)) : await verdictOnce(c as VerdictContext, 1, k.verdict!(c as VerdictContext));
+    if (k.flow === 'buy') {
+      const hooks = { ...k.buy!(c as BuyContext), fault: k.what };
+      run = await buyOnce(c as BuyContext, 1, hooks);
+    } else {
+      const hooks = { ...k.verdict!(c as VerdictContext), fault: k.what };
+      run = await verdictOnce(c as VerdictContext, k.runAs ?? 1, hooks);
+    }
     problems.push(...run.problems);
     const refused = c.world.rpcNodes.reduce((a, n) => a + n.refused, 0);
     if ((k.world?.rpc?.maxLogRange || k.world?.rpc?.prunedBelow) && refused === 0) problems.push('the fault never fired: the RPC node refused no request');

@@ -26,6 +26,9 @@ export interface DealMoney {
   sellerPayout: string;
   judgeFee: string;
   refund: string;
+  gasWei?: string;
+  txs?: string[];
+  decision?: { adjudicator: string; role: number; outcome: number; recordHash: string; tx: string } | null;
   differences: string[];
 }
 
@@ -76,7 +79,7 @@ const decodeTransfer = (log: J): { from: string; to: string; value: bigint } | n
   }
 };
 
-export async function reconcile(o: { client: PublicClient; file: DeploymentFile; fromBlock?: bigint; toBlock?: bigint; fee?: FeeSchedule | null; onlyIds?: ReadonlySet<string>; width?: bigint; log?: (s: string) => void }): Promise<Reconciliation> {
+export async function reconcile(o: { client: PublicClient; file: DeploymentFile; fromBlock?: bigint; toBlock?: bigint; fee?: FeeSchedule | null; onlyIds?: ReadonlySet<string>; width?: bigint; gas?: boolean; log?: (s: string) => void }): Promise<Reconciliation> {
   const { client, file } = o;
   const say = o.log ?? (() => {});
   const deployment = deploymentOf(file);
@@ -227,7 +230,21 @@ export async function reconcile(o: { client: PublicClient; file: DeploymentFile;
       }
     }
     for (const d of diff) differences.push(`${id}: ${d}`);
-    deals.push({ id: id as Hex, fundedBlock: String(funded?.log.blockNumber ?? ''), closedBlock, outcome, terms, buyerDebit: String(buyerDebit), operatorFee: String(operatorFee), sellerPayout: String(sellerPayout), judgeFee: String(judgeFee), refund: String(refund), differences: diff });
+    const decided = named('Decided').at(-1);
+    const extra: Partial<DealMoney> = {};
+    if (o.gas) {
+      const hashes = [...new Set(events.map((e) => String(e.log.transactionHash)))];
+      let gas = 0n;
+      for (const h of hashes) {
+        const r = await receipt(h);
+        gas += BigInt(r.gasUsed) * BigInt(r.effectiveGasPrice ?? 0n);
+      }
+      extra.gasWei = String(gas);
+      extra.txs = hashes;
+      extra.decision = decided ? { adjudicator: lc(decided.ev.args.adjudicator), role: Number(decided.ev.args.role), outcome: Number(decided.ev.args.outcome), recordHash: String(decided.ev.args.judgmentRecordHash), tx: String(decided.log.transactionHash) } : null;
+    }
+    deals.push({
+      ...extra, id: id as Hex, fundedBlock: String(funded?.log.blockNumber ?? ''), closedBlock, outcome, terms, buyerDebit: String(buyerDebit), operatorFee: String(operatorFee), sellerPayout: String(sellerPayout), judgeFee: String(judgeFee), refund: String(refund), differences: diff });
   }
   let onChain: string | null = null;
   if (!o.onlyIds) {
