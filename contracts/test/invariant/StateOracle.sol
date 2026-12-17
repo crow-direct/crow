@@ -8,7 +8,7 @@ import {RulesHandler} from "../handlers/RulesHandler.sol";
 
 /// @title StateOracle (T-341, refinement gate VG-2; phase-one rows since T-346; cure rows P18, P19 since crow#982)
 /// @notice The legal states of one deal on the phase-one contracts, from the state model:
-///         `docs/audit/state-model.md` (task T-340, refinement package R2), section 9.3 (the rows P01 to P19, with
+///         `docs/audit/state-model.md` (task T-340, refinement package R2), section 9.3 (the rows P01 to P29, with
 ///         their closing reason and decider) and section 9.4 (their time bounds and what the escrow holds).
 ///         The deployed machine's row L02, an unfunded offer's recorded expiry, left with `expireOffer` (scope cut
 ///         SC-6, T-356): an unfunded offer is P01 until it funds, whatever the clock says. Each row below carries the
@@ -38,6 +38,7 @@ library StateOracle {
     uint8 internal constant RECLAIMED = 4;
     uint8 internal constant DEFAULTED = 5;
     uint8 internal constant AFTER_REJECT = 6;
+    uint8 internal constant CANCELLED = 7;
     uint8 internal constant NOBODY = 0;
     uint8 internal constant PRIMARY = 1;
     uint8 internal constant FALLBACK = 2;
@@ -96,7 +97,7 @@ library StateOracle {
         IHoldbackRules.Stage rel = IHoldbackRules.Stage.Released;
         IHoldbackRules.Stage ref = IHoldbackRules.Stage.Refunded;
         IHoldbackRules.Stage set = IHoldbackRules.Stage.Settled;
-        r = new Row[](28);
+        r = new Row[](29);
         r[0] = _r("P01", IHoldbackRules.Stage.None, 0, OPEN, NOBODY, ZERO);
         r[1] = _r("P02", IHoldbackRules.Stage.Held, 0, OPEN, NOBODY, ZERO);
         r[2] = _r("P03", IHoldbackRules.Stage.Delivered, 1, OPEN, NOBODY, ZERO);
@@ -116,6 +117,7 @@ library StateOracle {
         r[16] = _r("P17", set, 1, SETTLED, NOBODY, SET);
         r[17] = _r("P18", IHoldbackRules.Stage.Held, 1, OPEN, NOBODY, ZERO);
         r[18] = _r("P19", ref, 1, RECLAIMED, NOBODY, ZERO);
+        r[28] = _r("P29", ref, 0, CANCELLED, NOBODY, ZERO);
         for (uint8 k; k < 3; k++) {
             r[19 + k] = _r(_three("P20", "P21", "P22", k), IHoldbackRules.Stage.Rejected, 1, OPEN, PRIMARY + k, SET);
             r[22 + k] = _r(_three("P23", "P24", "P25", k), rel, 1, AFTER_REJECT, PRIMARY + k, SET);
@@ -251,7 +253,7 @@ library StateOracle {
         } else if (s.reason == AFTER_REJECT) {
             paid = hold;
         } else {
-            paid = 0; // P12, P14, P19: everything back to the buyer
+            paid = 0; // P12, P14, P19, P29: everything back to the buyer
         }
         if (s.refundable != paid) return string.concat(row, ": the escrow's refundable amount is not the row's");
         return "";

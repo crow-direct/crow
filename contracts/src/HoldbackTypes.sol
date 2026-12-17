@@ -48,7 +48,7 @@ library HoldbackTypes {
         bytes32 clubIdHash; // keccak256(clubId)
         bytes32 rulebookHash;
         address buyer; // signs: Agree, EarlyAccept, MutualSettlement; receives the content key
-        address seller; // signs: the terms, the Delivery, MutualSettlement
+        address seller; // signs: the terms, the Delivery, MutualSettlement, Cancel
         address buyerPaymentAddress; // the escrow's payer: funds the hold, receives every refund (ADR-0033)
         address sellerPayoutAddress; // the escrow's receiver: receives every payment to the seller (ADR-0033)
         bytes32 deliverableHash;
@@ -180,6 +180,13 @@ library HoldbackTypes {
         bytes sellerSignature;
     }
 
+    struct Cancel {
+        bytes32 reasonCode;
+        bytes32 nonce;
+        uint64 expiresAt;
+        bytes signature;
+    }
+
     /// @dev Decision roles and outcomes as calldata and `Decided` carry them; `roleHash` and `outcomeHash` map them to
     ///      the strings the adjudicator signs ("primary", "fallback", "appeal"; "accept", "reject", "escalate", "cure").
     ///      `ROLE_APPEAL` is the appeal adjudicator, which in phase one hears escalations only.
@@ -240,6 +247,8 @@ library HoldbackTypes {
         keccak256(
             "EarlyAccept(bytes32 commitmentId,address buyer,uint8 attempt,bytes32 deliveryHash,bool afterReject,bytes32 nonce,uint64 expiresAt)"
         );
+    bytes32 internal constant CANCEL_TYPEHASH =
+        keccak256("Cancel(bytes32 commitmentId,address seller,bytes32 reasonCode,bytes32 nonce,uint64 expiresAt)");
     bytes32 internal constant SEALED_KEY_TYPEHASH = keccak256("SealedKey(string scheme,string ciphertext)");
     bytes32 internal constant BEACON_TYPEHASH =
         keccak256("Beacon(string source,uint64 round,bytes32 value,bytes signature)");
@@ -367,6 +376,10 @@ library HoldbackTypes {
         return keccak256(
             abi.encode(EARLY_ACCEPT_TYPEHASH, id, buyer, m.attempt, m.deliveryHash, m.afterReject, m.nonce, m.expiresAt)
         );
+    }
+
+    function cancelHash(bytes32 id, address seller, Cancel calldata m) internal pure returns (bytes32) {
+        return keccak256(abi.encode(CANCEL_TYPEHASH, id, seller, m.reasonCode, m.nonce, m.expiresAt));
     }
 
     /// @notice The struct hash of the seller's Delivery on commitment `id`: the value `deliveryHashOf` stores and

@@ -181,6 +181,20 @@ afterReject: false,
         assertEq(_digest(hx.early(ID, b, e)), 0x9ee704570be4ac63225c20bdb695b99619393966b7db747ccf8c8de21c12a9ec);
     }
 
+    function test_cancel_matchesViemsHashOfItsPublishedType() public view {
+        assertEq(H.CANCEL_TYPEHASH, 0x696ad39bcc3ffded08a8c1f2f7b2ba41bed454e3d24f360541cfadf3900bd718, "type hash");
+        H.Cancel memory m = H.Cancel({
+            reasonCode: "cannot-deliver",
+            nonce: bytes32(uint256(0x66) * (type(uint256).max / 0xff)),
+            expiresAt: 1_793_430_000,
+            signature: ""
+        });
+        assertEq(
+            _digest(hx.cancel(ID, _terms().seller, m)),
+            0xd3ad7b13d0952fd5cd57d2475a5afd5b17c48edc552d5c989c38e2af5a38c99c
+        );
+    }
+
     function test_mutual_matchesCore() public view {
         H.Mutual memory m;
         m.hasDelivery = true;

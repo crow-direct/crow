@@ -49,6 +49,11 @@ phase-one apart none W_AcceptedReturnedWork              # the buyer took the re
 phase-one apart none W_SettledOnReturnedWork
 phase-one apart none W_SettledLateWorkAfterReturn        # late work with its key, after a cure
 
+# Phase one: the seller's cancel (ADR-0073).
+phase-one apart none W_Cancelled                         # P29
+phase-one apart ahead W_CancelledAfterSellerHalted       # anyone who holds a signed cancel may submit it
+phase-one apart ahead W_DeliveredOverASignedCancel       # the seller's own delivery landed first
+
 # Phase one: the grace period after a reject (ADR-0048).
 phase-one apart none W_HeldByPrimary
 phase-one apart none W_HeldByFallback
@@ -78,3 +83,5 @@ full apart none W_AcceptedReturnedWork
 full apart none W_AcceptedAfterReject
 full apart none W_RefundedAfterGrace
 full apart ahead W_LandedInGraceAfterSignerHalted
+full apart none W_Cancelled
+full apart ahead W_CancelledAfterSellerHalted

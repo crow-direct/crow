@@ -13,8 +13,8 @@ import {HoldbackTypes as H, Money} from "./HoldbackTypes.sol";
 /// @notice The Holdback rules contract: the on-chain form of SimChain's escrow rules for
 ///         `guaranteed_on_decision`, operating Commerce Payments' AuthCaptureEscrow v1.1.0 (ADR-0003, option A).
 ///         Buyer funds sit in CPP's per-operator TokenStore; this contract moves them only on
-///         (a) the deciding adjudicator's signed decision, (b) the buyer's signed early accept, (c) a settlement both
-///         parties signed, or (d) a timeout anyone may trigger. Every entry point is permissionless: anyone relays.
+///         (a) the deciding adjudicator's decision, (b) the buyer's early accept, (c) a settlement both parties
+///         signed, (d) the seller's cancel, or (e) a timeout. Every entry point is permissionless: anyone relays.
 ///         `IHoldbackRules` describes every function, event, error and type, and gives the auditor's map: the stages,
 ///         the deadlines in order, and where the money moves.
 /// @dev No owner, role, pause, upgrade, fallback or receive. The contract takes the settlement view (ADR-0024 §8)
@@ -218,6 +218,20 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         if (d.stage != Stage.Held) revert WrongStage(d.stage);
         _acceptDelivery(id, t, dv, sellerSignature);
         (d.stage, d.attempt) = (Stage.Delivered, dv.attempt);
+    }
+
+    /// @inheritdoc IHoldbackRules
+    function cancel(H.Terms calldata t, H.Cancel calldata m) external {
+        bytes32 id = H.commitmentId(t);
+        Deal storage d = _deals[id];
+        if (d.stage != Stage.Held) revert WrongStage(d.stage);
+        if (block.timestamp >= m.expiresAt) revert MessageExpired();
+        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();
+        if (deliveryHashOf[id] != bytes32(0)) revert DeliveryPosted();
+        bytes32 structHash = H.cancelHash(id, t.seller, m);
+        _requireSigned(t.seller, structHash, m.signature);
+        emit Cancelled(id, structHash);
+        _refundAll(id, t, d, Reason.Cancelled, t.price + t.fee);
     }
 
     // Decide
