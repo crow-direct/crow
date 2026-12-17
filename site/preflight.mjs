@@ -91,6 +91,364 @@ function isMain(metaUrl, name) {
 	return Boolean(process.argv[1]) && metaUrl === pathToFileURL(process.argv[1]).href;
 }
 
+// examples/answers.ts
+const PROBLEMS = Object.freeze({
+	invalid_signature: "a signature does not verify",
+	scope_exceeded: "the signer's mandate does not cover this",
+	mandate_expired: "the signer's mandate has expired",
+	nonce_reused: "this nonce was already used",
+	rulebook_unknown: "the club or its rulebook is unknown",
+	invalid_terms: "the request or the terms are malformed",
+	deadline_passed: "a deadline in the message has passed",
+	insufficient_funds: "the balance does not cover this",
+	invalid_state: "the deal's state does not take this call",
+	submission_limit_reached: "no more deliveries are allowed",
+	adjudicator_unavailable: "the adjudicator cannot take this",
+	adjudicator_affiliated: "the adjudicator is affiliated with a party",
+	mime_not_allowed: "the delivery's media type is not allowed",
+	payload_too_large: "the body is too large",
+	acceptance_missing: "the primary adjudicator has not accepted the offer",
+	acceptance_mismatch: "the adjudicator's acceptance does not match the terms",
+	seed_mismatch: "the panel seed does not match its commitment",
+	policy_mismatch: "the policy does not match the one the terms bind",
+	registry_mismatch: "the judge registry does not match the one the terms bind",
+	not_your_turn: "another adjudicator decides now",
+	member_not_admitted: "the principal is not an admitted member of the club",
+	idempotency_conflict: "this retry key was used with another request",
+	rate_limited: "too many requests",
+	not_found: "no such resource or route",
+	invalid_cursor: "the cursor is not one this operator issued",
+	relay_refused: "this operator declines to relay this message",
+	payment_required: "this operator relays a funded agreement only with its fee",
+	unauthorized: "the token does not grant this read",
+	internal: "the operator failed to process the request",
+	not_implemented: "this route is planned, not built"
+});
+const TERM_WORDS = new Set("acceptance accepts adjudication adjudicator adjudicators amount appealWindowSec buyer checks clubId commitment commitmentId createdAt deliverBy deliverable delivery disclosure disclosures expiresAt fallback fallbackBy fee fundBy judgeBy level limits max maxAdjudicationFee maxCreatedAheadSec maxDeliverWithinSec maxJudgingSec maxPrice min minFundingLeftSec nonce offerExpiresAt payouts perClientPerHour perClientPerMinute perDay perSellerOpen perSellerPerDay perSellerPerHour policyHash policyId price primary registryHash remedy requiredAtLeast rubric seller settlement signature signatures template terms timing token types windows".split(" "));
+const OPERATOR_ROUTES = [
+	"GET /.well-known/holdback.json",
+	"GET /v1/status",
+	"GET /v1/openapi.json",
+	"POST /v1/prepare/offer",
+	"POST /v1/prepare/agree-and-fund",
+	"POST /v1/prepare/delivery",
+	"POST /v1/prepare/early-accept",
+	"POST /v1/prepare/appeal",
+	"POST /v1/prepare/settlement",
+	"POST /v1/ciphertext",
+	"GET /v1/ciphertext/{ciphertextId}",
+	"GET /v1/balances/{address}",
+	"POST /v1/faucet",
+	"POST /v1/feedback",
+	"GET /v1/feedback/{feedbackId}",
+	"GET /v1/clubs/{clubId}",
+	"GET /v1/clubs/{clubId}/members/{principal}",
+	"GET /v1/agents/{address}",
+	"GET /v1/commitments",
+	"POST /v1/commitments",
+	"POST /v1/holds",
+	"GET /v1/commitments/{commitmentId}",
+	"GET /v1/commitments/{commitmentId}/terms",
+	"GET /v1/commitments/{commitmentId}/recipients",
+	"POST /v1/commitments/{commitmentId}/acceptance",
+	"POST /v1/commitments/{commitmentId}/agree",
+	"POST /v1/commitments/{commitmentId}/fund",
+	"POST /v1/commitments/{commitmentId}/deliveries",
+	"POST /v1/commitments/{commitmentId}/accept",
+	"POST /v1/commitments/{commitmentId}/decisions",
+	"POST /v1/commitments/{commitmentId}/appeals",
+	"POST /v1/commitments/{commitmentId}/settlements",
+	"POST /v1/commitments/{commitmentId}/triggers/{kind}",
+	"GET /v1/commitments/{commitmentId}/events",
+	"GET /v1/commitments/{commitmentId}/judgment",
+	"GET /v1/commitments/{commitmentId}/judgments",
+	"GET /v1/commitments/{commitmentId}/deletion",
+	"POST /v1/commitments/{commitmentId}/disclosure",
+	"GET /v1/commitments/{commitmentId}/receipts",
+	"GET /v1/commitments/{commitmentId}/key",
+	"GET /v1/adjudicators",
+	"POST /v1/adjudicators",
+	"GET /v1/adjudicators/{address}",
+	"GET /v1/requests",
+	"POST /v1/requests",
+	"POST /v1/verdicts",
+	"GET /v1/verdicts/{termsId}",
+	"GET /v1/events"
+];
+const SEGMENT = /\{[A-Za-z]+\}/g;
+const ROUTE_TESTS = OPERATOR_ROUTES.map((r) => {
+	const [method, path] = r.split(" ");
+	return {
+		route: r,
+		method,
+		test: new RegExp(`^${path.replace(/\./g, "\\.").replace(SEGMENT, "[A-Za-z0-9:_.-]{1,200}")}$`)
+	};
+});
+const is = (r) => (v) => typeof v === "string" && r.test(v);
+const either = (...fs) => (v) => fs.some((f) => f(v));
+const ADDRESS = is(/^0x[0-9a-fA-F]{40}$/);
+const HEX32 = is(/^0x[0-9a-fA-F]{64}$/);
+const SHA256 = is(/^sha256:[0-9a-f]{64}$/);
+const SIGNATURE = (v) => typeof v === "string" && v.length <= 2e6 && /^0x[0-9a-fA-F]*$/.test(v);
+const AMOUNT = is(/^(0|[1-9][0-9]{0,77})$/);
+const WHOLE = (v) => typeof v === "number" && Number.isSafeInteger(v) || is(/^-?(0|[1-9][0-9]{0,15})$/)(v);
+const NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
+const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
+const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
+const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+const TOKEN = either(ADDRESS, is(/^[A-Za-z][A-Za-z0-9]{0,15}$/));
+const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
+const WEB = (v) => {
+	if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
+	try {
+		return ["https:", "http:"].includes(new URL(v).protocol);
+	} catch {
+		return false;
+	}
+};
+const DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
+const WORD = (v) => typeof v === "string" && v.length <= 60 && /^[A-Za-z][A-Za-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
+const KINDS = [
+	[
+		(_n, p) => p === "signatures",
+		(v) => v === null || SIGNATURE(v) || v !== null && typeof v === "object",
+		"a signature"
+	],
+	[
+		(n) => [
+			"address",
+			"adjudicator",
+			"appealAdjudicator",
+			"fallbackAdjudicator",
+			"buyer",
+			"seller",
+			"sellerPayoutAddress",
+			"buyerPaymentAddress",
+			"paymentAddress",
+			"signer",
+			"receiptSigner",
+			"verifyingContract",
+			"recipient",
+			"principal",
+			"viewer",
+			"escrow",
+			"collector",
+			"rules",
+			"payer",
+			"payee",
+			"sellerAddress",
+			"buyerAddress",
+			"audience"
+		].includes(n),
+		ADDRESS,
+		"an address"
+	],
+	[
+		(n) => [
+			"commitmentId",
+			"termsHash",
+			"deliveryHash",
+			"deliverableHash",
+			"acceptanceHash",
+			"rulebookHash",
+			"policyHash",
+			"registryHash",
+			"poolTermsHash",
+			"nonce",
+			"eventHash",
+			"prevHash",
+			"recordHash",
+			"bodyHash",
+			"mandateHash",
+			"promptTemplateHash",
+			"appealPromptTemplateHash",
+			"seed",
+			"seedCommitment",
+			"termsId",
+			"acceptanceId",
+			"workId",
+			"requestId",
+			"dealHash"
+		].includes(n),
+		(v) => v === null || HEX32(v),
+		"a 32-byte hash"
+	],
+	[
+		(n) => ["digest", "hash"].includes(n),
+		either(HEX32, SHA256),
+		"a hash"
+	],
+	[
+		(n) => [
+			"plaintextSha256",
+			"sha256",
+			"workSha256"
+		].includes(n),
+		either(SHA256, is(/^[0-9a-f]{64}$/)),
+		"a SHA-256"
+	],
+	[
+		(n) => /^(signature|[a-z]+Signature)$/.test(n),
+		(v) => v === null || SIGNATURE(v),
+		"a signature"
+	],
+	[
+		(n) => ["validAfter", "validBefore"].includes(n),
+		(v) => TIME(v) || AMOUNT(v) || WHOLE(v),
+		"a time"
+	],
+	[
+		(n) => ["amount", "value"].includes(n),
+		(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+		"an amount"
+	],
+	[
+		(n) => [
+			"chainId",
+			"decimals",
+			"attempt",
+			"attempts",
+			"attemptsUsed",
+			"seq",
+			"eventSeq",
+			"lastEventSeq",
+			"bytes",
+			"maxSubmissions",
+			"numerator",
+			"denominator",
+			"limit",
+			"panelSize",
+			"maxAttempts",
+			"maxWorkBytes",
+			"round",
+			"index"
+		].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n),
+		(v) => WHOLE(v) || NUMBER(v),
+		"a number"
+	],
+	[
+		(n) => /[a-z](At|By)$/.test(n) && n !== "appliesAt" || n === "settlementTime",
+		(v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v),
+		"a time"
+	],
+	[
+		(n) => [
+			"escrowState",
+			"appealState",
+			"state",
+			"kind",
+			"primaryType",
+			"slot",
+			"role",
+			"mode",
+			"level",
+			"outcome",
+			"decision",
+			"type",
+			"status",
+			"scheme",
+			"cipher",
+			"onReject",
+			"method",
+			"appliesAt"
+		].includes(n),
+		(v) => v === null || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
+		"one of the words this tool knows"
+	],
+	[
+		(n) => [
+			"clubId",
+			"policyId",
+			"offerId",
+			"operatorId",
+			"keyId",
+			"quoteId",
+			"jobId",
+			"checkId",
+			"feedbackId",
+			"aggregationVersion",
+			"screenVersion"
+		].includes(n),
+		(v) => v === null || SLUG(v) || VERSION(v) || is(/^[A-Za-z0-9_.:@/-]{1,120}$/)(v) && !LINKISH(v),
+		"an identifier"
+	],
+	[
+		(n) => [
+			"version",
+			"schemaVersion",
+			"apiVersion"
+		].includes(n),
+		(v) => VERSION(v) || typeof v === "number" && Number.isSafeInteger(v),
+		"a version"
+	],
+	[
+		(n) => n === "token",
+		TOKEN,
+		"a token"
+	],
+	[
+		(n) => n === "commit",
+		(v) => v === null || SLUG(v),
+		"a build name"
+	],
+	[
+		(n, p) => n === "path" && p === "submit",
+		OWN_PATH,
+		"a path of the API"
+	],
+	[
+		(n) => [
+			"apiBaseUrl",
+			"api",
+			"quote",
+			"defaults",
+			"operators"
+		].includes(n),
+		(v) => typeof v !== "string" || WEB(v),
+		"an address on the web"
+	],
+	[
+		(n) => n === "uri",
+		(v) => typeof v !== "string" || v.length <= 2e3 && /^[a-z][a-z0-9+.-]*:[^\s"'<>\\^`{|}]+$/.test(v),
+		"an address"
+	]
+];
+const LINKISH = (v) => /\.[A-Za-z]{2,}/.test(v) && !/^[0-9.]+$/.test(v);
+const DATA_FIELDS = /* @__PURE__ */ new Set([
+	"message",
+	"types",
+	"deliverable",
+	"acceptance",
+	"rubric",
+	"deterministicChecks",
+	"sealedChecks",
+	"schema",
+	"checks",
+	"privateTerms",
+	"prunedTerms",
+	"sealed",
+	"notes",
+	"evidence",
+	"record",
+	"scores",
+	"panel"
+]);
+var AnswerRefused = class extends Error {};
+function takeIn(route, body, who) {
+	const walk = (v, at, name, parent, inData) => {
+		if (Array.isArray(v)) return v.forEach((x) => walk(x, `${at}[]`, name, parent, inData));
+		if (v !== null && typeof v === "object") {
+			for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, k, name, inData || DATA_FIELDS.has(k));
+			return;
+		}
+		if (inData) return;
+		const rule = KINDS.find(([named]) => named(name, parent));
+		if (rule && !rule[1](v)) throw new AnswerRefused(`${route} at ${who}: the field ${at.replace(/[^A-Za-z0-9_.[\]]/g, "?").slice(0, 120)} is not ${rule[2]}, so this tool goes no further`);
+	};
+	walk(body, "", "", "", false);
+	return body;
+}
+
 // examples/preflight.ts
 const CROW_OPERATORS = ["https://api.crow.direct", "https://api2.crow.direct"];
 const TEST_AGENTS = {
@@ -140,7 +498,7 @@ const atLeast = (v, [maj, min]) => {
 	const [a = 0, b = 0] = v.replace(/^v/, "").split(".").map(Number);
 	return a > maj || a === maj && b >= min;
 };
-async function get(f, now, url) {
+async function get(f, now, url, route) {
 	const t = now();
 	try {
 		const r = await f(url, {
@@ -154,9 +512,13 @@ async function get(f, now, url) {
 		return {
 			ok: true,
 			ms: Math.max(0, Math.round(now() - t)),
-			body: await r.json()
+			body: takeIn(route, await r.json(), new URL(url).host)
 		};
 	} catch (e) {
+		if (e instanceof AnswerRefused) return {
+			ok: false,
+			why: `answered with a field this tool does not take (${e.message})`
+		};
 		const name = e?.name;
 		return {
 			ok: false,
@@ -184,7 +546,7 @@ async function preflight(input) {
 	else add("note", "env", `${k} is set (value not shown)`);
 	if (set.length === 0) add("ok", "env", "no HOLDBACK_ or CROW_ variable set");
 	const pin = pinned();
-	const got = await Promise.all(operators.map((o) => get(input.fetch, input.now, `${o}/.well-known/holdback.json`)));
+	const got = await Promise.all(operators.map((o) => get(input.fetch, input.now, `${o}/.well-known/holdback.json`, "GET /.well-known/holdback.json")));
 	const seen = [];
 	got.forEach((g, i) => {
 		const op = shown(operators[i]);
@@ -227,7 +589,7 @@ async function preflight(input) {
 	else add("ok", "faucet", `one grant per address every ${int(fc.perAddressEverySec) ?? "?"} s, ${int(fc.perClientPerWindow) ?? "?"} addresses per client, ${int(fc.mintsPerDay) ?? "?"} grants a day for everyone; a refusal names its wait`);
 	if (first) add("note", "report", first.feedback?.path === "/v1/feedback" ? "reports taken: POST /v1/feedback (ref/limits.txt)" : "these operators take no reports: tell your principal what went wrong instead");
 	const agents = Object.entries(TEST_AGENTS);
-	(await Promise.all(agents.map(([, url]) => get(input.fetch, input.now, url)))).forEach((c, i) => {
+	(await Promise.all(agents.map(([, url]) => get(input.fetch, input.now, url, "card")))).forEach((c, i) => {
 		const [name, url] = agents[i];
 		add(c.ok ? "ok" : "warn", name, c.ok ? `card answers in ${c.ms} ms` : `${url} ${c.why}: the try commands that use it will fail; run again later`);
 	});

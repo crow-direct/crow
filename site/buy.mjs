@@ -61,7 +61,7 @@ var init_plain = __esmMin((() => {
 
 // examples/answers.ts
 function theirWords(who, said) {
-	const words = typeof said === "string" ? quotedWords(withoutLinks(said.slice(0, 1600).normalize("NFKC")), 300) : void 0;
+	const words = typeof said === "string" ? quotedWords(withoutLinks(said.slice(0, 1600).normalize("NFKC").replace(/\p{Cc}/gu, " ").replace(/[\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu, "")), 300) : void 0;
 	return words === void 0 ? null : `${who} sent these words, which nobody has checked: "${words.replace(/["“”]/g, "'")}"`;
 }
 function withWords(e, words) {
@@ -72,9 +72,31 @@ function problem(status, body) {
 	const type = problemType(body);
 	if (type === null) return status >= 502 && status <= 504 ? `down for now (status ${status})` : `status ${status}, with no problem type this tool knows`;
 	const field = body.field;
+	const wait = body.retryAfterSec;
+	if (type === "rate_limited" && Number.isSafeInteger(wait) && wait >= 0 && wait <= 86400) return `rate_limited: too many requests; try again in ${wait} s`;
 	return `${type}: ${PROBLEMS[type]}${typeof field === "string" && field.length < 80 && field.split(".").every((w) => TERM_WORDS.has(w)) ? ` (the field ${field})` : ""}`;
 }
-var PROBLEMS, DEAL_STATES, stateName, TERM_WORDS, LINK, withoutLinks, ownValue, quoted, problemType, refusedBy;
+function routeOf(method, path) {
+	const bare = path.split("?")[0];
+	const found = ROUTE_TESTS.find((r) => r.method === method && r.test.test(bare));
+	if (!found) throw new Error(`${method} ${bare.replace(/0x[0-9a-fA-F]{40,}|sha256:[0-9a-f]{64}/g, "{id}")}: this tool has no rule for that call, so it does not send it`);
+	return found.route;
+}
+function takeIn(route, body, who) {
+	const walk = (v, at, name, parent, inData) => {
+		if (Array.isArray(v)) return v.forEach((x) => walk(x, `${at}[]`, name, parent, inData));
+		if (v !== null && typeof v === "object") {
+			for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, k, name, inData || DATA_FIELDS.has(k));
+			return;
+		}
+		if (inData) return;
+		const rule = KINDS.find(([named]) => named(name, parent));
+		if (rule && !rule[1](v)) throw new AnswerRefused(`${route} at ${who}: the field ${at.replace(/[^A-Za-z0-9_.[\]]/g, "?").slice(0, 120)} is not ${rule[2]}, so this tool goes no further`);
+	};
+	walk(body, "", "", "", false);
+	return body;
+}
+var PROBLEMS, DEAL_STATES, stateName, TERM_WORDS, LINK, withoutLinks, ownValue, quoted, wordsIn, problemType, refusedBy, OPERATOR_ROUTES, SEGMENT, ROUTE_TESTS, is, either, ADDRESS$2, HEX32$1, SHA256, SIGNATURE, AMOUNT, WHOLE, NUMBER, TIME, SLUG, VERSION, TOKEN, OWN_PATH, WEB, DOTTED_WORDS, WORD, KINDS, LINKISH, DATA_FIELDS, AnswerRefused;
 var init_answers = __esmMin((() => {
 	init_plain();
 	PROBLEMS = Object.freeze({
@@ -135,11 +157,379 @@ var init_answers = __esmMin((() => {
 	});
 	ownValue = (json) => /\s/.test(json) || withoutLinks(json) !== json ? "a value this tool does not repeat" : json;
 	quoted = /* @__PURE__ */ new WeakMap();
+	wordsIn = (e) => typeof e === "object" && e !== null ? quoted.get(e) ?? null : null;
 	problemType = (body) => {
 		const type = body?.type;
 		return typeof type === "string" && Object.hasOwn(PROBLEMS, type) ? type : null;
 	};
 	refusedBy = (who, call, status, body) => withWords(/* @__PURE__ */ new Error(`${call}: ${problem(status, body)}`), theirWords(who, body?.detail));
+	OPERATOR_ROUTES = [
+		"GET /.well-known/holdback.json",
+		"GET /v1/status",
+		"GET /v1/openapi.json",
+		"POST /v1/prepare/offer",
+		"POST /v1/prepare/agree-and-fund",
+		"POST /v1/prepare/delivery",
+		"POST /v1/prepare/early-accept",
+		"POST /v1/prepare/appeal",
+		"POST /v1/prepare/settlement",
+		"POST /v1/ciphertext",
+		"GET /v1/ciphertext/{ciphertextId}",
+		"GET /v1/balances/{address}",
+		"POST /v1/faucet",
+		"POST /v1/feedback",
+		"GET /v1/feedback/{feedbackId}",
+		"GET /v1/clubs/{clubId}",
+		"GET /v1/clubs/{clubId}/members/{principal}",
+		"GET /v1/agents/{address}",
+		"GET /v1/commitments",
+		"POST /v1/commitments",
+		"POST /v1/holds",
+		"GET /v1/commitments/{commitmentId}",
+		"GET /v1/commitments/{commitmentId}/terms",
+		"GET /v1/commitments/{commitmentId}/recipients",
+		"POST /v1/commitments/{commitmentId}/acceptance",
+		"POST /v1/commitments/{commitmentId}/agree",
+		"POST /v1/commitments/{commitmentId}/fund",
+		"POST /v1/commitments/{commitmentId}/deliveries",
+		"POST /v1/commitments/{commitmentId}/accept",
+		"POST /v1/commitments/{commitmentId}/decisions",
+		"POST /v1/commitments/{commitmentId}/appeals",
+		"POST /v1/commitments/{commitmentId}/settlements",
+		"POST /v1/commitments/{commitmentId}/triggers/{kind}",
+		"GET /v1/commitments/{commitmentId}/events",
+		"GET /v1/commitments/{commitmentId}/judgment",
+		"GET /v1/commitments/{commitmentId}/judgments",
+		"GET /v1/commitments/{commitmentId}/deletion",
+		"POST /v1/commitments/{commitmentId}/disclosure",
+		"GET /v1/commitments/{commitmentId}/receipts",
+		"GET /v1/commitments/{commitmentId}/key",
+		"GET /v1/adjudicators",
+		"POST /v1/adjudicators",
+		"GET /v1/adjudicators/{address}",
+		"GET /v1/requests",
+		"POST /v1/requests",
+		"POST /v1/verdicts",
+		"GET /v1/verdicts/{termsId}",
+		"GET /v1/events"
+	];
+	SEGMENT = /\{[A-Za-z]+\}/g;
+	ROUTE_TESTS = OPERATOR_ROUTES.map((r) => {
+		const [method, path] = r.split(" ");
+		return {
+			route: r,
+			method,
+			test: new RegExp(`^${path.replace(/\./g, "\\.").replace(SEGMENT, "[A-Za-z0-9:_.-]{1,200}")}$`)
+		};
+	});
+	is = (r) => (v) => typeof v === "string" && r.test(v);
+	either = (...fs) => (v) => fs.some((f) => f(v));
+	ADDRESS$2 = is(/^0x[0-9a-fA-F]{40}$/);
+	HEX32$1 = is(/^0x[0-9a-fA-F]{64}$/);
+	SHA256 = is(/^sha256:[0-9a-f]{64}$/);
+	SIGNATURE = (v) => typeof v === "string" && v.length <= 2e6 && /^0x[0-9a-fA-F]*$/.test(v);
+	AMOUNT = is(/^(0|[1-9][0-9]{0,77})$/);
+	WHOLE = (v) => typeof v === "number" && Number.isSafeInteger(v) || is(/^-?(0|[1-9][0-9]{0,15})$/)(v);
+	NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
+	TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
+	SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
+	VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+	TOKEN = either(ADDRESS$2, is(/^[A-Za-z][A-Za-z0-9]{0,15}$/));
+	OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
+	WEB = (v) => {
+		if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
+		try {
+			return ["https:", "http:"].includes(new URL(v).protocol);
+		} catch {
+			return false;
+		}
+	};
+	DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
+	WORD = (v) => typeof v === "string" && v.length <= 60 && /^[A-Za-z][A-Za-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
+	KINDS = [
+		[
+			(_n, p) => p === "signatures",
+			(v) => v === null || SIGNATURE(v) || v !== null && typeof v === "object",
+			"a signature"
+		],
+		[
+			(n) => [
+				"address",
+				"adjudicator",
+				"appealAdjudicator",
+				"fallbackAdjudicator",
+				"buyer",
+				"seller",
+				"sellerPayoutAddress",
+				"buyerPaymentAddress",
+				"paymentAddress",
+				"signer",
+				"receiptSigner",
+				"verifyingContract",
+				"recipient",
+				"principal",
+				"viewer",
+				"escrow",
+				"collector",
+				"rules",
+				"payer",
+				"payee",
+				"sellerAddress",
+				"buyerAddress",
+				"audience"
+			].includes(n),
+			ADDRESS$2,
+			"an address"
+		],
+		[
+			(n) => [
+				"commitmentId",
+				"termsHash",
+				"deliveryHash",
+				"deliverableHash",
+				"acceptanceHash",
+				"rulebookHash",
+				"policyHash",
+				"registryHash",
+				"poolTermsHash",
+				"nonce",
+				"eventHash",
+				"prevHash",
+				"recordHash",
+				"bodyHash",
+				"mandateHash",
+				"promptTemplateHash",
+				"appealPromptTemplateHash",
+				"seed",
+				"seedCommitment",
+				"termsId",
+				"acceptanceId",
+				"workId",
+				"requestId",
+				"dealHash"
+			].includes(n),
+			(v) => v === null || HEX32$1(v),
+			"a 32-byte hash"
+		],
+		[
+			(n) => ["digest", "hash"].includes(n),
+			either(HEX32$1, SHA256),
+			"a hash"
+		],
+		[
+			(n) => [
+				"plaintextSha256",
+				"sha256",
+				"workSha256"
+			].includes(n),
+			either(SHA256, is(/^[0-9a-f]{64}$/)),
+			"a SHA-256"
+		],
+		[
+			(n) => /^(signature|[a-z]+Signature)$/.test(n),
+			(v) => v === null || SIGNATURE(v),
+			"a signature"
+		],
+		[
+			(n) => ["validAfter", "validBefore"].includes(n),
+			(v) => TIME(v) || AMOUNT(v) || WHOLE(v),
+			"a time"
+		],
+		[
+			(n) => ["amount", "value"].includes(n),
+			(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+			"an amount"
+		],
+		[
+			(n) => [
+				"chainId",
+				"decimals",
+				"attempt",
+				"attempts",
+				"attemptsUsed",
+				"seq",
+				"eventSeq",
+				"lastEventSeq",
+				"bytes",
+				"maxSubmissions",
+				"numerator",
+				"denominator",
+				"limit",
+				"panelSize",
+				"maxAttempts",
+				"maxWorkBytes",
+				"round",
+				"index"
+			].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n),
+			(v) => WHOLE(v) || NUMBER(v),
+			"a number"
+		],
+		[
+			(n) => /[a-z](At|By)$/.test(n) && n !== "appliesAt" || n === "settlementTime",
+			(v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v),
+			"a time"
+		],
+		[
+			(n) => [
+				"escrowState",
+				"appealState",
+				"state",
+				"kind",
+				"primaryType",
+				"slot",
+				"role",
+				"mode",
+				"level",
+				"outcome",
+				"decision",
+				"type",
+				"status",
+				"scheme",
+				"cipher",
+				"onReject",
+				"method",
+				"appliesAt"
+			].includes(n),
+			(v) => v === null || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
+			"one of the words this tool knows"
+		],
+		[
+			(n) => [
+				"clubId",
+				"policyId",
+				"offerId",
+				"operatorId",
+				"keyId",
+				"quoteId",
+				"jobId",
+				"checkId",
+				"feedbackId",
+				"aggregationVersion",
+				"screenVersion"
+			].includes(n),
+			(v) => v === null || SLUG(v) || VERSION(v) || is(/^[A-Za-z0-9_.:@/-]{1,120}$/)(v) && !LINKISH(v),
+			"an identifier"
+		],
+		[
+			(n) => [
+				"version",
+				"schemaVersion",
+				"apiVersion"
+			].includes(n),
+			(v) => VERSION(v) || typeof v === "number" && Number.isSafeInteger(v),
+			"a version"
+		],
+		[
+			(n) => n === "token",
+			TOKEN,
+			"a token"
+		],
+		[
+			(n) => n === "commit",
+			(v) => v === null || SLUG(v),
+			"a build name"
+		],
+		[
+			(n, p) => n === "path" && p === "submit",
+			OWN_PATH,
+			"a path of the API"
+		],
+		[
+			(n) => [
+				"apiBaseUrl",
+				"api",
+				"quote",
+				"defaults",
+				"operators"
+			].includes(n),
+			(v) => typeof v !== "string" || WEB(v),
+			"an address on the web"
+		],
+		[
+			(n) => n === "uri",
+			(v) => typeof v !== "string" || v.length <= 2e3 && /^[a-z][a-z0-9+.-]*:[^\s"'<>\\^`{|}]+$/.test(v),
+			"an address"
+		]
+	];
+	LINKISH = (v) => /\.[A-Za-z]{2,}/.test(v) && !/^[0-9.]+$/.test(v);
+	DATA_FIELDS = /* @__PURE__ */ new Set([
+		"message",
+		"types",
+		"deliverable",
+		"acceptance",
+		"rubric",
+		"deterministicChecks",
+		"sealedChecks",
+		"schema",
+		"checks",
+		"privateTerms",
+		"prunedTerms",
+		"sealed",
+		"notes",
+		"evidence",
+		"record",
+		"scores",
+		"panel"
+	]);
+	AnswerRefused = class extends Error {};
+}));
+
+// examples/voice.ts
+function told(e) {
+	if (isOwn(e)) return e.message;
+	const code = e?.cause?.code;
+	if (e instanceof TypeError && e.message === "fetch failed") return `no answer${typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? ` (${code})` : ""}`;
+	const name = nameOf(e);
+	return `an unexpected fault in this tool${/^[A-Za-z]{1,40}$/.test(name) ? ` (${name})` : ""}; nothing more was sent`;
+}
+function oneVoice(program) {
+	if (installed) return;
+	installed = true;
+	for (const stream of [process.stdout, process.stderr]) {
+		const write = stream.write.bind(stream);
+		stream.write = ((chunk, ...rest) => write(typeof chunk === "string" ? visible(chunk) : chunk instanceof Uint8Array ? visible(Buffer.from(chunk).toString("utf8")) : chunk, ...rest));
+	}
+	const stop = (e) => {
+		const words = wordsIn(e);
+		process.stderr.write(`${words ? `${words}\n` : ""}${program}: ${told(e)}\n`, () => process.exit(1));
+	};
+	process.on("uncaughtException", stop);
+	process.on("unhandledRejection", stop);
+}
+var OWN, nameOf, isOwn, UNSEEN, visible, installed;
+var init_voice = __esmMin((() => {
+	init_answers();
+	OWN = /* @__PURE__ */ new Set([
+		"Error",
+		"Advice",
+		"AnswerRefused",
+		"Failed",
+		"FaucetLimited",
+		"FilesNotAdded",
+		"LockHeld",
+		"MappingError",
+		"NoAnswer",
+		"QuoteBusy",
+		"QuoteFailed",
+		"QuoteRefused",
+		"Refusal",
+		"Refused",
+		"ReportNotConverted",
+		"RevocationUnreadable",
+		"SaltNotAdded",
+		"Stop",
+		"Unavailable",
+		"UsageError",
+		"Waits",
+		"WrongCall",
+		"WrongScope",
+		"WrongWorkspace"
+	]);
+	nameOf = (e) => String(e?.constructor?.name ?? "").replace(/\$\d+$/, "");
+	isOwn = (e) => e instanceof Error && OWN.has(nameOf(e));
+	UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu;
+	visible = (text) => text.replace(UNSEEN, (c) => [...Array(c.length).keys()].map((i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""));
+	installed = false;
 }));
 
 // examples/deployments.ts
@@ -945,10 +1335,9 @@ function envDeploymentPin(d, o = {}) {
 	};
 	throw new Refusal(`HOLDBACK_DEPLOYMENT names chain ${printableText(d.chainId, 20)} and rules contract ${printableText(d.rules)}, not the built-in Sepolia deployment: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only. Unset HOLDBACK_DEPLOYMENT`);
 }
-/** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
 function knownPins(o = {}) {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
-	const fromEnv = env ? envDeploymentPin(JSON.parse(env), o) : null;
+	const fromEnv = env ? envDeploymentPin(deploymentIn(env), o) : null;
 	return [
 		{
 			domain: configuredDomain(),
@@ -1854,7 +2243,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
+var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, deploymentIn, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
 	init_terms_schema();
@@ -1880,6 +2269,13 @@ var init_verify = __esmMin((() => {
 			...SIMCHAIN_DOMAIN,
 			...contract ? { verifyingContract: contract } : {}
 		};
+	};
+	deploymentIn = (text) => {
+		try {
+			return JSON.parse(text);
+		} catch {
+			throw new Refusal("HOLDBACK_DEPLOYMENT is not JSON: set it to the text of a deployment file");
+		}
 	};
 	MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
 	ERC3009 = [
@@ -2396,7 +2792,7 @@ async function readTokenHeader(account, domain, x) {
 		signature: await account.signTypedData(typedOf("ReadToken", unsigned, domain))
 	})))}`;
 }
-var DEAL_KEY_TYPES, b64, bytes, refusal, sha, DECLINED, CALL_ATTEMPTS, CALL_BACKOFF_MS, NOT_RETRIED, neverSent, networkError, Agent;
+var DEAL_KEY_TYPES, b64, bytes, refusal, sha, DECLINED, CALL_ATTEMPTS, CALL_BACKOFF_MS, NOT_RETRIED, neverSent, networkError, NoAnswer, Agent;
 var init_agent = __esmMin((() => {
 	init_answers();
 	init_verify();
@@ -2445,6 +2841,7 @@ var init_agent = __esmMin((() => {
 		const own = cause?.message && !/^(ERR_TLS_|ERR_SSL_|HPE_)|CERT/.test(cause.code ?? "");
 		return `${e?.message ?? String(e)}${own ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ""}` : cause?.code ? ` (${cause.code})` : ""}`;
 	};
+	NoAnswer = class extends TypeError {};
 	Agent = class Agent {
 		account;
 		operators;
@@ -2469,6 +2866,7 @@ var init_agent = __esmMin((() => {
 				...extra
 			};
 			if (method === "POST" && !path.startsWith("/v1/prepare/")) headers["idempotency-key"] = crypto.randomUUID();
+			const route = routeOf(method, path);
 			const init = {
 				method,
 				headers,
@@ -2478,14 +2876,14 @@ var init_agent = __esmMin((() => {
 			for (let attempt = 1; !res; attempt++) try {
 				res = await fetch(`${api}${path}`, init);
 			} catch (e) {
-				if (attempt >= 3 || neverSent(e)) throw new TypeError(`${method} ${path} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? "try" : "tries"} (${networkError(e)})`, { cause: e });
+				if (attempt >= 3 || neverSent(e)) throw new NoAnswer(`${method} ${path.split("?")[0]} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? "try" : "tries"} (${networkError(e)})`, { cause: e });
 				await new Promise((r) => setTimeout(r, CALL_BACKOFF_MS * attempt));
 			}
 			const out = await res.json().catch(() => void 0);
 			const at = `${method} ${path.split("?")[0]}`, who = new URL(String(api)).host;
 			if (!res.ok) throw refusedBy(who, at, res.status, out);
 			if (out === void 0 || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
-			return out;
+			return takeIn(route, out, who);
 		}
 		sources() {
 			const byOrigin = /* @__PURE__ */ new Map();
@@ -2803,7 +3201,7 @@ var init_agent = __esmMin((() => {
 			const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e) => e.type === "delivery.submitted").at(-1)?.payload ?? null);
 			if (!recorded) throw new Error(`no delivery recorded for ${id} yet`);
 			const res = await fetch(recorded.ciphertext.uri);
-			if (!res.ok) throw new Error(`could not fetch the ciphertext at ${recorded.ciphertext.uri}`);
+			if (!res.ok) throw new Error(`could not fetch the ciphertext the operators name (status ${res.status})`);
 			return {
 				terms,
 				delivery,
@@ -2881,7 +3279,7 @@ var init_agent = __esmMin((() => {
 			if (!m.scope.roles.includes(want.role) || m.scope.maxPerCommitment.token !== want.price.token || BigInt(m.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) throw new Error("the certifying agent's mandate does not cover this role and price");
 		}
 		async operatorAddress(api = this.operators[0]) {
-			return (await (await fetch(`${api}/.well-known/holdback.json`)).json()).receiptSigner.toLowerCase();
+			return (await this.call("GET", "/.well-known/holdback.json", void 0, api)).receiptSigner.toLowerCase();
 		}
 		async readToken(id, api = this.operators[0], ttlSec = 300) {
 			return readTokenHeader(this.account, this.domain, {
@@ -3099,7 +3497,7 @@ async function fetchRead(api, path, refused, authorization) {
 	try {
 		url = readUrl(api, path);
 	} catch (e) {
-		refused?.push(`${path.split("?")[0].slice(0, 120)} not read: ${e.message}`);
+		refused?.push(`${path.split("?")[0].slice(0, 120)} not read: ${told(e)}`);
 		return null;
 	}
 	let last = null;
@@ -3127,7 +3525,7 @@ async function get(api, path, refused, authorization) {
 	try {
 		return {
 			status: res.status,
-			body: res.ok ? await res.json() : null
+			body: res.ok ? takeIn(routeOf("GET", path), await res.json(), new URL(api).host) : null
 		};
 	} catch {
 		refused?.push(`${path.split("?")[0]} answered ${res.status} with a body that is not JSON`);
@@ -3774,6 +4172,8 @@ async function main(argv) {
 }
 var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, RECEIPT_TYPES, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
 var init_deal_record = __esmMin((() => {
+	init_voice();
+	init_answers();
 	init_agent();
 	init_entry();
 	init_help();
@@ -3829,7 +4229,7 @@ var init_deal_record = __esmMin((() => {
 	refusedStatus = (s) => s === 429 || s >= 500;
 	READ_PATH = /^\/(?:\.well-known\/holdback\.json|v1\/[A-Za-z0-9._:/-]+(?:\?[A-Za-z0-9._:=&-]+)?)$/;
 	if (isMain(import.meta.url, "deal-record")) main(process.argv.slice(2)).then((code) => process.exit(code), (e) => {
-		process.stderr.write(`deal-record: ${e instanceof Error ? e.message : String(e)}\n`);
+		process.stderr.write(`deal-record: ${told(e)}\n`);
 		process.exit(2);
 	});
 }));
@@ -4331,17 +4731,21 @@ var init_buyer_signer = __esmMin((() => {
 			this.#saved.commitmentId = id;
 		}
 		async #answers(sources, path) {
-			return (await Promise.all(sources.map(async (api) => {
+			const refused = [];
+			const answered = (await Promise.all(sources.map(async (api) => {
 				try {
 					const res = await fetch(`${api}${path}`, { signal: AbortSignal.timeout(15e3) });
 					return res.ok ? {
 						api,
-						body: await res.json()
+						body: takeIn(routeOf("GET", path), await res.json(), new URL(api).host)
 					} : null;
-				} catch {
+				} catch (e) {
+					if (e instanceof AnswerRefused) refused.push(e);
 					return null;
 				}
 			}))).filter((a) => a !== null);
+			if (answered.length === 0 && refused.length > 0) throw refused[0];
+			return answered;
 		}
 		async #agreed(sources, path, pick, again = false, all = false) {
 			const answers = await this.#answers(sources, path);
@@ -4407,6 +4811,7 @@ var init_buyer_signer = __esmMin((() => {
 			}
 			if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
 			const q = await res.json().catch(() => null);
+			if (res.ok && q !== null) takeIn("quote", q, u.host);
 			if (!res.ok || q === null) {
 				const words = theirWords(`The seller at ${u.host}`, q?.detail);
 				if (words) this.#log(words);
@@ -4470,6 +4875,7 @@ var init_buyer_signer = __esmMin((() => {
 				body: JSON.stringify(body)
 			});
 			const out = await res.json().catch(() => null);
+			if (res.ok && out !== null) takeIn("POST /v1/faucet", out, new URL(agent.operators[0]).host);
 			if (res.status === 429) {
 				const header = res.headers.get("retry-after") ?? "", sec = /^[0-9]{1,9}$/.test(header) ? Number(header) : Number.isSafeInteger(out?.retryAfterSec) && out.retryAfterSec >= 0 ? out.retryAfterSec : null;
 				throw new FaucetLimited(sec);
@@ -4632,9 +5038,9 @@ var init_buyer_signer = __esmMin((() => {
 				if (typeof given === "string") {
 					const res = await fetch(given, { signal: AbortSignal.timeout(15e3) });
 					if (!res.ok) throw new Error(`the seller's defaults at ${new URL(given).origin}${new URL(given).pathname.slice(0, 120)} answered ${res.status}`);
-					given = await res.json().catch(() => {
+					given = takeIn("defaults", await res.json().catch(() => {
 						throw new Error(`the seller's defaults at ${new URL(String(options.defaults)).host} are not JSON`);
-					});
+					}), new URL(given).host);
 				}
 				defaults = fillWith(defaultsOf(given), this.#saved.scope);
 			}
@@ -5172,6 +5578,7 @@ var init_buyer_signer = __esmMin((() => {
 var pay_from_wallet_exports = /* @__PURE__ */ __exportAll({});
 var args$1, flag, fee, sim, command, a, b, c, d, out, expect$1, usage$1;
 var init_pay_from_wallet = __esmMin((async () => {
+	init_voice();
 	init_buyer_signer();
 	init_help();
 	init_verify();
@@ -5248,7 +5655,7 @@ var init_pay_from_wallet = __esmMin((async () => {
 			process.exitCode = 2;
 		}
 	} catch (e) {
-		console.error(printable(e.message));
+		console.error(printable(told(e)));
 		process.exitCode = e instanceof Refusal ? 3 : 1;
 	}
 }));
@@ -5439,14 +5846,15 @@ var init_deal_files = __esmMin((() => {
 // examples/buy-with-signer.ts
 var buy_with_signer_exports = /* @__PURE__ */ __exportAll({});
 function tellOnce(ended = true) {
-	return told ??= tellRelease(ended).catch(() => void 0);
+	return releaseTold ??= tellRelease(ended).catch(() => void 0);
 }
 async function tellRelease(ended) {
 	const line = await releaseNotice(list ?? readList(), async () => ended && !process.exitCode && (await openDeals(store, expect())).length === 0);
 	if (line) console.error(printable(line));
 }
-var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, records, expect, sh, approveOf, finish, told, readList, list, testFunds, pay;
+var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, records, expect, sh, approveOf, finish, releaseTold, readList, list, testFunds, pay;
 var init_buy_with_signer = __esmMin((async () => {
+	init_voice();
 	init_help();
 	init_deal_files();
 	init_buyer_signer();
@@ -5547,7 +5955,7 @@ var init_buy_with_signer = __esmMin((async () => {
 		const deals = third ? [await loadKeys(store, third, expect())] : await openDeals(store, expect());
 		if (deals.length === 0) console.error(printable(`No open deal in ${store}: no funded deal there is waiting for its outcome. To follow a deal again, or to open late work with --delivery, name it: ${command$1("buy-with-signer", import.meta.url)} resume ${sh(store)} <commitment ID>`));
 		const failed = (await Promise.allSettled(deals.map(finish))).filter((r) => r.status === "rejected");
-		for (const f of failed) say({ error: String(f.reason?.message ?? f.reason) });
+		for (const f of failed) say({ error: told(f.reason) });
 		process.exitCode = failed.length > 0 ? 1 : 0;
 	} else if (first === "approve") {
 		if (!/^0x[0-9a-fA-F]{64}$/.test(third ?? "") || !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`approve takes <key store directory> <commitment ID> <the most you pay, base units>\n${usage}`);
@@ -5630,6 +6038,8 @@ var init_buy_with_signer = __esmMin((async () => {
 }));
 
 // site/buy-entry.mjs
+init_voice();
+oneVoice("buy.mjs");
 const SUBCOMMANDS = {
 	pay: "pay-from-wallet",
 	record: "deal-record"
