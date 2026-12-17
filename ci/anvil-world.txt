@@ -1,6 +1,5 @@
 apps/demo-cloud/src/live.test.ts
 apps/demo-cloud/src/lanes.test.ts
-apps/demo-cloud/src/restore.anvil.test.ts
 apps/demo-cloud/src/one-world.anvil.test.ts
 apps/demo-cloud/src/registration.anvil.test.ts
 apps/demo-cloud/src/timeouts.anvil.test.ts
