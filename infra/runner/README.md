@@ -361,7 +361,7 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 
 - **The verifier:** a vendor's verifier runs only inside the macOS sandbox. On the server the runner reports "not run". It changes nothing paid.
 - **The machine itself:** the heartbeat runs on the server, so it cannot report the server being off. Only the outside watch can (step 8), and only once its two lines are set. They are set on this server: the watcher read it as `up` on 2026-12-17. crow#1151 tracks the drill and the other server.
-- **The live service while this server is off:** the outside watch says that the server is silent, and nothing reads the two API servers until it is back. The smallest check that closes this is a hosted uptime check, outside Cloudflare and this server's provider, that sends a `GET` to both discovery addresses every few minutes (`HEAD` answers 404). It needs an account, so it waits for Rafa.
+- **The live service while this server is off:** the outside watch says that the server is silent, and nothing reads the two API servers until it is back. The smallest check that closes this is one more step in the outside watch: while this server is silent, it reads both discovery addresses itself with a `GET` (`HEAD` answers 404) and says the result in its message. It is not built.
 - **A live service that answers but has fallen behind the chain:** no public address shows it (`docs/operations.md`, "When the live service does not answer").
 - **A silent socket:** the heartbeat reads the Slack app's own log lines. A connection that dies without a close, and so without a log line, goes unseen until Slack's next reconnect.
 - **One copy only:** run one Slack app per bot token.
