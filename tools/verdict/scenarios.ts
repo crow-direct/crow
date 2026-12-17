@@ -261,6 +261,29 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     look.ran(await checked(p, 'http://127.0.0.1:9', 'other.md'), 1, 'wrong file: check says it could not verify');
     return look.found;
   }],
+  ["the service's own caps: the fifth file of the day from one client, then the next day", async (ctx) => {
+    const look = new Look();
+    const own = await new Service({ caps: 'service' }).start();
+    try {
+      const root = ctx.root;
+      const files = Array.from({ length: 5 }, (_, i) => new Person(root, `cap${++n}`, { 'request.json': request(), 'work.md': `${WORK}File ${i + 1}.\n` }));
+      for (const [i, p] of files.slice(0, 4).entries()) look.ran(await p.run(ALONE, own.url), 0, `file ${i + 1} of the day`);
+      const fifth = files[4]!;
+      const r = await fifth.run(ALONE, own.url);
+      stopsToRunAgain(look, r, 'the fifth file');
+      const midnight = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1)).toISOString().slice(0, 10);
+      look.that(new RegExp(`after ${midnight} 00:00:0\\d UTC \\(in \\d+ seconds\\)`).test(flat(r)), `the fifth file: says the next attempt is possible after ${midnight} 00:00 UTC, in seconds`);
+      look.that(/No attempt was used: the file is still attempt 1 of 3/.test(flat(r)), 'the fifth file: says no attempt was used');
+      const terms = fifth.read('terms.json');
+      own.offsetMs = Date.parse(`${midnight}T00:00:05Z`) - Date.now();
+      const next = await fifth.run(printed(r), own.url);
+      look.ran(next, 0, 'the next day: the command it printed');
+      look.that(fifth.read('terms.json') === terms && JSON.parse(fifth.read(fifth.verdicts()[0]!)).verdict.attempt === 1, 'the next day: the same signed terms, attempt 1');
+    } finally {
+      await own.close();
+    }
+    return look.found;
+  }],
   ['a valid rejection exits 0 and says so', async (ctx) => {
     const look = new Look();
     const p = me(ctx, { 'work.md': FAILING });
@@ -283,6 +306,7 @@ export async function rehearse(args: string[] = []): Promise<number> {
     if (r.code !== 0) throw new Error(`the first verdict did not finish: ${r.out}`);
     const ctx: Ctx = { service, root, perVerdict: service.judges.calls - before };
     console.log(`Verdict rehearsal: site/verdict.mjs as built, against Crow's demo world in this process, with stand-in judges (${ctx.perVerdict} judge calls a verdict). Nothing leaves this computer.`);
+    console.log(Service.capsLine());
     for (const [name, run] of SCENARIOS) {
       if (only && !name.includes(only)) continue;
       const t0 = Date.now();

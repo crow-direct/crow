@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { markedFake, markerFake } from '../../apps/adjudicator/dist/index.js';
 import { MemoryStorage, PublicWorld } from '../../apps/demo-cloud/dist/index.js';
+import { DEFAULT_LIVE_VERDICT_CALLS_PER_DAY } from '../../apps/demo-cloud/dist/judges.js';
+import { DEFAULT_DAILY_CAPS } from '../../apps/demo-cloud/dist/limits.js';
 import type { JudgeProvider } from '../../packages/judgment/dist/index.js';
 
 export const BUILT = fileURLToPath(new URL('../../site/verdict.mjs', import.meta.url));
@@ -21,6 +23,8 @@ export const REQUEST = {
 };
 export const WORK = '# Summary\n\nWe decided to ship on Friday.\n';
 export const FAILING = '# Summary\n\nFAIL-ME: we decided nothing.\n';
+
+const RAISED = { work: 1000, requests: 1000, all: 100_000, callsPerDay: 1000 } as const;
 
 export type Kind = 'discovery' | 'terms' | 'work' | 'read' | 'other';
 export type Fault = { kind: Kind; nth?: number } & ({ do: 'lose-reply' | 'lose-request' } | { do: '429'; retryAfterSec: number } | { do: 'hook'; run: () => void | Promise<void> });
@@ -60,11 +64,17 @@ export class Service {
   #ticking = false;
   #loop: Promise<void> = Promise.resolve();
 
-  readonly env: Record<string, string>;
+  readonly caps: 'raised' | 'service';
   readonly callsPerDay: number;
-  constructor(env: Record<string, string> = {}, callsPerDay = 1000) {
-    this.env = env;
-    this.callsPerDay = callsPerDay;
+  offsetMs = 0;
+  constructor(o: { caps?: 'raised' | 'service' } = {}) {
+    this.caps = o.caps ?? 'raised';
+    this.callsPerDay = this.caps === 'service' ? DEFAULT_LIVE_VERDICT_CALLS_PER_DAY : RAISED.callsPerDay;
+  }
+
+  static capsLine(): string {
+    const d = DEFAULT_DAILY_CAPS;
+    return `The service allows each client ${d.verdictWork} files and ${d.verdicts} verdict requests a day (UTC), and ${DEFAULT_LIVE_VERDICT_CALLS_PER_DAY} judge calls a day for everyone. This local world raises them to ${RAISED.work.toLocaleString('en-US')} files, ${RAISED.requests.toLocaleString('en-US')} requests and ${RAISED.callsPerDay.toLocaleString('en-US')} judge calls, here only, so that the runs in a row are not stopped by the quota; one scenario runs with the service's own caps.`;
   }
 
   async start(): Promise<this> {
@@ -79,7 +89,8 @@ export class Service {
     const generation = ++this.#generation;
     this.world = await PublicWorld.open({
       storage: this.storage,
-      env: { VERDICTS_PER_CLIENT_PER_DAY: '1000', VERDICT_WORK_PER_CLIENT_PER_DAY: '1000', VERDICTS_PER_DAY: '100000', ...this.env },
+      env: this.caps === 'service' ? {} : { VERDICTS_PER_CLIENT_PER_DAY: String(RAISED.requests), VERDICT_WORK_PER_CLIENT_PER_DAY: String(RAISED.work), VERDICTS_PER_DAY: String(RAISED.all) },
+      now: () => Date.now() + this.offsetMs,
       judgeProvider: this.judges.provider(() => this.#hanging.has(generation)),
       verdictCallsPerDay: callsPerDay,
     });
