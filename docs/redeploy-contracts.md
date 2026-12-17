@@ -278,6 +278,14 @@ A stranger can still open a deal between this check and step 6; step 6.4 looks f
 
 **Who:** Rafa, or a session on his word for this step.
 
+**First allow the new world.** On a real network, the operators refuse to open a world without stored data, so that a lost world never comes back as a new one (crow#1337). Add one variable to `vars` in `$W/apps/demo-cloud/wrangler.op1.jsonc`, and commit it on the cutover branch:
+
+```jsonc
+"NEW_WORLD": "<the record's rules address> until <a UTC time at most 48 hours ahead, such as 2026-12-18T12:00:00Z>"
+```
+
+It counts only for that rules address and only until that time, so it cannot open a lost world later. Remove the line in the next pull request. Without it both nodes answer 500 and say so, and the deploy script rolls back.
+
 1. **Deploy:** `CROW_DEPLOY_UNMERGED=$(git -C $W rev-parse HEAD) pnpm -C $W demo-cloud:deploy`. In a second terminal, `pnpm -C $W exec wrangler tail holdback-op1 --format json`. The script runs its pre-flight, the deal guard, both uploads, waits until both nodes' discovery names the deployed commit, then runs one smoke deal; on a failure after an upload it rolls both operators back by itself.
    - **The deal guard's count** must equal the deals left behind in step 1, normally 0. Its pass is not the quiet's proof: it checks policies, not worlds. A refusal means an open deal binds a policy the new build dropped: go back to step 1 for that deal; never set `HOLDBACK_DEPLOY_WITHDRAWN` for a world change.
    - Save the record line it prints.

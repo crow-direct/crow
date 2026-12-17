@@ -872,6 +872,8 @@ export class Adjudicator {
       this.#judged.set(key, judged);
     } else if (judged.record.deliveryHash !== deliveryHash(task.delivery)) {
       return err(problem('invalid_state', `this adjudicator judged delivery ${judged.record.deliveryHash} for this commitment, role and attempt; the task now carries ${deliveryHash(task.delivery)}, and it never judges an attempt twice`));
+    } else if (judged.record.panel.ran && judged.record.panel.seed !== pre.value.seed) {
+      return err(problem('invalid_state', `this adjudicator's panel judged this commitment, role and attempt under another panel seed than this turn names, and it never judges an attempt twice; nothing signed`));
     }
     const keptFirst = await this.#keep(key, judged);
     if (keptFirst) return err(keptFirst);

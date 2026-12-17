@@ -701,7 +701,7 @@ export class Operator {
       const r = await this.withinQuota(subject, () => this.relay(ctx, op, notices));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
-    });
+    }, undefined, commitmentIdOf(op));
   }
 
   private async refusePartyAppeal(ctx: Ctx, id: Hex32, raw: unknown, dryRun: boolean, budget: number): Promise<void> {
@@ -922,7 +922,7 @@ export class Operator {
     }
   }
 
-  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>, about?: Hex32): Promise<void> {
+  private async idempotent(ctx: Ctx, raw: unknown, handler: (key: string) => Promise<StoredResponse>, about?: Hex32, step?: Hex32): Promise<void> {
     const key = ctx.req.headers['idempotency-key'];
     if (typeof key !== 'string' || key.length < 1 || key.length > 255) fail('invalid_terms', 'mutating requests need an Idempotency-Key header (1 to 255 characters)', { field: 'Idempotency-Key' });
     const k = key as string;
@@ -933,7 +933,7 @@ export class Operator {
         if (e instanceof HttpProblem) return this.problemResponse(ctx, e.problem, e.headers);
         throw e;
       }
-    }, about);
+    }, about, step);
     if (outcome.kind === 'conflict') fail('idempotency_conflict', `Idempotency-Key ${k} was used with another request`);
     if (outcome.kind === 'gone') goneProblem(outcome.gone);
     const response = (outcome as Extract<typeof outcome, { response: StoredResponse }>).response;
@@ -1025,6 +1025,10 @@ export class Operator {
     this.refuseDeleted(sealed.id);
     this.disclosures.set(sealed.id, { level, disclosed });
     return this.ok(this.projection(sealed));
+  }
+
+  reopen(id: Hex32): void {
+    this.idempotency.reopen(id);
   }
 
   forget(id: Hex32, state: string): Array<{ kind: 'terms_body' | 'cached_response'; sha256: Sha256 }> {
