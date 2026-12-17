@@ -168,11 +168,9 @@ contract CureHandler is CureBase {
                 }
             }
         } catch {
-            if (timely) {
-                timelyCureRefused++;
-                _flag("a timely cure was refused");
-            }
-            revert Refused();
+            if (!timely) revert Refused();
+            timelyCureRefused++;
+            _flag("a timely cure was refused");
         }
     }
 
@@ -219,11 +217,9 @@ contract CureHandler is CureBase {
             }
             _close(id, before);
         } catch {
-            if (open && rules.returnedOf(id, rules.deliveryHashOf(id))) {
-                deadlineMoved++;
-                _flag("an accept of a returned delivery was refused before deliverBy");
-            }
-            revert Refused();
+            if (!(open && rules.returnedOf(id, rules.deliveryHashOf(id)))) revert Refused();
+            deadlineMoved++;
+            _flag("an accept of a returned delivery was refused before deliverBy");
         }
     }
 
@@ -256,11 +252,9 @@ contract CureHandler is CureBase {
             }
             _close(id, before);
         } catch {
-            if (current && before == IHoldbackRules.Stage.Held && block.timestamp < _pi(t).authorizationExpiry) {
-                currentSettleRefused++;
-                _flag("a settlement naming the posted delivery was refused in Held");
-            }
-            revert Refused();
+            if (!(current && before == IHoldbackRules.Stage.Held && block.timestamp < _pi(t).authorizationExpiry)) revert Refused();
+            currentSettleRefused++;
+            _flag("a settlement naming the posted delivery was refused in Held");
         }
     }
 
@@ -277,11 +271,9 @@ contract CureHandler is CureBase {
             }
             _close(id, before);
         } catch {
-            if (due) {
-                reclaimMismatch++;
-                _flag("a due reclaim of a Held deal was refused");
-            }
-            revert Refused();
+            if (!due) revert Refused();
+            reclaimMismatch++;
+            _flag("a due reclaim of a Held deal was refused");
         }
     }
 
@@ -290,11 +282,9 @@ contract CureHandler is CureBase {
         bool due = _stage(id) == IHoldbackRules.Stage.Delivered && block.timestamp >= t.timing.judgeBy;
         try rules.triggerFallback(t) {}
         catch {
-            if (due) {
-                deadlineMoved++;
-                _flag("triggerFallback refused when due");
-            }
-            revert Refused();
+            if (!due) revert Refused();
+            deadlineMoved++;
+            _flag("triggerFallback refused when due");
         }
     }
 
