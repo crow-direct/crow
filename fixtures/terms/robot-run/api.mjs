@@ -1,6 +1,6 @@
 // api.mjs: answers the seller adapter for one run with files. Change the price. It listens on this machine only.
 import { createServer } from 'node:http';
-const PRICE = '25000000'; // base units: 25.00 tUSDC
+const PRICE = '5000000'; // base units: 5.00 tUSDC
 const operator = (process.env.HOLDBACK_OPERATORS ?? 'https://api.crow.direct').split(',')[0];
 const token = (await (await fetch(`${operator}/.well-known/holdback.json`)).json()).demo.token.id;
 createServer((req, res) => {
