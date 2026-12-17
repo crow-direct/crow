@@ -185,6 +185,7 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     expect(r.chainId).toBe(31337);
     expect(r.beaconMarginSec).toBe(29);
     expect(r.appliesCure).toBe(true);
+    expect(r.appliesCancel).toBe(true);
     expect(r.deployedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     expect(r.expiryMarginSec).toBe(86_400);
     expect(r.contracts.HoldbackRules.args).toEqual([r.escrow, r.erc3009Collector, '86400', r.beacon, r.token.address, '29']);

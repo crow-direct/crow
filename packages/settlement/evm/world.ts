@@ -59,6 +59,7 @@ export class EvmWorld implements EvmChain {
   readonly expiryMargin = EXPIRY_MARGIN;
   readonly beaconMarginSec: number;
   readonly appliesCure: boolean;
+  readonly appliesCancel: boolean;
   private snapshotId: Hex | null = null;
 
   private constructor(
@@ -74,6 +75,7 @@ export class EvmWorld implements EvmChain {
   ) {
     this.beaconMarginSec = beaconMarginSec;
     this.appliesCure = abis.rules.some((e) => 'name' in e && e.name === 'curesOf');
+    this.appliesCancel = abis.rules.some((e) => 'name' in e && e.name === 'cancel');
   }
 
   static async start(

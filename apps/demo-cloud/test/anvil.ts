@@ -45,7 +45,7 @@ export function deploymentOf(anvil: EvmWorld): DeploymentFile {
     rules: d.rules,
     beacon: d.beacon,
     expiryMarginSec: Number(anvil.expiryMargin),
-    appliesCure: anvil.appliesCure,
+    appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel,
   };
 }
 

@@ -39,6 +39,35 @@ export interface DeploymentFile {
   expiryMarginSec?: number;
   beaconMarginSec?: number;
   appliesCure?: boolean;
+  appliesCancel?: boolean;
+}
+
+type AbiParam = { type: string; components?: readonly AbiParam[] };
+function zeroOf(p: AbiParam): unknown {
+  const fixed = /^(.*)\[(\d*)\]$/.exec(p.type);
+  if (fixed) return fixed[2] === '' ? [] : Array.from({ length: Number(fixed[2]) }, () => zeroOf({ ...p, type: fixed[1]! }));
+  if (p.type === 'tuple') return Object.fromEntries((p.components ?? []).map((c) => [(c as { name?: string }).name ?? '', zeroOf(c)]));
+  if (p.type === 'bool') return false;
+  if (p.type === 'address') return `0x${'00'.repeat(20)}`;
+  if (p.type === 'string') return '';
+  if (p.type === 'bytes') return '0x';
+  const n = /^bytes(\d+)$/.exec(p.type);
+  if (n) return `0x${'00'.repeat(Number(n[1]))}`;
+  return 0n;
+}
+
+export async function cancelDispatches(client: Pick<PublicClient, 'call'>, rules: Address, abi: Abis['rules']): Promise<boolean> {
+  const fn = abi.find((e) => e.type === 'function' && 'name' in e && e.name === 'cancel') as { inputs: readonly AbiParam[] } | undefined;
+  if (!fn) return false;
+  const data = encodeFunctionData({ abi, functionName: 'cancel', args: fn.inputs.map(zeroOf) } as Parameters<typeof encodeFunctionData>[0]);
+  try {
+    // eslint-disable-next-line no-restricted-syntax -- read before any write: whether the deployed contract has cancel is fixed at deployment.
+    await client.call({ to: rules, data });
+    return true;
+  } catch (e) {
+    const out = revertData(e);
+    return out !== undefined && out.length >= 10;
+  }
 }
 
 export function domainMismatch(onChain: { name: string; version: string }, want: Pick<HoldbackDomain, 'name' | 'version'>): string | null {
@@ -158,6 +187,7 @@ export class LiveChain implements EvmChain {
   readonly expiryMargin: bigint;
   readonly beaconMarginSec: number;
   readonly appliesCure: boolean;
+  readonly appliesCancel: boolean;
   private laneGas: { floor: bigint; topUp: bigint } | undefined;
   readonly lanes: readonly PrivateKeyAccount[];
   private readonly keys: readonly Hex[];
@@ -197,6 +227,9 @@ export class LiveChain implements EvmChain {
     this.beaconMarginSec = beaconMargin;
     if (o.deployment.appliesCure !== undefined && typeof o.deployment.appliesCure !== 'boolean') throw new RangeError(`the deployment file's appliesCure must be true or false, got ${JSON.stringify(o.deployment.appliesCure)}`);
     this.appliesCure = o.deployment.appliesCure ?? false;
+    if (o.deployment.appliesCancel !== undefined && typeof o.deployment.appliesCancel !== 'boolean') throw new RangeError(`the deployment file's appliesCancel must be true or false, got ${JSON.stringify(o.deployment.appliesCancel)}`);
+    this.appliesCancel = o.deployment.appliesCancel ?? false;
+    if (this.appliesCancel && !LIVE_ABIS.rules.some((e) => 'name' in e && e.name === 'cancel')) throw new RangeError("the deployment file says appliesCancel true, but this node's rules ABI has no cancel");
     this.keys = [o.relayerKey, ...Array.from({ length: DEAL_LANES }, (_, i) => laneKey(o.relayerKey, i + 1))];
     this.lanes = this.keys.map((k) => privateKeyToAccount(k));
     this.maxFee = parseGwei(String(o.maxFeeGwei ?? 20));
@@ -263,6 +296,8 @@ export class LiveChain implements EvmChain {
         () => false,
       );
     if (cures !== this.appliesCure) throw new RangeError(`the rules contract ${cures ? 'applies' : 'does not apply'} cure, and the deployment file says appliesCure ${String(this.appliesCure)}: every cure would split this node's book from the chain (crow#982)`);
+    const cancels = await cancelDispatches(this.publicClient, this.deployment.rules, this.abis.rules);
+    if (cancels !== this.appliesCancel) throw new RangeError(`the rules contract ${cancels ? 'applies' : 'does not apply'} the seller's cancel, and the deployment file says appliesCancel ${String(this.appliesCancel)}: ${cancels ? "every cancel would split this node's book from the chain" : 'every cancel this node relays would revert'} (crow#1159)`);
   }
 
   floor(): bigint {

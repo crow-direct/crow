@@ -64,6 +64,7 @@ export interface EvmChain {
   readonly expiryMargin: bigint;
   readonly beaconMarginSec: number;
   readonly appliesCure?: boolean;
+  readonly appliesCancel?: boolean;
   readonly tokenDomain: { name: string; version: string };
   simulate(tx: { from: Address; to: Address; data: Hex; overrides?: ReadonlyArray<{ address: Address; code: Hex }> }, at?: number): Promise<void>;
   callAt?(tx: CheckCall, at: number): Promise<Hex>;

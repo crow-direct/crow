@@ -3,10 +3,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { holdbackDomain, type Hex32 } from '@holdback/core';
-import { decodeFunctionData, encodeFunctionResult, getAddress, keccak256, parseTransaction, stringToBytes, type Hex } from 'viem';
+import { decodeFunctionData, encodeErrorResult, encodeFunctionResult, getAddress, keccak256, parseTransaction, stringToBytes, type Hex } from 'viem';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LaneRow, RelayNote } from './chain.js';
-import { ACCEPTED_TOKENS, domainMismatch, laneOf, LIVE_ABIS, LiveChain, tokenMismatch, type DeploymentFile, type LaneStore } from './live.js';
+import { ACCEPTED_TOKENS, cancelDispatches, domainMismatch, laneOf, LIVE_ABIS, LiveChain, tokenMismatch, type DeploymentFile, type LaneStore } from './live.js';
 import { anvilAvailable, EvmWorld } from './world.js';
 
 const RULES = '0x00000000000000000000000000000000000000a1';
@@ -28,6 +28,7 @@ const deployment: DeploymentFile = {
 let onChain = { name: 'Holdback', version: '0.6' };
 let onChainMargin = 0n;
 let onChainCures = false;
+let onChainCancels = false;
 let stubChainId = 31337;
 let onChainToken: string = deployment.token.address;
 const noCode = new Set<string>();
@@ -45,6 +46,7 @@ function answer(method: string, params: unknown[]): unknown {
     if (functionName === 'EXPIRY_MARGIN') return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: 86_400n });
     if (functionName === 'BEACON_MARGIN') return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: onChainMargin });
     if (functionName === 'curesOf' && onChainCures) return encodeFunctionResult({ abi: LIVE_ABIS.rules, functionName, result: 0 });
+    if (functionName === 'cancel') throw Object.assign(new Error('execution reverted'), { code: 3, data: onChainCancels ? encodeErrorResult({ abi: LIVE_ABIS.rules, errorName: 'WrongStage', args: [0] }) : '0x' });
   }
   throw new Error(`the stub does not answer ${method}`);
 }
@@ -61,7 +63,8 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
         try {
           return { jsonrpc: '2.0', id: r.id, result: answer(r.method, r.params ?? []) };
         } catch (e) {
-          return { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: (e as Error).message } };
+          const x = e as Error & { code?: number; data?: Hex };
+          return { jsonrpc: '2.0', id: r.id, error: { code: x.code ?? -32601, message: x.message, ...(x.data === undefined ? {} : { data: x.data }) } };
         }
       };
       const out = Array.isArray(body) ? body.map(one) : one(body as { id: number; method: string; params?: unknown[] });
@@ -97,6 +100,19 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
     } finally {
       onChainCures = false;
     }
+  });
+
+  it("refuses a deployment file whose cancel flag is not the contract's: a contract without cancel would revert every cancel relayed (crow#1159)", async () => {
+    onChain = { name: 'Holdback', version: holdbackDomain(31337).version };
+    try {
+      await expect(new LiveChain({ deployment: { ...deployment, appliesCancel: true }, rpcUrls: [rpc], relayerKey: RELAYER }).verify()).rejects.toThrow(/does not apply the seller's cancel, and the deployment file says appliesCancel true: every cancel this node relays would revert/);
+      onChainCancels = true;
+      await expect(chainOf().verify()).rejects.toThrow(/applies the seller's cancel, and the deployment file says appliesCancel false/);
+      await expect(new LiveChain({ deployment: { ...deployment, appliesCancel: true }, rpcUrls: [rpc], relayerKey: RELAYER }).verify()).resolves.toBeUndefined();
+    } finally {
+      onChainCancels = false;
+    }
+    expect(() => new LiveChain({ deployment: { ...deployment, appliesCancel: 'yes' as never }, rpcUrls: [rpc], relayerKey: RELAYER })).toThrow(/appliesCancel must be true or false/);
   });
 
   it("refuses a deployment file whose beacon margin is not the contract's", async () => {
@@ -268,6 +284,7 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
       appliesCure: anvil.appliesCure,
+      appliesCancel: anvil.appliesCancel,
     };
     for (const lane of (await chainOf()).lanes) await anvil.rpc('anvil_setBalance', [lane.address, '0x56bc75e2d63100000']);
   }, 60_000);
@@ -277,6 +294,14 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
   afterEach(async () => {
     await anvil.rpc('anvil_dropAllTransactions', []);
     await anvil.rpc('evm_setAutomine', [true]);
+  });
+
+  it("reads cancel from the deployed rules contract, a contract without it answers no, and verify passes with appliesCancel true (crow#1159)", async () => {
+    expect(anvil.appliesCancel).toBe(true);
+    expect(await cancelDispatches(anvil.publicClient, deployment.rules as Hex, LIVE_ABIS.rules)).toBe(true);
+    expect(await cancelDispatches(anvil.publicClient, deployment.beacon as Hex, LIVE_ABIS.rules)).toBe(false);
+    await expect((await chainOf()).verify()).resolves.toBeUndefined();
+    await expect(new LiveChain({ deployment: { ...deployment, appliesCancel: false }, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER }).verify()).rejects.toThrow(/applies the seller's cancel, and the deployment file says appliesCancel false/);
   });
 
   it('writes the row before the broadcast, keeps it after the receipt, and deletes it only when released', async () => {
