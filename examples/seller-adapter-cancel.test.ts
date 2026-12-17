@@ -1,4 +1,6 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isAddressEqual, recoverTypedDataAddress, type Hex } from 'viem';
@@ -12,6 +14,7 @@ import { cancelledIn, cancelTyped } from './cancel.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const KEY = 'cancel-test-credential-7d1a';
 const READY = 'cancel-ready-credential-2f9b';
+const CANCEL = 'cancel-only-credential-5e81';
 const WS = 'ws-alpha';
 const SCOPE = { target: 'vault-core', depth: 2 };
 const SCOPE_RULES = { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } };
@@ -46,15 +49,20 @@ afterEach(async () => {
   stub = undefined;
 });
 
-async function adapter(o: Partial<JobStubOptions>, ready = true, operators: string[] = world.info.operators, cancelOnRefusal?: boolean) {
-  stub = await startJobStub({ key: KEY, readsUntilComplete: 1, workspaces: true, ...o });
+let opts: JobStubOptions;
+type CancelConfig = { onRefusal?: boolean; afterSec?: number; env?: string } | null;
+async function adapter(o: Partial<JobStubOptions>, ready = true, operators: string[] = world.info.operators, cancelConfig: CancelConfig = {}) {
+  opts = { key: KEY, readsUntilComplete: 1, workspaces: true, ...o };
+  stub = await startJobStub(opts);
   const dir = mkdtempSync(join(tmpdir(), 't503-'));
   writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE));
   const file = join(dir, 'seller.json');
-  const redelivery = ready ? { refetchEverySec: 0, readyAuth: { kind: 'bearer', env: 'READY_CREDENTIALS' }, ...(cancelOnRefusal === undefined ? {} : { cancelOnRefusal }) } : { refetchEverySec: 0, ...(cancelOnRefusal === undefined ? {} : { cancelOnRefusal }) };
-  writeFileSync(file, JSON.stringify({ port: 0, pollMs: 50, journal: join(dir, 'journal.json'), template: 'template.json', scope: SCOPE_RULES, redelivery, sellerApi: api(stub.base) }));
+  const redelivery = ready ? { refetchEverySec: 0, readyAuth: { kind: 'bearer', env: 'READY_CREDENTIALS' } } : { refetchEverySec: 0 };
+  const { env: cancelEnv, ...cancelRest } = cancelConfig ?? {};
+  const cancelBlock = cancelConfig === null ? {} : { cancel: { auth: { kind: 'bearer', env: cancelEnv ?? 'CANCEL_CREDENTIALS' }, ...cancelRest } };
+  writeFileSync(file, JSON.stringify({ port: 0, pollMs: 50, journal: join(dir, 'journal.json'), template: 'template.json', scope: SCOPE_RULES, redelivery, ...cancelBlock, sellerApi: api(stub.base) }));
   const lines: string[] = [];
-  const running = await startSellerAdapter({ ...loadConfig(file), log: (l) => lines.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: operators.join(','), JOBS_API_KEY: KEY, ...(ready ? { READY_CREDENTIALS: READY } : {}) });
+  const running = await startSellerAdapter({ ...loadConfig(file), log: (l) => lines.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: operators.join(','), JOBS_API_KEY: KEY, CANCEL_CREDENTIALS: CANCEL, ...(ready ? { READY_CREDENTIALS: READY } : {}) });
   adapters.push(running);
   return { running, lines };
 }
@@ -76,19 +84,39 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, timeout
 const dealOf = (a: RunningAdapter, id: Hex) => a.deals().find((d) => d.id === id);
 async function cancel(a: RunningAdapter, id: Hex, o: { credential?: string | null; method?: string; body?: string } = {}): Promise<Response> {
   for (let tries = 0; ; tries++) {
-    const res = await fetch(`${a.url}/deals/${id}/cancel`, { method: o.method ?? 'POST', headers: o.credential === null ? {} : { authorization: `Bearer ${o.credential ?? READY}` }, ...(o.body === undefined ? {} : { body: o.body }) });
+    const res = await fetch(`${a.url}/deals/${id}/cancel`, { method: o.method ?? 'POST', headers: o.credential === null ? {} : { authorization: `Bearer ${o.credential ?? CANCEL}` }, ...(o.body === undefined ? {} : { body: o.body }) });
     if (res.status !== 409 || tries === 50) return res;
     const b = (await res.clone().json().catch(() => null)) as J;
     if (b?.type !== 'deal_busy') return res;
     await new Promise((r) => setTimeout(r, 100));
   }
 }
-async function heldAndRefused(label = 'buyer-1', cancelOnRefusal?: boolean) {
-  const made = await adapter({ notesStatus: 500 }, true, world.info.operators, cancelOnRefusal);
+async function heldAndRefused(label = 'buyer-1', cancelConfig: CancelConfig = {}, stubbed: Partial<JobStubOptions> = { notesStatus: 500 }, operators: string[] = world.info.operators) {
+  const made = await adapter(stubbed, true, operators, cancelConfig);
   const { buyer, id, terms } = await quote(made.running, label);
   await buyer.agreeAndFund(terms, 2_100_000_000n);
   await until('the refusal', () => ['refused', 'closed'].includes(dealOf(made.running, id)?.stage ?? ''));
   return { ...made, buyer, id, terms };
+}
+async function slowCancelProxy(target: string, delayMs: number): Promise<{ url: string; close: () => void }> {
+  const t = new URL(target);
+  const srv = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const go = () => {
+        const f = httpRequest({ host: t.hostname, port: t.port, path: req.url, method: req.method, headers: { ...req.headers, host: t.host } }, (r) => {
+          res.writeHead(r.statusCode ?? 502, r.headers);
+          r.pipe(res);
+        });
+        f.end(Buffer.concat(chunks));
+      };
+      if (req.method === 'POST' && /\/cancel$/.test(req.url ?? '')) setTimeout(go, delayMs);
+      else go();
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => srv.close() };
 }
 const events = async (buyer: Agent, id: Hex) => (await buyer.call('GET', `/v1/commitments/${id}/events?limit=200`)).items as J[];
 
@@ -122,30 +150,83 @@ describe("POST /deals/<id>/cancel: the seller's cancel (ADR-0073, crow#1159)", (
     expect(r3.status).toBe(400);
   }, 60_000);
 
-  it('takes the ready credential, POST only, and a deal it holds', async () => {
+  it('takes only its own cancel credential, not the ready one, and is not served without one', async () => {
     const { running, id } = await heldAndRefused('buyer-2');
     expect((await cancel(running, id, { credential: null })).status).toBe(401);
-    expect((await cancel(running, id, { credential: 'not-the-credential' })).status).toBe(401);
+    expect((await cancel(running, id, { credential: READY })).status).toBe(401);
     expect((await cancel(running, id, { method: 'GET' })).status).toBe(405);
     expect((await cancel(running, `0x${'ab'.repeat(32)}` as Hex)).status).toBe(404);
     expect(dealOf(running, id)?.stage).toBe('refused');
+    await expect(adapter({}, true, world.info.operators, { env: 'READY_CREDENTIALS' })).rejects.toThrow(/cancel.auth must name its own variable/);
+    const without = await adapter({}, true, world.info.operators, null);
+    expect((await cancel(without.running, id, { credential: READY })).status).toBe(404);
   }, 60_000);
 
-  it('cancels on its own when the seller\'s checks refuse the work only where cancelOnRefusal is true; by default the deal waits for a fixed report', async () => {
-    const off = await heldAndRefused('buyer-1');
-    expect(dealOf(off.running, off.id)?.stage).toBe('refused');
-    expect((await off.buyer.trusted(`/v1/commitments/${off.id}`, (x) => x.escrowState))).toBe('Held');
-    await off.running.close();
-    adapters.splice(adapters.indexOf(off.running), 1);
-    await stub?.close();
-    stub = undefined;
-    const on = await heldAndRefused('buyer-2', true);
-    await until('the cancel', () => dealOf(on.running, on.id)?.stage === 'closed');
-    expect(await on.buyer.trusted(`/v1/commitments/${on.id}`, (x) => x.escrowState)).toBe('Refunded');
-    expect(cancelledIn(await events(on.buyer, on.id))?.reason).toContain('[checks-cannot-pass]');
+  it('signs no delivery while its own cancel is on its way: the cancel lands 1.5 s later and the deal ends Refunded (attack review of crow#1350)', async () => {
+    const proxies = await Promise.all(world.info.operators.map((o) => slowCancelProxy(o, 1500)));
+    try {
+      const { running, buyer, id } = await heldAndRefused('buyer-1', {}, { notesStatus: 500 }, proxies.map((p) => p.url));
+      delete opts.notesStatus;
+      const asked = cancel(running, id);
+      await new Promise((r) => setTimeout(r, 50));
+      const ready = await fetch(`${running.url}/deals/${id}/ready`, { method: 'POST', headers: { authorization: `Bearer ${READY}` } });
+      const c = await asked;
+      expect(c.status, JSON.stringify(await c.clone().json())).toBe(200);
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(ready.status).toBe(202);
+      expect(dealOf(running, id)).toMatchObject({ stage: 'closed' });
+      expect(dealOf(running, id)?.signedDelivery).toBeUndefined();
+      const types = (await events(buyer, id)).map((e) => e.type);
+      expect(types).toContain('settlement.cancelled');
+      expect(types).not.toContain('delivery.submitted');
+    } finally {
+      for (const p of proxies) p.close();
+    }
   }, 90_000);
 
-  it('refuses cancelOnRefusal without a ready credential: a person must be able to see and stop it', async () => {
-    await expect(adapter({}, false, world.info.operators, true)).rejects.toThrow(/cancelOnRefusal needs redelivery.readyAuth/);
+  it("cancel.onRefusal: when the seller's checks refuse the work it waits afterSec, says how to stop it, then cancels with checks-cannot-pass", async () => {
+    const { running, buyer, id, lines } = await heldAndRefused('buyer-1', { onRefusal: true, afterSec: 3 }, { notesBody: [] });
+    const at = dealOf(running, id)?.cancelAt;
+    expect(at).toBeDefined();
+    expect(lines.join('\n')).toContain(`To stop it: DELETE /deals/${id}/cancel with a cancel credential`);
+    expect(await buyer.trusted(`/v1/commitments/${id}`, (x) => x.escrowState)).toBe('Held');
+    await until('the cancel', () => dealOf(running, id)?.stage === 'closed', 20_000);
+    expect(await buyer.trusted(`/v1/commitments/${id}`, (x) => x.escrowState)).toBe('Refunded');
+    expect(cancelledIn(await events(buyer, id))?.reason).toContain('[checks-cannot-pass]');
+  }, 90_000);
+
+  it('cancel.onRefusal: DELETE /deals/<id>/cancel, or a ready signal, stops the wait, and the deal stays Held', async () => {
+    const a = await heldAndRefused('buyer-1', { onRefusal: true, afterSec: 2 }, { notesBody: [] });
+    const del = await cancel(a.running, a.id, { method: 'DELETE' });
+    expect(del.status).toBe(200);
+    expect((await cancel(a.running, a.id, { method: 'DELETE' })).status).toBe(409);
+    const b = await quote(a.running, 'buyer-2');
+    await b.buyer.agreeAndFund(b.terms, 2_100_000_000n);
+    await until('the refusal', () => dealOf(a.running, b.id)?.cancelAt !== undefined);
+    expect((await fetch(`${a.running.url}/deals/${b.id}/ready`, { method: 'POST', headers: { authorization: `Bearer ${READY}` } })).status).toBe(202);
+    await new Promise((r) => setTimeout(r, 3500));
+    for (const d of [a, b]) {
+      expect(dealOf(a.running, d.id)?.cancelAt).toBeUndefined();
+      expect(await d.buyer.trusted(`/v1/commitments/${d.id}`, (x) => x.escrowState)).toBe('Held');
+    }
+    expect(a.lines.join('\n')).toMatch(/the automatic cancel is stopped: the seller asked/);
+    expect(a.lines.join('\n')).toMatch(/the automatic cancel is stopped: the seller says a fixed report is ready/);
+  }, 90_000);
+
+  it("cancel.onRefusal: never on the seller's own outage, such as its API answering 500, and not when the wait would reach deliverBy", async () => {
+    const down = await heldAndRefused('buyer-1', { onRefusal: true, afterSec: 0 });
+    expect(dealOf(down.running, down.id)?.reason?.stage).toBe('files_not_added');
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(dealOf(down.running, down.id)).toMatchObject({ stage: 'refused' });
+    expect(dealOf(down.running, down.id)?.cancelAt).toBeUndefined();
+    expect(await down.buyer.trusted(`/v1/commitments/${down.id}`, (x) => x.escrowState)).toBe('Held');
+    const late = await heldAndRefused('buyer-2', { onRefusal: true, afterSec: 10 ** 9 }, { notesBody: [] });
+    expect(dealOf(late.running, late.id)?.cancelAt).toBeUndefined();
+    expect(late.lines.join('\n')).toMatch(/no automatic cancel, since the wait of 1000000000 s would end within 120 s of deliverBy/);
+  }, 90_000);
+
+  it('refuses a cancel setting that is not whole seconds, or not true or false', async () => {
+    await expect(adapter({}, true, world.info.operators, { afterSec: 1.5 })).rejects.toThrow(/cancel.afterSec must be a whole number/);
+    await expect(adapter({}, true, world.info.operators, { onRefusal: 'yes' as never })).rejects.toThrow(/cancel.onRefusal must be true or false/);
   }, 30_000);
 });

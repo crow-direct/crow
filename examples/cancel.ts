@@ -79,6 +79,7 @@ export interface CancelDeps {
   kept?: SignedCancel;
   stateOf(): Promise<string>;
   sign(m: CancelMessage, reason: ReasonCode | undefined): Promise<SignedCancel>;
+  keep(signed: SignedCancel): void;
   submit(path: string, body: J): Promise<J>;
 }
 
@@ -89,6 +90,8 @@ export class CancelRefused extends Error {
     this.type = type;
   }
 }
+
+export const cancelLive = (s: SignedCancel | undefined, now: number): boolean => !!s && Date.parse(s.message.expiresAt) > now;
 
 export async function cancelDeal(d: CancelDeps): Promise<{ signed: SignedCancel; state: J; again: boolean }> {
   const live = (s: SignedCancel | undefined): s is SignedCancel => !!s && Date.parse(s.message.expiresAt) > d.now + 30_000;
@@ -103,5 +106,6 @@ export async function cancelDeal(d: CancelDeps): Promise<{ signed: SignedCancel;
   const short = Date.parse(m.expiresAt) > d.now && Date.parse(m.expiresAt) <= d.now + (CANCEL_TTL_SEC + 60) * 1000;
   const by = await recoverTypedDataAddress({ ...cancelTyped(m, d.domain), signature: signed.signature }).catch(() => null);
   if (!sameDeal || !short || !by || by.toLowerCase() !== want.seller) throw new CancelRefused('bad_signature', 'the signed cancel is not the one this seller asked for, under its own key, for this deal, with a short expiry: nothing was sent');
+  d.keep(signed);
   return { signed, state: await d.submit(cancelPath(m), { ...m, signature: signed.signature }), again: false };
 }
