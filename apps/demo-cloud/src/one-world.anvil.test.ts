@@ -26,6 +26,7 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
     const timing = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 
     const today = await PublicWorld.open({ storage, env: ENV, live: { chain: chainOf(), beacon: 'sim' }, faucetPerClient: 100, onError });
+    expect((today as unknown as { live: { evm: EvmSettlement } }).live.evm.postDeliveryFirst, 'every operator world posts a delivery before a decision or an accept that would carry it (crow#1159)').toBe(true);
     const demo = await host(today);
     try {
       for (const end = Date.now() + 90_000; !today.ready() && Date.now() < end; ) await sleep(250);

@@ -343,7 +343,6 @@ export class EvmSettlement implements Settlement {
   private readonly relayedAt = new Map<Hex32, number>();
   private relayed: string[] = [];
   deployBudget: DeployBudget = DEFAULT_DEPLOY_BUDGET;
-  postFirst = false;
   private readonly deployedOn = new Map<string, number>();
   private readonly deploying = new Map<string, Promise<void>>();
   private readonly runtimes = new Map<string, Promise<Hex>>();
@@ -353,6 +352,7 @@ export class EvmSettlement implements Settlement {
     readonly world: EvmChain,
     readonly genesis: Genesis,
     private readonly wall?: () => number,
+    readonly postDeliveryFirst = false,
   ) {
     assertSafeChain(world.chainId);
     this.kind = world.clock === 'wall' ? 'testnet' : 'local';
@@ -368,10 +368,9 @@ export class EvmSettlement implements Settlement {
     this.abi = [...abis.rules, ...abis.escrow, ...abis.collector, ...abis.token, ...abis.multicall] as Abi;
   }
 
-  static async create(world: EvmWorld, genesis: Genesis, gasFor: readonly Address[] = [], o: { postFirst?: boolean } = {}): Promise<EvmSettlement> {
+  static async create(world: EvmWorld, genesis: Genesis, gasFor: readonly Address[] = [], o: { postDeliveryFirst?: boolean } = {}): Promise<EvmSettlement> {
     await world.fresh(genesis.simSeed);
-    const s = new EvmSettlement(world, genesis);
-    s.postFirst = o.postFirst ?? false;
+    const s = new EvmSettlement(world, genesis, undefined, o.postDeliveryFirst ?? false);
     for (const m of genesis.mandates) {
       if (!(await verifyMessage(s.domain, { ...m, type: 'Mandate' }, m.principal))) throw new Error(`the mandate for ${m.agent} is not signed by ${m.principal}`);
     }
@@ -381,8 +380,7 @@ export class EvmSettlement implements Settlement {
 
   static async restore(chain: EvmChain, genesis: Genesis, saved: EvmSaved = { books: [], events: [], mandates: [] }, wall: () => number = Date.now): Promise<EvmSettlement> {
     if (chain.clock !== 'wall') throw new RangeError('restore is for a live chain; an anvil world starts fresh with create');
-    const s = new EvmSettlement(chain, genesis, wall);
-    s.postFirst = true;
+    const s = new EvmSettlement(chain, genesis, wall, true);
     for (const m of genesis.mandates) {
       if (!(await verifyMessage(s.domain, { ...m, type: 'Mandate' }, m.principal))) throw new Error(`the mandate for ${m.agent} is not signed by ${m.principal}`);
     }
@@ -969,7 +967,7 @@ export class EvmSettlement implements Settlement {
       case 'early_accept': {
         const m = s.message;
         const book = this.bookOf(m.commitmentId);
-        if (this.postFirst && this.carrying(book)) await this.postCarried(book, m.commitmentId, this.carrying(book)!, options, dryRun, 'an early accept');
+        if (this.postDeliveryFirst && this.carrying(book)) await this.postCarried(book, m.commitmentId, this.carrying(book)!, options, dryRun, 'an early accept');
         const carry = this.carrying(book);
         const d = carry ?? book.delivery ?? refuse('invalid_state', 'no delivery was relayed through this adapter; the early accept carries it on chain');
         if (!dryRun) await this.check(m, book.state.terms.buyer, 'EarlyAccept', this.signerCheck());
@@ -995,7 +993,7 @@ export class EvmSettlement implements Settlement {
         const why = decisionFieldsProblem(m, book.state.kind === 'Escalated');
         if (why) refuse('invalid_terms', why);
         const carry = this.carrying(book);
-        if (carry && (m.outcome !== 'accept' || this.postFirst)) return this.postThenDecide(book, m, carry, options, dryRun);
+        if (carry && (m.outcome !== 'accept' || this.postDeliveryFirst)) return this.postThenDecide(book, m, carry, options, dryRun);
         await this.decide(book, m, carry, options, dryRun);
         return m.commitmentId;
       }
