@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, panelSeed, rulebookHash, signMessage, wholeSecond, type Club, type Decision, type Hex32, type Mandate, type SettlementEvent } from '@holdback/core';
 import { keccak256, parseTransaction, sha256, stringToBytes, toHex, type Address, type Hex } from 'viem';
 import { foundry } from 'viem/chains';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { revertData, revertName } from './errors.js';
 import { ContractRefused, EvmSettlement, type Book } from './evm-settlement.js';
 import { LiveChain } from './live.js';
@@ -164,6 +164,13 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
   let x: Setup;
   beforeAll(async () => { x = await setup({ receiptTimeoutMs: 1_500 }); }, 120_000);
   afterAll(async () => { await x?.anvil.stop(); });
+  afterEach(() => void Object.assign(x.chain, { fees: null }));
+  const priced = async () => {
+    const { baseFeePerGas } = await x.anvil.publicClient.getBlock();
+    Object.assign(x.chain, { fees: { at: Date.now() + 3_600_000, base: 2n * baseFeePerGas! + 1_000_000_000n, tip: 1_000_000n } });
+  };
+  const lostHash = (s: EvmSettlement, deal: EvmDeal) => stepsOf(s, deal).at(-1)!.tx;
+  const triedHashes = (s: EvmSettlement, deal: EvmDeal) => stepsOf(s, deal).at(-1)!.sent?.hashes ?? [];
 
   async function lostDelivery(tag: string) {
     const s = await restore(x);
@@ -185,9 +192,11 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
 
   it('attack.late.between: it lands between two tries; it is found, not sent again, and not counted as failed', async () => {
     const { s, deal, sync, used, at } = await lostDelivery('late-between');
+    await priced();
     const node = swallow();
     expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
     node.end();
+    expect(triedHashes(s, deal)).not.toContain(lostHash(s, deal));
     await x.anvil.rpc('eth_sendRawTransaction', [node.raws[0]]);
     await sleep(700);
     expect(await why(s.resend(deal.id))).toBe('sent 1');
@@ -198,8 +207,10 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
 
   it('attack.late.waiting: it sits in the node through two tries and a restart; one transaction is sent in all, and it lands once', async () => {
     const { s, deal, used, at, from } = await lostDelivery('late-waiting');
+    await priced();
     const again = await held(async () => {
       expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+      expect(triedHashes(s, deal)).not.toContain(lostHash(s, deal));
       const { books, events } = s.drain();
       const b = await restore(x, { books: new Map(books), events });
       expect(await why(b.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
@@ -209,6 +220,20 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
     await sleep(700);
     expect(await why(again.resend(deal.id))).toBe('sent 1');
     expect([await used(), (await s.stage(deal.id)).stage, stepsOf(again, deal).at(-1)!.reverts]).toEqual([at + 1, 'Delivered', undefined]);
+  }, 120_000);
+
+  it('attack.late.same: the resend is priced as the lost transaction was, so it is the same transaction; once it lands nothing more is sent, and the step counts as found', async () => {
+    await priced();
+    const { s, deal, sync, used, at } = await lostDelivery('late-same');
+    await held(async () => {
+      expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+      expect(triedHashes(s, deal)).toEqual([lostHash(s, deal)]);
+    });
+    await sleep(700);
+    expect(await why(s.resend(deal.id))).toBe('sent 0');
+    expect([await used(), (await s.stage(deal.id)).stage, stepsOf(s, deal).at(-1)!.reverts]).toEqual([at + 1, 'Delivered', undefined]);
+    await sync.pass();
+    expect([sync.suspected(), (await s.state(deal.id))!.escrowState]).toEqual([0, 'Delivered']);
   }, 120_000);
 
   it('attack.late.fee: gas went up while the first try was lost; the same place in the lane is used again with a higher fee, and it lands', async () => {
@@ -257,6 +282,7 @@ describe.skipIf(!ready)(`attack.place: another deal on a lane where a transactio
   let x: Setup;
   beforeAll(async () => { x = await setup({ rebroadcastMs: 800, receiptTimeoutMs: 25_000 }); }, 120_000);
   afterAll(async () => { await x?.anvil.stop(); });
+  afterEach(() => void Object.assign(x.chain, { fees: null }));
   const paused = async <T>(f: () => Promise<T>): Promise<T> => (x.anvil as unknown as { miner: { paused<U>(f: () => Promise<U>): Promise<U> } }).miner.paused(f);
   const used = (a: Address) => x.anvil.publicClient.getTransactionCount({ address: a });
   const GAS_UP = toHex(8_000_000_000n);
@@ -333,6 +359,8 @@ describe.skipIf(!ready)(`attack.place: another deal on a lane where a transactio
     ['the other call lands, but its broadcast is repeated and answered "nonce too low"', 'repeated'],
   ] as const)("attack.place.race: another deal's call meets the old transaction: %s; it lands once", async (_, how) => {
     const { s, deal, other, lane, stages, at } = await twoDeals(`place-race-${how}`);
+    const { baseFeePerGas } = await x.anvil.publicClient.getBlock();
+    Object.assign(x.chain, { fees: { at: Date.now() + 3_600_000, base: 2n * baseFeePerGas! + 1_000_000_000n, tip: 1_000_000n } });
     const pc = x.chain.publicClient;
     const honest = pc.sendRawTransaction;
     const kept: Hex[] = [];
@@ -340,6 +368,8 @@ describe.skipIf(!ready)(`attack.place: another deal on a lane where a transactio
     const end = brief({ waitMs: 500 });
     expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
     end();
+    Object.assign(x.chain, { fees: null });
+    expect(stepsOf(s, deal).at(-1)!.sent!.hashes).not.toContain(stepsOf(s, deal).at(-1)!.tx);
     const landed = async () => { while ((await used(lane)) === at) await sleep(50); await sleep(300); };
     let first = true;
     Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => {
