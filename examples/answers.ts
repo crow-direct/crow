@@ -79,7 +79,7 @@ export const refusedBy = (who: string, call: string, status: number, body: unkno
 
 export const OPERATOR_ROUTES: readonly string[] = [
   'GET /.well-known/holdback.json', 'GET /v1/status', 'GET /v1/openapi.json',
-  'POST /v1/prepare/offer', 'POST /v1/prepare/agree-and-fund', 'POST /v1/prepare/delivery', 'POST /v1/prepare/early-accept', 'POST /v1/prepare/appeal', 'POST /v1/prepare/settlement',
+  'POST /v1/prepare/offer', 'POST /v1/prepare/agree-and-fund', 'POST /v1/prepare/delivery', 'POST /v1/prepare/early-accept', 'POST /v1/prepare/settlement',
   'POST /v1/ciphertext', 'GET /v1/ciphertext/{ciphertextId}', 'GET /v1/balances/{address}', 'POST /v1/faucet', 'POST /v1/feedback', 'GET /v1/feedback/{feedbackId}',
   'GET /v1/clubs/{clubId}', 'GET /v1/clubs/{clubId}/members/{principal}', 'GET /v1/agents/{address}', 'GET /v1/commitments', 'POST /v1/commitments', 'POST /v1/holds',
   'GET /v1/commitments/{commitmentId}', 'GET /v1/commitments/{commitmentId}/terms', 'GET /v1/commitments/{commitmentId}/recipients',

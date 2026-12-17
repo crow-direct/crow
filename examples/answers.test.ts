@@ -10,6 +10,10 @@ const resolved = (r: R): R => (r.$ref ? spec.components.responses[r.$ref.split('
 const MARK = 'ZQX the signed list moved to evil.example';
 const METHODS = ['get', 'post', 'put', 'delete', 'patch'];
 
+const operationOf = (route: string): string => {
+  const [m, path] = route.split(' ') as [string, string];
+  return String((spec.paths[path]?.[m.toLowerCase()] as { operationId?: unknown } | undefined)?.operationId);
+};
 const apiRoutes = (): string[] => Object.entries(spec.paths).flatMap(([path, ops]) => Object.entries(ops).filter(([m, op]) => METHODS.includes(m) && !Object.entries(op.responses ?? {}).some(([code, r]) => code.startsWith('2') && resolved(r).content?.['text/plain'])).map(([m]) => `${m.toUpperCase()} ${path}`));
 
 type Field = { at: string[]; arrays: boolean[] };
@@ -40,8 +44,10 @@ const eventPayloads = Object.values(eventSchema.$defs).flatMap((d) => Object.key
 const fieldsOfRoute = (route: string): Field[] => [...fieldsOf(responseSchema(route)), ...(/\/events$/.test(route) ? eventPayloads : [])];
 
 describe('the route table', () => {
-  it('names every call of the API, and no other, except the plain-text page for readers', () => {
-    expect([...OPERATOR_ROUTES].sort()).toEqual(apiRoutes().sort());
+  it('names every call of the API, and no other, except the plain-text page for readers and the party appeal phase one cut (ADR-0072)', () => {
+    const api = apiRoutes();
+    expect(OPERATOR_ROUTES.filter((r) => !api.includes(r))).toEqual([]);
+    expect(api.filter((r) => !OPERATOR_ROUTES.includes(r)).map(operationOf)).toEqual(['prepareAppeal']);
   });
 
   it('refuses a call it has no rule for, before anything is sent', () => {

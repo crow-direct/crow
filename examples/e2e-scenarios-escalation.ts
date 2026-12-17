@@ -1,6 +1,6 @@
 import { keccak256, parseAbi, toBytes, type Hex } from 'viem';
 import { STAGES } from './e2e-chain.ts';
-import { buyerKeys, buyerOpens, delta, deliver, eventsOf, finish, fund, get, logsOf, openDeal, reason, retry, short, shortWindows, sleep, trigger, until, waitPast, type Deal, type Run } from './e2e-run.ts';
+import { buyerKeys, buyerOpens, delta, deliver, eventsOf, finish, fund, get, logsOf, openDeal, retry, short, shortWindows, sleep, trigger, until, waitPast, type Deal, type Run } from './e2e-run.ts';
 import { checksLine, judgment, lc, paidCheck, PRICE, requires, RUBRIC, settledChecks, TRANSLATION, type J, type Scenario } from './e2e-scenario-kit.ts';
 
 export const NOTES = { kind: 'dataset', description: 'notes.csv, one row per customer with the account notes', format: 'text/csv' };
@@ -170,7 +170,7 @@ async function decidedOnAppeal(r: Run): Promise<void> {
   r.note(scripted ? 'the appeal panel was scripted (no model ran): the live budget was spent or the keys are missing' : `the appeal panel ran ${members.length} live models`);
   // A party appeal is not in phase one, nor on SimChain (crow-spec ADR-0072): the operators refuse its prepare.
   const appellant = outcome === 'accept' ? deal.buyer : deal.seller;
-  const later = await appellant.call('POST', '/v1/prepare/appeal', { commitmentId: deal.id, appellant: appellant.address }).then(() => 'accepted', (e: Error) => reason(e));
+  const later = await fetch(`${appellant.operators[0]}/v1/prepare/appeal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: deal.id, appellant: appellant.address }) }).then(async (res) => (res.ok ? 'accepted' : `${res.status} ${await res.text()}`));
   r.check('a later appeal is refused (invalid_state)', /invalid_state/.test(later), later);
   if (outcome === 'accept') r.check('the buyer opens the work with its released key', await buyerOpens(r, deal, FRENCH_SOFT_HYPHENS), 'decrypted, sha256 checked against the delivery');
   await finish(r, deal);
