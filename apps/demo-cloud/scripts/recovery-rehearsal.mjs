@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, request as plain } from 'node:http';
+import { request as secure } from 'node:https';
 import { fileURLToPath } from 'node:url';
 
 const WORKER = 'crow-recovery-rehearsal';
@@ -70,13 +71,15 @@ check((await judges()) !== own, 'everything stored was deleted, and the service 
 await backTo(full);
 check((await judges()) === own && (await known(late)), 'the history outlives a full deletion: the old judges and both grants are back');
 
-const relay = createServer(async (req, res) => {
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const { host: _h, connection: _c, 'content-length': _l, ...headers } = req.headers; // eslint-disable-line @typescript-eslint/no-unused-vars
-  const r = await fetch(`${new URL(url).origin}/${req.url.replace(/^\/+/, '')}`, { method: req.method, headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
-  res.writeHead(r.status, Object.fromEntries([...r.headers].filter(([k]) => !['content-length', 'content-encoding', 'transfer-encoding'].includes(k))));
-  res.end(Buffer.from(await r.arrayBuffer()));
+const target = new URL(url);
+const send = target.protocol === 'https:' ? secure : plain;
+const relay = createServer((req, res) => {
+  const onward = send({ hostname: target.hostname, port: target.port, method: req.method, path: req.url, headers: { ...req.headers, host: target.host } }, (r) => {
+    res.writeHead(r.statusCode, r.headers);
+    r.pipe(res);
+  });
+  onward.on('error', () => res.writeHead(502).end());
+  req.pipe(onward);
 });
 await new Promise((ok) => relay.listen(0, '127.0.0.1', ok));
 let out = '';
