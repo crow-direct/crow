@@ -180,11 +180,6 @@ library HoldbackTypes {
         bytes sellerSignature;
     }
 
-    /// @notice The seller's Cancel (ADR-0073): it gives up its claim before any delivery. The message also names the
-    ///         commitment and the seller, which the contract takes from the terms, so a signature over another
-    ///         commitment or another seller fails.
-    /// @dev `reasonCode`: why, at most 32 bytes, zero for none; signed only, public and the seller's own words, so a
-    ///      reader treats it as untrusted data. `expiresAt`: it applies only before it. `nonce`: signed only.
     struct Cancel {
         bytes32 reasonCode;
         bytes32 nonce;
@@ -383,7 +378,6 @@ library HoldbackTypes {
         );
     }
 
-    /// @notice The struct hash of the seller's Cancel of commitment `id`: the `cancelHash` that `Cancelled` carries.
     function cancelHash(bytes32 id, address seller, Cancel calldata m) internal pure returns (bytes32) {
         return keccak256(abi.encode(CANCEL_TYPEHASH, id, seller, m.reasonCode, m.nonce, m.expiresAt));
     }

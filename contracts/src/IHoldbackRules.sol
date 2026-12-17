@@ -491,7 +491,9 @@ interface IHoldbackRules {
     ///      - `BadSignature` when the signature is not the terms' seller's over this commitment.
     ///      Emits `Cancelled`, then `Refunded`.
     /// @param t The deal's settlement view.
-    /// @param m The seller's signed cancel.
+    /// @param m The seller's signed Cancel. The signed message also names the commitment and the seller, which the
+    ///        contract takes from `t`. `reasonCode`: why, at most 32 bytes, zero for none; settlement never reads it, and
+    ///        a reader treats it as untrusted data. `nonce`: signed only.
     function cancel(H.Terms calldata t, H.Cancel calldata m) external;
 
     /// @notice Applies the signed decision of the adjudicator whose turn it is: the primary in Delivered before
