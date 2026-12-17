@@ -339,7 +339,10 @@ function mustBeCurrent(t: VerdictTerms, judge: Judge, now: number): void {
 const all = (io: Io, lines: readonly string[]) => lines.forEach((l) => io.say(l));
 const quoted = (argv: readonly string[]) => `${ME} ${argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(' ')}`;
 const again = (argv: readonly string[]) => `${quoted(argv.filter((a) => a !== '--yes'))} --yes`;
-const same = () => quoted(trace.argv);
+const same = () => {
+  const [name, , file] = trace.argv;
+  return name === 'alone' && file !== undefined && existsSync('terms.json') ? quoted(['send', 'terms.json', file, '--yes']) : quoted(trace.argv);
+};
 function readCommand(): string {
   const [name, a, b] = trace.argv.filter((x) => x !== '--yes');
   return name === 'read' ? same() : quoted(['read', name === 'alone' ? 'terms.json' : (a ?? 'terms.json'), ...(b ? [b] : [])]);
@@ -406,8 +409,8 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
   }
   const mine = wait !== undefined && view.verdicts.some((v) => v.work.workSha256 === wait);
   if (view.state === 'judging') throw new Stop(`no verdict yet: the judges are still reading. Read it later with this command, which sends nothing`, EXIT.again, readCommand());
-  if (wait !== undefined && !mine && view.problem) throw new Stop(`the file was not judged: ${plain(view.problem, 300)}. ${usedLine(view)}. Run the same command again: it sends the same file under the same signed terms`, EXIT.again, same());
-  if (wait !== undefined && !mine) throw new Stop(`the service is not judging the file any more, and holds no verdict for it: it may have restarted while the judges read it. ${usedLine(view)}. Run the same command again: it sends the same file under the same signed terms, and the judges read it again from the start, with new judge calls`, EXIT.again, same());
+  if (wait !== undefined && !mine && view.problem) throw new Stop(`the file was not judged: ${plain(view.problem, 300)}. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms`, EXIT.again, same());
+  if (wait !== undefined && !mine) throw new Stop(`the service is not judging the file any more, and holds no verdict for it: it may have restarted while the judges read it. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms, and the judges read it again from the start, with new judge calls`, EXIT.again, same());
   if (view.verdicts.length === 0) throw new Stop(`the seller has not sent the file yet. Run the same command again after the seller runs "${ME} send"`, EXIT.again, same());
   let failed = false;
   let open = work === undefined;
@@ -650,7 +653,7 @@ function stopped(e: unknown): number {
       say(`${attempt}. The service takes more only after ${utc(at)}, and these terms end at ${trace.workBy}: new work needs new terms.`);
       return EXIT.refused;
     }
-    say(`${attempt}. The same command sends the same signed terms and the same file. Run it again after ${utc(at)} (in ${trace.retryAfterSec ?? 60} seconds)${trace.workBy ? `, before the terms end at ${trace.workBy}` : ''}:`);
+    say(`${attempt}. The command below sends the same signed terms and the same file. Run it after ${utc(at)} (in ${trace.retryAfterSec ?? 60} seconds)${trace.workBy ? `, before the terms end at ${trace.workBy}` : ''}:`);
     say(`   ${same()}`);
     return EXIT.again;
   }
@@ -660,7 +663,9 @@ function stopped(e: unknown): number {
     return e.code;
   }
   say(`verdict.mjs: could not finish: ${plain((e as Error)?.message, 300)}. The service did not answer, or its answer was lost on the way.`);
-  say(`Nothing is lost. The same command reads what the service holds before it sends anything, so it never starts a second attempt for the same file. Run it again:`);
+  say('Nothing is lost. The command below reads what the service holds before it sends anything, so it never starts a second attempt for the same file.');
+  if (trace.argv[0] !== 'read' && existsSync('terms.json')) say(`To read only, sending nothing: ${readCommand()}`);
+  say('To go on:');
   say(`   ${same()}`);
   return EXIT.again;
 }

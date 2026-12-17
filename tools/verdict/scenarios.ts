@@ -31,6 +31,7 @@ class Look {
 
 const ALONE = ['alone', 'request.json', 'work.md', '--yes'];
 const lastLine = (r: Ran) => r.out.trim().split('\n').at(-1) ?? '';
+const printed = (r: Ran) => lastLine(r).trim().replace(/^node verdict\.mjs /, '').split(' ');
 const flat = (r: Ran) => r.out.replace(/\s+/g, ' ');
 const sameSignatures = (s: Service, from: number) => new Set(s.seen.slice(from).filter((x) => x.signatures !== undefined).map((x) => JSON.stringify(x.signatures))).size <= 1;
 const shas = (s: Service, from: number) => [...new Set(s.seen.slice(from).flatMap((x) => (x.workSha256 ? [x.workSha256] : [])))];
@@ -107,7 +108,7 @@ async function lostReply(ctx: Ctx, look: Look, kind: Kind, how: 'lose-reply' | '
   const r = await p.run(ALONE, ctx.service.url);
   ctx.service.arm();
   stopsToRunAgain(look, r, label);
-  await recovers(ctx, look, p, ALONE, { from, calls, label, ...(kind === 'work' && how === 'lose-reply' ? { workPostsOnRerun: 0 } : {}) });
+  await recovers(ctx, look, p, printed(r), { from, calls, label, ...(kind === 'work' && how === 'lose-reply' ? { workPostsOnRerun: 0 } : {}) });
 }
 
 export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = [
@@ -130,7 +131,7 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     const r = await seller.run(send, ctx.service.url);
     ctx.service.arm();
     stopsToRunAgain(look, r, `send, ${kind} lost`);
-    await recovers(ctx, look, seller, send, { from, calls, label: `send, ${kind} lost` });
+    await recovers(ctx, look, seller, printed(r), { from, calls, label: `send, ${kind} lost` });
     return look.found;
   }]),
   ['two people: 429 on the work, then the seller is killed while it waits, then send again', async (ctx) => {
@@ -167,14 +168,14 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     const r = await seller.run(send, ctx.service.url);
     ctx.service.arm();
     stopsToRunAgain(look, r, 'send');
-    await recovers(ctx, look, seller, send, { from, calls, label: 'send', workPostsOnRerun: 0 });
+    await recovers(ctx, look, seller, printed(r), { from, calls, label: 'send', workPostsOnRerun: 0 });
     seller.give('work.md', buyer);
     ctx.service.arm({ kind: 'read', do: 'lose-reply' });
     const b = await buyer.run(['read', 'terms.json', 'work.md'], ctx.service.url);
     ctx.service.arm();
     stopsToRunAgain(look, b, 'read');
-    const again = await buyer.run(['read', 'terms.json', 'work.md'], ctx.service.url);
-    look.ran(again, 0, 'read: run again');
+    const again = await buyer.run(printed(b), ctx.service.url);
+    look.ran(again, 0, 'read: the command it printed');
     look.that(again.out.includes('THIS VERDICT CHECKS OUT'), 'read: the buyer\'s verdict checks out');
     return look.found;
   }],
@@ -188,7 +189,7 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     stopsToRunAgain(look, r, '429');
     look.that(/120 seconds|\b\d{2}:\d{2}(:\d{2})? UTC/.test(flat(r)), '429: says when to try again');
     look.that(/attempt 1 of 3/.test(flat(r)) && /no attempt was used/i.test(flat(r)), '429: says no attempt was used, and that the file is still attempt 1 of 3');
-    await recovers(ctx, look, p, ALONE, { from, calls, label: '429' });
+    await recovers(ctx, look, p, printed(r), { from, calls, label: '429' });
     return look.found;
   }],
   ['429 from the daily limit on judge calls, then the next day', async (ctx) => {
@@ -200,7 +201,7 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     stopsToRunAgain(look, r, 'judge limit');
     look.that(/\b\d{2}:\d{2}(:\d{2})? UTC|00:00 UTC/.test(flat(r)), 'judge limit: says when to try again');
     await ctx.service.restart();
-    await recovers(ctx, look, p, ALONE, { from, calls, label: 'judge limit' });
+    await recovers(ctx, look, p, printed(r), { from, calls, label: 'judge limit' });
     return look.found;
   }],
   ['429, then the file changes before the same command runs again', async (ctx) => {
@@ -243,8 +244,8 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     stopsToRunAgain(look, r, 'restart');
     look.that(r.ms < 30_000, `restart: the tool stopped within 30 s (${Math.round(r.ms / 1000)} s)`);
     const calls = ctx.service.judges.calls;
-    const again = await p.run(ALONE, ctx.service.url);
-    look.ran(again, 0, 'restart: the same command run again');
+    const again = await p.run(printed(r), ctx.service.url);
+    look.ran(again, 0, 'restart: the command it printed');
     look.that(p.verdicts().length === 1 && JSON.parse(p.read(p.verdicts()[0]!)).verdict.attempt === 1, 'restart: one verdict, attempt 1: the lost judging used no attempt');
     look.that(ctx.service.judges.calls - calls === ctx.perVerdict, `restart: the run again cost one panel (${ctx.service.judges.calls - calls} calls)`);
     look.that(sameSignatures(ctx.service, from) && shas(ctx.service, from).length === 1, 'restart: same signed terms and same file throughout');
