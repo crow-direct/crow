@@ -1587,6 +1587,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       throw e;
     }
     if (ENDED.includes(state)) {
+      if (deal.signedDelivery !== undefined) await keepReceipts(deal, 'delivery', 'delivery.submitted');
       if (state !== 'Expired') await keepReceipts(deal, 'end', state === 'Released' ? 'settlement.released' : state === 'Refunded' ? 'settlement.refunded' : 'commitment.settled');
       return ended(deal, state);
     }
