@@ -74,7 +74,7 @@ const relay = createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const { host: _h, connection: _c, 'content-length': _l, ...headers } = req.headers; // eslint-disable-line @typescript-eslint/no-unused-vars
-  const r = await fetch(new URL(req.url, url), { method: req.method, headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
+  const r = await fetch(`${new URL(url).origin}/${req.url.replace(/^\/+/, '')}`, { method: req.method, headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
   res.writeHead(r.status, Object.fromEntries([...r.headers].filter(([k]) => !['content-length', 'content-encoding', 'transfer-encoding'].includes(k))));
   res.end(Buffer.from(await r.arrayBuffer()));
 });
