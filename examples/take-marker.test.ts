@@ -11,7 +11,7 @@ describe.skipIf(!anvilReady)(`take.mjs on anvil: a marker in every field of ever
   beforeAll(async () => {
     w = await standingWorld();
     logs = mkdtempSync(join(tmpdir(), 'take-marker-'));
-  }, 180_000);
+  }, 300_000);
   afterAll(async () => {
     await w?.close();
     if (logs) rmSync(logs, { recursive: true, force: true });

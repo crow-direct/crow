@@ -23,8 +23,9 @@ type Party = new (o: object) => { fetch(r: Request, client: string): Promise<Res
 type Agents = { TestBuyer: Party; TestSeller: Party };
 type TestWorld = { urls: readonly string[]; close(): Promise<void> } & Record<string, unknown>;
 const { TestBuyer, BUYER_LIMITS } = (await import(here('../apps/test-agents/src/buyer.ts'))) as Pick<Agents, 'TestBuyer'> & { BUYER_LIMITS: Record<string, number> };
-const ROOMY_SELLER = { perClientPerHour: 100_000, perClientPerDay: 100_000, perHour: 100_000, perDay: 100_000, open: 100_000 };
+const ROOMY_SELLER = { perClientPerHour: 100_000, perClientPerDay: 100_000, perHour: 100_000, perDay: 100_000, open: 100_000, judgedPerDay: 100_000 };
 const ROOMY_RATE = { writes: 100_000, reads: 100_000, windowMs: 60_000 };
+const ROOMY = { rateLimit: ROOMY_RATE, judgedDealsPerPairPerDay: 100_000, fundedDealsPerClientPerDay: 100_000, fundedDealsPerDay: 100_000, ciphertextBytesPerClientPerDay: 1_000_000_000, verdictCallsPerDay: 100_000, faucetPerClient: 100_000 };
 const roomy = Object.fromEntries(Object.keys(BUYER_LIMITS).map((k) => [k, 100_000]));
 const { TestSeller } = (await import(here('../apps/test-agents/src/seller.ts'))) as Pick<Agents, 'TestSeller'>;
 const { serveWorld } = (await import(here('../apps/test-agents/src/test-world.ts'))) as { serveWorld: (o?: object) => Promise<TestWorld> };
@@ -66,30 +67,37 @@ const judges = { complete: async (req: { system: string }) => {
 } };
 const ops = (w: { urls: readonly string[] }) => ({ HOLDBACK_OPERATORS: w.urls.join(',') });
 
-describe('a marker in every field of every route: no download prints it as its own words (crow#1328)', () => {
-  let world: TestWorld, judged: TestWorld;
-  let seller: Awaited<ReturnType<typeof sellerOn>>, buyer: Awaited<ReturnType<typeof buyerOn>>, judgedSeller: Awaited<ReturnType<typeof sellerOn>>;
+export type Part = 'try' | 'reclaim' | 'serve' | 'setup' | 'files';
+
+export function markerCases(part: Part): void {
+  if (part === 'files') return filesCases();
+  describe(`a marker in every field of every route: no download prints it as its own words (crow#1328, ${part})`, () => partCases(part));
+}
+
+function partCases(part: Exclude<Part, 'files'>): void {
+  let world: TestWorld, judged: TestWorld | undefined;
+  let seller: Awaited<ReturnType<typeof sellerOn>>, buyer: Awaited<ReturnType<typeof buyerOn>>, judgedSeller: Awaited<ReturnType<typeof sellerOn>> | undefined;
   beforeAll(async () => {
-    world = await serveWorld({ rateLimit: ROOMY_RATE });
-    judged = await serveWorld({ judgeProvider: judges, liveCallsPerDay: 100_000, rateLimit: ROOMY_RATE });
-    [seller, buyer, judgedSeller] = await Promise.all([sellerOn(world), buyerOn(world), sellerOn(judged)]);
+    world = await serveWorld(ROOMY);
+    if (part === 'try') judged = await serveWorld({ ...ROOMY, judgeProvider: judges, liveCallsPerDay: 100_000 });
+    [seller, buyer, judgedSeller] = await Promise.all([sellerOn(world), buyerOn(world), judged ? sellerOn(judged) : undefined]);
   }, 60_000);
   afterAll(async () => {
-    await Promise.all([seller.close(), buyer.close(), judgedSeller.close()]);
-    await Promise.all([world.close(), judged.close()]);
+    await Promise.all([seller?.close(), buyer?.close(), judgedSeller?.close()]);
+    await Promise.all([world?.close(), judged?.close()]);
   });
   const released = (r: Run) => expect(r.out + r.err, r.out + r.err).toMatch(/Released/);
 
-  it('try.mjs, both sides played here', () => cover({ name: 'try.mjs', run: (m) => tool('try.mjs', [], ops(world), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
-  it("try.mjs, with Crow's test seller", () => cover({ name: 'try.mjs --seller', run: (m) => tool('try.mjs', ['--seller', seller.url], ops(world), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
-  it("try-sell.mjs, with Crow's test buyer", () => cover({ name: 'try-sell.mjs', run: (m) => tool('try-sell.mjs', ['--buyer', buyer.url], ops(world), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
-  it("try-judged.mjs, with Crow's test seller and judges", () => cover({ name: 'try-judged.mjs', run: (m) => tool('try-judged.mjs', ['--seller', judgedSeller.url], ops(judged), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
+  if (part === 'try') it('try.mjs, both sides played here', () => cover({ name: 'try.mjs', run: (m) => tool('try.mjs', [], ops(world), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
+  if (part === 'try') it("try.mjs, with Crow's test seller", () => cover({ name: 'try.mjs --seller', run: (m) => tool('try.mjs', ['--seller', seller.url], ops(world), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
+  if (part === 'try') it("try-sell.mjs, with Crow's test buyer", () => cover({ name: 'try-sell.mjs', run: (m) => tool('try-sell.mjs', ['--buyer', buyer.url], ops(world), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
+  if (part === 'try') it("try-judged.mjs, with Crow's test seller and judges", () => cover({ name: 'try-judged.mjs', run: (m) => tool('try-judged.mjs', ['--seller', judgedSeller!.url], ops(judged!), m), honest: (r) => expect(r.code, r.out + r.err).toBe(0) }), 600_000);
 
-  it('try-reclaim.mjs, with a seller that never delivers', () => cover({
+  if (part === 'reclaim') it('try-reclaim.mjs, with a seller that never delivers', () => cover({
     name: 'try-reclaim.mjs',
     run: async (m) => {
       let skew = 0;
-      const own = await serveWorld({ now: () => Date.now() + skew, rateLimit: ROOMY_RATE });
+      const own = await serveWorld({ ...ROOMY, now: () => Date.now() + skew });
       const silent = await sellerOn(own);
       let ticking: ReturnType<typeof setInterval> | undefined;
       try {
@@ -105,13 +113,13 @@ describe('a marker in every field of every route: no download prints it as its o
     honest: (r) => expect(r.code, r.out + r.err).toBe(0),
   }), 900_000);
 
-  it('preflight.mjs, with the test agents where Crow serves them', () => cover({
+  if (part === 'try') it('preflight.mjs, with the test agents where Crow serves them', () => cover({
     name: 'preflight.mjs',
     run: (m) => tool('preflight.mjs', [], { ...ops(world), MARK_HOSTS: JSON.stringify({ 'https://crow.direct/agents/test-seller': seller.url, 'https://crow.direct/agents/test-buyer': buyer.url }) }, m),
     honest: (r) => expect(r.out, r.out + r.err).toMatch(/operators serve the same domain/),
   }), 600_000);
 
-  it('buy.mjs, from a seller adapter: the price, the approval, the deal', async () => {
+  if (part === 'try') it('buy.mjs, from a seller adapter: the price, the approval, the deal', async () => {
     const stub = await startStubSellerApi({ port: 0 });
     const dir = mkdtempSync(join(root, 'buy-seller-'));
     writeFileSync(join(dir, 's.json'), JSON.stringify({ port: 0, sellerApi: stub.api, journal: join(dir, 'j.json') }));
@@ -138,7 +146,7 @@ describe('a marker in every field of every route: no download prints it as its o
     }
   }, 900_000);
 
-  it('serve.mjs, selling to a buyer that funds', async () => {
+  if (part === 'serve') it('serve.mjs, selling to a buyer that funds', async () => {
     const result = JSON.stringify({ rows: 3 });
     let api: Server | undefined;
     let buyerSaid = '';
@@ -159,8 +167,10 @@ describe('a marker in every field of every route: no download prints it as its o
           writeFileSync(join(cwd, 't.json'), JSON.stringify({ deliverable: { kind: 'dataset', description: 'Rows for {{name}}.', format: 'application/json' }, checks: [{ id: 'rows', type: 'json_schema', required: true, schema: { type: 'object', required: ['rows'] } }] }));
           writeFileSync(join(cwd, 's.json'), JSON.stringify({ port: 0, template: 't.json', scope: { name: { type: 'string', pattern: '^[a-z]+$' } }, journal: 'j.json', pollMs: 100, sellerApi: { quote: `${apiUrl}/quote`, start: `${apiUrl}/jobs`, result: `${apiUrl}/jobs/{jobId}/result` }, timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 7200, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 } }));
           let served: (url: string) => void;
+          let stopServe: (() => void) | undefined;
           const ready = new Promise<string>((r) => (served = r));
-          const running = tool('serve.mjs', ['s.json'], { ...ops(world), HOLDBACK_KEY: generatePrivateKey() }, m, { cwd, timeoutMs: 120_000, onLine: (line, stop) => {
+          const running = tool('serve.mjs', ['s.json'], { ...ops(world), HOLDBACK_KEY: generatePrivateKey() }, m, { cwd, timeoutMs: 45_000, onLine: (line, stop) => {
+            stopServe = stop;
             const at = /serves POST (\S+)\/quote/.exec(line)?.[1];
             if (at) served(at);
             if (/ is delivered: |deal ended|offer failed|Offer failed|waits at/.test(line)) setTimeout(stop, 1500);
@@ -173,8 +183,9 @@ describe('a marker in every field of every route: no download prints it as its o
               await keys.checkOffer(quote.commitmentId, await keys.readOffer(quote.commitmentId));
               await keys.testFunds('100000000');
               await keys.agreeAndFund(quote.commitmentId);
-              await keys.openDelivery(quote.commitmentId, { timeoutMs: 60_000, pollMs: 200 });
+              await keys.openDelivery(quote.commitmentId, { timeoutMs: 30_000, pollMs: 200 });
             })().catch((e: Error) => void (buyerSaid = e.message));
+            setTimeout(() => stopServe?.(), 3000);
           }
           return running;
         },
@@ -186,89 +197,90 @@ describe('a marker in every field of every route: no download prints it as its o
     }
   }, 900_000);
 
-  it("setup.mjs, a first deal with Crow's test buyer", () => cover({
+  if (part === 'setup') it("setup.mjs, a first deal with Crow's test buyer", () => cover({
     name: 'setup.mjs',
     run: async (m) => {
       const cwd = mkdtempSync(join(root, 'setup-'));
       const where = ['--folder', join(cwd, 'party'), '--test-world', '--operators', world.urls.join(',')];
       const made = await tool('setup.mjs', ['seller', '--sample', '--payout', 'this-key', ...where], {}, { route: '', mode: 'none' }, { cwd });
       if (made.code !== 0) return made;
-      return tool('setup.mjs', ['first-deal', ...where, '--buyer', buyer.url], {}, m, { cwd, timeoutMs: 120_000 });
+      return tool('setup.mjs', ['first-deal', ...where, '--buyer', buyer.url], {}, m, { cwd, timeoutMs: 30_000 });
     },
     honest: (r) => expect(r.out, r.out + r.err).toMatch(/"state":"Released"/),
   }), 900_000);
-});
+}
 
-describe('a marker in every field of every route, on a world with files and signed verdicts (crow#1328)', () => {
-  let world: SimWorld;
-  let store: Awaited<ReturnType<typeof lockedStore>>;
-  let hosts: string;
-  beforeAll(async () => {
-    store = await lockedStore();
-    store.grant = null;
-    world = await startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
-    hosts = join(root, 'hosts.mjs');
-    writeFileSync(hosts, `const real = fetch;\nglobalThis.fetch = (url, init) => real(typeof url === 'string' ? url.replace(${JSON.stringify(HOST)}, ${JSON.stringify(store.local)}) : url, init);\n`);
-  }, 60_000);
-  afterAll(async () => {
-    await world.close();
-    store.close();
+function filesCases(): void {
+  describe('a marker in every field of every route, on a world with files and signed verdicts (crow#1328)', () => {
+    let world: SimWorld;
+    let store: Awaited<ReturnType<typeof lockedStore>>;
+    let hosts: string;
+    beforeAll(async () => {
+      store = await lockedStore();
+      store.grant = null;
+      world = await startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
+      hosts = join(root, 'hosts.mjs');
+      writeFileSync(hosts, `const real = fetch;\nglobalThis.fetch = (url, init) => real(typeof url === 'string' ? url.replace(${JSON.stringify(HOST)}, ${JSON.stringify(store.local)}) : url, init);\n`);
+    }, 60_000);
+    afterAll(async () => {
+      await world.close();
+      store.close();
+    });
+    const filesWorld = () => startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
+
+    it('files.mjs: pack, deliver and open', () => cover({
+      name: 'files.mjs',
+      run: async (m) => {
+        const own = await filesWorld();
+        try {
+          return await filesRun(own, m);
+        } finally {
+          await own.close();
+        }
+      },
+      honest: (r) => expect(r.code, r.out + r.err).toBe(0),
+    }, 4), 900_000);
+
+    async function filesRun(world: SimWorld, m: Mark): Promise<Run & { log: string[] }> {
+        const account = (label: string) => world.info.accounts.find((x) => x.label === label)!;
+        const agentOf = (label: string) => new Agent(world.info.operators, account(label).privateKey, Buffer.from(account(label).encryptionSecretKey, 'base64url'));
+        const [buyer, seller] = [agentOf('buyer-1'), agentOf('seller-1')];
+        const [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address);
+        const check = { id: 'files', type: 'files_present', required: true, list: '/files', stores: [STORE], maxBytes: 4_000_000, maxFiles: 10 };
+        const offer = await seller.offer({ disclosure: 'public', template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey }, adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '5000000' }, deliverable: { kind: 'dataset', description: 'One flight', format: 'application/json' }, checks: [check], timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 600, judgeWithinSec: LEAST_WINDOW_SEC, fallbackWithinSec: LEAST_WINDOW_SEC } });
+        try {
+          await buyer.waitFor(offer.id, ['AcceptedByAdjudicator'], 120_000);
+          await buyer.agreeAndFund(offer.terms, 10_000_000n);
+        } catch (e) {
+          const state = await buyer.call('GET', `/v1/commitments/${offer.id}`).then((x) => `${x.escrowState} ${JSON.stringify(x.notices ?? [])}`, () => '?');
+          return { code: null, out: '', err: `the test's own deal did not start: ${(e as Error).message}; ${state}`, log: [] };
+        }
+        const cwd = mkdtempSync(join(root, 'files-'));
+        for (const [path, body] of Object.entries({ 'meta/info.json': `{"run":"${offer.id}"}\n`, 'logs/flight.csv': 't_ms,alt\n0,1\n' })) {
+          mkdirSync(dirname(join(cwd, 'f', path)), { recursive: true });
+          writeFileSync(join(cwd, 'f', path), body);
+        }
+        const env = { HOLDBACK_OPERATORS: world.info.operators.join(','), HOLDBACK_STORE_KEY_ID: 'test-id', HOLDBACK_STORE_SECRET: 'test-secret', HOLDBACK_KEY: account('seller-1').privateKey };
+        const steps: Array<Run & { log: string[] }> = [];
+        steps.push(await tool('files.mjs', ['pack', offer.id, 'f', 'packed', '--bucket', STORE], env, m, { cwd, imports: [hosts] }));
+        steps.push(await tool('files.mjs', ['deliver', offer.id, 'packed'], env, m, { cwd, imports: [hosts] }));
+        const done = await buyer.waitFor(offer.id, ['Released', 'Refunded'], 30_000).catch(() => null);
+        if (done) {
+          writeFileSync(join(cwd, `${offer.id}.work.json`), await buyer.openDelivery(offer.id));
+          steps.push(await tool('files.mjs', ['open', `${offer.id}.work.json`, 'bought'], env, m, { cwd, imports: [hosts] }));
+        }
+        return { code: steps.at(-1)!.code, out: steps.map((s) => s.out).join(''), err: steps.map((s) => s.err).join(''), log: steps.flatMap((s) => s.log) };
+    }
+
+    it('verdict.mjs: one person, both keys, a signed verdict', () => cover({
+      name: 'verdict.mjs',
+      run: async (m) => {
+        const cwd = mkdtempSync(join(root, 'verdict-'));
+        writeFileSync(join(cwd, 'request.json'), JSON.stringify({ work: 'A one-page summary of a meeting.', format: 'text/markdown', criteria: [{ weight: 1, text: 'The summary names every decision.' }], passMark: 300, checks: [], attempts: 1, hours: 24 }));
+        writeFileSync(join(cwd, 'work.md'), '# Summary\n\nWe decided to ship on Friday.\n');
+        return tool('verdict.mjs', ['alone', 'request.json', 'work.md', '--yes'], { HOLDBACK_OPERATORS: world.info.operators[0]! }, m, { cwd, timeoutMs: 90_000 });
+      },
+      honest: (r) => expect(r.code, r.out + r.err).toBe(0),
+    }), 900_000);
   });
-  const filesWorld = () => startSimWorld({ env: {}, onError: () => {}, files: { read: httpsFileStore(store.fetch), sellers: [testAccount('seller-1').address] } });
-
-  it('files.mjs: pack, deliver and open', () => cover({
-    name: 'files.mjs',
-    run: async (m) => {
-      const own = await filesWorld();
-      try {
-        return await filesRun(own, m);
-      } finally {
-        await own.close();
-      }
-    },
-    honest: (r) => expect(r.code, r.out + r.err).toBe(0),
-  }, 4), 900_000);
-
-  async function filesRun(world: SimWorld, m: Mark): Promise<Run & { log: string[] }> {
-      const account = (label: string) => world.info.accounts.find((x) => x.label === label)!;
-      const agentOf = (label: string) => new Agent(world.info.operators, account(label).privateKey, Buffer.from(account(label).encryptionSecretKey, 'base64url'));
-      const [buyer, seller] = [agentOf('buyer-1'), agentOf('seller-1')];
-      const [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address);
-      const check = { id: 'files', type: 'files_present', required: true, list: '/files', stores: [STORE], maxBytes: 4_000_000, maxFiles: 10 };
-      const offer = await seller.offer({ disclosure: 'public', template: 'checks-only', clubId: world.info.clubId, seller: seller.address, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey }, adjudicators: { primary, fallback, appeal }, price: { token: 'tUSD', amount: '5000000' }, deliverable: { kind: 'dataset', description: 'One flight', format: 'application/json' }, checks: [check], timing: { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 600, judgeWithinSec: LEAST_WINDOW_SEC, fallbackWithinSec: LEAST_WINDOW_SEC } });
-      try {
-        await buyer.waitFor(offer.id, ['AcceptedByAdjudicator'], 120_000);
-        await buyer.agreeAndFund(offer.terms, 10_000_000n);
-      } catch (e) {
-        const state = await buyer.call('GET', `/v1/commitments/${offer.id}`).then((x) => `${x.escrowState} ${JSON.stringify(x.notices ?? [])}`, () => '?');
-        return { code: null, out: '', err: `the test's own deal did not start: ${(e as Error).message}; ${state}`, log: [] };
-      }
-      const cwd = mkdtempSync(join(root, 'files-'));
-      for (const [path, body] of Object.entries({ 'meta/info.json': `{"run":"${offer.id}"}\n`, 'logs/flight.csv': 't_ms,alt\n0,1\n' })) {
-        mkdirSync(dirname(join(cwd, 'f', path)), { recursive: true });
-        writeFileSync(join(cwd, 'f', path), body);
-      }
-      const env = { HOLDBACK_OPERATORS: world.info.operators.join(','), HOLDBACK_STORE_KEY_ID: 'test-id', HOLDBACK_STORE_SECRET: 'test-secret', HOLDBACK_KEY: account('seller-1').privateKey };
-      const steps: Array<Run & { log: string[] }> = [];
-      steps.push(await tool('files.mjs', ['pack', offer.id, 'f', 'packed', '--bucket', STORE], env, m, { cwd, imports: [hosts] }));
-      steps.push(await tool('files.mjs', ['deliver', offer.id, 'packed'], env, m, { cwd, imports: [hosts] }));
-      const done = await buyer.waitFor(offer.id, ['Released', 'Refunded'], 30_000).catch(() => null);
-      if (done) {
-        writeFileSync(join(cwd, `${offer.id}.work.json`), await buyer.openDelivery(offer.id));
-        steps.push(await tool('files.mjs', ['open', `${offer.id}.work.json`, 'bought'], env, m, { cwd, imports: [hosts] }));
-      }
-      return { code: steps.at(-1)!.code, out: steps.map((s) => s.out).join(''), err: steps.map((s) => s.err).join(''), log: steps.flatMap((s) => s.log) };
-  }
-
-  it('verdict.mjs: one person, both keys, a signed verdict', () => cover({
-    name: 'verdict.mjs',
-    run: async (m) => {
-      const cwd = mkdtempSync(join(root, 'verdict-'));
-      writeFileSync(join(cwd, 'request.json'), JSON.stringify({ work: 'A one-page summary of a meeting.', format: 'text/markdown', criteria: [{ weight: 1, text: 'The summary names every decision.' }], passMark: 300, checks: [], attempts: 1, hours: 24 }));
-      writeFileSync(join(cwd, 'work.md'), '# Summary\n\nWe decided to ship on Friday.\n');
-      return tool('verdict.mjs', ['alone', 'request.json', 'work.md', '--yes'], { HOLDBACK_OPERATORS: world.info.operators[0]! }, m, { cwd, timeoutMs: 90_000 });
-    },
-    honest: (r) => expect(r.code, r.out + r.err).toBe(0),
-  }), 900_000);
-});
-
+}

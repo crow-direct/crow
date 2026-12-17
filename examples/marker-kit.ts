@@ -39,7 +39,8 @@ export function problemsIn(r: Run, dataOnStdout: boolean): string[] {
       const quoted = QUOTED.exec(line);
       if (quoted && !/ZQX|evil/.test(quoted[1]!) && !/evil\.example/.test(quoted[2]!)) continue;
       if (dataOnStdout && stream === 'out' && /^\{.*\}$/.test(line.trim()) && !line.includes('evil.example"')) continue;
-      problems.push(`${stream}: ${line.trim().slice(0, 200)}`);
+      const at = Math.max(0, line.search(/ZQX|evil\.example/) - 160);
+      problems.push(`${stream}: ${at ? '...' : ''}${line.trim().slice(at, at + 260)}`);
     }
   }
   return problems;
@@ -61,7 +62,7 @@ export async function cover(s: Scenario, at = 6): Promise<void> {
     await Promise.all(cases.slice(i, i + at).map(async (c) => {
       let r = await s.run(c);
       if (!reached(r, c.route)) r = await s.run(c);
-      if (!reached(r, c.route)) found.push(`${c.mode} ${c.route}: the spoiled route was not reached (exit ${r.code}; ${r.err.trim().split('\n').slice(-2).join(' / ').slice(0, 300)}; seen ${[...new Set(r.log)].join(', ').slice(0, 400)})`);
+      if (!reached(r, c.route)) found.push(`${c.mode} ${c.route}: the spoiled route was not reached (exit ${r.code}; ${[...(r.err + r.out).split('\n').filter((l) => / sent these words, /.test(l)), ...r.err.trim().split('\n').slice(-2)].join(' / ').slice(0, 500)}; seen ${[...new Set(r.log)].join(', ').slice(0, 400)})`);
       check(`${c.mode} ${c.route}`, r);
     }));
   }

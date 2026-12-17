@@ -47,6 +47,7 @@ const withoutLinks = (text: string) =>
   });
 
 export const noLinks = (text: string): string => withoutLinks(text);
+export const ownWord = (v: unknown, max = 60): string => (typeof v === 'string' && v.length <= max && /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/.test(v) && !/\.[A-Za-z]{2,}/.test(v) ? v : '?');
 export const ownValue = (json: string): string => (/\s/.test(json) || withoutLinks(json) !== json ? 'a value this tool does not repeat' : json);
 
 export function theirWords(who: string, said: unknown): string | null {
@@ -125,14 +126,14 @@ const WORD = (v: unknown) => typeof v === 'string' && v.length <= 60 && /^[A-Za-
 
 const KINDS: Array<[(name: string, parent: string) => boolean, (v: unknown) => boolean, string]> = [
   [(_n, p) => p === 'signatures', (v) => v === null || SIGNATURE(v) || (v !== null && typeof v === 'object'), 'a signature'],
-  [(n) => ['address', 'adjudicator', 'appealAdjudicator', 'fallbackAdjudicator', 'buyer', 'seller', 'sellerPayoutAddress', 'buyerPaymentAddress', 'paymentAddress', 'signer', 'receiptSigner', 'verifyingContract', 'recipient', 'principal', 'viewer', 'escrow', 'collector', 'rules', 'payer', 'payee', 'sellerAddress', 'buyerAddress', 'audience'].includes(n), ADDRESS, 'an address'],
-  [(n) => ['commitmentId', 'termsHash', 'deliveryHash', 'deliverableHash', 'acceptanceHash', 'rulebookHash', 'policyHash', 'registryHash', 'poolTermsHash', 'nonce', 'eventHash', 'prevHash', 'recordHash', 'bodyHash', 'mandateHash', 'promptTemplateHash', 'appealPromptTemplateHash', 'seed', 'seedCommitment', 'termsId', 'acceptanceId', 'workId', 'requestId', 'dealHash'].includes(n), (v) => v === null || HEX32(v), 'a 32-byte hash'],
+  [(n) => ['address', 'adjudicator', 'appealAdjudicator', 'fallbackAdjudicator', 'buyer', 'seller', 'sellerPayoutAddress', 'buyerPaymentAddress', 'paymentAddress', 'signer', 'receiptSigner', 'verifyingContract', 'recipient', 'principal', 'viewer', 'escrow', 'collector', 'rules', 'payer', 'payee', 'sellerAddress', 'buyerAddress', 'audience', 'sender', 'backer'].includes(n), ADDRESS, 'an address'],
+  [(n) => ['commitmentId', 'termsHash', 'deliveryHash', 'deliverableHash', 'acceptanceHash', 'rulebookHash', 'policyHash', 'registryHash', 'poolTermsHash', 'nonce', 'eventHash', 'prevHash', 'recordHash', 'bodyHash', 'mandateHash', 'promptTemplateHash', 'appealPromptTemplateHash', 'seed', 'seedCommitment', 'termsId', 'acceptanceId', 'workId', 'requestId', 'dealHash', 'tx'].includes(n), (v) => v === null || HEX32(v), 'a 32-byte hash'],
   [(n) => ['digest', 'hash'].includes(n), either(HEX32, SHA256), 'a hash'],
   [(n) => ['plaintextSha256', 'sha256', 'workSha256'].includes(n), either(SHA256, is(/^[0-9a-f]{64}$/)), 'a SHA-256'],
   [(n) => /^(signature|[a-z]+Signature)$/.test(n), (v) => v === null || SIGNATURE(v), 'a signature'],
   [(n) => ['validAfter', 'validBefore'].includes(n), (v) => TIME(v) || AMOUNT(v) || WHOLE(v), 'a time'],
   [(n) => ['amount', 'value'].includes(n), (v) => AMOUNT(v) || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0), 'an amount'],
-  [(n) => ['chainId', 'decimals', 'attempt', 'attempts', 'attemptsUsed', 'seq', 'eventSeq', 'lastEventSeq', 'bytes', 'maxSubmissions', 'numerator', 'denominator', 'limit', 'panelSize', 'maxAttempts', 'maxWorkBytes', 'round', 'index'].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n), (v) => WHOLE(v) || NUMBER(v), 'a number'],
+  [(n) => ['chainId', 'decimals', 'attempt', 'attempts', 'attemptsUsed', 'seq', 'eventSeq', 'lastEventSeq', 'bytes', 'maxSubmissions', 'numerator', 'denominator', 'limit', 'panelSize', 'maxAttempts', 'maxWorkBytes', 'round', 'index', 'block', 'gasUsed'].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n), (v) => WHOLE(v) || NUMBER(v), 'a number'],
   [(n) => (/[a-z](At|By)$/.test(n) && n !== 'appliesAt') || n === 'settlementTime', (v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v), 'a time'],
   [(n) => ['escrowState', 'appealState', 'state', 'kind', 'primaryType', 'slot', 'role', 'mode', 'level', 'outcome', 'decision', 'type', 'status', 'scheme', 'cipher', 'onReject', 'method', 'appliesAt'].includes(n), (v) => v === null || WORD(v) || WEB(typeof v === 'string' ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, 'x') : v), 'one of the words this tool knows'],
   [(n) => ['clubId', 'policyId', 'offerId', 'operatorId', 'keyId', 'quoteId', 'jobId', 'checkId', 'feedbackId', 'aggregationVersion', 'screenVersion'].includes(n), (v) => v === null || SLUG(v) || VERSION(v) || (is(/^[A-Za-z0-9_.:@/-]{1,120}$/)(v) && !LINKISH(v as string)), 'an identifier'],

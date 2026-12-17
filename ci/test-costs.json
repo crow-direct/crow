@@ -3,6 +3,12 @@
   "unit": "seconds",
   "costs": {
     "apps/demo-cloud/src/retire.redteam.test.ts": 244,
+    "examples/marker-files.test.ts": 227,
+    "examples/marker-setup.test.ts": 194,
+    "examples/marker-serve.test.ts": 158,
+    "apps/own-seller/src/worker.test.ts": 140,
+    "examples/marker-reclaim.test.ts": 131,
+    "examples/marker-try.test.ts": 117,
     "examples/e2e-scenarios-silent.test.ts": 99,
     "examples/buy-with-signer.test.ts": 84,
     "examples/signer-redteam.test.ts": 79,

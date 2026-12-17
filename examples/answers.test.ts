@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AnswerRefused, checkedField, isDataField, OPERATOR_ROUTES, routeOf, takeIn } from './answers.ts';
+import { AnswerRefused, checkedField, isDataField, OPERATOR_ROUTES, ownWord, routeOf, takeIn } from './answers.ts';
 import { told, visible } from './voice.ts';
 
 type S = Record<string, unknown>;
@@ -35,6 +35,9 @@ const responseSchema = (route: string): S | undefined => {
   const r = Object.entries(spec.paths[path]?.[m.toLowerCase()]?.responses ?? {}).find(([code]) => code.startsWith('2'));
   return r ? resolved(r[1]).content?.['application/json']?.schema : undefined;
 };
+const eventSchema = JSON.parse(readFileSync(new URL('../spec/schemas/event.schema.json', import.meta.url), 'utf8')) as { $defs: Record<string, S> };
+const eventPayloads = Object.values(eventSchema.$defs).flatMap((d) => Object.keys((d.properties as S | undefined) ?? {}).map((name) => ({ at: ['items', 'payload', name], arrays: [true, false, false] })));
+const fieldsOfRoute = (route: string): Field[] => [...fieldsOf(responseSchema(route)), ...(/\/events$/.test(route) ? eventPayloads : [])];
 
 describe('the route table', () => {
   it('names every call of the API, and no other, except the plain-text page for readers', () => {
@@ -52,7 +55,7 @@ describe('the route table', () => {
     let refused = 0;
     let free = 0;
     for (const route of OPERATOR_ROUTES) {
-      for (const f of fieldsOf(responseSchema(route))) {
+      for (const f of fieldsOfRoute(route)) {
         const name = f.at.at(-1)!;
         const parent = f.at.at(-2) ?? '';
         const body = bodyWith(f, MARK);
@@ -90,6 +93,11 @@ describe('the one voice', () => {
     expect(line).toBe('{"description":"a\\u202eb\\udb40\\udc41c\\u200bd\\u0007e"}');
     expect(JSON.parse(line).description).toBe(said);
     expect(visible('a\u200db\ufe0f')).toBe('a\u200db\ufe0f');
+  });
+
+  it('prints a value from a data field as a word only when it is one word with no link in it', () => {
+    expect(['claude-opus-5-5@2026-09-21', 'deepseek-v4-pro@2026-11-01', 'pass'].map((v) => ownWord(v))).toEqual(['claude-opus-5-5@2026-09-21', 'deepseek-v4-pro@2026-11-01', 'pass']);
+    expect([MARK, 'evil.example', 'a\u202eb', 'x'.repeat(61), 7, null].map((v) => ownWord(v))).toEqual(['?', '?', '?', '?', '?', '?']);
   });
 
   it("says its own words, and only a fixed line for another's error", () => {
