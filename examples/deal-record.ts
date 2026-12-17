@@ -56,7 +56,7 @@ const termsKey = (x: J): J => {
   const { deliverable: _d, acceptance: _a, prunedTerms: _p, privateTerms: _t, ...rest } = x.signed; // eslint-disable-line @typescript-eslint/no-unused-vars
   return { ...x, signed: rest };
 };
-const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
+const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'settlement.cancelled', 'commitment.settled'];
 const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! })) };
 const lc = (s: unknown) => String(s).toLowerCase();
 const lowerAll = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
@@ -471,6 +471,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
     else if (type === 'settlement.released') add('postings follow the outcome', to(payout, BigInt(price.amount)) && rest(payout), "released: the price to the seller's payout address, the rest to adjudicators the terms name");
     else if (type === 'settlement.refunded') add('postings follow the outcome', to(payment, BigInt(price.amount)) && rest(payment), "refunded: the price to the buyer's payment address, the rest to adjudicators the terms name");
     else if (type === 'settlement.reclaimed') add('postings follow the outcome', to(payment, BigInt(hold.amount)) && postings.length === 1, "reclaimed: the whole hold back to the buyer's payment address");
+    else if (type === 'settlement.cancelled') add('postings follow the outcome', to(payment, BigInt(hold.amount)) && postings.length === 1, "cancelled by the seller before any delivery: the whole hold back to the buyer's payment address");
     else add('postings follow the outcome', null, `${type}: the parties' own split; compare it with the settlement they signed`);
     const apart = t ? [[t.buyer, payment], [t.seller, payout]].filter(([s, m]) => lc(s) !== lc(m)).map(([s]) => lc(s)) : [];
     if (apart.length) add('signing addresses receive nothing', postings.every((x: J) => !apart.includes(x.to)), `no posting out of escrow goes to ${apart.join(' or ')}, which sign and differ from their money address`);

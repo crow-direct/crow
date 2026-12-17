@@ -3,6 +3,7 @@ import { Agent } from '../../../examples/agent.ts';
 import { commitmentIdOf, freshNonce, fundingNonceOf, jcs, operatorFeeNonceOf, operatorFeeOf, Refusal, typedOf, type Intent, type Pin } from '../../../examples/verify.ts';
 import { BUYER_LIMITS, CHECKS_RULE, MAX_ADJUDICATION_FEE_UNITS, MAX_PRICE_UNITS, WINDOWS, type BuyerLimits } from './buyer-rules.ts';
 import { encryptionKey, signingKey } from './keys.ts';
+import { cancelledIn } from '../../../examples/cancel.ts';
 import { clientKey, type Storage } from './seller.ts';
 import { CARD_STYLE } from './headers.ts';
 
@@ -576,8 +577,9 @@ export class TestBuyer {
       return;
     }
     const events: J[] = (await a.call('GET', `/v1/commitments/${id}/events?limit=200`)).items ?? [];
-    const what: Record<string, string> = { 'hold.funded': 'funded', 'delivery.submitted': 'delivered', 'judgment.decided': 'decided', 'settlement.reclaimed': 'reclaimed' };
+    const what: Record<string, string> = { 'hold.funded': 'funded', 'delivery.submitted': 'delivered', 'judgment.decided': 'decided', 'settlement.reclaimed': 'reclaimed', 'settlement.cancelled': 'cancelled by the seller' };
     const seen = new Set<string>();
+    const cancelled = state === 'Refunded' ? cancelledIn(events) : null;
     const txs = events
       .sort((x, y) => x.seq - y.seq)
       .filter((e) => typeof e.payload?.tx === 'string' && what[e.type] && !seen.has(e.payload.tx) && seen.add(e.payload.tx))
@@ -587,6 +589,8 @@ export class TestBuyer {
       await this.save(d, { status: 'released', detail: 'the delivery passed the agreed checks: the seller is paid', txs, retry: undefined });
     } else if (state === 'Settled') {
       await this.save(d, { status: 'settled', detail: 'the deal was settled by agreement on Crow', txs, retry: undefined });
+    } else if (cancelled) {
+      await this.save(d, { status: 'refunded', detail: `the seller cancelled the deal before any delivery: the price and the adjudication fee came back. ${cancelled.reason}`, txs, retry: undefined });
     } else if (!delivered) {
       const by = d.reclaimedBy ?? 'operators';
       await this.save(d, { status: 'reclaimed', reclaimedBy: by, detail: `nothing was delivered by deliverBy; ${by === 'buyer' ? 'the test buyer' : 'the operators'} sent the reclaim, and the price and the adjudication fee came back`, txs, retry: undefined });

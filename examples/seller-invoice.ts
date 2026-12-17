@@ -37,7 +37,7 @@ function usage(m: string): never {
 
 export const REQUIRED_CHECKS = ['all operators answered', 'every read answered', 'domain is pinned', 'commitment ID', "seller's terms signature", 'termsHash in events', 'event hashes', 'operator receipts', 'hold is price plus fee', 'operator fee'] as const;
 const SPLIT_CHECKS = ['postings conserve the hold', 'postings follow the outcome'] as const;
-const SETTLING = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
+const SETTLING = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'settlement.cancelled', 'commitment.settled'];
 
 export type Amount = { base: string; decimal: string | null };
 export type Deal = {
@@ -105,7 +105,7 @@ export async function dealOf(r: J): Promise<Deal> {
   const steps: J[] = Array.isArray(r.steps) ? r.steps : [];
   const settling = steps.filter((x) => SETTLING.includes(x?.step));
   const step = settling[0]?.step;
-  const expected = outcome === 'Released' ? ['settlement.released'] : outcome === 'Refunded' ? ['settlement.refunded', 'settlement.reclaimed'] : ['commitment.settled'];
+  const expected = outcome === 'Released' ? ['settlement.released'] : outcome === 'Refunded' ? ['settlement.refunded', 'settlement.reclaimed', 'settlement.cancelled'] : ['commitment.settled'];
   const settledAt = String(r.row?.settledAt ?? '');
   const why =
     r.row?.outcome !== outcome ? `its outcome says ${plain(String(outcome))} and its row says ${plain(String(r.row?.outcome)).slice(0, 40)}`
