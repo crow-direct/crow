@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { plain } from '@holdback/testkit';
+import type { SignedCancel } from './cancel.ts';
 import { configFrom, createSellerAdapter, DEFAULTS, type Journal, type RemoteSigner, type RunningAdapter, type SellerAdapterConfig } from './seller-adapter-core.ts';
 import { help, helpAsked } from './help.ts';
 
@@ -43,6 +44,12 @@ export async function remoteSigner(url: string): Promise<RemoteSigner> {
       const sig = r.body?.['signature'];
       if (r.status !== 200 || typeof sig !== 'string') throw new Error(`the signer refused the ${request.kind} (${plain(String(r.body?.['rule'] ?? r.status))}): ${plain(String(r.body?.['detail'] ?? '')).slice(0, 300)}`);
       return sig as `0x${string}`;
+    },
+    cancel: async (request) => {
+      const r = await ask('/v1/sign', request);
+      const message = r.body?.['message'], sig = r.body?.['signature'];
+      if (r.status !== 200 || typeof sig !== 'string' || !message || typeof message !== 'object') throw new Error(`the signer refused the cancel (${plain(String(r.body?.['rule'] ?? r.status))}): ${plain(String(r.body?.['detail'] ?? ''))}`);
+      return { message: message as SignedCancel['message'], signature: sig as `0x${string}` };
     },
   };
 }

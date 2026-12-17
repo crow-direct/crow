@@ -777,7 +777,7 @@ ${items}
 
   private async txsOf(id: Hex): Promise<Array<{ step: string; tx: string }>> {
     const events: J[] = (await this.agent.call('GET', `/v1/commitments/${id}/events?limit=200`)).items;
-    const what: Record<string, string> = { 'hold.funded': 'funded', 'delivery.submitted': 'delivered', 'judgment.decided': 'decided', 'settlement.reclaimed': 'reclaimed' };
+    const what: Record<string, string> = { 'hold.funded': 'funded', 'delivery.submitted': 'delivered', 'judgment.decided': 'decided', 'settlement.reclaimed': 'reclaimed', 'settlement.cancelled': 'cancelled by the seller' };
     const seen = new Set<string>();
     return events
       .sort((x, y) => x.seq - y.seq)

@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { dealRecord, lateWorkLine, lateWorkOf, type DealRecord } from './deal-record.ts';
 import { deliveryHashOf, freshNonce, type Intent } from './verify.ts';
+import { cancelFor, cancelPath, cancelTyped } from './cancel.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -43,7 +44,7 @@ afterAll(async () => {
 
 type Deal = { id: Hex; terms: J; buyer: Agent; buyerKey: string; seller: Agent; delivery: J | null; plaintext: string | null };
 let n = 0;
-async function deal(work: string | null): Promise<Deal> {
+async function deal(work: string | null | 'cancel'): Promise<Deal> {
   const account = async () => (await (await realFetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
   const s = await account(), b = await account();
   const seller = new Agent([...world.info.operators], s.privateKey, Buffer.from(s.encryptionSecretKey, 'base64url'));
@@ -60,7 +61,11 @@ async function deal(work: string | null): Promise<Deal> {
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   await buyer.agreeAndFund(offer.terms, 10n ** 12n);
   let delivery: J | null = null;
-  if (work !== null) delivery = (await seller.deliverAndShare(offer.terms, new TextEncoder().encode(work))).delivery;
+  if (work === 'cancel') {
+    await buyer.waitFor(offer.id, ['Held']);
+    const m = cancelFor(offer.terms, { now: Date.parse(((await (await realFetch(`${world.url}/clock`)).json()) as J).now), reason: 'cannot-deliver' });
+    await seller.call('POST', cancelPath(m), { ...m, signature: await seller.account.signTypedData(cancelTyped(m, seller.domain)) });
+  } else if (work !== null) delivery = (await seller.deliverAndShare(offer.terms, new TextEncoder().encode(work))).delivery;
   else {
     await buyer.waitFor(offer.id, ['Held']);
     world.advance(DELIVER_WITHIN_SEC + 1);
@@ -72,7 +77,7 @@ async function deal(work: string | null): Promise<Deal> {
     if (s.finalAt && !s.deadlines?.appealBy) break;
     await new Promise((r) => setTimeout(r, 100));
   }
-  return { id: offer.id, terms: offer.terms, buyer, buyerKey: b.encryptionSecretKey, seller, delivery, plaintext: work };
+  return { id: offer.id, terms: offer.terms, buyer, buyerKey: b.encryptionSecretKey, seller, delivery, plaintext: work === 'cancel' ? null : work };
 }
 
 const checks = (r: DealRecord) => Object.fromEntries(r.checks.map((c) => [c.check, c.ok]));
@@ -83,11 +88,12 @@ const ALWAYS = ['all operators answered', 'domain is pinned', 'commitment ID', "
 const JUDGED = ['judgment recordHash', "adjudicator's record signature", 'judgment names the delivery', 'ciphertext sha256'];
 
 describe('deal-record.ts writes one verified record of a finished deal (T-333)', () => {
-  let released: Deal, refunded: Deal, reclaimed: Deal;
+  let released: Deal, refunded: Deal, reclaimed: Deal, cancelled: Deal;
   beforeAll(async () => {
     released = await deal(GOOD);
     refunded = await deal(BAD);
     reclaimed = await deal(null);
+    cancelled = await deal('cancel');
   }, 60_000);
 
   it('a Released deal: the buyer with its own key verifies every field, the plaintext included', async () => {
@@ -146,6 +152,17 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
     expect(r.delivery).toBeNull();
     expect(r.settlement.postings).toEqual([{ to: reclaimed.buyer.address, amount: { token: 'tUSD', amount: '26000000' }, why: expect.any(String) }]);
     expect(r.row).toMatchObject({ outcome: 'Refunded', reclaimed: true, panelDecision: null, deliveredAt: null, decidedAt: null });
+  });
+
+  it("a deal the seller cancelled before delivery (ADR-0073): no judgment, the whole hold back to the buyer, every check passes", async () => {
+    const r = await dealRecord(cancelled.id, { operators: [...world.info.operators], party: 'buyer', encryptionSecretKey: cancelled.buyerKey });
+    expect(failed(r)).toEqual([]);
+    const c = checks(r);
+    for (const name of [...ALWAYS, 'postings follow the outcome']) expect(c[name], name).toBe(true);
+    for (const name of JUDGED) expect(c[name], name).toBeUndefined();
+    expect(r.outcome).toMatchObject({ escrowState: 'Refunded', reclaimed: false });
+    expect(r.settlement.postings).toEqual([{ to: cancelled.buyer.address, amount: { token: 'tUSD', amount: '26000000' }, why: expect.any(String) }]);
+    expect(r.steps.map((x: J) => x.step)).toContain('settlement.cancelled');
   });
 
   it('sends GET requests only, and only to configured operators, even when an operator records the ciphertext elsewhere', async () => {
