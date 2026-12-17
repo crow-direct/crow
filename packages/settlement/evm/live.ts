@@ -116,6 +116,8 @@ export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
 const TOP_UP_WAIT_MS = 20_000;
 const TOP_UP_TRIES = 3;
+const PLACE_WAIT_MS = 3_000;
+const PLACE_TRIES = 8;
 const PINNED_WAITS = [1, 2, 4, 8];
 const CLOCK_SLACK_MS = 5_000;
 const CLOCK_LEAD_MAX_MS = 1_860_000;
@@ -173,8 +175,11 @@ interface Flight {
   checkpoint: number;
   deadline: number;
   mined?: boolean;
+  passed?: boolean;
   row: LaneRow | null;
 }
+
+class PlaceTaken extends NotMined {}
 
 const sentOf = (f: Flight): SentTx => ({ nonce: f.nonce, gas: f.gas.toString(), max: f.fee.max.toString(), tip: f.fee.tip.toString(), hashes: [...f.hashes] });
 
@@ -597,46 +602,103 @@ export class LiveChain implements EvmChain {
     this.estimates.delete(k);
     const gas = again ? BigInt(again.gas) : (estimate * (100n + BigInt(marginPct))) / 100n;
     if (gas > cap) throw new RelayRefused(`the call needs about ${estimate} gas, above this node's cap of ${cap} gas`);
-    const nonce = again?.nonce ?? this.nonces.get(lc(from)) ?? (await this.nextNonce(from));
-    const fee = again ? this.raised(again, await this.feesNow()) : await this.feesNow();
-    if (lane !== null && this.laneGas) await this.coverLane(from, gas * fee.max + value, waitMs);
-    const f: Flight = { from, nonce, to, data, value, gas, fee, raw: '0x', hashes: [...(again?.hashes ?? [])], start: 0, checkpoint: 0, deadline: 0, row: null };
-    f.raw = await this.sign(account, f, fee);
-    if (lane !== null && this.store) {
-      const row: LaneRow = { lane, from, nonce, hashes: [keccak256(f.raw)], raw: f.raw, sentAt: Date.now(), ...(note ? { note } : {}) };
-      await this.store.write(row);
-      this.rows.set(rowId(row), row);
-      f.row = row;
-    }
-    onBroadcast?.();
-    try {
-      const hash = await this.broadcast(f.raw, from);
-      if (!f.hashes.includes(hash)) f.hashes.push(hash);
-    } catch (e) {
-      if (f.row && refused(e)) await this.drop(f.row);
-      else if (waitMs !== undefined) {
-        if (f.row) await this.drop(f.row);
-        throw new NotMined(`whether the node took a transaction from ${from} (nonce ${nonce}) is not known: ${(e as Error).message}`, sentOf({ ...f, hashes: [...f.hashes, keccak256(f.raw)] }));
+    let place = { nonce: again?.nonce ?? this.nonces.get(lc(from)), fee: again ? this.raised(again, await this.feesNow()) : await this.feesNow() };
+    for (let tries = 0; ; tries++) {
+      const nonce = place.nonce ?? (await this.openPlace(from));
+      const { fee } = place;
+      if (lane !== null && this.laneGas) await this.coverLane(from, gas * fee.max + value, waitMs ?? (this.ownsPlaces(from) ? TOP_UP_WAIT_MS : undefined));
+      const f: Flight = { from, nonce, to, data, value, gas, fee, raw: '0x', hashes: [...(again?.hashes ?? [])], start: 0, checkpoint: 0, deadline: 0, row: null };
+      f.raw = await this.sign(account, f, fee);
+      if (lane !== null && this.store) {
+        const row: LaneRow = { lane, from, nonce, hashes: [keccak256(f.raw)], raw: f.raw, sentAt: Date.now(), ...(note ? { note } : {}) };
+        await this.store.write(row);
+        this.rows.set(rowId(row), row);
+        f.row = row;
       }
-      else if (f.row) this.orphans.set(rowId(f.row), f.row);
-      throw e;
-    }
-    f.start = f.checkpoint = Date.now();
-    f.deadline = f.start + Math.min(waitMs ?? this.timeoutMs, this.timeoutMs);
-    try {
-      const mined = await this.fly(f, account);
-      if (again) this.nonces.delete(lc(from));
-      return mined;
-    } catch (e) {
-      if (!f.mined) this.nonces.delete(lc(from));
-      if (f.row && (e instanceof NotMined || waitMs !== undefined)) await this.drop(f.row);
-      else if (f.row) this.orphans.set(rowId(f.row), f.row);
-      throw waitMs === undefined || e instanceof NotMined ? e : new NotMined(`a transaction from ${from} (nonce ${nonce}) could not be followed: ${(e as Error).message}`, sentOf(f));
+      onBroadcast?.();
+      try {
+        const hash = await this.broadcast(f.raw, from);
+        if (!f.hashes.includes(hash)) f.hashes.push(hash);
+      } catch (e) {
+        const next = tries < PLACE_TRIES ? await this.otherPlace(e, f, again !== undefined, tries > 0) : null;
+        if (next === 'landed') f.hashes.push(keccak256(f.raw));
+        else {
+          if (f.row && (next || refused(e))) await this.drop(f.row);
+          else if (waitMs !== undefined && !next) {
+            if (f.row) await this.drop(f.row);
+            throw new NotMined(`whether the node took a transaction from ${from} (nonce ${nonce}) is not known: ${(e as Error).message}`, sentOf({ ...f, hashes: [...f.hashes, keccak256(f.raw)] }));
+          }
+          else if (f.row) this.orphans.set(rowId(f.row), f.row);
+          if (!next) throw e;
+          place = next;
+          continue;
+        }
+      }
+      f.start = f.checkpoint = Date.now();
+      f.deadline = f.start + Math.min(waitMs ?? this.timeoutMs, this.timeoutMs);
+      try {
+        const mined = await this.fly(f, account, this.ownsPlaces(from));
+        if (again) this.nonces.delete(lc(from));
+        return mined;
+      } catch (e) {
+        if (!f.mined) this.nonces.delete(lc(from));
+        if (f.row && (e instanceof NotMined || waitMs !== undefined)) await this.drop(f.row);
+        else if (f.row) this.orphans.set(rowId(f.row), f.row);
+        if (e instanceof PlaceTaken && waitMs === undefined && tries < PLACE_TRIES) {
+          place = { nonce: undefined, fee: await this.feesNow() };
+          continue;
+        }
+        throw waitMs === undefined || e instanceof NotMined ? e : new NotMined(`a transaction from ${from} (nonce ${nonce}) could not be followed: ${(e as Error).message}`, sentOf(f));
+      }
     }
   }
 
+  private ownsPlaces(from: Address): boolean {
+    return this.blockMs < 2_000 && this.lanes.some((a) => a.address === from);
+  }
+
+  private async openPlace(from: Address, behind = 0): Promise<number> {
+    const until = Date.now() + PLACE_WAIT_MS;
+    for (;;) {
+      const next = await this.nextNonce(from);
+      if (!this.ownsPlaces(from)) return next;
+      const mined = await this.minedCount(from);
+      if (mined >= Math.max(next, behind) || Date.now() >= until) return mined;
+      await sleep(this.pace.pollMs);
+    }
+  }
+
+  private async otherPlace(e: unknown, f: Flight, again: boolean, waited: boolean): Promise<{ nonce: number; fee: Flight['fee'] } | 'landed' | null> {
+    const text = String((e as Error | undefined)?.message ?? e);
+    if (!this.ownsPlaces(f.from)) return null;
+    if (/underpriced/i.test(text)) {
+      const nonce = again || waited ? f.nonce : await this.openPlace(f.from, f.nonce + 1);
+      if (nonce !== f.nonce) return { nonce, fee: f.fee };
+      return f.fee.max < this.maxFee ? { nonce, fee: this.higher(f.fee) } : null;
+    }
+    if (again || !/nonce too low|nonce has already been used/i.test(text)) return null;
+    if (await this.tookIt(keccak256(f.raw))) return 'landed';
+    const nonce = await this.openPlace(f.from);
+    return nonce > f.nonce ? { nonce, fee: f.fee } : null;
+  }
+
+  private async tookIt(hash: Hex): Promise<boolean> {
+    const nodes = this.nodes.length ? this.nodes : [this.publicClient];
+    for (let tries = 0; tries < 3; tries++) {
+      if (tries) await sleep(this.pace.pollMs);
+      const said = await Promise.all(nodes.map((n) => n.getTransactionReceipt({ hash }).then(() => true, () => false)));
+      if (said.includes(true)) return true;
+    }
+    return false;
+  }
+
+  private higher(fee: Flight['fee']): Flight['fee'] {
+    const max = (fee.max * 5n) / 4n > this.maxFee ? this.maxFee : (fee.max * 5n) / 4n;
+    return { max, tip: (fee.tip * 5n) / 4n > max ? max : (fee.tip * 5n) / 4n };
+  }
+
   private async stillOpen(from: Address, p: SentTx): Promise<boolean> {
-    const mined = await this.pinned((blockNumber) => this.publicClient.getTransactionCount({ address: from, blockNumber }));
+    const mined = await this.minedCount(from);
     if (mined <= p.nonce) return (await this.nextNonce(from)) >= p.nonce;
     const receipts = await Promise.all(p.hashes.map((hash) => this.publicClient.getTransactionReceipt({ hash }).then(() => true, (e: unknown) => (e instanceof TransactionReceiptNotFoundError ? false : Promise.reject(e)))));
     return receipts.includes(true);
@@ -652,15 +714,19 @@ export class LiveChain implements EvmChain {
   private async nextNonce(from: Address): Promise<number> {
     // eslint-disable-next-line no-restricted-syntax -- T-232: the pending count has no block; the pinned mined count below is its floor.
     const pending = await this.pinned(() => this.publicClient.getTransactionCount({ address: from, blockTag: 'pending' }));
-    const mined = await this.pinned((blockNumber) => this.publicClient.getTransactionCount({ address: from, blockNumber }));
+    const mined = await this.minedCount(from);
     return pending > mined ? pending : mined;
+  }
+
+  private minedCount(from: Address): Promise<number> {
+    return this.pinned((blockNumber) => this.publicClient.getTransactionCount({ address: from, blockNumber }));
   }
 
   private sign(account: PrivateKeyAccount, f: Pick<Flight, 'to' | 'data' | 'value' | 'gas' | 'nonce'>, fee: { max: bigint; tip: bigint }): Promise<Hex> {
     return account.signTransaction({ chainId: this.chainId, type: 'eip1559', to: f.to, data: f.data, value: f.value, gas: f.gas, nonce: f.nonce, maxFeePerGas: fee.max, maxPriorityFeePerGas: fee.tip });
   }
 
-  private async fly(f: Flight, account: PrivateKeyAccount | undefined): Promise<Mined> {
+  private async fly(f: Flight, account: PrivateKeyAccount | undefined, watched = false): Promise<Mined> {
     let failingSince: number | undefined;
     for (;;) {
       let failed: { error: unknown } | undefined;
@@ -683,16 +749,21 @@ export class LiveChain implements EvmChain {
       if (now > f.deadline) throw new NotMined(`a transaction from ${f.from} (nonce ${f.nonce}) was not mined within ${Math.round((f.deadline - f.start) / 1000)} s: ${f.hashes.join(', ')}`, sentOf(f));
       if (now - f.checkpoint > this.rebroadcastMs) {
         f.checkpoint = now;
-        if (account && f.hashes.length < 2 && now - f.start > 2 * this.rebroadcastMs && f.fee.max < this.maxFee) await this.bump(account, f);
+        const passed = watched && !failed && (await this.minedCount(f.from).catch(() => 0)) > f.nonce;
+        if (passed && f.passed) throw new PlaceTaken(`another transaction took the place of one from ${f.from} (nonce ${f.nonce}): ${f.hashes.join(', ')}`, sentOf(f));
+        f.passed = passed;
+        const dearer = watched && (await this.feesNow().then((x) => x.max > f.fee.max, () => false));
+        if (account && (dearer || (f.hashes.length < 2 && now - f.start > 2 * this.rebroadcastMs)) && f.fee.max < this.maxFee) await this.bump(account, f, dearer);
         else await this.broadcast(f.raw, f.from).catch(() => undefined);
       }
       await sleep(this.pace.pollMs);
     }
   }
 
-  private async bump(account: PrivateKeyAccount, f: Flight): Promise<void> {
-    const max = (f.fee.max * 5n) / 4n > this.maxFee ? this.maxFee : (f.fee.max * 5n) / 4n;
-    f.fee = { max, tip: (f.fee.tip * 5n) / 4n > max ? max : (f.fee.tip * 5n) / 4n };
+  private async bump(account: PrivateKeyAccount, f: Flight, dearer: boolean): Promise<void> {
+    const up = this.higher(f.fee);
+    const now = dearer ? await this.feesNow() : up;
+    f.fee = { max: now.max > up.max ? now.max : up.max, tip: now.tip > up.tip ? now.tip : up.tip };
     const replacement = await this.sign(account, f, f.fee);
     if (f.row && this.store) {
       const next: LaneRow = { ...f.row, hashes: [...f.row.hashes, keccak256(replacement)], raw: replacement };

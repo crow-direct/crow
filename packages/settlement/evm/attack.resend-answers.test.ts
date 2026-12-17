@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, panelSeed, rulebookHash, signMessage, wholeSecond, type Club, type Decision, type Hex32, type Mandate, type SettlementEvent } from '@holdback/core';
-import { keccak256, sha256, stringToBytes, toHex, type Address, type Hex } from 'viem';
+import { keccak256, parseTransaction, sha256, stringToBytes, toHex, type Address, type Hex } from 'viem';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { revertData, revertName } from './errors.js';
@@ -22,7 +22,7 @@ const iso = (sec: number) => wholeSecond(sec * 1000);
 
 type Setup = { anvil: EvmWorld; chain: LiveChain; genesis: Awaited<ReturnType<typeof evmGenesis>>; now: () => number; pass: (sec: number) => Promise<void>; club: Club };
 
-async function setup(o: { startAt?: number; drand?: boolean; receiptTimeoutMs?: number } = {}): Promise<Setup> {
+async function setup(o: { startAt?: number; drand?: boolean; receiptTimeoutMs?: number; rebroadcastMs?: number } = {}): Promise<Setup> {
   const anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc', ...(o.startAt ? { startAt: o.startAt } : {}) });
   const d = anvil.deployment;
   let { rules, beacon } = d;
@@ -32,7 +32,7 @@ async function setup(o: { startAt?: number; drand?: boolean; receiptTimeoutMs?: 
   }
   const chain = new LiveChain({
     deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules, beacon, expiryMarginSec: Number(anvil.expiryMargin), ...(o.drand ? { beaconMarginSec: MARGIN } : {}) },
-    rpcUrls: [anvil.rpcUrl], relayerKey: testActor('answers-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50, ...(o.receiptTimeoutMs ? { receiptTimeoutMs: o.receiptTimeoutMs } : {}),
+    rpcUrls: [anvil.rpcUrl], relayerKey: testActor('answers-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50, ...(o.receiptTimeoutMs ? { receiptTimeoutMs: o.receiptTimeoutMs } : {}), ...(o.rebroadcastMs ? { rebroadcastMs: o.rebroadcastMs } : {}),
   });
   const estimate = chain.publicClient.estimateGas;
   Object.assign(chain.publicClient, { estimateGas: (a: Parameters<typeof estimate>[0]) => estimate(a).catch((e: Error) => (/gas floor exceeds the gas limit/.test(e.message) ? 1_000_000n : Promise.reject(e))) });
@@ -249,6 +249,182 @@ describe.skipIf(!ready)(`attack.wait: how long one resend may hold a pass (crow#
       expect(performance.now() - from).toBeLessThan(25_000);
     } finally {
       await x.anvil.stop();
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!ready)(`attack.place: another deal on a lane where a transaction waits (crow#1329)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  let x: Setup;
+  beforeAll(async () => { x = await setup({ rebroadcastMs: 800, receiptTimeoutMs: 25_000 }); }, 120_000);
+  afterAll(async () => { await x?.anvil.stop(); });
+  const paused = async <T>(f: () => Promise<T>): Promise<T> => (x.anvil as unknown as { miner: { paused<U>(f: () => Promise<U>): Promise<U> } }).miner.paused(f);
+  const used = (a: Address) => x.anvil.publicClient.getTransactionCount({ address: a });
+  const GAS_UP = toHex(8_000_000_000n);
+  const baseFee = async (wei: Hex) => {
+    await x.anvil.rpc('anvil_setNextBlockBaseFeePerGas', [wei]);
+    Object.assign(x.chain, { fees: null });
+  };
+  const dear = async (wei: Hex = GAS_UP) => {
+    await baseFee(wei);
+    const timer = setInterval(() => void x.anvil.rpc('anvil_setNextBlockBaseFeePerGas', [wei]).catch(() => undefined), 60);
+    return async () => {
+      clearInterval(timer);
+      await baseFee(toHex(1_000_000_000n));
+      await sleep(500);
+    };
+  };
+
+  async function twoDeals(tag: string) {
+    const s = await restore(x);
+    const deal = new EvmDeal(s, evmCast(), x.club, tag);
+    for (const k of ['offer', 'accept', 'agreeAndFund'] as const) await must(s, await deal[k]());
+    let other: EvmDeal | undefined;
+    for (let i = 0; !other; i++) {
+      const d = new EvmDeal(s, evmCast(), x.club, `${tag}-${i}`);
+      if (x.chain.senderFor(d.id) === x.chain.senderFor(deal.id)) other = d;
+    }
+    for (const k of ['offer', 'accept', 'agreeAndFund'] as const) await must(s, await other[k]());
+    await loseLast(x, s, async () => must(s, await deal.deliver()));
+    const lane = x.chain.senderFor(deal.id);
+    const stages = async () => [(await s.stage(deal.id)).stage, (await s.stage(other.id)).stage];
+    return { s, deal, other, lane, stages, at: await used(lane) };
+  }
+  const brief = (o: object) => {
+    const send = x.chain.send.bind(x.chain);
+    Object.assign(x.chain, { send: (tx: Parameters<typeof send>[0]) => send(tx.waitMs ? { ...tx, ...o } : tx) });
+    return () => void Object.assign(x.chain, { send });
+  };
+
+  it.each([['counts it', true], ['does not count it', false]])('attack.place.low-fee: a resend waits in the node with too low a fee and the node %s as pending; another deal on the lane lands at once, each call lands once, and nothing counts as failed', async (_, counts) => {
+    const { s, deal, other, lane, stages, at } = await twoDeals(`place-low-${counts}`);
+    const pc = x.chain.publicClient;
+    const honest = { count: pc.getTransactionCount, fees: pc.getFeeHistory };
+    const end = brief({ waitMs: 1_000 });
+    let calm = async (): Promise<void> => undefined;
+    try {
+      const old = await pc.getFeeHistory({ blockCount: 1, rewardPercentiles: [50] });
+      const trying = await paused(async () => {
+        const first = await why(s.resend(deal.id));
+        calm = await dear();
+        return first;
+      });
+      expect(old.baseFeePerGas[0]!).toBeLessThan(2_000_000_000n);
+      expect(trying).toMatch(/no answer: .*was not mined within/);
+      await sleep(600);
+      expect(await used(lane)).toBe(at);
+      if (counts) Object.assign(pc, { getTransactionCount: async (a: { blockTag?: string }) => { const n = await honest.count(a as never); return a.blockTag === 'pending' && n === at ? n + 1 : n; } });
+      const from = performance.now();
+      await must(s, await other.deliver());
+      expect(performance.now() - from).toBeLessThan(10_000);
+      expect([await stages(), await used(lane)]).toEqual([['Held', 'Delivered'], at + 1]);
+      end();
+      expect(await why(s.resend(deal.id))).toBe('sent 1');
+      expect([await stages(), await used(lane), stepsOf(s, deal).at(-1)!.reverts]).toEqual([['Delivered', 'Delivered'], at + 2, undefined]);
+    } finally {
+      end();
+      Object.assign(pc, { getTransactionCount: honest.count });
+      await calm();
+    }
+  }, 120_000);
+
+  it.each([
+    ['the waiting one lands first after all, and the other call is lost', 'lands'],
+    ['the waiting one lands just before the broadcast, so the node answers "nonce too low"', 'refused'],
+    ['the other call lands, but its broadcast is repeated and answered "nonce too low"', 'repeated'],
+  ] as const)("attack.place.race: another deal's call meets the old transaction: %s; it lands once", async (_, how) => {
+    const { s, deal, other, lane, stages, at } = await twoDeals(`place-race-${how}`);
+    const pc = x.chain.publicClient;
+    const honest = pc.sendRawTransaction;
+    const kept: Hex[] = [];
+    Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => (kept.push(a.serializedTransaction), keccak256(a.serializedTransaction)) });
+    const end = brief({ waitMs: 500 });
+    expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
+    end();
+    const landed = async () => { while ((await used(lane)) === at) await sleep(50); await sleep(300); };
+    let first = true;
+    Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => {
+      if (!first) return honest(a as never);
+      first = false;
+      if (how === 'repeated') await honest(a as never);
+      else await x.anvil.rpc('eth_sendRawTransaction', [kept[0]]);
+      if (how === 'lands') return keccak256(a.serializedTransaction);
+      await landed();
+      return honest(a as never);
+    } });
+    try {
+      await must(s, await other.deliver());
+    } finally {
+      Object.assign(pc, { sendRawTransaction: honest });
+    }
+    expect([await stages(), await used(lane)]).toEqual(how === 'repeated' ? [['Held', 'Delivered'], at + 1] : [['Delivered', 'Delivered'], at + 2]);
+    expect(await why(s.resend(deal.id))).toBe('sent 1');
+    expect([await stages(), await used(lane), stepsOf(s, deal).at(-1)!.reverts]).toEqual([['Delivered', 'Delivered'], at + 2, undefined]);
+  }, 120_000);
+
+  it('attack.place.underpriced: the node answers that a transaction already waits in that place with a fee as high; the call is signed again in the same place with a higher fee, and lands once', async () => {
+    const { other, lane, stages, at, s } = await twoDeals('place-underpriced');
+    const pc = x.chain.publicClient;
+    const honest = pc.sendRawTransaction;
+    const sent: Array<{ nonce: number; max: bigint }> = [];
+    Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => {
+      const t = parseTransaction(a.serializedTransaction as never);
+      sent.push({ nonce: t.nonce!, max: t.maxFeePerGas! });
+      if (sent.length === 1) throw Object.assign(new Error('replacement transaction underpriced'), { code: -32000 });
+      return honest(a as never);
+    } });
+    try {
+      await must(s, await other.deliver());
+    } finally {
+      Object.assign(pc, { sendRawTransaction: honest });
+    }
+    expect(sent.map((t) => t.nonce)).toEqual([at, at]);
+    expect(sent[1]!.max).toBeGreaterThanOrEqual((sent[0]!.max * 5n) / 4n);
+    expect([await stages(), await used(lane)]).toEqual([['Held', 'Delivered'], at + 1]);
+  }, 120_000);
+
+  it('attack.place.healthy: a transaction that still lands within 3 s keeps its place, and the next call goes behind it', async () => {
+    const lane = x.chain.senderFor(`0x${'00'.repeat(32)}`);
+    const [a, b] = [testActor('place-a').address, testActor('place-b').address];
+    const at = await used(lane);
+    const key = x.chain.secretsForTest()[1]!;
+    const { privateKeyToAccount } = await import('viem/accounts');
+    const raw = await privateKeyToAccount(key).signTransaction({ chainId: x.chain.chainId, type: 'eip1559', to: a, value: 1n, gas: 21_000n, nonce: at, maxFeePerGas: 10_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+    const sending = await paused(async () => {
+      await x.anvil.rpc('eth_sendRawTransaction', [raw]);
+      x.chain.rewritten();
+      const p = x.chain.send({ lane: `0x${'00'.repeat(32)}`, to: b, data: '0x', value: 1n });
+      await sleep(1_200);
+      return { p };
+    });
+    expect((await sending.p).status).toBe('success');
+    expect([await x.anvil.publicClient.getBalance({ address: a }), await x.anvil.publicClient.getBalance({ address: b }), await used(lane)]).toEqual([1n, 1n, at + 2]);
+  }, 60_000);
+
+  it('attack.place.dearer: gas goes up to 15 gwei, beyond one raise of 25 %, while an ordinary call waits, and the node keeps a transaction whose fee is too low waiting; its fee follows within seconds, so the next deal on the lane does not wait out the 180 s either', async () => {
+    const lane = `0x${'00'.repeat(32)}`;
+    const from = x.chain.senderFor(lane);
+    const at = await used(from);
+    const pc = x.chain.publicClient;
+    const honest = pc.sendRawTransaction;
+    Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => {
+      const { baseFeePerGas } = await x.anvil.publicClient.getBlock();
+      return parseTransaction(a.serializedTransaction as never).maxFeePerGas! < baseFeePerGas! ? keccak256(a.serializedTransaction) : honest(a as never);
+    } });
+    let calm = async (): Promise<void> => undefined;
+    const start = performance.now();
+    try {
+      const { first, next } = await paused(async () => {
+        const first = x.chain.send({ lane, to: evmCast().stranger.address, data: '0x' });
+        while ((await x.anvil.publicClient.getTransactionCount({ address: from, blockTag: 'pending' })) === at) await sleep(50);
+        const next = x.chain.send({ lane, to: evmCast().stranger.address, data: '0x' });
+        calm = await dear(toHex(15_000_000_000n));
+        return { first, next };
+      });
+      expect([(await first).status, (await next).status, await used(from)]).toEqual(['success', 'success', at + 2]);
+      expect(performance.now() - start).toBeLessThan(12_000);
+    } finally {
+      Object.assign(pc, { sendRawTransaction: honest });
+      await calm();
     }
   }, 60_000);
 });

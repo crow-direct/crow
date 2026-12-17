@@ -79,6 +79,21 @@ describe.skipIf(!ready)(`attack.top-up: how long filling a relayer lane may hold
     expect(await balance(lanes[1]!)).toBeLessThanOrEqual(TOP_UP + 1n);
   }, 60_000);
 
+  it('attack.top-up.deal: on Base\'s settings a deal on an empty lane whose top-up never lands fails after 20 s, not 180 s, and sends nothing; the next try joins the same top-up', async () => {
+    const { chain, lanes } = await setup(0.2, { blockMs: 200 });
+    chain.keepLanes(FLOOR, TOP_UP);
+    await fund(lanes[1]!, 1n);
+    const before = await used(lanes[0]!);
+    const end = keepBack(chain);
+    const first = await timed(chain.send({ lane: idOn(0), to: TO, data: '0x' }));
+    expect(String(first.said)).toMatch(/the top-up of relayer 0x[0-9a-fA-F]{40} has not landed within 20 s/);
+    expect(first.ms).toBeLessThan(25_000);
+    expect(await used(lanes[1]!)).toBe(0);
+    end();
+    expect((await chain.send({ lane: idOn(0), to: TO, data: '0x' })).status).toBe('success');
+    expect([await used(lanes[0]!), await used(lanes[1]!)]).toEqual([before + 1, 1]);
+  }, 90_000);
+
   it("attack.top-up.sepolia: at the live service's pace, with whole seconds to a block, one call still fills three empty lanes and waits until each top-up landed", async () => {
     const { chain, lanes } = await setup(3);
     expect(chain.blockMs).toBe(12_000);
