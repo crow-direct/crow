@@ -125,47 +125,6 @@ export const POINTS: Array<[string, string]> = [
   ['the receipts, for the record', '^GET /v1/commitments/0x[0-9a-f]{64}/receipts$'],
 ];
 const FORMS: Array<[string, (id: string) => string[]]> = [['approve again', (id) => ['approve', 'deal-1', id, BUDGET]], ['resume deal-1', () => ['resume', 'deal-1']], ['resume deal-1 <id>', (id) => ['resume', 'deal-1', id]]];
-const last = (t: string) => { const lines = t.trim().split('\n').filter(Boolean); return (lines.find((l) => /^(\w*Error|Refusal)\b|Stopped|No open deal|"error"/.test(l)) ?? lines.filter((l) => !/^Node\.js v|^\s+at /.test(l)).at(-1) ?? '').slice(0, 220); };
-const resultOf = (t: string): J => { try { return JSON.parse(t.trim().split('\n').filter(Boolean).at(-1) ?? ''); } catch { return null; } };
-
-describe.runIf(process.env['CRASH_TABLE'])('buy.mjs: the reproduction table', () => {
-  it('kills or drops each step, then recovers each way', async () => {
-    const s = await serveSeller(world.urls);
-    const cases = POINTS.flatMap(([point, at]) => (['kill', 'drop'] as const).flatMap((mode) => FORMS.map(([form, args]) => ({ point, at, mode, form, args }))));
-    const rows: J[] = [];
-    try {
-      for (let i = 0; i < cases.length; i += 6) {
-        rows.push(...(await Promise.all(cases.slice(i, i + 6).map(async (c) => {
-          const dir = crowBuy();
-          try {
-            const id = await offer(dir, s.url);
-            const crashed = await buy(dir, world.urls, ['approve', 'deal-1', id, BUDGET], { at: c.at, mode: c.mode });
-            const after = await buy(dir, world.urls, c.args(id));
-            const result = resultOf(after.stdout);
-            const files = join(dir, 'deal-1-files');
-            const workFile = result?.saved?.work ?? (existsSync(files) ? readdirSync(files).filter((f) => f.startsWith(`${id}.work.`)).map((f) => join(files, f))[0] : undefined) ?? '';
-            const keyFile = readdirSync(join(dir, 'deal-1')).find((f) => /^0x[0-9a-f]{40}\.json$/.test(f));
-            const saved = keyFile ? JSON.parse(readFileSync(join(dir, 'deal-1', keyFile), 'utf8')) : null;
-            return {
-              point: c.point, mode: c.mode, form: c.form,
-              crashed: `${crashed.signal ?? crashed.code}: ${last(crashed.stderr)}`,
-              recovered: `${after.code}: ${last(after.stderr)}`,
-              outcome: result?.outcome ?? null,
-              work: Boolean(workFile) && existsSync(workFile) && readFileSync(workFile, 'utf8') === protocolsWork(),
-              receipt: Boolean(saved?.paid?.receipt),
-              fundings: (await fundings(id)).length,
-            };
-          } finally {
-            rmSync(dir, { recursive: true, force: true });
-          }
-        }))));
-      }
-    } finally {
-      await s.close();
-    }
-    writeFileSync(join(tmpdir(), 'crow-buy-crash-table.json'), JSON.stringify(rows, null, 1));
-  }, 1_800_000);
-});
 
 const AGREE = '^POST /v1/commitments/0x[0-9a-f]{64}/agree$';
 type Row = { name: string; at: string; mode?: 'kill' | 'drop' | 'before'; form: string; wallet?: 'apart'; old?: true; twice?: true; stale?: true; record?: true };
@@ -256,3 +215,69 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
     }
   }, 240_000);
 });
+
+async function settled(dir: string, id: string): Promise<string | null> {
+  const files = join(dir, 'deal-1-files');
+  const work = existsSync(files) ? readdirSync(files).filter((f) => f.startsWith(`${id}.work.`) && !f.includes('.part-')) : [];
+  if (work.length !== 1) return `${work.length} work files`;
+  if (sha(readFileSync(join(files, work[0]!))) !== WORK_SHA256) return 'the work is not the delivered file';
+  if (!readdirSync(files).some((f) => f.startsWith(`${id}.record`) && f.endsWith('.json'))) return 'no deal record';
+  const keyFile = readdirSync(join(dir, 'deal-1')).find((f) => /^0x[0-9a-f]{40}\.json$/.test(f))!;
+  const receipt = await checkedReceipt(id, JSON.parse(readFileSync(join(dir, 'deal-1', keyFile), 'utf8')).paid?.receipt);
+  if (receipt) return receipt;
+  const n = (await fundings(id)).length;
+  if (n !== 1) return `${n} hold.funded events`;
+  const state = (await (await fetch(`${world.urls[0]}/v1/commitments/${id}`)).json()).escrowState;
+  return state === 'Released' ? null : `the deal is ${state}`;
+}
+
+describe.runIf(process.env['REHEARSAL'])('rehearsal: the buyer, with nobody watching', () => {
+  const report: string[] = [];
+  let s: Awaited<ReturnType<typeof serveSeller>>;
+  beforeAll(async () => {
+    s = await serveSeller(world.urls);
+  });
+  afterAll(async () => {
+    await s?.close();
+    const out = process.env['REHEARSAL_OUT'] ?? join(tmpdir(), 'crow-buyer-rehearsal.md');
+    writeFileSync(out, `# Buyer rehearsal\n\n| Run | Restarts | Result |\n| --- | --- | --- |\n${report.join('\n')}\n`);
+    console.log(`buyer rehearsal: ${report.length} runs, report in ${out}`);
+  });
+
+  it('ten clean orders in a row, each from a fresh directory', async () => {
+    for (let n = 1; n <= 10; n++) {
+      const dir = crowBuy();
+      try {
+        const id = await offer(dir, s.url);
+        const done = await buy(dir, world.urls, ['approve', 'deal-1', id, BUDGET]);
+        const wrong = done.code === 0 ? await settled(dir, id) : `exit ${done.code}: ${done.stderr.trim().split('\n').at(-1)}`;
+        report.push(`| clean order ${n} | 0 | ${wrong ?? 'Released, exact file, receipt, one funding'} |`);
+        expect(wrong, `clean order ${n}`).toBeNull();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }, 1_200_000);
+
+  const faults = POINTS.flatMap(([point, at]) => [...(['kill', 'drop'] as const).map((mode) => ({ point, at, mode })), ...(point === 'the agree and funding' ? [{ point, at, mode: 'before' as const }] : [])]);
+  it.each(faults)('$mode at $point, then restarted the documented way until done', async ({ point, at, mode }) => {
+    const dir = crowBuy();
+    try {
+      const id = await offer(dir, s.url);
+      await buy(dir, world.urls, ['approve', 'deal-1', id, BUDGET], { at, mode });
+      let restarts = 0;
+      let wrong = await settled(dir, id).catch((e: Error) => e.message);
+      while (wrong && restarts < 3) {
+        restarts++;
+        const resumed = await buy(dir, world.urls, ['resume', 'deal-1']);
+        if (/"funded":false/.test(resumed.stderr)) await buy(dir, world.urls, ['approve', 'deal-1', id, BUDGET]);
+        wrong = await settled(dir, id).catch((e: Error) => e.message);
+      }
+      report.push(`| ${mode} at ${point} | ${restarts} | ${wrong ?? 'Released, exact file, receipt, one funding'} |`);
+      expect(wrong).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 600_000);
+});
+
