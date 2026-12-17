@@ -1,0 +1,339 @@
+import type { Hex } from 'viem';
+import { canonicalKeccak, type DeletionRecord, type Hex32, type Judgment, type SettlementEvent } from '@holdback/core';
+import { LiveChain, type DeploymentFile, type EvmSettlement } from '@holdback/settlement/live';
+import { EvmWorld } from '@holdback/settlement/evm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Agent } from '../../../examples/agent.ts';
+import { CSV, deploymentOf, host, type J, lc, party, PRICE, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
+import { MemoryStorage, PublicWorld } from './index.js';
+import { printed, worldCheck } from '../scripts/world-check.ts';
+
+const ENV = { OPERATOR_FEE_BPS: '0', OPERATOR_FEE_MIN: '0', OPERATOR_FEE_GAS: '0' };
+const WORK = new TextEncoder().encode(CSV);
+const BAD = new TextEncoder().encode('customer_id,email\n1,ada@example.com\n');
+
+class History extends MemoryStorage {
+  onLane: (() => Promise<void>) | undefined;
+
+  override async put(entries: Record<string, unknown>): Promise<void> {
+    await super.put(entries);
+    if (this.onLane && Object.keys(entries).some((k) => k.startsWith('lane:'))) {
+      const f = this.onLane;
+      this.onLane = undefined;
+      await f();
+    }
+  }
+
+  async at(keep: (key: string) => boolean = () => true): Promise<History> {
+    const copy = new History();
+    const rows = [...(await this.list({ prefix: '' }))].filter(([k]) => keep(k));
+    for (let i = 0; i < rows.length; i += 100) await copy.put(Object.fromEntries(rows.slice(i, i + 100)));
+    return copy;
+  }
+}
+
+describe.skipIf(!ready)(`the world restored to an earlier moment while the chain is ahead (anvil)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  let anvil: EvmWorld;
+  let deployment: DeploymentFile;
+  let storage = new History();
+  let world: PublicWorld;
+  let demo: Awaited<ReturnType<typeof host>>;
+  let d: J;
+  const errors: string[] = [];
+
+  const open = async (s: History) => {
+    const chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
+    storage = s;
+    return (world = await PublicWorld.open({ storage: s, env: ENV, live: { chain, beacon: 'sim' }, requireLiveJudges: false, minWindowSec: 5, faucetPerClient: 100, onError: (e) => errors.push(e.message) }));
+  };
+  const up = async () => {
+    for (const end = Date.now() + 90_000; !world.ready() && Date.now() < end; ) await sleep(250);
+    expect(world.ready(), errors.slice(-5).join('\n')).toBe(true);
+  };
+  const restore = async (s: History) => {
+    errors.length = 0;
+    await demo.deploy(() => open(s));
+    await up();
+  };
+
+  beforeAll(async () => {
+    anvil = await EvmWorld.start(root, { blockTimeSec: 1, token: 'test-usdc' });
+    deployment = deploymentOf(anvil);
+    await open(storage);
+    const { start } = (await storage.get<{ start: string }>('meta'))!;
+    await anvil.fresh(canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start }));
+    demo = await host(world);
+    await up();
+    d = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
+  }, 200_000);
+  afterAll(async () => {
+    await demo?.close();
+    await anvil?.stop();
+  });
+
+  const evm = () => world.chain as EvmSettlement;
+  const stage = async (id: Hex) => (await evm().stage(id as Hex32)).stage;
+  const sends = async () => {
+    const counts = await Promise.all((evm().world as LiveChain).lanes.slice(1).map((a) => anvil.publicClient.getTransactionCount({ address: a.address })));
+    return counts.reduce((a, b) => a + b, 0);
+  };
+  const get = async (path: string): Promise<{ status: number; body: J }> => {
+    const res = await fetch(`${demo.urls[0]}${path}`);
+    return { status: res.status, body: await res.json() };
+  };
+  const post = async (path: string, body: J, key: string = crypto.randomUUID()): Promise<{ status: number; body: J }> => {
+    const res = await fetch(`${demo.urls[0]}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const upload = async (bytes: Uint8Array) => (await fetch(`${demo.urls[0]}/v1/ciphertext`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': crypto.randomUUID() }, body: bytes as BodyInit })).status;
+  const balance = (a: string) => evm().tokenBalance(a as Hex, true);
+
+  interface Deal { id: Hex; terms: J; signedOffer: J; buyer: Agent; seller: Agent }
+  async function offered(timing: J = {}, rubric = false): Promise<Deal> {
+    const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
+    for (const a of [b.agent, s.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
+    const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address as string);
+    const request = {
+      nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`, disclosure: 'public', template: rubric ? 'default' : 'checks-only', clubId: d.demo.clubId, seller: s.agent.address,
+      buyer: { address: b.agent.address, encryptionPublicKey: b.agent.encryptionPublicKey }, adjudicators: { primary, fallback, appeal },
+      price: { token: lc(deployment.token.address), amount: PRICE }, deliverable: { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' },
+      checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }],
+      ...(rubric ? { rubric: { passThreshold: 300, criteria: [{ id: 'clear', description: 'The columns are named clearly.', weight: 100, anchors: { '0': 'Unclear', '2': 'Partly', '4': 'Clear' } }] } } : {}),
+      timing: { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, ...timing },
+    };
+    const signed = await s.agent.sign(await s.agent.call('POST', '/v1/prepare/offer', request), { kind: 'offer', request, registration: await s.agent.registration(primary!), rulebookHash: await s.agent.rulebookHash(d.demo.clubId) } as J);
+    const { id, signatures: _s, ...terms } = signed.body; // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    await untilBoth(b.agent, id, ['AcceptedByAdjudicator'], 30_000);
+    return { id, terms, signedOffer: signed, buyer: b.agent, seller: s.agent };
+  }
+  const fund = async (x: Deal, key?: string) => {
+    const { prepared, intent } = await x.buyer.prepareAgreeAndFund(x.terms, 40_000_000n);
+    const signed = await x.buyer.sign(prepared, intent);
+    const r = await post(signed.path, signed.body, key);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return signed;
+  };
+  const deliver = async (x: Deal, work = WORK, key?: string) => {
+    const { prepared, intent } = await x.seller.prepareDelivery(x.terms, work);
+    const signed = await x.seller.sign(prepared, intent);
+    const ciphertext = new Uint8Array(await (await fetch((intent as J).ciphertext.uri)).arrayBuffer());
+    const r = await post(signed.path, signed.body, key);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return { signed, ciphertext };
+  };
+  const notices = async (id: string) => ((await get(`/v1/commitments/${id}`)).body.notices ?? []).join(' | ') as string;
+  const deletion = async (id: string): Promise<DeletionRecord> => {
+    for (let i = 0; i < 300; i++, await sleep(200)) {
+      const r = await get(`/v1/commitments/${id}/deletion`);
+      if (r.status === 200) return r.body;
+    }
+    throw new Error(`no deletion record for ${id}: ${await notices(id)}`);
+  };
+
+  const judgment = async (id: string): Promise<Judgment> => {
+    for (let i = 0; i < 100; i++, await sleep(200)) {
+      const r = await get(`/v1/commitments/${id}/judgment`);
+      if (r.status === 200) return r.body;
+    }
+    throw new Error(`no judgment for ${id}: ${await notices(id)}`);
+  };
+  const eventsOf = async (s: History) => [...(await s.list<SettlementEvent[]>({ prefix: 'e:' })).values()].flat();
+  const readableTerms = async (s: History, id: string) => 'deliverable' in ((await s.get<{ state: { terms: object } }>(`b:${id}`))!.state.terms as object);
+  const checked = async (id: string) => {
+    const r = await worldCheck({ deployment, rpcUrls: [anvil.rpcUrl], api: demo.urls[0], since: new Date(0) });
+    return { finding: r.deals.find((x) => x.id === id)?.finding, judges: r.judges, text: printed(r) };
+  };
+
+  it('a deal paid after the restore point: the sync follows the contract, nothing is sent or paid again, and the next deal uses a fresh transaction number', async () => {
+    const x = await offered();
+    const point = await storage.at();
+    const funding = await fund(x);
+    await deliver(x);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    await deletion(x.id);
+    const [sent, paid] = [await sends(), await balance(x.seller.address)];
+
+    await restore(point);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect((await post(funding.path, funding.body)).status).toBe(200);
+    await deletion(x.id);
+    expect(await sends()).toBe(sent);
+    expect(await balance(x.seller.address)).toBe(paid);
+    expect((await get(`/v1/commitments/${x.id}/judgment`)).status).toBe(404);
+    expect(errors).toEqual([]);
+
+    const y = await offered();
+    await fund(y);
+    await deliver(y);
+    await untilBoth(y.buyer, y.id, ['Released'], 60_000);
+    expect(await sends()).toBe(sent + 3);
+  }, 300_000);
+
+  it('a deletion signed before the restore comes undone: the terms are readable again, then a second record with another time is signed', async () => {
+    const x = await offered();
+    const point = await storage.at();
+    await fund(x);
+    await deliver(x);
+    const first = await deletion(x.id);
+    expect(await readableTerms(storage, x.id)).toBe(false);
+    await sleep(1100);
+
+    expect(await readableTerms(point, x.id)).toBe(true);
+    await restore(point);
+    const second = await deletion(x.id);
+    expect(await readableTerms(storage, x.id)).toBe(false);
+    expect(second.operator).toBe(first.operator);
+    expect(Date.parse(second.deletedAt)).toBeGreaterThan(Date.parse(first.deletedAt));
+    expect(second.signature).not.toBe(first.signature);
+  }, 300_000);
+
+  it('a delivery made after the restore point: the deal waits until the seller posts the same delivery and the same ciphertext again, then it is paid', async () => {
+    const x = await offered();
+    await fund(x);
+    const point = await storage.at();
+    await demo.pause();
+    const { signed, ciphertext } = await deliver(x);
+    const sent = await sends();
+
+    await restore(point);
+    await untilBoth(x.buyer, x.id, ['Delivered'], 30_000);
+    expect(await notices(x.id)).toMatch(/^Behind the chain: .*The seller posts the same signed delivery/);
+    expect((await checked(x.id)).finding).toBe('behind');
+
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    for (let i = 0; i < 50 && !(await notices(x.id)).includes('ciphertext_missing'); i++) await sleep(200);
+    expect(await notices(x.id)).toMatch(/uploading the ciphertext the delivery names/);
+    expect(await upload(ciphertext)).toBe(200);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect(await sends()).toBe(sent + 1);
+    expect(await x.buyer.openDelivery(x.id)).toBe(CSV);
+    expect((await checked(x.id)).finding).toBe('ok');
+  }, 300_000);
+
+  it('a deal offered after the restore point is unknown until the same signed offer is posted again; it then joins with no transaction, and delivers and pays', async () => {
+    const point = await storage.at();
+    const x = await offered();
+    await fund(x);
+    const sent = await sends();
+
+    await restore(point);
+    await sleep(3000);
+    expect((await get(`/v1/commitments/${x.id}`)).status).toBe(404);
+    const seen = await checked(x.id);
+    expect(seen.finding).toBe('missing');
+    expect(seen.text).toMatch(/1 missing: the service does not know this deal/);
+    expect(seen.judges?.changed).toBe(false);
+
+    const r = await post(x.signedOffer.path, x.signedOffer.body);
+    expect([r.status, r.body.escrowState]).toEqual([200, 'Held']);
+    expect(await sends()).toBe(sent);
+    await deliver(x);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect(await sends()).toBe(sent + 2);
+  }, 300_000);
+
+  it('a deal offered and delivered after the restore point: the judge has lost the key to the work, so a posted delivery ends in a signed reject', async () => {
+    const point = await storage.at();
+    const x = await offered({ offerExpiresInSec: 40, fundWithinSec: 50, deliverWithinSec: 60 });
+    await fund(x);
+    await demo.pause();
+    const { signed, ciphertext } = await deliver(x);
+
+    await restore(point);
+    const r = await post(x.signedOffer.path, x.signedOffer.body);
+    expect([r.status, r.body.escrowState]).toEqual([200, 'Delivered']);
+    expect(await upload(ciphertext)).toBe(200);
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    await untilBoth(x.buyer, x.id, ['Refunded'], 60_000);
+    expect((await judgment(x.id)).aggregate.reasons[0]).toBe('intake refused the delivery: key_unwrap_failed');
+  }, 300_000);
+
+  it('the same deal with time left before deliverBy: the judge waits, and the buyer can accept the posted delivery itself, which pays the seller', async () => {
+    const point = await storage.at();
+    const x = await offered();
+    await fund(x);
+    await demo.pause();
+    const { signed, ciphertext } = await deliver(x);
+
+    await restore(point);
+    await post(x.signedOffer.path, x.signedOffer.body);
+    await upload(ciphertext);
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    for (let i = 0; i < 50 && !(await notices(x.id)).includes('key_unwrap_failed'); i++) await sleep(200);
+    expect(await notices(x.id)).toMatch(/envelope: key_unwrap_failed.*It signs no decision before deliverBy/);
+    expect(await stage(x.id)).toBe('Delivered');
+    await x.buyer.earlyAccept(x.terms, signed.body);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect(await x.buyer.openDelivery(x.id)).toBe(CSV);
+  }, 300_000);
+
+  it('a transaction in flight at the restore point is recovered by its stored row, not sent again', async () => {
+    const x = await offered();
+    await fund(x);
+    let point!: History;
+    storage.onLane = async () => void (point = await storage.at());
+    await demo.pause();
+    await deliver(x);
+    const sent = await sends();
+    expect((await point.list({ prefix: 'lane:' })).size).toBe(1);
+
+    await restore(point);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect(world.lastRecovery()).toMatchObject({ applied: 1, dropped: 0, failed: 0 });
+    expect(await sends()).toBe(sent + 1);
+    expect((await storage.list({ prefix: 'lane:' })).size).toBe(0);
+  }, 300_000);
+
+  it('a reject held at the restore point: the judge judges the same attempt again and signs a second record', async () => {
+    const x = await offered({ judgeWithinSec: 1800 }, true);
+    await fund(x);
+    await demo.pause();
+    await deliver(x, BAD);
+    const point = await storage.at();
+    await demo.deploy(async () => world);
+    const first = await judgment(x.id);
+    expect(first.aggregate.decision).toBe('reject');
+    expect(await stage(x.id)).toBe('Delivered');
+    await sleep(1100);
+
+    await restore(point);
+    const second = await judgment(x.id);
+    expect([second.attempt, second.role]).toEqual([first.attempt, first.role]);
+    expect(second.recordHash).not.toBe(first.recordHash);
+    expect(await stage(x.id)).toBe('Delivered');
+  }, 300_000);
+
+  it('event numbers are used again: the same number names another event after the restore', async () => {
+    const point = await storage.at();
+    const next = (await eventsOf(point)).length;
+    await offered();
+    const was = (await eventsOf(storage))[next]!;
+    await restore(point);
+    await offered();
+    const is = (await eventsOf(storage))[next]!;
+    expect(is.seq).toBe(was.seq);
+    expect(is.hash).not.toBe(was.hash);
+  }, 300_000);
+
+  it('with everything lost the service opens with new judges and looks healthy; with the meta row alone the old judges are back and the deal is paid', async () => {
+    const x = await offered();
+    await fund(x);
+    const old = storage;
+    const judges = async () => (await get('/.well-known/holdback.json')).body.demo.adjudicators.map((a: J) => a.address) as string[];
+    const before = await judges();
+
+    await restore(new History());
+    expect((await get('/v1/status')).status).toBe(200);
+    expect((await judges()).filter((a) => before.includes(a))).toEqual([]);
+    const seen = await checked(x.id);
+    expect([seen.finding, seen.judges?.changed]).toEqual(['missing', true]);
+    expect(seen.text).toMatch(/The judges' addresses changed/);
+
+    await restore(await old.at((k) => k === 'meta'));
+    expect(await judges()).toEqual(before);
+    expect((await post(x.signedOffer.path, x.signedOffer.body)).body.escrowState).toBe('Held');
+    await deliver(x);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+  }, 300_000);
+});
