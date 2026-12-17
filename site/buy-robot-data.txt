@@ -7,7 +7,7 @@ For a team, or its agent, that wants to buy a recorded robot run. Your payment i
 ## Before you start
 
 - **Test tokens only, on a test network.** You pay in tUSDC, which is worth nothing and which the tools fetch for you.
-- **What you can buy this way today:** one run as one JSON file of at most 1 MiB, such as joint angles over time. Video, photos, raw logs and sets of many runs do not fit yet.
+- **What you can buy this way today:** one run as one JSON file of at most 1 MiB, such as joint angles over time. Sets of many runs do not fit. Video, photos and raw logs need a deal with separate files, which Crow's judges take only from sellers Crow has named (`ref/checks.txt`, "Checking that delivered files are present").
 - **Crow operates every judge named in these deals today.** You and the seller agree on them in the terms, but there is no independent one to pick yet.
 - **A pass means the file matches the terms.** It shows that the seller's key signed the record. It does not show that a robot moved or that the data is good for training.
 - **Other people can read the terms** until the deal ends, so leave secrets out of your order. Amounts and addresses stay public.
