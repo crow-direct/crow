@@ -86,17 +86,22 @@ function routeOf(method, path) {
 	return found.route;
 }
 function takeIn(_route, body) {
-	const walk = (v, name, parent) => {
-		if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
-		else v.splice(i, 1);
-		else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
-		else if (fits(k, name, x)) walk(x, k, name);
-		else delete v[k];
+	const copy = (v, name, parent) => {
+		if (v === null || typeof v !== "object") return v;
+		let dropped = false;
+		const out = Array.isArray(v) ? [] : {};
+		if (Array.isArray(v)) for (const x of v) if (fits(name, parent, x)) out.push(copy(x, name, parent));
+		else dropped = true;
+		else for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) out[k] = x;
+		else if (fits(k, name, x)) out[k] = copy(x, k, name);
+		else dropped = true;
+		received.set(out, v);
+		if (dropped || Object.values(out).some(pruned)) trimmed.add(out);
+		return out;
 	};
-	walk(body, "", "");
-	return body;
+	return copy(body, "", "");
 }
-var PROBLEMS, DEAL_STATES, stateName, TERM_WORDS, LINK, withoutLinks, ownValue, quoted, wordsIn, problemType, refusedBy, OPERATOR_ROUTES, SEGMENT, ROUTE_TESTS, is, either, ADDRESS$2, HEX32$1, SHA256, SIGNATURE, AMOUNT, WHOLE, NUMBER, TIME, SLUG, VERSION, TOKEN, OWN_PATH, WEB, DOTTED_WORDS, WORD, KINDS, LINKISH, DATA_FIELDS, fits;
+var PROBLEMS, DEAL_STATES, stateName, TERM_WORDS, LINK, withoutLinks, ownValue, quoted, wordsIn, problemType, refusedBy, OPERATOR_ROUTES, SEGMENT, ROUTE_TESTS, is, either, ADDRESS$2, HEX32$1, SHA256, SIGNATURE, AMOUNT, WHOLE, NUMBER, TIME, SLUG, VERSION, TOKEN, OWN_PATH, WEB, DOTTED_WORDS, WORD, KINDS, LINKISH, DATA_FIELDS, fits, received, trimmed, asReceived, pruned;
 var init_answers = __esmMin((() => {
 	init_plain();
 	PROBLEMS = Object.freeze({
@@ -228,8 +233,8 @@ var init_answers = __esmMin((() => {
 	NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
 	TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 	SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-	VERSION = (v) => typeof v === "string" && /^\S{1,64}$/.test(v) && !LINKISH(v);
-	TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
+	VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+	TOKEN = (v) => is(/^[A-Za-z0-9._:-]{1,64}$/)(v) && !LINKISH(v);
 	OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 	WEB = (v) => {
 		if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -240,7 +245,7 @@ var init_answers = __esmMin((() => {
 		}
 	};
 	DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
-	WORD = (v) => typeof v === "string" && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w) || w.includes("_")));
+	WORD = (v) => typeof v === "string" && v.length <= 80 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
 	KINDS = [
 		[
 			(_n, p) => p === "signatures",
@@ -334,8 +339,13 @@ var init_answers = __esmMin((() => {
 			"a time"
 		],
 		[
+			(n, p) => n === "value" && p === "beacon",
+			HEX32$1,
+			"a 32-byte value"
+		],
+		[
 			(n) => ["amount", "value"].includes(n),
-			(v) => AMOUNT(v) || HEX32$1(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+			(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
 			"an amount"
 		],
 		[
@@ -476,6 +486,10 @@ var init_answers = __esmMin((() => {
 		const rule = KINDS.find(([named]) => named(name, parent));
 		return !rule || rule[1](v);
 	};
+	received = /* @__PURE__ */ new WeakMap();
+	trimmed = /* @__PURE__ */ new WeakSet();
+	asReceived = (x) => x !== null && typeof x === "object" ? received.get(x) ?? x : x;
+	pruned = (x) => x !== null && typeof x === "object" && trimmed.has(x);
 }));
 
 // examples/voice.ts
@@ -1420,6 +1434,16 @@ function fundingNonceOf(t, id, c) {
 		inner
 	]));
 }
+function servedTerms(served) {
+	const whole = asReceived(served);
+	const without = (x) => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => k !== "id" && k !== "signatures"));
+	return {
+		id: String(served?.id),
+		terms: without(served),
+		signed: without(whole),
+		sellerSignature: whole?.signatures?.seller
+	};
+}
 function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 	const reg = registration;
 	if (jcsHash(reg.policy) !== reg.policyHash) refuse$1("the adjudicator's policyHash does not match its policy");
@@ -2248,6 +2272,7 @@ async function verifyDelegation(d, want, domain) {
 }
 var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, deploymentIn, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
+	init_answers();
 	init_deployments();
 	init_terms_schema();
 	SIMCHAIN_DOMAIN = {
@@ -2525,7 +2550,7 @@ var init_verify = __esmMin((() => {
 		throw new Refusal(`refusing to sign: ${why}`);
 	};
 	jcs = (v) => Array.isArray(v) ? `[${v.map(jcs).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(",")}}` : JSON.stringify(v);
-	jcsHash = (v) => keccak256(toBytes(jcs(v)));
+	jcsHash = (v) => keccak256(toBytes(jcs(asReceived(v))));
 	lower = (v) => typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v;
 	secs = (ts) => BigInt(Date.parse(ts) / 1e3);
 	iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -2583,7 +2608,7 @@ var init_verify = __esmMin((() => {
 	commitmentIdOf = (t) => hashStruct({
 		types: TYPES,
 		primaryType: "CommitmentTerms",
-		data: termsMessage(t)
+		data: termsMessage(asReceived(t))
 	});
 	ENCODE = {
 		CommitmentTerms: termsMessage,
@@ -2671,7 +2696,7 @@ var init_verify = __esmMin((() => {
 		domain,
 		types: TYPES,
 		primaryType,
-		message: ENCODE[primaryType](message)
+		message: ENCODE[primaryType](asReceived(message))
 	});
 	ADDRESS$1 = /^0x[0-9a-fA-F]{40}$/;
 	isAddressText = (a) => {
@@ -2752,7 +2777,8 @@ var init_verify = __esmMin((() => {
 }));
 
 // examples/agent.ts
-async function signedDealKey(k, commitmentId, adjudicator, domain) {
+async function signedDealKey(read, commitmentId, adjudicator, domain) {
+	const k = asReceived(read);
 	if (!k || k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
 	try {
 		const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), "base64url"));
@@ -2908,7 +2934,7 @@ var init_agent = __esmMin((() => {
 			const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({
 				address: x.address,
 				encryptionPublicKey: x.encryptionPublicKey,
-				policy: x.policy,
+				policy: asReceived(x.policy),
 				policyHash: x.policyHash,
 				registry: x.registry,
 				fee: x.fee
@@ -2918,7 +2944,7 @@ var init_agent = __esmMin((() => {
 		}
 		async club(clubId) {
 			const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({
-				rulebook: x.rulebook,
+				rulebook: asReceived(x.rulebook),
 				rulebookHash: x.rulebookHash
 			}));
 			if (jcsHash(club.rulebook) !== club.rulebookHash) throw new Error(`club ${clubId}'s rulebookHash does not match its rulebook`);
@@ -3669,8 +3695,8 @@ async function view(a, id, o, cache) {
 	let terms = null;
 	if (!a.terms?.body || isProjection(a.terms.body)) add("commitment ID", null, a.terms?.body || a.terms?.status === 401 || a.terms?.status === 403 ? "this is a private deal, and only its buyer, its seller and their adjudicators read its terms: set HOLDBACK_KEY to your signing key for this deal, and HOLDBACK_ENCRYPTION_KEY to your encryption secret key" : `the operator did not serve the terms (HTTP ${a.terms?.status ?? "no answer"})`);
 	else {
-		const { id: servedId, signatures, ...rest } = a.terms.body;
-		t = rest;
+		const { id: servedId, signed, sellerSignature } = servedTerms(a.terms.body);
+		t = signed;
 		let recomputed = null;
 		try {
 			recomputed = commitmentIdOf(t);
@@ -3681,7 +3707,7 @@ async function view(a, id, o, cache) {
 		let signer = null;
 		if (pin && recomputed) signer = lc(await recoverTypedDataAddress({
 			...typedOf("CommitmentTerms", t, pin.domain),
-			signature: signatures?.seller
+			signature: sellerSignature
 		}).catch(() => ""));
 		if (!pin) add("seller's terms signature", null, "no pinned domain to recover it under");
 		else add("seller's terms signature", signer === lc(t.seller), signer === lc(t.seller) ? "recovered to the seller the terms name" : `recovered to ${signer || "nothing"}, not the seller ${lc(t.seller)}`);
@@ -3689,7 +3715,7 @@ async function view(a, id, o, cache) {
 			commitmentId: recomputed,
 			signed: t,
 			signatures: { seller: {
-				signature: signatures?.seller ?? null,
+				signature: sellerSignature ?? null,
 				signer
 			} }
 		};
@@ -3699,16 +3725,18 @@ async function view(a, id, o, cache) {
 	const projected = events.filter((e) => e.payload?.projection !== void 0).length;
 	const badHash = events.filter((e) => {
 		if (e.payload?.projection !== void 0) return false;
-		const { hash, ...body } = e;
+		const { hash, ...body } = asReceived(e);
 		return jcsHash(body) !== lc(hash);
 	});
+	const unread = events.filter((e) => pruned(e)).map((e) => asReceived(e).seq);
+	if (unread.length) add("events this tool reads in full", null, `event${unread.length === 1 ? "" : "s"} ${unread.join(", ")} hold${unread.length === 1 ? "s" : ""} a value this tool does not read; ${unread.length === 1 ? "its hash was" : "their hashes were"} checked on the event as received`);
 	add("event hashes", events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(", ")} do not hash to the hash they carry` : projected ? `${events.length - projected} events hash to the hash they carry (keccak256 of RFC 8785 JSON); ${projected} of a private deal is served to you in part, so its hash cannot be checked` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
 	const signerOf = lc(a.discovery.receiptSigner);
 	if (!pin) add("operator receipts", null, "no pinned domain to recover them under");
 	else {
 		let good = 0;
-		for (const e of events) {
-			const r = a.receipts.find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
+		for (const e of events.map(asReceived)) {
+			const r = a.receipts.map(asReceived).find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
 			if (!r) continue;
 			const message = {
 				operator: r.operator,
@@ -3851,7 +3879,7 @@ async function view(a, id, o, cache) {
 	let judgment = null;
 	const j = a.judgment;
 	if (j && typeof j === "object" && j.commitmentId) {
-		const { recordHash, signature, recordUri: _u, ...body } = j;
+		const { recordHash, signature, recordUri: _u, ...body } = asReceived(j);
 		const recomputed = jcsHash(body);
 		add("judgment recordHash", recomputed === lc(recordHash), recomputed === lc(recordHash) ? "keccak256 of the RFC 8785 JSON of the record is its recordHash" : `the record hashes to ${recomputed}, not ${lc(recordHash)}`);
 		const signer = lc(await recoverMessageAddress({
@@ -4809,8 +4837,8 @@ var init_buyer_signer = __esmMin((() => {
 				res = await ask(void 0);
 			}
 			if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
-			const q = await res.json().catch(() => null);
-			if (res.ok && q !== null) takeIn("quote", q);
+			const raw = await res.json().catch(() => null);
+			const q = res.ok && raw !== null ? takeIn("quote", raw) : raw;
 			if (!res.ok || q === null) {
 				const words = theirWords(`The seller at ${u.host}`, q?.detail);
 				if (words) this.#log(words);
@@ -4873,8 +4901,8 @@ var init_buyer_signer = __esmMin((() => {
 				},
 				body: JSON.stringify(body)
 			});
-			const out = await res.json().catch(() => null);
-			if (res.ok && out !== null) takeIn("POST /v1/faucet", out);
+			const raw = await res.json().catch(() => null);
+			const out = res.ok && raw !== null ? takeIn("POST /v1/faucet", raw) : raw;
 			if (res.status === 429) {
 				const header = res.headers.get("retry-after") ?? "", sec = /^[0-9]{1,9}$/.test(header) ? Number(header) : Number.isSafeInteger(out?.retryAfterSec) && out.retryAfterSec >= 0 ? out.retryAfterSec : null;
 				throw new FaucetLimited(sec);
@@ -4925,14 +4953,14 @@ var init_buyer_signer = __esmMin((() => {
 		}
 		async #served(id) {
 			const { agent, pin } = await this.#connect();
-			const { id: servedId, signatures, ...terms } = await agent.readTerms(id);
+			const { id: servedId, terms, signed, sellerSignature } = servedTerms(await agent.readTerms(id));
 			if (!LEVELS.includes(terms.disclosure?.level)) refuse(`disclosure.level is ${shown(terms.disclosure?.level ?? null)}, not one of ${LEVELS.join(", ")}`);
 			const bodies = agreedBodies(terms);
-			if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms the operators serve (recomputed ${commitmentIdOf(terms)})`);
+			if (commitmentIdOf(signed) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms the operators serve (recomputed ${commitmentIdOf(signed)})`);
 			if ((await recoverTypedDataAddress({
-				...typedOf("CommitmentTerms", terms, agent.domain),
-				signature: signatures?.seller
-			}).catch(() => "")).toLowerCase() !== String(terms.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller in the terms");
+				...typedOf("CommitmentTerms", signed, agent.domain),
+				signature: sellerSignature
+			}).catch(() => "")).toLowerCase() !== String(signed.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller in the terms");
 			const price = terms.price, adjudication = terms.adjudication.fee;
 			if (!isMoney(price) || !isMoney(adjudication) || adjudication.token !== price.token || terms.settlement?.token !== price.token) refuse("the price, the adjudication fee and the settlement are not in one token");
 			const listed = await agent.trusted("/.well-known/holdback.json", (x) => typeof x.demo?.token?.id === "string" ? x.demo.token.id.toLowerCase() : null);

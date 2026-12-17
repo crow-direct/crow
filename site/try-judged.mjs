@@ -228,8 +228,8 @@ const WHOLE = (v) => typeof v === "number" && Number.isSafeInteger(v) || is(/^-?
 const NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
 const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-const VERSION = (v) => typeof v === "string" && /^\S{1,64}$/.test(v) && !LINKISH(v);
-const TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
+const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+const TOKEN = (v) => is(/^[A-Za-z0-9._:-]{1,64}$/)(v) && !LINKISH(v);
 const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 const WEB = (v) => {
 	if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -240,7 +240,7 @@ const WEB = (v) => {
 	}
 };
 const DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
-const WORD = (v) => typeof v === "string" && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w) || w.includes("_")));
+const WORD = (v) => typeof v === "string" && v.length <= 80 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
 const KINDS = [
 	[
 		(_n, p) => p === "signatures",
@@ -334,8 +334,13 @@ const KINDS = [
 		"a time"
 	],
 	[
+		(n, p) => n === "value" && p === "beacon",
+		HEX32$1,
+		"a 32-byte value"
+	],
+	[
 		(n) => ["amount", "value"].includes(n),
-		(v) => AMOUNT(v) || HEX32$1(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+		(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
 		"an amount"
 	],
 	[
@@ -476,16 +481,25 @@ const fits = (name, parent, v) => {
 	const rule = KINDS.find(([named]) => named(name, parent));
 	return !rule || rule[1](v);
 };
+const received = /* @__PURE__ */ new WeakMap();
+const trimmed = /* @__PURE__ */ new WeakSet();
+const asReceived = (x) => x !== null && typeof x === "object" ? received.get(x) ?? x : x;
+const pruned = (x) => x !== null && typeof x === "object" && trimmed.has(x);
 function takeIn(_route, body) {
-	const walk = (v, name, parent) => {
-		if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
-		else v.splice(i, 1);
-		else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
-		else if (fits(k, name, x)) walk(x, k, name);
-		else delete v[k];
+	const copy = (v, name, parent) => {
+		if (v === null || typeof v !== "object") return v;
+		let dropped = false;
+		const out = Array.isArray(v) ? [] : {};
+		if (Array.isArray(v)) for (const x of v) if (fits(name, parent, x)) out.push(copy(x, name, parent));
+		else dropped = true;
+		else for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) out[k] = x;
+		else if (fits(k, name, x)) out[k] = copy(x, k, name);
+		else dropped = true;
+		received.set(out, v);
+		if (dropped || Object.values(out).some(pruned)) trimmed.add(out);
+		return out;
 	};
-	walk(body, "", "");
-	return body;
+	return copy(body, "", "");
 }
 
 // examples/voice.ts
@@ -10488,7 +10502,7 @@ const refuse$1 = (why) => {
 	throw new Refusal(`refusing to sign: ${why}`);
 };
 const jcs = (v) => Array.isArray(v) ? `[${v.map(jcs).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(",")}}` : JSON.stringify(v);
-const jcsHash = (v) => keccak256(toBytes$1(jcs(v)));
+const jcsHash = (v) => keccak256(toBytes$1(jcs(asReceived(v))));
 const lower = (v) => typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v;
 const secs = (ts) => BigInt(Date.parse(ts) / 1e3);
 const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -10546,8 +10560,18 @@ const termsMessage = (t) => ({
 const commitmentIdOf = (t) => hashStruct({
 	types: TYPES,
 	primaryType: "CommitmentTerms",
-	data: termsMessage(t)
+	data: termsMessage(asReceived(t))
 });
+function servedTerms(served) {
+	const whole = asReceived(served);
+	const without = (x) => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => k !== "id" && k !== "signatures"));
+	return {
+		id: String(served?.id),
+		terms: without(served),
+		signed: without(whole),
+		sellerSignature: whole?.signatures?.seller
+	};
+}
 const ENCODE = {
 	CommitmentTerms: termsMessage,
 	Agree: (m) => ({
@@ -10634,7 +10658,7 @@ const typedOf = (primaryType, message, domain) => ({
 	domain,
 	types: TYPES,
 	primaryType,
-	message: ENCODE[primaryType](message)
+	message: ENCODE[primaryType](asReceived(message))
 });
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const isAddressText = (a) => {
@@ -11407,7 +11431,8 @@ const DEAL_KEY_TYPES = { DealKey: [
 		type: "uint64"
 	}
 ] };
-async function signedDealKey(k, commitmentId, adjudicator, domain) {
+async function signedDealKey(read, commitmentId, adjudicator, domain) {
+	const k = asReceived(read);
 	if (!k || k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
 	try {
 		const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), "base64url"));
@@ -11541,7 +11566,7 @@ var Agent = class Agent {
 		const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({
 			address: x.address,
 			encryptionPublicKey: x.encryptionPublicKey,
-			policy: x.policy,
+			policy: asReceived(x.policy),
 			policyHash: x.policyHash,
 			registry: x.registry,
 			fee: x.fee
@@ -11551,7 +11576,7 @@ var Agent = class Agent {
 	}
 	async club(clubId) {
 		const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({
-			rulebook: x.rulebook,
+			rulebook: asReceived(x.rulebook),
 			rulebookHash: x.rulebookHash
 		}));
 		if (jcsHash(club.rulebook) !== club.rulebookHash) throw new Error(`club ${clubId}'s rulebookHash does not match its rulebook`);
@@ -12170,14 +12195,14 @@ async function checkOffer(w, buyer, id, seller, want) {
 	await until(buyer, id, ["AcceptedByAdjudicator"], 6e4);
 	say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(w.adjudicators.primary)} takes the deal`);
 	at("check");
-	const { id: servedId, signatures, ...terms } = await buyer.readTerms(id);
+	const { id: servedId, terms, signed, sellerSignature } = servedTerms(await buyer.readTerms(id));
 	if (want.disclosure !== void 0 && terms.disclosure?.level !== want.disclosure) refuse(`the contract's disclosure level is ${plain(terms.disclosure?.level)}, not the agreed ${want.disclosure}`);
 	const bodies = agreedBodies(terms);
-	if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
+	if (commitmentIdOf(signed) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(signed)})`);
 	if (String(terms.seller).toLowerCase() !== seller) refuse(`the seller in the terms is ${plain(terms.seller)}, not the published ${seller}`);
 	if ((await recoverTypedDataAddress({
-		...typedOf("CommitmentTerms", terms, buyer.domain),
-		signature: signatures?.seller
+		...typedOf("CommitmentTerms", signed, buyer.domain),
+		signature: sellerSignature
 	})).toLowerCase() !== seller) refuse("the seller's signature does not recover to the seller");
 	const t = terms.timing, secs = (x) => Date.parse(x) / 1e3;
 	const now = await buyer.settlementNow() / 1e3, created = secs(terms.createdAt);

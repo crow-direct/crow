@@ -192,8 +192,8 @@ const WHOLE = (v) => typeof v === "number" && Number.isSafeInteger(v) || is(/^-?
 const NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
 const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-const VERSION = (v) => typeof v === "string" && /^\S{1,64}$/.test(v) && !LINKISH(v);
-const TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
+const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+const TOKEN = (v) => is(/^[A-Za-z0-9._:-]{1,64}$/)(v) && !LINKISH(v);
 const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 const WEB = (v) => {
 	if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -204,7 +204,7 @@ const WEB = (v) => {
 	}
 };
 const DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
-const WORD = (v) => typeof v === "string" && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w) || w.includes("_")));
+const WORD = (v) => typeof v === "string" && v.length <= 80 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
 const KINDS = [
 	[
 		(_n, p) => p === "signatures",
@@ -298,8 +298,13 @@ const KINDS = [
 		"a time"
 	],
 	[
+		(n, p) => n === "value" && p === "beacon",
+		HEX32,
+		"a 32-byte value"
+	],
+	[
 		(n) => ["amount", "value"].includes(n),
-		(v) => AMOUNT(v) || HEX32(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+		(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
 		"an amount"
 	],
 	[
@@ -440,16 +445,24 @@ const fits = (name, parent, v) => {
 	const rule = KINDS.find(([named]) => named(name, parent));
 	return !rule || rule[1](v);
 };
+const received = /* @__PURE__ */ new WeakMap();
+const trimmed = /* @__PURE__ */ new WeakSet();
+const pruned = (x) => x !== null && typeof x === "object" && trimmed.has(x);
 function takeIn(_route, body) {
-	const walk = (v, name, parent) => {
-		if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
-		else v.splice(i, 1);
-		else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
-		else if (fits(k, name, x)) walk(x, k, name);
-		else delete v[k];
+	const copy = (v, name, parent) => {
+		if (v === null || typeof v !== "object") return v;
+		let dropped = false;
+		const out = Array.isArray(v) ? [] : {};
+		if (Array.isArray(v)) for (const x of v) if (fits(name, parent, x)) out.push(copy(x, name, parent));
+		else dropped = true;
+		else for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) out[k] = x;
+		else if (fits(k, name, x)) out[k] = copy(x, k, name);
+		else dropped = true;
+		received.set(out, v);
+		if (dropped || Object.values(out).some(pruned)) trimmed.add(out);
+		return out;
 	};
-	walk(body, "", "");
-	return body;
+	return copy(body, "", "");
 }
 
 // examples/voice.ts
