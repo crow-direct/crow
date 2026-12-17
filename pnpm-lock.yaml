@@ -258,6 +258,9 @@ importers:
       '@holdback/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@holdback/judgment':
+        specifier: workspace:*
+        version: link:../../packages/judgment
       '@holdback/operator':
         specifier: workspace:*
         version: link:../operator

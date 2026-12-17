@@ -1,25 +1,27 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { command, isMain } from '../../examples/entry.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { checkDraw, judgeLists, readSignedVerdict, sha256, verifySignedVerdict, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
-import { judgeLines, MEANS, row, standIns, WORDS } from './show.ts';
+import { judgeLines, madeAlone, MEANS, row, ruleLines, standIns, WORDS } from './show.ts';
 
+const inDownload = Object.hasOwn(globalThis, 'crowEntry');
 const USAGE = [
-  'verdict:check: check a signed verdict file on this computer. It sends nothing and needs no service.',
-  'usage: pnpm verdict:check <file> [--judge <address>] [--work <file>]',
-  '  --judge  the address you expect to have judged; the check fails when it is another one',
+  'check a signed verdict file on this computer. It sends nothing and needs no service.',
+  `usage: ${inDownload ? command('verdict-check', import.meta.url) : 'pnpm verdict:check'} <file> [--judge <address>] [--work <file>]`,
+  '  --judge  the address you expect to have judged; the check fails when it is another one, and is not finished without it (exit 2)',
   '  --work   the work itself; the check fails when it is not the work that was judged',
 ].join('\n');
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 export interface Checked {
   ok: boolean;
+  finished: boolean;
   lines: string[];
 }
 
 export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8Array } = {}): Promise<Checked> {
-  const fails = (why: string): Checked => ({ ok: false, lines: ['THIS VERDICT DOES NOT CHECK OUT', `   ${plain(why, 600)}`] });
+  const fails = (why: string): Checked => ({ ok: false, finished: true, lines: ['THIS VERDICT DOES NOT CHECK OUT', `   ${plain(why, 600)}`] });
   const parsed = readSignedVerdict(json);
   if (!parsed.ok) return fails(`the file is not a signed verdict: ${parsed.error.detail}`);
   const f: SignedVerdictFile = parsed.value;
@@ -30,15 +32,28 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
   if (draw.state === 'differs') return fails('the judges in the record are not the ones the seed gives');
   const { verdict: v, terms } = f;
   const yes = (text: string) => row('ok', text);
+  const alone = madeAlone(f);
+  const signers = alone === true
+    ? [...row('ONE PERSON', 'held both keys, and the signed terms say so. This verdict does not show that two people agreed.'), ...yes('both of that person\'s keys signed these terms')]
+    : alone === 'unknown'
+      ? [...yes('two keys signed these terms'), ...row('not known', 'whether one person held both keys: this file holds only a hash of the terms, not their text. Ask for the file with the terms in it.')]
+      : yes('both sides signed these terms');
+  const open = [
+    ...(o.judge ? [] : ['WHO THE JUDGE IS']),
+    ...(alone === 'unknown' ? ['WHETHER ONE PERSON HELD BOTH KEYS'] : []),
+    ...(draw.state === 'unknown_registry' ? ['WHETHER THESE ARE THE RIGHT JUDGES'] : []),
+    ...(o.work ? [] : ['WHICH FILE WAS JUDGED']),
+  ];
   return {
     ok: true,
+    finished: o.judge !== undefined,
     lines: [
-      'THIS VERDICT CHECKS OUT',
-      ...yes('both sides signed these terms'),
+      open.length === 0 ? 'THIS VERDICT CHECKS OUT' : `THE SIGNATURES IN THIS FILE MATCH. NOT CHECKED: ${open.join(', ')}`,
+      ...signers,
       ...yes("the judge fixed its panel's seed before the seller signed the work"),
       ...yes('the judge signed this outcome and this record, and neither has changed since'),
       ...(draw.state === 'matches' ? yes(draw.seats < draw.pool ? `these ${draw.seats} judges are the ones the seed gives` : `the same ${draw.seats} judges sit on every panel, and these are they`) : []),
-      ...(draw.state === 'unknown_registry' ? row('not checked', "whether these are the right judges: this copy of the repository does not hold the judge list the terms name") : []),
+      ...(draw.state === 'unknown_registry' ? row('not checked', "whether these are the right judges: this copy of the tool does not hold the judge list the terms name") : []),
       ...(o.work ? yes('the work you gave is the work that was judged') : row('not checked', 'which work was judged: pass it with --work')),
       ...(o.judge ? yes('the judge is the one you expected') : row('not checked', `who the judge is: compare ${terms.adjudicator} with the address it publishes, or pass it with --judge`)),
       '',
@@ -46,12 +61,14 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
       ...row('Decided', v.decidedAt),
       ...judgeLines(f),
       ...(standIns(f) ? row('Note', 'these judges are stand-ins for a rehearsal: no model read the work') : []),
+      ...ruleLines(f, o.work),
       '',
       'WHAT IT DOES NOT SHOW',
       ...row('-', 'that two different companies signed. One company can hold both keys, so ask who holds the buyer\'s.'),
       ...row('-', 'how many other terms the same two sides tried first.'),
       ...row('-', 'that what the work says is true. The judges saw the terms and the file, and nothing else.'),
       ...row('-', 'that anyone was paid. Nothing was held.'),
+      ...(o.judge ? [] : ['', 'Not finished: run it again with --judge <address>. Take the address from the judge, not from this file: anyone can sign a verdict as their own judge.']),
     ],
   };
 }
@@ -86,7 +103,7 @@ export async function main(args: string[]): Promise<number> {
   }
   const r = await checkFile(json, { ...(judge ? { judge } : {}), ...(bytes ? { work: bytes } : {}) });
   console.log(r.lines.join('\n'));
-  return r.ok ? 0 : 1;
+  return r.ok ? (r.finished ? 0 : 2) : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(await main(process.argv.slice(2)));
+if (isMain(import.meta.url, 'verdict-check')) process.exit(await main(process.argv.slice(2)));

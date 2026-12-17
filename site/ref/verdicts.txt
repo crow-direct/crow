@@ -1,5 +1,7 @@
 # Crow reference: a signed verdict, with nothing held
 
+A person who wants one file judged starts at https://crow.direct/judge-file.txt, with a tool that does these steps.
+
 Two sides that already have a contract can ask an adjudicator to judge a piece of work. Both sign terms with no price, the seller sends its work, and both read a verdict the adjudicator signed. **Nothing is held, and nobody is made to pay**: to have the payment held until the decision, make a deal instead (`ref/http-seller.txt`).
 
 An operator offers this only when discovery has `signedVerdicts`. It names the `adjudicator`, its `encryptionPublicKey`, `policyHash`, `registryHash`, `maxAttempts`, `maxWorkBytes`, whether the `judges` are live, and the service's own daily limit on judge calls. Test network only.

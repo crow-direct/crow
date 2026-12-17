@@ -188,7 +188,7 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
     ['the output is inside the folder', () => ({ out: join(at, 'flight/packed') }), /inside the folder to pack/],
     ['the output is another folder', () => (mkdirSync(join(at, 'packed')), {}), /was not made by this command/],
     ['a file is empty', () => (writeFileSync(join(at, 'flight/none.txt'), ''), {}), /none\.txt is empty/],
-    ['a name has a space', () => (writeFileSync(join(at, 'flight/a b.txt'), 'x'), {}), /a b\.txt: a path is relative/],
+    ['a name has a space', () => (writeFileSync(join(at, 'flight/a b.txt'), 'x'), {}), /a b\.txt: a name may hold only letters .* for example to a_b\.txt/],
     ['an entry is a link', () => (symlinkSync('/etc/hosts', join(at, 'flight/hosts')), {}), /hosts is a link/],
     ['the data already holds a list', () => (dataFile('{"order":7,"evidence":{"files":1}}'), {}), /already holds something/],
     ['the data holds a number JSON rounds', () => (dataFile('{"order":7,"t_ns":1797410587123456789}'), {}), /cannot keep the number 1797410587123456789 at "t_ns" exactly/],
@@ -278,9 +278,11 @@ describe('pack-files and open-files on a local store (crow#1286)', () => {
   it('cleans up the opened files a stopped run left, and nothing else', async () => {
     ready();
     await pack();
-    for (const name of ['got.part-Ab12Cd', 'got.part-notes', 'other.part-Ab12Cd']) mkdirSync(join(at, name));
+    const mine = ['got.part-Ab12Cd', 'got.part-backup', 'got.part-notes'];
+    const left = `part-${'0f'.repeat(16)}`;
+    for (const name of [...mine, `got.${left}`, `other.${left}`]) mkdirSync(join(at, name));
     expect((await open()).code).toBe(0);
-    expect(readdirSync(at).filter((f) => f.includes('.part-')).sort()).toEqual(['got.part-notes', 'other.part-Ab12Cd']);
+    expect(readdirSync(at).filter((f) => f.includes('.part-')).sort()).toEqual([...mine, `other.${left}`].sort());
   });
 
   it('gives the buyer nothing until every piece is there, then fetches only the rest', async () => {

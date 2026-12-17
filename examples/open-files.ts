@@ -1,10 +1,10 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { openPackedFiles, PIECE_OVERHEAD_BYTES, sha256 } from '@holdback/core/crypto';
 import { faultDetail, fileListIn, httpsFileStore, readPiece } from '@holdback/judgment';
 import { plain } from '@holdback/testkit';
 import { command } from './entry.ts';
-import { count, eachAtOnce, hexOf, kindAt, partOf, pause, PIECE_READ_MS, readFileTerms, runsHere, Stop, sweepParts, textOf, writeNew } from './files-kit.ts';
+import { count, eachAtOnce, hexOf, kindAt, newPart, pause, PIECE_READ_MS, readFileTerms, runsHere, Stop, sweepParts, textOf, writeNew } from './files-kit.ts';
 import { helpAsked } from './help.ts';
 
 const TRIES = 3;
@@ -81,7 +81,7 @@ export async function openFiles(o: OpenOptions): Promise<0 | 1 | 2> {
     return 2;
   }
 
-  const part = mkdtempSync(partOf(folder));
+  const part = newPart(folder);
   let open: { file: number; fd: number } | null = null;
   const close = () => {
     if (open) closeSync(open.fd);

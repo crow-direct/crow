@@ -18,6 +18,8 @@ export const GENERATED = new Set([
   'site/setup.mjs',
   'site/take.mjs',
   'site/serve.mjs',
+  'site/files.mjs',
+  'site/verdict.mjs',
   'site/seller-worker.mjs',
   'site/preflight.mjs',
   'site/try-sell.mjs',

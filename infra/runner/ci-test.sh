@@ -212,6 +212,32 @@ systemctl start crow-slack; sleep 3
 systemctl start crow-heartbeat.service
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'back: every watched service runs' || fail "the heartbeat did not say it was back"
 ok "heartbeat alerts after the set minutes and says when it is back"
+[ "$(systemctl show -p TimeoutStartUSec --value crow-heartbeat.service)" = "1min 30s" ] || fail "a heartbeat run has no 90 s limit"
+mkdir -p /etc/systemd/system/crow-heartbeat.timer.d
+cat > /etc/systemd/system/crow-heartbeat.service.d/hang.conf <<'EOF'
+[Service]
+TimeoutStartSec=5
+ExecStart=
+ExecStart=/bin/sh -c 'if [ -e "$$STATE_DIRECTORY/hung" ]; then exec /usr/local/bin/node --no-warnings /usr/local/lib/crow/heartbeat.mjs; fi; touch "$$STATE_DIRECTORY/hung"; exec sleep infinity'
+EOF
+printf '[Timer]\nOnBootSec=\nOnUnitActiveSec=\nOnUnitActiveSec=10s\nAccuracySec=1s\n' > /etc/systemd/system/crow-heartbeat.timer.d/ci.conf
+systemctl stop crow-heartbeat.timer
+systemctl daemon-reload
+hung_at="$(date +%s)"
+systemctl start crow-heartbeat.timer
+stopped=""; again=""
+for _ in $(seq 1 60); do
+  result="$(systemctl show -p Result --value crow-heartbeat.service)"
+  [ "$result" = timeout ] && stopped=yes
+  if [ -n "$stopped" ] && [ "$result" = success ] && [ "$(systemctl is-active crow-heartbeat.service || true)" = inactive ]; then again=yes; break; fi
+  sleep 0.5
+done
+[ -n "$stopped" ] || { journalctl -u crow-heartbeat --since "@$hung_at" --no-pager; fail "systemd did not stop a hung heartbeat run"; }
+[ -n "$again" ] || { journalctl -u crow-heartbeat --since "@$hung_at" --no-pager; fail "the timer did not start the heartbeat again after a hung run"; }
+rm -r /etc/systemd/system/crow-heartbeat.service.d/hang.conf /etc/systemd/system/crow-heartbeat.timer.d
+systemctl daemon-reload
+systemctl restart crow-heartbeat.timer
+ok "systemd stops a hung heartbeat run, and the timer starts the next one"
 
 journalctl --no-pager -o cat | grep -q 'CITESTVALUE\|CITESTTOKEN' && fail "a secret reached the journal"
 systemd-run --quiet --wait --pipe --collect -p CapabilityBoundingSet= -p 'InaccessiblePaths=-/etc/crow/op-token -/run/crow' cat /etc/crow/op-token >/dev/null 2>&1 && fail "the heartbeat's sandbox can read the 1Password token"

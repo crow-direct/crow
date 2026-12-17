@@ -48,7 +48,7 @@ import { quicknetValue } from './drand.js';
 import { holdUntil } from './hold.js';
 import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
 import { panelSeed, roundFor } from './randomness.js';
-import { FileLane, missIsFinal, type FilesState } from './file-lane.js';
+import { FileLane, missIsFinal, type FetchStarts, type FilesState } from './file-lane.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
 export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
@@ -95,6 +95,7 @@ export interface AdjudicatorConfig {
     readTimeoutMs?: number;
     bytesPerSec?: number;
     pieceMs?: number;
+    starts?: FetchStarts;
     background?: (work: Promise<void>) => void;
   };
   affiliations?: string[];
@@ -294,7 +295,7 @@ export class Adjudicator {
     };
     const { file } = this.#port;
     const { files } = cfg;
-    this.#lane = file && files && files.sellers.length > 0 ? new FileLane({ read: file, readTimeoutMs: files.readTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, now: () => Date.parse(p.now()), ...(files.background ? { background: files.background } : {}) }) : null;
+    this.#lane = file && files && files.sellers.length > 0 ? new FileLane({ read: file, readTimeoutMs: files.readTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, now: () => Date.parse(p.now()), ...(files.starts ? { starts: files.starts } : {}), ...(files.background ? { background: files.background } : {}) }) : null;
   }
 
   async #read<T>(what: string, start: () => Promise<T>, key?: string): Promise<T> {
@@ -389,6 +390,10 @@ export class Adjudicator {
     this.#lane?.drop(commitmentId);
     this.#openFileDeals.delete(commitmentId);
     return dropped;
+  }
+
+  filesDueIn(): number | null {
+    return this.#lane?.dueIn() ?? null;
   }
 
   async filesIdle(): Promise<void> {
@@ -652,6 +657,11 @@ export class Adjudicator {
     return opened.ok ? referenceLookups(opened.value.acceptance.deterministicChecks).map((r) => r.sha256) : null;
   }
 
+  async takesFiles(c: DecisionTask['commitment']): Promise<boolean | null> {
+    const opened = await this.#opened(c);
+    return opened.ok ? filesChecks(opened.value.acceptance.deterministicChecks).length > 0 : null;
+  }
+
   #runs(kind: DeterministicCheck['type']): boolean {
     return CHECK_TYPES.has(kind) && (kind !== 'files_present' || this.#lane !== null);
   }
@@ -679,7 +689,7 @@ export class Adjudicator {
     for (const [id, d] of this.#openFileDeals) if (now >= d.until || this.#fileDealOver(id, now >= d.fundBy)) this.#openFileDeals.delete(id);
     const open = [...this.#openFileDeals].filter(([id, d]) => d.seller === seller && id !== c.id).length;
     const most = files.maxOpenPerSeller ?? DEFAULT_OPEN_FILE_DEALS;
-    return open >= most ? `this seller already has ${most} deals with files open, the most it takes at once` : undefined;
+    return open >= most ? `this seller already has ${most} ${most === 1 ? 'deal' : 'deals'} with files open, the most it takes at once` : undefined;
   }
 
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
@@ -1172,6 +1182,7 @@ export class Adjudicator {
     const sealed = hidesBodies(task.commitment);
     const wait = (why: string) => err(problem('adjudicator_unavailable', sealed ? 'the delivery is not ready to judge; not judged, retrying on each pass (no record)' : `${why}; not judged, retrying on each pass (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
     if (state.kind === 'fetching') return wait('the files the delivery lists are being fetched and checked');
+    if (state.kind === 'given-up') return wait('this adjudicator stopped more than once while it fetched the files of this deal, so it does not fetch them again');
     if (state.kind === 'no-answer') return wait('a store the terms name did not answer for a piece of the files');
     const { miss } = state;
     const fault: DeliveryFault = { code: 'file_piece_missing', detail: sealed ? 'a piece the delivery names is not there' : miss.detail };

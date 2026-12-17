@@ -35,6 +35,8 @@ site/seller-worker.mjs
 site/setup.mjs
 site/take.mjs
 site/serve.mjs
+site/files.mjs
+site/verdict.mjs
 site/certified.json
 site/index.html
 site/home.css

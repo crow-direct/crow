@@ -45,6 +45,11 @@ export async function rollback(name, version, message, run = sh) {
   return r.code === 0 && (await liveVersion(name, run)) === version;
 }
 
+export async function stoppedForRecovery(node, fetchImpl = fetch) {
+  const r = await fetchImpl(new URL('/v1/status', node), { signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  return r?.status === 503 && (await r.json().catch(() => null))?.title === 'Stopped for recovery';
+}
+
 const lastLine = (out) => String(out ?? '').trim().split('\n').at(-1)?.trim() ?? '';
 const said = (out) => (lastLine(out) ? ` (${lastLine(out)})` : '');
 

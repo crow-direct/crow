@@ -97,6 +97,18 @@ const EXPECTED: Record<string, Omit<Contents, 'loads'>> = {
     process: ['argv', 'env', 'exit', 'once'],
     hosts: ['(joined at run time)', '127.0.0.1', 'abitype.dev', 'adapter', 'crow.direct', 'docs.soliditylang.org', 'holdback.dev', 'json-schema.org', 'sepolia.etherscan.io', 'viem.sh'],
   },
+  'files.mjs': {
+    imports: ['node:crypto', 'node:fs', 'node:module', 'node:path', 'node:url', 'node:util'],
+    requires: ['__require("buffer")', '__require("crypto")', '__require("process")', 'createRequire(...)'],
+    process: ['argv', 'cwd', 'env', 'exitCode'],
+    hosts: ['abitype.dev', 'account.r2.cloudflarestorage.com', 'api.crow.direct', 'api2.crow.direct', 'docs.soliditylang.org', 'holdback.dev', 'json-schema.org', 'sepolia.etherscan.io', 'viem.sh'],
+  },
+  'verdict.mjs': {
+    imports: ['node:crypto', 'node:fs', 'node:module', 'node:path', 'node:url', 'node:util'],
+    requires: ['__require("crypto")', 'createRequire(...)'],
+    process: ['argv', 'cwd', 'env', 'exit', 'exitCode'],
+    hosts: ['api.crow.direct', 'api2.crow.direct', 'holdback.dev', 'json-schema.org', 'viem.sh'],
+  },
   'take.mjs': {
     imports: ['node:crypto', 'node:fs', 'node:module', 'node:path', 'node:url'],
     requires: ['__require("crypto")', 'createRequire(...)'],

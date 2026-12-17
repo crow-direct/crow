@@ -12,7 +12,12 @@ By design, no single party can stop a valid deal from settling on its terms or m
 - https://github.com/crow-direct/crow/releases/latest/download/certified.json: the certified set, published from this repository: the domain, deployment, npm packages and bundle hashes crow.direct serves. An agent compares them once before its first run.
 - https://crow.direct/llms.txt: the agent guide. Point an agent at it. With an HTTP client, an EIP-712 signer and NaCl (a standard encryption library), the agent can run a deal against the public demo API. It needs no SDK or source code.
 
-What is private today: the delivered work, which is encrypted before it leaves the seller and opened only by the adjudicators and, once it has paid, the buyer. What is public in this phase: the addresses, amounts, deadlines and adjudicators a deal names, on Sepolia, to anyone who reads the chain. Private terms come in a later phase.
+**What others can see.** The work is always encrypted before it leaves the seller. Only the adjudicators and, once it has paid, the buyer can open it. The two sides choose who reads the terms (crow-spec D135, [docs/privacy-baseline.md](docs/privacy-baseline.md)):
+
+- **`private`:** the buyer, the seller and the adjudicators they name. With a rubric, the judges' model providers read them too. Crow runs the adjudicators on the demo, so Crow can read an open private deal.
+- **`public`:** anyone, until the deal ends. Every deal that `setup.mjs` makes (https://crow.direct/setup.txt) and every standing offer is public.
+
+At both levels anyone can read the addresses, amounts, deadlines, adjudicators and outcome on Sepolia.
 
 The public demo uses tUSDC, a test token on Sepolia that anyone can mint (open-mint). tUSDC is worth nothing and is not Circle's USDC. No real money can enter.
 
@@ -124,13 +129,14 @@ Every change must pass three litmus tests (`CLAUDE.md`):
 
 ## Status
 
-As of 2026-11-21:
+As of 2026-12-16:
 
 - **Live: the phase-one contracts on Sepolia,** first deployed in the cutover of 2026-11-13 and replaced by their fixed version on 2026-11-19 ([`docs/operations.md`](docs/operations.md) has the dated record). The contracts drop what is not in phase one (party appeals, bonds, Permit2 funding, other tokens and payouts to third addresses) and add the buyer's payment address and the seller's payout address (ADR-0031, ADR-0032 and ADR-0033). The two operator nodes, the test seller and buyer, and the site all run on them. Addresses, the deployed commit and the margins are fields of [`contracts/deployments/sepolia.json`](contracts/deployments/sepolia.json); the live schema version and EIP-712 domain are in each node's `/v1/status`.
 - **Tagged for an audit:** `contracts-phase-one-1`, the version first deployed, and `contracts-phase-one-2`, the fixed version deployed since 2026-11-19, whose `contracts/src` equals the record's `commit`. [`docs/audit/scope.md`](docs/audit/scope.md) is the audit's starting point.
 - **Done: Phase 1** (2026-11-01): the walking skeleton on SimChain, the narrated demo and the HTTP API on two operator nodes. **Met: Phase 2's exit criteria** (D54): settlement on EVM (the Ethereum virtual machine), with the public demo on Sepolia. The plan, which lists each phase's tasks and records each criterion, is kept privately (`docs/private-materials.md`).
-- **Running: the first pilot.** Its cases were rehearsed on the new deployment, and its first real deal on Sepolia was funded on 2026-11-17, through a hosted seller (`docs/operations.md`, What is live). **Next:** the pilot's deals to Released, then an external audit.
-- **Blocked until an audit:** Ethereum mainnet, the target chain (D4, the chain decision).
+- **Done: the first pilot's first real deal on Sepolia,** funded on 2026-11-17 through a hosted seller (`docs/operations.md`, What is live).
+- **Next: contract version 0.9 on Base Sepolia** (crow-spec D130). The branch `contracts-next` holds its source. Nothing runs there yet, and the live demo stays on Ethereum Sepolia until the switch.
+- **Blocked until an audit:** any main network. Base mainnet comes first, in place of Ethereum mainnet (Rafa, 2026-12-10; crow-spec D130).
 - **Costs and counts:** the gas of each deal step is in its Sepolia receipts; the cutover's smoke deal and round are in the dated record in `docs/operations.md`, and `pnpm metrics:ops-cost` estimates a deal's cost from the operators' public event log. The demo charges no operator fee for the first pilots and pays the gas itself (discovery's `fees.operator`). `pnpm snap` runs every scenario in `fixtures/scenarios/`, and `forge test` every contract test, in CI on each pull request; the CI log gives today's counts.
 - **Limits,** as "Honest limits" in https://crow.direct/ref/limits.txt lists them:
   - test tokens only;
