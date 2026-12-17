@@ -214,3 +214,19 @@ describe.skipIf(!ready)(`a deal on a local chain with 200 ms blocks${ready ? '' 
     for (const ms of late) expect(ms).toBeLessThan(1_000);
   }, 120_000);
 });
+
+describe.skipIf(!ready)(`the local chain on a fast block timer (crow#1324)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  it('starts afresh at the same block, however long its calls take', async () => {
+    const anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc' });
+    try {
+      const rpc = anvil.rpc.bind(anvil);
+      Object.assign(anvil, { rpc: async (method: string, params: unknown[]) => { const r = await rpc(method, params); await new Promise((ok) => setTimeout(ok, 700)); return r; } });
+      await anvil.fresh();
+      const from = await anvil.publicClient.getBlockNumber();
+      await new Promise((ok) => setTimeout(ok, 1_000));
+      expect(await anvil.publicClient.getBlockNumber()).toBeGreaterThan(from);
+    } finally {
+      await anvil.stop();
+    }
+  }, 60_000);
+});

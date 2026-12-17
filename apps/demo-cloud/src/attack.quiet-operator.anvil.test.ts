@@ -1,6 +1,6 @@
 import { canonicalKeccak } from '@holdback/core';
-import type { Hex } from 'viem';
-import { LiveChain, type EvmSettlement } from '@holdback/settlement/live';
+import { encodeErrorResult, keccak256, type Hex } from 'viem';
+import { LiveChain, RelayRefused, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CSV, deploymentOf, ENV, estimateShim, lc, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth, type J } from '../test/anvil.ts';
@@ -20,9 +20,9 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     await anvil?.stop();
   });
 
-  async function operators(storage = new MemoryStorage(), clock = { ahead: 0 }) {
+  async function operators(receiptTimeoutMs?: number, storage = new MemoryStorage(), clock = { ahead: 0 }) {
     const deployment = { ...deploymentOf(anvil), beaconMarginSec: 29 };
-    const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
+    const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100, ...(receiptTimeoutMs ? { receiptTimeoutMs } : {}) });
     const errors: string[] = [];
     const world = await PublicWorld.open({ storage, env: ENV, live: { chain, beacon: 'sim' }, minWindowSec: 5, faucetPerClient: 100, now: () => Date.now() + clock.ahead, onError: (e) => errors.push(e.message) });
     await anvil.fresh(canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start: (await storage.get<{ start: string }>('meta'))!.start }));
@@ -60,43 +60,6 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     while ((await height()) <= top + 2n) await sleep(100);
   }
 
-  it("attack.round4.schedule: passes run when nextPass() says, as the Worker's alarm does; the chain takes back the delivery and the release 40 s after it, and both are sent again", async () => {
-    const after = 40_000;
-    const w = await operators();
-    const inner = w.world as unknown as { idlePasses: number };
-    let open = true;
-    try {
-      const d = await held(w);
-      const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
-      await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
-      await untilBoth(d.buyer, d.id, ['Released'], 60_000);
-      await w.demo.close();
-      open = false;
-      inner.idlePasses = 0;
-      const t0 = Date.now();
-      const sec = () => Math.round((Date.now() - t0) / 1000);
-      const trail: string[] = [];
-      let reverted = false;
-      const sent = () => w.errors.some((e) => /sent the same signed message again/.test(e));
-      while (Date.now() - t0 < after + 190_000 && !(sent() && (await w.evm.stage(d.id)).stage === 'Released')) {
-        const next = w.world.nextPass();
-        if (next === null) { trail.push(`${sec()}s no next pass`); break; }
-        while (Date.now() < next) {
-          if (!reverted && Date.now() - t0 >= after) { await takeBack(snapshot); reverted = true; trail.push(`${sec()}s TAKEN BACK`); }
-          await sleep(Math.min(200, Math.max(1, next - Date.now())));
-        }
-        await w.world.work();
-        trail.push(`${sec()}s pass ${(await w.evm.stage(d.id)).stage}/${(await w.evm.state(d.id))?.escrowState}`);
-      }
-      const log = w.errors.filter((e) => /took back|rewritten/.test(e));
-      expect(log.join(' '), trail.join('\n')).toMatch(/sent the same signed message again/);
-      expect(log.join(' ')).not.toMatch(/its record is set back/);
-      expect([(await w.evm.stage(d.id)).stage, (await w.evm.state(d.id))!.escrowState]).toEqual(['Released', 'Released']);
-    } finally {
-      if (open) await w.demo.close();
-    }
-  }, 600_000);
-
   it('attack.round4.late-pass: when the next pass comes only after the minute, the lost steps are still sent before the record may go back', async () => {
     const w = await operators();
     let open = true;
@@ -123,5 +86,121 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     } finally {
       if (open) await w.demo.close();
     }
+  }, 300_000);
+
+  type W = Awaited<ReturnType<typeof operators>>;
+  async function released(receiptTimeoutMs?: number) {
+    const w = await operators(receiptTimeoutMs);
+    const d = await held(w);
+    const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+    await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
+    await untilBoth(d.buyer, d.id, ['Released'], 60_000);
+    await w.demo.close();
+    return { w, id: d.id, snapshot };
+  }
+  async function lost(receiptTimeoutMs?: number) {
+    const { w, id, snapshot } = await released(receiptTimeoutMs);
+    await takeBack(snapshot);
+    const [delivery] = (w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(id)!.steps.slice(1);
+    return { w, id, delivery: delivery!.data };
+  }
+  async function move(w: W, seconds: number) {
+    w.clock.ahead += seconds * 1000;
+    await anvil.rpc('evm_increaseTime', [seconds]);
+  }
+  async function drive(w: W, id: Hex, seconds: number, ends: readonly string[] = []) {
+    let at = 0;
+    while (at < seconds && !ends.includes((await w.evm.stage(id)).stage)) {
+      const next = w.world.nextPass();
+      if (next === null) break;
+      const wait = Math.max(0, Math.ceil((next - (Date.now() + w.clock.ahead)) / 1000));
+      if (wait > 0) await move(w, wait);
+      await sleep(450);
+      await w.world.work();
+      at += wait;
+    }
+    return { at, stage: (await w.evm.stage(id)).stage, shown: (await w.evm.state(id))!.escrowState, setBack: w.errors.some((e) => /its record is set back/.test(e)) };
+  }
+
+  it("attack.round4.schedule: passes run when nextPass() says, as the Worker's alarm does; the chain takes back the delivery and the release 40 s after it, and both are sent again", async () => {
+    const { w, id, snapshot } = await released();
+    (w.world as unknown as { idlePasses: number }).idlePasses = 0;
+    expect((await drive(w, id, 40)).shown).toBe('Released');
+    await takeBack(snapshot);
+    const behind = Math.ceil((Date.now() + w.clock.ahead) / 1000) - Number((await anvil.publicClient.getBlock()).timestamp);
+    if (behind > 0) await anvil.rpc('evm_increaseTime', [behind]);
+    const r = await drive(w, id, 260, ['Released']);
+    expect(r, w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+    expect(r.at).toBeLessThanOrEqual(75);
+    expect(w.errors.join('\n')).toMatch(/took back 2 steps of 0x[0-9a-f]+; this operator sent the same signed message again/);
+  }, 300_000);
+
+  const refuses = () => new RelayRefused("test-network gas is above this node's cap; try again later");
+  const silent = () => Object.assign(new Error('HTTP request failed. Status: 503'), { name: 'HttpRequestError', status: 503 });
+
+  it.each([
+    ['its own relayer refuses to send', 'send', refuses],
+    ['its own relayer refuses the delivery before it is sent, and the contract the release that needs it', 'simulate', refuses],
+    ['the node does not answer', 'simulate', silent],
+  ] as const)('attack.round5.no-answer: for 90 s %s; nothing is set back, and the lost steps are sent once that ends', async (_, on, fault) => {
+    const { w, id, delivery } = await lost();
+    const honest = w.chain[on].bind(w.chain) as (a: { data: Hex }) => Promise<never>;
+    Object.assign(w.chain, { [on]: async (a: { data: Hex }) => { if (a.data === delivery) throw fault(); return honest(a); } });
+    await drive(w, id, 15);
+    await move(w, 55);
+    expect(await drive(w, id, 20), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    Object.assign(w.chain, { [on]: honest });
+    expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+  }, 300_000);
+
+  const replaced = (o: object, over: object) => {
+    const was = Object.fromEntries(Object.keys(over).map((k) => [k, (o as Record<string, unknown>)[k]]));
+    Object.assign(o, over);
+    return async () => void Object.assign(o, was);
+  };
+
+  it.each([
+    ['every relayer lane is out of test ETH', undefined, async (w: W) => {
+      const was = await Promise.all(w.chain.lanes.map(async (l) => [l.address, await anvil.publicClient.getBalance({ address: l.address })] as const));
+      for (const [a] of was) await anvil.rpc('anvil_setBalance', [a, '0x0']);
+      return async () => { for (const [a, b] of was) await anvil.rpc('anvil_setBalance', [a, `0x${b.toString(16)}`]); };
+    }],
+    ['the node takes the transaction and never lands it', 2_000, async (w: W) => replaced(w.chain.publicClient, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => keccak256(a.serializedTransaction) })],
+    ['the node refuses the raw transaction as underpriced', undefined, async (w: W) => replaced(w.chain.publicClient, { sendRawTransaction: async () => { throw Object.assign(new Error('replacement transaction underpriced'), { code: -32000 }); } })],
+    ['a node still on the old blocks answers WrongStage three times and then nothing', undefined, async (w: W) => {
+      const data = encodeErrorResult({ abi: w.chain.abis.rules, errorName: 'WrongStage', args: [0] });
+      let asked = 0;
+      return replaced(w.chain, { simulate: async () => { throw ++asked <= 6 ? Object.assign(new Error('execution reverted: WrongStage'), { code: 3, data }) : silent(); } });
+    }],
+  ] as const)('attack.round6.no-answer: for 90 s %s; nothing is set back, and the lost steps are sent once that ends', async (_, receiptTimeoutMs, fault) => {
+    const { w, id } = await lost(receiptTimeoutMs);
+    const cure = await fault(w);
+    await drive(w, id, 25);
+    await move(w, 45);
+    expect(await drive(w, id, 20), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    await cure();
+    expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+  }, 300_000);
+
+  it('attack.round6.reverts: a resend that lands and reverts costs gas, so each step is sent three times at most; then the record goes back', async () => {
+    const { w, id } = await lost();
+    const sends: Hex[] = [];
+    await replaced(w.chain, { send: async (a: { data: Hex }) => ({ status: 'reverted', hash: keccak256(`0x${(10 + sends.push(a.data)).toString(16)}00`) }) });
+    expect(await drive(w, id, 50), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    const each = () => [...new Set(sends)].map((d) => sends.filter((x) => x === d).length);
+    expect(each()).toEqual([3, 3]);
+    expect(await drive(w, id, 30), w.errors.join('\n')).toMatchObject({ stage: 'Held', setBack: true });
+    expect(each()).toEqual([3, 3]);
+  }, 300_000);
+
+  it('attack.round5.poison-call: the node fails on the one lost call for good and answers all else; after 30 minutes the record goes back, and the buyer is refunded', async () => {
+    const { w, id, delivery } = await lost();
+    const honest = w.chain.simulate.bind(w.chain);
+    Object.assign(w.chain, { simulate: async (a: Parameters<typeof honest>[0]) => { if (a.data === delivery) throw silent(); return honest(a); } });
+    expect(await drive(w, id, 60), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    await move(w, 1_600);
+    expect(await drive(w, id, 60), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    await move(w, 60);
+    expect(await drive(w, id, 600, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Refunded', shown: 'Refunded', setBack: true });
   }, 300_000);
 });

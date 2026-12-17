@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { wholeSecond, type Address } from '@holdback/core';
 import type { Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EvmSettlement } from './evm-settlement.js';
+import { ContractRefused, EvmSettlement } from './evm-settlement.js';
 import { LIVE_ABIS, LiveChain } from './live.js';
 import { ChainSync, LOG_RANGE, type Cursor } from './sync.js';
 import { OperatorTimeouts } from './timeouts.js';
@@ -195,7 +195,7 @@ describe.skipIf(!ready)(`blocks a sequencer takes back (crow#1304)${ready ? '' :
     await anvil.rpc('evm_increaseTime', [late + 130]);
     await sleep(1_000);
     const before = s.transactions().length;
-    await expect(s.resend(deal.id)).rejects.toThrow();
+    await expect(s.resend(deal.id)).rejects.toBeInstanceOf(ContractRefused);
     expect(s.transactions()).toHaveLength(before);
     expect((await s.stage(deal.id)).stage).toBe('Delivered');
   }, 120_000);

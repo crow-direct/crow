@@ -54,30 +54,34 @@ const RECEIPT_TIMEOUT_BLOCKS = 3;
 
 class Miner {
   private last: Promise<unknown> = Promise.resolve();
-  private held = false;
+  private held = 0;
   private readonly timer: ReturnType<typeof setInterval>;
   private busy = false;
 
-  constructor(client: PublicClient, everyMs: number) {
+  constructor(private readonly client: PublicClient, everyMs: number) {
     this.timer = setInterval(() => {
-      if (this.held || this.busy) return;
+      if (this.held > 0 || this.busy) return;
       this.busy = true;
       this.last = client.request({ method: 'evm_mine' as never, params: [] as never }).catch(() => undefined).finally(() => (this.busy = false));
     }, everyMs);
   }
 
   async paused<T>(f: () => Promise<T>): Promise<T> {
-    this.held = true;
+    this.held++;
     try {
       await this.last;
       return await f();
     } finally {
-      this.held = false;
+      this.held--;
     }
   }
 
+  async mine(): Promise<void> {
+    await this.client.request({ method: 'evm_mine' as never, params: [] as never });
+  }
+
   stop(): void {
-    this.held = true;
+    this.held++;
     clearInterval(this.timer);
   }
 }
@@ -131,9 +135,9 @@ export class EvmWorld implements EvmChain {
       if (chainId !== LOCAL_CHAIN_ID) throw new RangeError(`kind local expects anvil chain id ${LOCAL_CHAIN_ID}, got ${chainId}`);
       const testUsdc = options.token === 'test-usdc';
       const beaconMarginSec = options.beaconMarginSec ?? 0;
-      const { base, abis, deployRules } = await deploy(root, rpcUrl, publicClient, testUsdc ? ['TestUSDC.sol', 'TestUSDC'] : ['LocalUSDC.sol', 'LocalUSDC'], receiptTimeoutMs, beaconMarginSec);
-      const snapshotId = await publicClient.request({ method: 'evm_snapshot' as never, params: [] as never }) as Hex;
-      const rules = await deployRules(BOOT_SIM_SEED);
+      const { base, abis, deployRules } = await deploy(root, rpcUrl, publicClient, testUsdc ? ['TestUSDC.sol', 'TestUSDC'] : ['LocalUSDC.sol', 'LocalUSDC'], receiptTimeoutMs, beaconMarginSec, miner);
+      const first = async () => ({ snapshotId: (await publicClient.request({ method: 'evm_snapshot' as never, params: [] as never })) as Hex, rules: await deployRules(BOOT_SIM_SEED) });
+      const { snapshotId, rules } = await (miner ? miner.paused(first) : first());
       const tokenDomain = testUsdc ? { name: 'Crow Test USDC', version: '1' } : { name: 'USD Coin', version: '1' };
       const world = new EvmWorld(rpcUrl, publicClient, { ...base, ...rules }, abis, tokenDomain, proc, deployRules, receiptTimeoutMs, beaconMarginSec);
       world.snapshotId = snapshotId;
@@ -151,7 +155,12 @@ export class EvmWorld implements EvmChain {
     return this.miner && method === 'evm_revert' ? this.miner.paused(ask) : ask();
   }
 
-  async fresh(simSeed: Hex = BOOT_SIM_SEED): Promise<void> {
+  fresh(simSeed: Hex = BOOT_SIM_SEED): Promise<void> {
+    const again = () => this.redeploy(simSeed);
+    return this.miner ? this.miner.paused(again) : again();
+  }
+
+  private async redeploy(simSeed: Hex): Promise<void> {
     if (!this.snapshotId) throw new Error('EvmWorld has no snapshot');
     const ok = await this.rpc<boolean>('evm_revert', [this.snapshotId]);
     if (!ok) throw new Error('anvil refused evm_revert');
@@ -253,10 +262,12 @@ async function deploy(
   tokenArtifact: [file: string, name: string],
   receiptTimeoutMs: number,
   beaconMarginSec: number,
+  miner: Miner | null,
 ): Promise<{ base: Omit<Deployment, keyof RulesDeployment>; abis: Abis; deployRules: (simSeed: Hex) => Promise<RulesDeployment> }> {
   const wallet = createWalletClient({ account: privateKeyToAccount(ANVIL_DEPLOYER_KEY), chain: foundry, transport: http(rpcUrl) });
-  const one = async (a: Artifact, args: unknown[] = []): Promise<Address> => {
+  const one = async (a: Artifact, args: unknown[] = [], mine?: () => Promise<void>): Promise<Address> => {
     const hash = await wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args } as Parameters<typeof wallet.deployContract>[0]);
+    await mine?.();
     const r = await receiptOf(client, hash, receiptTimeoutMs);
     if (r.status !== 'success' || !r.contractAddress) throw new Error(`deployment failed: ${hash}`);
     return r.contractAddress;
@@ -273,8 +284,9 @@ async function deploy(
   const multicall = await one(multicallA);
   const erc3009Collector = await one(c3009, [escrow, multicall]);
   const deployRules = async (simSeed: Hex): Promise<RulesDeployment> => {
-    const beacon = await one(beaconA, [simSeed]);
-    const rules = await one(rulesA, [escrow, erc3009Collector, EXPIRY_MARGIN, beacon, tokenAddr, BigInt(beaconMarginSec)]);
+    const mine = miner ? () => miner.mine() : undefined;
+    const beacon = await one(beaconA, [simSeed], mine);
+    const rules = await one(rulesA, [escrow, erc3009Collector, EXPIRY_MARGIN, beacon, tokenAddr, BigInt(beaconMarginSec)], mine);
     const fromBlock = (await client.getBlockNumber()) + 1n;
     return { rules, beacon, fromBlock };
   };
