@@ -1,6 +1,4 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isAddressEqual, recoverTypedDataAddress, type Hex } from 'viem';
@@ -33,29 +31,9 @@ function api(base: string): J {
   return a;
 }
 
-interface Liar { url: string; lie?: (body: J) => J; close(): Promise<void> }
-async function liar(upstream: string): Promise<Liar> {
-  const me: Liar = { url: '', close: async () => {} };
-  const server: Server = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    let body: Buffer | undefined = chunks.length ? Buffer.concat(chunks) : undefined;
-    if (body && me.lie && req.url === '/v1/prepare/settlement') body = Buffer.from(JSON.stringify(me.lie(JSON.parse(body.toString('utf8')))));
-    const headers: Record<string, string> = { 'content-type': req.headers['content-type'] ?? 'application/json' };
-    if (req.headers['idempotency-key']) headers['idempotency-key'] = String(req.headers['idempotency-key']);
-    const r = await fetch(`${upstream}${req.url}`, { method: req.method!, headers, ...(body ? { body } : {}) });
-    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' }).end(Buffer.from(await r.arrayBuffer()));
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  me.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  me.close = () => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()); });
-  return me;
-}
-
 let world: SimWorld;
 let stub: JobStub | undefined;
 const adapters: RunningAdapter[] = [];
-const liars: Liar[] = [];
 const acct = (label: string) => world.info.accounts.find((a) => a.label === label)!;
 const agent = (label: string) => new Agent(world.info.operators, acct(label).privateKey as Hex, Buffer.from(acct(label).encryptionSecretKey, 'base64url'));
 
@@ -65,7 +43,6 @@ beforeAll(async () => {
 afterAll(() => world.close());
 afterEach(async () => {
   for (const a of adapters.splice(0)) await a.close();
-  for (const l of liars.splice(0)) await l.close();
   await stub?.close();
   stub = undefined;
 });
