@@ -189,4 +189,63 @@ describe.skipIf(!ready)(`the seller's cancel on the EVM adapter (ADR-0073, crow#
     const { d } = await takenBack('cancel-taken-back-book');
     expect(x.chain.escrowState(d.id)?.kind).toBe('Held');
   }, 120_000);
+
+  describe("Crow's operators post a delivery before a decision or an accept that would carry it, so a cancel cannot overtake work an adjudicator judged (ADR-0073 amendment)", () => {
+    const postFirst = async (tag: string) => {
+      x.chain.postFirst = true;
+      const d = await funded(tag);
+      const carried = await d.deliver();
+      if (carried.kind !== 'deliver') throw new Error('unreachable');
+      expect(await x.chain.carryDelivery(carried.delivery)).toBeNull();
+      x.chain.advance(1);
+      return d;
+    };
+    const calls = (id: Hex32, from: number) => x.chain.transactions().slice(from).filter((t) => t.commitmentId === id).map((t) => t.call);
+    const postedIn = (id: Hex32) => ours(id).find((e) => e.type === 'delivery.submitted')!.payload['tx'];
+
+    it("the primary's accept: the delivery lands in its own transaction first, then the accept pays", async () => {
+      try {
+        const d = await postFirst('post-first-accept');
+        const from = sent();
+        await must(x.chain, x.cast, d.decide('primary', 'accept'));
+        expect(calls(d.id, from)).toEqual(['deliver', 'decide']);
+        expect(postedIn(d.id)).toBe(x.chain.transactions().filter((t) => t.commitmentId === d.id).find((t) => t.call === 'deliver')!.hash);
+        expect((await x.chain.stage(d.id)).stage).toBe('Released');
+      } finally {
+        x.chain.postFirst = false;
+      }
+    }, 120_000);
+
+    it("the buyer's early accept: the delivery lands in its own transaction first, then the accept pays", async () => {
+      try {
+        const d = await postFirst('post-first-early');
+        const from = sent();
+        await must(x.chain, x.cast, d.earlyAccept());
+        expect(calls(d.id, from)).toEqual(['deliver', 'earlyAccept']);
+        expect((await x.chain.stage(d.id)).stage).toBe('Released');
+      } finally {
+        x.chain.postFirst = false;
+      }
+    }, 120_000);
+
+    it('once the delivery is posted, the same cancel the seller signed earlier is refused, and nothing is sent', async () => {
+      try {
+        const d = await postFirst('post-first-cancel');
+        const early = await d.cancel();
+        await must(x.chain, x.cast, d.decide('primary', 'reject'));
+        const n = sent();
+        const r = await x.chain.submit(early, { via: 'op-1', sender: x.cast.operator.key });
+        expect([r.ok ? 'ok' : r.problem.type, sent()]).toEqual(['invalid_state', n]);
+      } finally {
+        x.chain.postFirst = false;
+      }
+    }, 120_000);
+
+    it('a node that follows a live chain (restore) posts first; a local measurement world (create) keeps the two-transaction path of D4 unless asked', async () => {
+      const live = { ...world, clock: 'wall' as const, chainId: world.chainId, deployment: world.deployment, abis: world.abis } as unknown as Parameters<typeof EvmSettlement.restore>[0];
+      const { genesis } = await evmGenesis({ cast: x.cast, token: world.deployment.token.toLowerCase(), chainId: world.chainId, rules: world.deployment.rules, start: START, buyer: 1n });
+      expect((await EvmSettlement.restore(live, genesis)).postFirst).toBe(true);
+      expect(x.chain.postFirst).toBe(false);
+    }, 120_000);
+  });
 });

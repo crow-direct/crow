@@ -343,6 +343,7 @@ export class EvmSettlement implements Settlement {
   private readonly relayedAt = new Map<Hex32, number>();
   private relayed: string[] = [];
   deployBudget: DeployBudget = DEFAULT_DEPLOY_BUDGET;
+  postFirst = false;
   private readonly deployedOn = new Map<string, number>();
   private readonly deploying = new Map<string, Promise<void>>();
   private readonly runtimes = new Map<string, Promise<Hex>>();
@@ -367,9 +368,10 @@ export class EvmSettlement implements Settlement {
     this.abi = [...abis.rules, ...abis.escrow, ...abis.collector, ...abis.token, ...abis.multicall] as Abi;
   }
 
-  static async create(world: EvmWorld, genesis: Genesis, gasFor: readonly Address[] = []): Promise<EvmSettlement> {
+  static async create(world: EvmWorld, genesis: Genesis, gasFor: readonly Address[] = [], o: { postFirst?: boolean } = {}): Promise<EvmSettlement> {
     await world.fresh(genesis.simSeed);
     const s = new EvmSettlement(world, genesis);
+    s.postFirst = o.postFirst ?? false;
     for (const m of genesis.mandates) {
       if (!(await verifyMessage(s.domain, { ...m, type: 'Mandate' }, m.principal))) throw new Error(`the mandate for ${m.agent} is not signed by ${m.principal}`);
     }
@@ -380,6 +382,7 @@ export class EvmSettlement implements Settlement {
   static async restore(chain: EvmChain, genesis: Genesis, saved: EvmSaved = { books: [], events: [], mandates: [] }, wall: () => number = Date.now): Promise<EvmSettlement> {
     if (chain.clock !== 'wall') throw new RangeError('restore is for a live chain; an anvil world starts fresh with create');
     const s = new EvmSettlement(chain, genesis, wall);
+    s.postFirst = true;
     for (const m of genesis.mandates) {
       if (!(await verifyMessage(s.domain, { ...m, type: 'Mandate' }, m.principal))) throw new Error(`the mandate for ${m.agent} is not signed by ${m.principal}`);
     }
@@ -966,6 +969,7 @@ export class EvmSettlement implements Settlement {
       case 'early_accept': {
         const m = s.message;
         const book = this.bookOf(m.commitmentId);
+        if (this.postFirst && this.carrying(book)) await this.postCarried(book, m.commitmentId, this.carrying(book)!, options, dryRun, 'an early accept');
         const carry = this.carrying(book);
         const d = carry ?? book.delivery ?? refuse('invalid_state', 'no delivery was relayed through this adapter; the early accept carries it on chain');
         if (!dryRun) await this.check(m, book.state.terms.buyer, 'EarlyAccept', this.signerCheck());
@@ -991,7 +995,7 @@ export class EvmSettlement implements Settlement {
         const why = decisionFieldsProblem(m, book.state.kind === 'Escalated');
         if (why) refuse('invalid_terms', why);
         const carry = this.carrying(book);
-        if (carry && m.outcome !== 'accept') return this.postThenDecide(book, m, carry, options, dryRun);
+        if (carry && (m.outcome !== 'accept' || this.postFirst)) return this.postThenDecide(book, m, carry, options, dryRun);
         await this.decide(book, m, carry, options, dryRun);
         return m.commitmentId;
       }
@@ -1102,8 +1106,22 @@ export class EvmSettlement implements Settlement {
       const p = problem(e.problem.type, `a ${m.outcome} waits for the posted delivery, and posting the carried delivery failed: ${e.problem.detail}. The decision was not sent.`);
       throw e instanceof Reverted ? new Reverted(p, e.block, e.at) : new Refusal(p, e.revert);
     }
-    await this.decide(book, m, this.carrying(book), options, false, true);
+    await this.decide(book, m, this.carrying(book), options, false, m.outcome !== 'accept');
     return m.commitmentId;
+  }
+
+  private async postCarried(book: Book, id: Hex32, carry: Delivery, options: Relay, dryRun: boolean, what: string): Promise<void> {
+    await this.deliver(book, carry, options, true);
+    if (dryRun) return;
+    const n = options.note;
+    const own: Relay = n ? { ...options, note: { commitmentId: n.commitmentId, call: '', via: n.via, submission: { kind: 'deliver', delivery: carry } } } : options;
+    try {
+      await this.deliver(book, carry, own, false);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      const p = problem(e.problem.type, `${what} waits for the posted delivery, and posting the carried delivery of ${id} failed: ${e.problem.detail}. Nothing else was sent.`);
+      throw e instanceof Reverted ? new Reverted(p, e.block, e.at) : new Refusal(p, e.revert);
+    }
   }
 
   private joined(book: Book, want: Hex32): boolean {
