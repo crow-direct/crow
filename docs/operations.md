@@ -142,6 +142,8 @@ So any open deal no longer blocks a deploy: only a deploy that drops what an ope
 - `pnpm exec wrangler rollback <holdback-op1 target> --name holdback-op1`
 - `pnpm exec wrangler rollback <holdback-op2 target> --name holdback-op2`
 
+A rollback brings back code, not data. When the operators' stored data is lost or damaged, follow `docs/world-recovery.md`.
+
 **Crow's test seller, the first deploy** (D47; Rafa's go-ahead first). Done on 2026-11-04. Since T-313 the script reads the live version before it uploads, so a Worker that was never deployed takes its first upload from `pnpm exec wrangler deploy --config apps/test-agents/wrangler.jsonc` by hand; every later deploy uses the script. The site's one command buys from the test seller, so the seller goes live before the site that names it:
 
 1. `node scripts/deploy-worker.mjs --app test-agents`: the Worker, its Durable Object and its routes `crow.direct/agents/test-seller*` and `escrow.stream/agents/test-seller*`. The route takes that path before crow-site's Custom Domain, as Cloudflare documents. If it does not, switch the route to the Custom Domain `agents.crow.direct`, and change `SELLER_URL` and `TEST_SELLER_URL` in `site/build.mjs` to match.
