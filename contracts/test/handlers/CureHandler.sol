@@ -266,11 +266,9 @@ contract CureHandler is CureBase {
         }
     }
 
-    /// ADR-0073: a cancel signed by the seller lands exactly in Held, before deliverBy, when no delivery ever landed;
-    /// then the payment address has the whole hold back. One signed by the buyer never lands.
     function cancel(uint256 dealSeed, uint256 callerSeed, uint256 shape) external {
-        // Most deals go on, so the campaign still reaches its other rows.
-        if (shape % 4 != 0) revert Refused();
+        bool leaveMostDealsOpen = shape % 4 != 0;
+        if (leaveMostDealsOpen) revert Refused();
         (uint256 i, H.Terms memory t, bytes32 id) = _pick(dealSeed);
         IHoldbackRules.Stage before = _stage(id);
         bool bySeller = (shape >> 8) % 4 != 0;
@@ -291,7 +289,6 @@ contract CureHandler is CureBase {
             _close(id, before);
         } catch {
             if (!due) revert Refused();
-            // No revert here: it would undo the count.
             cancelMismatch++;
             _flag("a due cancel was refused");
         }

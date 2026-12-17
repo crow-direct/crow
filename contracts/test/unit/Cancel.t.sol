@@ -13,7 +13,6 @@ import {StandingSellerBase} from "./StandingSellerBase.sol";
 abstract contract CancelBase is CureBase {
     bytes32 internal constant WHY = "cannot-deliver";
 
-    /// The seller's cancel of `id`, signed by `pk` as `t.seller`, good for ten minutes.
     function _cancel(H.Terms memory t, bytes32 id, uint256 pk) internal view returns (H.Cancel memory m) {
         m = H.Cancel({
             reasonCode: WHY,
@@ -49,13 +48,9 @@ abstract contract CancelBase is CureBase {
     }
 }
 
-/// @title The seller's cancel (ADR-0073, crow#1159)
-/// @notice One seller signature, in Held, before `deliverBy`, before any delivery was posted: the whole hold goes back
-///         to the buyer's payment address. The tests that carry a fixture's name hold its contract side.
 contract CancelTest is CancelBase {
     uint256 internal constant PAY_PK = 0xBA1D;
 
-    // ------------------------------------------------------------ the effect
 
     function test_cancel_refundsTheWholeHold_toThePaymentAddress_whoeverSubmits() public {
         H.Terms memory t = _terms();
@@ -94,7 +89,6 @@ contract CancelTest is CancelBase {
         assertEq(rules.deliveryHashOf(id), bytes32(0));
     }
 
-    /// The rules contract's events are `Cancelled`, with the cancel's struct hash and nothing else, then `Refunded`.
     function _assertLogs(Vm.Log[] memory logs, bytes32 id, bytes32 cancelHash) internal view {
         uint256 n;
         for (uint256 i; i < logs.length; i++) {
@@ -114,8 +108,6 @@ contract CancelTest is CancelBase {
         assertEq(n, 2, "two events");
     }
 
-    /// Fixture `attack.cancel-skips-reclaim-fee`. Terms 0.9 carry one fee, the adjudicator's, and name no ends: a
-    /// cancel pays it to nobody, as a reclaim does, so a seller denies no fee by cancelling before the reclaim.
     function test_attack_cancelSkipsReclaimFee_neitherPaysTheAdjudicator() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Terms memory t2,) = _funded();
@@ -141,7 +133,6 @@ contract CancelTest is CancelBase {
         _assertClosedByCancel(id);
     }
 
-    // ------------------------------------------------------------ the signature
 
     function test_cancel_signedByAnyoneButTheSeller_isRefused() public {
         (H.Terms memory t, bytes32 id) = _funded();
@@ -154,7 +145,6 @@ contract CancelTest is CancelBase {
         _refused(t, m, _err(IHoldbackRules.BadSignature.selector), "no signature");
     }
 
-    /// 7.7 rule 1: the message names the terms' seller. The seller's own key over a cancel that names another fails.
     function test_cancel_thatNamesAnotherSeller_isRefused() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Cancel memory m = _cancel(t, id, SELLER_PK);
@@ -162,7 +152,6 @@ contract CancelTest is CancelBase {
         _refused(t, m, _err(IHoldbackRules.BadSignature.selector), "another seller");
     }
 
-    /// Whoever relays a cancel can change none of its fields.
     function testFuzz_cancel_withAFieldChangedAfterSigning_isRefused(bytes32 other, uint32 later, uint8 which) public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Cancel memory m = _cancel(t, id, SELLER_PK);
@@ -179,8 +168,6 @@ contract CancelTest is CancelBase {
         _refused(t, m, _err(IHoldbackRules.BadSignature.selector), "a field changed");
     }
 
-    /// Fixture `attack.cancel-reason-code-smuggling`: settlement refuses no reason code, reads none and puts none in an
-    /// event. A reader finds it only in the call's data, as 32 bytes the seller chose.
     function testFuzz_attack_cancelReasonCode_isNeverReadOrEmitted(bytes32 code) public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Cancel memory m = _cancel(t, id, SELLER_PK);
@@ -192,7 +179,6 @@ contract CancelTest is CancelBase {
         _assertClosedByCancel(id);
     }
 
-    // ------------------------------------------------------------ replays
 
     function test_cancel_ofOneDeal_isRefusedOnAnother() public {
         (H.Terms memory t, bytes32 id) = _funded();
@@ -203,7 +189,6 @@ contract CancelTest is CancelBase {
         _refused(t2, m, _err(IHoldbackRules.BadSignature.selector), "another deal, after the cancel landed");
     }
 
-    /// The same terms funded on two deployments have one commitment ID; a cancel signed for one ends only that one.
     function test_cancel_forOneDeployment_isRefusedOnAnother() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Cancel memory m = _cancel(t, id, SELLER_PK);
@@ -225,7 +210,6 @@ contract CancelTest is CancelBase {
         rules.cancel(t, m);
     }
 
-    // ------------------------------------------------------------ the window
 
     function test_cancel_expires() public {
         (H.Terms memory t, bytes32 id) = _funded();
@@ -238,8 +222,6 @@ contract CancelTest is CancelBase {
         _refused(t, m, _err(IHoldbackRules.MessageExpired.selector), "expired");
     }
 
-    /// Fixture `attack.cancel-at-deliverby-instant`: in no second are a cancel and the reclaim both allowed, and in no
-    /// second before `deliverBy` is a cancel refused that a delivery would not be.
     function test_attack_cancelAtTheDeliverByInstant_isRefused_andTheReclaimLands() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Cancel memory m = _cancel(t, id, SELLER_PK);
@@ -266,7 +248,6 @@ contract CancelTest is CancelBase {
         assertEq(uint8(rules.dealOf(id).reason), uint8(IHoldbackRules.Reason.Reclaimed));
     }
 
-    /// Fixture `attack.cancel-after-cure-return`: the returned delivery is posted, so the buyer keeps its accept.
     function test_attack_cancelAfterACureReturn_isRefused_andTheBuyerStillAccepts() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d, H.SealedKey memory k) = _deliver(t, id);
@@ -277,7 +258,6 @@ contract CancelTest is CancelBase {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
     }
 
-    /// The same when the cure carried the delivery, so it was never in Delivered between two calls.
     function test_attack_cancelAfterACureThatCarriedTheDelivery_isRefused() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d,) = _delivery();
@@ -332,9 +312,7 @@ contract CancelTest is CancelBase {
         rules.mutualSettle(t, m, _noDelivery(), _buyerKey());
     }
 
-    // ------------------------------------------------------------ once, and races
 
-    /// 7.7 rule 4. A second deal keeps money in the operator's store, so a second refund would have funds to take.
     function test_cancel_landsOnce_theSameOneOrAnother() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _funded();
@@ -349,7 +327,6 @@ contract CancelTest is CancelBase {
         rules.reclaim(t);
     }
 
-    /// 7.7 rule 5, in one block: whichever of the seller's two messages lands first wins.
     function test_race_cancelAndTheSellersOwnDelivery_theFirstWins() public {
         (H.Terms memory t, bytes32 id) = _funded();
         H.Cancel memory m = _cancel(t, id, SELLER_PK);
@@ -374,9 +351,7 @@ contract CancelTest is CancelBase {
         assertEq(_held(t), 0);
     }
 
-    // ------------------------------------------------------------ sellers with code
 
-    /// ERC-1271: the wallet's own answer decides, and a wallet that does not say yes never cancels.
     function test_cancel_byAContractWalletSeller() public {
         SwitchWallet w = new SwitchWallet(vm.addr(OTHER_PK));
         (H.Terms memory t, bytes32 id) = _fundedBy(address(w));
@@ -391,8 +366,6 @@ contract CancelTest is CancelBase {
         _assertClosedByCancel(id);
     }
 
-    /// Two wallets with one owner accept the same bytes. The message names the seller, so a cancel its owner signed as
-    /// one wallet is refused for the other, even over the other wallet's own deal.
     function test_cancel_signedForOneWallet_isRefusedForAnotherWithTheSameOwner() public {
         address one = address(new SwitchWallet(vm.addr(OTHER_PK)));
         address two = address(new SwitchWallet(vm.addr(OTHER_PK)));
@@ -410,7 +383,6 @@ contract CancelTest is CancelBase {
     }
 }
 
-/// Crow's standing-offer wallet (ADR-0040) as the seller: its key cancels a take with one plain signature.
 contract CancelStandingSellerTest is StandingSellerBase {
     function test_cancel_byAStandingSellersKey() public {
         H.Terms memory t = _terms();

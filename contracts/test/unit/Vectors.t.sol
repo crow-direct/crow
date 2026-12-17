@@ -181,10 +181,8 @@ afterReject: false,
         assertEq(_digest(hx.early(ID, b, e)), 0x9ee704570be4ac63225c20bdb695b99619393966b7db747ccf8c8de21c12a9ec);
     }
 
-    /// The seller's Cancel (ADR-0073), with the reason code "cannot-deliver" padded on the right. viem computed the type
-    /// hash and the digest from the published type string.
-    function test_cancel_matchesItsPublishedType() public view {
-        assertEq(H.CANCEL_TYPEHASH, 0x696ad39bcc3ffded08a8c1f2f7b2ba41bed454e3d24f360541cfadf3900bd718);
+    function test_cancel_matchesViemsHashOfItsPublishedType() public view {
+        assertEq(H.CANCEL_TYPEHASH, 0x696ad39bcc3ffded08a8c1f2f7b2ba41bed454e3d24f360541cfadf3900bd718, "type hash");
         H.Cancel memory m = H.Cancel({
             reasonCode: "cannot-deliver",
             nonce: bytes32(uint256(0x66) * (type(uint256).max / 0xff)),
