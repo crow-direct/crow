@@ -11325,7 +11325,8 @@ var Agent = class Agent {
 				plaintextMime: terms.deliverable.format,
 				encryptedKeys
 			}),
-			intent
+			intent,
+			ciphertext
 		};
 	}
 	async envelopeMaterial(terms, delivery) {

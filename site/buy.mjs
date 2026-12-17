@@ -2673,7 +2673,8 @@ var init_agent = __esmMin((() => {
 					plaintextMime: terms.deliverable.format,
 					encryptedKeys
 				}),
-				intent
+				intent,
+				ciphertext
 			};
 		}
 		async envelopeMaterial(terms, delivery) {

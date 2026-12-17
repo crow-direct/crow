@@ -251,7 +251,7 @@ export class Agent {
     const { path, body } = await this.sign(prepared, intent);
     return { state: await this.call('POST', path, body), delivery: body };
   }
-  async prepareDelivery(terms: J, plaintext: Uint8Array): Promise<{ prepared: J; intent: Intent }> {
+  async prepareDelivery(terms: J, plaintext: Uint8Array): Promise<{ prepared: J; intent: Intent; ciphertext: Uint8Array }> {
     const a = terms.adjudication;
     const recipients = [];
     for (const address of [a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator]) recipients.push({ address, encryptionPublicKey: (await this.registration(address)).encryptionPublicKey });
@@ -279,7 +279,7 @@ export class Agent {
     });
     const intent: Intent = { kind: 'delivery', terms, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: ciphertext.length }, plaintextSha256: await sha(plaintext), encryptedKeys };
     const prepared = await this.call('POST', '/v1/prepare/delivery', { commitmentId: id, ciphertext: intent.ciphertext, plaintextSha256: intent.plaintextSha256, plaintextMime: terms.deliverable.format, encryptedKeys });
-    return { prepared, intent };
+    return { prepared, intent, ciphertext };
   }
   async envelopeMaterial(terms: J, delivery: J): Promise<EnvelopeMaterial> {
     const id = commitmentIdOf(terms);

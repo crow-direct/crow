@@ -230,7 +230,7 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
     }
     await this.state.storage.put({ [key]: taken + 1 });
     const response = await core.handle(request, '/quote');
-    if (response.status !== 200) await this.state.storage.put({ [key]: Math.max(((await this.state.storage.get<number>(key)) ?? 1) - 1, 0) });
+    if (response.status !== 200 || response.headers.get('idempotent-replayed') === 'true') await this.state.storage.put({ [key]: Math.max(((await this.state.storage.get<number>(key)) ?? 1) - 1, 0) });
     return response;
   }
 
