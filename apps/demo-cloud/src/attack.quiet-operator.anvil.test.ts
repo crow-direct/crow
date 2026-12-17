@@ -1,5 +1,5 @@
 import { canonicalKeccak } from '@holdback/core';
-import type { Hex } from 'viem';
+import { encodeErrorResult, keccak256, type Hex } from 'viem';
 import { LiveChain, RelayRefused, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -20,9 +20,9 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     await anvil?.stop();
   });
 
-  async function operators(storage = new MemoryStorage(), clock = { ahead: 0 }) {
+  async function operators(receiptTimeoutMs?: number, storage = new MemoryStorage(), clock = { ahead: 0 }) {
     const deployment = { ...deploymentOf(anvil), beaconMarginSec: 29 };
-    const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
+    const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100, ...(receiptTimeoutMs ? { receiptTimeoutMs } : {}) });
     const errors: string[] = [];
     const world = await PublicWorld.open({ storage, env: ENV, live: { chain, beacon: 'sim' }, minWindowSec: 5, faucetPerClient: 100, now: () => Date.now() + clock.ahead, onError: (e) => errors.push(e.message) });
     await anvil.fresh(canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start: (await storage.get<{ start: string }>('meta'))!.start }));
@@ -89,8 +89,8 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
   }, 300_000);
 
   type W = Awaited<ReturnType<typeof operators>>;
-  async function released() {
-    const w = await operators();
+  async function released(receiptTimeoutMs?: number) {
+    const w = await operators(receiptTimeoutMs);
     const d = await held(w);
     const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
     await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
@@ -98,8 +98,8 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     await w.demo.close();
     return { w, id: d.id, snapshot };
   }
-  async function lost() {
-    const { w, id, snapshot } = await released();
+  async function lost(receiptTimeoutMs?: number) {
+    const { w, id, snapshot } = await released(receiptTimeoutMs);
     await takeBack(snapshot);
     const [delivery] = (w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(id)!.steps.slice(1);
     return { w, id, delivery: delivery!.data };
@@ -151,6 +151,46 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     expect(await drive(w, id, 20), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
     Object.assign(w.chain, { [on]: honest });
     expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+  }, 300_000);
+
+  const replaced = (o: object, over: object) => {
+    const was = Object.fromEntries(Object.keys(over).map((k) => [k, (o as Record<string, unknown>)[k]]));
+    Object.assign(o, over);
+    return async () => void Object.assign(o, was);
+  };
+
+  it.each([
+    ['every relayer lane is out of test ETH', undefined, async (w: W) => {
+      const was = await Promise.all(w.chain.lanes.map(async (l) => [l.address, await anvil.publicClient.getBalance({ address: l.address })] as const));
+      for (const [a] of was) await anvil.rpc('anvil_setBalance', [a, '0x0']);
+      return async () => { for (const [a, b] of was) await anvil.rpc('anvil_setBalance', [a, `0x${b.toString(16)}`]); };
+    }],
+    ['the node takes the transaction and never lands it', 2_000, async (w: W) => replaced(w.chain.publicClient, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => keccak256(a.serializedTransaction) })],
+    ['the node refuses the raw transaction as underpriced', undefined, async (w: W) => replaced(w.chain.publicClient, { sendRawTransaction: async () => { throw Object.assign(new Error('replacement transaction underpriced'), { code: -32000 }); } })],
+    ['a node still on the old blocks answers WrongStage three times and then nothing', undefined, async (w: W) => {
+      const data = encodeErrorResult({ abi: w.chain.abis.rules, errorName: 'WrongStage', args: [0] });
+      let asked = 0;
+      return replaced(w.chain, { simulate: async () => { throw ++asked <= 6 ? Object.assign(new Error('execution reverted: WrongStage'), { code: 3, data }) : silent(); } });
+    }],
+  ] as const)('attack.round6.no-answer: for 90 s %s; nothing is set back, and the lost steps are sent once that ends', async (_, receiptTimeoutMs, fault) => {
+    const { w, id } = await lost(receiptTimeoutMs);
+    const cure = await fault(w);
+    await drive(w, id, 25);
+    await move(w, 45);
+    expect(await drive(w, id, 20), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    await cure();
+    expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+  }, 300_000);
+
+  it('attack.round6.reverts: a resend that lands and reverts costs gas, so each step is sent three times at most; then the record goes back', async () => {
+    const { w, id } = await lost();
+    const sends: Hex[] = [];
+    await replaced(w.chain, { send: async (a: { data: Hex }) => ({ status: 'reverted', hash: keccak256(`0x${(10 + sends.push(a.data)).toString(16)}00`) }) });
+    expect(await drive(w, id, 50), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
+    const each = () => [...new Set(sends)].map((d) => sends.filter((x) => x === d).length);
+    expect(each()).toEqual([3, 3]);
+    expect(await drive(w, id, 30), w.errors.join('\n')).toMatchObject({ stage: 'Held', setBack: true });
+    expect(each()).toEqual([3, 3]);
   }, 300_000);
 
   it('attack.round5.poison-call: the node fails on the one lost call for good and answers all else; after 30 minutes the record goes back, and the buyer is refunded', async () => {

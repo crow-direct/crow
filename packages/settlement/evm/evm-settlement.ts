@@ -143,6 +143,7 @@ export interface ChainStep extends FoundStep {
   data: Hex;
   again?: Hex;
   was?: Hex[];
+  reverts?: number;
 }
 
 export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'carried' | 'spent']?: Book[K] | undefined };
@@ -218,6 +219,8 @@ class Reverted extends Refusal {
   }
 }
 
+export class ContractRefused extends Error {}
+
 export type EvmSubmitResult = Extract<SubmitResult, { ok: true }> | (Extract<SubmitResult, { ok: false }> & { reverted?: true });
 
 const GENESIS_HASH: Hex32 = `0x${'00'.repeat(32)}`;
@@ -242,6 +245,7 @@ const RECEIPT_READ_BUDGET_MS = 10_000;
 const FEE_SEARCH_MS = 600_000_000;
 const SETTLED_WATCH_MS = 300_000;
 const KEPT_COPIES_MAX = 12;
+const RESEND_REVERTS_MAX = 3;
 const FEE_SEARCH_SLACK_MS = 600_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -1789,20 +1793,28 @@ export class EvmSettlement implements Settlement {
     return this.enqueue(id, async () => {
       const book = this.books.get(id);
       const sent: string[] = [];
-      let refused: unknown;
+      let refused: ContractRefused | undefined;
       const ours = [this.world.deployment.rules, this.world.deployment.multicall].map(lc);
       for (const step of book?.steps ?? []) {
         if (!step.to || !ours.includes(lc(step.to)) || (await this.landedNow(step.again ?? step.tx))) continue;
         const tx = { to: step.to, data: step.data };
+        if ((step.reverts ?? 0) >= RESEND_REVERTS_MAX) {
+          refused = new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
+          continue;
+        }
         try {
           await this.world.simulate({ from: this.world.senderFor(id), ...tx });
         } catch (e) {
-          if (transportFailed(e) || e instanceof RelayRefused) throw e;
-          refused = e;
+          if (revertName(this.abi, revertData(e)) === undefined) throw e;
+          refused = new ContractRefused((e as Error).message, { cause: e });
           continue;
         }
         const mined = await this.world.send({ lane: id, ...tx });
-        if (mined.status !== 'success') break;
+        if (mined.status !== 'success') {
+          step.reverts = (step.reverts ?? 0) + 1;
+          this.dirty.add(id);
+          throw new Error(`it landed and reverted in ${mined.hash}`);
+        }
         step.again = mined.hash;
         this.dirty.add(id);
         sent.push(mined.hash);
