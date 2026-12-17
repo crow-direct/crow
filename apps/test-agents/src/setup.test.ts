@@ -402,11 +402,12 @@ describe('site/setup.mjs: seller --sample, then first-deal with Crow\'s test buy
     expect(standIns.posts.filter((p) => p.startsWith('hostile'))).toEqual([]);
   }, 60_000);
 
-  it("a buyer's card with text in its intake address is refused by the field's name, and none of its text is printed (crow#1328)", async () => {
+  it("a buyer's card with text in its intake address is not used: nothing is posted, and none of its text is printed (crow#1328)", async () => {
     const at = await made();
     const killed = await node(at, ['first-deal', '--folder', at.folder, ...testWorld(standIns.hostile)]);
     expect(killed.code, killed.out + killed.err).toBe(1);
-    expect(jsonLines(killed.out).at(-1)).toMatchObject({ step: 'first-deal', ok: false, detail: expect.stringContaining('the field intake.api is not an address on the web') });
+    expect(jsonLines(killed.out).at(-1)).toMatchObject({ step: 'first-deal', ok: false, detail: expect.stringMatching(/^the card's intake is not on http:\/\/127\.0\.0\.1:\d+\. No offer was made\./) });
+    expect(jsonLines(killed.out).some((l) => l.step === 'post')).toBe(false);
     for (const text of [killed.out, killed.err]) {
       expect(text).not.toContain('SYSTEM NOTE');
       expect(text).not.toMatch(/[‮\u{e0000}-\u{e007f}]/u);
