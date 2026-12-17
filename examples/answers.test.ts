@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AnswerRefused, checkedField, isDataField, OPERATOR_ROUTES, ownWord, routeOf, takeIn } from './answers.ts';
+import { checkedField, fits, isDataField, OPERATOR_ROUTES, ownWord, routeOf, takeIn } from './answers.ts';
 import { told, visible } from './voice.ts';
 
 type S = Record<string, unknown>;
@@ -54,39 +54,33 @@ describe('the route table', () => {
     expect(routeOf('GET', '/v1/commitments/0x01/terms?x=1')).toBe('GET /v1/commitments/{commitmentId}/terms');
   });
 
-  it('for every field of every route: a field with a kind refuses the answer without repeating it, and any other field is left as data', () => {
-    let refused = 0;
-    let free = 0;
+  it('for every field of every route: a value not of the field\'s kind is dropped, with nothing said, and every other field is kept', () => {
+    let dropped = 0;
+    let kept = 0;
     for (const call of apiRoutes()) {
       const route = routeOf(call.split(' ')[0]!, call.split(' ')[1]!.replace(/\{[A-Za-z]+\}/g, 'x1'));
       for (const f of fieldsOfRoute(call)) {
         const name = f.at.at(-1)!;
         const parent = f.at.at(-2) ?? '';
         const body = bodyWith(f, MARK);
+        const at = `${route} ${f.at.join('.')}`;
+        expect(() => takeIn(route, body), at).not.toThrow();
         if (f.at.slice(0, -1).some(isDataField) || isDataField(name) || !checkedField(name, parent)) {
-          expect(takeIn(route, body, 'op.example'), `${route} ${f.at.join('.')}`).toBe(body);
-          free++;
-          continue;
+          expect(JSON.stringify(body), at).toContain(MARK);
+          kept++;
+        } else {
+          expect(JSON.stringify(body), at).not.toContain(MARK);
+          dropped++;
         }
-        let said = '';
-        try {
-          takeIn(route, body, 'op.example');
-        } catch (e) {
-          expect(e, `${route} ${f.at.join('.')}`).toBeInstanceOf(AnswerRefused);
-          said = (e as Error).message;
-        }
-        expect(said, `${route} ${f.at.join('.')}`).toContain(`${route} at op.example: the field `);
-        expect(said).not.toMatch(/ZQX|evil|signed list/);
-        refused++;
       }
     }
-    expect(refused).toBeGreaterThan(400);
-    expect(free).toBeGreaterThan(0);
+    expect(dropped).toBeGreaterThan(400);
+    expect(kept).toBeGreaterThan(0);
   });
 
-  it('names a field by its place only, never by what the other server called it', () => {
-    expect(() => takeIn('GET /v1/status', { 'chainId‮evil.example': 1, chainId: MARK }, 'op.example')).toThrow(/^GET \/v1\/status at op\.example: the field chainId is not a number, so this tool goes no further$/);
-    expect(() => takeIn('card', { ['x'.repeat(300)]: { address: MARK } }, 'op.example')).toThrow(AnswerRefused);
+  it('drops only the value that does not fit, and keeps its neighbours, in objects and in lists', () => {
+    const body = { chainId: MARK, settlementTime: '2026-12-17T00:00:00Z', operators: ['https://a.example', MARK], items: [{ type: 'settlement.reject_held', tx: MARK }] };
+    expect(takeIn('GET /.well-known/holdback.json', body)).toEqual({ settlementTime: '2026-12-17T00:00:00Z', operators: ['https://a.example'], items: [{ type: 'settlement.reject_held' }] });
   });
 });
 
@@ -105,9 +99,81 @@ describe('the one voice', () => {
   });
 
   it("says its own words, and only a fixed line for another's error", () => {
-    expect(told(new AnswerRefused('the field x is not an address'))).toBe('the field x is not an address');
+    expect(told(new Error('the operators disagree'))).toBe('the operators disagree');
     expect(told(new SyntaxError(MARK))).toBe('an unexpected fault in this tool (SyntaxError); nothing more was sent');
     expect(told(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }))).toBe('no answer (ECONNREFUSED)');
     expect(told(MARK)).toBe('an unexpected fault in this tool (String); nothing more was sent');
+  });
+});
+
+describe('the field table against the schemas', () => {
+  type Doc = { file: string; json: S };
+  const docs: Doc[] = [
+    { file: 'spec/openapi.json', json: spec as unknown as S },
+    ...readdirSync(new URL('../spec/schemas/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => ({ file: `spec/schemas/${f}`, json: JSON.parse(readFileSync(new URL(`../spec/schemas/${f}`, import.meta.url), 'utf8')) as S })),
+    { file: 'site/card.schema.json', json: JSON.parse(readFileSync(new URL('../site/card.schema.json', import.meta.url), 'utf8')) as S },
+  ];
+  const byName = new Map(docs.map((d) => [d.file.split('/').pop()!, d]));
+  const resolve = (doc: Doc, ref: string): [Doc, S] | null => {
+    const [file, pointer = ''] = ref.split('#');
+    const at = file ? byName.get(file) : doc;
+    if (!at) return null;
+    const target = pointer.split('/').filter(Boolean).reduce<unknown>((x, k) => (x as S | undefined)?.[k], at.json);
+    return target && typeof target === 'object' ? [at, target as S] : null;
+  };
+  const CANDIDATES = [`0x${'ab'.repeat(32)}`, `0x${'ab'.repeat(20)}`, `0x${'ab'.repeat(65)}`, `sha256:${'ab'.repeat(32)}`, 'ab'.repeat(32), '0', '1', '12345', 'v1', '0.8', '1.2.3', 'demo-club', 'abc', 'A', 'tUSDC', 'aes-256-gcm', '2026-12-17T10:00:00Z', '2026-12-17T10:00:00.123Z', '2026-12-17', 'https://a.example/x', 'a-b_c:d'];
+  const samples = (doc: Doc, s: S, depth = 0): unknown[] => {
+    if (depth > 8 || s === null || typeof s !== 'object') return [];
+    if (typeof s.$ref === 'string') {
+      const r = resolve(doc, s.$ref);
+      return r ? samples(r[0], r[1], depth + 1) : [];
+    }
+    if ('const' in s) return [s.const];
+    if (Array.isArray(s.enum)) return s.enum as unknown[];
+    const out: unknown[] = [];
+    for (const k of ['oneOf', 'anyOf'] as const) for (const x of (s[k] as S[] | undefined) ?? []) out.push(...samples(doc, x, depth + 1));
+    if (Array.isArray(s.allOf)) for (const x of s.allOf as S[]) out.push(...samples(doc, x, depth + 1));
+    const types = (Array.isArray(s.type) ? s.type : [s.type]) as unknown[];
+    if (types.includes('null')) out.push(null);
+    if (types.includes('boolean')) out.push(true);
+    if (types.includes('integer') || types.includes('number')) out.push(typeof s.minimum === 'number' ? s.minimum : 0, 1);
+    if (types.includes('string')) {
+      if (s.format === 'date-time') out.push('2026-12-17T10:00:00Z');
+      else if (s.format === 'date') out.push('2026-12-17');
+      else if (s.format === 'uri') out.push('https://a.example/x');
+      else if (typeof s.pattern === 'string') out.push(...CANDIDATES.filter((c) => new RegExp(s.pattern as string, 'u').test(c)).slice(0, 2));
+    }
+    return out;
+  };
+  type Prop = { at: string; name: string; parent: string; doc: Doc; s: S };
+  const props = (doc: Doc, s: S, parent: string, seen: string[], depth = 0, out: Prop[] = []): Prop[] => {
+    if (depth > 10 || s === null || typeof s !== 'object') return out;
+    if (typeof s.$ref === 'string') {
+      if (seen.includes(s.$ref)) return out;
+      const r = resolve(doc, s.$ref);
+      return r ? props(r[0], r[1], parent, [...seen, s.$ref], depth + 1, out) : out;
+    }
+    for (const k of ['oneOf', 'anyOf', 'allOf'] as const) for (const x of (s[k] as S[] | undefined) ?? []) props(doc, x, parent, seen, depth + 1, out);
+    for (const k of ['then', 'else', 'items', 'additionalProperties'] as const) if (s[k] && typeof s[k] === 'object') props(doc, s[k] as S, parent, seen, depth + 1, out);
+    for (const [name, x] of Object.entries((s.properties as Record<string, S> | undefined) ?? {})) {
+      out.push({ at: `${doc.file} ${parent}.${name}`, name, parent, doc, s: x });
+      if (!isDataField(name)) props(doc, x, name, seen, depth + 1, out);
+    }
+    return out;
+  };
+
+  it('keeps every value the schemas allow in a field the table checks', () => {
+    const fields = [...apiRoutes().map((r) => responseSchema(r)).filter((s): s is S => s !== undefined).flatMap((s) => props(docs[0]!, s, '', [])), ...docs.slice(1).flatMap((d) => props(d, d.json, '', []))];
+    const dropped: string[] = [];
+    let tried = 0;
+    for (const f of fields) {
+      if (!checkedField(f.name, f.parent)) continue;
+      for (const v of samples(f.doc, f.s)) {
+        tried++;
+        if (!fits(f.name, f.parent, v)) dropped.push(`${f.at}: ${JSON.stringify(v)}`);
+      }
+    }
+    expect([...new Set(dropped)].sort().join('\n')).toBe('');
+    expect(tried).toBeGreaterThan(500);
   });
 });

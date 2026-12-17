@@ -164,14 +164,7 @@ describe("a seller's own Worker (crow#1328): the operators' answers, spoiled fie
   const real = globalThis.fetch;
   let mark = { route: '', all: true, on: false };
   const seen = new Set<string>(), spoiled = new Set<string>();
-  const checkedSpoiled = new Set<string>();
-  const note = (line: string) => {
-    if (line.startsWith('seen ')) return void seen.add(line.slice(5));
-    const [, ...rest] = line.split(' ');
-    const route = rest.slice(0, -2).join(' ');
-    spoiled.add(route);
-    if (Number(rest.at(-1)) > 0) checkedSpoiled.add(route);
-  };
+  const note = (line: string) => void (line.startsWith('seen ') ? seen.add(line.slice(5)) : spoiled.add(line.slice(8).replace(/ \d+$/, '')));
   const routed = (input: string | URL | Request, init?: RequestInit) => (mark.on ? spoilingFetch(real, { route: mark.route, all: mark.all, note })(input, init) : real(input, init));
   const inWorker = async <T>(f: () => Promise<T>): Promise<T> => {
     mark.on = true;
@@ -195,7 +188,7 @@ describe("a seller's own Worker (crow#1328): the operators' answers, spoiled fie
     return { shown, logs: [...logs] };
   }
 
-  it('every route the Worker reads is refused or kept as data, and no operator writes a line of its log or an answer to a buyer', async () => {
+  it('every route the Worker reads, spoiled in its values and its names, and no operator writes a line of its log or an answer to a buyer', async () => {
     vi.stubGlobal('fetch', routed);
     try {
       mark = { route: '', all: true, on: false };
@@ -206,13 +199,11 @@ describe("a seller's own Worker (crow#1328): the operators' answers, spoiled fie
       const found: string[] = [];
       const runOf = async (route: string, all: boolean) => {
         spoiled.clear();
-        checkedSpoiled.clear();
         mark = { route, all, on: false };
         const r = await deal();
         const label = `${all ? 'all' : 'free'} ${route}`;
         for (const p of problemsIn({ code: 0, out: r.shown, err: r.logs.join('\n') }, false)) found.push(`${label}: ${p}`);
         if (r.shown.includes(MARK)) found.push(`${label}: an answer to the buyer carries the operator's words`);
-        if (all && checkedSpoiled.has(route) && !r.logs.some((l) => /so this tool goes no further/.test(l))) found.push(`${label}: a field of a kind the Worker checks was spoiled, and it did not refuse the answer`);
         return new Set(spoiled);
       };
       const freely = await runOf('*', false);

@@ -16,7 +16,7 @@ import { LEAST_WINDOW_SEC } from './pack-files.ts';
 import { loadConfig, startSellerAdapter } from './seller-adapter.ts';
 import { startStubSellerApi } from './seller-adapter-stub.ts';
 import { knownPins } from './verify.ts';
-import { cover, tool as toolIn, type Mark, type Run } from './marker-kit.ts';
+import { CHANGES, cover, tool as toolIn, type Mark, type Run } from './marker-kit.ts';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 type Party = new (o: object) => { fetch(r: Request, client: string): Promise<Response>; work(): Promise<unknown> };
@@ -67,7 +67,8 @@ const judges = { complete: async (req: { system: string }) => {
 } };
 const ops = (w: { urls: readonly string[] }) => ({ HOLDBACK_OPERATORS: w.urls.join(',') });
 
-export type Part = 'try' | 'reclaim' | 'serve' | 'setup' | 'files';
+export type Part = 'try' | 'reclaim' | 'serve' | 'setup' | 'files' | 'changes';
+const none: Mark = { route: '', mode: 'none' };
 
 export function markerCases(part: Part): void {
   if (part === 'files') return filesCases();
@@ -118,6 +119,35 @@ function partCases(part: Exclude<Part, 'files'>): void {
     run: (m) => tool('preflight.mjs', [], { ...ops(world), MARK_HOSTS: JSON.stringify({ 'https://crow.direct/agents/test-seller': seller.url, 'https://crow.direct/agents/test-buyer': buyer.url }) }, m),
     honest: (r) => expect(r.out, r.out + r.err).toMatch(/operators serve the same domain/),
   }), 600_000);
+
+  if (part === 'changes') it('buy.mjs: after funding, a server that adds an event type, a field, a value or a null, or leaves out a field, still leads the buyer to the work', async () => {
+    const stub = await startStubSellerApi({ port: 0 });
+    const dir = mkdtempSync(join(root, 'changes-seller-'));
+    writeFileSync(join(dir, 's.json'), JSON.stringify({ port: 0, sellerApi: stub.api, journal: join(dir, 'j.json') }));
+    const adapter = await startSellerAdapter({ ...loadConfig(join(dir, 's.json')), pollMs: 50, log: () => {} }, { HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: world.urls.join(','), CROW_RELEASES_URL: 'off' });
+    const sample = JSON.parse(readFileSync(here('../fixtures/data/audit-report/report.json'), 'utf8'));
+    const scope = JSON.stringify({ commit: sample.commit, files: sample.filesReviewed, lines: 3000 });
+    try {
+      const results = await Promise.all(CHANGES.map(async (what) => {
+        const cwd = mkdtempSync(join(root, `changes-${what}-`));
+        const q = await tool('buy.mjs', [`${adapter.url}/quote`, 'k', scope, '2100000000'], ops(world), none, { cwd });
+        const id = /"commitmentId":"(0x[0-9a-f]{64})"/.exec(q.out)?.[1];
+        const funded = await tool('buy.mjs', ['approve', 'k', id ?? '', '2100000000', '--stop-after-funding'], ops(world), none, { cwd, timeoutMs: 90_000 });
+        const resumed = await tool('buy.mjs', ['resume', 'k'], { ...ops(world), MARK_CHANGE: what }, none, { cwd, timeoutMs: 120_000 });
+        return { what, funded, resumed };
+      }));
+      for (const { what, funded, resumed } of results) {
+        expect(funded.code, `${what}, funding: ${funded.err}`).toBe(0);
+        expect(resumed.code, `${what}: ${resumed.out}${resumed.err}`).toBe(0);
+        const result = JSON.parse(resumed.out.trim().split('\n').at(-1)!);
+        expect(result, what).toMatchObject({ outcome: 'Released' });
+        expect(typeof result.work, what).toBe('string');
+      }
+    } finally {
+      await adapter.close();
+      await stub.close();
+    }
+  }, 600_000);
 
   if (part === 'try') it('buy.mjs, from a seller adapter: the price, the approval, the deal', async () => {
     const stub = await startStubSellerApi({ port: 0 });
@@ -274,7 +304,6 @@ function filesCases(): void {
 
     it('verdict.mjs: one person, both keys, a signed verdict', () => cover({
       name: 'verdict.mjs',
-      refuses: true,
       run: async (m) => {
         const cwd = mkdtempSync(join(root, 'verdict-'));
         writeFileSync(join(cwd, 'request.json'), JSON.stringify({ work: 'A one-page summary of a meeting.', format: 'text/markdown', criteria: [{ weight: 1, text: 'The summary names every decision.' }], passMark: 300, checks: [], attempts: 1, hours: 24 }));
