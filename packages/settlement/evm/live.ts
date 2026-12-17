@@ -20,7 +20,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { holdbackDomain, TEST_CHAINS, type HoldbackDomain } from '@holdback/core';
 import abisJson from './abis.json' with { type: 'json' };
 import acceptedTokensJson from './accepted-tokens.json' with { type: 'json' };
-import { RelayRefused, type Abis, type Deployment, type EvmChain, type FinalBlock, type LaneRow, type Mined, type RelayNote } from './chain.js';
+import { NotMined, RelayRefused, type Abis, type Deployment, type EvmChain, type FinalBlock, type LaneRow, type Mined, type RelayNote, type SentTx } from './chain.js';
 import { missingBlock, revertData } from './errors.js';
 import { assertSafeChain } from './guard.js';
 
@@ -168,7 +168,7 @@ interface Flight {
   row: LaneRow | null;
 }
 
-class GaveUp extends Error {}
+const sentOf = (f: Flight): SentTx => ({ nonce: f.nonce, gas: f.gas.toString(), max: f.fee.max.toString(), tip: f.fee.tip.toString(), hashes: [...f.hashes] });
 
 const rowId = (r: Pick<LaneRow, 'from' | 'nonce'>) => `${r.from.toLowerCase()}:${r.nonce}`;
 
@@ -394,12 +394,12 @@ export class LiveChain implements EvmChain {
     this.estimates.set(`${lc(tx.from)}|${lc(tx.to)}|${tx.data}`, gas);
   }
 
-  send(tx: { key?: Hex; lane?: string; to: Address; data: Hex; value?: bigint; note?: RelayNote; gasCap?: bigint; gasMarginPct?: number; onBroadcast?: () => void }): Promise<Mined> {
+  send(tx: { key?: Hex; lane?: string; to: Address; data: Hex; value?: bigint; note?: RelayNote; gasCap?: bigint; gasMarginPct?: number; onBroadcast?: () => void; waitMs?: number; prior?: SentTx }): Promise<Mined> {
     const account = tx.key ? privateKeyToAccount(tx.key) : this.account(tx.lane);
     const lane = tx.key || tx.lane === undefined || tx.lane === FUNDING_LANE ? null : 1 + laneOf(tx.lane);
     return this.serialized(account.address, async () => {
       for (const r of this.inFlight()) if (lc(r.from) === lc(account.address)) await this.resolve(r);
-      return this.sendNow(account, tx.to, tx.data, tx.value ?? 0n, lane, tx.note, tx.gasCap ?? GAS_CAP, tx.gasMarginPct ?? 25, tx.onBroadcast);
+      return this.sendNow(account, tx.to, tx.data, tx.value ?? 0n, lane, tx.note, tx.gasCap ?? GAS_CAP, tx.gasMarginPct ?? 25, tx.onBroadcast, tx.waitMs, tx.prior);
     });
   }
 
@@ -478,7 +478,7 @@ export class LiveChain implements EvmChain {
       this.resolved.set(id, mined);
       return mined;
     } catch (e) {
-      if (!(e instanceof GaveUp)) throw e;
+      if (!(e instanceof NotMined)) throw e;
       this.nonces.delete(lc(row.from));
       await this.drop(row);
       return null;
@@ -509,13 +509,14 @@ export class LiveChain implements EvmChain {
     this.laneGas = { floor, topUp };
   }
 
-  private async coverLane(lane: Address, cost: bigint): Promise<void> {
+  private async coverLane(lane: Address, cost: bigint, waitMs?: number): Promise<void> {
     const { topUp } = this.laneGas!;
     const held = await this.ethBalance(lane);
     if (held >= cost) return;
     try {
-      await this.send({ lane: FUNDING_LANE, to: lane, data: '0x', value: cost - held + topUp });
+      await this.send({ lane: FUNDING_LANE, to: lane, data: '0x', value: cost - held + topUp, ...(waitMs !== undefined ? { waitMs } : {}) });
     } catch (e) {
+      if (e instanceof NotMined) throw new NotMined(`the top-up of relayer ${lane}: ${e.message}`);
       if (!(e instanceof RelayRefused) && /insufficient funds|total cost|exceeds the balance/i.test(String((e as Error | undefined)?.message ?? e))) {
         throw new RelayRefused(`the funding lane ${this.lanes[0]!.address} has too little test ETH to fill relayer ${lane} for this transaction's gas`);
       }
@@ -557,18 +558,19 @@ export class LiveChain implements EvmChain {
     return next;
   }
 
-  private async sendNow(account: PrivateKeyAccount, to: Address, data: Hex, value: bigint, lane: number | null, note: RelayNote | undefined, cap: bigint, marginPct: number, onBroadcast?: () => void): Promise<Mined> {
+  private async sendNow(account: PrivateKeyAccount, to: Address, data: Hex, value: bigint, lane: number | null, note: RelayNote | undefined, cap: bigint, marginPct: number, onBroadcast?: () => void, waitMs?: number, prior?: SentTx): Promise<Mined> {
     await this.verify();
     const from = account.address;
     const k = `${lc(from)}|${lc(to)}|${data}`;
-    const estimate = this.estimates.get(k) ?? (await this.pinned((blockNumber) => this.publicClient.estimateGas({ account: from, to, data, value, blockNumber }), askAgain, 'now'));
+    const again = prior && (await this.stillOpen(from, prior)) ? prior : undefined;
+    const estimate = this.estimates.get(k) ?? (again ? BigInt(again.gas) : await this.pinned((blockNumber) => this.publicClient.estimateGas({ account: from, to, data, value, blockNumber }), askAgain, 'now'));
     this.estimates.delete(k);
-    const gas = (estimate * (100n + BigInt(marginPct))) / 100n;
+    const gas = again ? BigInt(again.gas) : (estimate * (100n + BigInt(marginPct))) / 100n;
     if (gas > cap) throw new RelayRefused(`the call needs about ${estimate} gas, above this node's cap of ${cap} gas`);
-    const nonce = this.nonces.get(lc(from)) ?? (await this.nextNonce(from));
-    const fee = await this.feesNow();
-    if (lane !== null && this.laneGas) await this.coverLane(from, gas * fee.max + value);
-    const f: Flight = { from, nonce, to, data, value, gas, fee, raw: '0x', hashes: [], start: 0, checkpoint: 0, deadline: 0, row: null };
+    const nonce = again?.nonce ?? this.nonces.get(lc(from)) ?? (await this.nextNonce(from));
+    const fee = again ? this.raised(again, await this.feesNow()) : await this.feesNow();
+    if (lane !== null && this.laneGas) await this.coverLane(from, gas * fee.max + value, waitMs);
+    const f: Flight = { from, nonce, to, data, value, gas, fee, raw: '0x', hashes: [...(again?.hashes ?? [])], start: 0, checkpoint: 0, deadline: 0, row: null };
     f.raw = await this.sign(account, f, fee);
     if (lane !== null && this.store) {
       const row: LaneRow = { lane, from, nonce, hashes: [keccak256(f.raw)], raw: f.raw, sentAt: Date.now(), ...(note ? { note } : {}) };
@@ -578,22 +580,43 @@ export class LiveChain implements EvmChain {
     }
     onBroadcast?.();
     try {
-      f.hashes.push(await this.broadcast(f.raw, from));
+      const hash = await this.broadcast(f.raw, from);
+      if (!f.hashes.includes(hash)) f.hashes.push(hash);
     } catch (e) {
       if (f.row && refused(e)) await this.drop(f.row);
+      else if (waitMs !== undefined) {
+        if (f.row) await this.drop(f.row);
+        throw new NotMined(`whether the node took a transaction from ${from} (nonce ${nonce}) is not known: ${(e as Error).message}`, sentOf({ ...f, hashes: [...f.hashes, keccak256(f.raw)] }));
+      }
       else if (f.row) this.orphans.set(rowId(f.row), f.row);
       throw e;
     }
     f.start = f.checkpoint = Date.now();
-    f.deadline = f.start + this.timeoutMs;
+    f.deadline = f.start + Math.min(waitMs ?? this.timeoutMs, this.timeoutMs);
     try {
-      return await this.fly(f, account);
+      const mined = await this.fly(f, account);
+      if (again) this.nonces.delete(lc(from));
+      return mined;
     } catch (e) {
       if (!f.mined) this.nonces.delete(lc(from));
-      if (f.row && e instanceof GaveUp) await this.drop(f.row);
+      if (f.row && (e instanceof NotMined || waitMs !== undefined)) await this.drop(f.row);
       else if (f.row) this.orphans.set(rowId(f.row), f.row);
-      throw e;
+      throw waitMs === undefined || e instanceof NotMined ? e : new NotMined(`a transaction from ${from} (nonce ${nonce}) could not be followed: ${(e as Error).message}`, sentOf(f));
     }
+  }
+
+  private async stillOpen(from: Address, p: SentTx): Promise<boolean> {
+    const mined = await this.pinned((blockNumber) => this.publicClient.getTransactionCount({ address: from, blockNumber }));
+    if (mined <= p.nonce) return (await this.nextNonce(from)) >= p.nonce;
+    const receipts = await Promise.all(p.hashes.map((hash) => this.publicClient.getTransactionReceipt({ hash }).then(() => true, (e: unknown) => (e instanceof TransactionReceiptNotFoundError ? false : Promise.reject(e)))));
+    return receipts.includes(true);
+  }
+
+  private raised(p: SentTx, now: { max: bigint; tip: bigint }): { max: bigint; tip: bigint } {
+    const was = { max: BigInt(p.max), tip: BigInt(p.tip) };
+    const up = (a: bigint, b: bigint) => (a > (b * 5n) / 4n ? a : (b * 5n) / 4n);
+    const next = { max: up(now.max, was.max), tip: up(now.tip, was.tip) };
+    return now.max > was.max && next.max <= this.maxFee ? next : was;
   }
 
   private async nextNonce(from: Address): Promise<number> {
@@ -627,7 +650,7 @@ export class LiveChain implements EvmChain {
       const now = Date.now();
       if (!failed) failingSince = undefined;
       else if (now - (failingSince ??= now) >= this.pace.patienceMs || now > f.deadline) throw failed.error;
-      if (now > f.deadline) throw new GaveUp(`a transaction from ${f.from} (nonce ${f.nonce}) was not mined within ${Math.round(this.timeoutMs / 1000)} s: ${f.hashes.join(', ')}`);
+      if (now > f.deadline) throw new NotMined(`a transaction from ${f.from} (nonce ${f.nonce}) was not mined within ${Math.round((f.deadline - f.start) / 1000)} s: ${f.hashes.join(', ')}`, sentOf(f));
       if (now - f.checkpoint > this.rebroadcastMs) {
         f.checkpoint = now;
         if (account && f.hashes.length < 2 && now - f.start > 2 * this.rebroadcastMs && f.fee.max < this.maxFee) await this.bump(account, f);
@@ -658,7 +681,7 @@ export class LiveChain implements EvmChain {
       return await this.publicClient.sendRawTransaction({ serializedTransaction: raw });
     } catch (e) {
       const text = String((e as Error).message);
-      if (/already known/i.test(text)) return keccak256(raw);
+      if (/already (known|imported)/i.test(text)) return keccak256(raw);
       this.nonces.delete(lc(from));
       if (/insufficient funds/i.test(text)) throw new RelayRefused(`relayer ${from} has too little test ETH for this transaction's gas`);
       throw e;
