@@ -4,6 +4,7 @@ import {
   decodeStandingSignature,
   beaconRoundFor,
   canonicalKeccak,
+  cancelHash,
   carriesAppealGround,
   commitmentId as commitmentIdOf,
   deliveryHash,
@@ -28,6 +29,7 @@ import {
   type AnyCommitmentTerms,
   type PrunedCommitmentTerms,
   type AppealGround,
+  type Cancel,
   type Club,
   type CommitmentStateView,
   type Decision,
@@ -63,6 +65,7 @@ import { RelayRefused, type EvmChain, type LaneRow, type Mined, type RelayNote }
 import {
   acceptanceView,
   agreeView,
+  cancelView,
   decisionView,
   deliveryView,
   earlyAcceptView,
@@ -236,6 +239,7 @@ const LOG_TYPES: Record<string, Record<string, SettlementEventType>> = {
   earlyAccept: { JobSubmitted: 'delivery.submitted', PaymentReleased: 'settlement.released', KeyReleased: 'key.released' },
   mutualSettle: { MutuallySettled: 'commitment.settled', KeyReleased: 'key.released' },
   reclaim: { Refunded: 'settlement.reclaimed' },
+  cancel: { Cancelled: 'settlement.cancelled' },
   triggerFallback: { FallbackTriggered: 'fallback.triggered' },
   triggerDefault: { Defaulted: 'default.triggered', Refunded: 'settlement.refunded' },
   triggerRefund: { RejectGraceEnded: 'settlement.refunded' },
@@ -275,6 +279,7 @@ export function outPostings(fn: string, id: Hex32, terms: AnyCommitmentTerms, ru
     decide: 'price back to the buyer',
     earlyAccept: 'fee back to the buyer: no adjudicator judged',
     reclaim: 'price + fee back to the buyer: nothing delivered',
+    cancel: 'price + fee back to the buyer: the seller cancelled before any delivery',
     triggerDefault: 'price + fee back to the buyer: default outcome',
     triggerRefund: 'price back to the buyer: the grace period after the reject ended',
   };
@@ -293,6 +298,7 @@ export function outPostings(fn: string, id: Hex32, terms: AnyCommitmentTerms, ru
 interface CallContext {
   delivery?: Delivery;
   decision?: Decision;
+  cancel?: Cancel;
   operatorFee?: { from: string; to: string; amount: TokenAmount };
   mined?: (at: Timestamp) => void;
   standing?: { seller: Address; key: Address };
@@ -346,6 +352,7 @@ export class EvmSettlement implements Settlement {
     readonly world: EvmChain,
     readonly genesis: Genesis,
     private readonly wall?: () => number,
+    readonly postDeliveryFirst = false,
   ) {
     assertSafeChain(world.chainId);
     this.kind = world.clock === 'wall' ? 'testnet' : 'local';
@@ -361,9 +368,9 @@ export class EvmSettlement implements Settlement {
     this.abi = [...abis.rules, ...abis.escrow, ...abis.collector, ...abis.token, ...abis.multicall] as Abi;
   }
 
-  static async create(world: EvmWorld, genesis: Genesis, gasFor: readonly Address[] = []): Promise<EvmSettlement> {
+  static async create(world: EvmWorld, genesis: Genesis, gasFor: readonly Address[] = [], o: { postDeliveryFirst?: boolean } = {}): Promise<EvmSettlement> {
     await world.fresh(genesis.simSeed);
-    const s = new EvmSettlement(world, genesis);
+    const s = new EvmSettlement(world, genesis, undefined, o.postDeliveryFirst ?? false);
     for (const m of genesis.mandates) {
       if (!(await verifyMessage(s.domain, { ...m, type: 'Mandate' }, m.principal))) throw new Error(`the mandate for ${m.agent} is not signed by ${m.principal}`);
     }
@@ -373,7 +380,7 @@ export class EvmSettlement implements Settlement {
 
   static async restore(chain: EvmChain, genesis: Genesis, saved: EvmSaved = { books: [], events: [], mandates: [] }, wall: () => number = Date.now): Promise<EvmSettlement> {
     if (chain.clock !== 'wall') throw new RangeError('restore is for a live chain; an anvil world starts fresh with create');
-    const s = new EvmSettlement(chain, genesis, wall);
+    const s = new EvmSettlement(chain, genesis, wall, true);
     for (const m of genesis.mandates) {
       if (!(await verifyMessage(s.domain, { ...m, type: 'Mandate' }, m.principal))) throw new Error(`the mandate for ${m.agent} is not signed by ${m.principal}`);
     }
@@ -709,6 +716,8 @@ export class EvmSettlement implements Settlement {
       const seen = this.idempotency.get(key);
       if (seen) return seen.body === body ? { ...structuredClone(seen.result), replayed: true } : conflict;
     }
+    const applied = s.kind === 'cancel' ? this.appliedCancel(s.message) : undefined;
+    if (applied && (await this.stage(applied).catch(() => null))?.stage === 'Refunded') return { ok: true, commitmentId: applied, state: await this.view(applied, this.books.get(applied)!, { bestEffort: true }), events: [], replayed: true, dryRun, signatureCheck: 'none' };
     const before = this.log_.length;
     const landed: string[] = [];
     const release = () => {
@@ -833,8 +842,17 @@ export class EvmSettlement implements Settlement {
     if (terms && lc(m.buyer) !== lc(terms.buyer)) refuse('invalid_signature', 'agreement is not from the buyer');
   }
 
+  get appliesCancel(): boolean {
+    return this.world.abis.rules.some((e) => 'name' in e && e.name === 'cancel');
+  }
+
+  private appliedCancel(m: Cancel): Hex32 | undefined {
+    const s = this.books.get(m.commitmentId)?.state;
+    return s?.kind === 'Refunded' && s.via.kind === 'cancel' && lc(s.via.cancel.signature) === lc(m.signature) ? m.commitmentId : undefined;
+  }
+
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {
-    const r = step(state, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false);
+    const r = step(state, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false, this.appliesCancel);
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
@@ -949,6 +967,7 @@ export class EvmSettlement implements Settlement {
       case 'early_accept': {
         const m = s.message;
         const book = this.bookOf(m.commitmentId);
+        if (this.postDeliveryFirst && this.carrying(book)) await this.postCarried(book, m.commitmentId, this.carrying(book)!, options, dryRun, 'an early accept');
         const carry = this.carrying(book);
         const d = carry ?? book.delivery ?? refuse('invalid_state', 'no delivery was relayed through this adapter; the early accept carries it on chain');
         if (!dryRun) await this.check(m, book.state.terms.buyer, 'EarlyAccept', this.signerCheck());
@@ -959,6 +978,14 @@ export class EvmSettlement implements Settlement {
         await this.call(m.commitmentId, 'earlyAccept', [termsView(book.state.terms), earlyAcceptView(m), deliveryView(d), d.signature, proof], mirror, options, dryRun, m.buyer, carry ? { delivery: carry } : {});
         return m.commitmentId;
       }
+      case 'cancel': {
+        const m = s.message;
+        const book = this.bookOf(m.commitmentId);
+        if (!dryRun) await this.check(m, book.state.terms.seller, 'Cancel', this.signerCheck());
+        this.stepped(book.state, { type: 'cancel', at: this.now(), message: m });
+        await this.call(m.commitmentId, 'cancel', [termsView(book.state.terms), cancelView(m)], (at) => [{ type: 'cancel', at, message: m }], options, dryRun, m.seller, { cancel: m });
+        return m.commitmentId;
+      }
       case 'decide': {
         const m = s.message;
         const book = this.bookOf(m.commitmentId);
@@ -966,7 +993,7 @@ export class EvmSettlement implements Settlement {
         const why = decisionFieldsProblem(m, book.state.kind === 'Escalated');
         if (why) refuse('invalid_terms', why);
         const carry = this.carrying(book);
-        if (carry && m.outcome !== 'accept') return this.postThenDecide(book, m, carry, options, dryRun);
+        if (carry && (m.outcome !== 'accept' || this.postDeliveryFirst)) return this.postThenDecide(book, m, carry, options, dryRun);
         await this.decide(book, m, carry, options, dryRun);
         return m.commitmentId;
       }
@@ -1077,8 +1104,22 @@ export class EvmSettlement implements Settlement {
       const p = problem(e.problem.type, `a ${m.outcome} waits for the posted delivery, and posting the carried delivery failed: ${e.problem.detail}. The decision was not sent.`);
       throw e instanceof Reverted ? new Reverted(p, e.block, e.at) : new Refusal(p, e.revert);
     }
-    await this.decide(book, m, this.carrying(book), options, false, true);
+    await this.decide(book, m, this.carrying(book), options, false, m.outcome !== 'accept');
     return m.commitmentId;
+  }
+
+  private async postCarried(book: Book, id: Hex32, carry: Delivery, options: Relay, dryRun: boolean, what: string): Promise<void> {
+    await this.deliver(book, carry, options, true);
+    if (dryRun) return;
+    const n = options.note;
+    const own: Relay = n ? { ...options, note: { commitmentId: n.commitmentId, call: '', via: n.via, submission: { kind: 'deliver', delivery: carry } } } : options;
+    try {
+      await this.deliver(book, carry, own, false);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      const p = problem(e.problem.type, `${what} waits for the posted delivery, and posting the carried delivery of ${id} failed: ${e.problem.detail}. Nothing else was sent.`);
+      throw e instanceof Reverted ? new Reverted(p, e.block, e.at) : new Refusal(p, e.revert);
+    }
   }
 
   private joined(book: Book, want: Hex32): boolean {
@@ -1368,7 +1409,7 @@ export class EvmSettlement implements Settlement {
   private mirrored(state: EscrowState, events: readonly EscrowEvent[], fn: string): EscrowState {
     let next = state;
     for (const e of events) {
-      const r = step(next, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false);
+      const r = step(next, e, 'phase_one', this.world.beaconMarginSec, this.world.appliesCure ?? false, this.appliesCancel);
       if (!r.ok) throw new Error(`EVM/core divergence: the contract accepts ${fn} but core refuses ${e.type} in ${next.kind}: ${r.error.type}: ${r.error.detail}`);
       next = r.value;
     }
@@ -1520,6 +1561,8 @@ export class EvmSettlement implements Settlement {
         return c.decision ? decidedBy(c.decision) : {};
       case 'settlement.released':
         return c.decision ? {} : { via: before.kind === 'Rejected' ? 'accept_after_reject' : 'early_accept' };
+      case 'settlement.cancelled':
+        return { cancelHash: log ? log.args['cancelHash'] : c.cancel ? cancelHash(c.cancel) : null, ...(c.cancel?.reasonCode ? { reasonCode: c.cancel.reasonCode } : {}) };
       case 'settlement.reject_held':
         return after.kind === 'Rejected' ? { until: after.graceEndsAt } : {};
       case 'settlement.refunded':
@@ -2010,6 +2053,10 @@ export class EvmSettlement implements Settlement {
       }
       case 'reclaim':
         return has('JobExpired') ? null : 'no JobExpired';
+      case 'cancel': {
+        const c = has('Cancelled');
+        return c && same(c.args['cancelHash'], cancelHash(r.ctx.cancel!)) ? null : 'no Cancelled for this cancel';
+      }
       case 'triggerFallback':
         return has('FallbackTriggered') ? null : 'no FallbackTriggered';
       case 'triggerDefault':
@@ -2210,6 +2257,13 @@ export class EvmSettlement implements Settlement {
       }
       case 'reclaim':
         return { fn: call.fn, steps: (at) => [{ type: 'reclaim', at }], actor: 'anyone', ctx: {}, signed: yes };
+      case 'cancel': {
+        const v = args[1]!;
+        const relayed = sub?.kind === 'cancel' && signedAs(sub.message, v['signature']) ? sub.message : undefined;
+        const reason = hex(v['reasonCode']);
+        const m: Cancel = relayed ?? { type: 'Cancel', commitmentId: id, seller: terms.seller, ...(BigInt(reason) !== 0n ? { reasonCode: reason } : {}), nonce: hex(v['nonce']), expiresAt: ts(v['expiresAt']), signature: v['signature'] as Hex };
+        return { fn: call.fn, steps: (at) => [{ type: 'cancel', at, message: m }], actor: terms.seller, ctx: { cancel: m }, signed: () => verifyMessage(this.domain, m, terms.seller, this.minedCheck(BigInt(tx.block))) };
+      }
       case 'triggerFallback':
         return { fn: call.fn, steps: (at) => [{ type: 'trigger_fallback', at }], actor: 'anyone', ctx: {}, signed: yes };
       case 'triggerDefault':

@@ -49,6 +49,7 @@ export const fixtures: Record<string, UnsignedMessage> = {
     expiresAt: at,
   },
   EarlyAccept: { type: 'EarlyAccept', commitmentId: h('01'), buyer: B, attempt: 1, deliveryHash: h('1d'), afterReject: false, nonce: h('09'), expiresAt: at },
+  Cancel: { type: 'Cancel', commitmentId: h('01'), seller: A, reasonCode: h('0c'), nonce: h('0d'), expiresAt: at },
   Decision: {
     type: 'Decision',
     commitmentId: h('01'),
@@ -207,6 +208,7 @@ const encodeTypePins: Record<string, string> = {
   FundingAuthorization:
     'FundingAuthorization(string scheme,bytes32 commitmentId,address from,uint256 value,string token,uint64 validAfter,uint64 validBefore,bytes32 nonce,uint64 expiresAt)',
   EarlyAccept: 'EarlyAccept(bytes32 commitmentId,address buyer,uint8 attempt,bytes32 deliveryHash,bool afterReject,bytes32 nonce,uint64 expiresAt)',
+  Cancel: 'Cancel(bytes32 commitmentId,address seller,bytes32 reasonCode,bytes32 nonce,uint64 expiresAt)',
   Decision:
     'Decision(bytes32 commitmentId,uint8 attempt,bytes32 deliveryHash,address adjudicator,string role,string outcome,bytes32 seed,bytes32 policyHash,bytes32 registryHash,bytes32 judgmentRecordHash,SealedKey keyForBuyer,string appealGround,Beacon beacon,EncryptedKey[] encryptedKeys,bytes32 nonce,uint64 expiresAt)' +
     'Beacon(string source,uint64 round,bytes32 value,bytes signature)EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)SealedKey(string scheme,string ciphertext)',
@@ -245,6 +247,7 @@ const digestPins: Record<string, Hex> = {
   AdjudicatorAcceptance: '0xc00a97f59c30583f5d3297920803b381a7fe48c91274bcb5e1ba0104a8fd76fb',
   FundingAuthorization: '0x37ead528fc9ca340f609196f30fec36790a16e6bf46642ba7c7efb77dda6b26c',
   EarlyAccept: '0x1540c02890b5b2bc7a098d06c596b83eac057d68e6a370216c8a05a618c682e2',
+  Cancel: '0x9bfcf5414da2ea6786f59a52d3820c08f96751dbe916ee0311ea79f4e745e57b',
   Decision: '0xff954bb1577e780a3a9a6a63b8204c4263d82d7c06851d3e1d6baa98856bc558',
   AgentRevocation: '0x2730d59afba109aee2eba69ea1655f6f218da6bf5c18a45730c15ee750e7ef3b',
   MemberAdmission: '0x2550dcaaf3c1af2d7f14f79ad730532c97dab59d32768f3c96d102c0a891c659',

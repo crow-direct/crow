@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.29/event.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.30/event.schema.json",
   "title": "Settlement event (hash-chained)",
   "type": "object",
   "required": [
@@ -41,6 +41,7 @@
         "settlement.released",
         "settlement.refunded",
         "settlement.reclaimed",
+        "settlement.cancelled",
         "key.released",
         "bond.paid",
         "bond.deposited",

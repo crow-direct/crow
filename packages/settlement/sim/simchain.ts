@@ -4,6 +4,7 @@ import {
   pruneTerms,
   beaconRoundFor,
   canonicalKeccak,
+  cancelHash,
   deliveryHash,
   holdbackDomain,
   MAINNET_CHAIN_IDS,
@@ -68,6 +69,7 @@ export interface Genesis {
    */
   profile?: SettlementProfile;
   appliesCure?: boolean;
+  appliesCancel?: boolean;
   contracts?: SimContract[];
 }
 
@@ -198,7 +200,7 @@ export const account = {
   escrow: (id: Hex32) => `escrow:${id}`,
 };
 
-const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'mutual_settle']);
+const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'cancel', 'mutual_settle']);
 
 const TRIGGER_EVENT: Partial<Record<TimeoutKind, EscrowEvent['type']>> = {
   expire_offer: 'expire',
@@ -467,6 +469,8 @@ export class SimChain implements Settlement {
       const seen = this.idempotency.get(key);
       if (seen) return seen.body === body ? { ...structuredClone(seen.result), replayed: true } : { ok: false, problem: problem('idempotency_conflict', `idempotency key ${key} was used with another body`) };
     }
+    const applied = submission.kind === 'cancel' ? this.appliedCancel(submission.message) : undefined;
+    if (applied) return { ok: true, commitmentId: applied, state: this.view(applied, this.w.recs.get(applied)!, null), events: [], replayed: true, dryRun, signatureCheck: 'none' };
     let signatureCheck: 'verified' | 'skipped' | 'none';
     try {
       signatureCheck = await this.verifySignatures(submission, dryRun);
@@ -493,6 +497,11 @@ export class SimChain implements Settlement {
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state, events: tx.events, replayed: false, dryRun: false, signatureCheck };
     if (key !== undefined) this.idempotency.set(key, { body, result: structuredClone(result) });
     return result;
+  }
+
+  private appliedCancel(m: { commitmentId: Hex32; signature: string }): Hex32 | undefined {
+    const s = this.w.recs.get(m.commitmentId)?.state;
+    return s?.kind === 'Refunded' && s.via.kind === 'cancel' && lc(s.via.cancel.signature) === lc(m.signature) ? m.commitmentId : undefined;
   }
 
   private assertConserved(tx: Tx): void {
@@ -549,6 +558,9 @@ export class SimChain implements Settlement {
       case 'early_accept':
         await check(s.message, s.message.buyer, 'EarlyAccept', true);
         break;
+      case 'cancel':
+        await check(s.message, terms(s.message.commitmentId).seller, 'Cancel', true);
+        break;
       case 'decide':
         await check(s.message, s.message.adjudicator, 'Decision');
         break;
@@ -575,6 +587,7 @@ export class SimChain implements Settlement {
       case 'agree':
       case 'fund':
       case 'early_accept':
+      case 'cancel':
         return blank(s.message.signature);
       default:
         return false;
@@ -615,8 +628,12 @@ export class SimChain implements Settlement {
     return this.genesis.appliesCure ?? false;
   }
 
+  get appliesCancel(): boolean {
+    return this.genesis.appliesCancel ?? false;
+  }
+
   private stepped(state: EscrowState, e: EscrowEvent): EscrowState {
-    const r = step(state, e, this.profile, 0, this.appliesCure);
+    const r = step(state, e, this.profile, 0, this.appliesCure, this.appliesCancel);
     return r.ok ? r.value : refuse(r.error.type, r.error.detail);
   }
 
@@ -715,6 +732,18 @@ export class SimChain implements Settlement {
         if (via === 'early_accept') tx.post(account.escrow(m.commitmentId), account.party(buyerPaymentAddress), BigInt(adjudication.fee.amount), 'fee back to the buyer: no adjudicator judged', postings);
         tx.emit('settlement.released', m.commitmentId, buyer, { via, postings });
         this.releaseHeld(tx, m.commitmentId, buyer, buyer, via);
+        return m.commitmentId;
+      }
+      case 'cancel': {
+        const m = s.message;
+        const rec = this.recOf(tx, m.commitmentId);
+        tx.useNonce(`${lc(m.seller)}:${m.nonce}`);
+        const next = this.stepped(rec.state, { type: 'cancel', at, message: m });
+        this.setState(tx, m.commitmentId, next);
+        const escrow = account.escrow(m.commitmentId);
+        const postings: Posting[] = [];
+        tx.post(escrow, account.party(next.terms.buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: the seller cancelled before any delivery', postings);
+        tx.emit('settlement.cancelled', m.commitmentId, m.seller, { cancelHash: cancelHash(m), ...(m.reasonCode ? { reasonCode: m.reasonCode } : {}), postings });
         return m.commitmentId;
       }
       case 'decide':

@@ -22,7 +22,7 @@ export async function world(): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address);
   const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n, seller: 1_000_000_000n } });
-  const chain = new SimChain(genesis);
+  const chain = new SimChain({ ...genesis, appliesCancel: true });
   const deal = new Deal(chain, cast, { club });
   const operators: RunningOperator[] = [];
   const operator = async (id: string, over: Partial<OperatorOptions> = {}) => {
@@ -49,6 +49,8 @@ export function asOperation(s: Submission): Operation {
       return { kind: 'deliver', delivery: s.delivery };
     case 'early_accept':
       return { kind: 'early_accept', message: s.message };
+    case 'cancel':
+      return { kind: 'cancel', message: s.message };
     case 'decide':
       return { kind: 'decide', message: s.message };
     case 'mutual_settle':

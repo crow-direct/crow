@@ -72,7 +72,7 @@ import { noBond, type Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.29';
+export const SCHEMA_VERSION = '0.30';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -227,6 +227,7 @@ function placeholderSigned(op: Operation): Operation {
         : { ...op, message: withSig(op.message, 'signature') };
     case 'fund':
     case 'early_accept':
+    case 'cancel':
       return { ...op, message: withSig(op.message, 'signature') } as Operation;
     case 'deliver':
       return { ...op, delivery: withSig(op.delivery, 'signature') };
@@ -280,6 +281,9 @@ function checkShape(op: Operation): void {
     case 'early_accept':
       message(op.message, 'EarlyAccept');
       return;
+    case 'cancel':
+      message(op.message, 'Cancel');
+      return;
     case 'decide':
       message(op.message, 'Decision');
       return;
@@ -312,6 +316,7 @@ export const NEEDS: Partial<Record<Operation['kind'], string[]>> = {
   fund: ['Agreed'],
   deliver: ['Held'],
   early_accept: ['Delivered', 'Rejected'],
+  cancel: ['Held'],
   decide: ['Delivered', 'FallbackJudging', 'Escalated'],
   settle: SETTLE_STATES,
 };
@@ -356,6 +361,8 @@ function signerOf(op: Operation): string | undefined {
     case 'agree':
     case 'early_accept':
       return op.message.buyer;
+    case 'cancel':
+      return op.message.seller;
     case 'fund':
       return op.message.from;
     default:

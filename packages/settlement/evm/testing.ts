@@ -246,6 +246,12 @@ export class EvmDeal {
     return { kind: 'early_accept', message: await this.sign(this.cast.buyer, { type: 'EarlyAccept', commitmentId: this.id, buyer: this.terms.buyer, attempt: 1, deliveryHash: this.named(over.deliveryHash), afterReject: over.afterReject ?? this.chain.escrowState(this.id)?.kind === 'Rejected', nonce: this.nonce(), expiresAt: plusSeconds(this.chain.now(), 86400) } as const) };
   }
 
+  async cancel(over: { reasonCode?: Hex32; signer?: TestActor; seller?: Address; expiresAt?: Timestamp } = {}): Promise<Submission> {
+    const expiresAt = over.expiresAt ?? (new Date(Date.parse(this.chain.now()) + 600_000).toISOString().replace('.000Z', 'Z') as Timestamp);
+    const message = await this.sign(over.signer ?? this.cast.seller, { type: 'Cancel', commitmentId: this.id, seller: over.seller ?? this.terms.seller, ...(over.reasonCode ? { reasonCode: over.reasonCode } : {}), nonce: this.nonce(), expiresAt } as const);
+    return { kind: 'cancel', message };
+  }
+
   async decide(role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number, over: { deliveryHash?: Hex32; appealGround?: Decision['appealGround'] } = {}): Promise<Submission> {
     const actor = role === 'primary' ? this.cast.primary : role === 'fallback' ? this.cast.fallback : this.cast.appeal;
     const value = round === undefined ? null : this.chain.beacon(round);

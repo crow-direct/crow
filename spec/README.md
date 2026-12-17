@@ -23,6 +23,10 @@ The `$id` URLs (`https://holdback.dev/schemas/v0.20/…`) are namespaces for res
 
 ## Changelog
 
+- **v0.30 (2026-12-17, D134, ADR-0073, crow#1159), additive, next contract version:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.30. The seller may cancel a funded deal before any delivery, and the buyer gets price + fee back.
+  - **`messages.schema.json`:** a new message, `Cancel` (`commitmentId`, `seller`, an optional `reasonCode` of 32 bytes, `nonce`, `expiresAt`), signed by the seller under the deal's domain. Its EIP-712 type is `Cancel(bytes32 commitmentId,address seller,bytes32 reasonCode,bytes32 nonce,uint64 expiresAt)`; an absent `reasonCode` signs 32 zero bytes. `reasonCode` is marked untrusted.
+  - **`event.schema.json`:** a new event type, `settlement.cancelled`, for the refund a cancel makes. A reader that does not know it still finds the deal `Refunded`.
+  - **The API:** `POST /v1/commitments/{id}/cancel` takes the signed `Cancel` with an `Idempotency-Key`. A settlement whose contracts do not apply the cancel refuses it.
 - **v0.29 (2026-12-16, D143, ADR-0024, crow#1273), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.29, because 0.28 is taken by the files check on `main` (crow#1296). A buyer or a seller that is a contract, such as a vault, can read its own private deal.
   - **`messages.schema.json`:** `ReadToken.signature` takes 1 to 2,048 bytes; it took exactly 65. The typed data is unchanged, so a token signed by a key is the same as before. An operator on v0.27 or older refuses a longer one with 401 `unauthorized`.
   - **Discovery `limits`:** gains the optional `contractReads`.

@@ -1,0 +1,9 @@
+{
+  "type": "Cancel",
+  "commitmentId": "0x9340180fb352b68aabcf457de90752525d862a9a6dac875100905fac2fc54ed8",
+  "seller": "0x9ff412388f11e58327e71f841705dbc739c8cc46",
+  "reasonCode": "0x63616e6e6f742d64656c69766572000000000000000000000000000000000000",
+  "nonce": "0x6666666666666666666666666666666666666666666666666666666666666666",
+  "expiresAt": "2026-11-01T10:10:00Z",
+  "signature": "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+}

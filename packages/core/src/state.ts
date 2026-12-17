@@ -11,6 +11,7 @@ import type {
   Address,
   AdjudicatorAcceptance,
   Agree,
+  Cancel,
   AnyCommitment,
   AnyCommitmentTerms,
   Decision,
@@ -50,6 +51,7 @@ export type ReleaseVia = RejectVia | { kind: 'early_accept'; earlyAccept: EarlyA
 export type RefundVia =
   | RejectVia
   | { kind: 'reclaim' }
+  | { kind: 'cancel'; cancel: Cancel }
   | { kind: 'default_outcome'; from: 'FallbackJudging' | 'Escalated' };
 
 export type SettleableKind = 'Held' | 'Delivered' | 'FallbackJudging' | 'Escalated' | 'Rejected';
@@ -122,6 +124,7 @@ export type EscrowEvent =
   | { type: 'fund'; at: Timestamp; message: FundingAuthorization; buyerScope: Scope; balance: TokenAmount; gasBuffer: TokenAmount }
   | { type: 'deliver'; at: Timestamp; delivery: Delivery }
   | { type: 'early_accept'; at: Timestamp; message: EarlyAccept; released?: SealedKey }
+  | { type: 'cancel'; at: Timestamp; message: Cancel }
   | { type: 'decide'; at: Timestamp; message: Decision; beacon?: BeaconFact | null }
   | { type: 'mutual_settle'; at: Timestamp; message: MutualSettlement; rule: Pick<Rulebook['mutualSettlement'], 'allowed' | 'payoutsTo'>; delivery?: Delivery; released?: SealedKey }
   | { type: 'expire'; at: Timestamp }
@@ -556,6 +559,23 @@ function sideOfReject(s: EscrowState, m: { afterReject: boolean }): R<true> {
   return m.afterReject === (s.kind === 'Rejected') ? ok(true) : fail('invalid_terms', m.afterReject ? REJECT_FIRST : ENDED_BY_REJECT);
 }
 
+export const CANCEL_NOT_APPLIED =
+  "this settlement does not apply the seller's cancel: the deployment's contracts have no cancel, so a refund before deliverBy needs a settlement both parties sign (hold.md 7.6 and 7.7, ADR-0073)";
+export const CANCEL_AFTER_DELIVERY =
+  'a delivery has been posted for this deal, so the seller alone can no longer cancel it: the buyer may still accept that delivery. A refund now needs a settlement both parties sign (hold.md 7.7 rule 2, ADR-0073)';
+export const CANCEL_LATE = 'deliverBy has passed, so the seller can no longer cancel: anyone may reclaim the hold now, which refunds the buyer in the same way (hold.md 7.7 rule 2, ADR-0073)';
+
+function cancelOf(s: Extract<EscrowState, { kind: 'Held' }>, m: Cancel, at: Timestamp, appliesCancel: boolean): R {
+  if (!appliesCancel) return fail('invalid_terms', CANCEL_NOT_APPLIED);
+  if (m.commitmentId !== s.id) return fail('invalid_terms', 'the cancel is for another commitment');
+  if (!sameAddress(m.seller, s.terms.seller)) return fail('invalid_signature', "the cancel names another account than the terms' seller");
+  const live = messageLive(m, at);
+  if (!live.ok) return live;
+  if (!before(at, s.terms.timing.deliverBy)) return fail('deadline_passed', CANCEL_LATE);
+  if (s.returned) return fail('invalid_state', CANCEL_AFTER_DELIVERY);
+  return ok({ kind: 'Refunded', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at, via: { kind: 'cancel', cancel: m } });
+}
+
 function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delivery, m: EarlyAccept, at: Timestamp, released: SealedKey | undefined): R {
   if (!sameAddress(m.buyer, s.terms.buyer)) return fail('invalid_signature', 'early acceptance is not from the buyer');
   if (m.commitmentId !== s.id || m.attempt !== d.attempt) return fail('invalid_terms', 'early acceptance is for another commitment or attempt');
@@ -575,8 +595,9 @@ function earlyAcceptOf(s: EscrowState & { terms: AnyCommitmentTerms }, d: Delive
   return ok({ kind: 'Released', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: at, via: { kind: 'early_accept', earlyAccept: m } });
 }
 
-export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile = 'full', beaconMarginSec = 0, appliesCure = false): R {
+export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile = 'full', beaconMarginSec = 0, appliesCure = false, appliesCancel = false): R {
   if (!validTime(e.at)) return fail('invalid_terms', `event time ${e.at} is not a timestamp`);
+  if (e.type === 'cancel' && s.kind !== 'Held' && settleable(s)) return fail('invalid_state', `${CANCEL_AFTER_DELIVERY} (the deal is ${s.kind})`);
   if (e.type === 'mutual_settle' && settleable(s)) return mutualSettle(s, e, profile);
   switch (s.kind) {
     case 'Offered':
@@ -595,6 +616,7 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       break;
     case 'Held':
       if (e.type === 'deliver') return deliver(s, e);
+      if (e.type === 'cancel') return cancelOf(s, e.message, e.at, appliesCancel);
       if (e.type === 'early_accept' && s.returned && !before(e.at, s.terms.timing.deliverBy)) return fail('deadline_passed', RETURNED_ACCEPT_LATE);
       if (e.type === 'early_accept' && s.returned) return earlyAcceptOf(s, s.returned, e.message, e.at, e.released);
       if (e.type === 'reclaim') {

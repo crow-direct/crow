@@ -36,7 +36,7 @@ import { sha256 } from '@holdback/core/crypto';
 import type { Submission, TimeoutKind } from '@holdback/settlement';
 import { EvmSettlement, rebindToken, type EvmWorld } from '@holdback/settlement/evm';
 import { account, b64url, SimChain, tusd, type Genesis } from '@holdback/settlement/sim';
-import { encodeFunctionData, keccak256, stringToBytes, type Hex } from 'viem';
+import { encodeFunctionData, keccak256, stringToBytes, stringToHex, type Hex } from 'viem';
 import { privateKeyToAccount, sign as signDigest } from 'viem/accounts';
 import type { SimContext } from './context.js';
 import { loadClubFile, loadTermsFile, termsFromTemplate, type TermsTemplate } from './fixture-files.js';
@@ -306,6 +306,7 @@ export class StubSettlement {
       members: [],
       balances,
       ...(scenario.cure ? { appliesCure: true } : {}),
+      ...(scenario.cancel ? { appliesCancel: true } : {}),
     };
     if (this.backend.kind === 'local') return EvmSettlement.create(this.backend.world, this.genesis, this.actors.map((a) => a.address));
     return new SimChain(this.genesis);
@@ -524,6 +525,7 @@ export class StubSettlement {
     const { parties } = this.scenario;
     switch (s.kind) {
       case 'offer':
+      case 'cancel':
         return { actor: parties.seller, via: s.via };
       case 'deliver':
         return { actor: s.by === 'buyer' ? parties.buyer : parties.seller, via: s.via };
@@ -609,6 +611,8 @@ export class StubSettlement {
         return this.deliver(parties.seller, s.via, s.file, s.stubBytes === true, s.attempt ?? 1, s.buyerEnvelope, s.by === 'buyer' ? parties.buyer : undefined);
       case 'early_accept':
         return this.earlyAccept(parties.buyer, s.via, s.opened, s.afterReject);
+      case 'cancel':
+        return this.cancel(parties.seller, s.via, s.reason);
       case 'mutual_settle':
         return this.mutualSettle(s.payouts, s.releaseKey, s.via, s.carry, s.names, s.afterReject);
       case 'advance_clock':
@@ -1111,6 +1115,25 @@ export class StubSettlement {
     this.receipt(via, 'reclaim');
     this.row(buyer, 'reclaim', via, 'ok');
     this.balanceRows.push({ after: 'reclaim', balances: await this.snapshotBalances() });
+  }
+
+  private async cancel(seller: string, via: string, reason?: string): Promise<void> {
+    const c = this.needCommitment(seller, 'cancel', via);
+    if (!c) return;
+    const reasonCode = reason === undefined ? undefined : stringToHex(reason, { size: 32 });
+    const call = reasonCode === undefined ? 'cancel' : `cancel (reason code ${reasonCode.slice(0, 10)}…, 32 bytes the seller chose)`;
+    const message = await this.sign(seller, {
+      type: 'Cancel',
+      commitmentId: c.id,
+      seller: this.address(seller),
+      ...(reasonCode ? { reasonCode } : {}),
+      nonce: this.nonceFor(seller, 'msg'),
+      expiresAt: plus(wholeSecond(Date.parse(this.ctx.clock.now())), DAY),
+    } as const);
+    if (!(await this.submit(seller, call, via, { kind: 'cancel', message }))) return;
+    this.receipt(via, 'cancel');
+    this.row(seller, call, via, 'ok');
+    this.balanceRows.push({ after: this.label('cancel'), balances: await this.snapshotBalances() });
   }
 
   private async earlyAccept(buyer: string, via: string, opened?: string, side?: boolean): Promise<void> {

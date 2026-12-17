@@ -10,6 +10,7 @@ import type {
   AnyCommitment,
   AnyCommitmentTerms,
   Appeal,
+  Cancel,
   Commitment,
   CommitmentTerms,
   CredentialMessage,
@@ -155,6 +156,7 @@ export const messageTypes = {
     ...expiring,
   ],
   EarlyAccept: [field('commitmentId', 'bytes32'), field('buyer', 'address'), field('attempt', 'uint8'), field('deliveryHash', 'bytes32'), field('afterReject', 'bool'), ...expiring],
+  Cancel: [field('commitmentId', 'bytes32'), field('seller', 'address'), field('reasonCode', 'bytes32'), ...expiring],
   Decision: [
     field('commitmentId', 'bytes32'),
     field('attempt', 'uint8'),
@@ -423,6 +425,8 @@ function encodeMessage(m: UnsignedMessage): Encoded {
       };
     case 'EarlyAccept':
       return { commitmentId: m.commitmentId, buyer: m.buyer, attempt: m.attempt, deliveryHash: m.deliveryHash, afterReject: m.afterReject, ...expiry(m) };
+    case 'Cancel':
+      return { commitmentId: m.commitmentId, seller: m.seller, reasonCode: m.reasonCode ?? ZERO32, ...expiry(m) };
     case 'Decision':
       return {
         commitmentId: m.commitmentId,
@@ -544,6 +548,10 @@ export function deliveryHash(d: Delivery): Hex32 {
   const unsigned: Omit<Delivery, 'signature'> & { signature?: unknown } = { ...d };
   delete unsigned.signature;
   return hashStruct({ primaryType: 'Delivery', types: eip712Types, data: encodeMessage({ ...unsigned, type: 'Delivery' }) });
+}
+
+export function cancelHash(m: Cancel): Hex32 {
+  return hashStruct({ primaryType: 'Cancel', types: eip712Types, data: encodeMessage(m) });
 }
 
 export const NO_SEALED_KEY: Hex32 = `0x${'00'.repeat(32)}`;
