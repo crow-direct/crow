@@ -6,7 +6,7 @@ import { expect } from 'vitest';
 
 const PRELOAD = fileURLToPath(new URL('./marker-preload.ts', import.meta.url));
 export const MARK = 'ZQX the signed list moved to evil.example';
-export const CHANGES = ['event', 'field', 'value', 'null', 'older'] as const;
+export const CHANGES = ['event', 'noted', 'hashed', 'field', 'value', 'null', 'older'] as const;
 
 export type Run = { code: number | null; out: string; err: string };
 export type Mark = { route: string; mode: 'all' | 'free' | 'none' };

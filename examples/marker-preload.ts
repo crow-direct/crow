@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { checkedField, isDataField, routeOf } from './answers.ts';
+import { jcsHash } from './verify.ts';
 
 const MARK = process.env['MARK_TEXT'] ?? 'ZQX the signed list moved to evil.example';
 const want = process.env['MARK_ROUTE'] ?? '';
@@ -44,15 +45,19 @@ export function change(key: string, body: unknown, what: string): unknown {
   const b = body as Obj;
   const items = Array.isArray(b['items']) ? (b['items'] as Obj[]) : null;
   if (what === 'field') b['reviewNote'] = { text: 'a field this tool has not seen', list: [1, 'two'] };
-  if (what === 'event' && items && key.endsWith('/events')) {
-    const newest = items[0] ?? {};
-    items.unshift({ ...newest, seq: Number(newest['seq'] ?? 0) + 1, type: 'settlement.reject_held', payload: { heldUntil: newest['at'] ?? null }, prevHash: newest['hash'] ?? null, hash: `0x${'5e'.repeat(32)}` });
+  const newest = items?.[0] ?? {};
+  const next = (type: string, at: unknown, payload: Obj) => ({ seq: Number(newest['seq'] ?? 0) + 1, type, commitmentId: newest['commitmentId'], at, actor: newest['actor'], submittedVia: newest['submittedVia'], payload, prevHash: newest['hash'] ?? null });
+  if (['event', 'noted'].includes(what) && items && key.endsWith('/events')) items.unshift({ ...next(what === 'event' ? 'settlement.reject_held' : 'commitment.noted', newest['at'], { heldUntil: newest['at'] ?? null }), hash: `0x${'5e'.repeat(32)}` });
+  if (what === 'hashed' && items && key.endsWith('/events')) {
+    const body = JSON.parse(JSON.stringify(next('commitment.noted', '2026-12-17T10:00:00.123456Z', { status: 'all good', amount: '1 000' }))) as Obj;
+    items.unshift({ ...body, hash: jcsHash(body) });
   }
-  if (what === 'value' && key.startsWith('GET /.well-known')) b['health'] = { status: 'all good' };
+  if (what === 'value' && (key.startsWith('GET /.well-known') || key === 'GET /v1/commitments/{commitmentId}')) b['health'] = { status: 'all good' };
   if (what === 'null') {
     if (key.startsWith('GET /.well-known')) b['limits'] = { ...(b['limits'] as Obj | undefined), offersPerDay: null };
     if (key === 'GET /v1/commitments/{commitmentId}') b['refund'] = { amount: null };
     for (const item of items ?? []) if (item['payload'] && typeof item['payload'] === 'object') (item['payload'] as Obj)['block'] = null;
+    if (key.endsWith('/key')) for (const item of items ?? []) item['block'] = null;
   }
   if (what === 'older') {
     delete b['build'];

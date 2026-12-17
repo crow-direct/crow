@@ -142,6 +142,11 @@ function partCases(part: Exclude<Part, 'files'>): void {
         const result = JSON.parse(resumed.out.trim().split('\n').at(-1)!);
         expect(result, what).toMatchObject({ outcome: 'Released' });
         expect(typeof result.work, what).toBe('string');
+        if (what === 'hashed') {
+          const record = resumed.err.split('\n').map((l) => { try { return JSON.parse(l).record; } catch { return undefined; } }).find(Boolean);
+          expect(record?.checks?.failed, `${what}: ${JSON.stringify(record)}`).not.toContain('event hashes');
+          expect(record?.checks?.notRun, `${what}: ${JSON.stringify(record)}`).toContain('events this tool reads in full');
+        }
       }
     } finally {
       await adapter.close();
