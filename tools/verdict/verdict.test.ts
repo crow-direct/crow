@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadRegistryFile } from '../../apps/adjudicator/src/registry-file.ts';
-import { judgeLists, outsideFacts } from '../../examples/signed-verdict.ts';
+import { anchorKey, anchorOf } from '../../packages/judgment/src/index.ts';
+import { judgeLists, outsideFacts, type SignedVerdictFile } from '../../examples/signed-verdict.ts';
 import { REPORT, standIn } from '../contract/stand-ins.ts';
 import { main as check } from './check.ts';
 import { ACCEPTANCE, main as run } from './run.ts';
+import { ruleLines } from './show.ts';
 
 const example = new URL('../../spec/examples/signed-verdict.example.json', import.meta.url).pathname;
 let out: string[];
@@ -61,6 +63,33 @@ describe('pnpm verdict', () => {
 
   it('asks for nothing the judges cannot check', () => {
     expect(outsideFacts({ description: 'a review', acceptance: ACCEPTANCE })).toEqual([]);
+  });
+});
+
+describe('ruleLines', () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const verdict = (work: Uint8Array, mime: string, rules: Array<{ score: number; reasons: string[]; at: string[] }>) =>
+    ({
+      work: { mime },
+      terms: { acceptance: { deterministicChecks: [], rubric: { criteria: rules.map((_, i) => ({ description: `rule text ${i + 1}`, weight: 10 * (i + 1) })) } } },
+      record: { panel: { ran: true, members: [{ model: 'model-a', status: 'ok', verdict: { overall: 'fail', criteria: rules.map((r) => ({ score: r.score, reasons: r.reasons, refs: r.at.map((a) => anchorOf(anchorKey(work), a)) })) } }, { model: 'model-b', status: 'timeout' }] } },
+    }) as unknown as SignedVerdictFile;
+
+  it('prints each rule with its scores, its reasons in words, and the lines at fault', () => {
+    const work = bytes('# Plants\nFern: 500 ml\u001b[31m a day\nIvy: none\n');
+    const f = verdict(work, 'text/markdown', [{ score: 0, reasons: ['inaccurate'], at: ['L2'] }, { score: 4, reasons: ['meets_terms'], at: ['L3'] }]);
+    const said = ruleLines(f, work).join('\n');
+    expect(said).toMatch(/Rule 1 +weight 10: rule text 1\n +model-a +0 of 4: something in it is wrong\n +Look at +line 2 of the file: "Fern: 500 ml.* a day"\n +Rule 2 +weight 20: rule text 2\n +model-a +4 of 4: meets the rule$/);
+    expect(said).not.toContain('\u001b');
+    expect(ruleLines(f).join('\n')).toMatch(/Give the file to this command to see them/);
+    expect(ruleLines(f).join('\n')).not.toContain('Fern');
+  });
+
+  it('names the place in a JSON file, and prints nothing when the rules are not in the verdict', () => {
+    const work = bytes('{"items":[{"name":"fern"}]}');
+    const f = verdict(work, 'application/json', [{ score: 2, reasons: ['incomplete'], at: ['/items/0/name'] }]);
+    expect(ruleLines(f, work).join('\n')).toContain('the value at /items/0/name');
+    expect(ruleLines({ ...f, terms: {} } as never, work)).toEqual([]);
   });
 });
 
