@@ -70,15 +70,25 @@ const MULTICALL3 = parseAbi([
 ]);
 
 const lc = (a: string) => a.toLowerCase();
-const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|invalid param(eter)?s|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
+const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
 const RATED = /too many requests|rate.?limit|status:?\s*(429|5\d\d)\b/i;
 const MAX_HALVINGS = 16;
+
+type RpcFault = { message?: unknown; details?: unknown; data?: unknown; cause?: unknown };
+
+function said(e: unknown): string {
+  const parts: string[] = [];
+  for (let x = e as RpcFault | undefined, depth = 0; x && depth < 4; x = x.cause as RpcFault | undefined, depth++) {
+    for (const v of [x.message, x.details, x.data]) if (typeof v === 'string') parts.push(v);
+  }
+  return parts.join(' ');
+}
 
 export async function halving<T>(start: bigint, end: bigint, range: (start: bigint, end: bigint) => Promise<T[]>, depth = 0): Promise<T[]> {
   try {
     return await range(start, end);
   } catch (e) {
-    const text = `${(e as Error).message} ${String((e as { details?: unknown }).details ?? '')}`;
+    const text = said(e);
     if (end <= start || depth >= MAX_HALVINGS || !CAPPED.test(text) || RATED.test(text)) throw e;
     const mid = start + (end - start) / 2n;
     return [...(await halving(start, mid, range, depth + 1)), ...(await halving(mid + 1n, end, range, depth + 1))];
