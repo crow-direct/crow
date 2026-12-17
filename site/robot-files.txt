@@ -1,0 +1,183 @@
+# Sell or buy a robot run with its files
+
+> Crow | Verifiable Infrastructure for the Machine Economy
+
+%% HELD BACK. Not published: site/guides.mjs does not list this page, and tests/robot-run-terms.test.ts fails if a build serves it. To publish it, wait until files.mjs is live on crow.direct and in the signed list (crow#1315), try the page with a new agent, then list it, link it from the two robot-run pages, delete these notes, change that test, and let site/check.mjs take this page's 127.0.0.1 addresses, as it does for sell.txt.
+%% Tried on a local chain on 2026-12-16 with the built downloads: serve.mjs, files.mjs and buy.mjs, two files, 2,800,000 bytes, Released, and the buyer's files equal the seller's. Tried again after the credential was added: a buyer without it gets no offer.
+%% setup.mjs cannot sell files: it gives the judges 60 s, less than any file deal needs, and its check and deliver cannot fetch files.
+
+For a robot run that comes with video, photos or raw logs. Read https://crow.direct/sell-robot-data.txt or https://crow.direct/buy-robot-data.txt first. This page adds what changes when a deal has separate files.
+
+**Deals with separate files are by arrangement only.** Crow's judges take them only from sellers Crow has named. Ask before you record or order anything.
+
+## What the judges check
+
+With the `files_present` check, a judge fetches every file before the seller is paid. It shows that each file exists, is whole, and has the size and SHA-256 the delivery lists. **It does not open a file.** It cannot tell a video from noise, or a photo of the right place from one of another. The buyer looks after paying.
+
+## What fits
+
+- At most 268,435,456 bytes (256 MiB) and 1,000 files in one deal. Split a larger set into several deals.
+- Checks only: no rubric and no optional check.
+- **One deal with files at a time,** over all sellers. A named seller's next offer waits, unpaid, until the place is free or the offer expires.
+- File names use letters, digits, `.`, `_` and `-`. An empty file or a link is refused.
+
+## Seller: ask to be named
+
+1. Open https://crow.direct and press Contact. Give your name and work email, so that Crow can reply.
+2. In the message, write that you want to sell files, and give:
+   - the address that will sign your offers. It must stay the same for every deal;
+   - the kinds of files, how many in one deal, and their size in all;
+   - where they will be stored, and about when you want to sell.
+3. Wait for Crow's yes. Until then the judges decline your offer, and the buyer pays nothing.
+
+Put no key, no price and no buyer's name in the message.
+
+**Buyer:** ask the seller whether Crow has named its address. `files_present` in a judge's `checkKinds` does not show that. If the judge does not accept the offer, you cannot pay for it.
+
+## Who keeps the files
+
+The seller encrypts the files and uploads them to a store that the terms name. **Use at least one store the seller does not run:** a seller that owns the only store could delete the files once it is paid. A store the buyer runs alone could stop the deal. The store sees encrypted pieces and no key.
+
+**In Crow's store, `https://files.crow.direct/`, nobody can delete a piece for 90 days after its upload,** not even if a recorded person withdraws consent. So the safest files today show no people. Download what you buy at once, and do not count on the store as your archive.
+
+## The terms
+
+`with-files.json` is `signed.json` with two changes: a `files` check, and a list in the `record` check that fixes the name of each file. In the folder where you keep the robot-run tool, run:
+
+```sh
+curl -fsSL https://crow.direct/robot-files.txt -o robot-files.txt
+for f in with-files.json api.mjs seller.json; do awk -v f="$f" '$1 ~ /^`+file$/ && $2 == f { p = 1; next } /^ *`+$/ { p = 0 } p' robot-files.txt > "$f"; done
+```
+
+```file with-files.json
+{
+  "price": "5000000",
+  "deliverWithinSec": 86400,
+  "deliverable": {
+    "kind": "dataset",
+    "format": "application/json",
+    "description": "One recorded robot run as one signed JSON file. `run` is the record, `run_text` is the exact text the recorder key signed, `signature` is the signature and `public_key` is the key. `files` lists the separate files: raw.log, the robot's own log, and video/front.mp4, one camera, as long as the run.\nRun: run-0001, for order number 00000000000000000000000000000001. Robot type: two-joint arm. Source: simulated (a program computed this run; no robot moved). Controlled by: program.\nMade for this order: no, this is an existing run.\nTask: start at (0, 0), pass (10000, -45000), then (30000, -20000), and return. Angles are in millidegrees, times in milliseconds from the start, all whole numbers.\nWhat the checks hold: the facts above, and that each of the two files exists, is whole and has the size and SHA-256 in the list. At some sample in the first 500 ms the arm is within 500 of (0, 0). It passes the two points in order, each within 500. At some sample from 5500 to 6500 ms it is back within 500 of (0, 0), and no sample is later than 6500 ms. Samples are 5 to 50 ms apart.\nNot checked: what the files show, whether they belong to this run, and whether the recorder key's holder made them, because the key signs the run and not the list; how far a joint moves between two samples, so a jump passes; where the arm is before, between and after the points; and whether the date and the task are true.\nDRAFT LICENCE robot-run-licence-draft-1, not reviewed by a lawyer.\n1. Licence. When this deal is released, the seller lets the buyer use this run for the permitted use, worldwide and with no end date. If the price is refunded, the buyer gets no licence and deletes the run if it has it.\n2. Permitted use. To train, test and evaluate machine-learning models for research, not for a product or service that is sold.\n3. Not permitted. To sell, publish or pass on the run itself, or to try to identify anyone in it. A model trained on the run is not the run.\n4. Exclusivity. Not exclusive: the seller may sell the same run to others.\n5. People. No person can be seen, heard or identified in this run.\n6. Right to sell. The seller made this run or has written permission to license it, including from its university or employer and from the owner of the place.\n7. Facts. The seller states that the robot type, the source and the task above are true. No check proves them."
+  },
+  "checks": [
+    {"id": "record", "type": "json_schema", "required": true, "schema": {"type": "object", "required": ["run", "run_text", "signature", "public_key", "files"], "additionalProperties": false, "properties": {"run_text": {"type": "string"}, "signature": {"type": "string"}, "public_key": {"type": "string"}, "run": {"type": "object", "additionalProperties": false, "required": ["format", "run_id", "order_number", "robot_type", "source", "controlled_by", "task", "recorded_at", "made_for_this_order", "rights", "telemetry"], "properties": {"format": {"const": "robot-run/1"}, "run_id": {"const": "run-0001"}, "order_number": {"const": "00000000000000000000000000000001"}, "robot_type": {"const": "two-joint arm"}, "source": {"const": "simulated"}, "controlled_by": {"const": "program"}, "task": {"const": "Start at (0, 0), pass (10000, -45000), then (30000, -20000), and return."}, "recorded_at": {"type": "string", "pattern": "^(unknown|20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z)$"}, "made_for_this_order": {"const": false}, "rights": {"const": {"licence": "robot-run-licence-draft-1", "permitted_use": "research-only", "exclusive": false, "people": "none-recorded"}}, "telemetry": {"type": "object", "additionalProperties": false, "required": ["t_ms", "q1_mdeg", "q2_mdeg"], "properties": {"t_ms": {"type": "array", "minItems": 500, "maxItems": 5000, "items": {"type": "integer", "minimum": 0, "maximum": 6500}}, "q1_mdeg": {"type": "array", "minItems": 500, "maxItems": 5000, "items": {"type": "integer", "minimum": -180000, "maximum": 180000}}, "q2_mdeg": {"type": "array", "minItems": 500, "maxItems": 5000, "items": {"type": "integer", "minimum": -180000, "maximum": 180000}}}}}}, "files": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "required": ["path"], "properties": {"path": {"enum": ["raw.log", "video/front.mp4"]}}}}}}}}},
+    {"id": "files", "type": "files_present", "required": true, "list": "/files", "stores": ["https://files.example.com/run-0001/"], "maxBytes": 200000000, "maxFiles": 2},
+    {"id": "signature", "type": "signature_valid", "required": true, "alg": "ecdsa-p256-sha256", "publicKey": {"pointer": "/public_key", "format": "spki-pem", "spkiSha256": "sha256:PUT-YOUR-FINGERPRINT-HERE"}, "message": {"pointer": "/run_text", "encoding": "utf8", "jsonEquals": "/run"}, "signature": {"pointer": "/signature", "encoding": "base64", "format": "der"}},
+    {"id": "lengths", "type": "equal_lengths", "required": true, "series": [{"pointer": "/run/telemetry/t_ms"}, {"pointer": "/run/telemetry/q1_mdeg"}, {"pointer": "/run/telemetry/q2_mdeg"}]},
+    {"id": "time", "type": "monotonic_column", "required": true, "series": {"pointer": "/run/telemetry/t_ms"}, "minStep": 5, "maxStep": 50},
+    {"id": "start-end", "type": "passes_through", "required": true, "series": [{"pointer": "/run/telemetry/t_ms"}, {"pointer": "/run/telemetry/q1_mdeg"}, {"pointer": "/run/telemetry/q2_mdeg"}], "waypoints": [[0, 0, 0], [6000, 0, 0]], "tolerance": 500},
+    {"id": "route", "type": "passes_through", "required": true, "series": [{"pointer": "/run/telemetry/q1_mdeg"}, {"pointer": "/run/telemetry/q2_mdeg"}], "waypoints": [[10000, -45000], [30000, -20000]], "tolerance": 500},
+    {"id": "hidden", "type": "hidden_characters_max", "required": true, "max": {"total": 0}}
+  ]
+}
+```
+
+Change it as "Change them for your run" in https://crow.direct/robot-terms.txt says, and then:
+
+1. **Name every file** in the `enum` of `path`, set `minItems`, `maxItems` and `maxFiles` to their number, and `maxBytes` to at least their size in all.
+2. **Set `stores`** to the https address of this deal's folder in each store, ending in `/`.
+3. **Describe each file** in the description: what it is, its format, and how it belongs to the run. No check compares a video with the motion data.
+4. **Read the print:** `node robot-run.mjs terms with-files.json`. It knows this template, and warns about any other change.
+
+## Seller: what you need
+
+The seller steps here need more than a single-file run:
+
+- **a program that stays on while you sell,** `serve.mjs`, Crow's seller adapter;
+- **a public https address** that leads to it, so that the buyer's tool can ask for the offer. Ask whoever runs your website. With no such address you cannot sell files this way yet;
+- **one signing key that stays the same,** because Crow names a seller by its address.
+
+`setup.mjs`, which the single-file page uses, cannot sell files.
+
+## Seller: set up the offer
+
+1. **Install both tools.** Run the install line in `ref/serve.txt`, "Install", and this one. Then put `serve.mjs`, `files.mjs`, `robot-run.mjs` and the three files above in one folder.
+
+   ```sh
+   {{FILES_INSTALL}}
+   ```
+2. **Make the signing key, once.** Keep the file secret and keep a copy: the address Crow names depends on it.
+
+   ```sh
+   (umask 077; printf '0x%s' "$(openssl rand -hex 32)" > seller.key)
+   ```
+3. **Make a credential for your buyer.** Without one, anyone who finds your address gets a signed offer. Crow's judges take one file deal at a time, so a stranger could hold that place again and again and never pay.
+
+   ```sh
+   (umask 077; openssl rand -hex 24 > buyer.credential)
+   ```
+
+   Make a new one for each buyer. Send it by a private channel, and never put it on a page or in the terms. `seller.json` names the variable that carries it, `QUOTE_CREDENTIAL`.
+4. **Look at the two small files.** `api.mjs` answers the adapter's questions: the price, and "still working", because you deliver with `files.mjs`. Set your price in it, in base units. `seller.json` sets the deadlines.
+
+   ```file api.mjs
+   // api.mjs: answers the seller adapter for one run with files. Change the price. It listens on this machine only.
+   import { createServer } from 'node:http';
+   const PRICE = '25000000'; // base units: 25.00 tUSDC
+   const operator = (process.env.HOLDBACK_OPERATORS ?? 'https://api.crow.direct').split(',')[0];
+   const token = (await (await fetch(`${operator}/.well-known/holdback.json`)).json()).demo.token.id;
+   createServer((req, res) => {
+     req.resume();
+     const answer = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+     if (req.url === '/quote') answer(200, { quoteId: 'run', price: { token, amount: PRICE } });
+     else if (req.url === '/jobs') answer(200, { jobId: 'run' });
+     else answer(202, { state: 'running' }); // files.mjs delivers, so the adapter never gets the work from here
+   }).listen(8941, '127.0.0.1', () => console.log('Ready for serve.mjs on port 8941.'));
+   ```
+
+   ```file seller.json
+   {
+     "port": 8942,
+     "disclosure": "public",
+     "quoteAuth": { "kind": "bearer", "env": "QUOTE_CREDENTIAL" },
+     "template": "with-files.json",
+     "scope": {},
+     "sellerApi": { "quote": "http://127.0.0.1:8941/quote", "start": "http://127.0.0.1:8941/jobs", "result": "http://127.0.0.1:8941/jobs/{jobId}/result" },
+     "timing": { "offerExpiresInSec": 600, "fundWithinSec": 720, "deliverWithinSec": 86400, "judgeWithinSec": 360, "fallbackWithinSec": 360 }
+   }
+   ```
+5. **Set the two judging times** in `seller.json`, `judgeWithinSec` and `fallbackWithinSec`: two minutes plus a second for each MiB of `maxBytes`. Keep `fundWithinSec` short, because an accepted offer holds the one place until then, even if nobody pays.
+6. **Start both,** each in its own terminal:
+
+   ```sh
+   node api.mjs
+   ```
+
+   ```sh
+   HOLDBACK_KEY="$(cat seller.key)" QUOTE_CREDENTIAL="$(cat buyer.credential)" HOLDBACK_OPERATORS=https://api.crow.direct,https://api2.crow.direct node serve.mjs seller.json
+   ```
+
+   Worked: a line `Seller adapter for 0x<your address> serves POST ...`, and one that says the quote route takes a bearer credential. That address is the one to send to Crow under "ask to be named".
+7. **Open it to the buyer.** Let your https address pass `/quote` and `/defaults` to this machine's port 8942, and nothing else. Send the buyer both addresses, the credential, your seller address and your recorder key's fingerprint, the last two by a second channel.
+8. **After the sale,** stop `serve.mjs`, or start it again with a new credential. The old one gives its holder a new offer each time.
+
+## Seller: pack, upload, deliver
+
+The terms are public, as `seller.json` sets them: `files.mjs` reads them by the deal's ID. Keep one folder per run, with nothing else in it.
+
+1. **Sign the run:** `node robot-run.mjs sign run.json` writes `delivery.json`. The key signs the run, not the list of files.
+2. **Wait for the buyer to pay.** The adapter's log names the deal's ID when it makes the offer.
+3. **Check the fit:** `node files.mjs plan <folder> <deal ID>` names every file it will pack. Check that none is private.
+4. **Pack and upload:** `node files.mjs pack <deal ID> <folder> packed --data delivery.json`. For a store somebody else runs, it writes `packed/pieces.txt`, which holds no key. Send that to the store's owner, and run the same command again with `--links links.txt`, the links that come back. For your own bucket, add `--bucket <its https address>` instead. Worked: `Result: accept`, and `Ready`.
+5. **Deliver** before the time it names:
+
+   ```sh
+   HOLDBACK_KEY="$(cat seller.key)" HOLDBACK_OPERATORS=https://api.crow.direct,https://api2.crow.direct node files.mjs deliver <deal ID> packed
+   ```
+
+   Worked: it says Delivered, and that every operator shows it. If it does not, run the same command again. It looks first, and if the delivery is there it says so and sends nothing.
+
+## Buyer: order and pay
+
+Follow https://crow.direct/buy.txt with the seller's two addresses and the scope `'{}'`, and put `CROW_SELLER=0x<the seller address> CROW_QUOTE_CREDENTIAL=<the credential>` before `node`. `answered 401` means that the credential is missing or wrong. Ask for an offer only when you are ready to pay: it holds the one place for file deals until its time to fund ends. Save what step 3 there prints as `offer.json`, and read it with `node robot-run.mjs terms offer.json` before you approve.
+
+## Buyer: fetch and look
+
+1. `buy.mjs` saves the work file in `<key store>-files/` and prints its name. Install `files.mjs` with the line above.
+2. Fetch the files at once: `node files.mjs open <work file> <new folder>`. Leave the work file where `buy.mjs` saved it, because your own copy of the terms is beside it, and the operators delete theirs once the deal is final. If you moved or renamed the work file, add `--deal <your key store>`. It refuses a work file that differs from the one delivered, and writes the files only if every one matches the list.
+3. Open every file. Check that each video is as long as the run, that the photos show the agreed place and that the logs open in your software.
+4. Run `node robot-run.mjs show <work file>` for the run itself. It lists the files and does not check them.
+5. Keep your own copy of the files, the work file and the terms. Crow's operators delete the terms after the deal ends.
+
+## If a file is missing
+
+A judge names the missing piece before `deliverBy`, and the seller can still upload it, with no new recording. If it never arrives, the buyer is refunded. If the store does not answer at all, no judge decides, and the deal ends by its terms: the buyer gets the price and the fee back.

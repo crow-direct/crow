@@ -10,7 +10,7 @@ For a lab, or its agent, that wants to sell a recorded robot run. You need no ac
 - **Crow runs all three judges today.** They are programs that run the checks you and the buyer agreed. They look at the one file you deliver and nothing else.
 - **The checks read the record, not the world.** They show that your key signed it and that the numbers fit the terms. They do not show that a robot moved.
 - **The terms are public:** the description, the checks, the price, your payout address and the name you give the seller folder. A published offer stays readable for as long as anyone has its card. The run itself is encrypted, and only the judges and the buyer who paid can open it.
-- **Video, photos and raw logs do not fit this path.** You can name them in the run, with a SHA-256 for each, but no one checks them before you are paid, so tell the buyer.
+- **Video, photos and raw logs do not fit this path.** You can name them in the run, with a SHA-256 for each, but no one checks them before you are paid, so tell the buyer. A deal in which the judges fetch such files is by arrangement only: `ref/checks.txt`, "Checking that delivered files are present".
 
 You need Node 22.18 or later and curl.
 

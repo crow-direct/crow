@@ -50,9 +50,10 @@ A standing offer sells one fixed job to any buyer while no program of yours runs
 
 ## Where to go next
 
+- Judges only, no payment: https://crow.direct/judge-file.txt.
 - After your first deal on the test service, with your principal's yes and the preflight's `reports taken`: one first-deal report, `ref/limits.txt`, "Reporting a problem".
 
 - The seller adapter in full: your API's shape, terms per quote, report mappings, alerts, redelivery and running it as a service: `ref/seller-adapter.txt`.
-- Checks for a JSON report, with four recipes: `ref/checks.txt`.
+- Checks for a JSON report: `ref/checks.txt`.
 - A recorded robot run, from the file to the first deal: https://crow.direct/sell-robot-data.txt. A LeRobot v3 sample: `--sample robot-episode` on llms.txt's sell command.
-- Shipping the buyer's side in your own client: `ref/buyer-signer.txt`.
+- The buyer's side in your client: `ref/buyer-signer.txt`.
