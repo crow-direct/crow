@@ -30,6 +30,7 @@ const USAGE = [
   '  node apps/demo-cloud/scripts/release/rehearse.ts faults [<case> ...] [--shard <i>/<n>]   each fault case once; no case names all of them',
   '  node apps/demo-cloud/scripts/release/rehearse.ts freshness [--live]     how far the operators\' view lags the chain head and finality',
   '  node apps/demo-cloud/scripts/release/rehearse.ts money --live [<deployment.json> ...]   reconciles every deal on the live Sepolia contracts, or on the ones named (read-only)',
+  '  node apps/demo-cloud/scripts/release/rehearse.ts matrix [--from <folder>]   the fault matrix from the fault reports in a folder, as markdown',
   '  --out <folder> writes report-<what>.json there (default reports/rehearsal). --keep keeps the parties\' folders.',
   '  --lift-daily-caps lifts the per-client daily caps the deployed operators keep, to see past them.',
   '  Exit 0: clean, or only failures listed in expected.json with their ticket. 1: a new failure. 2: cannot run here.',
@@ -154,6 +155,14 @@ async function main(): Promise<number> {
     }
     write('money-live', out);
     return failed ? 1 : 0;
+  }
+  if (what === 'matrix') {
+    const { matrix } = await import('./matrix.ts');
+    const text = matrix(flag('--from') ?? outDir);
+    console.log(text);
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, 'matrix.md'), text);
+    return 0;
   }
   if (what === 'freshness') {
     const r = args.includes('--live') ? await measureLive(Number(flag('--minutes') ?? '10'), log) : await measureLocal(log);

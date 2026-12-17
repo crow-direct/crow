@@ -17,6 +17,7 @@ export interface Case {
   world?: WorldOptions;
   before?: (c: BuyContext | VerdictContext) => Promise<void>;
   runAs?: number;
+  custom?: (c: BuyContext) => Promise<RunResult>;
   buy?: (c: BuyContext) => Hooks;
   verdict?: (c: VerdictContext) => VerdictHooks;
 }
@@ -183,7 +184,25 @@ const verdictPosts = (c: VerdictContext, n: number) => {
   return until(`${n} POST /v1/verdicts`, () => c.world.seen.slice(from).filter((s) => s.method === 'POST' && s.path === '/v1/verdicts').length >= n);
 };
 
+async function overBudget(c: BuyContext): Promise<RunResult> {
+  const t0 = Date.now();
+  const problems: string[] = [];
+  const from = c.world.seen.length;
+  const head = await c.client.getBlockNumber({ cacheTime: 0 });
+  const r = await c.buyer.run([c.quoteUrl, 'deals', JSON.stringify(c.order.scope), '1', c.defaultsUrl]);
+  const shown = r.out.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).find((j) => j.approval !== undefined);
+  if (r.code !== 1 || shown?.approval !== 'over-budget') problems.push(`buy.mjs with a limit of 1 base unit exited ${r.code} with approval ${shown?.approval}, not 1 with over-budget`);
+  const writes = c.world.seen.slice(from).filter((s) => s.method !== 'GET').map((s) => s.path.replace(/0x[0-9a-f]{64}/, '<id>'));
+  if (writes.some((w) => w !== '/v1/commitments')) problems.push(`the buyer wrote ${writes.join(', ')} over its limit; only the seller's offer may be posted`);
+  const logs = await c.client.getLogs({ address: c.world.deployment.rules as `0x${string}`, fromBlock: head + 1n, toBlock: 'latest' });
+  if (logs.length) problems.push(`${logs.length} logs on the rules contract after a refused offer`);
+  if (c.api.starts.length) problems.push("the seller's API was asked to start a job nobody funded");
+  return { run: 1, id: shown?.commitmentId ?? null, outcome: shown?.approval ?? null, clean: problems.length === 0, problems, warnings: [], ms: Date.now() - t0, steps: [`quote with a limit of 1: exit ${r.code}`], evidence: { fault: 'the offer costs more than the buyer allows', commands: ["node buy.mjs <quote URL> deals '<scope>' 1 <defaults URL>"], writes, rulesLogs: logs.length, ledger: { buyerDebit: '0', sellerCredit: '0' } } };
+}
+
 export const CASES: Case[] = [
+  buy('refuse.over-budget', 'buyer', 'the offer costs more than the most the buyer pays: nothing is signed, funded or started', () => ({}), { expected: 'buy.mjs exits 1 with over-budget; no write but the offer, nothing on chain, no job', custom: overBudget }),
+  buy('wrong-file.refund', 'seller', "the seller's API returns a file that fails the agreed checks; short deadlines", () => ({ expect: { outcome: 'Refunded', work: false } }), { expected: 'serve.mjs refuses to deliver; Refunded by the deadline: the buyer gets price + fee back, no file, the job started once, money reconciled', world: { badWork: true, sellerTiming: { offerExpiresInSec: 50, fundWithinSec: 60, deliverWithinSec: 90, judgeWithinSec: 30, fallbackWithinSec: 30 } } }),
   buy('lost-reply.seller.offer', 'seller', "the operators' reply to the seller's offer is lost", lostReply('POST', /^\/v1\/commitments$/)),
   buy('lost-reply.buyer.faucet', 'buyer', "the reply to the buyer's test-funds request is lost", lostReply('POST', /^\/v1\/faucet$/)),
   buy('lost-reply.buyer.prepare', 'buyer', "the reply to the buyer's prepare call is lost", lostReply('POST', /^\/v1\/prepare\/agree-and-fund/)),
@@ -261,7 +280,8 @@ export async function runCase(k: Case, keep: boolean, log: (s: string) => void):
   try {
     await c.start();
     await k.before?.(c);
-    if (k.flow === 'buy') {
+    if (k.custom) run = await k.custom(c as BuyContext);
+    else if (k.flow === 'buy') {
       const hooks = { ...k.buy!(c as BuyContext), fault: k.what };
       run = await buyOnce(c as BuyContext, 1, hooks);
     } else {

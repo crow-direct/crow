@@ -164,6 +164,8 @@ export interface WorldOptions {
   twoNodes?: boolean;
   minWindowSec?: number;
   verdict?: 'pass' | 'fail';
+  sellerTiming?: Record<string, number>;
+  badWork?: boolean;
 }
 
 export class LocalWorld {

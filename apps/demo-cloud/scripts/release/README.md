@@ -9,26 +9,31 @@ node apps/demo-cloud/scripts/release/rehearse.ts faults         # every fault ca
 node apps/demo-cloud/scripts/release/rehearse.ts freshness      # how far the operators' view lags the chain, on anvil
 node apps/demo-cloud/scripts/release/rehearse.ts freshness --live --minutes 10   # the same, read-only, on Sepolia
 node apps/demo-cloud/scripts/release/rehearse.ts money --live   # every deal on the live Sepolia contracts, read-only
+node apps/demo-cloud/scripts/release/rehearse.ts matrix --from reports/rehearsal   # the fault matrix, from the fault reports
 ```
 
-It needs `pnpm install`, `pnpm build`, `contracts/out` (`cd contracts && forge build`) and anvil on `PATH`. A flow stops at the first unclean run. Each command writes `report-<what>.json` under `reports/rehearsal/` (git ignores `reports/`), or under `--out <folder>`.
+Each party runs in its own folder under the system's temporary folder, which must be outside any Git working tree (the seller's tools refuse keys inside one); the harness checks this. It needs `pnpm install`, `pnpm build`, `contracts/out` (`cd contracts && forge build`) and anvil on `PATH`. A flow stops at the first unclean run. Each command writes `report-<what>.json` under `reports/rehearsal/` (git ignores `reports/`), or under `--out <folder>`.
 
 ## Clean
 
 A run is clean when all of these hold:
 
-- The buyer's tool exits 0 and says Released; the work it opened and the file it saved are the exact bytes the seller's API returned; it saved a receipt (the deal record) with no problem.
+- The buyer's tool exits 0 and says Released. The file it saved has the SHA-256 of the bytes the seller's API returned, computed apart from the tool. Its receipt (the deal record file) is for this deal, and none of its own checks fail: the terms' and delivery's signatures, the operators' signed receipts, and both operators agreeing.
 - The chain (`dealOf`) and both operators (`escrowState`) say Released.
 - The seller's API was asked to start the job under one idempotency key: a retry after a lost reply carries the same key.
-- Money reconciles from chain events alone (below).
+- Money reconciles from chain events alone (below), and the seller's token balance rose by exactly the price.
 - Nobody typed anything beyond the documented commands: the quote, then the approve command the quote printed.
 - No party printed a warning, and the operators reported no error.
 
-For the verdict flow: every step exits 0, the seller sees ACCEPTED on attempt 1, the buyer's `read` says THIS VERDICT CHECKS OUT, a third-person `check` with the judge from discovery agrees, and the rules contract logs nothing.
+For the verdict flow: every step exits 0, the seller sees ACCEPTED on attempt 1, both people save the same verdict, and the buyer's `read` says THIS VERDICT CHECKS OUT. A third person's `check` passes with the judge from discovery and the exact file, fails with a changed file or another judge, exits 2 with no judge, and warns with no file. Only `/v1/verdicts` takes a write, and the chain logs nothing.
+
+## Evidence per run
+
+Each run's report keeps the fault, the commands run, the balances before, the ledger from events (buyer debit, hold, seller credit, refund, judge fee, operator fee, gas in wei) and the balance changes, the file's SHA-256 against the known one, the decision (judgment record hash and transaction, or the verdict's IDs), timestamps, and a redacted receipt (its hash, outcome, transactions and the count of its checks). `rehearse.ts matrix` lays them out by the boundaries of the release review's fault matrix; a case that is not as expected, or a boundary no case covers, reads HOLD.
 
 ## Fault cases
 
-`faults.ts` lists each case with what it does, the party that owns the behaviour and the expected end. They cover a lost reply at each write of each party, a killed process at each step of the buyer and the seller with a restart by the same command, operator restarts, World restored to an earlier moment, a slow chain, a slow RPC node, a node that refuses wide log ranges, and nodes that lag the head. A case passes when the deal ends as a clean run does, after at most a restart by the same command. A party's notice about the fault it recovered from does not fail a case; the report lists each one.
+`faults.ts` lists each case with what it does, the party that owns the behaviour and the expected end. They cover a lost reply at each write of each party, a killed process at each step of the buyer and the seller with a restart by the same command, operator restarts, World restored to an earlier moment, a slow chain, a slow RPC node, a node that refuses wide log ranges, and nodes that lag the head. A case passes when the deal ends as a clean run does, after at most a restart by the same command. After a fault that leaves the tool running, the harness runs only a recovery command the tool printed; a step that fails without printing one fails the case. A party's notice about the fault it recovered from does not fail a case; the report lists each one.
 
 `expected.json` lists the failures known today, each with its ticket and owner. `rehearse.ts` exits 0 when every failure is listed there, and 1 on any other.
 
@@ -44,6 +49,15 @@ For the verdict flow: every step exits 0, the seller sees ACCEPTED on attempt 1,
 - the escrow's token store holds exactly the open deals' holds.
 
 Any difference fails the run.
+
+## Freshness
+
+The operators' `head.lagSec` is always 0 (`apps/operator/src/server.ts`), so the measures come from elsewhere:
+
+- **Live, read-only:** each deal's `updatedAt` from the operators against the block time of its last step on chain; the head, safe and finalized blocks from a public node; the operators' `settlementTime`, which follows the wall clock.
+- **Local:** the moment each state shows on chain and on both operators, sampled every 100 ms; and World's in-memory read cursor against the head (blocks behind, and how long the oldest unread block has waited).
+
+A correct `lagSec` needs, from each operator: the newest block its sync has read through and that block's time; the head block it last saw and when; the time of its last sync pass that succeeded; and a state, Unknown, once no pass has succeeded for longer than a few polls. The lag is then the head's time minus the time of the newest block read, plus the age of the last pass. Compare it with a head read from a node the operators do not use.
 
 ## In CI
 

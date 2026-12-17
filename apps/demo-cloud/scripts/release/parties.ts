@@ -114,7 +114,7 @@ export function order(id = 'a1b2c3d4e5f60718293a4b5c'): { scope: J; result: stri
   return { scope, result: JSON.stringify({ request, answers: { id: scope.requestId, digest: scope.requestDigest } }) };
 }
 
-export async function sellerApi(token: string, result: () => string, o: { tokenId: string; pollsBefore?: number }): Promise<SellerApi> {
+export async function sellerApi(token: string, result: () => string, o: { tokenId: string; pollsBefore?: number; deliverWithinSec?: number }): Promise<SellerApi> {
   const api: SellerApi = { port: 0, starts: [], results: 0, dropStarts: 0, dropResults: 0, close: async () => {} };
   const polls = new Map<string, number>();
   const body = async (req: IncomingMessage): Promise<J> => {
@@ -126,7 +126,7 @@ export async function sellerApi(token: string, result: () => string, o: { tokenI
     const send = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(typeof value === 'string' ? value : JSON.stringify(value));
     if (req.headers[JOB_HEADER.toLowerCase()] !== token) return void send(401, { error: 'token' });
     void (async () => {
-      if (req.method === 'POST' && req.url === '/quote') return send(200, { quoteId: 'q-1', price: { token: o.tokenId, amount: PRICE }, deliverWithinSec: 7200 });
+      if (req.method === 'POST' && req.url === '/quote') return send(200, { quoteId: 'q-1', price: { token: o.tokenId, amount: PRICE }, deliverWithinSec: o.deliverWithinSec ?? 7200 });
       if (req.method === 'POST' && req.url === '/jobs') {
         const b = await body(req);
         api.starts.push({ ...b, idempotencyKey: req.headers['idempotency-key'] ?? null });
@@ -165,7 +165,7 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
-export function sellerFolder(dir: string, apiPort: number, port: number): string {
+export function sellerFolder(dir: string, apiPort: number, port: number, timing: Record<string, number> = {}): string {
   mkdirSync(dir, { recursive: true });
   copyFileSync(join(root, 'site/serve.mjs'), join(dir, 'serve.mjs'));
   const base = `http://127.0.0.1:${apiPort}/`;
@@ -176,7 +176,7 @@ export function sellerFolder(dir: string, apiPort: number, port: number): string
     scope: SCOPE_RULES,
     sellerApi: { baseUrl: base, auth: { env: JOB_ENV, header: JOB_HEADER }, quote: `${base}quote`, start: `${base}jobs`, result: `${base}jobs/{jobId}/result` },
     signingKey: 'standing',
-    timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 7200, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 },
+    timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 7200, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300, ...timing },
     journal: 'seller-adapter.journal.json',
     pollMs: 200,
     redelivery: { refetchEverySec: 60 },

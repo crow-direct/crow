@@ -84,10 +84,13 @@ jobs:
           node apps/demo-cloud/scripts/release/rehearse.ts $PART --out "$RUNNER_TEMP/rehearsal" | tee rehearsal.log
       - name: summary
         if: always()
+        env:
+          PART: ${{ matrix.part.run }}
         run: |
           {
             echo "### ${{ matrix.part.name }}"
             echo '```'
             grep -E "CLEAN|EXPECTED|problem:|warning:|faults:|buy:|verdict:|operators show|money at finality" rehearsal.log | cut -c1-400 | head -200 || true
             echo '```'
+            case "$PART" in faults*) node apps/demo-cloud/scripts/release/rehearse.ts matrix --from "$RUNNER_TEMP/rehearsal" --out "$RUNNER_TEMP/rehearsal" ;; esac
           } >> "$GITHUB_STEP_SUMMARY"

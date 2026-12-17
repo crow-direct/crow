@@ -63,9 +63,9 @@ export class BuyContext {
     outsideGit(this.dir);
     this.world = await LocalWorld.start(this.opts);
     this.client = createPublicClient({ transport: http(this.world.rpcUrl) }) as PublicClient;
-    this.api = await sellerApi(this.jobToken, () => this.order.result, { tokenId: String(this.world.deployment.token.address).toLowerCase() });
+    this.api = await sellerApi(this.jobToken, () => (this.opts.badWork ? JSON.stringify({ request: 'not the request', answers: {} }) : this.order.result), { tokenId: String(this.world.deployment.token.address).toLowerCase(), ...(this.opts.sellerTiming?.['deliverWithinSec'] ? { deliverWithinSec: this.opts.sellerTiming['deliverWithinSec'] } : {}) });
     const sellerDir = join(this.dir, 'seller');
-    sellerFolder(sellerDir, this.api.port, await freePort());
+    sellerFolder(sellerDir, this.api.port, await freePort(), this.opts.sellerTiming);
     this.seller = sellerProgram(sellerDir, { ...this.env(), HOLDBACK_KEY: this.sellerKey }, this.jobToken);
     await this.startSeller();
     const buyerDir = join(this.dir, 'buyer');
@@ -233,10 +233,10 @@ export async function buyOnce(c: BuyContext, run: number, hooks: Hooks = {}): Pr
         evidence.file.savedSha256 = sha(readFileSync(path));
         if (evidence.file.savedSha256 !== known) problems.push(`the saved work ${path} has SHA-256 ${evidence.file.savedSha256}, not the known ${known}`);
       }
-      const receipt = checkReceipt(c.buyer.dir, a.out, id);
-      problems.push(...receipt.problems);
-      evidence.receipt = receipt.redacted;
     }
+    const receipt = checkReceipt(c.buyer.dir, a.out, id);
+    problems.push(...receipt.problems);
+    evidence.receipt = receipt.redacted;
     const starts = c.api.starts.filter((s) => String(s.commitmentId).toLowerCase() === id!.toLowerCase());
     const keys = new Set(starts.map((s) => String(s.idempotencyKey)));
     if (starts.length === 0) problems.push("the seller's API was never asked to start this job");
