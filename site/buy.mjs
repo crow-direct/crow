@@ -5392,7 +5392,7 @@ var init_buy_with_signer = __esmMin((async () => {
 	};
 	finished = (store) => (id, o) => {
 		const k = kept(store, id);
-		return k.record && (k.work || o.outcome === "Refunded" || o.outcome === "Settled" && !o.settlement?.keyReleased);
+		return k.record && (k.work || o.outcome !== "Released");
 	};
 	follow = async (s) => {
 		if (!s.paid && !await s.recover(s.commitmentId)) {
