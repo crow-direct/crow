@@ -54,9 +54,17 @@ export function envDeploymentPin(d: DeploymentFile, o: { readOnly?: boolean } = 
 }
 
 /** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+const deploymentIn = (text: string): DeploymentFile => {
+  try {
+    return JSON.parse(text) as DeploymentFile;
+  } catch {
+    throw new Refusal('HOLDBACK_DEPLOYMENT is not JSON: set it to the text of a deployment file');
+  }
+};
+
 export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   const env = process.env['HOLDBACK_DEPLOYMENT'];
-  const fromEnv = env ? envDeploymentPin(JSON.parse(env) as DeploymentFile, o) : null;
+  const fromEnv = env ? envDeploymentPin(deploymentIn(env), o) : null;
   return [
     { domain: configuredDomain(), token: { ...SIM_TOKEN } },
     ...(SEPOLIA ? [pinOf(SEPOLIA, 'https://sepolia.etherscan.io')] : []),

@@ -72,7 +72,7 @@ describe('Agent.call when the answer is lost (T-497)', () => {
       throw tls;
     }) as typeof fetch;
     try {
-      await expect(agent('https://op.example').call('GET', '/x')).rejects.toThrow(/no answer after 1 try \(fetch failed: unable to verify the first certificate \(UNABLE_TO_VERIFY_LEAF_SIGNATURE\)\)/);
+      await expect(agent('https://op.example').call('GET', '/v1/status')).rejects.toThrow(/no answer after 1 try \(fetch failed: unable to verify the first certificate \(UNABLE_TO_VERIFY_LEAF_SIGNATURE\)\)/);
       expect(calls).toBe(1);
     } finally {
       globalThis.fetch = real;

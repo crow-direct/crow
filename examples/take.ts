@@ -1,10 +1,11 @@
+import { told } from './voice.ts';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, recoversFrom, holdbackDomain, signTerms, STANDING_DELIVERY, standingDeliveryFor, TAKE, takeTerms, templateDigest, toTimestamp, type Address, type CommitmentTerms, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
-import { noLinks, ownValue, stateName, wordsIn } from './answers.ts';
+import { noLinks, ownValue, stateName, takeIn, wordsIn } from './answers.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
 import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
@@ -71,7 +72,7 @@ export async function fetchCard(url: string): Promise<{ origin: string; card: J 
   const res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`the card at ${u.origin}${u.pathname.slice(0, 120)} answered ${res.status}`);
   const body = await capped(res, CARD_MAX_BYTES, 'the card');
-  return { origin: u.origin, card: cardFrom(new TextDecoder('utf-8', { fatal: true }).decode(body)) };
+  return { origin: u.origin, card: takeIn('card', cardFrom(new TextDecoder('utf-8', { fatal: true }).decode(body)), u.host) };
 }
 
 export type StandingEntry = { chainId: number; seller: Address; key: Address; salt: Hex32; template: StandingOffer; signature: Hex };
@@ -256,11 +257,11 @@ function timeline(terms: CommitmentTerms, nowMs: number): Record<string, { at: s
 const say = (x: unknown) => console.error(printable(JSON.stringify(x)));
 
 let list: Promise<Releases | null> | undefined;
-let told = false;
+let releaseTold = false;
 const readList = () => (list ??= releaseList(releasesUrl(operators(), process.env['CROW_RELEASES_URL'])));
 async function tellRelease(nothingOpen: () => boolean | Promise<boolean> = () => false): Promise<void> {
-  if (told) return;
-  told = true;
+  if (releaseTold) return;
+  releaseTold = true;
   const line = await releaseNotice(readList(), nothingOpen);
   if (line) console.error(printable(line));
 }
@@ -394,7 +395,7 @@ async function deliverStanding(agent: Agent, store: string, r: TakeRecord): Prom
       taken = true;
       say({ delivered: id, via: new URL(api).origin, state: stateName(out.escrowState) });
     } catch (e) {
-      why = String((e as Error).message ?? e).slice(0, 200);
+      why = told(e).slice(0, 200);
     }
     for (const end = Date.now() + DELIVERY_SEEN_MS; Date.now() < end && !(await deliveryRecorded(agent, id)); ) await sleep(2000);
   }
@@ -439,7 +440,7 @@ async function resume(store: string, id?: string): Promise<number> {
     } catch (e) {
       failed++;
       if (wordsIn(e)) console.error(wordsIn(e));
-      say({ error: String((e as Error).message ?? e) });
+      say({ error: told(e) });
     }
   }
   return failed ? 1 : 0;
@@ -477,7 +478,7 @@ async function run(args: string[]): Promise<number> {
     return await show(first, a, b, c!);
   } catch (e) {
     if (wordsIn(e)) console.error(wordsIn(e));
-    console.error(printable(e instanceof Refusal ? `Stopped, ${e.message}. Nothing more is signed or paid.` : `Stopped: ${String((e as Error)?.message ?? e)}`));
+    console.error(printable(e instanceof Refusal ? `Stopped, ${e.message}. Nothing more is signed or paid.` : `Stopped: ${told(e)}`));
     return 1;
   }
 }

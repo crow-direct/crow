@@ -68,21 +68,21 @@ const CROW = ['api.crow.direct', 'api2.crow.direct', 'crow.direct', 'sepolia.eth
 const VIEM_DOCS = ['abitype.dev', 'docs.soliditylang.org', 'viem.sh'];
 const GOAL = {
   requires: ['__require("crypto")', 'createRequire(...)'],
-  process: ['argv', 'env', 'exit', 'versions'],
+  process: ['argv', 'env', 'exit', 'on', 'stderr', 'stdout', 'versions'],
   hosts: [...CROW, ...VIEM_DOCS].sort(),
 };
 
 const EXPECTED: Record<string, Omit<Contents, 'loads'>> = {
-  'try.mjs': { imports: ['node:fs'], requires: [], process: ['argv', 'env', 'exit', 'permission', 'versions'], hosts: [...CROW, ...VIEM_DOCS].sort() },
+  'try.mjs': { imports: ['node:fs'], requires: [], process: ['argv', 'env', 'exit', 'on', 'permission', 'stderr', 'stdout', 'versions'], hosts: [...CROW, ...VIEM_DOCS].sort() },
   'try-sell.mjs': { imports: ['node:crypto', 'node:fs', 'node:module'], ...GOAL },
   'try-judged.mjs': { imports: ['node:crypto', 'node:module'], ...GOAL },
   'try-reclaim.mjs': { imports: ['node:crypto', 'node:module'], ...GOAL },
   'preflight.mjs': { imports: ['node:url'], requires: [], process: ['argv', 'env', 'exit', 'versions'], hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct'] },
-  'buy.mjs': { imports: ['node:fs', 'node:path', 'node:url', 'tweetnacl', 'viem', 'viem/accounts'], requires: [], process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'stderr', 'stdout'], hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct', 'github.com', 'seller.example', 'sepolia.etherscan.io'] },
+  'buy.mjs': { imports: ['node:fs', 'node:path', 'node:url', 'tweetnacl', 'viem', 'viem/accounts'], requires: [], process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'on', 'stderr', 'stdout'], hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct', 'github.com', 'seller.example', 'sepolia.etherscan.io'] },
   'setup.mjs': {
     imports: ['node:child_process', 'node:crypto', 'node:dns', 'node:fs', 'node:http', 'node:https', 'node:module', 'node:net', 'node:os', 'node:path', 'node:url'],
     requires: ['__require("buffer")', '__require("crypto")', '__require("process")', 'createRequire(...)'],
-    process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'kill', 'pid', 'platform', 'stderr', 'stdout', 'versions'],
+    process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'kill', 'on', 'pid', 'platform', 'stderr', 'stdout', 'versions'],
     hosts: ['(joined at run time)', '127.0.0.1', 'abitype.dev', 'adapter', 'api.crow.direct', 'api2.crow.direct', 'crow.direct', 'docs.soliditylang.org', 'github.com', 'holdback.dev', 'join.crow.direct', 'json-schema.org', 'sample', 'seller.example', 'sepolia.etherscan.io', 'viem.sh', 'your-site.example'],
   },
   'seller-worker.mjs': {
@@ -94,25 +94,25 @@ const EXPECTED: Record<string, Omit<Contents, 'loads'>> = {
   'serve.mjs': {
     imports: ['node:crypto', 'node:fs', 'node:http', 'node:module', 'node:path', 'node:url'],
     requires: ['__require("buffer")', '__require("crypto")', '__require("process")', 'createRequire(...)'],
-    process: ['argv', 'env', 'exit', 'once'],
+    process: ['argv', 'env', 'exit', 'on', 'once', 'stderr', 'stdout'],
     hosts: ['(joined at run time)', '127.0.0.1', 'abitype.dev', 'adapter', 'crow.direct', 'docs.soliditylang.org', 'github.com', 'holdback.dev', 'json-schema.org', 'sepolia.etherscan.io', 'viem.sh'],
   },
   'files.mjs': {
     imports: ['node:crypto', 'node:fs', 'node:module', 'node:path', 'node:url', 'node:util'],
     requires: ['__require("buffer")', '__require("crypto")', '__require("process")', 'createRequire(...)'],
-    process: ['argv', 'cwd', 'env', 'exitCode'],
+    process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'on', 'stderr', 'stdout'],
     hosts: ['abitype.dev', 'account.r2.cloudflarestorage.com', 'api.crow.direct', 'api2.crow.direct', 'crow.direct', 'docs.soliditylang.org', 'github.com', 'holdback.dev', 'json-schema.org', 'sepolia.etherscan.io', 'viem.sh'],
   },
   'verdict.mjs': {
     imports: ['node:crypto', 'node:fs', 'node:module', 'node:path', 'node:url', 'node:util'],
     requires: ['__require("crypto")', 'createRequire(...)'],
-    process: ['argv', 'cwd', 'env', 'exit', 'exitCode'],
+    process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'on', 'stderr', 'stdout'],
     hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct', 'github.com', 'holdback.dev', 'json-schema.org', 'viem.sh'],
   },
   'take.mjs': {
     imports: ['node:crypto', 'node:fs', 'node:module', 'node:path', 'node:url'],
     requires: ['__require("crypto")', 'createRequire(...)'],
-    process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'stderr', 'stdout'],
+    process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'on', 'stderr', 'stdout'],
     hosts: ['abitype.dev', 'api.crow.direct', 'api2.crow.direct', 'crow.direct', 'docs.soliditylang.org', 'github.com', 'holdback.dev', 'json-schema.org', 'seller.example', 'sepolia.etherscan.io', 'viem.sh'],
   },
 };

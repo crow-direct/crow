@@ -1,3 +1,4 @@
+import { told } from './voice.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -58,7 +59,7 @@ async function heldDealsOf(reader: Agent, address: string): Promise<{ ids: strin
         if (cursor === null) break;
       }
     } catch (e) {
-      failures.push({ operator: plain(op, 200), detail: plain((e as Error).message, 300) });
+      failures.push({ operator: plain(op, 200), detail: plain(told(e), 300) });
     }
   }
   return { ids: [...ids], failures, cut };
@@ -96,7 +97,7 @@ async function admission(id: string, x: { reader: Agent; pin: Pin; sellers: Arra
       sellerPayoutAddress: x.payout, adjudicators: o.adjudicators, price: o.price, deliverable: built.deliverable, checks: built.acceptance.deterministicChecks, timing: o.config.timing,
     }, o.registration, o.rulebookHash, terms.createdAt, terms.nonce);
   } catch (e) {
-    return { ...said, why: `its terms cannot be rebuilt as this folder's offer: ${plain((e as Error).message, 200)}` };
+    return { ...said, why: `its terms cannot be rebuilt as this folder's offer: ${plain(told(e), 200)}` };
   }
   const differ = Object.keys({ ...want, ...terms }).filter((k) => jcs(want[k] ?? null) !== jcs(terms[k] ?? null));
   if (differ.length) return { ...said, why: `its ${differ.slice(0, 4).map((k) => plain(k, 40)).join(', ')} ${differ.length === 1 ? 'differs' : 'differ'} from the offer this folder makes` };
@@ -284,7 +285,7 @@ async function pass(c: Call, state: State): Promise<number> {
     } catch (e) {
       failed = true;
       found.delete(id);
-      c.say({ step: 'deliver', ok: false, commitmentId: id, found: true, seller: address, detail: `Its terms could not be read from every operator: ${plain((e as Error).message, 300)}. Nothing was delivered for it; the next pass tries again.` });
+      c.say({ step: 'deliver', ok: false, commitmentId: id, found: true, seller: address, detail: `Its terms could not be read from every operator: ${plain(told(e), 300)}. Nothing was delivered for it; the next pass tries again.` });
     }
   }
   const delivered: string[] = [];
@@ -303,7 +304,7 @@ async function pass(c: Call, state: State): Promise<number> {
       c.say(t.line);
     } catch (e) {
       failed = true;
-      c.say({ step: 'deliver', ok: false, commitmentId: id, take: true, seller, detail: `This take could not be delivered this pass: ${plain((e as Error).message, 300)}. The next pass tries again.` });
+      c.say({ step: 'deliver', ok: false, commitmentId: id, take: true, seller, detail: `This take could not be delivered this pass: ${plain(told(e), 300)}. The next pass tries again.` });
     }
   }
   if (open.size === 0) return summary(c, delivered, due, declined, failed);

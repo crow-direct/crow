@@ -50,7 +50,7 @@ export const noLinks = (text: string): string => withoutLinks(text);
 export const ownValue = (json: string): string => (/\s/.test(json) || withoutLinks(json) !== json ? 'a value this tool does not repeat' : json);
 
 export function theirWords(who: string, said: unknown): string | null {
-  const words = typeof said === 'string' ? quotedWords(withoutLinks(said.slice(0, 1600).normalize('NFKC')), 300) : undefined;
+  const words = typeof said === 'string' ? quotedWords(withoutLinks(said.slice(0, 1600).normalize('NFKC').replace(/[\p{Cf}\p{Cc}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu, '')), 300) : undefined;
   return words === undefined ? null : `${who} sent these words, which nobody has checked: "${words.replace(/["“”]/g, "'")}"`;
 }
 
@@ -73,3 +73,90 @@ export function problem(status: number, body: unknown): string {
 }
 export const refusedBy = (who: string, call: string, status: number, body: unknown): Error =>
   withWords(new Error(`${call}: ${problem(status, body)}`), theirWords(who, (body as { detail?: unknown } | null | undefined)?.detail));
+
+export const OPERATOR_ROUTES: readonly string[] = [
+  'GET /.well-known/holdback.json', 'GET /v1/status', 'GET /v1/openapi.json',
+  'POST /v1/prepare/offer', 'POST /v1/prepare/agree-and-fund', 'POST /v1/prepare/delivery', 'POST /v1/prepare/early-accept', 'POST /v1/prepare/appeal', 'POST /v1/prepare/settlement',
+  'POST /v1/ciphertext', 'GET /v1/ciphertext/{ciphertextId}', 'GET /v1/balances/{address}', 'POST /v1/faucet', 'POST /v1/feedback', 'GET /v1/feedback/{feedbackId}',
+  'GET /v1/clubs/{clubId}', 'GET /v1/clubs/{clubId}/members/{principal}', 'GET /v1/agents/{address}', 'GET /v1/commitments', 'POST /v1/commitments', 'POST /v1/holds',
+  'GET /v1/commitments/{commitmentId}', 'GET /v1/commitments/{commitmentId}/terms', 'GET /v1/commitments/{commitmentId}/recipients',
+  'POST /v1/commitments/{commitmentId}/acceptance', 'POST /v1/commitments/{commitmentId}/agree', 'POST /v1/commitments/{commitmentId}/fund', 'POST /v1/commitments/{commitmentId}/deliveries',
+  'POST /v1/commitments/{commitmentId}/accept', 'POST /v1/commitments/{commitmentId}/decisions', 'POST /v1/commitments/{commitmentId}/appeals', 'POST /v1/commitments/{commitmentId}/settlements',
+  'POST /v1/commitments/{commitmentId}/triggers/{kind}', 'GET /v1/commitments/{commitmentId}/events', 'GET /v1/commitments/{commitmentId}/judgment', 'GET /v1/commitments/{commitmentId}/judgments',
+  'GET /v1/commitments/{commitmentId}/deletion', 'POST /v1/commitments/{commitmentId}/disclosure', 'GET /v1/commitments/{commitmentId}/receipts', 'GET /v1/commitments/{commitmentId}/key',
+  'GET /v1/adjudicators', 'POST /v1/adjudicators', 'GET /v1/adjudicators/{address}', 'GET /v1/requests', 'POST /v1/requests', 'POST /v1/verdicts', 'GET /v1/verdicts/{termsId}', 'GET /v1/events',
+];
+export const PARTY_ROUTES: readonly string[] = ['quote', 'defaults', 'card', 'intake', 'status', 'releases', 'signer', 'store'];
+const SEGMENT = /\{[A-Za-z]+\}/g;
+const ROUTE_TESTS = OPERATOR_ROUTES.map((r) => { const [method, path] = r.split(' ') as [string, string]; return { route: r, method, test: new RegExp(`^${path.replace(/\./g, '\\.').replace(SEGMENT, '[A-Za-z0-9:_.-]{1,200}')}$`) }; });
+export function routeOf(method: string, path: string): string {
+  const bare = path.split('?')[0]!;
+  const found = ROUTE_TESTS.find((r) => r.method === method && r.test.test(bare));
+  if (!found) throw new Error(`${method} ${bare.replace(/0x[0-9a-fA-F]{40,}|sha256:[0-9a-f]{64}/g, '{id}')}: this tool has no rule for that call, so it does not send it`);
+  return found.route;
+}
+
+const is = (r: RegExp) => (v: unknown) => typeof v === 'string' && r.test(v);
+const either = (...fs: Array<(v: unknown) => boolean>) => (v: unknown) => fs.some((f) => f(v));
+const ADDRESS = is(/^0x[0-9a-fA-F]{40}$/);
+const HEX32 = is(/^0x[0-9a-fA-F]{64}$/);
+const SHA256 = is(/^sha256:[0-9a-f]{64}$/);
+const SIGNATURE = is(/^0x[0-9a-fA-F]{0,1000}$/);
+const AMOUNT = is(/^(0|[1-9][0-9]{0,77})$/);
+const WHOLE = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v)) || is(/^-?(0|[1-9][0-9]{0,15})$/)(v);
+const NUMBER = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
+const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
+const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+const TOKEN = either(ADDRESS, is(/^[A-Za-z][A-Za-z0-9]{0,15}$/));
+const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
+const WEB = (v: unknown) => {
+  if (typeof v !== 'string' || v.length > 2000 || /[\s"'<>\\^`{|}]/.test(v)) return false;
+  try {
+    return ['https:', 'http:'].includes(new URL(v).protocol);
+  } catch {
+    return false;
+  }
+};
+const DOTTED_WORDS = new Set('acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn'.split(' '));
+const WORD = (v: unknown) => typeof v === 'string' && v.length <= 60 && /^[A-Za-z][A-Za-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/.test(v) && (!v.includes('.') || v.split('.').every((w) => DOTTED_WORDS.has(w)));
+
+const KINDS: Array<[(name: string, parent: string) => boolean, (v: unknown) => boolean, string]> = [
+  [(_n, p) => p === 'signatures', (v) => v === null || SIGNATURE(v) || (v !== null && typeof v === 'object'), 'a signature'],
+  [(n) => ['address', 'adjudicator', 'appealAdjudicator', 'fallbackAdjudicator', 'buyer', 'seller', 'sellerPayoutAddress', 'buyerPaymentAddress', 'paymentAddress', 'signer', 'receiptSigner', 'verifyingContract', 'recipient', 'principal', 'viewer', 'escrow', 'collector', 'rules', 'payer', 'payee', 'sellerAddress', 'buyerAddress', 'audience'].includes(n), ADDRESS, 'an address'],
+  [(n) => ['commitmentId', 'termsHash', 'deliveryHash', 'deliverableHash', 'acceptanceHash', 'rulebookHash', 'policyHash', 'registryHash', 'poolTermsHash', 'nonce', 'eventHash', 'prevHash', 'recordHash', 'bodyHash', 'mandateHash', 'promptTemplateHash', 'appealPromptTemplateHash', 'seed', 'seedCommitment', 'termsId', 'acceptanceId', 'workId', 'requestId', 'dealHash'].includes(n), (v) => v === null || HEX32(v), 'a 32-byte hash'],
+  [(n) => ['digest', 'hash'].includes(n), either(HEX32, SHA256), 'a hash'],
+  [(n) => ['plaintextSha256', 'sha256', 'workSha256'].includes(n), either(SHA256, is(/^[0-9a-f]{64}$/)), 'a SHA-256'],
+  [(n) => /^(signature|[a-z]+Signature)$/.test(n), (v) => v === null || SIGNATURE(v), 'a signature'],
+  [(n) => ['validAfter', 'validBefore'].includes(n), (v) => TIME(v) || AMOUNT(v) || WHOLE(v), 'a time'],
+  [(n) => ['amount', 'value'].includes(n), (v) => AMOUNT(v) || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0), 'an amount'],
+  [(n) => ['chainId', 'decimals', 'attempt', 'attempts', 'attemptsUsed', 'seq', 'eventSeq', 'lastEventSeq', 'bytes', 'maxSubmissions', 'numerator', 'denominator', 'limit', 'panelSize', 'maxAttempts', 'maxWorkBytes', 'round', 'index'].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n), (v) => WHOLE(v) || NUMBER(v), 'a number'],
+  [(n) => (/[a-z](At|By)$/.test(n) && n !== 'appliesAt') || n === 'settlementTime', (v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v), 'a time'],
+  [(n) => ['escrowState', 'appealState', 'state', 'kind', 'primaryType', 'slot', 'role', 'mode', 'level', 'outcome', 'decision', 'type', 'status', 'scheme', 'cipher', 'onReject', 'method', 'appliesAt'].includes(n), (v) => v === null || WORD(v) || WEB(typeof v === 'string' ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, 'x') : v), 'one of the words this tool knows'],
+  [(n) => ['clubId', 'policyId', 'offerId', 'operatorId', 'keyId', 'quoteId', 'jobId', 'checkId', 'feedbackId', 'aggregationVersion', 'screenVersion'].includes(n), (v) => v === null || SLUG(v) || VERSION(v) || (is(/^[A-Za-z0-9_.:@/-]{1,120}$/)(v) && !LINKISH(v as string)), 'an identifier'],
+  [(n) => ['version', 'schemaVersion', 'apiVersion'].includes(n), (v) => VERSION(v) || (typeof v === 'number' && Number.isSafeInteger(v)), 'a version'],
+  [(n) => n === 'token', TOKEN, 'a token'],
+  [(n, p) => n === 'path' && p === 'submit', OWN_PATH, 'a path of the API'],
+  [(n) => ['apiBaseUrl', 'api', 'quote', 'defaults'].includes(n), (v) => typeof v !== 'string' || WEB(v), 'an address on the web'],
+  [(n) => n === 'uri', (v) => typeof v !== 'string' || (v.length <= 2000 && /^[a-z][a-z0-9+.-]*:[^\s"'<>\\^`{|}]+$/.test(v)), 'an address'],
+];
+const LINKISH = (v: string) => /\.[A-Za-z]{2,}/.test(v) && !/^[0-9.]+$/.test(v);
+
+const DATA_FIELDS = new Set(['message', 'types', 'deliverable', 'acceptance', 'rubric', 'deterministicChecks', 'sealedChecks', 'schema', 'checks', 'privateTerms', 'prunedTerms', 'sealed', 'notes', 'evidence', 'record', 'scores', 'panel']);
+
+export class AnswerRefused extends Error {}
+
+export function takeIn<T>(route: string, body: T, who: string): T {
+  const walk = (v: unknown, at: string, name: string, parent: string, inData: boolean): void => {
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, `${at}[]`, name, parent, inData));
+    if (v !== null && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, k, name, inData || DATA_FIELDS.has(k));
+      return;
+    }
+    if (inData) return;
+    const rule = KINDS.find(([named]) => named(name, parent));
+    if (rule && !rule[1](v)) throw new AnswerRefused(`${route} at ${who}: the field ${at.replace(/[^A-Za-z0-9_.[\]]/g, '?').slice(0, 120)} is not ${rule[2]}, so this tool goes no further`);
+  };
+  walk(body, '', '', '', false);
+  return body;
+}

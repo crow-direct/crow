@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { Hex } from 'viem';
 import { checksFor, DELIVERABLE, FPS, newLab, newOrder, recordEpisode } from './robot-episode.ts';
 import { at, chainLines, connect, faucet, flags, fromParty, plain, run, say, short, sleep, TEST_BUYER, until, Unavailable, type J } from './goal-kit.ts';
-import { stateName, theirWords, withWords } from './answers.ts';
+import { stateName, takeIn, theirWords, withWords } from './answers.ts';
 import { inOwnNames } from './verify.ts';
 
 const option = flags([
@@ -119,6 +119,7 @@ await run(async () => {
   at('post');
   const posted = await fetch(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(15_000) });
   const answer: J = await posted.json().catch(() => null);
+  if (posted.ok && answer !== null) takeIn('intake', answer, new URL(card.intake.api).host);
   if (posted.status !== 202 && posted.status !== 200) throw withWords(new Error(`the test buyer refused the offer (status ${posted.status})`), theirWords(new URL(card.intake.api).host, [answer?.error, answer?.rule && `rule ${answer.rule}`].filter(Boolean).join(', ')));
   say('the test buyer took the offer: it agrees and funds once the adjudicator accepts');
 
@@ -138,7 +139,7 @@ await run(async () => {
     say(`${done.escrowState}: no judgment record served`);
   }
   for (let i = 0; i < 10; i += 1, await sleep(2000)) {
-    const s = (await fromParty(`${BUYER}/status/${id}`).catch(() => null))?.body;
+    const s = (await fromParty(`${BUYER}/status/${id}`, {}, 'status').catch(() => null))?.body;
     if (s && !['accepted', 'funded'].includes(s.status)) {
       const words = theirWords(new URL(BUYER).host, [s.status, s.detail].filter(Boolean).join(': '));
       if (words) say(words);

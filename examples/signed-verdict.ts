@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { PROBLEMS, problemType, theirWords, withWords } from './answers.ts';
+import { PROBLEMS, problemType, takeIn, theirWords, withWords } from './answers.ts';
 import {
   readVerdictReceipt,
   readVerdictView,
@@ -68,14 +68,14 @@ export class Refused extends Error {
   }
 }
 
-async function json(r: Response): Promise<unknown> {
+async function json(r: Response, route: string): Promise<unknown> {
   const body = (await r.json().catch(() => ({}))) as { type?: unknown; detail?: unknown };
   if (!r.ok) throw withWords(new Refused(r.status, problemType(body) ?? 'unknown type'), theirWords('The service', body.detail));
-  return body;
+  return takeIn(route, body, 'the service');
 }
 
 export async function judgeOf(send: Send): Promise<{ judge: Judge; now: number } | null> {
-  const d = (await json(await send('/.well-known/holdback.json'))) as { signedVerdicts?: Judge; settlementTime: string };
+  const d = (await json(await send('/.well-known/holdback.json'), 'GET /.well-known/holdback.json')) as { signedVerdicts?: Judge; settlementTime: string };
   return d.signedVerdicts ? { judge: d.signedVerdicts, now: Date.parse(d.settlementTime) } : null;
 }
 
@@ -111,14 +111,14 @@ export async function postWork(send: Send, seller: Side, terms: VerdictTerms, ac
 }
 
 async function send1(send: Send, body: VerdictPost): Promise<VerdictReceipt> {
-  const r = readVerdictReceipt(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) })));
+  const r = readVerdictReceipt(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) }), 'POST /v1/verdicts'));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }
 
 export async function readVerdicts(send: Send, side: Side, termsId: Hex32, now: number): Promise<VerdictView> {
   const token = await signVerdictRead(side.key, { viewer: side.address, termsId, expiresAt: wholeSecond(now + 600_000) });
-  const r = readVerdictView(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } })));
+  const r = readVerdictView(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } }), 'GET /v1/verdicts/{termsId}'));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }

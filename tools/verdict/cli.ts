@@ -2,6 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { theirWords, withWords, wordsIn } from '../../examples/answers.ts';
+import { told } from '../../examples/voice.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { releaseList, releaseNotice, releasesUrl } from '../../examples/release.ts';
 import {
@@ -511,7 +512,7 @@ export async function main(argv: readonly string[], io: Io = ioFrom(process.env)
       console.error(`verdict.mjs: the service refused (${e.status}, ${e.type}): ${e.message}.`);
       return 2;
     }
-    console.error(`verdict.mjs: ${e instanceof Stop ? e.message : `could not finish: ${plain((e as Error)?.message, 300)}`}.`);
+    console.error(`verdict.mjs: ${e instanceof Stop ? e.message : `could not finish: ${told(e)}`}.`);
     return 2;
   }
 }

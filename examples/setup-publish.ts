@@ -5,7 +5,7 @@ import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
 import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, recoversFrom, STANDING_DELIVERY, STANDING_SELLER_DOMAIN, standingDeliveryFor, TAKE, takeTerms, templateDigest, templateFrom, templateHash, type Address, type CommitmentTerms, type Hex32, type StandingDeliveryBody, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { concat, encodeAbiParameters, encodeFunctionData, getContractAddress, keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { problem, theirWords, withWords } from './answers.ts';
+import { problem, takeIn, theirWords, withWords } from './answers.ts';
 import { plain as plainLine } from './plain.ts';
 import { acceptanceFor, loadConfig, pinnedSeller } from './seller-adapter.ts';
 import { runChecks } from './setup-check.ts';
@@ -144,6 +144,7 @@ async function mandate(c: Call, reader: { trusted: J; sources(): string[] }, sel
   const before = await end();
   const res = await fetch(`${c.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ address: seller, amount: '1', paymentAddress: holding }), signal: AbortSignal.timeout(120_000) });
   const answer: J = await res.json().catch(() => ({}));
+  if (res.ok) takeIn('POST /v1/faucet', answer, new URL(c.operators[0]!).host);
   if (!res.ok) {
     if (before > Date.now()) return before;
     throw withWords(new Error(`the faucet refused the seller contract's mandate (${problem(res.status, answer)})`), theirWords(new URL(c.operators[0]!).host, answer?.detail));

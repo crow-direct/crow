@@ -1,3 +1,4 @@
+import { told } from './voice.ts';
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -10,7 +11,7 @@ import { helpAsked } from './help.ts';
 import { openFiles } from './open-files.ts';
 import { fitProblems, lookBack, overLimit, packFolder, planLines, scanFolder, type FolderFiles, type Refused } from './pack-files.ts';
 import { pinnedSeller, signerFor } from './seller-adapter-core.ts';
-import { stateName } from './answers.ts';
+import { stateName, takeIn } from './answers.ts';
 import { releaseList, releaseNotice, releasesUrl } from './release.ts';
 import { linksFor, main as linksMain, signerIn } from './upload-links.ts';
 import { commitmentIdOf } from './verify.ts';
@@ -143,7 +144,7 @@ export async function termsAt(deal: string, io: Io, own: readonly string[] = [])
   for (const api of operatorsIn(io.env)) {
     try {
       const res = await io.fetch(`${api}/v1/commitments/${id}/terms`, { redirect: 'manual', signal: AbortSignal.timeout(READ_MS) });
-      const body = res.ok ? ((await res.json()) as J) : null;
+      const body = res.ok ? takeIn('GET /v1/commitments/{commitmentId}/terms', (await res.json()) as J, new URL(api).host) : null;
       if (body && isTermsOf(id, body)) return keep(body, `read from ${new URL(api).host}`);
       if (body?.prunedTerms !== undefined) deleted = true;
       why.push(`${new URL(api).host} ${res.status === 404 ? 'knows no such deal' : res.ok ? (body?.prunedTerms !== undefined ? 'holds only hashes of its terms' : 'does not show its terms in the open, as for a private deal') : `answered ${res.status}`}`);
@@ -343,7 +344,7 @@ export async function main(argv: readonly string[], io: Io = { fetch, env: proce
     io.err(USAGE);
     return 2;
   } catch (e) {
-    io.err(`files.mjs ${name}: ${e instanceof Stop || e instanceof UsageError ? e.message : `could not finish: ${plain(e instanceof Error ? e.message : 'error')}`}`);
+    io.err(`files.mjs ${name}: ${e instanceof Stop || e instanceof UsageError ? e.message : `could not finish: ${told(e)}`}`);
     return 2;
   }
 }

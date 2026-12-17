@@ -1,8 +1,9 @@
+import { oneVoice, told } from './voice.ts';
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
-import { stateName, theirWords, withWords, wordsIn } from './answers.ts';
+import { stateName, takeIn, theirWords, withWords, wordsIn } from './answers.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf, type Pin } from './verify.ts';
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -98,18 +99,18 @@ export async function faucet(w: World, a: Agent): Promise<void> {
   say(`${w.tusd(grant.granted.amount)} from the faucet, admitted to ${plain(w.clubId, 60)}`);
 }
 
-export async function fromParty(url: string, init: RequestInit = {}): Promise<{ status: number; body: J }> {
+export async function fromParty(url: string, init: RequestInit = {}, route = 'card'): Promise<{ status: number; body: J }> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
-    throw new Unavailable(`${plain(url)} did not answer (${plain((e as Error).message)})`);
+    throw new Unavailable(`${plain(url)} did not answer (${plain(told(e))})`);
   }
   const body = (await res.json().catch(() => null)) as J;
   const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
   if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
   if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
-  return { status: res.status, body };
+  return { status: res.status, body: takeIn(route, body, new URL(url).host) };
 }
 
 export async function until(agent: Agent, id: Hex, states: string[], timeoutMs: number, everyMs = 1000): Promise<J> {
@@ -142,12 +143,12 @@ export async function requestOffer(buyer: Agent, card: J, seller: string, propos
   if (stored.id !== `sha256:${await sha256hex(ct)}`) throw new Error('the ciphertext store answered another hash');
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
   const request = { type: 'crow-request', proposal: { uri: stored.uri, sha256: stored.id }, sealedKey: sealKeyTo(key, 'intake', card.intake.encryptionPublicKey).ciphertext, statusTokenHash: await sha256hex(new TextEncoder().encode(token)), from };
-  await fromParty(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
+  await fromParty(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }, 'intake');
   say(`sealed proposal stored on Crow (${ct.length} bytes) and sent to the intake, offer "${plain(proposal.offer)}"`);
   at('offered');
   let s: J;
   for (const end = Date.now() + 120_000; Date.now() < end; await sleep(1000)) {
-    s = (await fromParty(`${card.intake.status}?token=${token}`)).body;
+    s = (await fromParty(`${card.intake.status}?token=${token}`, {}, 'status')).body;
     if (s.status === 'failed') throw withWords(new Unavailable('it failed the request'), theirWords(origin(card), s.detail));
     if (s.status === 'offered' && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? '')) {
       if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
@@ -223,13 +224,14 @@ export async function chainLines(w: World, a: Agent, id: Hex): Promise<void> {
 }
 
 export async function run(main: () => Promise<void>): Promise<never> {
+  oneVoice(process.argv[1]?.split('/').at(-1) ?? 'this tool');
   try {
     await main();
     process.exit(0);
   } catch (e) {
     const refused = e instanceof Refusal;
     if (wordsIn(e)) console.error(wordsIn(e));
-    console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${plain((e as Error).message, 2000)}`);
+    console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${plain(told(e), 2000)}`);
     if (!refused) console.error('Nothing here is real money. Run it again for a fresh deal; the faucet allows 10 new addresses per hour per client.');
     process.exit(refused ? 3 : 1);
   }

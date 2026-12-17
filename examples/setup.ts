@@ -1,9 +1,10 @@
+import { told } from './voice.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Hex } from 'viem';
-import { stateName, theirWords, wordsIn } from './answers.ts';
+import { stateName, takeIn, theirWords, wordsIn } from './answers.ts';
 import { dealRecord } from './deal-record.ts';
 import { fromParty, sleep, TEST_BUYER } from './goal-kit.ts';
 import { plain as plainLine } from './plain.ts';
@@ -428,7 +429,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       ({ states: now, ended } = await standing());
     } catch (e) {
       if (!resumed) throw e;
-      return giveUp('Unknown', `The operators do not serve the deal this folder recorded (${plain((e as Error).message, 200)}).`);
+      return giveUp('Unknown', `The operators do not serve the deal this folder recorded (${plain(told(e), 200)}).`);
     }
     if (ended === undefined && (deal === undefined || (!OPEN_STAGES.includes(deal.stage) && deal.stage !== 'delivered'))) {
       return giveUp('SetAside', deal === undefined ? "This folder's journal does not hold the deal, so the adapter cannot deliver it." : `The adapter closed the deal${deal.note ? `: ${plain(deal.note, 300)}` : ''}.`);
@@ -452,6 +453,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
       const posted = await fetch(card.intake, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(30_000) });
       const taken = (await posted.json().catch(() => null)) as J;
+      if (posted.ok && taken !== null) takeIn('intake', taken, new URL(card.intake).host);
       const words = theirWords(new URL(card.intake).host, [taken?.error ?? taken?.detail, taken?.rule && `rule ${taken.rule}`].filter(Boolean).join(', '));
       if (words && posted.status !== 202 && posted.status !== 200) c.note({ step: 'post', unchecked: words });
       if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}). The offer expires by itself.`);
@@ -495,7 +497,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
   } catch (e) {
     const offered = state.firstDeal?.commitmentId !== undefined;
     if (wordsIn(e)) c.note({ step: 'first-deal', unchecked: wordsIn(e) });
-    c.say({ step: 'first-deal', ok: false, commitmentId: state.firstDeal?.commitmentId ?? null, detail: `${plain((e as Error).message, 900)}. ${offered ? 'Run the same command again: it continues this deal and makes no second offer.' : 'No offer was made. Fix what this line names, then run the same command again.'}` });
+    c.say({ step: 'first-deal', ok: false, commitmentId: state.firstDeal?.commitmentId ?? null, detail: `${plain(told(e), 900)}. ${offered ? 'Run the same command again: it continues this deal and makes no second offer.' : 'No offer was made. Fix what this line names, then run the same command again.'}` });
     return 1;
   } finally {
     await adapter?.close().catch(() => undefined);
@@ -607,7 +609,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 2;
     }
     if (wordsIn(e)) console.error(json({ step: plain(command, 40), unchecked: wordsIn(e) }));
-    say({ step: plain(command, 40), ok: false, detail: plain((e as Error).message, 900) });
+    say({ step: plain(command, 40), ok: false, detail: plain(told(e), 900) });
     return 1;
   }
 }

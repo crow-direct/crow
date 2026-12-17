@@ -6,7 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
-import { ownValue, problem, stateName, theirWords, withWords } from './answers.ts';
+import { ownValue, problem, routeOf, stateName, takeIn, theirWords, withWords } from './answers.ts';
 import { UNPINNED_HINT } from './release.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
@@ -413,7 +413,7 @@ export class BuyerSigner {
       sources.map(async (api) => {
         try {
           const res = await fetch(`${api}${path}`, { signal: AbortSignal.timeout(15_000) });
-          return res.ok ? { api, body: (await res.json()) as J } : null;
+          return res.ok ? { api, body: takeIn(routeOf('GET', path), (await res.json()) as J, new URL(api).host) } : null;
         } catch {
           return null;
         }
@@ -473,6 +473,7 @@ export class BuyerSigner {
     }
     if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
     const q = (await res.json().catch(() => null)) as J;
+    if (res.ok && q !== null) takeIn('quote', q, u.host);
     if (!res.ok || q === null) {
       const words = theirWords(`The seller at ${u.host}`, q?.detail);
       if (words) this.#log(words);
@@ -510,6 +511,7 @@ export class BuyerSigner {
   async #faucet(agent: Agent, body: J): Promise<J> {
     const res = await fetch(`${agent.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) });
     const out = (await res.json().catch(() => null)) as J;
+    if (res.ok && out !== null) takeIn('POST /v1/faucet', out, new URL(agent.operators[0]!).host);
     if (res.status === 429) {
       const header = res.headers.get('retry-after') ?? '', sec = /^[0-9]{1,9}$/.test(header) ? Number(header) : Number.isSafeInteger(out?.retryAfterSec) && out.retryAfterSec >= 0 ? out.retryAfterSec : null;
       throw new FaucetLimited(sec);
@@ -615,9 +617,9 @@ export class BuyerSigner {
       if (typeof given === 'string') {
         const res = await fetch(given, { signal: AbortSignal.timeout(15_000) });
         if (!res.ok) throw new Error(`the seller's defaults at ${new URL(given).origin}${new URL(given).pathname.slice(0, 120)} answered ${res.status}`);
-        given = await res.json().catch(() => {
+        given = takeIn('defaults', await res.json().catch(() => {
           throw new Error(`the seller's defaults at ${new URL(String(options.defaults)).host} are not JSON`);
-        });
+        }), new URL(given).host);
       }
       defaults = fillWith(defaultsOf(given), this.#saved.scope) as Defaults;
     }

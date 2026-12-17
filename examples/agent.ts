@@ -1,7 +1,7 @@
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { refusedBy, theirWords, withWords } from './answers.ts';
+import { refusedBy, routeOf, takeIn, theirWords, withWords } from './answers.ts';
 import {
   bodiesProblem,
   commitmentIdOf,
@@ -77,6 +77,8 @@ export async function readTokenHeader(account: { address: string; signTypedData(
 
 export type Sealed = { id: Hex; terms: J; sealed: J; posted: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array } };
 
+export class NoAnswer extends TypeError {}
+
 export class Agent {
   readonly account;
   readonly operators: string[];
@@ -98,13 +100,14 @@ export class Agent {
   async call<T = J>(method: 'GET' | 'POST', path: string, body?: unknown, api = this.operators[0], extra: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json', ...extra };
     if (method === 'POST' && !path.startsWith('/v1/prepare/')) headers['idempotency-key'] = crypto.randomUUID();
+    const route = routeOf(method, path);
     const init = { method, headers, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }) };
     let res: Response | undefined;
     for (let attempt = 1; !res; attempt++) {
       try {
         res = await fetch(`${api}${path}`, init);
       } catch (e) {
-        if (attempt >= CALL_ATTEMPTS || neverSent(e)) throw new TypeError(`${method} ${path} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? 'try' : 'tries'} (${networkError(e)})`, { cause: e });
+        if (attempt >= CALL_ATTEMPTS || neverSent(e)) throw new NoAnswer(`${method} ${path.split('?')[0]} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? 'try' : 'tries'} (${networkError(e)})`, { cause: e });
         await new Promise((r) => setTimeout(r, CALL_BACKOFF_MS * attempt));
       }
     }
@@ -112,7 +115,7 @@ export class Agent {
     const at = `${method} ${path.split('?')[0]}`, who = new URL(String(api)).host;
     if (!res.ok) throw refusedBy(who, at, res.status, out);
     if (out === undefined || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
-    return out as T;
+    return takeIn(route, out, who) as T;
   }
   sources(): string[] {
     const byOrigin = new Map<string, string>();
@@ -290,7 +293,7 @@ export class Agent {
     const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e: J) => e.type === 'delivery.submitted').at(-1)?.payload ?? null);
     if (!recorded) throw new Error(`no delivery recorded for ${id} yet`);
     const res = await fetch(recorded.ciphertext.uri);
-    if (!res.ok) throw new Error(`could not fetch the ciphertext at ${recorded.ciphertext.uri}`);
+    if (!res.ok) throw new Error(`could not fetch the ciphertext the operators name (status ${res.status})`);
     return { terms, delivery, recorded, ciphertext: new Uint8Array(await res.arrayBuffer()), encryptionSecretKey: this.encryptionSecretKey };
   }
   async earlyAccept(terms: J, delivery: J): Promise<J> {
@@ -335,7 +338,7 @@ export class Agent {
   }
 
   async operatorAddress(api = this.operators[0]!): Promise<string> {
-    return ((await (await fetch(`${api}/.well-known/holdback.json`)).json()) as J).receiptSigner.toLowerCase();
+    return (await this.call<J>('GET', '/.well-known/holdback.json', undefined, api)).receiptSigner.toLowerCase();
   }
 
   async readToken(id: Hex, api = this.operators[0]!, ttlSec = 300): Promise<string> {

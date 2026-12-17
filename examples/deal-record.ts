@@ -1,3 +1,5 @@
+import { told } from './voice.ts';
+import { routeOf, takeIn } from './answers.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { recoverMessageAddress, recoverTypedDataAddress, type Hex } from 'viem';
@@ -100,7 +102,7 @@ async function fetchRead(api: string, path: string, refused?: string[], authoriz
   try {
     url = readUrl(api, path);
   } catch (e) {
-    refused?.push(`${path.split('?')[0]!.slice(0, 120)} not read: ${(e as Error).message}`);
+    refused?.push(`${path.split('?')[0]!.slice(0, 120)} not read: ${told(e)}`);
     return null;
   }
   let last: Response | null = null;
@@ -123,7 +125,7 @@ async function get(api: string, path: string, refused?: string[], authorization?
   const res = await fetchRead(api, path, refused, authorization);
   if (!res) return null;
   try {
-    return { status: res.status, body: res.ok ? await res.json() : null };
+    return { status: res.status, body: res.ok ? takeIn(routeOf('GET', path), await res.json(), new URL(api).host) : null };
   } catch {
     refused?.push(`${path.split('?')[0]} answered ${res.status} with a body that is not JSON`);
     return { status: res.status, body: null };
@@ -595,7 +597,7 @@ if (isMain(import.meta.url, 'deal-record')) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e: unknown) => {
-      process.stderr.write(`deal-record: ${e instanceof Error ? e.message : String(e)}\n`);
+      process.stderr.write(`deal-record: ${told(e)}\n`);
       process.exit(2);
     },
   );

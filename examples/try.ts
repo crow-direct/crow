@@ -1,9 +1,10 @@
+import { oneVoice, told } from './voice.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
-import { stateName, theirWords, withWords, wordsIn } from './answers.ts';
+import { stateName, takeIn, theirWords, withWords, wordsIn } from './answers.ts';
 import { finality } from './finality.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf } from './verify.ts';
 
@@ -77,18 +78,18 @@ async function until(agent: Agent, id: Hex, states: string[], timeoutMs: number)
 
 class Unavailable extends Error {}
 
-async function fromSeller(url: string, init: RequestInit = {}): Promise<{ status: number; body: J }> {
+async function fromSeller(url: string, init: RequestInit = {}, route = 'card'): Promise<{ status: number; body: J }> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
-    throw new Unavailable(`${plain(url)} did not answer (${plain((e as Error).message)})`);
+    throw new Unavailable(`${plain(url)} did not answer (${plain(told(e))})`);
   }
   const body = (await res.json().catch(() => null)) as J;
   const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
   if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
   if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
-  return { status: res.status, body };
+  return { status: res.status, body: takeIn(route, body, new URL(url).host) };
 }
 
 async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller: string }> {
@@ -117,13 +118,13 @@ async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller:
   if (stored.id !== `sha256:${await sha256hex(ct)}`) throw new Error('the ciphertext store answered another hash');
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
   const request = { type: 'crow-request', proposal: { uri: stored.uri, sha256: stored.id }, sealedKey: sealKeyTo(key, 'intake', card.intake.encryptionPublicKey).ciphertext, statusTokenHash: await sha256hex(new TextEncoder().encode(token)), from: 'try.mjs' };
-  await fromSeller(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
+  await fromSeller(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }, 'intake');
   say(`sealed proposal stored on Crow (${stored.bytes} bytes) and sent to the intake: ${OUTCOME === 'refund' ? 'asking for work that fails a check, to see a refund' : "this buyer's own terms: the price, the work and the three checks"}`);
 
   step = 'offered';
   let s: J;
   for (const end = Date.now() + 120_000; Date.now() < end; await sleep(1000)) {
-    s = (await fromSeller(`${card.intake.status}?token=${token}`)).body;
+    s = (await fromSeller(`${card.intake.status}?token=${token}`, {}, 'status')).body;
     if (s.status === 'failed') throw withWords(new Unavailable('it failed the request'), theirWords(new URL(origin).host, s.detail));
     if (s.status === 'offered' && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? '')) {
       if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
@@ -147,7 +148,7 @@ async function main() {
     try {
       mkdirSync(OUT, { recursive: true });
     } catch (e) {
-      throw new Error(`--out cannot write to ${OUT}: ${(e as { code?: string }).code === 'ERR_ACCESS_DENIED' ? flag : (e as Error).message}`);
+      throw new Error(`--out cannot write to ${OUT}: ${(e as { code?: string }).code === 'ERR_ACCESS_DENIED' ? flag : told(e)}`);
     }
     if (permission && !permission.has('fs.write', `${OUT}/record.json`)) throw new Error(`--out cannot write to ${OUT}: ${flag}`);
   }
@@ -353,13 +354,14 @@ async function main() {
   if (routes.length) say(`with your principal's yes, report a problem or this first deal: POST ${routes.join(' or ')} (https://crow.direct/ref/limits.txt, "Reporting a problem")`);
 }
 
+oneVoice('try.mjs');
 try {
   await main();
   process.exit(0);
 } catch (e) {
   const refused = e instanceof Refusal;
   if (wordsIn(e)) console.error(wordsIn(e));
-  console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${(e as Error).message}`);
+  console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${told(e)}`);
   const limit = faucetLimits ? `the faucet funds at most ${faucetLimits.perClient} new addresses per client every ${faucetLimits.everySec % 60 === 0 ? `${faucetLimits.everySec / 60} min` : `${faucetLimits.everySec} s`}` : "the faucet's limits per client are in the operators' discovery, demo.faucet";
   if (!refused) console.error(`Nothing here is real money. Run it again for a fresh deal; ${limit}.`);
   process.exit(refused ? 3 : 1);
