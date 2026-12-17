@@ -1,6 +1,6 @@
 import { wordsIn } from './answers.ts';
 
-const OWN = new Set(['Error', 'Advice', 'AnswerRefused', 'Failed', 'FaucetLimited', 'FilesNotAdded', 'LockHeld', 'MappingError', 'NoAnswer', 'QuoteBusy', 'QuoteFailed', 'QuoteRefused', 'Refusal', 'Refused', 'ReportNotConverted', 'RevocationUnreadable', 'SaltNotAdded', 'Stop', 'Unavailable', 'UsageError', 'Waits', 'WrongCall', 'WrongScope', 'WrongWorkspace']);
+const OWN = new Set(['Error', 'Advice', 'Failed', 'FaucetLimited', 'FilesNotAdded', 'LockHeld', 'MappingError', 'NoAnswer', 'QuoteBusy', 'QuoteFailed', 'QuoteRefused', 'Refusal', 'Refused', 'ReportNotConverted', 'RevocationUnreadable', 'SaltNotAdded', 'Stop', 'Unavailable', 'UsageError', 'Waits', 'WrongCall', 'WrongScope', 'WrongWorkspace']);
 const nameOf = (e: unknown): string => String((e as { constructor?: { name?: unknown } } | null)?.constructor?.name ?? '').replace(/\$\d+$/, '');
 
 export const isOwn = (e: unknown): e is Error => e instanceof Error && OWN.has(nameOf(e));

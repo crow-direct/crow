@@ -161,7 +161,7 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
 async function followRequests(api: string, core: { wake(): void; inboxToken?(api: string): Promise<string> }, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {
-      const status = takeIn('GET /v1/status', (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } }, new URL(api).host);
+      const status = takeIn('GET /v1/status', (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } });
       const from = Number(status.head?.eventSeq ?? 0) + 1;
       const res = await fetch(`${api}/v1/events?from=${from}`, { signal, headers: { authorization: await core.inboxToken!(api) } });
       if (!res.ok || !res.body) throw new Error(`the stream answered ${res.status}`);

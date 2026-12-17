@@ -119,7 +119,7 @@ await run(async () => {
   at('post');
   const posted = await fetch(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(15_000) });
   const answer: J = await posted.json().catch(() => null);
-  if (posted.ok && answer !== null) takeIn('intake', answer, new URL(card.intake.api).host);
+  if (posted.ok && answer !== null) takeIn('intake', answer);
   if (posted.status !== 202 && posted.status !== 200) throw withWords(new Error(`the test buyer refused the offer (status ${posted.status})`), theirWords(new URL(card.intake.api).host, [answer?.error, answer?.rule && `rule ${answer.rule}`].filter(Boolean).join(', ')));
   say('the test buyer took the offer: it agrees and funds once the adjudicator accepts');
 

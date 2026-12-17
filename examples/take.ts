@@ -72,7 +72,7 @@ export async function fetchCard(url: string): Promise<{ origin: string; card: J 
   const res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`the card at ${u.origin}${u.pathname.slice(0, 120)} answered ${res.status}`);
   const body = await capped(res, CARD_MAX_BYTES, 'the card');
-  return { origin: u.origin, card: takeIn('card', cardFrom(new TextDecoder('utf-8', { fatal: true }).decode(body)), u.host) };
+  return { origin: u.origin, card: takeIn('card', cardFrom(new TextDecoder('utf-8', { fatal: true }).decode(body))) };
 }
 
 export type StandingEntry = { chainId: number; seller: Address; key: Address; salt: Hex32; template: StandingOffer; signature: Hex };

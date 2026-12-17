@@ -115,7 +115,7 @@ export class Agent {
     const at = `${method} ${path.split('?')[0]}`, who = new URL(String(api)).host;
     if (!res.ok) throw refusedBy(who, at, res.status, out);
     if (out === undefined || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
-    return takeIn(route, out, who) as T;
+    return takeIn(route, out) as T;
   }
   sources(): string[] {
     const byOrigin = new Map<string, string>();

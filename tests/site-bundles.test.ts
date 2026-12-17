@@ -77,7 +77,7 @@ const EXPECTED: Record<string, Omit<Contents, 'loads'>> = {
   'try-sell.mjs': { imports: ['node:crypto', 'node:fs', 'node:module'], ...GOAL },
   'try-judged.mjs': { imports: ['node:crypto', 'node:module'], ...GOAL },
   'try-reclaim.mjs': { imports: ['node:crypto', 'node:module'], ...GOAL },
-  'preflight.mjs': { imports: ['node:url'], requires: [], process: ['argv', 'env', 'exit', 'versions'], hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct'] },
+  'preflight.mjs': { imports: ['node:url'], requires: [], process: ['argv', 'env', 'exit', 'on', 'stderr', 'stdout', 'versions'], hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct'] },
   'buy.mjs': { imports: ['node:fs', 'node:path', 'node:url', 'tweetnacl', 'viem', 'viem/accounts'], requires: [], process: ['argv', 'cwd', 'env', 'exit', 'exitCode', 'on', 'stderr', 'stdout'], hosts: ['api.crow.direct', 'api2.crow.direct', 'crow.direct', 'github.com', 'seller.example', 'sepolia.etherscan.io'] },
   'setup.mjs': {
     imports: ['node:child_process', 'node:crypto', 'node:dns', 'node:fs', 'node:http', 'node:https', 'node:module', 'node:net', 'node:os', 'node:path', 'node:url'],

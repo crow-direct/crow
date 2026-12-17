@@ -150,7 +150,7 @@ export class InboxReader {
     const now = await this.o.now();
     const held = this.tokens.get(api);
     if (held && held.until - now > 60_000) return held.header;
-    const discovery = takeIn('GET /.well-known/holdback.json', (await (await this.get(`${api}/.well-known/holdback.json`)).json()) as J, new URL(api).host);
+    const discovery = takeIn('GET /.well-known/holdback.json', (await (await this.get(`${api}/.well-known/holdback.json`)).json()) as J);
     const audience = String(discovery?.receiptSigner ?? '').toLowerCase();
     if (!ADDRESS.test(audience)) throw new Error(`${new URL(api).host} serves no receiptSigner`);
     const until = Math.floor(now / 1000) * 1000 + 600_000;
@@ -169,7 +169,7 @@ export class InboxReader {
         const res = await this.get(url, { headers: { authorization: await this.token(api) } });
         const body = (await res.json()) as J;
         if (!res.ok) throw new Error(`${res.status} ${problem(res.status, body)}`);
-        return takeIn('GET /v1/requests', body, new URL(api).host);
+        return takeIn('GET /v1/requests', body);
       });
       for (const row of read.items) if (typeof row?.id === 'string' && !byId.has(row.id)) byId.set(row.id, row as Row);
       if (read.error) failures.push(`${new URL(api).host}: ${plain(read.error.message).slice(0, 160)}`);

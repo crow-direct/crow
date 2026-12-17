@@ -453,7 +453,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
       const posted = await fetch(card.intake, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(30_000) });
       const taken = (await posted.json().catch(() => null)) as J;
-      if (posted.ok && taken !== null) takeIn('intake', taken, new URL(card.intake).host);
+      if (posted.ok && taken !== null) takeIn('intake', taken);
       const words = theirWords(new URL(card.intake).host, [taken?.error ?? taken?.detail, taken?.rule && `rule ${taken.rule}`].filter(Boolean).join(', '));
       if (words && posted.status !== 202 && posted.status !== 200) c.note({ step: 'post', unchecked: words });
       if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}). The offer expires by itself.`);

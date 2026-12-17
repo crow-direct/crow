@@ -89,7 +89,7 @@ async function fromSeller(url: string, init: RequestInit = {}, route = 'card'): 
   const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
   if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
   if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
-  return { status: res.status, body: takeIn(route, body, new URL(url).host) };
+  return { status: res.status, body: takeIn(route, body) };
 }
 
 async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller: string }> {

@@ -1,6 +1,7 @@
 import { SEPOLIA } from './deployments.ts';
 import { isMain } from './entry.ts';
-import { AnswerRefused, takeIn } from './answers.ts';
+import { takeIn } from './answers.ts';
+import { oneVoice } from './voice.ts';
 
 export type Level = 'ok' | 'note' | 'warn' | 'fail';
 export type Row = { level: Level; check: string; text: string };
@@ -50,9 +51,8 @@ async function get(f: typeof fetch, now: () => number, url: string, route: strin
   try {
     const r = await f(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r.ok) return { ok: false, why: `answered ${r.status}` };
-    return { ok: true, ms: Math.max(0, Math.round(now() - t)), body: takeIn(route, await r.json(), new URL(url).host) };
+    return { ok: true, ms: Math.max(0, Math.round(now() - t)), body: takeIn(route, await r.json()) };
   } catch (e) {
-    if (e instanceof AnswerRefused) return { ok: false, why: `answered with a field this tool does not take (${e.message})` };
     const name = (e as Error)?.name;
     return { ok: false, why: name === 'TimeoutError' || name === 'AbortError' ? `no answer in ${TIMEOUT_MS / 1000} s` : 'does not answer (DNS, TLS or network)' };
   }
@@ -138,6 +138,7 @@ const USAGE = [
 ];
 
 if (isMain(import.meta.url, 'preflight')) {
+  oneVoice('preflight.mjs');
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
     console.log(USAGE.join('\n'));

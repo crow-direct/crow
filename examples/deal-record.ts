@@ -125,7 +125,7 @@ async function get(api: string, path: string, refused?: string[], authorization?
   const res = await fetchRead(api, path, refused, authorization);
   if (!res) return null;
   try {
-    return { status: res.status, body: res.ok ? takeIn(routeOf('GET', path), await res.json(), new URL(api).host) : null };
+    return { status: res.status, body: res.ok ? takeIn(routeOf('GET', path), await res.json()) : null };
   } catch {
     refused?.push(`${path.split('?')[0]} answered ${res.status} with a body that is not JSON`);
     return { status: res.status, body: null };

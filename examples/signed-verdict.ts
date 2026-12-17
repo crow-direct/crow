@@ -71,7 +71,7 @@ export class Refused extends Error {
 async function json(r: Response, route: string): Promise<unknown> {
   const body = (await r.json().catch(() => ({}))) as { type?: unknown; detail?: unknown };
   if (!r.ok) throw withWords(new Refused(r.status, problemType(body) ?? 'unknown type'), theirWords('The service', body.detail));
-  return takeIn(route, body, 'the service');
+  return takeIn(route, body);
 }
 
 export async function judgeOf(send: Send): Promise<{ judge: Judge; now: number } | null> {
