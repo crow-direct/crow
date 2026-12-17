@@ -57,7 +57,7 @@ async function seller(): Promise<Seller> {
   writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE));
   writeFileSync(join(dir, 'good.json'), '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}');
   writeFileSync(join(dir, 'bad.json'), '{"summary": "nothing was reviewed"}');
-  writeFileSync(join(dir, 'seller.json'), JSON.stringify({ mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE, recoverySec: 600 }, port: 0, pollMs: 100, journal: join(dir, 'journal.json'), template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, redelivery: { refetchEverySec: 0 }, sellerApi }));
+  writeFileSync(join(dir, 'seller.json'), JSON.stringify({ mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE }, port: 0, pollMs: 100, journal: join(dir, 'journal.json'), template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, redelivery: { refetchEverySec: 0 }, sellerApi }));
   return { dir, key: account.privateKey, address: String(account.address).toLowerCase(), journal: () => JSON.parse(readFileSync(join(dir, 'journal.json'), 'utf8')) as Journal };
 }
 async function serve(s: Seller): Promise<{ url: string; child: ChildProcessWithoutNullStreams; out: () => string }> {

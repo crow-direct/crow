@@ -10,7 +10,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, receiptSigner, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -66,7 +66,7 @@ export interface SellerAdapterConfig {
   pollMs: number;
   mode?: 'guided-pilot' | 'unattended';
   samples?: { good: string; bad: string };
-  probe?: { scope: J; options?: J; recoverySec?: number };
+  probe?: { scope: J; options?: J };
   log?: (line: string) => void;
 }
 
@@ -159,7 +159,7 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
   if (f.shareDelivery !== undefined && !['held-reject', 'delivered', 'never'].includes(f.shareDelivery)) throw new Error(`${file}: shareDelivery must be "held-reject", "delivered" or "never"`);
   if (f.mode !== undefined && f.mode !== 'guided-pilot' && f.mode !== 'unattended') throw new Error(`${file}: mode must be "guided-pilot" or "unattended"`);
   if (f.samples !== undefined && (!isRecord(f.samples) || Object.keys(f.samples).some((k) => k !== 'good' && k !== 'bad'))) throw new Error(`${file}: samples is {"good": "<file>", "bad": "<file>"}: a report your checks pass and one they fail`);
-  if (f.probe !== undefined && (!isRecord(f.probe) || !isRecord(f.probe.scope) || Object.keys(f.probe).some((k) => !['scope', 'options', 'recoverySec'].includes(k)) || (f.probe.recoverySec !== undefined && !wholeAtLeast(f.probe.recoverySec, 0)))) throw new Error(`${file}: probe is {"scope": {...}, "options": {...}, "recoverySec": <seconds>}: the order the setup check places once with your API`);
+  if (f.probe !== undefined && (!isRecord(f.probe) || !isRecord(f.probe.scope) || Object.keys(f.probe).some((k) => !['scope', 'options'].includes(k)))) throw new Error(`${file}: probe is {"scope": {...}, "options": {...}}: the order the setup check places once with your API`);
   if (own && Array.isArray(f.termsRules) && f.termsRules.some((r: J) => r?.rubric === true)) {
     let t: J;
     try {
@@ -825,8 +825,8 @@ const SHELL_MEANING: Record<string, string> = { HOLDBACK_KEY: "the seller's sign
 const OPEN_STAGES: readonly Stage[] = ['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'];
 const watched = (d: Deal): boolean => OPEN_STAGES.includes(d.stage) || (d.stage === 'delivered' && d.outcome === undefined);
 const ENDED: readonly string[] = ['Released', 'Refunded', 'Settled', 'Expired'];
-const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((x) => ({ name: x.split(':')[0]!, type: x.split(':')[1]! })) };
 export const RECORD_LIMIT_BYTES = 2_000_000;
+const RECOVERY_SEC = 2700;
 const BEHIND_POLLS = 120;
 const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
 
@@ -1095,9 +1095,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (!e) return `${new URL(api).host} lists no ${type} event`;
       const r = ((await seller.call<J>('GET', `/v1/commitments/${id}/receipts`, undefined, api)).items ?? []).find((x: J) => x?.eventSeq === e.seq && String(x?.eventHash).toLowerCase() === String(e.hash).toLowerCase());
       if (!r) return `${new URL(api).host} serves no receipt for its ${type} event ${e.seq}`;
-      const message = { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: r.commitmentId !== undefined, commitmentId: r.commitmentId ?? `0x${'0'.repeat(64)}` };
-      const by = await recoverTypedDataAddress({ domain: pin.domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message, signature: r.signature }).catch(() => '');
-      if (!/^0x[0-9a-f]{40}$/.test(signer) || String(by).toLowerCase() !== signer || String(r.commitmentId).toLowerCase() !== id) return `${new URL(api).host}'s receipt for its ${type} event does not recover to its receipt signer ${signer || '(none published)'}`;
+      const by = await receiptSigner(r, pin.domain);
+      if (!/^0x[0-9a-f]{40}$/.test(signer) || by !== signer || String(r.commitmentId).toLowerCase() !== id) return `${new URL(api).host}'s receipt for its ${type} event does not recover to its receipt signer ${signer || '(none published)'}`;
       kept.push({ operator: r.operator, eventSeq: r.eventSeq, eventHash: r.eventHash, commitmentId: r.commitmentId, signature: r.signature });
     }
     return kept;
@@ -1262,7 +1261,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       throw fail(`the quote: ${plain((e as Error).message)}`);
     }
     const deliverWithinSec: number = quoted?.deliverWithinSec ?? c.timing.deliverWithinSec;
-    const recoverySec = probe.recoverySec ?? 2700;
+    const recoverySec = RECOVERY_SEC;
     if (!Number.isSafeInteger(deliverWithinSec) || deliverWithinSec <= recoverySec) throw fail(`the delivery window, ${deliverWithinSec} s, leaves no time for the ${recoverySec} s recovery budget before deliverBy`);
     const values = { commitmentId: probeId, quoteId: typeof quoted?.quoteId === 'string' ? quoted.quoteId : undefined, buyer: seller.address, scope: probe.scope, options: probe.options };
     let jobId: string;

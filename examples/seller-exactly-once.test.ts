@@ -427,7 +427,7 @@ describe('unattended mode: samples, a start that repeats or can be found, and th
   const GOOD = '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}';
   const BAD = '{"summary": "nothing was reviewed"}';
   const unattended = async (stubOptions: Partial<JobStubOptions> = {}, start: J = {}, samples: { good: string; bad: string } = { good: GOOD, bad: BAD }, extra: J = {}) => {
-    const disk = await setup(stubOptions, { mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE, recoverySec: 600 }, ...extra });
+    const disk = await setup(stubOptions, { mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE }, ...extra });
     const { writeFileSync, readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     writeFileSync(join(disk.dir, 'good.json'), samples.good);
@@ -463,7 +463,7 @@ describe('unattended mode: samples, a start that repeats or can be found, and th
     const disk = await unattended();
     const one = await start(disk);
     const check = disk.read()!.apiCheck!;
-    expect(check).toMatchObject({ jobId: '41', recoverySec: 600, deliverWithinSec: 2 * 86_400 });
+    expect(check).toMatchObject({ jobId: '41', recoverySec: 2700, deliverWithinSec: 2 * 86_400 });
     expect(check.receiptSigners).toHaveLength(2);
     expect(stub!.requests.filter((x) => x.method === 'POST' && x.path.endsWith('/runs')).map((x) => x.requestKey)).toEqual([check.probeId, check.probeId]);
     expect(stub!.runs().filter((x) => x.key === check.probeId)).toHaveLength(1);
@@ -484,7 +484,7 @@ describe('unattended mode: samples, a start that repeats or can be found, and th
 
   it('the setup check refuses a delivery window shorter than the recovery budget', async () => {
     const disk = await unattended({ estimateOverride: { turnaroundSeconds: 300 } });
-    await expect(start(disk)).rejects.toThrow(/the delivery window, 300 s, leaves no time for the 600 s recovery budget/);
+    await expect(start(disk)).rejects.toThrow(/the delivery window, 300 s, leaves no time for the 2700 s recovery budget/);
   });
 
   for (const [name, samples, why] of [

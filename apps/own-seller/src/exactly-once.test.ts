@@ -187,14 +187,14 @@ describe("case 6: a seller's own Worker under the same retries", () => {
   it('in unattended mode it runs the setup check once, keeps it in its storage, and sells once', async () => {
     const GOOD = '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}';
     const BAD = '{"summary": "nothing"}';
-    const unattended = (apiBase: string) => bundle(apiBase, { mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE, recoverySec: 600 } }, { 'good.json': GOOD, 'bad.json': BAD });
+    const unattended = (apiBase: string) => bundle(apiBase, { mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE } }, { 'good.json': GOOD, 'bad.json': BAD });
     const key = generatePrivateKey();
     const one = await instance(key, new FakeStorage(), unattended);
     const buyer = agent('buyer-1');
     const { status, body } = await quote(one.object, buyer);
     expect(status, JSON.stringify(body)).toBe(200);
     const check = await one.storage.get<J>('api-check');
-    expect(check).toMatchObject({ jobId: '41', recoverySec: 600 });
+    expect(check).toMatchObject({ jobId: '41' });
     const two = await instance(key, await one.evict(), unattended);
     const id = body.commitmentId as Hex;
     await fund(buyer, id);
