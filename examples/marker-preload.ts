@@ -21,17 +21,19 @@ export function routeKey(method: string, url: string): string | null {
   return null;
 }
 
-export function spoil(body: unknown, all: boolean): { body: unknown; count: number } {
+export function spoil(body: unknown, all: boolean): { body: unknown; count: number; checked: number } {
   let count = 0;
+  let checked = 0;
   const walk = (v: unknown, name: string, parent: string, data: boolean): unknown => {
     if (Array.isArray(v)) return v.map((x) => walk(x, name, parent, data));
     if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, name, data || isDataField(k))]));
     if (typeof v !== 'string' && typeof v !== 'number') return v;
     if (!all && !data && checkedField(name, parent)) return v;
     count++;
+    if (!data && checkedField(name, parent)) checked++;
     return MARK;
   };
-  return { body: walk(body, '', '', false), count };
+  return { body: walk(body, '', '', false), count, checked };
 }
 
 export function spoilingFetch(real: typeof fetch, o: { route: string; all: boolean; note?: (line: string) => void }): typeof fetch {
@@ -50,7 +52,7 @@ export function spoilingFetch(real: typeof fetch, o: { route: string; all: boole
       return new Response('{}', { status: res.status, headers: { 'content-type': 'application/json' } });
     }
     const spoiled = spoil(body, o.all);
-    o.note?.(`spoiled ${key} ${spoiled.count}`);
+    o.note?.(`spoiled ${key} ${spoiled.count} ${spoiled.checked}`);
     const headers = new Headers(res.headers);
     headers.delete('content-length');
     headers.delete('content-encoding');

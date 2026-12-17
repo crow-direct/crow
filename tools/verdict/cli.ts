@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { theirWords, withWords, wordsIn } from '../../examples/answers.ts';
+import { AnswerRefused, theirWords, withWords, wordsIn } from '../../examples/answers.ts';
 import { told } from '../../examples/voice.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { releaseList, releaseNotice, releasesUrl } from '../../examples/release.ts';
@@ -298,7 +298,7 @@ async function service(io: Io): Promise<{ judge: Judge; now: number }> {
   try {
     found = await judgeOf(io.send);
   } catch (e) {
-    throw e instanceof Refused ? e : new Stop(`${plain(io.api)} did not answer. Check your connection, then run the same command again. Nothing was sent`);
+    throw e instanceof Refused || e instanceof AnswerRefused ? e : new Stop(`${plain(io.api)} did not answer. Check your connection, then run the same command again. Nothing was sent`);
   }
   if (!found) throw new Stop(`${plain(io.api)} offers no signed verdicts now. Nothing was sent`);
   return found;

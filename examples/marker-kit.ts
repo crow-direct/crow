@@ -46,7 +46,7 @@ export function problemsIn(r: Run, dataOnStdout: boolean): string[] {
   return problems;
 }
 
-export type Scenario = { name: string; dataOnStdout?: boolean; run(mark: Mark): Promise<Run & { log: string[] }>; honest(r: Run): void };
+export type Scenario = { name: string; dataOnStdout?: boolean; refuses?: boolean; run(mark: Mark): Promise<Run & { log: string[] }>; honest(r: Run): void };
 export async function cover(s: Scenario, at = 6): Promise<void> {
   const [honest, free] = await Promise.all([s.run({ route: '', mode: 'none' }), s.run({ route: '*', mode: 'free' })]);
   s.honest(honest);
@@ -55,6 +55,7 @@ export async function cover(s: Scenario, at = 6): Promise<void> {
   expect(routes.length, `${s.name} reads no route`).toBeGreaterThan(0);
   const found: string[] = [];
   const reached = (r: { log: string[] }, route: string) => r.log.some((l) => l.startsWith(`spoiled ${route} `));
+  const refusable = (r: { log: string[] }, route: string) => r.log.some((l) => l.startsWith(`spoiled ${route} `) && Number(l.split(' ').at(-1)) > 0);
   const check = (label: string, r: Run) => problemsIn(r, Boolean(s.dataOnStdout)).forEach((p) => found.push(`${label}: ${p}`));
   check('free, every route', free);
   const cases: Mark[] = [...routes.map((route) => ({ route, mode: 'all' as const })), ...routes.filter((route) => !reached(free, route)).map((route) => ({ route, mode: 'free' as const }))];
@@ -64,6 +65,7 @@ export async function cover(s: Scenario, at = 6): Promise<void> {
       if (!reached(r, c.route)) r = await s.run(c);
       if (!reached(r, c.route)) found.push(`${c.mode} ${c.route}: the spoiled route was not reached (exit ${r.code}; ${[...(r.err + r.out).split('\n').filter((l) => / sent these words, /.test(l)), ...r.err.trim().split('\n').slice(-2)].join(' / ').slice(0, 500)}; seen ${[...new Set(r.log)].join(', ').slice(0, 400)})`);
       check(`${c.mode} ${c.route}`, r);
+      if (s.refuses && c.mode === 'all' && refusable(r, c.route) && !/so this tool goes no further/.test(r.out + r.err)) found.push(`all ${c.route}: a field of a kind this tool checks was spoiled, and it did not refuse the answer`);
     }));
   }
   expect(found.join('\n'), `${s.name}: ${cases.length + 1} spoiled runs over ${routes.length} routes`).toBe('');

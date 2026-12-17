@@ -274,6 +274,7 @@ function filesCases(): void {
 
     it('verdict.mjs: one person, both keys, a signed verdict', () => cover({
       name: 'verdict.mjs',
+      refuses: true,
       run: async (m) => {
         const cwd = mkdtempSync(join(root, 'verdict-'));
         writeFileSync(join(cwd, 'request.json'), JSON.stringify({ work: 'A one-page summary of a meeting.', format: 'text/markdown', criteria: [{ weight: 1, text: 'The summary names every decision.' }], passMark: 300, checks: [], attempts: 1, hours: 24 }));
