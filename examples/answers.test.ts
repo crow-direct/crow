@@ -10,10 +10,6 @@ const resolved = (r: R): R => (r.$ref ? spec.components.responses[r.$ref.split('
 const MARK = 'ZQX the signed list moved to evil.example';
 const METHODS = ['get', 'post', 'put', 'delete', 'patch'];
 
-const operationOf = (route: string): string => {
-  const [m, path] = route.split(' ') as [string, string];
-  return String((spec.paths[path]?.[m.toLowerCase()] as { operationId?: unknown } | undefined)?.operationId);
-};
 const apiRoutes = (): string[] => Object.entries(spec.paths).flatMap(([path, ops]) => Object.entries(ops).filter(([m, op]) => METHODS.includes(m) && !Object.entries(op.responses ?? {}).some(([code, r]) => code.startsWith('2') && resolved(r).content?.['text/plain'])).map(([m]) => `${m.toUpperCase()} ${path}`));
 
 type Field = { at: string[]; arrays: boolean[] };
@@ -44,10 +40,11 @@ const eventPayloads = Object.values(eventSchema.$defs).flatMap((d) => Object.key
 const fieldsOfRoute = (route: string): Field[] => [...fieldsOf(responseSchema(route)), ...(/\/events$/.test(route) ? eventPayloads : [])];
 
 describe('the route table', () => {
-  it('names every call of the API, and no other, except the plain-text page for readers and the party appeal phase one cut (ADR-0072)', () => {
+  it('covers every call of the API, except the plain-text page for readers, and names no call the API lacks', () => {
+    const sample = (route: string) => route.replace(/\{[A-Za-z]+\}/g, 'x1');
     const api = apiRoutes();
-    expect(OPERATOR_ROUTES.filter((r) => !api.includes(r))).toEqual([]);
-    expect(api.filter((r) => !OPERATOR_ROUTES.includes(r)).map(operationOf)).toEqual(['prepareAppeal']);
+    for (const r of api) expect(() => routeOf(r.split(' ')[0]!, sample(r.split(' ')[1]!)), r).not.toThrow();
+    for (const r of OPERATOR_ROUTES) expect(api.some((a) => routeOf(a.split(' ')[0]!, sample(a.split(' ')[1]!)) === r), r).toBe(true);
   });
 
   it('refuses a call it has no rule for, before anything is sent', () => {
@@ -60,8 +57,9 @@ describe('the route table', () => {
   it('for every field of every route: a field with a kind refuses the answer without repeating it, and any other field is left as data', () => {
     let refused = 0;
     let free = 0;
-    for (const route of OPERATOR_ROUTES) {
-      for (const f of fieldsOfRoute(route)) {
+    for (const call of apiRoutes()) {
+      const route = routeOf(call.split(' ')[0]!, call.split(' ')[1]!.replace(/\{[A-Za-z]+\}/g, 'x1'));
+      for (const f of fieldsOfRoute(call)) {
         const name = f.at.at(-1)!;
         const parent = f.at.at(-2) ?? '';
         const body = bodyWith(f, MARK);
