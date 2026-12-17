@@ -1448,7 +1448,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         return read();
       }
     };
-    if (deal.stage === 'delivered') return watch(deal, escrowState);
+    const behind = async (state: string): Promise<boolean> => {
+      if (!(BEFORE_HOLD.includes(state) || state === 'Expired')) return false;
+      const deliverBy: string = deal.terms.timing.deliverBy;
+      if (deal.stage !== 'delivered' && Date.parse(deliverBy) <= (await seller.settlementNow())) {
+        missed(deal, `the delivery deadline ${deliverBy} passed while the operators showed the deal ${state}, earlier than the hold the adapter had seen`);
+        return true;
+      }
+      throw new Error(`the operators show the deal ${state}, earlier than the hold the adapter has already seen: they are behind the chain, as after a restore, so the adapter closes nothing and reads again`);
+    };
+    if (deal.stage === 'delivered') return watch(deal, escrowState, behind);
     if (deal.stage === 'offered') {
       const state = await escrowState();
       if (BEFORE_HOLD.includes(state)) return;
@@ -1482,6 +1491,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         return alert({ type: 'job.start_unknown', commitmentId: id, deliverBy }, `the start was sent and no job ID came back; the adapter will not send it again. The guided-pilot fallback: find the job at the seller's API and name it with POST /deals/${id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`);
       }
       const state = await escrowState();
+      if (await behind(state)) return;
       if (state !== 'Held') return record(deal, { stage: 'closed', note: `the deal is ${state}; no job started` });
       if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return missed(deal, 'the delivery deadline passed before the job started');
       record(deal, { startAttempts: (deal.startAttempts ?? 0) + 1 });
@@ -1501,6 +1511,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     }
     if (deal.stage === 'started' || deal.stage === 'refused' || deal.stage === 'delivering') {
       const state = await escrowState();
+      if (await behind(state)) return;
       if (state !== 'Held' || deal.stage === 'delivering') {
         const delivered = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted'));
         if (delivered) return record(deal, { stage: 'delivered', note: `the settlement layer already holds the delivery (${state})` });
@@ -1577,7 +1588,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     }
   }
 
-  async function watch(deal: Deal, escrowState: () => Promise<string>): Promise<void> {
+  async function watch(deal: Deal, escrowState: () => Promise<string>, behind: (state: string) => Promise<boolean>): Promise<void> {
     const id = deal.id;
     let state: string;
     try {
@@ -1586,6 +1597,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (/: not_found: /.test((e as Error).message) && deal.signedDelivery?.ciphertext === undefined) return ended(deal, 'unknown');
       throw e;
     }
+    if (await behind(state)) return;
     if (ENDED.includes(state)) {
       if (deal.signedDelivery !== undefined) await keepReceipts(deal, 'delivery', 'delivery.submitted');
       if (state !== 'Expired') await keepReceipts(deal, 'end', state === 'Released' ? 'settlement.released' : state === 'Refunded' ? 'settlement.refunded' : 'commitment.settled');

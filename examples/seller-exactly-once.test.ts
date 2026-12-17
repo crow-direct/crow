@@ -527,6 +527,38 @@ describe('unattended mode: samples, a start that repeats or can be found, and th
   });
 });
 
+
+describe('crow#1372: operators behind the chain show a state earlier than the hold the adapter saw', () => {
+  const stale = (r: AdapterRun, id: string, state: string, on: () => boolean) =>
+    r.operators.forEach((o) => o.rule((m, p) => (on() && m === 'GET' && p === `/v1/commitments/${id}` ? { rewrite: (x: J) => ({ ...x, escrowState: state }) } : 'pass')));
+  const steps: Array<[string, string, (r: AdapterRun, id: string) => boolean, Partial<JobStubOptions>]> = [
+    ['before a start is sent again', 'Offered', (r, id) => r.deal(id)?.stage === 'starting' && (r.deal(id)?.startAttempts ?? 0) > 0, {}],
+    ['while the job runs', 'AcceptedByAdjudicator', (r, id) => r.deal(id)?.stage === 'started', { readsUntilComplete: 6 }],
+    ['after the delivery', 'Expired', (r, id) => r.deal(id)?.stage === 'delivered', {}],
+  ];
+  for (const [name, state, at, options] of steps) {
+    it(`${name}, ${state}: the adapter closes nothing, reads again, and the deal is paid once`, async () => {
+      const disk = await setup(options);
+      const r = await start(disk);
+      const buyer = buyerAgent();
+      const paid = await balanceOf(SELLER().address.toLowerCase());
+      const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+      const id = q.commitmentId as Hex;
+      let polls = 0;
+      stale(r, id, state, () => at(r, id) && polls++ < 20);
+      if (state === 'Offered') r.api.rule((m, p) => (m === 'POST' && p.endsWith('/runs') && polls < 20 ? { status: 503 } : 'pass'));
+      const funding = await signedFunding(buyer, id);
+      expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+      await until('the stale reads', () => polls >= 20, 20_000);
+      expect(r.deal(id)?.stage, r.deal(id)?.note).not.toBe('closed');
+      expect(r.deal(id)?.outcome).not.toBe('Expired');
+      expect(r.lines.join('\n')).toContain(`the operators show the deal ${state}, earlier than the hold the adapter has already seen`);
+      await exactlyOnce(buyer, id, paid);
+      await until('the outcome', () => r.deal(id)?.outcome === 'Released');
+    });
+  }
+});
+
 describe('case 5: a deadline passes during an outage', () => {
   it('the adapter is down while deliverBy passes: the buyer is refunded, as the terms give, and the adapter says so plainly', async () => {
     const disk = await setup({ readsUntilComplete: 1000 });

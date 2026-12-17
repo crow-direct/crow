@@ -253,4 +253,29 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
       await quick.close();
     }
   }, 300_000);
+
+  it('crow#1372: restored to just after the offer once the adapter has seen the deal funded: the adapter does not close it, and the deal is paid once', async () => {
+    const s = await seller();
+    const r = await start(s);
+    const b = await buyer();
+    const q = await r.quote({ buyer: b.address, buyerEncryptionPublicKey: b.encryptionPublicKey, scope: SCOPE }, crypto.randomUUID());
+    expect(q.status, JSON.stringify(q.body)).toBe(200);
+    const id = q.body.commitmentId as Hex;
+    await untilBoth(b, id, ['AcceptedByAdjudicator'], 30_000);
+    const point = await storage.at();
+    const terms = await b.call('GET', `/v1/commitments/${id}/terms`);
+    delete terms.id;
+    delete terms.signatures;
+    payerBefore.set(id, await balance(b.address));
+    const paid = await balance(s.address);
+    r.api.rule((m, p) => (m === 'GET' && /\/runs\/[^/]+$/.test(p) ? { status: 503 } : 'pass'));
+    await b.agreeAndFund(terms, 100_000_000n);
+    await until('the adapter to see the hold and start the job', () => r.deal(id)?.stage === 'started', 60_000);
+    const sent = await sends();
+    await reopen(point);
+    await sleep(3000);
+    expect(r.deal(id)?.stage, r.deal(id)?.note).not.toBe('closed');
+    r.api.rule(() => 'pass');
+    await exactlyOnce(b, s, id, { paid, sent });
+  }, 300_000);
 });
