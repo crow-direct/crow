@@ -142,7 +142,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
   const readableTerms = async (s: History, id: string) => 'deliverable' in ((await s.get<{ state: { terms: object } }>(`b:${id}`))!.state.terms as object);
   const checked = async (id: string) => {
     const r = await worldCheck({ deployment, rpcUrls: [anvil.rpcUrl], api: demo.urls[0], since: new Date(0) });
-    return { finding: r.deals.find((x) => x.id === id)?.finding, judges: r.judges, text: printed(r) };
+    return { finding: r.deals.find((x) => x.id === id)?.finding, lost: r.lostJudges, text: printed(r) };
   };
 
   it('a deal paid after the restore point: the sync follows the contract, nothing is sent or paid again, and the next deal uses a fresh transaction number', async () => {
@@ -223,7 +223,8 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     const seen = await checked(x.id);
     expect(seen.finding).toBe('missing');
     expect(seen.text).toMatch(/1 missing: the service does not know this deal/);
-    expect(seen.judges?.changed).toBe(false);
+    expect(seen.lost).toEqual([]);
+    expect(seen.text).toMatch(new RegExp(`^  {3}${x.id}  Held, deliverBy ${x.terms.timing.deliverBy.replace('Z', '.000Z')} \\(\\d+ minutes\\)$`, 'm'));
 
     const r = await post(x.signedOffer.path, x.signedOffer.body);
     expect([r.status, r.body.escrowState]).toEqual([200, 'Held']);
@@ -327,8 +328,13 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect((await get('/v1/status')).status).toBe(200);
     expect((await judges()).filter((a) => before.includes(a))).toEqual([]);
     const seen = await checked(x.id);
-    expect([seen.finding, seen.judges?.changed]).toEqual(['missing', true]);
-    expect(seen.text).toMatch(/The judges' addresses changed/);
+    expect([seen.finding, seen.lost]).toEqual(['missing', [before[0]!.toLowerCase()]]);
+    expect(seen.text).toMatch(/The judges' keys changed/);
+    const first = d;
+    d = (await get('/.well-known/holdback.json')).body;
+    await fund(await offered());
+    d = first;
+    expect((await checked(x.id)).lost).toEqual([before[0]!.toLowerCase()]);
 
     await restore(await old.at((k) => k === 'meta'));
     expect(await judges()).toEqual(before);

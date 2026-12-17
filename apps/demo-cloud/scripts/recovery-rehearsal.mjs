@@ -20,10 +20,28 @@ function check(ok, text) {
   if (!ok) process.exit(1);
 }
 
-function recover(...args) {
+function recoverSays(...args) {
+  const t = Date.now();
   const r = spawnSync(process.execPath, [here('./recover.mjs'), ...args, '--worker', WORKER, '--url', url], { encoding: 'utf8' });
-  if (r.status !== 0) check(false, `recover ${args.join(' ')}: ${r.stdout}${r.stderr}`);
-  return r.stdout;
+  if (['stop', 'start', 'code'].includes(args[0])) say(`     ${args[0]} took ${Math.round((Date.now() - t) / 1000)} s`);
+  return { ok: r.status === 0, text: `${r.stdout}${r.stderr}` };
+}
+
+function recover(...args) {
+  const r = recoverSays(...args);
+  if (!r.ok) check(false, `recover ${args.join(' ')}: ${r.text}`);
+  return r.text;
+}
+
+function wrangler(...args) {
+  const r = spawnSync('pnpm', ['exec', 'wrangler', ...args], { cwd: here('../../../'), encoding: 'utf8' });
+  return { ok: r.status === 0, text: `${r.stdout}${r.stderr}` };
+}
+
+const status = async () => (await fetch(new URL('/v1/status', url)).catch(() => null))?.status ?? 0;
+async function answers(want, seconds) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(3000)) if ((await status()) === want) return true;
+  return false;
 }
 
 async function grant() {
@@ -37,10 +55,10 @@ const judges = async () => JSON.stringify((await (await fetch(new URL('/.well-kn
 
 async function backTo(at) {
   recover('stop');
-  const { before } = JSON.parse(recover('look', '--at', at));
+  const { before } = JSON.parse(recover('look', '--at', at).replace(/^[^{]*/, ''));
   const undo = /--bookmark (\S+)/.exec(recover('restore', '--bookmark', before.bookmark))[1];
   await sleep(10_000);
-  const { stored } = JSON.parse(recover('look'));
+  const { stored } = JSON.parse(recover('look').replace(/^[^{]*/, ''));
   check(stored.meta !== null, 'look shows the stored data before the service starts');
   recover('start');
   return undo;
@@ -63,13 +81,15 @@ await sleep(10_000);
 recover('start');
 check((await known(early)) && (await known(late)), 'the undo bookmark brings both grants back');
 
+const third = await grant();
+await sleep(60_000);
 const full = new Date().toISOString();
 await sleep(60_000);
 await fetch(new URL('/rehearsal/wipe', url), { method: 'POST' });
 await sleep(5_000);
 check((await judges()) !== own, 'everything stored was deleted, and the service made new judges');
 await backTo(full);
-check((await judges()) === own && (await known(late)), 'the history outlives a full deletion: the old judges and both grants are back');
+check((await judges()) === own && (await known(late)) && (await known(third)), 'the history outlives a full deletion: the old judges and all three grants are back');
 
 const target = new URL(url);
 const send = target.protocol === 'https:' ? secure : plain;
@@ -89,4 +109,25 @@ const code = await new Promise((ok) => deal.on('exit', ok));
 relay.close();
 relay.closeAllConnections();
 check(code === 0, `a whole deal runs after the restore, so the alarm works${code === 0 ? '' : `: ${out}`}`);
+const versionOf = (r) => /Current Version ID:\s*([0-9a-f-]{36})/.exec(r.text)?.[1];
+const upload = () => wrangler('deploy', '-c', 'apps/demo-cloud/wrangler.rehearsal.jsonc', '--durable-objects-code-update-mode', 'immediate');
+const goodVersion = versionOf(upload());
+check(!!versionOf(upload()) && !!goodVersion, 'a good upload, then a second one that stands for the bad deploy');
+check(wrangler('rollback', goodVersion, '--name', WORKER, '--message', 'rehearsal', '--yes').ok, 'the rollback to the good version');
+const secretPut = spawnSync('pnpm', ['exec', 'wrangler', 'secret', 'put', 'REHEARSAL', '--name', WORKER], { cwd: here('../../../'), input: 'x', encoding: 'utf8' });
+say(`     after a rollback, plain \`wrangler secret put\` ${secretPut.status === 0 ? 'works' : `is refused${/10215|latest version/i.test(secretPut.stdout + secretPut.stderr) ? ': the newest version is not the live one' : `: ${(secretPut.stdout + secretPut.stderr).slice(-300)}`}`}`);
+recover('stop');
+const tooSoon = recoverSays('start');
+check(secretPut.status === 0 || (!tooSoon.ok && /may hold the bad code/.test(tooSoon.text)), 'stop works after the rollback, and start waits for good code');
+recover('code');
+check((await status()) === 503, 'the good code is up and the service is still stopped');
+recover('start');
+check((await judges()) === own && (await known(late)), 'the service runs on the good code with its data');
+
+recover('stop');
+check(wrangler('rollback', goodVersion, '--name', WORKER, '--message', 'rehearsal', '--yes').ok, 'a rollback while the service is stopped');
+say(`     it ${(await answers(200, 360)) ? 'STARTED the service again' : 'did not start the service within 6 minutes'}`);
+recover('stop');
+recover('start', '--anyway');
+check((await judges()) === own, 'a second stop and a start leave the data as it was');
 say(`done. Delete the Worker: pnpm exec wrangler delete --name ${WORKER}`);
