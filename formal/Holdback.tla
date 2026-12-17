@@ -66,8 +66,13 @@
 (* the buyer may still accept, and both may still settle, until the grace   *)
 (* period ends; then anyone returns the price to PayAddr.                   *)
 (*                                                                          *)
+(* Cancel (ADR-0073): in Held, before deliverBy and before any delivery was *)
+(* posted, the seller alone may give up its claim. The whole hold goes back *)
+(* to PayAddr and no adjudicator is paid.                                   *)
+(*                                                                          *)
 (* Messages (D140): an early accept and a settlement are messages. Each     *)
-(* names a delivery and says whether it is for after a reject. With Presign *)
+(* names a delivery and says whether it is for after a reject. A cancel is a *)
+(* message too, and names no delivery. With Presign                         *)
 (* a message may be signed at one step and land at a later one, even after  *)
 (* its signer stopped.                                                      *)
 (*                                                                          *)
@@ -108,7 +113,9 @@ SharedBugs == {"none", "second_capture", "operator_authors", "early_reclaim", "k
                "fee_to_other", "reason_not_written", "default_pays_fee",
                "late_cure", "late_returned_accept", "fallback_cures", "cure_pays_fee", "returned_relands", "late_work_early",
                "reject_keeps_older", "older_lands", "early_refund", "late_after_grace", "expiry_ignores_grace",
-               "grace_never_ends"}
+               "grace_never_ends",
+               "cancel_unsigned", "late_cancel", "cancel_after_return", "cancel_in_delivered", "cancel_twice",
+               "cancel_pays_fee", "cancel_to_signer", "cancel_releases_key", "cancel_recorded_reclaimed"}
 P1Bugs == {"carried_reject", "late_early_accept", "fund_after_expiry", "expire_recorded",
            "default_recorded_decided", "default_recorded_reclaimed"}
 
@@ -120,7 +127,7 @@ ASSUME Presign \in BOOLEAN
 ASSUME Halted \in Named \cup {"none", "any"}
 ASSUME Bug \in SharedBugs \cup (IF P1 THEN P1Bugs ELSE {})
 \* A fault that pays or debits a signing address shows only where that address is apart from the money address.
-ASSUME Bug \in {"refund_to_signer", "fund_from_signer"} => "buyer" \in Apart
+ASSUME Bug \in {"refund_to_signer", "fund_from_signer", "cancel_to_signer"} => "buyer" \in Apart
 ASSUME Bug = "pay_signer" => "seller" \in Apart
 
 EscStates == {"None", "Offered", "AcceptedByAdjudicator", "Agreed", "Held", "Delivered",
@@ -131,13 +138,14 @@ Settleable == {"Held", "Delivered", "FallbackJudging", "Escalated", "Rejected"} 
 MoneyDone == {"Released", "Refunded", "Settled"}
 \* via: how the escrow was settled. primary / fallback = first instance.
 Vias == {"na", "primary", "fallback", "early", "after_reject", "escalation", "reclaim", "default_fb", "default_esc",
-         "mutual"}
+         "mutual", "cancel"}
 \* Deal.reason in HoldbackRules.sol (docs/audit/state-model.md, section 9.2): why a deal closed.
-Reasons == {"open", "decided", "accepted_early", "accepted_after_reject", "settled", "reclaimed", "defaulted"}
+Reasons == {"open", "decided", "accepted_early", "accepted_after_reject", "settled", "reclaimed", "defaulted", "cancelled"}
 
 \* A buyer's early accept, or a settlement both parties sign. after is the signed afterReject. names is the delivery
 \* it names, seen from the deal: the posted one, one nobody posted, none, or one that another delivery has replaced.
-Msg == [kind : {"accept", "split"}, after : BOOLEAN, names : {"nothing", "posted", "unposted", "older"},
+\* A seller's cancel names no delivery, pays the seller nothing and releases no key.
+Msg == [kind : {"accept", "split", "cancel"}, after : BOOLEAN, names : {"nothing", "posted", "unposted", "older"},
         share : 0..Price, key : BOOLEAN]
 NoMsg == [kind |-> "none", after |-> FALSE, names |-> "nothing", share |-> 0, key |-> FALSE]
 Accepts == {m \in Msg : m.kind = "accept" /\ m.names # "nothing" /\ m.share = Price /\ m.key}
@@ -145,7 +153,8 @@ Splits == {m \in Msg : m.kind = "split"}
 \* For the liveness configs: one split, with and without the key. Any settlement ends the deal, whatever its shares; the
 \* safety configs check every share. It names Msg, not Splits, which those configs replace with it.
 OneSplit == {m \in Msg : m.kind = "split" /\ m.share = 1}
-MsgSigners(m) == IF m.kind = "accept" THEN {"buyer"} ELSE Parties
+CancelMsg == [kind |-> "cancel", after |-> FALSE, names |-> "nothing", share |-> 0, key |-> FALSE]
+MsgSigners(m) == CASE m.kind = "accept" -> {"buyer"} [] m.kind = "cancel" -> {"seller"} [] OTHER -> Parties
 
 VARIABLES
   esc,        \* escrow state per commitment (state.ts EscrowState.kind; "None" = not yet offered)
@@ -519,6 +528,32 @@ MutualSettle(c, m) ==
   /\ ActMsg("mutual_settle", Parties, c, m)
   /\ UNCHANGED <<clk, escClk, down, cppv, dlv>>
 
+\* cancel (ADR-0073): the seller's signature alone, in Held, before deliverBy and before any delivery was posted: exactly
+\* while the seller could still make its first delivery. escrow -> PayAddr (price + fee). One bug for each guard:
+\* cancel_unsigned lets one land that the seller did not sign; late_cancel drops deliverBy, so it races the reclaim;
+\* cancel_after_return drops the posted-delivery check, so it takes away the buyer's accept of returned work;
+\* cancel_in_delivered and cancel_twice drop the stage check, before a decision and after the cancel itself. And one for
+\* each effect: the fee paid to the primary, the hold paid to the buyer's signing address, the key released, the close
+\* recorded as a reclaim.
+Cancel(c) ==
+  /\ SignedBy(c, CancelMsg) \/ Bug = "cancel_unsigned"
+  /\ \E r \in Relays : TRUE
+  /\ \/ esc[c] = "Held"
+     \/ Bug = "cancel_in_delivered" /\ esc[c] = "Delivered"
+     \/ Bug = "cancel_twice" /\ via[c] = "cancel" /\ moves[c] < 2
+  /\ clk[c] < 3 \/ Bug = "late_cancel"
+  /\ posted[c] = "none" \/ Bug \in {"cancel_after_return", "cancel_in_delivered"}
+  /\ esc' = [esc EXCEPT ![c] = "Refunded"]
+  /\ via' = [via EXCEPT ![c] = "cancel"]
+  /\ LET toAdj == IF Bug = "cancel_pays_fee" THEN Fee ELSE 0
+     IN /\ wallet' = [wallet EXCEPT ![IF Bug = "cancel_to_signer" THEN "buyer" ELSE PayAddr] = @ + Refunds(c) - toAdj]
+        /\ fees' = [fees EXCEPT !["primary"] = @ + toAdj]
+        /\ Debit(c, Refunds(c))
+  /\ Close(c, IF Bug = "cancel_recorded_reclaimed" THEN "reclaimed" ELSE "cancelled", "none")
+  /\ key' = [key EXCEPT ![c] = @ \/ Bug = "cancel_releases_key"]
+  /\ ActMsg("cancel", {"seller"}, c, CancelMsg)
+  /\ UNCHANGED <<clk, escClk, down, cppv, dlv>>
+
 \* Presign: the signers sign a message now, and it lands at a later step or never. They may fill afterReject either
 \* way: Crow's prepare call fills it from the deal's state, and nothing forces another client to. One message per deal
 \* is enough: whichever message lands closes the deal, so any other that was signed changes nothing.
@@ -696,6 +731,7 @@ Next ==
        \/ Cure(c)
        \/ \E m \in Accepts : EarlyAccept(c, m) \/ SignAhead(c, m)
        \/ \E m \in Splits : MutualSettle(c, m) \/ SignAhead(c, m)
+       \/ Cancel(c) \/ SignAhead(c, CancelMsg)
        \/ OperatorEarlyAccept(c) \/ ReleaseKeyLate(c)
        \/ \E o \in Outcomes : DecidePrimary(c, o) \/ DecideFallback(c, o) \/ DecideEscalated(c, o)
        \/ Expire(c) \/ Reclaim(c) \/ TriggerFallback(c) \/ TriggerDefault(c) \/ ApplyDefault(c)
@@ -792,7 +828,7 @@ PaidAsClosed ==
   \A c \in C :
     LET o == out[c]
         decided == via[c] \in {"primary", "fallback", "escalation"}
-        refundedWhole == via[c] \in {"reclaim", "default_fb", "default_esc"}
+        refundedWhole == via[c] \in {"reclaim", "default_fb", "default_esc", "cancel"}
         late == RejectedWithGrace(c)
     IN IF cppRec[c]
          THEN o = [pay |-> IF late THEN Price ELSE Hold, payout |-> 0, fee |-> JudgeFee(c)]
@@ -814,10 +850,18 @@ DefaultRefundsBuyer ==
   \A c \in C : (esc[c] = "Refunded" /\ via[c] \in {"default_fb", "default_esc"})
                  => out[c] = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
 
+\* A cancel gives the buyer's payment address the whole hold back, and only a deal with no delivery ends by one: the
+\* buyer never loses work it could accept, and no adjudicator is paid (ADR-0073).
+CancelRefundsBuyer ==
+  \A c \in C : reason[c] = "cancelled" =>
+    /\ esc[c] = "Refunded" /\ posted[c] = "none" /\ decider[c] = "none" /\ ~key[c]
+    /\ out[c] = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
+
 \* The stored closing reason and decider keep the rules of the state model (section 9.2). The reason is "open"
 \* exactly while the deal is not closed. A decider is named when the reason is "decided", and from a reject with a
 \* grace period on, however the deal then closes. The reason fixes the stage: a decision gives Released or Refunded,
-\* an early accept and an accept after a reject Released, a settlement Settled, a reclaim and a default Refunded.
+\* an early accept and an accept after a reject Released, a settlement Settled, a reclaim, a default and a
+\* cancel Refunded.
 ReasonRules ==
   \A c \in C :
     /\ reason[c] = "open" <=> esc[c] \notin MoneyDone
@@ -828,12 +872,12 @@ ReasonRules ==
     /\ reason[c] = "decided" => esc[c] \in {"Released", "Refunded"}
     /\ reason[c] \in {"accepted_early", "accepted_after_reject"} => esc[c] = "Released"
     /\ reason[c] = "settled" => esc[c] = "Settled"
-    /\ reason[c] \in {"reclaimed", "defaulted"} => esc[c] = "Refunded"
+    /\ reason[c] \in {"reclaimed", "defaulted", "cancelled"} => esc[c] = "Refunded"
 
 \* The stored reason matches the money that moved, read from the ledger and not from via. Decided: the price went
 \* to the payout address on a release and to the payment address on a refund, and the fee went to the stored
 \* decider's account and to no other. Accepted early: the price to the payout address, the fee back to the payment
-\* address. Settled: the price split between the two, the fee back, no fee account paid. Reclaimed or defaulted: the
+\* address. Settled: the price split between the two, the fee back, no fee account paid. Reclaimed, defaulted or cancelled: the
 \* whole hold back to the payment address. Accepted after a reject, or settled after one: the price as above, and the fee
 \* stays with the stored decider. A deal whose hold the payment address reclaimed on the escrow is open, or
 \* closed by a timeout, and that address has the whole hold, or the price where a reject paid the fee first.
@@ -854,7 +898,7 @@ ReasonMatchesMoney ==
               /\ r = "accepted_after_reject" => d \in Adjs /\ o = [pay |-> 0, payout |-> Price, fee |-> OnlyFee(d)]
               /\ r = "settled" => /\ o.fee = JudgeFee(c) /\ o.payout \in 0..Price
                                   /\ o.pay = (IF d = "none" THEN Hold ELSE Price) - o.payout
-              /\ r \in {"reclaimed", "defaulted"} => o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
+              /\ r \in {"reclaimed", "defaulted", "cancelled"} => o = [pay |-> Hold, payout |-> 0, fee |-> NoFees]
 
 \* A signing address that is apart from its money address holds nothing, at any step.
 SignersHoldNothing == \A p \in Apart : wallet[p] = 0
@@ -897,6 +941,11 @@ DecisionOK(c) ==
         /\ Turn(c) # "primary" => Can("beacon")
      \/ P1 /\ act'.signers = {"primary", "seller"} /\ esc[c] = "Held" /\ clk[c] < 3 /\ esc'[c] = "Released"
 
+\* A cancel: the seller's signature alone, while its first delivery could still land.
+CancelOK(c) ==
+  /\ act'.name = "cancel" /\ act'.signers = {"seller"}
+  /\ esc[c] = "Held" /\ clk[c] < 3 /\ posted[c] = "none"
+
 EscrowDebitOK(c) ==
   /\ act'.c = c
   /\ \/ DecisionOK(c)
@@ -908,6 +957,7 @@ EscrowDebitOK(c) ==
      \/ P1 /\ act'.name = "early_accept" /\ act'.signers = {"buyer", "seller"} /\ esc[c] = "Held" /\ clk[c] < 3
      \/ /\ act'.name = "mutual_settle" /\ act'.signers = Parties /\ esc[c] \in Settleable
         /\ esc[c] = "Rejected" => escClk[c] < 1
+     \/ CancelOK(c)
      \/ act'.name = "trigger_refund" /\ esc[c] = "Rejected" /\ escClk[c] >= 1
      \/ act'.name = "reclaim" /\ esc[c] = "Held" /\ clk[c] >= 3
      \/ ~P1 /\ act'.name = "apply_default" /\ esc[c] = "Defaulted"
@@ -981,6 +1031,7 @@ StageChangeOK(c) ==
               \/ P1 /\ a = "Held" /\ s = {"buyer", "seller"} /\ clk[c] < 3
         \/ /\ a \in Settleable /\ b = "Settled" /\ n = "mutual_settle" /\ s = Parties /\ via'[c] = "mutual"
            /\ a = "Rejected" => escClk[c] < 1
+        \/ b = "Refunded" /\ CancelOK(c) /\ via'[c] = "cancel"
         \/ a = "Held" /\ b = "Refunded" /\ n = "reclaim" /\ clk[c] >= 3 /\ via'[c] = "reclaim"
         \/ a = "Delivered" /\ b = "FallbackJudging" /\ n = "trigger_fallback" /\ clk[c] >= 4 /\ via'[c] = via[c]
         \/ /\ DefaultDue(c) /\ n = "trigger_default" /\ b = (IF P1 THEN "Refunded" ELSE "Defaulted")
@@ -997,6 +1048,7 @@ StageChangeOK(c) ==
           \/ n = "mutual_settle" /\ reason'[c] = "settled" /\ decider'[c] = (IF a = "Rejected" THEN decider[c] ELSE "none")
           \/ n = "trigger_refund" /\ reason'[c] = "decided" /\ decider'[c] = decider[c]
           \/ n = "reclaim" /\ reason'[c] = "reclaimed" /\ decider'[c] = "none"
+          \/ n = "cancel" /\ reason'[c] = "cancelled" /\ decider'[c] = "none"
           \/ n \in {"trigger_default", "apply_default"} /\ reason'[c] = "defaulted" /\ decider'[c] = "none"
 
 AuthorizedSteps ==
@@ -1111,6 +1163,11 @@ W_RefundedOnEscalation == ~Some(LAMBDA c : Did("decide", "Escalated", c) /\ esc[
 W_ReleasedCarryingDelivery == ~Some(LAMBDA c : Did("decide", "Held", c) /\ esc[c] = "Released")
 \* Timeouts.
 W_Reclaimed == ~Some(LAMBDA c : Did("reclaim", "Held", c))
+\* A cancel, and one signed ahead that lands after its seller halted.
+W_Cancelled == ~Some(LAMBDA c : Did("cancel", "Held", c))
+W_CancelledAfterSellerHalted == ~Some(LAMBDA c : Did("cancel", "Held", c) /\ down = "seller")
+\* A cancel signed ahead and never submitted: the seller's delivery landed first.
+W_DeliveredOverASignedCancel == ~Some(LAMBDA c : msg[c] = CancelMsg /\ esc[c] = "Delivered")
 W_FallbackTriggered == ~Some(LAMBDA c : Did("trigger_fallback", "Delivered", c) /\ clk[c] = 4)
 W_FallbackTriggeredAfterFallbackBy == ~Some(LAMBDA c : Did("trigger_fallback", "Delivered", c) /\ clk[c] = 5)
 W_DefaultedAfterFallback == ~Some(LAMBDA c : Did("trigger_default", "FallbackJudging", c))
