@@ -74,7 +74,8 @@ contract NoAdminFuzzTest is Base {
             // T-356 (ADR-0031 §3, SC-2): PERMIT2_COLLECTOR() left with the Permit2 path; TOKEN() takes its index.
             // T-356 (ADR-0031 §7, SC-6): expireOffer( left; deliveryHashOf(bytes32) takes its index.
             // T-380 (ADR-0032): BEACON_MARGIN(), the deployment's beacon margin, an immutable set at deploy.
-            s = new string[](26);
+            // crow#1159 (ADR-0073): cancel(, which only the seller's signature opens and which pays only the buyer.
+            s = new string[](27);
             s[0] = "BEACON()";
             s[1] = "ERC3009_COLLECTOR()";
             s[2] = "ESCROW()";
@@ -101,6 +102,7 @@ contract NoAdminFuzzTest is Base {
             s[23] = "returnedOf(bytes32,bytes32)";
             s[24] = "KEY_AFTER_REJECT()";
             s[25] = "triggerRefund(";
+            s[26] = "cancel(";
         } else if (i == 1) {
             s = new string[](11);
             s[0] = "PAYMENT_INFO_TYPEHASH()";

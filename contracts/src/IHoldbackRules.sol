@@ -26,7 +26,8 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         again until `deliverBy`. Only the primary may cure, and only in Delivered: an escalation publishes the
 ///         primary's seed and fixes the appeal adjudicator's beacon round, so a delivery returned from Escalated
 ///         would be redelivered against a panel the seller can already compute (crow#982 red team). Every open stage closes into Released,
-///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement or a reclaim, and an
+///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement, a reclaim or,
+///         before any delivery was posted, the seller's cancel (ADR-0073), and an
 ///         accept or a cure that carries the delivery moves a Held deal through Delivered in the same call. A reject or
 ///         an escalation may not carry it: its seed is public once sent, so the delivery lands first. The closed stages
 ///         are final: no call changes a deal after it reaches one of them.
@@ -45,6 +46,7 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         - `deliverBy`: a delivery, a redelivery after a cure included, must land before it, and so must a cure;
 ///           from it, `reclaim` refunds a deal in Held, one whose delivery was returned included. A cure never moves
 ///           a deadline: every delivery lands before `deliverBy`, so its windows count from `deliverBy` (ADR-0062 §9).
+///           The seller's cancel must land before it too, so no second allows both a cancel and a reclaim (ADR-0073).
 ///         - `judgeBy`: the primary's deadline; from it, `triggerFallback`.
 ///         - `fallbackBy`: the fallback's deadline; from it, `triggerDefault`.
 ///         Two more follow from them:
@@ -68,7 +70,7 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         - Early accept: the price to the payout address, the fee back to the payment address.
 ///         - Mutual settlement: the seller's share to the payout address, the rest back to the payment address, and
 ///           the whole fee too unless a reject already paid it.
-///         - Reclaim and default: price + fee back to the payment address.
+///         - Reclaim, default and the seller's cancel: price + fee back to the payment address.
 ///         No address other than these two and the deciding adjudicator receives funds. The buyer's sealed content key
 ///         is emitted (`KeyReleased`) only with an accept or an early accept, which pay the seller, or in a mutual
 ///         settlement both parties signed with `releaseKey`.
@@ -81,7 +83,7 @@ interface IHoldbackRules {
     ///      delivery landed; the primary's turn. `FallbackJudging`: the primary missed `judgeBy` and someone
     ///      triggered the fallback; the fallback's turn. `Escalated`: the primary or the fallback escalated; the appeal
     ///      adjudicator's turn. `Released`: closed, the seller paid. `Refunded`: closed, the price back to the
-    ///      buyer's payment address, and the fee too on a reclaim or a default.
+    ///      buyer's payment address, and the fee too on a reclaim, a default or a cancel.
     ///      `Settled`: closed by a mutual settlement. `Rejected`: an adjudicator rejected, its fee is paid, and the price
     ///      stays held until the grace period ends (ADR-0048). It is open: the buyer may accept or both parties may
     ///      settle before the end, and from the end anyone triggers the refund. It comes last so that the other stages
@@ -101,7 +103,7 @@ interface IHoldbackRules {
     /// @notice Why a deal closed (`docs/audit/state-model.md` section 9.2). `Open` exactly while the stage is None,
     ///         Held, Delivered, FallbackJudging, Escalated or Rejected; written in the storage write that closes the deal, and
     ///         never changed after. `Decided` gives Released or Refunded, `AcceptedEarly` Released, `Settled` Settled,
-    ///         `Reclaimed` and `Defaulted` Refunded, `AcceptedAfterReject` Released. A reject whose grace period ended closes
+    ///         `Reclaimed`, `Defaulted` and `Cancelled` Refunded, `AcceptedAfterReject` Released. A reject whose grace period ended closes
     ///         as `Decided`, like a reject without one.
     enum Reason {
         Open,
@@ -110,7 +112,8 @@ interface IHoldbackRules {
         Settled,
         Reclaimed,
         Defaulted,
-        AcceptedAfterReject
+        AcceptedAfterReject,
+        Cancelled
     }
 
     /// @notice Which adjudicator accepted or rejected and received the fee: not `None` exactly when the reason is
@@ -205,7 +208,7 @@ interface IHoldbackRules {
     /// @param jobId The commitment ID.
     /// @param client The buyer (its signing address; the money went to its payment address).
     /// @param amount The amount returned, in the token's base units: the price on a reject, the fee on an early
-    ///        accept, the rest of the hold in a mutual settlement, price + fee on a reclaim or a default.
+    ///        accept, the rest of the hold in a mutual settlement, price + fee on a reclaim, a default or a cancel.
     event Refunded(bytes32 indexed jobId, address indexed client, uint256 amount);
 
     /// @notice The deciding adjudicator received the fee. Emitted only when the fee is above zero.
@@ -280,6 +283,11 @@ interface IHoldbackRules {
     /// @param keyReleased Whether the settlement released the buyer's key (`KeyReleased` follows when true).
     event MutuallySettled(bytes32 indexed id, bool keyReleased);
 
+    /// @notice The seller cancelled the deal before any delivery (ADR-0073). `Refunded` follows, with price + fee.
+    /// @param commitmentId The commitment ID.
+    /// @param cancelHash The EIP-712 struct hash of the seller's signed Cancel.
+    event Cancelled(bytes32 indexed commitmentId, bytes32 cancelHash);
+
     /// @notice Where this deal's money comes from and goes (ADR-0033): the escrow's payer and receiver. Where
     ///         another event names the buyer or the seller, it names the signing address; these two addresses hold
     ///         the money. Emitted once, at funding.
@@ -300,7 +308,7 @@ interface IHoldbackRules {
     ///         without code, ERC-1271 for an address with code (Solady's SignatureCheckerLib).
     error BadSignature();
 
-    /// @notice The step's deadline has passed: funding at or after `offerExpiresAt` or `fundBy`, a delivery or a
+    /// @notice The step's deadline has passed: funding at or after `offerExpiresAt` or `fundBy`, a delivery, a cancel or a
     ///         cure at or after `deliverBy`, a decision at or after its role's deadline, or an accept or a settlement
     ///         at or after the end of the grace period.
     error DeadlinePassed();
@@ -335,6 +343,10 @@ interface IHoldbackRules {
     ///         differ from every returned one; a fresh `submittedAt` is enough. This also stops a cure from being
     ///         applied twice.
     error DeliveryReturned();
+
+    /// @notice The seller's cancel came after a delivery was posted and returned for cure: the buyer may still accept
+    ///         that delivery, so the seller alone cannot end the deal (ADR-0073).
+    error DeliveryPosted();
 
     /// @notice A beacon margin of 0 on a chain other than the local one (chain ID 31337) (ADR-0032 §3.4): a
     ///         deploy-time check on the deployer.
@@ -465,6 +477,22 @@ interface IHoldbackRules {
     /// @param dv The delivery's field encodings.
     /// @param sellerSignature The seller's signature over the delivery's struct hash.
     function deliver(H.Terms calldata t, H.Delivery calldata dv, bytes calldata sellerSignature) external;
+
+    /// @notice Applies the seller's signed cancel (ADR-0073): the seller gives up its whole claim, and price + fee go
+    ///         back to the buyer's payment address. No adjudicator earns the fee and no key is released. It needs no
+    ///         signature from the buyer and no decision. Stage Held → Refunded, reason `Cancelled`.
+    /// @dev Allowed exactly while the seller could still make its first delivery. Anyone who holds a signed cancel may
+    ///      submit it until it expires, so a seller signs one only to submit it at once. Refuses with
+    ///      - `WrongStage` outside Held, so a cancel applies at most once and never after a delivery is under judgment,
+    ///        a reject or a close;
+    ///      - `MessageExpired` at or after the cancel's `expiresAt`;
+    ///      - `DeadlinePassed` at or after `deliverBy`, from which anyone may `reclaim`;
+    ///      - `DeliveryPosted` after a return for cure, where the buyer may still accept the returned delivery;
+    ///      - `BadSignature` when the signature is not the terms' seller's over this commitment.
+    ///      Emits `Cancelled`, then `Refunded`.
+    /// @param t The deal's settlement view.
+    /// @param m The seller's signed cancel.
+    function cancel(H.Terms calldata t, H.Cancel calldata m) external;
 
     /// @notice Applies the signed decision of the adjudicator whose turn it is: the primary in Delivered before
     ///         `judgeBy`, the fallback in FallbackJudging before `fallbackBy`, the appeal adjudicator in Escalated

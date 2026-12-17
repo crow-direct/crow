@@ -33,6 +33,8 @@ contract CureHandler is CureBase {
     uint256 public deadlineMoved;
     uint256 public staleSettled;
     uint256 public currentSettleRefused;
+    uint256 public cancelMismatch;
+    uint256 public cancelled;
     string public lastViolation;
 
     constructor() {
@@ -261,6 +263,37 @@ contract CureHandler is CureBase {
                 _flag("a settlement naming the posted delivery was refused in Held");
             }
             revert Refused();
+        }
+    }
+
+    /// ADR-0073: a cancel signed by the seller lands exactly in Held, before deliverBy, when no delivery ever landed;
+    /// then the payment address has the whole hold back. One signed by the buyer never lands.
+    function cancel(uint256 dealSeed, uint256 callerSeed, uint256 shape) external {
+        // Most deals go on, so the campaign still reaches its other rows.
+        if (shape % 4 != 0) revert Refused();
+        (uint256 i, H.Terms memory t, bytes32 id) = _pick(dealSeed);
+        IHoldbackRules.Stage before = _stage(id);
+        bool bySeller = (shape >> 8) % 4 != 0;
+        H.Cancel memory m = H.Cancel(bytes32(shape), bytes32(callerSeed), uint64(block.timestamp) + 1, "");
+        m.signature = _sign(bySeller ? SELLER_PK : BUYER_PK, hx.cancel(id, t.seller, m));
+        bool due = bySeller && before == IHoldbackRules.Stage.Held && block.timestamp < t.timing.deliverBy
+            && landed[id] == 0;
+        uint256 had = usdc.balanceOf(t.buyerPaymentAddress);
+        vm.prank(address(uint160(callerSeed | 1)));
+        (_reason, _decider) = (7, 0);
+        try rules.cancel(t, m) {
+            cancelled++;
+            (, uint256 left,) = escrow.paymentState(escrow.getHash(_pi(_t[i])));
+            if (!due || left != 0 || usdc.balanceOf(t.buyerPaymentAddress) - had != t.price + t.fee) {
+                cancelMismatch++;
+                _flag("a cancel landed outside its window, or did not return the whole hold");
+            }
+            _close(id, before);
+        } catch {
+            if (!due) revert Refused();
+            // No revert here: it would undo the count.
+            cancelMismatch++;
+            _flag("a due cancel was refused");
         }
     }
 
