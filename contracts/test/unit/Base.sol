@@ -33,6 +33,10 @@ contract TypesHarness {
         return H.earlyAcceptHash(i, b, m);
     }
 
+    function cancel(bytes32 i, address s, H.Cancel calldata m) external pure returns (bytes32) {
+        return H.cancelHash(i, s, m);
+    }
+
     function delivery(bytes32 i, H.Delivery calldata d) external pure returns (bytes32) {
         return H.deliveryHash(i, d);
     }
