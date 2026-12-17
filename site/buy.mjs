@@ -74,7 +74,10 @@ function problem(status, body) {
 	const field = body.field;
 	const wait = body.retryAfterSec;
 	if (type === "rate_limited" && Number.isSafeInteger(wait) && wait >= 0 && wait <= 86400) return `rate_limited: too many requests; try again in ${wait} s`;
-	return `${type}: ${PROBLEMS[type]}${typeof field === "string" && field.length < 80 && field.split(".").every((w) => TERM_WORDS.has(w)) ? ` (the field ${field})` : ""}`;
+	const ours = typeof field === "string" ? field.split(".").slice(0, 8) : [];
+	const cut = ours.findIndex((w) => !TERM_WORDS.has(w));
+	const known = (cut < 0 ? ours : ours.slice(0, cut)).join(".");
+	return `${type}: ${PROBLEMS[type]}${known ? ` (the field ${known})` : ""}`;
 }
 function routeOf(method, path) {
 	const bare = path.split("?")[0];
@@ -82,21 +85,18 @@ function routeOf(method, path) {
 	if (!found) throw new Error(`${method} ${bare.replace(/0x[0-9a-fA-F]{40,}|sha256:[0-9a-f]{64}/g, "{id}")}: this tool has no rule for that call, so it does not send it`);
 	return found.route;
 }
-function takeIn(route, body, who) {
-	const walk = (v, at, name, parent, inData) => {
-		if (Array.isArray(v)) return v.forEach((x) => walk(x, `${at}[]`, name, parent, inData));
-		if (v !== null && typeof v === "object") {
-			for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, k, name, inData || DATA_FIELDS.has(k));
-			return;
-		}
-		if (inData) return;
-		const rule = KINDS.find(([named]) => named(name, parent));
-		if (rule && !rule[1](v)) throw new AnswerRefused(`${route} at ${who}: the field ${at.replace(/[^A-Za-z0-9_.[\]]/g, "?").slice(0, 120)} is not ${rule[2]}, so this tool goes no further`);
+function takeIn(_route, body) {
+	const walk = (v, name, parent) => {
+		if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
+		else v.splice(i, 1);
+		else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
+		else if (fits(k, name, x)) walk(x, k, name);
+		else delete v[k];
 	};
-	walk(body, "", "", "", false);
+	walk(body, "", "");
 	return body;
 }
-var PROBLEMS, DEAL_STATES, stateName, TERM_WORDS, LINK, withoutLinks, ownValue, quoted, wordsIn, problemType, refusedBy, OPERATOR_ROUTES, SEGMENT, ROUTE_TESTS, is, either, ADDRESS$2, HEX32$1, SHA256, SIGNATURE, AMOUNT, WHOLE, NUMBER, TIME, SLUG, VERSION, TOKEN, OWN_PATH, WEB, DOTTED_WORDS, WORD, KINDS, LINKISH, DATA_FIELDS, AnswerRefused;
+var PROBLEMS, DEAL_STATES, stateName, TERM_WORDS, LINK, withoutLinks, ownValue, quoted, wordsIn, problemType, refusedBy, OPERATOR_ROUTES, SEGMENT, ROUTE_TESTS, is, either, ADDRESS$2, HEX32$1, SHA256, SIGNATURE, AMOUNT, WHOLE, NUMBER, TIME, SLUG, VERSION, TOKEN, OWN_PATH, WEB, DOTTED_WORDS, WORD, KINDS, LINKISH, DATA_FIELDS, fits;
 var init_answers = __esmMin((() => {
 	init_plain();
 	PROBLEMS = Object.freeze({
@@ -228,8 +228,8 @@ var init_answers = __esmMin((() => {
 	NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
 	TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 	SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-	VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
-	TOKEN = either(ADDRESS$2, is(/^[A-Za-z][A-Za-z0-9]{0,15}$/));
+	VERSION = (v) => typeof v === "string" && /^\S{1,64}$/.test(v) && !LINKISH(v);
+	TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
 	OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 	WEB = (v) => {
 		if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -240,7 +240,7 @@ var init_answers = __esmMin((() => {
 		}
 	};
 	DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
-	WORD = (v) => typeof v === "string" && v.length <= 60 && /^[A-Za-z][A-Za-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
+	WORD = (v) => typeof v === "string" && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w) || w.includes("_")));
 	KINDS = [
 		[
 			(_n, p) => p === "signatures",
@@ -335,7 +335,7 @@ var init_answers = __esmMin((() => {
 		],
 		[
 			(n) => ["amount", "value"].includes(n),
-			(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+			(v) => AMOUNT(v) || HEX32$1(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
 			"an amount"
 		],
 		[
@@ -365,7 +365,7 @@ var init_answers = __esmMin((() => {
 			"a number"
 		],
 		[
-			(n) => /[a-z](At|By)$/.test(n) && n !== "appliesAt" || n === "settlementTime",
+			(n) => /[a-z](At|By)$/.test(n) && !["appliesAt", "operatedBy"].includes(n) || n === "settlementTime",
 			(v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v),
 			"a time"
 		],
@@ -390,7 +390,7 @@ var init_answers = __esmMin((() => {
 				"method",
 				"appliesAt"
 			].includes(n),
-			(v) => v === null || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
+			(v) => v === null || NUMBER(v) || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
 			"one of the words this tool knows"
 		],
 		[
@@ -471,7 +471,11 @@ var init_answers = __esmMin((() => {
 		"scores",
 		"panel"
 	]);
-	AnswerRefused = class extends Error {};
+	fits = (name, parent, v) => {
+		if (DATA_FIELDS.has(name) || v !== null && typeof v === "object") return true;
+		const rule = KINDS.find(([named]) => named(name, parent));
+		return !rule || rule[1](v);
+	};
 }));
 
 // examples/voice.ts
@@ -502,7 +506,6 @@ var init_voice = __esmMin((() => {
 	OWN = /* @__PURE__ */ new Set([
 		"Error",
 		"Advice",
-		"AnswerRefused",
 		"Failed",
 		"FaucetLimited",
 		"FilesNotAdded",
@@ -2883,7 +2886,7 @@ var init_agent = __esmMin((() => {
 			const at = `${method} ${path.split("?")[0]}`, who = new URL(String(api)).host;
 			if (!res.ok) throw refusedBy(who, at, res.status, out);
 			if (out === void 0 || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
-			return takeIn(route, out, who);
+			return takeIn(route, out);
 		}
 		sources() {
 			const byOrigin = /* @__PURE__ */ new Map();
@@ -3525,7 +3528,7 @@ async function get(api, path, refused, authorization) {
 	try {
 		return {
 			status: res.status,
-			body: res.ok ? takeIn(routeOf("GET", path), await res.json(), new URL(api).host) : null
+			body: res.ok ? takeIn(routeOf("GET", path), await res.json()) : null
 		};
 	} catch {
 		refused?.push(`${path.split("?")[0]} answered ${res.status} with a body that is not JSON`);
@@ -4731,21 +4734,17 @@ var init_buyer_signer = __esmMin((() => {
 			this.#saved.commitmentId = id;
 		}
 		async #answers(sources, path) {
-			const refused = [];
-			const answered = (await Promise.all(sources.map(async (api) => {
+			return (await Promise.all(sources.map(async (api) => {
 				try {
 					const res = await fetch(`${api}${path}`, { signal: AbortSignal.timeout(15e3) });
 					return res.ok ? {
 						api,
-						body: takeIn(routeOf("GET", path), await res.json(), new URL(api).host)
+						body: takeIn(routeOf("GET", path), await res.json())
 					} : null;
-				} catch (e) {
-					if (e instanceof AnswerRefused) refused.push(e);
+				} catch {
 					return null;
 				}
 			}))).filter((a) => a !== null);
-			if (answered.length === 0 && refused.length > 0) throw refused[0];
-			return answered;
 		}
 		async #agreed(sources, path, pick, again = false, all = false) {
 			const answers = await this.#answers(sources, path);
@@ -4811,7 +4810,7 @@ var init_buyer_signer = __esmMin((() => {
 			}
 			if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
 			const q = await res.json().catch(() => null);
-			if (res.ok && q !== null) takeIn("quote", q, u.host);
+			if (res.ok && q !== null) takeIn("quote", q);
 			if (!res.ok || q === null) {
 				const words = theirWords(`The seller at ${u.host}`, q?.detail);
 				if (words) this.#log(words);
@@ -4875,7 +4874,7 @@ var init_buyer_signer = __esmMin((() => {
 				body: JSON.stringify(body)
 			});
 			const out = await res.json().catch(() => null);
-			if (res.ok && out !== null) takeIn("POST /v1/faucet", out, new URL(agent.operators[0]).host);
+			if (res.ok && out !== null) takeIn("POST /v1/faucet", out);
 			if (res.status === 429) {
 				const header = res.headers.get("retry-after") ?? "", sec = /^[0-9]{1,9}$/.test(header) ? Number(header) : Number.isSafeInteger(out?.retryAfterSec) && out.retryAfterSec >= 0 ? out.retryAfterSec : null;
 				throw new FaucetLimited(sec);
@@ -5040,7 +5039,7 @@ var init_buyer_signer = __esmMin((() => {
 					if (!res.ok) throw new Error(`the seller's defaults at ${new URL(given).origin}${new URL(given).pathname.slice(0, 120)} answered ${res.status}`);
 					given = takeIn("defaults", await res.json().catch(() => {
 						throw new Error(`the seller's defaults at ${new URL(String(options.defaults)).host} are not JSON`);
-					}), new URL(given).host);
+					}));
 				}
 				defaults = fillWith(defaultsOf(given), this.#saved.scope);
 			}

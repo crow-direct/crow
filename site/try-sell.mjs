@@ -2522,7 +2522,10 @@ function problem(status, body) {
 	const field = body.field;
 	const wait = body.retryAfterSec;
 	if (type === "rate_limited" && Number.isSafeInteger(wait) && wait >= 0 && wait <= 86400) return `rate_limited: too many requests; try again in ${wait} s`;
-	return `${type}: ${PROBLEMS[type]}${typeof field === "string" && field.length < 80 && field.split(".").every((w) => TERM_WORDS.has(w)) ? ` (the field ${field})` : ""}`;
+	const ours = typeof field === "string" ? field.split(".").slice(0, 8) : [];
+	const cut = ours.findIndex((w) => !TERM_WORDS.has(w));
+	const known = (cut < 0 ? ours : ours.slice(0, cut)).join(".");
+	return `${type}: ${PROBLEMS[type]}${known ? ` (the field ${known})` : ""}`;
 }
 const refusedBy = (who, call, status, body) => withWords(/* @__PURE__ */ new Error(`${call}: ${problem(status, body)}`), theirWords(who, body?.detail));
 const OPERATOR_ROUTES = [
@@ -2596,8 +2599,8 @@ const WHOLE = (v) => typeof v === "number" && Number.isSafeInteger(v) || is(/^-?
 const NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
 const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
-const TOKEN = either(ADDRESS$1, is(/^[A-Za-z][A-Za-z0-9]{0,15}$/));
+const VERSION = (v) => typeof v === "string" && /^\S{1,64}$/.test(v) && !LINKISH(v);
+const TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
 const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 const WEB = (v) => {
 	if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -2608,7 +2611,7 @@ const WEB = (v) => {
 	}
 };
 const DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
-const WORD = (v) => typeof v === "string" && v.length <= 60 && /^[A-Za-z][A-Za-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
+const WORD = (v) => typeof v === "string" && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w) || w.includes("_")));
 const KINDS = [
 	[
 		(_n, p) => p === "signatures",
@@ -2703,7 +2706,7 @@ const KINDS = [
 	],
 	[
 		(n) => ["amount", "value"].includes(n),
-		(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+		(v) => AMOUNT(v) || HEX32$1(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
 		"an amount"
 	],
 	[
@@ -2733,7 +2736,7 @@ const KINDS = [
 		"a number"
 	],
 	[
-		(n) => /[a-z](At|By)$/.test(n) && n !== "appliesAt" || n === "settlementTime",
+		(n) => /[a-z](At|By)$/.test(n) && !["appliesAt", "operatedBy"].includes(n) || n === "settlementTime",
 		(v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v),
 		"a time"
 	],
@@ -2758,7 +2761,7 @@ const KINDS = [
 			"method",
 			"appliesAt"
 		].includes(n),
-		(v) => v === null || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
+		(v) => v === null || NUMBER(v) || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
 		"one of the words this tool knows"
 	],
 	[
@@ -2839,19 +2842,20 @@ const DATA_FIELDS = /* @__PURE__ */ new Set([
 	"scores",
 	"panel"
 ]);
-var AnswerRefused = class extends Error {};
-function takeIn(route, body, who) {
-	const walk = (v, at, name, parent, inData) => {
-		if (Array.isArray(v)) return v.forEach((x) => walk(x, `${at}[]`, name, parent, inData));
-		if (v !== null && typeof v === "object") {
-			for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, k, name, inData || DATA_FIELDS.has(k));
-			return;
-		}
-		if (inData) return;
-		const rule = KINDS.find(([named]) => named(name, parent));
-		if (rule && !rule[1](v)) throw new AnswerRefused(`${route} at ${who}: the field ${at.replace(/[^A-Za-z0-9_.[\]]/g, "?").slice(0, 120)} is not ${rule[2]}, so this tool goes no further`);
+const fits = (name, parent, v) => {
+	if (DATA_FIELDS.has(name) || v !== null && typeof v === "object") return true;
+	const rule = KINDS.find(([named]) => named(name, parent));
+	return !rule || rule[1](v);
+};
+function takeIn(_route, body) {
+	const walk = (v, name, parent) => {
+		if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
+		else v.splice(i, 1);
+		else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
+		else if (fits(k, name, x)) walk(x, k, name);
+		else delete v[k];
 	};
-	walk(body, "", "", "", false);
+	walk(body, "", "");
 	return body;
 }
 
@@ -2859,7 +2863,6 @@ function takeIn(route, body, who) {
 const OWN = /* @__PURE__ */ new Set([
 	"Error",
 	"Advice",
-	"AnswerRefused",
 	"Failed",
 	"FaucetLimited",
 	"FilesNotAdded",
@@ -11504,7 +11507,7 @@ var Agent = class Agent {
 		const at = `${method} ${path.split("?")[0]}`, who = new URL(String(api)).host;
 		if (!res.ok) throw refusedBy(who, at, res.status, out);
 		if (out === void 0 || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
-		return takeIn(route, out, who);
+		return takeIn(route, out);
 	}
 	sources() {
 		const byOrigin = /* @__PURE__ */ new Map();
@@ -12083,7 +12086,7 @@ async function fromParty(url, init = {}, route = "card") {
 	if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ", and not with JSON" : ""}`), words);
 	return {
 		status: res.status,
-		body: takeIn(route, body, new URL(url).host)
+		body: takeIn(route, body)
 	};
 }
 async function until(agent, id, states, timeoutMs, everyMs = 1e3) {
@@ -12907,7 +12910,7 @@ await run(async () => {
 		signal: AbortSignal.timeout(15e3)
 	});
 	const answer = await posted.json().catch(() => null);
-	if (posted.ok && answer !== null) takeIn("intake", answer, new URL(card.intake.api).host);
+	if (posted.ok && answer !== null) takeIn("intake", answer);
 	if (posted.status !== 202 && posted.status !== 200) throw withWords(/* @__PURE__ */ new Error(`the test buyer refused the offer (status ${posted.status})`), theirWords(new URL(card.intake.api).host, [answer?.error, answer?.rule && `rule ${answer.rule}`].filter(Boolean).join(", ")));
 	say("the test buyer took the offer: it agrees and funds once the adjudicator accepts");
 	at("held");

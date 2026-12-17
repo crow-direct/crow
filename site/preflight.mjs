@@ -125,6 +125,8 @@ const PROBLEMS = Object.freeze({
 	not_implemented: "this route is planned, not built"
 });
 const TERM_WORDS = new Set("acceptance accepts adjudication adjudicator adjudicators amount appealWindowSec buyer checks clubId commitment commitmentId createdAt deliverBy deliverable delivery disclosure disclosures expiresAt fallback fallbackBy fee fundBy judgeBy level limits max maxAdjudicationFee maxCreatedAheadSec maxDeliverWithinSec maxJudgingSec maxPrice min minFundingLeftSec nonce offerExpiresAt payouts perClientPerHour perClientPerMinute perDay perSellerOpen perSellerPerDay perSellerPerHour policyHash policyId price primary registryHash remedy requiredAtLeast rubric seller settlement signature signatures template terms timing token types windows".split(" "));
+const quoted = /* @__PURE__ */ new WeakMap();
+const wordsIn = (e) => typeof e === "object" && e !== null ? quoted.get(e) ?? null : null;
 const OPERATOR_ROUTES = [
 	"GET /.well-known/holdback.json",
 	"GET /v1/status",
@@ -190,8 +192,8 @@ const WHOLE = (v) => typeof v === "number" && Number.isSafeInteger(v) || is(/^-?
 const NUMBER = (v) => typeof v === "number" && Number.isFinite(v);
 const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
-const TOKEN = either(ADDRESS, is(/^[A-Za-z][A-Za-z0-9]{0,15}$/));
+const VERSION = (v) => typeof v === "string" && /^\S{1,64}$/.test(v) && !LINKISH(v);
+const TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
 const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 const WEB = (v) => {
 	if (typeof v !== "string" || v.length > 2e3 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -202,7 +204,7 @@ const WEB = (v) => {
 	}
 };
 const DOTTED_WORDS = new Set("acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn".split(" "));
-const WORD = (v) => typeof v === "string" && v.length <= 60 && /^[A-Za-z][A-Za-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w)));
+const WORD = (v) => typeof v === "string" && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes(".") || v.split(".").every((w) => DOTTED_WORDS.has(w) || w.includes("_")));
 const KINDS = [
 	[
 		(_n, p) => p === "signatures",
@@ -297,7 +299,7 @@ const KINDS = [
 	],
 	[
 		(n) => ["amount", "value"].includes(n),
-		(v) => AMOUNT(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+		(v) => AMOUNT(v) || HEX32(v) || typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
 		"an amount"
 	],
 	[
@@ -327,7 +329,7 @@ const KINDS = [
 		"a number"
 	],
 	[
-		(n) => /[a-z](At|By)$/.test(n) && n !== "appliesAt" || n === "settlementTime",
+		(n) => /[a-z](At|By)$/.test(n) && !["appliesAt", "operatedBy"].includes(n) || n === "settlementTime",
 		(v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v),
 		"a time"
 	],
@@ -352,7 +354,7 @@ const KINDS = [
 			"method",
 			"appliesAt"
 		].includes(n),
-		(v) => v === null || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
+		(v) => v === null || NUMBER(v) || WORD(v) || WEB(typeof v === "string" ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, "x") : v),
 		"one of the words this tool knows"
 	],
 	[
@@ -433,20 +435,74 @@ const DATA_FIELDS = /* @__PURE__ */ new Set([
 	"scores",
 	"panel"
 ]);
-var AnswerRefused = class extends Error {};
-function takeIn(route, body, who) {
-	const walk = (v, at, name, parent, inData) => {
-		if (Array.isArray(v)) return v.forEach((x) => walk(x, `${at}[]`, name, parent, inData));
-		if (v !== null && typeof v === "object") {
-			for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, k, name, inData || DATA_FIELDS.has(k));
-			return;
-		}
-		if (inData) return;
-		const rule = KINDS.find(([named]) => named(name, parent));
-		if (rule && !rule[1](v)) throw new AnswerRefused(`${route} at ${who}: the field ${at.replace(/[^A-Za-z0-9_.[\]]/g, "?").slice(0, 120)} is not ${rule[2]}, so this tool goes no further`);
+const fits = (name, parent, v) => {
+	if (DATA_FIELDS.has(name) || v !== null && typeof v === "object") return true;
+	const rule = KINDS.find(([named]) => named(name, parent));
+	return !rule || rule[1](v);
+};
+function takeIn(_route, body) {
+	const walk = (v, name, parent) => {
+		if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
+		else v.splice(i, 1);
+		else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
+		else if (fits(k, name, x)) walk(x, k, name);
+		else delete v[k];
 	};
-	walk(body, "", "", "", false);
+	walk(body, "", "");
 	return body;
+}
+
+// examples/voice.ts
+const OWN = /* @__PURE__ */ new Set([
+	"Error",
+	"Advice",
+	"Failed",
+	"FaucetLimited",
+	"FilesNotAdded",
+	"LockHeld",
+	"MappingError",
+	"NoAnswer",
+	"QuoteBusy",
+	"QuoteFailed",
+	"QuoteRefused",
+	"Refusal",
+	"Refused",
+	"ReportNotConverted",
+	"RevocationUnreadable",
+	"SaltNotAdded",
+	"Stop",
+	"Unavailable",
+	"UsageError",
+	"Waits",
+	"WrongCall",
+	"WrongScope",
+	"WrongWorkspace"
+]);
+const nameOf = (e) => String(e?.constructor?.name ?? "").replace(/\$\d+$/, "");
+const isOwn = (e) => e instanceof Error && OWN.has(nameOf(e));
+function told(e) {
+	if (isOwn(e)) return e.message;
+	const code = e?.cause?.code;
+	if (e instanceof TypeError && e.message === "fetch failed") return `no answer${typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? ` (${code})` : ""}`;
+	const name = nameOf(e);
+	return `an unexpected fault in this tool${/^[A-Za-z]{1,40}$/.test(name) ? ` (${name})` : ""}; nothing more was sent`;
+}
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu;
+const visible = (text) => text.replace(UNSEEN, (c) => [...Array(c.length).keys()].map((i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""));
+let installed = false;
+function oneVoice(program) {
+	if (installed) return;
+	installed = true;
+	for (const stream of [process.stdout, process.stderr]) {
+		const write = stream.write.bind(stream);
+		stream.write = ((chunk, ...rest) => write(typeof chunk === "string" ? visible(chunk) : chunk instanceof Uint8Array ? visible(Buffer.from(chunk).toString("utf8")) : chunk, ...rest));
+	}
+	const stop = (e) => {
+		const words = wordsIn(e);
+		process.stderr.write(`${words ? `${words}\n` : ""}${program}: ${told(e)}\n`, () => process.exit(1));
+	};
+	process.on("uncaughtException", stop);
+	process.on("unhandledRejection", stop);
 }
 
 // examples/preflight.ts
@@ -512,13 +568,9 @@ async function get(f, now, url, route) {
 		return {
 			ok: true,
 			ms: Math.max(0, Math.round(now() - t)),
-			body: takeIn(route, await r.json(), new URL(url).host)
+			body: takeIn(route, await r.json())
 		};
 	} catch (e) {
-		if (e instanceof AnswerRefused) return {
-			ok: false,
-			why: `answered with a field this tool does not take (${e.message})`
-		};
 		const name = e?.name;
 		return {
 			ok: false,
@@ -610,6 +662,7 @@ const USAGE = [
 	"exit: 0 nothing failed; 1 a check failed (its line says what to do); 2 bad usage"
 ];
 if (isMain(import.meta.url, "preflight")) {
+	oneVoice("preflight.mjs");
 	const args = process.argv.slice(2);
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(USAGE.join("\n"));
