@@ -1,4 +1,5 @@
-import { closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalKeccak } from '@holdback/core';
@@ -41,6 +42,8 @@ export function readFileTerms(path: string): FileTerms {
   } catch (e) {
     throw e instanceof Stop ? e : new Stop(`${plain(path)} is not a JSON file`);
   }
+  const hashed = isRecord(terms) ? ['prunedTerms', 'privateTerms'].find((k) => terms[k] !== undefined) : undefined;
+  if (hashed) throw new Stop(`${plain(path)} holds hashes of the terms (${hashed}), so its text cannot be trusted: the hashes could belong to other terms. Use the terms you signed, or the deal's ID`);
   const acceptance = isRecord(terms) ? terms['acceptance'] : undefined;
   const deliverable = isRecord(terms) ? terms['deliverable'] : undefined;
   const timing = isRecord(terms) ? terms['timing'] : undefined;
@@ -94,18 +97,25 @@ export function realOf(path: string): string {
   return realpathSync.native(path);
 }
 
-export const partOf = (path: string) => `${path}.part-`;
+const partOf = (path: string) => `${path}.part-`;
+
+export function newPart(path: string): string {
+  const part = `${partOf(path)}${randomBytes(16).toString('hex')}`;
+  mkdirSync(part, { mode: 0o700 });
+  return part;
+}
 
 export function sweepParts(path: string): void {
   const parent = dirname(path);
   if (kindAt(parent) !== 'folder') return;
   const stem = partOf(basename(path));
   for (const name of readdirSync(parent)) {
-    if (name.startsWith(stem) && /^[A-Za-z0-9]{6}$/.test(name.slice(stem.length)) && kindAt(join(parent, name)) === 'folder') rmSync(join(parent, name), { recursive: true });
+    if (name.startsWith(stem) && /^[0-9a-f]{32}$/.test(name.slice(stem.length)) && kindAt(join(parent, name)) === 'folder') rmSync(join(parent, name), { recursive: true });
   }
 }
 
 export function runsHere(metaUrl: string): boolean {
+  if (Object.hasOwn(globalThis, 'crowEntry')) return false;
   const script = process.argv[1];
   return Boolean(script) && kindAt(script!) !== 'none' && realpathSync.native(script!) === realpathSync.native(fileURLToPath(metaUrl));
 }

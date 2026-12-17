@@ -48,6 +48,13 @@ export function linksFor(names: string, folder: string, s: Signer): string[] {
   return pieces.map((hex) => presign('PUT', `${folder}${hex}`, { 'x-amz-checksum-sha256': Buffer.from(hex, 'hex').toString('base64') }, s));
 }
 
+export function signerIn(env: Record<string, string | undefined>, hours = '24', region = 'auto'): Signer {
+  if (!/^[1-9]\d{0,2}$/.test(hours) || Number(hours) > 168 || !/^[a-z0-9-]+$/.test(region)) throw new Stop('--hours is a whole number from 1 to 168, and --region is a region name');
+  const [keyId, secret] = [env['HOLDBACK_STORE_KEY_ID'], env['HOLDBACK_STORE_SECRET']];
+  if (!keyId || !secret) throw new Stop("set HOLDBACK_STORE_KEY_ID and HOLDBACK_STORE_SECRET in the environment: the bucket's own access key, which its owner makes at the storage provider");
+  return { keyId, secret, region, at: new Date(), expiresSec: Number(hours) * 3600 };
+}
+
 export function main(argv: readonly string[], env: Record<string, string | undefined> = process.env): number {
   const me = command('upload-links', import.meta.url);
   const asked = helpAsked(argv);
@@ -63,10 +70,8 @@ export function main(argv: readonly string[], env: Record<string, string | undef
     return asked ?? 2;
   }
   try {
-    if (!/^[1-9]\d{0,2}$/.test(hours) || Number(hours) > 168 || !/^[a-z0-9-]+$/.test(region)) throw new Stop('--hours is a whole number from 1 to 168, and --region is a region name');
-    const [keyId, secret] = [env['HOLDBACK_STORE_KEY_ID'], env['HOLDBACK_STORE_SECRET']];
-    if (!keyId || !secret) throw new Stop('set HOLDBACK_STORE_KEY_ID and HOLDBACK_STORE_SECRET in the environment');
-    console.log(linksFor(textOf(args[0]!), args[1]!, { keyId, secret, region, at: new Date(), expiresSec: Number(hours) * 3600 }).join('\n'));
+    const signer = signerIn(env, hours, region);
+    console.log(linksFor(textOf(args[0]!), args[1]!, signer).join('\n'));
     return 0;
   } catch (e) {
     console.error(`${me}: ${e instanceof Stop ? e.message : `could not run (${plain(e instanceof Error ? e.name : 'error')})`}`);

@@ -14,7 +14,7 @@ export async function lockedStore() {
     held: new Map<string, Buffer>(),
     puts: [] as string[],
     failPuts: 0,
-    grant: 's3cret',
+    grant: 's3cret' as string | null,
     get: null as ((path: string, res: ServerResponse) => boolean) | null,
     local: '',
     fetch: ((input: string, init?: RequestInit) => fetch(input.replace(HOST, s.local), init)) as typeof fetch,
@@ -42,7 +42,7 @@ export async function lockedStore() {
     for await (const c of req) chunks.push(c as Buffer);
     const body = Buffer.concat(chunks);
     s.puts.push(url.pathname);
-    if (url.searchParams.get('grant') !== `${s.grant}-${url.pathname.slice(-64, -56)}`) return answer(403);
+    if (s.grant === null ? !url.searchParams.has('X-Amz-Signature') || req.headers['x-amz-checksum-sha256'] !== Buffer.from(url.pathname.slice(-64), 'hex').toString('base64') : url.searchParams.get('grant') !== `${s.grant}-${url.pathname.slice(-64, -56)}`) return answer(403);
     if (s.failPuts > 0) return (s.failPuts--, answer(503));
     if (s.held.has(url.pathname)) return answer(409);
     if (createHash('sha256').update(body).digest('hex') !== url.pathname.slice(-64)) return answer(400);
