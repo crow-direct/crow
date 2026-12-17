@@ -3,6 +3,7 @@ Description=Crow: heartbeat of this machine's services
 
 [Service]
 Type=oneshot
+TimeoutStartSec=90
 CapabilityBoundingSet=
 AmbientCapabilities=
 NoNewPrivileges=true

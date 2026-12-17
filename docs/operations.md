@@ -263,10 +263,11 @@ On Base, a newest block older than 60 s in real time is a problem; on Ethereum S
 
 The heartbeat on the always-on server reads both API servers' discovery every 2 minutes and posts to `#alerts` (crow#1333; the rules and times: `infra/host/README.md`, "The live service"). While the service is down, a delivery that is due can miss its deadline, and the buyer is then refunded.
 
-1. **See it yourself:** `curl -i https://api.crow.direct/.well-known/holdback.json`, then the same on `api2`. If both answer, the fault may lie between the always-on server and Cloudflare.
-2. **Both fail:** the two servers share one Durable Object, so one fault stops both. Read https://www.cloudflarestatus.com and the newest deploy record. If the failure began with a deploy, roll both Workers back ("To roll back by hand", above). Otherwise read the World's errors ("Telemetry", below).
-3. **One fails:** look at that Worker, its Custom Domain and its last deploy.
-4. **The servers disagree:** one Worker was deployed or rolled back without the other. Compare `demo.build.commit` and `domain` in both answers, then deploy or roll back both together.
+1. **First, look for a planned stop.** Run `curl -i https://api.crow.direct/.well-known/holdback.json`, then the same on `api2`. If an answer is a 503 with the title "Stopped for recovery", a person has stopped the service to restore its stored data. **Do not roll back, deploy or restart anything:** each of these can start the service in the middle of the restore. Ask whoever runs the recovery, and skip the steps below. The all-clear comes by itself when the service answers again. Only a build with crow#1338 gives this answer. An older build never does.
+2. **Both answer normally:** the fault may lie between the always-on server and Cloudflare, or it is over.
+3. **Both fail, with no such title:** the two servers share one Durable Object, so one fault stops both. Read https://www.cloudflarestatus.com and the newest deploy record. If the failure began with a deploy, roll both Workers back ("To roll back by hand", above). Otherwise read the World's errors ("Telemetry", below).
+4. **One fails:** look at that Worker, its Custom Domain and its last deploy.
+5. **The servers disagree:** one Worker was deployed or rolled back without the other. Compare `demo.build.commit` and `domain` in both answers, then deploy or roll back both together.
 
 A rollback by hand waits for Rafa, like a deploy.
 

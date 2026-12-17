@@ -61,6 +61,7 @@
     "everyMinutes": 2,
     "failChecks": 3,
     "backChecks": 2,
-    "disagreeMinutes": 30
+    "disagreeMinutes": 30,
+    "calmMinutes": 60
   }
 }
