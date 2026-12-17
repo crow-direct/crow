@@ -91,7 +91,7 @@ export const OPERATOR_ROUTES: readonly string[] = [
 ];
 export const PARTY_ROUTES: readonly string[] = ['quote', 'defaults', 'card', 'intake', 'status', 'releases', 'signer', 'store'];
 const SEGMENT = /\{[A-Za-z]+\}/g;
-const ROUTE_TESTS = OPERATOR_ROUTES.map((r) => { const [method, path] = r.split(' ') as [string, string]; return { route: r, method, test: new RegExp(`^${path.replace(/\./g, '\\.').replace(SEGMENT, '[A-Za-z0-9:_.-]{1,200}')}$`) }; });
+const ROUTE_TESTS = OPERATOR_ROUTES.map((r) => { const [method, path] = r.split(' ') as [string, string]; return { route: r, method, test: new RegExp(`^${path.split(SEGMENT).map((part) => part.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')).join('[A-Za-z0-9:_.-]{1,200}')}$`) }; });
 export function routeOf(method: string, path: string): string {
   const bare = path.split('?')[0]!;
   const found = ROUTE_TESTS.find((r) => r.method === method && r.test.test(bare));
