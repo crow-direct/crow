@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkout, finishDeploy, liveVersion, recordLine, rollback, sh } from './deploy-lib.mjs';
+import { checkout, finishDeploy, liveVersion, recordLine, rollback, ROLLBACK_CODE_UPDATE, sh } from './deploy-lib.mjs';
 
 export const CHECK_TIMEOUT_MS = 120_000;
 export const POLL_MS = 5_000;
@@ -142,7 +142,7 @@ export async function deploy({ args, sh, probe, sleep, now, log, error }) {
     if (uploaded && before !== null && current !== before) {
       version ??= current ?? 'unknown';
       rolledBack = await rollback(app.worker, before, `${command} failed a check`, sh);
-      if (!rolledBack) error(`ROLLBACK FAILED for ${app.worker}. Run: pnpm exec wrangler rollback ${before} --name ${app.worker}`);
+      if (!rolledBack) error(`ROLLBACK FAILED for ${app.worker}. Run: pnpm exec wrangler rollback ${before} --name ${app.worker} ${ROLLBACK_CODE_UPDATE.join(' ')}`);
     }
   }
   log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: app.title, startedAt, commit, branch, failure, workers: [{ name: app.worker, version, before, rolledBack }] })}\n`);
