@@ -2644,7 +2644,9 @@ const KINDS = [
 			"payee",
 			"sellerAddress",
 			"buyerAddress",
-			"audience"
+			"audience",
+			"sender",
+			"backer"
 		].includes(n),
 		ADDRESS$1,
 		"an address"
@@ -2674,7 +2676,8 @@ const KINDS = [
 			"acceptanceId",
 			"workId",
 			"requestId",
-			"dealHash"
+			"dealHash",
+			"tx"
 		].includes(n),
 		(v) => v === null || HEX32$1(v),
 		"a 32-byte hash"
@@ -2727,7 +2730,9 @@ const KINDS = [
 			"maxAttempts",
 			"maxWorkBytes",
 			"round",
-			"index"
+			"index",
+			"block",
+			"gasUsed"
 		].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n),
 		(v) => WHOLE(v) || NUMBER(v),
 		"a number"

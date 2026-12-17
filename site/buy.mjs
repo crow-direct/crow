@@ -276,7 +276,9 @@ var init_answers = __esmMin((() => {
 				"payee",
 				"sellerAddress",
 				"buyerAddress",
-				"audience"
+				"audience",
+				"sender",
+				"backer"
 			].includes(n),
 			ADDRESS$2,
 			"an address"
@@ -306,7 +308,8 @@ var init_answers = __esmMin((() => {
 				"acceptanceId",
 				"workId",
 				"requestId",
-				"dealHash"
+				"dealHash",
+				"tx"
 			].includes(n),
 			(v) => v === null || HEX32$1(v),
 			"a 32-byte hash"
@@ -359,7 +362,9 @@ var init_answers = __esmMin((() => {
 				"maxAttempts",
 				"maxWorkBytes",
 				"round",
-				"index"
+				"index",
+				"block",
+				"gasUsed"
 			].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n),
 			(v) => WHOLE(v) || NUMBER(v),
 			"a number"

@@ -130,6 +130,7 @@ const withoutLinks = (text) => text.replace(LINK, (found) => {
 	const input = /^(scope|options)\.([A-Za-z][A-Za-z0-9_]{0,39})$/.exec(found);
 	return input ? `${input[1]} field ${input[2]}` : "[link removed]";
 });
+const ownWord = (v, max = 60) => typeof v === "string" && v.length <= max && /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/.test(v) && !/\.[A-Za-z]{2,}/.test(v) ? v : "?";
 function theirWords(who, said) {
 	const words = typeof said === "string" ? quotedWords(withoutLinks(said.slice(0, 1600).normalize("NFKC").replace(/\p{Cc}/gu, " ").replace(/[\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu, "")), 300) : void 0;
 	return words === void 0 ? null : `${who} sent these words, which nobody has checked: "${words.replace(/["“”]/g, "'")}"`;
@@ -272,7 +273,9 @@ const KINDS = [
 			"payee",
 			"sellerAddress",
 			"buyerAddress",
-			"audience"
+			"audience",
+			"sender",
+			"backer"
 		].includes(n),
 		ADDRESS$1,
 		"an address"
@@ -302,7 +305,8 @@ const KINDS = [
 			"acceptanceId",
 			"workId",
 			"requestId",
-			"dealHash"
+			"dealHash",
+			"tx"
 		].includes(n),
 		(v) => v === null || HEX32$1(v),
 		"a 32-byte hash"
@@ -355,7 +359,9 @@ const KINDS = [
 			"maxAttempts",
 			"maxWorkBytes",
 			"round",
-			"index"
+			"index",
+			"block",
+			"gasUsed"
 		].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n),
 		(v) => WHOLE(v) || NUMBER(v),
 		"a number"
@@ -12378,7 +12384,7 @@ await run(async () => {
 	at("outcome");
 	try {
 		const j = inOwnNames(await buyer.readJudgment(id), terms);
-		const members = (j.panel?.members ?? []).map((m) => `${plain(m.model ?? m.modelId ?? "judge", 60)} ${plain(m.verdict?.overall, 10)}`);
+		const members = (j.panel?.members ?? []).map((m) => `${ownWord(m.model ?? m.modelId ?? "judge")} ${ownWord(m.verdict?.overall, 10)}`);
 		say(`${done.escrowState}: checks ${j.deterministic.map((c) => `${plain(c.checkId, 40)} ${c.passed ? "pass" : "FAIL"}`).join(", ")}; panel ${members.join(", ") || "none recorded"}; decision ${plain(j.aggregate?.decision, 20)}`);
 	} catch {
 		say(`${done.escrowState}: no judgment record served`);
