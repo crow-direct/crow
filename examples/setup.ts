@@ -22,7 +22,7 @@ import { checkCardFile, checkPublished, otherOriginsOf, type OwnWorker } from '.
 import { privateKeyToAccount } from 'viem/accounts';
 import { startWorkApi, WORK_CREDENTIAL_ENV, workFor, workPath } from './setup-work-api.ts';
 import { addressOf, FILES, formsOf, holdingAddressOf, locked, pinnedReader, readKey, readState, realPath, seller, writeState, writeWhole, type Call, type FirstDeal, type J, type State } from './setup-seller.ts';
-import { commitmentIdOf, jcs } from './verify.ts';
+import { commitmentIdOf, jcs, servedTerms } from './verify.ts';
 
 const plain = (s: unknown, max = 300) => plainLine(String(s ?? '')).slice(0, max);
 
@@ -437,11 +437,10 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
     if (ended === undefined && now.every((s) => ['Offered', 'AcceptedByAdjudicator'].includes(s))) {
       const served = await reader.trusted<J>(`/v1/commitments/${id}/terms`);
-      const servedId = served.id;
-      const terms = Object.fromEntries(Object.entries(served).filter(([k]) => k !== 'id' && k !== 'signatures')) as J;
+      const { id: servedId, terms, signed } = servedTerms(served);
       const lc = (v: unknown) => String(v).toLowerCase();
       const expected: Array<[string, unknown, unknown]> = [
-        ['commitment ID', commitmentIdOf(terms), id], ['served ID', lc(servedId), id],
+        ['commitment ID', commitmentIdOf(signed), id], ['served ID', lc(servedId), id],
         ['payout address', lc(terms.sellerPayoutAddress), payout.address],
         ['seller', lc(terms.seller), addressOf(dealKeyOf(key, terms.nonce as Hex))],
         ['buyer', lc(terms.buyer), card.buyer], ['buyer payment address', lc(terms.buyerPaymentAddress), card.buyer], ['buyer encryption key', terms.buyerEncryptionPublicKey, card.encryptionPublicKey],
@@ -452,8 +451,8 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       c.say({ step: 'terms', ok: true, payout: payout.address, seller: lc(terms.seller), buyer: card.buyer, detail: 'The offer every operator serves names the payout address you gave, this deal\'s own key as the seller, and the buyer\'s card.' });
 
       const posted = await fetch(card.intake, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(30_000) });
-      const taken = (await posted.json().catch(() => null)) as J;
-      if (posted.ok && taken !== null) takeIn('intake', taken);
+      const raw = (await posted.json().catch(() => null)) as J;
+      const taken = posted.ok && raw !== null ? takeIn('intake', raw) : raw;
       const words = theirWords(new URL(card.intake).host, [taken?.error ?? taken?.detail, taken?.rule && `rule ${taken.rule}`].filter(Boolean).join(', '));
       if (words && posted.status !== 202 && posted.status !== 200) c.note({ step: 'post', unchecked: words });
       if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}). The offer expires by itself.`);

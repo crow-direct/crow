@@ -8,7 +8,7 @@ import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
 import { ownValue, problem, routeOf, stateName, takeIn, theirWords, withWords } from './answers.ts';
 import { UNPINNED_HINT } from './release.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, servedTerms, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -472,8 +472,8 @@ export class BuyerSigner {
       res = await ask(undefined);
     }
     if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
-    const q = (await res.json().catch(() => null)) as J;
-    if (res.ok && q !== null) takeIn('quote', q);
+    const raw = (await res.json().catch(() => null)) as J;
+    const q = res.ok && raw !== null ? takeIn('quote', raw) : raw;
     if (!res.ok || q === null) {
       const words = theirWords(`The seller at ${u.host}`, q?.detail);
       if (words) this.#log(words);
@@ -510,8 +510,8 @@ export class BuyerSigner {
 
   async #faucet(agent: Agent, body: J): Promise<J> {
     const res = await fetch(`${agent.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) });
-    const out = (await res.json().catch(() => null)) as J;
-    if (res.ok && out !== null) takeIn('POST /v1/faucet', out);
+    const raw = (await res.json().catch(() => null)) as J;
+    const out = res.ok && raw !== null ? takeIn('POST /v1/faucet', raw) : raw;
     if (res.status === 429) {
       const header = res.headers.get('retry-after') ?? '', sec = /^[0-9]{1,9}$/.test(header) ? Number(header) : Number.isSafeInteger(out?.retryAfterSec) && out.retryAfterSec >= 0 ? out.retryAfterSec : null;
       throw new FaucetLimited(sec);
@@ -543,12 +543,12 @@ export class BuyerSigner {
 
   async #served(id: Hex): Promise<{ terms: J; offer: Offer }> {
     const { agent, pin } = await this.#connect();
-    const { id: servedId, signatures, ...terms } = await agent.readTerms(id);
+    const { id: servedId, terms, signed, sellerSignature } = servedTerms(await agent.readTerms(id));
     if (!LEVELS.includes(terms.disclosure?.level)) refuse(`disclosure.level is ${shown(terms.disclosure?.level ?? null)}, not one of ${LEVELS.join(', ')}`);
     const bodies = agreedBodies(terms);
-    if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms the operators serve (recomputed ${commitmentIdOf(terms)})`);
-    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, agent.domain), signature: signatures?.seller }).catch(() => '');
-    if (signer.toLowerCase() !== String(terms.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller in the terms");
+    if (commitmentIdOf(signed) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms the operators serve (recomputed ${commitmentIdOf(signed)})`);
+    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', signed, agent.domain), signature: sellerSignature as Hex }).catch(() => '');
+    if (signer.toLowerCase() !== String(signed.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller in the terms");
     const price: Money = terms.price, adjudication: Money = terms.adjudication.fee;
     if (!isMoney(price) || !isMoney(adjudication) || adjudication.token !== price.token || terms.settlement?.token !== price.token) refuse('the price, the adjudication fee and the settlement are not in one token');
     const listed = await agent.trusted('/.well-known/holdback.json', (x) => (typeof x.demo?.token?.id === 'string' ? x.demo.token.id.toLowerCase() : null));

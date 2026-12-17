@@ -113,8 +113,8 @@ const WHOLE = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v))
 const NUMBER = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 const TIME = is(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/);
 const SLUG = is(/^[A-Za-z0-9_-]{1,80}$/);
-const VERSION = (v: unknown) => typeof v === 'string' && /^\S{1,64}$/.test(v) && !LINKISH(v);
-const TOKEN = is(/^[A-Za-z0-9._:-]{1,64}$/);
+const VERSION = is(/^v?[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/);
+const TOKEN = (v: unknown) => is(/^[A-Za-z0-9._:-]{1,64}$/)(v) && !LINKISH(v as string);
 const OWN_PATH = is(/^\/v1\/[A-Za-z0-9/_:-]{1,300}$/);
 const WEB = (v: unknown) => {
   if (typeof v !== 'string' || v.length > 2000 || /[\s"'<>\\^`{|}]/.test(v)) return false;
@@ -125,7 +125,7 @@ const WEB = (v: unknown) => {
   }
 };
 const DOTTED_WORDS = new Set('acceptance accepted adjudicator admitted buyer fund operatorFee seller signature signatures agent agreed appeal bond club commitment decided default delivery deposited dispute expired fallback fee filed funded hold judgment key member offer offered opened operator paid reclaimed refunded registered released revoked settled settlement slashed submitted triggered withdrawn'.split(' '));
-const WORD = (v: unknown) => typeof v === 'string' && v.length <= 120 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes('.') || v.split('.').every((w) => DOTTED_WORDS.has(w) || w.includes('_')));
+const WORD = (v: unknown) => typeof v === 'string' && v.length <= 80 && /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(v) && (!v.includes('.') || v.split('.').every((w) => DOTTED_WORDS.has(w)));
 
 const KINDS: Array<[(name: string, parent: string) => boolean, (v: unknown) => boolean, string]> = [
   [(_n, p) => p === 'signatures', (v) => v === null || SIGNATURE(v) || (v !== null && typeof v === 'object'), 'a signature'],
@@ -135,7 +135,8 @@ const KINDS: Array<[(name: string, parent: string) => boolean, (v: unknown) => b
   [(n) => ['plaintextSha256', 'sha256', 'workSha256'].includes(n), either(SHA256, is(/^[0-9a-f]{64}$/)), 'a SHA-256'],
   [(n) => /^(signature|[a-z]+Signature)$/.test(n), (v) => v === null || SIGNATURE(v), 'a signature'],
   [(n) => ['validAfter', 'validBefore'].includes(n), (v) => TIME(v) || AMOUNT(v) || WHOLE(v), 'a time'],
-  [(n) => ['amount', 'value'].includes(n), (v) => AMOUNT(v) || HEX32(v) || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0), 'an amount'],
+  [(n, p) => n === 'value' && p === 'beacon', HEX32, 'a 32-byte value'],
+  [(n) => ['amount', 'value'].includes(n), (v) => AMOUNT(v) || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0), 'an amount'],
   [(n) => ['chainId', 'decimals', 'attempt', 'attempts', 'attemptsUsed', 'seq', 'eventSeq', 'lastEventSeq', 'bytes', 'maxSubmissions', 'numerator', 'denominator', 'limit', 'panelSize', 'maxAttempts', 'maxWorkBytes', 'round', 'index', 'block', 'gasUsed'].includes(n) || /(Sec|Bps|Bytes|Ms|Chars|PerDay|PerHour|PerMinute|PerWindow|EverySec)$/.test(n), (v) => WHOLE(v) || NUMBER(v), 'a number'],
   [(n) => (/[a-z](At|By)$/.test(n) && !['appliesAt', 'operatedBy'].includes(n)) || n === 'settlementTime', (v) => v === null || TIME(v) || is(/^\d{4}-\d\d-\d\d$/)(v) || WHOLE(v), 'a time'],
   [(n) => ['escrowState', 'appealState', 'state', 'kind', 'primaryType', 'slot', 'role', 'mode', 'level', 'outcome', 'decision', 'type', 'status', 'scheme', 'cipher', 'onReject', 'method', 'appliesAt'].includes(n), (v) => v === null || NUMBER(v) || WORD(v) || WEB(typeof v === 'string' ? v.replace(/<[A-Za-z ]{1,20}>|\{[A-Za-z]{1,20}\}/g, 'x') : v), 'one of the words this tool knows'],
@@ -160,17 +161,24 @@ export const fits = (name: string, parent: string, v: unknown): boolean => {
   return !rule || rule[1](v);
 };
 
+const received = new WeakMap<object, object>();
+const trimmed = new WeakSet<object>();
+export const asReceived = <T>(x: T): T => (x !== null && typeof x === 'object' ? ((received.get(x) as T | undefined) ?? x) : x);
+export const pruned = (x: unknown): boolean => x !== null && typeof x === 'object' && trimmed.has(x);
+
 export function takeIn<T>(_route: string, body: T): T {
-  const walk = (v: unknown, name: string, parent: string): void => {
-    if (Array.isArray(v)) {
-      for (let i = v.length - 1; i >= 0; i--) if (fits(name, parent, v[i])) walk(v[i], name, parent);
-      else v.splice(i, 1);
-    } else if (v !== null && typeof v === 'object') {
-      for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) continue;
-      else if (fits(k, name, x)) walk(x, k, name);
-      else delete (v as Record<string, unknown>)[k];
-    }
+  const copy = (v: unknown, name: string, parent: string): unknown => {
+    if (v === null || typeof v !== 'object') return v;
+    let dropped = false;
+    const out: unknown[] | Record<string, unknown> = Array.isArray(v) ? [] : {};
+    if (Array.isArray(v)) for (const x of v) if (fits(name, parent, x)) (out as unknown[]).push(copy(x, name, parent));
+    else dropped = true;
+    else for (const [k, x] of Object.entries(v)) if (DATA_FIELDS.has(k)) (out as Record<string, unknown>)[k] = x;
+    else if (fits(k, name, x)) (out as Record<string, unknown>)[k] = copy(x, k, name);
+    else dropped = true;
+    received.set(out, v);
+    if (dropped || Object.values(out).some(pruned)) trimmed.add(out);
+    return out;
   };
-  walk(body, '', '');
-  return body;
+  return copy(body, '', '') as T;
 }

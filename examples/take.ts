@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, recoversFrom, holdbackDomain, signTerms, STANDING_DELIVERY, standingDeliveryFor, TAKE, takeTerms, templateDigest, toTimestamp, type Address, type CommitmentTerms, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
-import { noLinks, ownValue, stateName, takeIn, wordsIn } from './answers.ts';
+import { asReceived, noLinks, ownValue, stateName, takeIn, wordsIn } from './answers.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
 import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
@@ -94,7 +94,7 @@ export function entryOf(card: J, offerId: string): StandingEntry {
   if (!Array.isArray(card['offers'])) return refuse('the card lists no offers');
   const offers = (card['offers'] as J[]).filter((o) => isRecord(o) && o['id'] === offerId);
   if (offers.length !== 1) refuse(`the card lists ${offers.length} offers with the id ${shown(offerId)}, not one`);
-  const s = offers[0]!['standing'];
+  const s = asReceived(offers[0]!['standing']);
   if (!isRecord(s)) refuse(`the card's offer ${shown(offerId)} has no standing entry: it is not a standing offer, so take it with buy.mjs`);
   const e = s as Record<string, J>;
   for (const k of ['chainId', 'seller', 'key', 'salt', 'template', 'signature']) if (e[k] === undefined) refuse(`standing has no ${k}`);
@@ -183,7 +183,8 @@ async function checkServed(e: StandingEntry, agent: Agent): Promise<void> {
   const now = await agent.settlementNow();
   if (!(now < Date.parse(e.template.expiresAt))) refuse(`the template expired at ${e.template.expiresAt}: the seller contract approves no take of it now`);
   const club = await agent.trusted('/.well-known/holdback.json', (x) => (typeof x.demo?.clubId === 'string' ? x.demo.clubId : null));
-  if (club !== null && t.clubId !== club) refuse(`clubId is ${shown(t.clubId)}, not the demo club every operator names (${shown(club)})`);
+  if (club === null) refuse(`clubId is ${shown(t.clubId)}, and the operators name no demo club this tool can read`);
+  if (t.clubId !== club) refuse(`clubId is ${shown(t.clubId)}, not the demo club every operator names (${shown(club)})`);
   const { rulebookHash } = await agent.club(t.clubId);
   if (lc(t.rulebookHash) !== lc(rulebookHash)) refuse(`rulebookHash is ${shown(t.rulebookHash)}, not the hash every operator serves for club ${shown(t.clubId)}`);
   const a = t.adjudication;

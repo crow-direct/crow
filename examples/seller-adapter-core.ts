@@ -1070,8 +1070,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   };
   async function grantDealKey(address: string): Promise<void> {
     const res = await fetch(`${operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify({ address, amount: '1', paymentAddress: holding }) });
-    const granted: J = await res.json().catch(() => ({}));
-    if (res.ok) takeIn('POST /v1/faucet', granted);
+    const answer: J = await res.json().catch(() => ({}));
+    const granted: J = res.ok ? takeIn('POST /v1/faucet', answer) : answer;
     if (!res.ok) {
       const retry = Number(res.headers.get('retry-after'));
       throw Object.assign(refusedBy(new URL(operators[0]!).host, 'POST /v1/faucet', res.status, granted), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});

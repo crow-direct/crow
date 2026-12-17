@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { PROBLEMS, problemType, takeIn, theirWords, withWords } from './answers.ts';
+import { asReceived, PROBLEMS, problemType, takeIn, theirWords, withWords } from './answers.ts';
 import {
   readVerdictReceipt,
   readVerdictView,
@@ -111,14 +111,14 @@ export async function postWork(send: Send, seller: Side, terms: VerdictTerms, ac
 }
 
 async function send1(send: Send, body: VerdictPost): Promise<VerdictReceipt> {
-  const r = readVerdictReceipt(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) }), 'POST /v1/verdicts'));
+  const r = readVerdictReceipt(asReceived(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) }), 'POST /v1/verdicts')));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }
 
 export async function readVerdicts(send: Send, side: Side, termsId: Hex32, now: number): Promise<VerdictView> {
   const token = await signVerdictRead(side.key, { viewer: side.address, termsId, expiresAt: wholeSecond(now + 600_000) });
-  const r = readVerdictView(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } }), 'GET /v1/verdicts/{termsId}'));
+  const r = readVerdictView(asReceived(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } }), 'GET /v1/verdicts/{termsId}')));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }

@@ -1,4 +1,4 @@
-import { problem, takeIn } from './answers.ts';
+import { asReceived, problem, takeIn } from './answers.ts';
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type Hex32, type InboxRequest } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal, sealProposal } from '@holdback/core/crypto';
 import { hexToBytes, type Hex } from 'viem';
@@ -95,7 +95,7 @@ function proposalOf(json: J): Proposal | string {
 }
 
 export async function readRow(row: Row, o: { domain: ReturnType<typeof holdbackDomain>; to: string; now: number; secretKey: Uint8Array }): Promise<Read> {
-  const r = row?.request;
+  const r = asReceived(row?.request);
   const fallbackId = (typeof row?.id === 'string' ? row.id : ZERO32) as Hex32;
   if (!isRecord(r) || r.type !== 'Request' || typeof r.from !== 'string' || typeof r.to !== 'string' || !isRecord(r.sealed)) return { ok: false, id: fallbackId, why: 'the row holds no Request' };
   let id: Hex32;

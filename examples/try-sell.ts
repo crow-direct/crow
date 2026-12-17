@@ -118,8 +118,8 @@ await run(async () => {
   say(`${short(id)} offered: ${sale.says} for ${w.tusd(sale.price)}, checks ${sale.checks.map((c: J) => plain(c.id, 40)).join(', ')}`);
   at('post');
   const posted = await fetch(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(15_000) });
-  const answer: J = await posted.json().catch(() => null);
-  if (posted.ok && answer !== null) takeIn('intake', answer);
+  const raw: J = await posted.json().catch(() => null);
+  const answer: J = posted.ok && raw !== null ? takeIn('intake', raw) : raw;
   if (posted.status !== 202 && posted.status !== 200) throw withWords(new Error(`the test buyer refused the offer (status ${posted.status})`), theirWords(new URL(card.intake.api).host, [answer?.error, answer?.rule && `rule ${answer.rule}`].filter(Boolean).join(', ')));
   say('the test buyer took the offer: it agrees and funds once the adjudicator accepts');
 

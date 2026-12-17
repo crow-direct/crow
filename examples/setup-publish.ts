@@ -143,8 +143,8 @@ async function mandate(c: Call, reader: { trusted: J; sources(): string[] }, sel
   };
   const before = await end();
   const res = await fetch(`${c.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ address: seller, amount: '1', paymentAddress: holding }), signal: AbortSignal.timeout(120_000) });
-  const answer: J = await res.json().catch(() => ({}));
-  if (res.ok) takeIn('POST /v1/faucet', answer);
+  const raw: J = await res.json().catch(() => ({}));
+  const answer: J = res.ok ? takeIn('POST /v1/faucet', raw) : raw;
   if (!res.ok) {
     if (before > Date.now()) return before;
     throw withWords(new Error(`the faucet refused the seller contract's mandate (${problem(res.status, answer)})`), theirWords(new URL(c.operators[0]!).host, answer?.detail));

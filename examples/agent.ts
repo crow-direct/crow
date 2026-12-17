@@ -1,7 +1,7 @@
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { refusedBy, routeOf, takeIn, theirWords, withWords } from './answers.ts';
+import { asReceived, refusedBy, routeOf, takeIn, theirWords, withWords } from './answers.ts';
 import {
   bodiesProblem,
   commitmentIdOf,
@@ -30,7 +30,8 @@ import {
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const DEAL_KEY_TYPES = { DealKey: [{ name: 'commitmentId', type: 'bytes32' }, { name: 'adjudicator', type: 'address' }, { name: 'encryptionPublicKey', type: 'string' }, { name: 'issuedAt', type: 'uint64' }] } as const;
-async function signedDealKey(k: J, commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
+async function signedDealKey(read: J, commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
+  const k = asReceived(read);
   if (!k || k.type !== 'DealKey' || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
   try {
     const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), 'base64url'));
@@ -134,12 +135,12 @@ export class Agent {
     return Math.max(...times);
   }
   async registration(address: string) {
-    const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({ address: x.address, encryptionPublicKey: x.encryptionPublicKey, policy: x.policy, policyHash: x.policyHash, registry: x.registry, fee: x.fee }));
+    const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({ address: x.address, encryptionPublicKey: x.encryptionPublicKey, policy: asReceived(x.policy), policyHash: x.policyHash, registry: x.registry, fee: x.fee }));
     if (jcsHash(r.policy) !== r.policyHash) throw new Error(`adjudicator ${address} publishes a policyHash that does not match its policy`);
     return r;
   }
   async club(clubId: string): Promise<{ rulebook: J; rulebookHash: Hex }> {
-    const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({ rulebook: x.rulebook, rulebookHash: x.rulebookHash }));
+    const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({ rulebook: asReceived(x.rulebook), rulebookHash: x.rulebookHash }));
     if (jcsHash(club.rulebook) !== club.rulebookHash) throw new Error(`club ${clubId}'s rulebookHash does not match its rulebook`);
     return club;
   }

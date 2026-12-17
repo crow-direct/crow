@@ -4,7 +4,7 @@ import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { stateName, takeIn, theirWords, withWords, wordsIn } from './answers.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, servedTerms, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf, type Pin } from './verify.ts';
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -173,12 +173,12 @@ export async function checkOffer(w: World, buyer: Agent, id: Hex, seller: string
   await until(buyer, id, ['AcceptedByAdjudicator'], 60_000);
   say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(w.adjudicators.primary)} takes the deal`);
   at('check');
-  const { id: servedId, signatures, ...terms } = await buyer.readTerms(id);
+  const { id: servedId, terms, signed, sellerSignature } = servedTerms(await buyer.readTerms(id));
   if (want.disclosure !== undefined && terms.disclosure?.level !== want.disclosure) refuse(`the contract's disclosure level is ${plain(terms.disclosure?.level)}, not the agreed ${want.disclosure}`);
   const bodies = agreedBodies(terms);
-  if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
+  if (commitmentIdOf(signed) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(signed)})`);
   if (String(terms.seller).toLowerCase() !== seller) refuse(`the seller in the terms is ${plain(terms.seller)}, not the published ${seller}`);
-  const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
+  const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', signed, buyer.domain), signature: sellerSignature as Hex });
   if (signer.toLowerCase() !== seller) refuse("the seller's signature does not recover to the seller");
   const t = terms.timing, secs = (x: string) => Date.parse(x) / 1000;
   const now = (await buyer.settlementNow()) / 1000, created = secs(terms.createdAt);

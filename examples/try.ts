@@ -6,7 +6,7 @@ import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { stateName, takeIn, theirWords, withWords, wordsIn } from './answers.ts';
 import { finality } from './finality.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, servedTerms, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -212,11 +212,11 @@ async function main() {
     await until(buyer, deal.id, ['AcceptedByAdjudicator'], 60_000);
     say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(primary)} takes the deal`);
     step = 'check';
-    const { id: servedId, signatures, ...served } = await buyer.readTerms(deal.id);
+    const { id: servedId, terms: served, signed, sellerSignature } = servedTerms(await buyer.readTerms(deal.id));
     terms = served;
-    if (commitmentIdOf(terms) !== deal.id || String(servedId).toLowerCase() !== deal.id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
+    if (commitmentIdOf(signed) !== deal.id || String(servedId).toLowerCase() !== deal.id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(signed)})`);
     if (String(terms.seller).toLowerCase() !== deal.seller) refuse(`the seller in the terms is ${terms.seller}, not the test seller's published ${deal.seller}`);
-    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
+    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', signed, buyer.domain), signature: sellerSignature as Hex });
     if (signer.toLowerCase() !== deal.seller) refuse("the seller's signature does not recover to the seller");
     const t = terms.timing, secs = (x: string) => Date.parse(x) / 1000;
     const windows: Record<string, number> = { deliverBy: secs(t.deliverBy) - secs(terms.createdAt), judge: secs(t.judgeBy) - secs(t.deliverBy), fallback: secs(t.fallbackBy) - secs(t.judgeBy), appealWindow: Number(t.appealWindowSec), appealDecide: Number(t.appealDecideSec) };
@@ -247,11 +247,11 @@ async function main() {
 
     step = 'check';
     terms = offer.terms;
-    const { id: servedId, signatures, ...served } = await buyer.readTerms(offer.id);
-    if (!same(served, terms)) refuse('the terms the operators serve are not the ones the seller sent');
+    const { id: servedId, signed, sellerSignature } = servedTerms(await buyer.readTerms(offer.id));
+    if (!same(signed, terms)) refuse('the terms the operators serve are not the ones the seller sent');
     const id = commitmentIdOf(terms);
     if (id !== offer.id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${id})`);
-    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
+    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: sellerSignature as Hex });
     if (signer.toLowerCase() !== String(terms.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller");
   }
   const id = commitmentIdOf(terms);
