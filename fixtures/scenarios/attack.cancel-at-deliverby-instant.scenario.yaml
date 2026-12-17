@@ -1,0 +1,35 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 7303
+name: attack.cancel-at-deliverby-instant
+description: >-
+  Tidewater sends its cancel at the very second deliverBy arrives, when anyone may already reclaim the hold. No second allows both, so settlement refuses the cancel there and the reclaim refunds the buyer instead (ADR-0073 decision 2).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cancel: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - advance_clock:      { seconds: 172796 }          # the next step lands at deliverBy exactly
+  - cancel:             { by: seller, via: op-1 }    # refused: deliverBy has arrived
+  - reclaim:            { by: buyer, via: op-1 }
+expect:
+  problem: { type: deadline_passed, step: 5 }
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    escrow: "0"

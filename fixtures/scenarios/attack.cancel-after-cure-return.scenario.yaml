@@ -1,0 +1,39 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 7302
+name: attack.cancel-after-cure-return
+description: >-
+  Bench A returns Tidewater's delivery for a defect, so the deal is back in Held with that delivery posted. The buyer may still accept it as it is. Tidewater then tries to cancel, which would take that choice away. Settlement refuses the cancel, so the buyer keeps that choice until deliverBy. Tidewater never delivers again, and from deliverBy the reclaim refunds the buyer (ADR-0073, ADR-0062).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cancel: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+cure: true
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - deliver:            { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.missing-column.csv }
+  - advance_clock:      { seconds: 5 }
+  - judge:              { adjudicator: bench-a }     # cure
+  - cancel:             { by: seller, via: op-1 }    # refused: a delivery is posted
+  - advance_clock:      { seconds: 172800 }          # past deliverBy
+  - reclaim:            { by: buyer, via: op-1 }
+expect:
+  problem: { type: invalid_state, step: 7 }
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    escrow: "0"

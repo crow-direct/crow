@@ -19,6 +19,7 @@ export type StepBody =
   | { kind: 'judge'; adjudicator: string }
   | { kind: 'settle'; trigger: 'anyone' | 'buyer' | 'seller'; via: Via }
   | { kind: 'reclaim'; by: 'buyer'; via: Via }
+  | { kind: 'cancel'; by: 'seller'; via: Via; signer?: string; reason?: string }
   | { kind: 'verify_key_release'; by: 'buyer'; via: Via }
   | { kind: 'early_accept'; by: 'buyer'; via: Via; signer?: string; opened?: string; afterReject?: boolean }
   | { kind: 'mutual_settle'; via: Via; payouts: Record<string, string>; releaseKey: boolean; signer?: string; carry?: string; names?: string; afterReject?: boolean }
@@ -62,6 +63,7 @@ export interface Scenario {
   adjudicators: { primary: string; fallback: string; appeal: string };
   lacksCheckKinds?: Record<string, string[]>;
   cure?: boolean;
+  cancel?: boolean;
   build?: { screenVersion?: string; promptTemplateHash?: Hex32; appealPromptTemplateHash?: Hex32; aggregationVersion?: string };
   operators: string[];
   faucet: Record<string, string>;
@@ -137,6 +139,7 @@ const STEP_KINDS = [
   'apply_default_outcome',
   'expire',
   'early_accept',
+  'cancel',
   'mutual_settle',
   'fund',
   'refuses',
@@ -269,6 +272,12 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
       const o = object(body, p, ['by', 'via'], ['by']);
       return { kind, by: literal(o.by, `${p}.by`, ['buyer'] as const), via: via(o) };
     }
+    case 'cancel': {
+      const o = object(body, p, ['by', 'via', 'signer', 'reason'], ['by']);
+      const reason = o.reason === undefined ? undefined : str(o.reason, `${p}.reason`);
+      if (reason !== undefined && new TextEncoder().encode(reason).length > 32) fail(`${p}.reason`, 'a reason code is at most 32 bytes (ADR-0073)');
+      return { kind, by: literal(o.by, `${p}.by`, ['seller'] as const), via: via(o), ...signer(o), ...(reason !== undefined ? { reason } : {}) };
+    }
     case 'verify_key_release': {
       const o = object(body, p, ['by', 'via'], ['by']);
       return { kind, by: literal(o.by, `${p}.by`, ['buyer'] as const), via: via(o) };
@@ -340,7 +349,7 @@ function parseExpect(raw: unknown, shorthand: unknown): ScenarioExpect {
   return out;
 }
 
-const TOP = ['name', 'description', 'club', 'terms', 'parties', 'fails', 'outside', 'adjudicators', 'lacks_check_kinds', 'cure', 'build', 'operators', 'faucet', 'steps', 'expect', 'expect_terminal'] as const;
+const TOP = ['name', 'description', 'club', 'terms', 'parties', 'fails', 'outside', 'adjudicators', 'lacks_check_kinds', 'cure', 'cancel', 'build', 'operators', 'faucet', 'steps', 'expect', 'expect_terminal'] as const;
 
 export function parseScenario(source: string, fileName: string): Scenario {
   const pragmas = parsePragmas(source);
@@ -425,6 +434,10 @@ export function parseScenario(source: string, fileName: string): Scenario {
   if (top.cure !== undefined) {
     if (typeof top.cure !== 'boolean') fail('cure', 'must be true or false: whether the settlement applies cure (ADR-0062, hold.md 14)');
     scenario.cure = top.cure;
+  }
+  if (top.cancel !== undefined) {
+    if (typeof top.cancel !== 'boolean') fail('cancel', "must be true or false: whether the settlement applies the seller's cancel (ADR-0073, hold.md 14)");
+    scenario.cancel = top.cancel;
   }
   if (top.description !== undefined) scenario.description = str(top.description, 'description');
   if (top.club !== undefined) scenario.club = str(top.club, 'club');

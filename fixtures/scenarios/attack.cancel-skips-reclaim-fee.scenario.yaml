@@ -1,0 +1,33 @@
+# @settlement sim @judges fake @mode guaranteed_on_decision @seed 7305
+name: attack.cancel-skips-reclaim-fee
+description: >-
+  Tidewater cancels a day before deliverBy, hoping to change who keeps the adjudicator's fee. A cancel pays a fee only where the terms name the cancel among its ends, and never the adjudicator's, so the fee goes back to the buyer exactly as at a reclaim, and Bench A, which judged nothing, gets nothing (ADR-0073 decision 3).
+club: fixtures/clubs/data-services-v1.yaml
+terms: fixtures/terms/clean-customers-2000.yaml
+cancel: true
+parties:
+  buyer: atlas-buyer
+  seller: tidewater-seller
+adjudicators:
+  primary: bench-a
+  fallback: bench-b
+  appeal: bench-c
+operators: [op-1, op-2]
+faucet:
+  atlas-buyer: "10000000000"
+  bench-a: "25000000000"
+  bench-b: "25000000000"
+  bench-c: "25000000000"
+steps:
+  - offer:              { by: seller, via: op-1 }
+  - adjudicator_accept: { via: op-1 }
+  - agree_and_fund:     { by: buyer, via: op-1 }
+  - advance_clock:      { seconds: 86400 }
+  - cancel:             { by: seller, via: op-1, reason: cannot-deliver }
+expect:
+  terminal: Refunded
+  balances:
+    atlas-buyer: "10000000000"
+    tidewater-seller: "0"
+    bench-a: "25000000000"
+    escrow: "0"
