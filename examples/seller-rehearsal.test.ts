@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import type { Journal } from './seller-adapter-core.ts';
 import { jobStubSellerApi, startJobStub, type JobStub } from './seller-adapter-job-stub.ts';
-import { startFaultProxy, until, type FaultProxy } from './seller-faults-kit.ts';
+import { checkLedger, ledgerOf, startFaultProxy, until, writeLedger, type FaultProxy } from './seller-faults-kit.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SERVE = fileURLToPath(new URL('../site/serve.mjs', import.meta.url));
@@ -28,7 +28,7 @@ let operators: FaultProxy[];
 const children: ChildProcessWithoutNullStreams[] = [];
 
 beforeAll(async () => {
-  world = await startSimWorld({ env: {}, onError: () => {} });
+  world = await startSimWorld({ env: {}, spareAccounts: 40, onError: () => {} });
   stub = await startJobStub({ key: KEY, readsUntilComplete: 1 });
   api = await startFaultProxy(stub.url);
   operators = await Promise.all(world.info.operators.map(startFaultProxy));
@@ -55,7 +55,9 @@ async function seller(): Promise<Seller> {
   const sellerApi = jobStubSellerApi(`${api.url}/api/v2/`);
   delete sellerApi.result.files;
   writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE));
-  writeFileSync(join(dir, 'seller.json'), JSON.stringify({ port: 0, pollMs: 100, journal: join(dir, 'journal.json'), template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, redelivery: { refetchEverySec: 0 }, sellerApi }));
+  writeFileSync(join(dir, 'good.json'), '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}');
+  writeFileSync(join(dir, 'bad.json'), '{"summary": "nothing was reviewed"}');
+  writeFileSync(join(dir, 'seller.json'), JSON.stringify({ mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE, recoverySec: 600 }, port: 0, pollMs: 100, journal: join(dir, 'journal.json'), template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, redelivery: { refetchEverySec: 0 }, sellerApi }));
   return { dir, key: account.privateKey, address: String(account.address).toLowerCase(), journal: () => JSON.parse(readFileSync(join(dir, 'journal.json'), 'utf8')) as Journal };
 }
 async function serve(s: Seller): Promise<{ url: string; child: ChildProcessWithoutNullStreams; out: () => string }> {
@@ -98,12 +100,19 @@ async function once(s: Seller, b: Agent, id: Hex, paid: bigint): Promise<void> {
   await until('the payout', async () => (await balance(s.address)) - paid >= price);
   expect((await balance(s.address)) - paid, 'paid once').toBe(price);
   await until('the journal to record the outcome', () => existsSync(join(s.dir, 'journal.json')) && s.journal().deals[id]?.outcome === 'Released', 15_000);
+  const terms = await b.call('GET', `/v1/commitments/${id}/terms`);
+  const l = ledgerOf((await b.call('GET', `/v1/commitments/${id}/events?limit=200`)).items, terms, 'Released');
+  expect(checkLedger(l, terms), 'the ledger in base units').toEqual([]);
+  expect(s.journal().deals[id]?.receipts?.end, "the operators' signed receipts for the release, verified").toHaveLength(2);
+  writeLedger(expect.getState().currentTestName ?? '', l);
 }
 
 describe('the built serve.mjs repeats one order', () => {
   it(`${TEN} orders in a row: each one job, one delivery, paid once`, async () => {
     const s = await seller();
     const run = await serve(s);
+    expect(run.out()).toContain('The job API check passed');
+    expect(run.out()).toContain('Mode: unattended');
     const b = buyer();
     for (let i = 0; i < TEN; i++) {
       const paid = await balance(s.address);

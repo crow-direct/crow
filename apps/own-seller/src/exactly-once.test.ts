@@ -7,6 +7,10 @@ import { Agent } from '../../../examples/agent.ts';
 import { jobStubSellerApi, startJobStub, type JobStub } from '../../../examples/seller-adapter-job-stub.ts';
 import { startFaultProxy, type FaultProxy } from '../../../examples/seller-faults-kit.ts';
 import { OwnSellerObject, setupOf, type Env, type OwnBundle } from './worker.ts';
+import { bundleFrom } from '../../../examples/setup-cloudflare.ts';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SECRETS = { JOBS_API_KEY: 'own-api-key-exactly-once', QUOTE_CREDENTIALS: 'own-quote-cred-exactly-once' };
@@ -51,7 +55,7 @@ afterEach(async () => {
   stub = undefined;
 });
 
-function bundle(apiBase: string): OwnBundle {
+function bundle(apiBase: string, extra: J = {}, files: Record<string, string> = {}): OwnBundle {
   const api = jobStubSellerApi(apiBase);
   delete api.result.files;
   return {
@@ -59,8 +63,8 @@ function bundle(apiBase: string): OwnBundle {
     seller: {
       slug: 'reviews',
       card: { name: 'Party reviews', item: 'review' },
-      config: { template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, pollMs: 50, sellerApi: api, signingKey: 'per-deal', quoteAuth: { kind: 'bearer', env: 'QUOTE_CREDENTIALS' }, quoteRateLimit: { overall: { requests: 50, windowSec: 86_400 } }, redelivery: { refetchEverySec: 0 } },
-      files: { 'template.json': JSON.stringify(TEMPLATE) },
+      config: { template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, pollMs: 50, sellerApi: api, signingKey: 'per-deal', quoteAuth: { kind: 'bearer', env: 'QUOTE_CREDENTIALS' }, quoteRateLimit: { overall: { requests: 50, windowSec: 86_400 } }, redelivery: { refetchEverySec: 0 }, ...extra },
+      files: { 'template.json': JSON.stringify(TEMPLATE), ...files },
     },
   };
 }
@@ -71,13 +75,13 @@ interface Instance {
   operators: FaultProxy[];
   evict(): Promise<FakeStorage>;
 }
-async function instance(key: Hex, storage = new FakeStorage()): Promise<Instance> {
+async function instance(key: Hex, storage = new FakeStorage(), b?: (apiBase: string) => OwnBundle): Promise<Instance> {
   stub ??= await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 1 });
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   const operators = await Promise.all(world.info.operators.map(startFaultProxy));
   proxies.push(...operators);
   const env: Env = { SELLER: undefined as never, OPERATOR_URLS: operators.map((p) => p.url).join(','), SELLER_URL: `${BASE}/`, HOLDBACK_KEY: key, ...SECRETS };
-  const object = new OwnSellerObject({ storage }, env, setupOf(bundle(stub.base)));
+  const object = new OwnSellerObject({ storage }, env, setupOf((b ?? bundle)(stub.base)));
   return {
     object,
     storage,
@@ -179,4 +183,36 @@ describe("case 6: a seller's own Worker under the same retries", () => {
     await buyer.waitFor(id, ['Released']);
     await alarmsUntil(one, 'the outcome', async () => /Released/.test(JSON.stringify(await one.storage.get(`deal:${id}`))), 5_000);
   }, 45_000);
+
+  it('in unattended mode it runs the setup check once, keeps it in its storage, and sells once', async () => {
+    const GOOD = '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}';
+    const BAD = '{"summary": "nothing"}';
+    const unattended = (apiBase: string) => bundle(apiBase, { mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE, recoverySec: 600 } }, { 'good.json': GOOD, 'bad.json': BAD });
+    const key = generatePrivateKey();
+    const one = await instance(key, new FakeStorage(), unattended);
+    const buyer = agent('buyer-1');
+    const { status, body } = await quote(one.object, buyer);
+    expect(status, JSON.stringify(body)).toBe(200);
+    const check = await one.storage.get<J>('api-check');
+    expect(check).toMatchObject({ jobId: '41', recoverySec: 600 });
+    const two = await instance(key, await one.evict(), unattended);
+    const id = body.commitmentId as Hex;
+    await fund(buyer, id);
+    await alarmsUntil(two, 'the delivery', async () => (await stageOf(two.storage, id)) === 'delivered');
+    expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
+    expect(stub!.requests.filter((x) => x.method === 'POST' && x.path.endsWith('/runs') && x.requestKey === check.probeId), 'the probe ran once, sent twice').toHaveLength(2);
+    expect(stub!.runs().filter((r) => r.key === id)).toHaveLength(1);
+  }, 45_000);
+
+  it('the Worker bundle carries the sample reports beside the template', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'own-bundle-'));
+    writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE));
+    writeFileSync(join(dir, 'good.json'), '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}');
+    writeFileSync(join(dir, 'bad.json'), 'not even JSON');
+    const api = jobStubSellerApi('https://api.party-example.com/v2/');
+    delete api.result.files;
+    writeFileSync(join(dir, 'seller.json'), JSON.stringify({ template: 'template.json', scope: { target: { type: 'string' } }, sellerApi: api, mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: { target: 'vault-core' } } }));
+    const made = bundleFrom(join(dir, 'seller.json'), { name: 'reviews', offerId: 'review', owner: `0x${'1'.repeat(40)}`, payout: `0x${'2'.repeat(40)}`, access: 'credential', quotesPerDay: 5 });
+    expect(Object.keys(made.bundle.seller.files).sort()).toEqual(['bad.json', 'good.json', 'template.json']);
+  });
 });

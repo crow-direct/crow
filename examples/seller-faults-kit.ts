@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -8,10 +8,11 @@ import { loadConfig } from './seller-adapter.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export type Fault = 'pass' | 'down' | 'lose-reply' | 'hold' | 'hold-reply' | { status: number; body?: J } | { delayMs: number };
+export type Fault = 'pass' | 'down' | 'lose-reply' | 'hold' | 'hold-reply' | { status: number; body?: J } | { delayMs: number } | { rewrite: (body: J) => J };
 export interface Seen {
   method: string;
   path: string;
+  body?: string;
   status?: number;
   fault: string;
 }
@@ -36,7 +37,7 @@ export async function startFaultProxy(target: string): Promise<FaultProxy> {
       const method = req.method ?? 'GET';
       const path = new URL(req.url ?? '/', 'http://proxy').pathname;
       const fault = rule(method, path);
-      const entry: Seen = { method, path, fault: typeof fault === 'string' ? fault : 'status' in fault ? `status ${fault.status}` : `delay ${fault.delayMs} ms` };
+      const entry: Seen = { method, path, ...(method === 'POST' && (req.headers['content-type'] ?? '').includes('json') ? { body: Buffer.concat(chunks).toString('utf8') } : {}), fault: typeof fault === 'string' ? fault : 'status' in fault ? `status ${fault.status}` : 'rewrite' in fault ? 'rewrite' : `delay ${fault.delayMs} ms` };
       seen.push(entry);
       if (fault === 'down') return void res.socket?.destroy();
       if (fault === 'hold') return;
@@ -56,6 +57,11 @@ export async function startFaultProxy(target: string): Promise<FaultProxy> {
       replied?.(method, path, upstream.status);
       if (fault === 'lose-reply') return void res.socket?.destroy();
       if (fault === 'hold-reply') return;
+      if (typeof fault === 'object' && 'rewrite' in fault) {
+        const text = JSON.stringify(fault.rewrite(JSON.parse(upstream.body.toString('utf8'))));
+        const { 'content-length': _, ...headers } = upstream.headers; // eslint-disable-line @typescript-eslint/no-unused-vars
+        return void res.writeHead(upstream.status, headers).end(text);
+      }
       res.writeHead(upstream.status, upstream.headers).end(upstream.body);
     })().catch(() => res.socket?.destroy());
   });
@@ -105,7 +111,7 @@ export function sellerFiles(o: { template: J; scope: J; sellerApi: J; extra?: J 
   return { file, dir, read: () => (existsSync(journal) ? (JSON.parse(readFileSync(journal, 'utf8')) as Journal) : undefined) };
 }
 
-export async function adapterRun(disk: Disk, o: { operators: readonly string[]; jobApi: string; env: Record<string, string>; crashWhen?: (j: Journal) => boolean }): Promise<AdapterRun> {
+export async function adapterRun(disk: Disk, o: { operators: readonly string[]; jobApi: string; env: Record<string, string>; crashWhen?: (j: Journal) => boolean; maxRecordBytes?: number }): Promise<AdapterRun> {
   const c = loadConfig(disk.file);
   const operators = await Promise.all(o.operators.map(startFaultProxy));
   const api = (disk.api ??= await startFaultProxy(o.jobApi));
@@ -155,6 +161,7 @@ export async function adapterRun(disk: Disk, o: { operators: readonly string[]; 
       if (o.crashWhen?.(journal)) void run.crash();
     },
     journalPath: c.journal,
+    ...(o.maxRecordBytes === undefined ? {} : { maxRecordBytes: o.maxRecordBytes }),
   });
   timer.id = setInterval(() => run.dead || run.core.wake(), c.pollMs);
   run.core.wake();
@@ -164,4 +171,71 @@ export async function adapterRun(disk: Disk, o: { operators: readonly string[]; 
 export async function until(what: string, ok: () => boolean | Promise<boolean>, timeoutMs = 20_000): Promise<void> {
   for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (await ok()) return;
   throw new Error(`timed out waiting for ${what}`);
+}
+
+export interface Ledger {
+  commitmentId: string;
+  end: string;
+  payerDebit: string;
+  hold: string;
+  sellerCredit: string;
+  refund: string;
+  adjudicationFee: string;
+  operatorFee: string;
+  gas: string;
+  gasPaidBy: string;
+  fileSha256: string | null;
+  settledAt: string | null;
+}
+
+const sum = (xs: bigint[]) => xs.reduce((a, b) => a + b, 0n);
+const lc = (a: unknown) => String(a).toLowerCase();
+
+export function ledgerOf(events: J[], terms: J, end: string, gas: { wei: bigint; paidBy: string } = { wei: 0n, paidBy: 'none: SimChain has no gas' }, measuredPayerDebit?: bigint): Ledger {
+  const postings = (type: string) => events.filter((e) => e.type === type).flatMap((e) => e.payload?.postings ?? []);
+  const amount = (p: J) => BigInt(p.amount.amount);
+  const payer = lc(terms.buyerPaymentAddress);
+  const settled = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'].flatMap(postings);
+  const adjudicators = [terms.adjudication.adjudicator, terms.adjudication.fallbackAdjudicator, terms.adjudication.appealAdjudicator].map(lc);
+  const funded = postings('hold.funded').filter((p) => lc(p.from) === payer);
+  const hold = events.filter((e) => e.type === 'hold.funded').map((e) => BigInt(e.payload.amount.amount));
+  const fee = events.filter((e) => e.type === 'fee.operator').map((e) => BigInt(e.payload.amount.amount));
+  return {
+    commitmentId: lc(events.find((e) => e.commitmentId)?.commitmentId ?? ''),
+    end,
+    payerDebit: (measuredPayerDebit ?? sum(funded.map(amount)) + sum(fee)).toString(),
+    hold: sum(hold).toString(),
+    sellerCredit: sum(settled.filter((p) => lc(p.to) === lc(terms.sellerPayoutAddress)).map(amount)).toString(),
+    refund: sum(settled.filter((p) => lc(p.to) === payer).map(amount)).toString(),
+    adjudicationFee: sum(settled.filter((p) => adjudicators.includes(lc(p.to))).map(amount)).toString(),
+    operatorFee: sum(fee).toString(),
+    gas: gas.wei.toString(),
+    gasPaidBy: gas.paidBy,
+    fileSha256: events.find((e) => e.type === 'delivery.submitted')?.payload?.plaintextSha256 ?? null,
+    settledAt: events.find((e) => ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'].includes(e.type))?.at ?? null,
+  };
+}
+
+export function checkLedger(l: Ledger, terms: J): string[] {
+  const price = BigInt(terms.price.amount);
+  const adj = BigInt(terms.adjudication.fee.amount);
+  const n = (k: keyof Ledger) => BigInt(l[k] as string);
+  const wrong: string[] = [];
+  const want = (what: string, got: bigint, expected: bigint) => got !== expected && wrong.push(`${what}: ${got} base units, not ${expected}`);
+  want('payer debit = hold + operator fee', n('payerDebit'), n('hold') + n('operatorFee'));
+  want('hold = price + adjudication fee', n('hold'), price + adj);
+  if (l.end === 'Released') {
+    want('seller credit = price', n('sellerCredit'), price);
+    want('adjudication fee paid', n('adjudicationFee'), adj);
+    want('refund', n('refund'), 0n);
+  } else if (l.end === 'Refunded') {
+    want('seller credit', n('sellerCredit'), 0n);
+    want('refund + adjudication fee = hold', n('refund') + n('adjudicationFee'), n('hold'));
+  }
+  return wrong;
+}
+
+export function writeLedger(row: string, l: Ledger): void {
+  const file = process.env['REHEARSAL_LEDGER'];
+  if (file) appendFileSync(file, `${JSON.stringify({ row, ...l })}\n`);
 }

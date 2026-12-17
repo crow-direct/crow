@@ -1,6 +1,6 @@
 import { getAddress, verifyMessage, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { createSellerAdapter, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
+import { createSellerAdapter, RECORD_LIMIT_BYTES, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
 import { checkBundle, type HostedSeller } from '../../hosted-sellers/src/bundle.ts';
 import { journalStore, TEST_CHAINS, type DurableObjectState } from '../../hosted-sellers/src/worker.ts';
 
@@ -104,6 +104,7 @@ export class OwnSellerObject {
         },
         loadJournal: () => store.load(),
         saveJournal: (journal) => store.save(journal),
+        maxRecordBytes: RECORD_LIMIT_BYTES,
       });
       if (!TEST_CHAINS.includes(core.chainId)) {
         await core.close();

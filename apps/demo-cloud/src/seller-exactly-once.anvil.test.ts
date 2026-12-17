@@ -6,11 +6,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from '../../../examples/agent.ts';
 import type { Journal } from '../../../examples/seller-adapter-core.ts';
 import { jobStubSellerApi, startJobStub, type JobStub } from '../../../examples/seller-adapter-job-stub.ts';
-import { adapterRun, sellerFiles, until, type AdapterRun, type Disk } from '../../../examples/seller-faults-kit.ts';
+import { adapterRun, checkLedger, ledgerOf, sellerFiles, until, writeLedger, type AdapterRun, type Disk } from '../../../examples/seller-faults-kit.ts';
+import { operatorFeeOf } from '../../../examples/verify.ts';
 import { deploymentOf, host, type J, party, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
 
-const ENV = { OPERATOR_FEE_BPS: '0', OPERATOR_FEE_MIN: '0', OPERATOR_FEE_GAS: '0' };
+const ENV = { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000', OPERATOR_FEE_GAS: '4700000' };
 const KEY = 'exactly-once-anvil-credential-9d1e';
 const SCOPE = { target: 'vault-core', depth: 1 };
 const PRICE = '25000000';
@@ -84,6 +85,7 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     return counts.reduce((a, b) => a + b, 0);
   };
   const balance = (a: string) => evm().tokenBalance(a as Hex, true);
+  const payerBefore = new Map<string, bigint>();
 
   interface Seller {
     disk: Disk;
@@ -111,12 +113,13 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
   }
   async function funded(r: AdapterRun, b: Agent): Promise<Hex> {
     const q = await r.quote({ buyer: b.address, buyerEncryptionPublicKey: b.encryptionPublicKey, scope: SCOPE }, crypto.randomUUID());
-    expect(q.status, JSON.stringify(q.body)).toBe(200);
+    expect(q.status, `${JSON.stringify(q.body)} ${r.lines.filter((l) => /Offer failed|Quote refused/.test(l)).join(' | ')}`).toBe(200);
     const id = q.body.commitmentId as Hex;
     await untilBoth(b, id, ['AcceptedByAdjudicator'], 30_000);
     const terms = await b.call('GET', `/v1/commitments/${id}/terms`);
     delete terms.id;
     delete terms.signatures;
+    payerBefore.set(id, await balance(b.address));
     await b.agreeAndFund(terms, 100_000_000n);
     await untilBoth(b, id, ['Held'], 30_000);
     return id;
@@ -128,6 +131,22 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     if (o.events !== false) expect(await deliveryEvents(b, id), 'one delivery').toBe(1);
     expect((await balance(s.address)) - o.paid, 'the price paid once').toBe(BigInt(PRICE));
     expect((await sends()) - o.sent, 'one delivery transaction and one settlement').toBeLessThanOrEqual(2);
+    const terms = await b.call('GET', `/v1/commitments/${id}/terms`);
+    const items: J[] = (await b.call('GET', `/v1/commitments/${id}/events?limit=200`)).items;
+    const txs = [...new Set(items.map((e) => e.payload?.tx).filter((t): t is Hex => typeof t === 'string'))];
+    const receipts = await Promise.all(txs.map((hash) => anvil.publicClient.getTransactionReceipt({ hash })));
+    const parties = [b.address, s.address].map((a) => a.toLowerCase());
+    const payers = [...new Set(receipts.map((r) => r.from.toLowerCase()))];
+    expect(payers.filter((a) => parties.includes(a)), 'neither party pays gas: the operators relay').toEqual([]);
+    const gas = { wei: receipts.reduce((a, r) => a + r.gasUsed * r.effectiveGasPrice, 0n), paidBy: `the operators' relay lanes (${payers.length} addresses), in wei of the local chain's ETH` };
+    const before = payerBefore.get(id);
+    const l = ledgerOf(items, terms, 'Released', gas, before === undefined ? undefined : before - (await balance(b.address)));
+    if (o.events !== false) {
+      expect(checkLedger(l, terms), 'the ledger in base units').toEqual([]);
+      const schedule = (await b.call('GET', '/.well-known/holdback.json')).fees?.operator;
+      expect(BigInt(l.operatorFee), "the operator fee the published schedule gives, no more").toBe(schedule ? operatorFeeOf(terms.price, schedule) : 0n);
+    }
+    writeLedger(expect.getState().currentTestName ?? '', l);
   }
 
   it('case 3: the adapter stops after the operators take its delivery, before the chain has it: on restart it posts nothing new, and the deal is paid once', async () => {
@@ -207,5 +226,31 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     await reopen(point);
     r.operators.forEach((o) => o.rule(() => 'pass'));
     await exactlyOnce(b, s, id, { paid, sent });
+  }, 300_000);
+
+  it("restored to before the offer after the delivery: the judge's key for the deal is lost, so the adapter posts its offer again but not the delivery, alerts, and no signed reject follows (judging such a deal needs the judges' restore change, crow#1336)", async () => {
+    const s = await seller();
+    const quick = await startJobStub({ key: KEY, readsUntilComplete: 0, estimateOverride: { cost: { units: PRICE }, turnaroundSeconds: 120 } });
+    try {
+      const api = jobStubSellerApi(quick.base);
+      delete api.result.files;
+      const disk = sellerFiles({ template: TEMPLATE, scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } }, sellerApi: api, extra: { pollMs: 200, timing: { offerExpiresInSec: 60, fundWithinSec: 70, deliverWithinSec: 120, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 } } });
+      disks.push(disk);
+      const r = await adapterRun(disk, { operators: demo.urls, jobApi: quick.url, env: { HOLDBACK_KEY: s.key, JOBS_API_KEY: KEY } });
+      runs.push(r);
+      const b = await buyer();
+      const point = await storage.at();
+      const id = await funded(r, b);
+      await demo.pause();
+      await until('the adapter to deliver', () => r.deal(id)?.stage === 'delivered', 60_000);
+      await reopen(point);
+      await until('the delivery.keys_changed alert', () => r.lines.some((l) => l.includes(`ALERT ${id} delivery.keys_changed`)), 90_000);
+      await sleep(5000);
+      const judged = await b.call('GET', `/v1/commitments/${id}/judgment`).catch(() => null);
+      expect(JSON.stringify(judged?.aggregate?.reasons ?? []), 'no signed reject of work the judge could not open').not.toContain('key_unwrap_failed');
+      expect(r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && /\/deliveries$/.test(x.path)), 'the delivery was posted once, before the restore').toHaveLength(1);
+    } finally {
+      await quick.close();
+    }
   }, 300_000);
 });

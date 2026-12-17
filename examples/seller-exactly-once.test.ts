@@ -2,9 +2,9 @@ import type { Hex } from 'viem';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
-import type { Journal } from './seller-adapter-core.ts';
+import { RECORD_LIMIT_BYTES, type Journal } from './seller-adapter-core.ts';
 import { jobStubSellerApi, startJobStub, type JobStub, type JobStubOptions } from './seller-adapter-job-stub.ts';
-import { adapterRun, sellerFiles, startFaultProxy, until, type AdapterRun, type Disk } from './seller-faults-kit.ts';
+import { adapterRun, checkLedger, ledgerOf, sellerFiles, startFaultProxy, until, writeLedger, type AdapterRun, type Disk } from './seller-faults-kit.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const KEY = 'exactly-once-api-credential-41c2';
@@ -25,7 +25,7 @@ const SELLER = () => seller;
 const fresh = async (): Promise<J> => (await fetch(`${world.url}/accounts`, { method: 'POST' })).json();
 
 beforeAll(async () => {
-  world = await startSimWorld({ env: {}, onError: () => {} });
+  world = await startSimWorld({ env: {}, spareAccounts: 80, onError: () => {} });
 });
 afterAll(() => world.close());
 const disks: Disk[] = [];
@@ -45,8 +45,8 @@ async function setup(stubOptions: Partial<JobStubOptions> = {}, extra: J = {}): 
   disks.push(disk);
   return disk;
 }
-async function start(disk: Disk, crashWhen?: (j: Journal) => boolean): Promise<AdapterRun> {
-  const r = await adapterRun(disk, { operators: world.info.operators, jobApi: stub!.url, env: { HOLDBACK_KEY: SELLER().privateKey, JOBS_API_KEY: KEY }, ...(crashWhen ? { crashWhen } : {}) });
+async function start(disk: Disk, crashWhen?: (j: Journal) => boolean, maxRecordBytes?: number): Promise<AdapterRun> {
+  const r = await adapterRun(disk, { operators: world.info.operators, jobApi: stub!.url, env: { HOLDBACK_KEY: SELLER().privateKey, JOBS_API_KEY: KEY }, ...(crashWhen ? { crashWhen } : {}), ...(maxRecordBytes === undefined ? {} : { maxRecordBytes }) });
   runs.push(r);
   return r;
 }
@@ -78,6 +78,11 @@ async function exactlyOnce(buyer: Agent, id: Hex, paidBefore: bigint): Promise<v
   const price = BigInt((await termsOf(buyer, id)).price.amount);
   await until('the payout', async () => (await balanceOf(SELLER().address.toLowerCase())) - paidBefore >= price);
   expect((await balanceOf(SELLER().address.toLowerCase())) - paidBefore, 'the price paid once').toBe(price);
+  const terms = await termsOf(buyer, id);
+  const l = ledgerOf(await events(buyer, id), { ...terms, sellerPayoutAddress: terms.sellerPayoutAddress }, 'Released');
+  expect(checkLedger(l, terms), 'the ledger in base units').toEqual([]);
+  expect(BigInt(l.sellerCredit), "the seller's balance moved by the seller credit").toBe((await balanceOf(SELLER().address.toLowerCase())) - paidBefore);
+  writeLedger(expect.getState().currentTestName ?? '', l);
 }
 const delivered = (r: AdapterRun, id: string) => until(`${id} to be delivered`, () => r.deal(id)?.stage === 'delivered');
 
@@ -280,8 +285,245 @@ describe('case 4 on SimChain: the operators answer yes to a delivery and lose it
     await exactlyOnce(buyer, id, paid);
     expect(lost).toBe(2);
     expect(r.lines.join('\n')).toContain('posted the same signed delivery and its ciphertext again');
+    const posts = r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && /\/deliveries$/.test(x.path) && x.body !== undefined);
+    expect(posts).toHaveLength(2);
+    expect(JSON.parse(posts[1]!.body!), 'the second post is the same signed delivery, byte for byte').toEqual(JSON.parse(posts[0]!.body!));
+    const kept = disk.read()!.deals[id]!.signedDelivery!;
+    expect(kept.ciphertext === undefined || r.lines.every((l) => !l.includes(kept.ciphertext!.slice(0, 40))), 'the ciphertext is never logged').toBe(true);
     await until('the outcome', () => r.deal(id)?.outcome === 'Released');
     expect(r.deal(id)?.signedDelivery?.ciphertext, 'the ciphertext is dropped once the deal ends').toBeUndefined();
+    expect(r.deal(id)?.receipts?.delivery, "the operators' signed receipts for the delivery, verified").toHaveLength(2);
+    expect(r.deal(id)?.receipts?.end, "the operators' signed receipts for the release, verified").toHaveLength(2);
+  });
+});
+
+
+describe("the coordinator's rules for re-posting", () => {
+  const fundedDeal = async (r: AdapterRun, buyer: Agent) => {
+    const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    return id;
+  };
+  const lostOffer = (r: AdapterRun, id: string, until: () => boolean) => r.operators.forEach((o) => o.rule((m, p) => (m === 'GET' && p === `/v1/commitments/${id}` && !until() ? { status: 404, body: { type: 'not_found', detail: `no commitment ${id}` } } : 'pass')));
+  const offerPosts = (r: AdapterRun) => r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && x.path === '/v1/commitments').length;
+  const alertLine = (r: AdapterRun, type: string) => r.lines.find((l) => l.includes(`ALERT`) && l.includes(` ${type}`));
+
+  it('an offer the operators lost is posted again with the same signed bytes, before it expires, and the deal is paid once', async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
+    const before = offerPosts(r);
+    const reposted = () => offerPosts(r) > before;
+    lostOffer(r, id, reposted);
+    await until('the offer to be posted again', reposted);
+    const body = JSON.parse(r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && x.path === '/v1/commitments').at(-1)!.body!);
+    expect(body).toEqual(disk.read()!.deals[id]!.offerPosted!.body);
+    expect(body.signatures.seller).toBe((await buyer.call('GET', `/v1/commitments/${id}/terms`)).signatures.seller);
+    const paid = await balanceOf(SELLER().address.toLowerCase());
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    await exactlyOnce(buyer, id, paid);
+  });
+
+  it('an offer lost after its offerExpiresAt is not posted again: the adapter alerts, naming deliverBy', async () => {
+    const disk = await setup({ readsUntilComplete: 100_000 });
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const id = await fundedDeal(r, buyer);
+    await until('the job to start', () => r.deal(id)?.stage === 'started');
+    world.advance(1900);
+    const before = offerPosts(r);
+    lostOffer(r, id, () => false);
+    await until('the offer.lost alert', () => alertLine(r, 'offer.lost') !== undefined);
+    expect(alertLine(r, 'offer.lost')).toContain(`its offer expired at`);
+    expect(alertLine(r, 'offer.lost')).toContain(`deliverBy ${disk.read()!.deals[id]!.terms.timing.deliverBy}`);
+    expect(offerPosts(r), 'no offer posted since the loss').toBe(before);
+  });
+
+  it('an offer lost after the buyer funded a later offer for the same order is not posted again', async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const { body: first } = await r.quote(order(buyer), crypto.randomUUID());
+    const second = await fundedDeal(r, buyer);
+    await delivered(r, second);
+    const before = offerPosts(r);
+    lostOffer(r, first.commitmentId, () => false);
+    await until('the offer.lost alert', () => alertLine(r, 'offer.lost') !== undefined);
+    expect(alertLine(r, 'offer.lost')).toContain(`the buyer has funded deal ${second} for the same order since`);
+    expect(offerPosts(r), 'no offer posted since the loss').toBe(before);
+  });
+
+  it('a delivery lost when the journal keeps no ciphertext is never signed again: the adapter alerts, then alerts again at deliverBy', async () => {
+    const disk = await setup();
+    const one = await start(disk);
+    const buyer = buyerAgent();
+    const id = await fundedDeal(one, buyer);
+    await delivered(one, id);
+    await one.stop();
+    const j = disk.read()!;
+    delete j.deals[id]!.signedDelivery!.ciphertext;
+    j.deals[id]!.outcome = undefined as never;
+    delete j.deals[id]!.outcome;
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(JSON.parse((await import('node:fs')).readFileSync(disk.file, 'utf8')).journal, JSON.stringify(j));
+    const two = await start(disk);
+    const hide = (x: J) => ({ ...x, items: (x.items ?? []).filter((e: J) => e.type !== 'delivery.submitted') });
+    two.operators.forEach((o) => o.rule((m, p) => (m === 'GET' && p === `/v1/commitments/${id}` ? { rewrite: (x: J) => ({ ...x, escrowState: 'Held' }) } : m === 'GET' && p === `/v1/commitments/${id}/events` ? { rewrite: hide } : 'pass')));
+    await until('the delivery.lost alert', () => alertLine(two, 'delivery.lost') !== undefined);
+    expect(alertLine(two, 'delivery.lost')).toContain('it never signs a second delivery');
+    world.advance(2 * 86_400 + 60);
+    await until('the deadline alert', () => alertLine(two, 'delivery.deadline_passed') !== undefined);
+    expect(alertLine(two, 'delivery.deadline_passed')).toContain(j.deals[id]!.terms.timing.deliverBy);
+    expect(two.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && (/\/deliveries$/.test(x.path) || x.path === '/v1/ciphertext'))).toEqual([]);
+  });
+
+  it('operators that stay behind the chain past the stated polls: the adapter alerts, naming judgeBy, and the deal still ends once', async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    let behind = true;
+    const paid = await balanceOf(SELLER().address.toLowerCase());
+    const id = await fundedDeal(r, buyer);
+    await delivered(r, id);
+    const hide = (x: J) => ({ ...x, items: (x.items ?? []).filter((e: J) => e.type !== 'delivery.submitted') });
+    r.operators.forEach((o) => o.rule((m, p) => (!behind ? 'pass' : m === 'GET' && p === `/v1/commitments/${id}` ? { rewrite: (x: J) => ({ ...x, escrowState: 'Delivered' }) } : m === 'GET' && p === `/v1/commitments/${id}/events` ? { rewrite: hide } : m === 'POST' && /\/deliveries$/.test(p) ? { status: 503 } : 'pass')));
+    await until('the operators.behind alert', () => alertLine(r, 'operators.behind') !== undefined, 30_000);
+    expect(alertLine(r, 'operators.behind')).toContain(`judgeBy ${disk.read()!.deals[id]!.terms.timing.judgeBy}`);
+    behind = false;
+    await exactlyOnce(buyer, id, paid);
+    await until('the outcome', () => r.deal(id)?.outcome === 'Released');
+  }, 60_000);
+
+  it("a delivery that would not fit the store's record limit is refused cleanly: nothing is signed or sent, and the adapter alerts", async () => {
+    const disk = await setup();
+    const r = await start(disk, undefined, 9_000);
+    const buyer = buyerAgent();
+    const id = await fundedDeal(r, buyer);
+    await until('the delivery.too_large alert', () => alertLine(r, 'delivery.too_large') !== undefined);
+    expect(alertLine(r, 'delivery.too_large')).toContain(`before ${disk.read()!.deals[id]!.terms.timing.deliverBy}`);
+    expect(disk.read()!.deals[id]!.signedDelivery).toBeUndefined();
+    expect(await count(buyer, id, 'delivery.submitted')).toBe(0);
+  });
+
+  it("the largest ciphertext the operators take, 1 MiB, fits one record under the Worker's 2,000,000-byte limit", async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const id = await fundedDeal(r, buyer);
+    await delivered(r, id);
+    const deal = disk.read()!.deals[id]!;
+    const biggest = { ...deal, signedDelivery: { ...deal.signedDelivery!, ciphertext: Buffer.alloc(1_048_576).toString('base64') } };
+    expect(JSON.stringify(biggest).length).toBeLessThan(RECORD_LIMIT_BYTES);
+  });
+});
+
+
+describe('unattended mode: samples, a start that repeats or can be found, and the setup check', () => {
+  const GOOD = '{"summary": "Reviewed {{target}}.", "target": "{{target}}"}';
+  const BAD = '{"summary": "nothing was reviewed"}';
+  const unattended = async (stubOptions: Partial<JobStubOptions> = {}, start: J = {}, samples: { good: string; bad: string } = { good: GOOD, bad: BAD }, extra: J = {}) => {
+    const disk = await setup(stubOptions, { mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: SCOPE, recoverySec: 600 }, ...extra });
+    const { writeFileSync, readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    writeFileSync(join(disk.dir, 'good.json'), samples.good);
+    writeFileSync(join(disk.dir, 'bad.json'), samples.bad);
+    if (Object.keys(start).length) {
+      const f = JSON.parse(readFileSync(disk.file, 'utf8'));
+      f.sellerApi.start = { ...f.sellerApi.start, ...start };
+      writeFileSync(disk.file, JSON.stringify(f));
+    }
+    return disk;
+  };
+  const FIND = { find: { path: 'references/{{commitmentId}}/runs', read: { jobs: '/runs', jobId: '/id' } } };
+  const funded = async (r: AdapterRun, buyer: Agent) => {
+    const { status, body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    expect(status, JSON.stringify(q)).toBe(200);
+    const id = q.commitmentId as Hex;
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    return id;
+  };
+
+  it('refuses to start without samples and a probe, and names the guided pilot', async () => {
+    const disk = await setup({}, { mode: 'unattended' });
+    await expect(start(disk)).rejects.toThrow(/mode "unattended" needs samples: .*probe: .*use mode "guided-pilot".*the guided-pilot fallback/);
+  });
+
+  it('refuses a start it can neither repeat safely nor find by the deal\'s ID', async () => {
+    const disk = await unattended({}, { repeatable: false });
+    await expect(start(disk)).rejects.toThrow(/a start the adapter can repeat safely .* or find by the deal's ID .*the mapping says "repeatable": false.*guided-pilot fallback/);
+  });
+
+  it('the setup check orders one probe job under one key, sent twice, records it, and does not run again; then a deal is paid once', async () => {
+    const disk = await unattended();
+    const one = await start(disk);
+    const check = disk.read()!.apiCheck!;
+    expect(check).toMatchObject({ jobId: '41', recoverySec: 600, deliverWithinSec: 2 * 86_400 });
+    expect(check.receiptSigners).toHaveLength(2);
+    expect(stub!.requests.filter((x) => x.method === 'POST' && x.path.endsWith('/runs')).map((x) => x.requestKey)).toEqual([check.probeId, check.probeId]);
+    expect(stub!.runs().filter((x) => x.key === check.probeId)).toHaveLength(1);
+    await one.stop();
+    const two = await start(disk);
+    expect(stub!.requests.filter((x) => x.method === 'POST' && x.path.endsWith('/runs'))).toHaveLength(2);
+    expect(two.lines.join('\n')).toContain('The job API check passed at');
+    const buyer = buyerAgent();
+    const paid = await balanceOf(SELLER().address.toLowerCase());
+    const id = await funded(two, buyer);
+    await exactlyOnce(buyer, id, paid);
+  });
+
+  it('the setup check refuses an API that starts a second job under the same key', async () => {
+    const disk = await unattended({ keyIgnored: true });
+    await expect(start(disk)).rejects.toThrow(/the job API check failed: the same key started two jobs, 41 and 42: the start is not idempotent/);
+  });
+
+  it('the setup check refuses a delivery window shorter than the recovery budget', async () => {
+    const disk = await unattended({ estimateOverride: { turnaroundSeconds: 300 } });
+    await expect(start(disk)).rejects.toThrow(/the delivery window, 300 s, leaves no time for the 600 s recovery budget/);
+  });
+
+  for (const [name, samples, why] of [
+    ['a known-bad report that passes', { good: GOOD, bad: GOOD }, 'the known-bad report passes'],
+    ['a known-good report the checks refuse', { good: BAD, bad: BAD }, 'the known-good report is refused'],
+  ] as const) {
+    it(`${name}: the quote is refused before any offer is signed, with an alert`, async () => {
+      const disk = await unattended({}, {}, samples);
+      const r = await start(disk);
+      const { status } = await r.quote(order(buyerAgent()), crypto.randomUUID());
+      expect(status).toBe(503);
+      expect(Object.keys(disk.read()!.deals)).toEqual([]);
+      expect(r.lines.find((l) => l.includes('ALERT none checks.samples_failed'))).toContain(why);
+    });
+  }
+
+  it('a start that cannot repeat but can be found: its answer lost, the lookup finds the one job, which is delivered once and paid once', async () => {
+    const disk = await unattended({ keyIgnored: true }, { repeatable: false, ...FIND });
+    const r = await start(disk);
+    let lost = 0;
+    r.api.rule((m, p) => (m === 'POST' && p.endsWith('/runs') && lost++ === 0 ? 'lose-reply' : 'pass'));
+    const buyer = buyerAgent();
+    const paid = await balanceOf(SELLER().address.toLowerCase());
+    const id = await funded(r, buyer);
+    await exactlyOnce(buyer, id, paid);
+    expect(r.deal(id)?.note ?? '').not.toContain('start-unknown');
+    expect(r.lines.join('\n')).toContain("found by the deal's ID after the start's answer was lost");
+  });
+
+  it('a lookup that lists two jobs for one deal starts none and alerts, naming the guided-pilot fallback', async () => {
+    const disk = await unattended({ keyIgnored: true }, { repeatable: false, ...FIND });
+    const r = await start(disk);
+    let lost = 0;
+    r.api.rule((m, p) => (m === 'POST' && p.endsWith('/runs') && lost++ === 0 ? 'lose-reply' : m === 'GET' && p.includes('/references/') ? { rewrite: (x: J) => ({ runs: [...x.runs, { id: 99 }] }) } : 'pass'));
+    const buyer = buyerAgent();
+    const id = await funded(r, buyer);
+    await until('start-unknown', () => r.deal(id)?.stage === 'start-unknown');
+    expect(r.lines.find((l) => l.includes(`ALERT ${id} job.ambiguous`))).toMatch(/The guided-pilot fallback: a person names the right one with POST \/deals\/.*\/job before/);
+    expect(await count(buyer, id, 'delivery.submitted')).toBe(0);
   });
 });
 
@@ -304,6 +546,11 @@ describe('case 5: a deadline passes during an outage', () => {
     expect(said, 'the adapter alerts the seller that the buyer may reclaim').toMatch(/ALERT .*delivery\.deadline_passed/);
     await buyer.call('POST', `/v1/commitments/${id}/triggers/reclaim`, {});
     expect((await buyer.waitFor(id, ['Refunded'])).escrowState).toBe('Refunded');
+    const terms = await termsOf(buyer, id);
+    const l = ledgerOf(await events(buyer, id), terms, 'Refunded');
+    expect(checkLedger(l, terms), 'the ledger in base units').toEqual([]);
+    expect(l.refund, 'the whole hold back to the payer').toBe(l.hold);
+    writeLedger(expect.getState().currentTestName ?? '', l);
     expect(await count(buyer, id, 'delivery.submitted')).toBe(0);
   });
 
