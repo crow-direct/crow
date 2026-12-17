@@ -1,3 +1,4 @@
 packages/settlement/evm
 packages/testkit/src/runner.test.ts
 apps/demo-cloud/src/attack.quiet-operator.anvil.test.ts
+apps/demo-cloud/src/seller-exactly-once.anvil.test.ts
