@@ -194,8 +194,8 @@ contract GraceHandler is GraceBase {
                 _closed(id, 2, 0);
             }
         } catch {
-            if (inGrace && !otherSide && !buyerReclaimed[id]) _flag("an accept in the grace period was refused");
-            revert Refused();
+            if (!(inGrace && !otherSide && !buyerReclaimed[id])) revert Refused();
+            _flag("an accept in the grace period was refused");
         }
     }
 
@@ -221,8 +221,8 @@ contract GraceHandler is GraceBase {
             }
             _closed(id, 3, rejected ? closedDecider[id] : 0);
         } catch {
-            if (inGrace && !otherSide && !buyerReclaimed[id]) _flag("a settlement in the grace period was refused");
-            revert Refused();
+            if (!(inGrace && !otherSide && !buyerReclaimed[id])) revert Refused();
+            _flag("a settlement in the grace period was refused");
         }
     }
 
@@ -236,8 +236,8 @@ contract GraceHandler is GraceBase {
             if (!due) _flag("a refund landed before it was due");
             _closed(id, 1, closedDecider[id]);
         } catch {
-            if (due) _flag("a due refund was refused");
-            revert Refused();
+            if (!due) revert Refused();
+            _flag("a due refund was refused");
         }
     }
 
