@@ -288,4 +288,29 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       await w.demo.close();
     }
   }, 300_000);
+
+  it("head.lagSec: the seconds since the operators last read the chain to its head; it grows while no pass reads or a read fails, and drops once one succeeds (crow#1376)", async () => {
+    const w = await operators();
+    await w.demo.close();
+    const via = { node: 0 as const, origin: 'http://lag.test', client: 'lag' };
+    const read = async (path: string) => (await (await w.world.fetch(new Request(`http://lag.test${path}`), via)).json()) as J;
+    const lag = async () => (await read('/v1/status')).head.lagSec as number;
+    await w.world.work();
+    expect(await lag()).toBeLessThanOrEqual(2);
+    const first = (await read('/.well-known/holdback.json')).chainSync as { block: string; caughtUpAt: string };
+    expect(first.block).toBe((w.world as unknown as { live: { sync: { cursor: { block: string } } } }).live.sync.cursor.block);
+    expect(Date.parse(first.caughtUpAt)).toBeGreaterThan(Date.now() + w.clock.ahead - 5_000);
+    w.clock.ahead += 120_000;
+    expect(await lag()).toBeGreaterThanOrEqual(119);
+    expect(await lag()).toBeLessThanOrEqual(125);
+    const down = await replaced(w.chain.publicClient, { getBlockNumber: async () => { throw silent(); } });
+    w.clock.ahead += 30_000;
+    await w.world.work();
+    expect(await lag()).toBeGreaterThanOrEqual(149);
+    await down();
+    await w.world.work();
+    expect(await lag()).toBeLessThanOrEqual(2);
+    const after = (await read('/.well-known/holdback.json')).chainSync as { block: string; caughtUpAt: string };
+    expect(Date.parse(after.caughtUpAt)).toBeGreaterThan(Date.parse(first.caughtUpAt));
+  }, 300_000);
 });

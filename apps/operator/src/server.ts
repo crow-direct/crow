@@ -95,6 +95,12 @@ export interface DemoFacts {
   judges?: Record<string, unknown>;
 }
 
+export interface ChainSyncFacts {
+  lagSec: number;
+  block: string | null;
+  caughtUpAt: string | null;
+}
+
 export interface RateLimit {
   writes: number;
   reads: number;
@@ -162,6 +168,7 @@ export interface OperatorOptions {
   token?: AcceptedToken;
   notices?: (about: NoticeSubject) => readonly string[] | Promise<readonly string[]>;
   demo?: () => DemoFacts | Promise<DemoFacts>;
+  chainSync?: () => ChainSyncFacts | null;
   feedback?: FeedbackOptions;
   dealKeys?: (commitmentId: Hex32) => Promise<readonly DealKey[]>;
   dropResponses?: boolean;
@@ -1450,8 +1457,10 @@ export class Operator {
       maxJudgedPlaintextBytes: JUDGED_MAX_PLAINTEXT_BYTES,
       idempotency: { replays: 'success-only', retention: 'process' },
     };
+    const sync = this.o.chainSync?.() ?? null;
     return {
       ...s,
+      ...(sync ? { chainSync: { block: sync.block, caughtUpAt: sync.caughtUpAt } } : {}),
       domain: { ...s.domain, chainId: Number(s.domain.chainId) },
       apiBaseUrl: this.baseUrl,
       settlementTime: this.settlementNow(),
@@ -1476,7 +1485,7 @@ export class Operator {
       domain: { name: 'Holdback', version: this.domain.version, chainId, verifyingContract: this.domain.verifyingContract },
       apiVersion: API_VERSION,
       schemaVersion: SCHEMA_VERSION,
-      head: { eventSeq: Math.max(this.head, 0), lagSec: 0 },
+      head: { eventSeq: Math.max(this.head, 0), lagSec: this.o.chainSync?.()?.lagSec ?? 0 },
       settlementModes: ['guaranteed_on_decision'],
       ...(this.o.fee ? { fees: { operator: { ...this.o.fee } } } : {}),
     };
