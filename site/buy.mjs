@@ -3541,6 +3541,7 @@ async function view(a, id, o, cache) {
 		else if (type === "settlement.released") add("postings follow the outcome", to(payout, BigInt(price.amount)) && rest(payout), "released: the price to the seller's payout address, the rest to adjudicators the terms name");
 		else if (type === "settlement.refunded") add("postings follow the outcome", to(payment, BigInt(price.amount)) && rest(payment), "refunded: the price to the buyer's payment address, the rest to adjudicators the terms name");
 		else if (type === "settlement.reclaimed") add("postings follow the outcome", to(payment, BigInt(hold.amount)) && postings.length === 1, "reclaimed: the whole hold back to the buyer's payment address");
+		else if (type === "settlement.cancelled") add("postings follow the outcome", to(payment, BigInt(hold.amount)) && postings.length === 1, "cancelled by the seller before any delivery: the whole hold back to the buyer's payment address");
 		else add("postings follow the outcome", null, `${type}: the parties' own split; compare it with the settlement they signed`);
 		const apart = t ? [[t.buyer, payment], [t.seller, payout]].filter(([s, m]) => lc(s) !== lc(m)).map(([s]) => lc(s)) : [];
 		if (apart.length) add("signing addresses receive nothing", postings.every((x) => !apart.includes(x.to)), `no posting out of escrow goes to ${apart.join(" or ")}, which sign and differ from their money address`);
@@ -3766,6 +3767,7 @@ var init_deal_record = __esmMin((() => {
 		"settlement.released",
 		"settlement.refunded",
 		"settlement.reclaimed",
+		"settlement.cancelled",
 		"commitment.settled"
 	];
 	RECEIPT_TYPES = { Receipt: [
