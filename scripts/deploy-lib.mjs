@@ -40,8 +40,10 @@ export async function liveVersion(name, run = sh) {
   return versionAt100((await run('pnpm', [...WRANGLER, 'deployments', 'status', '--name', name, '--json'], { show: false })).stdout);
 }
 
+export const ROLLBACK_CODE_UPDATE = ['--durable-objects-code-update-mode', 'deferred', '60s'];
+
 export async function rollback(name, version, message, run = sh) {
-  const r = await run('pnpm', [...WRANGLER, 'rollback', version, '--name', name, '--message', message, '--yes']);
+  const r = await run('pnpm', [...WRANGLER, 'rollback', version, '--name', name, '--message', message, '--yes', ...ROLLBACK_CODE_UPDATE]);
   return r.code === 0 && (await liveVersion(name, run)) === version;
 }
 
@@ -347,6 +349,27 @@ export function guardDecision({ live, next, deals, readError, hashOf, override =
     return { refused: `Refused: after this deploy the adjudicators could not judge ${orphans.length} open deal${orphans.length === 1 ? '' : 's'} the live build can judge:\n${lines.join('\n')}\nKeep the version in kept-policies.json and the code, or record its withdrawal and set HOLDBACK_DEPLOY_WITHDRAWN to it (ADR-0036 sections 2 and 4).`, warnings, orphans, withdrawnOrphans };
   }
   return { refused: null, warnings, orphans, withdrawnOrphans, checked: deals.length };
+}
+
+export function dealsTheCodeDrops({ registrations, deals, liveKept, next, hashOf }) {
+  const index = policyIndex({ registrations, files: [liveKept, next], hashOf });
+  const carried = carriedBy(next);
+  const ours = new Set(registrations.map((r) => String(r.address).toLowerCase()));
+  const dropped = [], unknown = [];
+  for (const d of deals) {
+    if (!ours.has(String(d.primary ?? '').toLowerCase())) continue;
+    const versions = index.get(d.policyHash);
+    if (!versions) unknown.push(d);
+    else {
+      const missing = missingFrom(carried, versions, d.registryHash);
+      if (missing.length) dropped.push({ ...d, missing });
+    }
+  }
+  if (!dropped.length && !unknown.length) return null;
+  return [
+    ...dropped.map((d) => `  ${d.id} ${d.state}: this code does not carry ${d.missing.join(', ')}`),
+    ...unknown.map((d) => `  ${d.id} ${d.state}: binds policy ${d.policyHash}, which neither kept-policies.json produces`),
+  ].join('\n');
 }
 
 export async function readOpenDeals(node, fetchImpl = fetch) {

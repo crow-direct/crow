@@ -10,6 +10,7 @@ import { recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage
 import { SECURITY_TXT_URL, secured } from './headers.js';
 
 interface DurableObjectStorage extends RecoverableStorage {
+  list<T = unknown>(options: { prefix: string; end?: string; limit?: number }): Promise<Map<string, T>>;
   getAlarm(): Promise<number | null>;
   setAlarm(at: number): Promise<void>;
 }
@@ -158,7 +159,8 @@ export class World {
     const opened = this.state.blockConcurrencyWhile(async () => {
       const meta = await this.state.storage.get<{ settlement?: Settlement }>('meta');
       const stored = meta ? (meta.settlement ?? 'sim') : null;
-      const why = whyNoWorld(stored, asked, this.env) ?? (meta || (await this.state.storage.list({ prefix: 'b:' })).size === 0 ? null : 'The stored data holds deals and no record of its world, so it is damaged. This node serves nothing and stores nothing (docs/world-recovery.md).');
+      const rows = meta ? null : (await this.state.storage.list({ prefix: stored === null && asked !== 'sim' ? '' : 'b:', limit: 1 })).size;
+      const why = whyNoWorld(stored, asked, this.env) ?? (!rows ? null : 'The stored data holds rows and no record of its world, so it is damaged. This node serves nothing and stores nothing (docs/world-recovery.md).');
       if (why) return new NoWorld(why);
       const kind = stored ?? asked!;
       return PublicWorld.open({

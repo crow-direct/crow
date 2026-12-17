@@ -99,7 +99,7 @@ async function run(stage: Stage = {}) {
 }
 const STATUS = 'deployments status --name crow-approve --json';
 const UPLOAD = `deploy --config apps/test-ramp/wrangler.jsonc --var BUILD_COMMIT:${COMMIT}`;
-const ROLLBACK = `rollback ${BEFORE} --name crow-approve --message node scripts/deploy-worker.mjs --app approve failed a check --yes`;
+const ROLLBACK = `rollback ${BEFORE} --name crow-approve --message node scripts/deploy-worker.mjs --app approve failed a check --yes --durable-objects-code-update-mode deferred 60s`;
 
 describe('the Worker deploy', () => {
   it.each([
@@ -146,7 +146,7 @@ describe('the Worker deploy', () => {
     expect(r.code).toBe(1);
     expect(r.wrangler).toEqual(wrangler);
     expect(r.record).toContain(recorded);
-    if (recorded.includes('ROLLBACK FAILED')) expect(r.err).toContain(`ROLLBACK FAILED for crow-approve. Run: pnpm exec wrangler rollback ${BEFORE} --name crow-approve`);
+    if (recorded.includes('ROLLBACK FAILED')) expect(r.err).toContain(`ROLLBACK FAILED for crow-approve. Run: pnpm exec wrangler rollback ${BEFORE} --name crow-approve --durable-objects-code-update-mode deferred 60s`);
   });
 
   it.each([[[]], [['--app']], [['--app', 'site']], [['--app', '__proto__']], [['--app', 'approve', '--minify']], [['--app', 'approve', '--dry-run', '--dry-run']], [['--app', 'approve', '--app', 'early-access']], [['--dry-run']]])(
