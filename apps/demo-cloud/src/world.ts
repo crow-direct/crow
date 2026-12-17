@@ -1,8 +1,8 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Commitment, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, isPruned, pruneTerms, type AnyCommitmentTerms, type PrunedCommitmentTerms, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Commitment, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { filesChecks } from '@holdback/judgment';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
-import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, takesFilesOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, LOST_KEY, takesFilesOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
 import {
   fetchHandler,
   nameToken,
@@ -209,6 +209,17 @@ const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
 const REGISTRATION_RENEW_MS = 30 * 86_400_000;
+
+async function withoutDeletedTerms(storage: WorldStorage, books: Array<readonly [Hex32, Book]>): Promise<Array<readonly [Hex32, Book]>> {
+  const deleted = new Set([...(await storage.list({ prefix: 'dl:' })).keys()].map((k) => k.slice(3)));
+  const out = books.map(([id, b]): readonly [Hex32, Book] => {
+    const terms = b.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
+    return deleted.has(id) && !isPruned(terms) ? [id, { ...b, state: { ...b.state, terms: pruneTerms(terms as AnyCommitmentTerms).pruned } as unknown as EscrowState }] : [id, b];
+  });
+  const pruned = out.filter(([, b], i) => b !== books[i]![1]);
+  for (let i = 0; i < pruned.length; i += 100) await storage.put(Object.fromEntries(pruned.slice(i, i + 100).map(([id, b]) => [`b:${id}`, b])));
+  return out;
+}
 
 class PagedLog<T> {
   static readonly PAGE = 64;
@@ -419,6 +430,10 @@ export function heldRejectEnd(s: EscrowState | null, h: HeldReject): Exclude<Hel
   if (s.kind === 'Settled' || (s.kind === 'Released' && s.via.kind === 'early_accept')) return 'rescued';
   if (s.kind === 'Refunded' && (s.via.kind === 'first_instance' || s.via.kind === 'escalation') && lc(s.via.decision.adjudicator) === h.by && s.via.decision.outcome === 'reject') return 'signed';
   return 'missed';
+}
+
+export function lostKeys(waiting: ReadonlyMap<Hex32, WaitingTurn>, kindOf: (id: Hex32) => EscrowState['kind'] | undefined): Array<{ commitmentId: Hex32; role: AdjudicatorRole }> {
+  return [...waiting].filter(([id, w]) => w.detail.startsWith(LOST_KEY) && kindOf(id) === w.kind).map(([commitmentId, w]) => ({ commitmentId, role: w.role }));
 }
 
 export const ROUND_WAKE_MS = 1_500;
@@ -683,7 +698,7 @@ export class PublicWorld {
     let journalLength = 0;
     let live: LiveWorld | undefined;
     if (o.live) {
-      const books = [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const);
+      const books = await withoutDeletedTerms(storage, [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
       const mandates = await PagedLog.load<Mandate>(storage, 'mp:');
       await o.live.chain.attach(new StorageLanes(storage));
@@ -804,6 +819,7 @@ export class PublicWorld {
         minWindowSec: m,
         judges: {
           panel: panel.live ? 'live' : panel.closed ? 'unavailable' : 'scripted',
+          lostKeys: lostKeys(waiting, (id) => chain.escrowState(id)?.kind),
           registry: { uri: panel.registryUri, hash: panel.registry.hash },
           models: panel.registry.active.map((e) => e.model),
           ...(panel.live
@@ -861,12 +877,14 @@ export class PublicWorld {
         const hold = held.get(about.commitmentId);
         const holds = hold ? heldRejectNotice(state, hold, Date.parse(chain.now())) : null;
         if (holds) return [holds];
+        const gone = deletions.log?.get(about.commitmentId);
+        const deleted = gone ? `Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).` : null;
+        if (deleted && live?.evm.chainFinal(about.commitmentId)) return [deleted];
         const behind = live?.evm.lag(about.commitmentId);
         if (behind) return [behind];
         const taken = live?.evm.takenBack(about.commitmentId);
         if (taken) return [taken];
-        const gone = deletions.log?.get(about.commitmentId);
-        if (gone) return [`Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).`];
+        if (deleted) return [deleted];
         return [];
       }
       return [];

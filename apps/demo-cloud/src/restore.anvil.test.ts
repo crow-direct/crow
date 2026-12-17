@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from '../../../examples/agent.ts';
 import { CSV, deploymentOf, host, type J, lc, party, PRICE, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
+import { carriedRows, carryBack } from './recovery.js';
 import { printed, worldCheck } from '../scripts/world-check.ts';
 
 const ENV = { OPERATOR_FEE_BPS: '0', OPERATOR_FEE_MIN: '0', OPERATOR_FEE_GAS: '0' };
@@ -234,23 +235,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect(await sends()).toBe(sent + 2);
   }, 300_000);
 
-  it('a deal offered and delivered after the restore point: the judge has lost the key to the work, so a posted delivery ends in a signed reject', async () => {
-    const point = await storage.at();
-    const x = await offered({ offerExpiresInSec: 40, fundWithinSec: 50, deliverWithinSec: 60 });
-    await fund(x);
-    await demo.pause();
-    const { signed, ciphertext } = await deliver(x);
-
-    await restore(point);
-    const r = await post(x.signedOffer.path, x.signedOffer.body);
-    expect([r.status, r.body.escrowState]).toEqual([200, 'Delivered']);
-    expect(await upload(ciphertext)).toBe(200);
-    expect((await post(signed.path, signed.body)).status).toBe(200);
-    await untilBoth(x.buyer, x.id, ['Refunded'], 60_000);
-    expect((await judgment(x.id)).aggregate.reasons[0]).toBe('intake refused the delivery: key_unwrap_failed');
-  }, 300_000);
-
-  it('the same deal with time left before deliverBy: the judge waits, and the buyer can accept the posted delivery itself, which pays the seller', async () => {
+  it('a judge that lost its key for a deal: the buyer can still accept the posted delivery itself, which pays the seller', async () => {
     const point = await storage.at();
     const x = await offered();
     await fund(x);
@@ -261,8 +246,8 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await post(x.signedOffer.path, x.signedOffer.body);
     await upload(ciphertext);
     expect((await post(signed.path, signed.body)).status).toBe(200);
-    for (let i = 0; i < 50 && !(await notices(x.id)).includes('key_unwrap_failed'); i++) await sleep(200);
-    expect(await notices(x.id)).toMatch(/envelope: key_unwrap_failed.*It signs no decision before deliverBy/);
+    for (let i = 0; i < 50 && !(await notices(x.id)).includes('lost the key'); i++) await sleep(200);
+    expect(await notices(x.id)).toMatch(/cannot judge this deal yet: lost the key: .*it signs nothing: no reject and no record/);
     expect(await stage(x.id)).toBe('Delivered');
     await x.buyer.earlyAccept(x.terms, signed.body);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
@@ -342,4 +327,144 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await deliver(x);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
   }, 300_000);
+
+  const throughRecovery = async (point: History) => {
+    const rows = await carriedRows(storage);
+    const next = await point.at();
+    await carryBack(next, rows);
+    await restore(next);
+  };
+  const alerts = async (): Promise<string[]> => ((await get('/.well-known/holdback.json')).body.demo.judges.lostKeys ?? []).map((k: J) => `${k.role} ${k.commitmentId}`);
+  const records = async (id: string): Promise<Judgment[]> => {
+    const r = await get(`/v1/commitments/${id}/judgments`);
+    return r.status === 200 ? r.body.items : [];
+  };
+
+  it('rule 1: a judge that lost its key for a deal signs nothing for it, and raises an alert before judgeBy', async () => {
+    const point = await storage.at();
+    const x = await offered({ offerExpiresInSec: 40, fundWithinSec: 50, deliverWithinSec: 60 });
+    await fund(x);
+    await demo.pause();
+    const { signed, ciphertext } = await deliver(x);
+
+    await restore(point);
+    await post(x.signedOffer.path, x.signedOffer.body);
+    expect(await upload(ciphertext)).toBe(200);
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    for (const end = Date.parse(x.terms.timing.deliverBy) + 15_000; Date.now() < end; ) await sleep(1000);
+    expect(await records(x.id)).toEqual([]);
+    expect(await stage(x.id)).toBe('Delivered');
+    const said = await alerts();
+    expect(said.join(' ')).toContain(x.id);
+    expect(Date.now()).toBeLessThan(Date.parse(x.terms.timing.judgeBy));
+    expect(await notices(x.id)).toMatch(/lost the key/);
+  }, 300_000);
+
+  it('rule 1, through the recovery path: the judge keeps its key for a deal accepted after the restore point, and the seller is paid', async () => {
+    const point = await storage.at();
+    const x = await offered();
+    await fund(x);
+    await demo.pause();
+    const { signed, ciphertext } = await deliver(x);
+
+    await throughRecovery(point);
+    await post(x.signedOffer.path, x.signedOffer.body);
+    await upload(ciphertext);
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect((await records(x.id)).map((r) => r.aggregate.decision)).toEqual(['accept']);
+    expect((await alerts()).join(' ')).not.toContain(x.id);
+  }, 300_000);
+
+  it('rule 2, through the recovery path: a reject judged before the restore is not judged again, and keeps its one record', async () => {
+    const x = await offered({ judgeWithinSec: 1800 }, true);
+    await fund(x);
+    await demo.pause();
+    await deliver(x, BAD);
+    const point = await storage.at();
+    await demo.deploy(async () => world);
+    const first = await judgment(x.id);
+    expect(first.aggregate.decision).toBe('reject');
+    await sleep(1100);
+
+    await throughRecovery(point);
+    await sleep(5000);
+    expect((await records(x.id)).map((r) => r.recordHash)).toEqual([first.recordHash]);
+    expect(await stage(x.id)).toBe('Delivered');
+  }, 300_000);
+
+  it('rule 3, through the recovery path: a signed deletion stays; the terms are never readable again and the same record is served', async () => {
+    const x = await offered();
+    const point = await storage.at();
+    await fund(x);
+    await deliver(x);
+    const first = await deletion(x.id);
+    await sleep(1100);
+
+    await throughRecovery(point);
+    expect(await readableTerms(storage, x.id)).toBe(false);
+    const terms = await get(`/v1/commitments/${x.id}/terms`);
+    expect(JSON.stringify(terms.body)).not.toContain('customers.csv');
+    expect((await get(`/v1/commitments/${x.id}/deletion`)).body.signature).toBe(first.signature);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect((await deletion(x.id)).signature).toBe(first.signature);
+  }, 300_000);
+
+  const RUNS = Number(process.env['REHEARSAL_RUNS'] ?? 1);
+
+  it(`rehearsal: World restored through the recovery path after each step of a deal, ${RUNS} time${RUNS === 1 ? '' : 's'} in a row, with no person's step`, async () => {
+    const heal = async (x: Deal, signed: J, ciphertext: Uint8Array, at: string) => {
+      const answered: string[] = [];
+      for (const end = Date.now() + 120_000; Date.now() < end; await sleep(500)) {
+        const view = await get(`/v1/commitments/${x.id}`);
+        if (view.status === 404) {
+          const r = await post(x.signedOffer.path, x.signedOffer.body);
+          answered.push(`offer ${r.status}`);
+          await sleep(3000);
+          continue;
+        }
+        const said = (view.body.notices ?? []).join(' ');
+        if (/posts the same signed delivery/.test(said)) {
+          await upload(ciphertext);
+          const r = await post(signed.path, signed.body);
+          answered.push(`delivery ${r.status} ${r.status === 200 ? '' : JSON.stringify(r.body).slice(0, 300)}`);
+          await sleep(3000);
+          continue;
+        }
+        const both = await Promise.all(demo.urls.map(async (u) => (await (await fetch(`${u}/v1/commitments/${x.id}`)).json()).escrowState));
+        if (both.every((st) => st === 'Released') && !/posts the same signed delivery|Catching up/.test(said)) return;
+      }
+      throw new Error(`${at}: ${x.id} did not settle again. Posts: ${answered.join(' | ') || 'none'}. Notices: ${(await notices(x.id)).slice(0, 300)}`);
+    };
+    for (let run = 1; run <= RUNS; run++) {
+      const points: Array<[string, History]> = [['before the offer', await storage.at()]];
+      const x = await offered();
+      points.push(['accepted', await storage.at()]);
+      await fund(x);
+      points.push(['funded', await storage.at()]);
+      await demo.pause();
+      const { signed, ciphertext } = await deliver(x);
+      points.push(['delivered, not judged', await storage.at()]);
+      await demo.deploy(async () => world);
+      await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+      points.push(['released', await storage.at()]);
+      const deleted = await deletion(x.id);
+      points.push(['deleted', await storage.at()]);
+      const [judged] = await records(x.id);
+      const [sent, paid] = [await sends(), await balance(x.seller.address)];
+
+      for (const [step, point] of points) {
+        const at = `run ${run}, restored to "${step}"`;
+        await throughRecovery(point);
+        await heal(x, signed, ciphertext, at);
+        expect(await sends(), at).toBe(sent);
+        expect(await balance(x.seller.address), at).toBe(paid);
+        expect((await records(x.id)).map((r) => r.recordHash), at).toEqual([judged!.recordHash]);
+        expect((await deletion(x.id)).signature, at).toBe(deleted.signature);
+        expect(await readableTerms(storage, x.id), at).toBe(false);
+        expect(JSON.stringify((await get(`/v1/commitments/${x.id}/terms`)).body), at).not.toContain('customers.csv');
+        expect((await alerts()).join(' '), at).not.toContain(x.id);
+      }
+    }
+  }, RUNS * 900_000);
 });
