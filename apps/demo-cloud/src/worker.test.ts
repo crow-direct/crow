@@ -423,10 +423,12 @@ describe('a server on a real network never opens an empty world by itself (crow#
     expect(await w.rows()).toEqual([]);
   });
 
-  it('a permission does not start a world over deals that are still stored', async () => {
-    const w = live({ NEW_WORLD: FOR_A_DAY, rows: { 'b:0x01': { state: { kind: 'Held' } } } });
+  it.each([['deals', { 'b:0x01': { state: { kind: 'Held' } } }], ['a stale cursor', { cursor: { block: '99999999', hash: '0x00' } }], ['a relayer row', { 'lane:1:0xabc:000000000004': {} }]])('a permission does not start a world over stored %s', async (_name, rows) => {
+    const w = live({ NEW_WORLD: FOR_A_DAY, rows });
     await w.ready;
-    expect([(await w.get()).status, await w.rows()]).toEqual([500, ['b:0x01']]);
+    const r = await w.get();
+    expect([r.status, ((await r.json()) as J).detail]).toEqual([500, expect.stringContaining('holds rows and no record of its world')]);
+    expect(await w.rows()).toEqual(Object.keys(rows));
   });
 
   it('a server on the simulation starts empty as before', async () => {

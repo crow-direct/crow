@@ -150,7 +150,7 @@ describe('stopping the service and restoring its stored data', () => {
     const s = service();
     s.deploy({ RECOVERY_KEY: KEY });
     const { body } = await ask({ action: 'look' });
-    expect(body.stored).toEqual({ meta: null, deals: { total: 0, open: [], unreadable: [] }, deletionRecords: 0, openRelayerRows: 0, cursorBlock: null });
+    expect(body.stored).toEqual({ meta: null, deals: { total: 0, open: [], unreadable: [] }, deletionRecords: 0, openRelayerRows: 0, cursorBlock: null, guard: { registrations: [], deals: [] } });
     expect((await s.storage.list({ prefix: '' })).size).toBe(0);
   });
 
@@ -165,6 +165,22 @@ describe('stopping the service and restoring its stored data', () => {
     const { status, body } = await ask({ action: 'look', at });
     expect([status, typeof body.now, typeof body.before.bookmark]).toEqual([200, 'string', 'string']);
     expect(body.stored.deals).toEqual({ total: 3, open: [{ id: '0x03', state: 'Held' }], unreadable: ['0x01', '0x02'] });
+    expect(body.stored.guard.deals).toEqual([{ id: '0x03', state: 'Held', policyHash: undefined, registryHash: undefined, primary: undefined }]);
+  });
+
+  it('look lists what the deal guard needs: our judges\' policies and each open deal\'s policy, registry and primary', async () => {
+    const s = service();
+    const judges = await start();
+    const terms = (n: number) => ({ adjudication: { adjudicator: judges[0]!.toUpperCase().replace('0X', '0x'), policyHash: `0xp${n}`, registryHash: `0xr${n}` } });
+    await s.storage.put({ 'b:0x0a': { state: { kind: 'Delivered', terms: terms(1) } }, 'b:0x0b': { state: { kind: 'Released', terms: terms(2) } }, 'b:0x0c': { state: { kind: 'Released', terms: terms(3) }, behind: { stage: 'Escalated' } } });
+    s.deploy({ RECOVERY_KEY: KEY });
+    const { guard } = (await ask({ action: 'look' })).body.stored;
+    expect(guard.registrations.map((r: J) => r.address).sort()).toEqual([...judges].map((a) => a.toLowerCase()).sort());
+    expect(guard.registrations.every((r: J) => typeof r.policy?.screenVersion === 'string' && /^0x[0-9a-f]{64}$/.test(r.registryHash))).toBe(true);
+    expect(guard.deals).toEqual([
+      { id: '0x0a', state: 'Delivered', policyHash: '0xp1', registryHash: '0xr1', primary: judges[0]!.toLowerCase() },
+      { id: '0x0c', state: 'Escalated', policyHash: '0xp3', registryHash: '0xr3', primary: judges[0]!.toLowerCase() },
+    ]);
   });
 
   it('look gives the bookmarks when the stored data cannot be listed at all', async () => {

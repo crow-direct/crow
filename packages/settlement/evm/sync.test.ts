@@ -105,12 +105,23 @@ describe('ChainSync reads', () => {
     const terse = stub({
       head: 100n + 40_000n,
       logs: ([a, b]) => {
-        if (b - a + 1n > 1_400n) throw Object.assign(new Error('Invalid parameters were provided to the RPC method.'), { details: 'invalid params' });
+        if (b - a + 1n > 1_400n) {
+          const reason = { code: -32602, data: 'Block range too large: maximum 1400 blocks without an access key. Try [0xbc7928, 0xbc7ea0], or use an access key for larger ranges.' };
+          throw Object.assign(new Error('Invalid parameters were provided to the RPC method.'), { details: 'invalid params', cause: Object.assign(new Error('RPC Request failed.'), { ...reason, cause: reason }) });
+        }
         return [];
       },
     });
     await new ChainSync(terse.evm).pass();
     expect(terse.ranges.filter(([a, b]) => b - a + 1n <= 1_400n).reduce((n, [a, b]) => n + (b - a + 1n), 0n)).toBe(40_001n);
+    const other = stub({
+      head: 50_000n,
+      logs: () => {
+        throw Object.assign(new Error('Invalid parameters were provided to the RPC method.'), { details: 'invalid params', cause: { code: -32602, data: 'invalid argument 0: hex string has leading zero digits' } });
+      },
+    });
+    await expect(new ChainSync(other.evm).pass()).rejects.toThrow(/Invalid parameters/);
+    expect(other.ranges).toHaveLength(1);
     const down = stub({
       head: 50_000n,
       logs: () => {
