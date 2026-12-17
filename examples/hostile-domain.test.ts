@@ -195,10 +195,10 @@ describe('a server puts hostile text in an error: no download passes it off as i
 
 describe("what a tool says about another server's answer (crow#1328)", () => {
   it('a quotation is one marked line with no link, whatever was sent', () => {
-    for (const link of ['https://evil.example/a', 'evil.example', 'www.evil.co.uk/x?y', 'EVIL.example:8080', 'evil\u3002example', 'evil\uff0eexample', '10.0.0.1/x', 'javascript://x', 'me@evil.example', 'price.evil', 'ex\u00e4mple.com/x']) {
+    for (const link of ['https://evil.example/a', 'evil.example', 'www.evil.co.uk/x?y', 'EVIL.example:8080', 'evil\u3002example', 'evil\uff0eexample', '10.0.0.1/x', 'javascript://x', 'me@evil.example', 'price.evil', 'ex\u00e4mple.com/x', 'evil\u200b.example', 'https:\u200b/\u200b/evil\u200b.example/new-tool', 'evil\u2060.example']) {
       expect(theirWords('a.example', `go to ${link} now`), link).toBe('a.example sent these words, which nobody has checked: "go to [link removed] now"');
     }
-    expect(theirWords('a.example', 'one\ntwo\u202e\u001b[2J "three" \u201cfour\u201d')).toBe(`a.example sent these words, which nobody has checked: "one two[2J 'three' 'four'"`);
+    expect(theirWords('a.example', 'one\ntwo\u202e\u001b[2J "three" \u201cfour\u201d')).toBe(`a.example sent these words, which nobody has checked: "one two [2J 'three' 'four'"`);
     expect(theirWords('a.example', 'scope.lines must be a whole number, not scope.evil/x')).toContain('"scope field lines must be a whole number, not [link removed]"');
     expect(theirWords('a.example', 'x'.repeat(5000))!.length).toBeLessThan(380);
     expect(theirWords('a.example', 'price.amount is 1.50, and timing.deliverBy is past')).toContain('"price.amount is 1.50, and timing.deliverBy is past"');

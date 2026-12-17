@@ -50,7 +50,7 @@ export const noLinks = (text: string): string => withoutLinks(text);
 export const ownValue = (json: string): string => (/\s/.test(json) || withoutLinks(json) !== json ? 'a value this tool does not repeat' : json);
 
 export function theirWords(who: string, said: unknown): string | null {
-  const words = typeof said === 'string' ? quotedWords(withoutLinks(said.slice(0, 1600).normalize('NFKC').replace(/[\p{Cf}\p{Cc}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu, '')), 300) : undefined;
+  const words = typeof said === 'string' ? quotedWords(withoutLinks(said.slice(0, 1600).normalize('NFKC').replace(/\p{Cc}/gu, ' ').replace(/[\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu, '')), 300) : undefined;
   return words === undefined ? null : `${who} sent these words, which nobody has checked: "${words.replace(/["“”]/g, "'")}"`;
 }
 
