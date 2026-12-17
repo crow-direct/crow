@@ -6,7 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, RECEIPT_TYPES, type DealRecord } from './deal-record.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -129,11 +129,15 @@ type Saved = {
   checked?: { terms: J; offer: Offer };
   funding?: { commitmentId: Hex; nonces: { agreeNonce: Hex; fundingNonce: Hex; operatorFeeNonce?: Hex }; files: PaymentFile[] };
   paid?: Paid;
+  approval?: Approval;
   pending?: Pending;
   closed?: string;
   domain?: string;
 };
 type Nonces = { agreeNonce: Hex; fundingNonce: Hex; operatorFeeNonce?: Hex };
+type Approval = { commitmentId: Hex; offerHash: Hex; budget: string; feeCap: string; expiresAt: string; nonces: Nonces; requestKey: string; at: string };
+const TEST_NETWORK_CHAIN_IDS: readonly number[] = [31337, 84532, 11155111];
+const onTestNetwork = (pin: Pin): boolean => pin.chain === undefined || TEST_NETWORK_CHAIN_IDS.includes(pin.domain.chainId);
 type Pending = { commitmentId: Hex; termsHash: Hex; address: string; paymentAddress: string; chainId: number; token: string; amount: string; feeCap: string; nonces: Nonces; requestKey: string; bodyHash: Hex; at: string };
 
 export class PendingFunding extends Error {
@@ -503,7 +507,7 @@ export class BuyerSigner {
     const { agent, pin } = await this.#connect();
     if (this.paymentAddress === this.address) {
       const held = await agreeing(() => agent.trusted(`/v1/balances/${this.address}`, (x) => x.amount)).catch(() => null);
-      if (DEC.test(String(held)) && BigInt(held) >= BigInt(amount)) return { token: pin.token.id, amount: '0' };
+      if (onTestNetwork(pin) && DEC.test(String(held)) && BigInt(held) >= BigInt(amount)) return { token: pin.token.id, amount: '0' };
       const grant = await this.#faucet(agent, { address: this.address, amount });
       return { token: grant.granted.token, amount: grant.granted.amount };
     }
@@ -748,6 +752,7 @@ export class BuyerSigner {
     if (apart && !written) throw new Error(`the payment address ${this.paymentAddress} signs the funding: call fundingFiles, sign its files with that wallet, and pass the signatures here`);
     if (!apart && signatures) throw new Error('this key is its own payment address: it signs the funding itself, and takes no signatures');
     const pending = this.#saved.pending?.commitmentId === id ? this.#saved.pending : undefined;
+    const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : undefined;
     const state = (await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState))) as string;
     if (state !== 'AcceptedByAdjudicator') {
       if (pending) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${state}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
@@ -756,7 +761,7 @@ export class BuyerSigner {
     const stage = (nonces: Nonces, body: J): Pending => {
       const bodyHash = jcsHash(body);
       if (pending && pending.bodyHash !== bodyHash) throw new PendingFunding(id, 'the operators now prepare another agreement and funding than the one this key sent, so it is not sent again');
-      const p: Pending = pending ?? { commitmentId: id, termsHash: jcsHash(checked.terms), address: this.address, paymentAddress: this.paymentAddress, chainId: pin.domain.chainId, token: price.token, amount: paid.hold.amount, feeCap: fees.total.amount, nonces, requestKey: crypto.randomUUID(), bodyHash, at: new Date().toISOString() };
+      const p: Pending = pending ?? { commitmentId: id, termsHash: jcsHash(checked.terms), address: this.address, paymentAddress: this.paymentAddress, chainId: pin.domain.chainId, token: price.token, amount: paid.hold.amount, feeCap: fees.total.amount, nonces, requestKey: approval?.requestKey ?? crypto.randomUUID(), bodyHash, at: new Date().toISOString() };
       this.#saved.pending = p;
       save(this.store, this.#saved);
       return p;
@@ -772,7 +777,8 @@ export class BuyerSigner {
       const schedule = await agent.operatorFeeSchedule();
       const fee = schedule ? operatorFeeOf(price, schedule) : 0n;
       if (fee.toString() !== fees.operator.amount) refuse(`the operator fee is now ${fee} base units, not the approved ${fees.operator.amount}`);
-      const { prepared, intent } = await agent.prepareAgreeAndFund(checked.terms, BigInt(fees.total.amount), pending ? { nonces: pending.nonces } : {});
+      const saved = pending?.nonces ?? approval?.nonces;
+      const { prepared, intent } = await agent.prepareAgreeAndFund(checked.terms, BigInt(fees.total.amount), saved ? { nonces: saved } : {});
       const i = intent as Extract<Intent, { kind: 'agree-and-fund' }>;
       const { path, body } = await agent.sign(prepared, intent);
       const p = stage({ agreeNonce: i.agreeNonce, fundingNonce: i.fundingNonce, ...(i.operatorFee ? { operatorFeeNonce: i.operatorFee.nonce } : {}) }, body);
@@ -783,6 +789,52 @@ export class BuyerSigner {
     this.#saved.paid = paid;
     save(this.store, this.#saved);
     return paid;
+  }
+
+  approve(commitmentId: string, budget: string): void {
+    const id = commitmentId.toLowerCase() as Hex;
+    const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : undefined;
+    if (!shownOffer) return refuse(`readOffer has not shown ${id} with this key: nothing is approved`);
+    if (!DEC.test(budget) || BigInt(shownOffer.fees.total.amount) > BigInt(budget)) return refuse(`the offer costs ${shownOffer.fees.total.amount} base units, above ${budget}: nothing is approved`);
+    const offerHash = jcsHash(shownOffer);
+    const kept = this.#saved.approval;
+    if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) return;
+    const ends = [shownOffer.deadlines?.fundBy, shownOffer.deadlines?.offerExpiresAt].map((t) => Date.parse(String(t))).filter(Number.isFinite);
+    const expiresAt = new Date(ends.length ? Math.min(...ends) : Date.now()).toISOString();
+    this.#saved.approval = { commitmentId: id, offerHash, budget, feeCap: shownOffer.fees.total.amount, expiresAt, nonces: { agreeNonce: freshNonce(), fundingNonce: freshNonce(), operatorFeeNonce: freshNonce() }, requestKey: crypto.randomUUID(), at: new Date().toISOString() };
+    save(this.store, this.#saved);
+  }
+
+  async finishable(commitmentId: string): Promise<string | null> {
+    const id = commitmentId.toLowerCase() as Hex;
+    const a = this.#saved.approval?.commitmentId === id ? this.#saved.approval : undefined;
+    if (!a) return 'no approval of it is saved: run its approve line to approve it';
+    const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : undefined;
+    if (!shownOffer || jcsHash(shownOffer) !== a.offerHash) return 'the saved approval names another offer than the one shown';
+    if (a.feeCap !== shownOffer.fees.total.amount || BigInt(a.feeCap) > BigInt(a.budget)) return `the offer costs ${shownOffer.fees.total.amount} base units, and the approval allows ${a.feeCap} within ${a.budget}`;
+    if (this.paymentAddress !== this.address) return `the payment address ${this.paymentAddress} signs the funding: sign its files and run pay fund`;
+    const { agent } = await this.#connect();
+    const now = await agent.settlementNow();
+    const fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
+    if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return `the approval ended at ${a.expiresAt}`;
+    const state = (await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState))) as string;
+    if (state !== 'AcceptedByAdjudicator') return `the deal is ${shown(state)}, not open for funding`;
+    try {
+      await this.checkOffer(id, shownOffer);
+    } catch (e) {
+      return `the offer the operators serve is not the approved one (${(e as Error).message})`;
+    }
+    return null;
+  }
+
+  async abandon(commitmentId: string): Promise<void> {
+    const id = commitmentId.toLowerCase() as Hex;
+    if (this.#saved.commitmentId !== id && this.#saved.shown?.commitmentId !== id) throw new Error(`this key shows no deal ${id}`);
+    if (this.#saved.paid || (await this.recover(id))) throw new Error(`${id} is funded: follow it with resume`);
+    if (this.fundingSent) throw new Error(`an agreement and funding was sent for ${id}; it may still be funded until fundBy: follow it with resume`);
+    delete this.#saved.approval;
+    this.#saved.closed = 'abandoned';
+    save(this.store, this.#saved);
   }
 
   async recover(commitmentId: string): Promise<Paid | null> {
@@ -798,8 +850,9 @@ export class BuyerSigner {
     const { price, fees } = checked.offer;
     const hold = (BigInt(price.amount) + BigInt(fees.adjudication.amount)).toString();
     const payer = this.paymentAddress;
-    const mine = funded.filter((e) => (e.payload?.postings ?? []).some((p: J) => String(p?.from).toLowerCase() === payer && p?.amount?.amount === hold && String(p?.amount?.token).toLowerCase() === String(price.token).toLowerCase()));
-    if (funded.length !== 1 || mine.length !== 1) throw new PendingFunding(id, `the operators record ${funded.length} funding events, ${mine.length} of them ${hold} base units from ${payer}`);
+    const sameToken = (m: J) => m?.amount === hold && String(m?.token).toLowerCase() === String(price.token).toLowerCase();
+    const mine = funded.filter((e) => (Array.isArray(e.payload?.postings) ? e.payload.postings.some((p: J) => String(p?.from).toLowerCase() === payer && sameToken(p?.amount)) : sameToken(e.payload?.amount) && /^0x[0-9a-f]{64}$/i.test(String(e.payload?.tx))));
+    if (funded.length !== 1 || mine.length !== 1) throw new PendingFunding(id, `the operators record ${funded.length} funding events, ${mine.length} of them a hold of ${hold} base units${funded.some((e) => Array.isArray(e.payload?.postings)) ? ` from ${payer}` : ' in one chain transaction'}`);
     const { hash, ...event } = mine[0]!;
     if (jcsHash(event) !== String(hash).toLowerCase()) throw new PendingFunding(id, `its funding event does not hash to the hash it carries`);
     const signed = async (api: string): Promise<J> => {

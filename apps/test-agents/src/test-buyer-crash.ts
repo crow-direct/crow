@@ -10,13 +10,12 @@ import { MemoryStorage } from '@holdback/demo-cloud';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { RECEIPT_TYPES } from '../../../examples/deal-record.ts';
-import { knownPins } from '../../../examples/verify.ts';
+import { knownPins, pinOf, type Pin } from '../../../examples/verify.ts';
 import { protocolsWork } from './protocols.ts';
 import { TestSeller } from './seller.ts';
 import { serveWorld, type TestWorld } from './test-world.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const pin = knownPins()[0]!;
 const BUY = new URL('../../../site/buy.mjs', import.meta.url);
 const PRELOAD = fileURLToPath(new URL('./test-crash-preload.ts', import.meta.url));
 export const BUDGET = '5000000';
@@ -35,9 +34,9 @@ export const POINTS: Array<[string, string]> = [
 export const FORMS: Array<[string, (id: string) => string[]]> = [['approve again', (id) => ['approve', 'deal-1', id, BUDGET]], ['resume deal-1', () => ['resume', 'deal-1']], ['resume deal-1 <id>', (id) => ['resume', 'deal-1', id]]];
 
 export type Run = { code: number | null; signal: string | null; stdout: string; stderr: string; log: string[] };
-export type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before'; nth?: number; forge?: string };
+export type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before'; nth?: number; forge?: string; swap?: [string, string] };
 
-async function serveSeller(operators: readonly string[]): Promise<{ url: string; close(): Promise<void> }> {
+async function serveSeller(operators: readonly string[], pin: Pin): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -77,8 +76,10 @@ export function crowBuy(): string {
 
 export const keyFileIn = (dir: string): string => join(dir, 'deal-1', readdirSync(join(dir, 'deal-1')).find((f) => /^0x[0-9a-f]{40}\.json$/.test(f))!);
 
+export type Chain = { urls: readonly string[]; deployment: J; close(): Promise<void> };
+
 export type Rig = {
-  world: TestWorld;
+  world: TestWorld | Chain;
   sellerUrl: string;
   buy(dir: string, args: string[], crash?: Crash, extra?: Record<string, string>): Promise<Run>;
   offer(dir: string, env?: Record<string, string>): Promise<string>;
@@ -88,17 +89,20 @@ export type Rig = {
   close(): Promise<void>;
 };
 
-export async function rig(): Promise<Rig> {
-  const world = await serveWorld({ rateLimit: { writes: 100_000, reads: 100_000, windowMs: 60_000 }, faucetPerClient: 100_000, fundedDealsPerClientPerDay: 100_000, fundedDealsPerDay: 100_000 });
-  const seller = await serveSeller(world.urls);
+export async function rig(chain?: Chain): Promise<Rig> {
+  const world = chain ?? (await serveWorld({ rateLimit: { writes: 100_000, reads: 100_000, windowMs: 60_000 }, faucetPerClient: 100_000, fundedDealsPerClientPerDay: 100_000, fundedDealsPerDay: 100_000 }));
+  const pin = chain ? pinOf(chain.deployment) : knownPins()[0]!;
+  const seller = await serveSeller(world.urls, pin);
+  const deployment: Record<string, string> = chain ? { HOLDBACK_DEPLOYMENT: JSON.stringify(chain.deployment) } : {};
   let runs = 0;
   const buy = (dir: string, args: string[], crash: Crash = {}, extra: Record<string, string> = {}): Promise<Run> => {
     const log = join(dir, `requests-${++runs}.log`);
     writeFileSync(log, '');
     return new Promise((resolve) => {
-      const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', HOME: dir, HOLDBACK_OPERATORS: world.urls.join(','), CROW_RELEASES_URL: 'off', CRASH_LOG: log, ...extra };
+      const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', HOME: dir, HOLDBACK_OPERATORS: world.urls.join(','), CROW_RELEASES_URL: 'off', CRASH_LOG: log, ...deployment, ...extra };
       if (crash.at) Object.assign(env, { CRASH_AT: crash.at, CRASH_MODE: crash.mode ?? 'kill', CRASH_NTH: String(crash.nth ?? 1) });
       if (crash.forge) env['CRASH_FORGE'] = crash.forge;
+      if (crash.swap) env['CRASH_SWAP'] = JSON.stringify(crash.swap);
       const child = spawn(process.execPath, ['--import', PRELOAD, 'buy.mjs', ...args], { cwd: dir, env });
       let stdout = '';
       let stderr = '';

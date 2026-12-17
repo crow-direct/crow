@@ -2891,7 +2891,8 @@ var init_help = __esmMin((() => {
 			usage: (me) => [
 				`${me} <quote URL> <key store directory> '<scope as JSON>' <the most you pay, base units> [<defaults URL> [<options as JSON>]] [--expect-terms <file>] [--stop-after-funding]`,
 				`${me} approve <key store directory> <commitment ID> <the most you pay, base units> [--stop-after-funding]`,
-				`${me} resume <key store directory> [<commitment ID>] [--delivery <file>]`
+				`${me} resume <key store directory> [<commitment ID>] [--delivery <file>]`,
+				`${me} abandon <key store directory> <commitment ID>`
 			],
 			example: (me) => `HOLDBACK_OPERATORS=$OP1,$OP2 ${me} https://seller.example/quote deal-1 '{"commit":"7c1e4b9a2d3f5068a1b2c3d4e5f60718293a4b5c","files":["contracts/Vault.sol"]}' 750000000 https://seller.example/defaults`
 		},
@@ -3911,7 +3912,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, PendingFunding, watchFile, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, sellerDiffers, BuyerSigner;
+var WINDOWS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -3926,6 +3927,12 @@ var init_buyer_signer = __esmMin((() => {
 		"appealWindowSec",
 		"appealDecideSec"
 	];
+	TEST_NETWORK_CHAIN_IDS = [
+		31337,
+		84532,
+		11155111
+	];
+	onTestNetwork = (pin) => pin.chain === void 0 || TEST_NETWORK_CHAIN_IDS.includes(pin.domain.chainId);
 	PendingFunding = class extends Error {
 		commitmentId;
 		constructor(commitmentId, why) {
@@ -4217,7 +4224,7 @@ var init_buyer_signer = __esmMin((() => {
 			const { agent, pin } = await this.#connect();
 			if (this.paymentAddress === this.address) {
 				const held = await agreeing(() => agent.trusted(`/v1/balances/${this.address}`, (x) => x.amount)).catch(() => null);
-				if (DEC.test(String(held)) && BigInt(held) >= BigInt(amount)) return {
+				if (onTestNetwork(pin) && DEC.test(String(held)) && BigInt(held) >= BigInt(amount)) return {
 					token: pin.token.id,
 					amount: "0"
 				};
@@ -4643,6 +4650,7 @@ var init_buyer_signer = __esmMin((() => {
 			if (apart && !written) throw new Error(`the payment address ${this.paymentAddress} signs the funding: call fundingFiles, sign its files with that wallet, and pass the signatures here`);
 			if (!apart && signatures) throw new Error("this key is its own payment address: it signs the funding itself, and takes no signatures");
 			const pending = this.#saved.pending?.commitmentId === id ? this.#saved.pending : void 0;
+			const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
 			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
 			if (state !== "AcceptedByAdjudicator") {
 				if (pending) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${state}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
@@ -4661,7 +4669,7 @@ var init_buyer_signer = __esmMin((() => {
 					amount: paid.hold.amount,
 					feeCap: fees.total.amount,
 					nonces,
-					requestKey: crypto.randomUUID(),
+					requestKey: approval?.requestKey ?? crypto.randomUUID(),
 					bodyHash,
 					at: (/* @__PURE__ */ new Date()).toISOString()
 				};
@@ -4678,7 +4686,8 @@ var init_buyer_signer = __esmMin((() => {
 				const schedule = await agent.operatorFeeSchedule();
 				const fee = schedule ? operatorFeeOf(price, schedule) : 0n;
 				if (fee.toString() !== fees.operator.amount) refuse(`the operator fee is now ${fee} base units, not the approved ${fees.operator.amount}`);
-				const { prepared, intent } = await agent.prepareAgreeAndFund(checked.terms, BigInt(fees.total.amount), pending ? { nonces: pending.nonces } : {});
+				const saved = pending?.nonces ?? approval?.nonces;
+				const { prepared, intent } = await agent.prepareAgreeAndFund(checked.terms, BigInt(fees.total.amount), saved ? { nonces: saved } : {});
 				const i = intent;
 				const { path, body } = await agent.sign(prepared, intent);
 				const p = stage({
@@ -4694,6 +4703,62 @@ var init_buyer_signer = __esmMin((() => {
 			save(this.store, this.#saved);
 			return paid;
 		}
+		approve(commitmentId, budget) {
+			const id = commitmentId.toLowerCase();
+			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
+			if (!shownOffer) return refuse(`readOffer has not shown ${id} with this key: nothing is approved`);
+			if (!DEC.test(budget) || BigInt(shownOffer.fees.total.amount) > BigInt(budget)) return refuse(`the offer costs ${shownOffer.fees.total.amount} base units, above ${budget}: nothing is approved`);
+			const offerHash = jcsHash(shownOffer);
+			const kept = this.#saved.approval;
+			if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) return;
+			const ends = [shownOffer.deadlines?.fundBy, shownOffer.deadlines?.offerExpiresAt].map((t) => Date.parse(String(t))).filter(Number.isFinite);
+			const expiresAt = new Date(ends.length ? Math.min(...ends) : Date.now()).toISOString();
+			this.#saved.approval = {
+				commitmentId: id,
+				offerHash,
+				budget,
+				feeCap: shownOffer.fees.total.amount,
+				expiresAt,
+				nonces: {
+					agreeNonce: freshNonce(),
+					fundingNonce: freshNonce(),
+					operatorFeeNonce: freshNonce()
+				},
+				requestKey: crypto.randomUUID(),
+				at: (/* @__PURE__ */ new Date()).toISOString()
+			};
+			save(this.store, this.#saved);
+		}
+		async finishable(commitmentId) {
+			const id = commitmentId.toLowerCase();
+			const a = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
+			if (!a) return "no approval of it is saved: run its approve line to approve it";
+			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
+			if (!shownOffer || jcsHash(shownOffer) !== a.offerHash) return "the saved approval names another offer than the one shown";
+			if (a.feeCap !== shownOffer.fees.total.amount || BigInt(a.feeCap) > BigInt(a.budget)) return `the offer costs ${shownOffer.fees.total.amount} base units, and the approval allows ${a.feeCap} within ${a.budget}`;
+			if (this.paymentAddress !== this.address) return `the payment address ${this.paymentAddress} signs the funding: sign its files and run pay fund`;
+			const { agent } = await this.#connect();
+			const now = await agent.settlementNow();
+			const fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
+			if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return `the approval ended at ${a.expiresAt}`;
+			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
+			if (state !== "AcceptedByAdjudicator") return `the deal is ${shown(state)}, not open for funding`;
+			try {
+				await this.checkOffer(id, shownOffer);
+			} catch (e) {
+				return `the offer the operators serve is not the approved one (${e.message})`;
+			}
+			return null;
+		}
+		async abandon(commitmentId) {
+			const id = commitmentId.toLowerCase();
+			if (this.#saved.commitmentId !== id && this.#saved.shown?.commitmentId !== id) throw new Error(`this key shows no deal ${id}`);
+			if (this.#saved.paid || await this.recover(id)) throw new Error(`${id} is funded: follow it with resume`);
+			if (this.fundingSent) throw new Error(`an agreement and funding was sent for ${id}; it may still be funded until fundBy: follow it with resume`);
+			delete this.#saved.approval;
+			this.#saved.closed = "abandoned";
+			save(this.store, this.#saved);
+		}
 		async recover(commitmentId) {
 			const id = commitmentId.toLowerCase();
 			if (this.#saved.commitmentId !== id) return null;
@@ -4707,8 +4772,9 @@ var init_buyer_signer = __esmMin((() => {
 			const { price, fees } = checked.offer;
 			const hold = (BigInt(price.amount) + BigInt(fees.adjudication.amount)).toString();
 			const payer = this.paymentAddress;
-			const mine = funded.filter((e) => (e.payload?.postings ?? []).some((p) => String(p?.from).toLowerCase() === payer && p?.amount?.amount === hold && String(p?.amount?.token).toLowerCase() === String(price.token).toLowerCase()));
-			if (funded.length !== 1 || mine.length !== 1) throw new PendingFunding(id, `the operators record ${funded.length} funding events, ${mine.length} of them ${hold} base units from ${payer}`);
+			const sameToken = (m) => m?.amount === hold && String(m?.token).toLowerCase() === String(price.token).toLowerCase();
+			const mine = funded.filter((e) => Array.isArray(e.payload?.postings) ? e.payload.postings.some((p) => String(p?.from).toLowerCase() === payer && sameToken(p?.amount)) : sameToken(e.payload?.amount) && /^0x[0-9a-f]{64}$/i.test(String(e.payload?.tx)));
+			if (funded.length !== 1 || mine.length !== 1) throw new PendingFunding(id, `the operators record ${funded.length} funding events, ${mine.length} of them a hold of ${hold} base units${funded.some((e) => Array.isArray(e.payload?.postings)) ? ` from ${payer}` : " in one chain transaction"}`);
 			const { hash, ...event } = mine[0];
 			if (jcsHash(event) !== String(hash).toLowerCase()) throw new PendingFunding(id, `its funding event does not hash to the hash it carries`);
 			const signed = async (api) => {
@@ -5336,11 +5402,11 @@ var init_buy_with_signer = __esmMin((async () => {
 	[first, store, third, fourth, defaults, options] = args.filter((a, i) => a !== "--stop-after-funding" && (at < 0 || i !== at && i !== at + 1) && (dl < 0 || i !== dl && i !== dl + 1));
 	usage = help("buy-with-signer", import.meta.url);
 	asked = helpAsked(args);
-	if (asked !== null || first === void 0 || first === "resume" && !store) {
+	if (asked !== null || first === void 0 || (first === "resume" || first === "abandon") && !store) {
 		(asked === 0 ? console.log : console.error)(usage);
 		process.exit(asked ?? 2);
 	} else if (at >= 0 && (!termsFile || termsFile.startsWith("--"))) throw new Error("--expect-terms takes the path of your terms file");
-	else if (first !== "resume" && !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`the most you pay is base units as a decimal string, the fourth argument\n${usage}`);
+	else if (first !== "resume" && first !== "abandon" && !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`the most you pay is base units as a decimal string, the fourth argument\n${usage}`);
 	say = (x) => console.error(printable(JSON.stringify(x)));
 	records = keepRecords(say);
 	expect = () => ({ expect: JSON.parse(process.env["CROW_EXPECT"] || "{}") });
@@ -5395,16 +5461,28 @@ var init_buy_with_signer = __esmMin((async () => {
 		return k.record && (k.work || o.outcome !== "Released");
 	};
 	follow = async (s) => {
-		if (!s.paid && !await s.recover(s.commitmentId)) {
-			if (!s.fundingSent) return say({
-				commitmentId: s.commitmentId,
-				funded: false,
-				detail: "approved, and no funding from this key is recorded: nothing was paid. To fund it, run its approve line again"
-			});
-			if (s.paymentAddress === s.address) say({
-				funded: s.commitmentId,
-				paid: (await s.agreeAndFund(s.commitmentId)).total
-			});
+		const id = s.commitmentId;
+		if (!s.paid && !await s.recover(id)) {
+			if (s.fundingSent) {
+				if (s.paymentAddress === s.address) say({
+					funded: id,
+					paid: (await s.agreeAndFund(id)).total
+				});
+			} else {
+				const why = await s.finishable(id);
+				if (why) return say({
+					commitmentId: id,
+					funded: false,
+					detail: `nothing was paid, and resume does not fund it: ${why}`
+				});
+				const total = s.shownOffer.fees.total;
+				console.error(printable(`finishing the purchase you approved: ${id}, ${total.amount} base units of ${total.token}`));
+				if (!await testFunds(s, total.amount)) return;
+				say({
+					funded: id,
+					paid: (await s.agreeAndFund(id)).total
+				});
+			}
 		}
 		await finish(s);
 	};
@@ -5416,6 +5494,7 @@ var init_buy_with_signer = __esmMin((async () => {
 	});
 	pay = async (s, offer, budget) => {
 		if (BigInt(offer.fees.total.amount) > BigInt(budget)) throw new Error(`the offer costs ${offer.fees.total.amount} base units, above ${budget}`);
+		s.approve(offer.commitmentId, budget);
 		if (!s.paid) await s.recover(offer.commitmentId);
 		if (!s.paid && s.fundingSent && s.paymentAddress !== s.address) throw new PendingFunding(offer.commitmentId, `the funding signed by ${s.paymentAddress} was sent, and no funding with a signed receipt is recorded yet; to send it again, run pay fund with the same signature`);
 		if (!s.paid && s.fundingSent) say({
@@ -5445,7 +5524,14 @@ var init_buy_with_signer = __esmMin((async () => {
 		}
 		if (!stop) await finish(s);
 	};
-	if (first === "resume") {
+	if (first === "abandon") {
+		if (!/^0x[0-9a-fA-F]{64}$/.test(third ?? "")) throw new Error(`abandon takes <key store directory> <commitment ID>\n${usage}`);
+		await (await loadKeys(store, third, expect())).abandon(third);
+		say({
+			abandoned: third.toLowerCase(),
+			detail: "nothing was paid; resume no longer lists or funds this deal"
+		});
+	} else if (first === "resume") {
 		const deals = third ? [await loadKeys(store, third, expect())] : await openDeals(store, expect(), finished(store));
 		if (deals.length === 0) console.error(printable(`No open deal in ${store}: no funded deal there is waiting for its outcome. To follow a deal again, or to open late work with --delivery, name it: ${command$1("buy-with-signer", import.meta.url)} resume ${sh(store)} <commitment ID>`));
 		const failed = (await Promise.allSettled(deals.map(follow))).filter((r) => r.status === "rejected");
