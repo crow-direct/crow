@@ -81,6 +81,11 @@ async function loseLast(x: Setup, s: EvmSettlement, before: () => Promise<void>)
   return sync;
 }
 
+async function pricedApart(x: Setup): Promise<void> {
+  const { baseFeePerGas } = await x.anvil.publicClient.getBlock();
+  Object.assign(x.chain, { fees: { at: Date.now() + 3_600_000, base: 2n * baseFeePerGas! + 1_000_000_000n, tip: 1_000_000n } });
+}
+
 async function lowLane(x: Setup, s: EvmSettlement, deal: EvmDeal, named: string) {
   const step = stepsOf(s, deal).at(-1)!;
   const from = x.chain.senderFor(deal.id);
@@ -92,12 +97,15 @@ async function lowLane(x: Setup, s: EvmSettlement, deal: EvmDeal, named: string)
   let seen = 0;
   for (let gas = 22_000n; gas < enough; gas += enough > 200_000n ? 12_000n : 2_000n) {
     const fee = await fees();
+    const { base, tip } = (x.chain as unknown as { fees: { base: bigint; tip: bigint } }).fees;
+    Object.assign(x.chain, { fees: { at: Date.now() + 3_600_000, base, tip } });
     await x.anvil.rpc('anvil_setBalance', [from, toHex(gas * fee.max)]);
     const name = await x.chain.publicClient.estimateGas({ ...tx, maxFeePerGas: fee.max, maxPriorityFeePerGas: fee.tip }).then(() => undefined, (e: unknown) => revertName(abi, revertData(e)));
     if (name !== named) continue;
     seen++;
     answers.push(await why(s.resend(deal.id)));
   }
+  Object.assign(x.chain, { fees: null });
   await x.anvil.rpc('anvil_setBalance', [from, '0x56bc75e2d63100000']);
   return { seen, answers };
 }
@@ -128,6 +136,8 @@ describe.skipIf(!ready)(`attack.answers: what counts as the contract's answer to
       expect(seen).toBeGreaterThan(0);
       expect(answers.filter((a) => a.startsWith('CONTRACT'))).toEqual([]);
       expect(answers.filter((a) => /short of test ETH/.test(a)).length).toBeGreaterThan(0);
+      expect([answers.filter((a) => a.startsWith('sent')), (await s.stage(deal.id)).stage]).toEqual([[], 'FallbackJudging']);
+      await pricedApart(x);
       expect(await why(s.resend(deal.id))).toBe('sent 1');
       expect((await s.stage(deal.id)).stage).toBe('Released');
     } finally {
@@ -152,6 +162,8 @@ describe.skipIf(!ready)(`attack.answers: what counts as the contract's answer to
       const { seen, answers } = await lowLane(x, s, deal, 'BadSignature');
       expect(seen).toBeGreaterThan(0);
       expect(answers.filter((a) => a.startsWith('CONTRACT'))).toEqual([]);
+      expect([answers.filter((a) => a.startsWith('sent')), (await s.stage(deal.id)).stage]).toEqual([[], 'Held']);
+      await pricedApart(x);
       expect(await why(s.resend(deal.id))).toBe('sent 1');
       expect((await s.stage(deal.id)).stage).toBe('Delivered');
     } finally {
@@ -165,10 +177,6 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
   beforeAll(async () => { x = await setup({ receiptTimeoutMs: 1_500 }); }, 120_000);
   afterAll(async () => { await x?.anvil.stop(); });
   afterEach(() => void Object.assign(x.chain, { fees: null }));
-  const priced = async () => {
-    const { baseFeePerGas } = await x.anvil.publicClient.getBlock();
-    Object.assign(x.chain, { fees: { at: Date.now() + 3_600_000, base: 2n * baseFeePerGas! + 1_000_000_000n, tip: 1_000_000n } });
-  };
   const lostHash = (s: EvmSettlement, deal: EvmDeal) => stepsOf(s, deal).at(-1)!.tx;
   const triedHashes = (s: EvmSettlement, deal: EvmDeal) => stepsOf(s, deal).at(-1)!.sent?.hashes ?? [];
 
@@ -192,7 +200,7 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
 
   it('attack.late.between: it lands between two tries; it is found, not sent again, and not counted as failed', async () => {
     const { s, deal, sync, used, at } = await lostDelivery('late-between');
-    await priced();
+    await pricedApart(x);
     const node = swallow();
     expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
     node.end();
@@ -207,7 +215,7 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
 
   it('attack.late.waiting: it sits in the node through two tries and a restart; one transaction is sent in all, and it lands once', async () => {
     const { s, deal, used, at, from } = await lostDelivery('late-waiting');
-    await priced();
+    await pricedApart(x);
     const again = await held(async () => {
       expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
       expect(triedHashes(s, deal)).not.toContain(lostHash(s, deal));
@@ -223,7 +231,7 @@ describe.skipIf(!ready)(`attack.late: a resend that lands after the operator sto
   }, 120_000);
 
   it('attack.late.same: the resend is priced as the lost transaction was, so it is the same transaction; once it lands nothing more is sent, and the step counts as found', async () => {
-    await priced();
+    await pricedApart(x);
     const { s, deal, sync, used, at } = await lostDelivery('late-same');
     await held(async () => {
       expect(await why(s.resend(deal.id))).toMatch(/no answer: .*was not mined within/);
@@ -359,8 +367,7 @@ describe.skipIf(!ready)(`attack.place: another deal on a lane where a transactio
     ['the other call lands, but its broadcast is repeated and answered "nonce too low"', 'repeated'],
   ] as const)("attack.place.race: another deal's call meets the old transaction: %s; it lands once", async (_, how) => {
     const { s, deal, other, lane, stages, at } = await twoDeals(`place-race-${how}`);
-    const { baseFeePerGas } = await x.anvil.publicClient.getBlock();
-    Object.assign(x.chain, { fees: { at: Date.now() + 3_600_000, base: 2n * baseFeePerGas! + 1_000_000_000n, tip: 1_000_000n } });
+    await pricedApart(x);
     const pc = x.chain.publicClient;
     const honest = pc.sendRawTransaction;
     const kept: Hex[] = [];
