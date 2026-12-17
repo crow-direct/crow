@@ -158,12 +158,12 @@ describe('stopping the service and restoring its stored data', () => {
     await s.storage.put({ 'dk:judge|0x0c': { secretKey: '0x01', publicKey: 'p' }, 'dkp:0x0c': { judge: { issuedAt: 'x' } }, 'jd:judge|0x0c|primary|1': { outcome: 'reject', bytes }, 'jrr:0x0c:primary:1': { r: 1 }, 'hr:0x0c': { until: 'y' }, 'dl:0x0d': { signature: '0xsig' }, 'dlo:op2|0x0d': { signature: '0xsig2' }, 'jr:0x0a': { decidedAt: '2026-12-17T11:00:00Z', v: 'new' }, 'jd:0x0b': 'kept after', 'b:0x0e': { other: 'not carried' } });
     s.deploy({ RECOVERY_KEY: KEY });
     const restore = await ask({ action: 'restore', bookmark: mark });
-    expect([restore.status, restore.body.carried]).toEqual([202, 9]);
+    expect([restore.status, restore.body.carried]).toEqual([202, 10]);
     await s.restarted();
     expect(await s.storage.get('dk:judge|0x0c')).toBeUndefined();
     s.deploy({ RECOVERY_KEY: KEY });
     const back = await ask({ action: 'carry' });
-    expect(back.body.carriedBack).toBe(8);
+    expect(back.body.carriedBack).toBe(9);
     expect(await s.storage.get('dk:judge|0x0c')).toEqual({ secretKey: '0x01', publicKey: 'p' });
     expect(await s.storage.get('jd:judge|0x0c|primary|1')).toEqual({ outcome: 'reject', bytes });
     expect(await s.storage.get('dl:0x0d')).toEqual({ signature: '0xsig' });
@@ -172,6 +172,35 @@ describe('stopping the service and restoring its stored data', () => {
     expect(await s.storage.get('b:0x0e')).toBeUndefined();
     expect((await s.carry.list({ prefix: '' })).size).toBe(0);
     expect((await ask({ action: 'carry' })).body.carriedBack).toBe(0);
+  });
+
+  it('a carry never brings back a deleted deal\'s keys or verdicts, and a carry left over 30 days gives nothing back', async () => {
+    const s = service();
+    await start();
+    const mark = await s.storage.mark();
+    await s.storage.put({ 'dk:judge|0x0f': { secretKey: '0x02' }, 'jd:judge|0x0f|primary|1': { outcome: 'accept' }, 'dl:0x0f': { signature: '0xsig' }, 'dk:judge|0x10': { secretKey: '0x03' } });
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'restore', bookmark: mark });
+    await new Promise((r) => setTimeout(r, 400));
+    await s.restarted();
+    expect(await s.storage.get('dl:0x0f')).toBeUndefined();
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'carry' });
+    expect([await s.storage.get('dl:0x0f'), await s.storage.get('dk:judge|0x0f'), await s.storage.get('jd:judge|0x0f|primary|1')]).toEqual([{ signature: '0xsig' }, undefined, undefined]);
+    expect(await s.storage.get('dk:judge|0x10')).toEqual({ secretKey: '0x03' });
+
+    await s.storage.delete(['dk:judge|0x10']);
+    const later = await s.storage.mark();
+    await s.storage.put({ 'dk:judge|0x10': { secretKey: '0x03' } });
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'restore', bookmark: later });
+    await new Promise((r) => setTimeout(r, 400));
+    await s.restarted();
+    vi.setSystemTime(Date.now() + 31 * 86_400_000);
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'carry' });
+    expect(await s.storage.get('dk:judge|0x10')).toBeUndefined();
+    expect((await s.carry.list({ prefix: '' })).size).toBe(0);
   });
 
   it('the carry object answers only with the key, like every recovery action', async () => {

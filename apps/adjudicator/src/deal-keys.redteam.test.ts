@@ -179,6 +179,22 @@ describe('red team: per-deal adjudicator keys, early erasure (ADR-0059 §2)', ()
     expect([...s.records.values()].map((x) => x.role)).toEqual(['primary']);
   });
 
+  it('attack.restore-lost-every-deal-key: the operators\' storage went back to before the deal keys, so every vault and the published list lost them, and the seller posts the same sealed delivery again; the primary and the fallback sign nothing, write no record, and say they lost the key (D148)', async () => {
+    const { s, a, b, c, id } = await setup();
+    for (const x of [a, b, c]) x.vault.rows.delete(id);
+    s.published.delete(id);
+    s.at('2026-11-01T10:00:30Z');
+    const first = await a.adj.runOnce();
+    expect(unavailable(first, id)).toEqual(['adjudicator_unavailable']);
+    expect(first.refused.find((x) => x.commitmentId === id)!.problem.detail).toMatch(/^lost the key: .*it signs nothing: no reject and no record/);
+    s.at('2026-11-01T10:02:00Z');
+    const second = await b.adj.runOnce();
+    expect(s.state(id).kind).toBe('FallbackJudging');
+    expect(second.refused.find((x) => x.commitmentId === id)!.problem.detail).toMatch(/^lost the key: .*it signs nothing: no reject and no record/);
+    expect(signed(s, id)).toEqual([]);
+    expect(s.records.size).toBe(0);
+  });
+
   it('a second pass after a published key never makes or stores another secret', async () => {
     const { s, a, b, c, id } = await setup();
     for (const x of [a, b, c]) {

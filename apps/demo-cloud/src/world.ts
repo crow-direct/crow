@@ -218,6 +218,8 @@ async function withoutDeletedTerms(storage: WorldStorage, books: Array<readonly 
   });
   const pruned = out.filter(([, b], i) => b !== books[i]![1]);
   for (let i = 0; i < pruned.length; i += 100) await storage.put(Object.fromEntries(pruned.slice(i, i + 100).map(([id, b]) => [`b:${id}`, b])));
+  const secrets = [...(await storage.list({ prefix: 'dk:' })).keys(), ...(await storage.list({ prefix: 'jd:' })).keys()].filter((k) => deleted.has(k.split('|')[1] ?? ''));
+  for (let i = 0; i < secrets.length; i += 100) await storage.delete(secrets.slice(i, i + 100));
   return out;
 }
 
@@ -405,6 +407,7 @@ function waitingRoleOf(s: EscrowState, address: string): AdjudicatorRole | null 
 function waitingNotice(s: EscrowState | null, w: WaitingTurn): string | null {
   if (!s || s.kind !== w.kind) return null;
   if (w.cure) return `The ${w.role} adjudicator returned the delivery for cure, a notice and not a verdict: ${w.detail}.`;
+  if (w.detail.startsWith(LOST_KEY)) return lostKeyNotice(s, w.role);
   const what = s.kind === 'Offered' ? 'accept this offer' : 'judge this deal';
   return `The ${w.role} adjudicator cannot ${what} yet: ${w.detail}. It tries again on each pass.`;
 }
@@ -432,8 +435,29 @@ export function heldRejectEnd(s: EscrowState | null, h: HeldReject): Exclude<Hel
   return 'missed';
 }
 
-export function lostKeys(waiting: ReadonlyMap<Hex32, WaitingTurn>, kindOf: (id: Hex32) => EscrowState['kind'] | undefined): Array<{ commitmentId: Hex32; role: AdjudicatorRole }> {
-  return [...waiting].filter(([id, w]) => w.detail.startsWith(LOST_KEY) && kindOf(id) === w.kind).map(([commitmentId, w]) => ({ commitmentId, role: w.role }));
+export interface LostKey {
+  commitmentId: Hex32;
+  role: AdjudicatorRole;
+  deadline: 'judgeBy' | 'fallbackBy' | 'appealDecideBy';
+  at: Timestamp;
+}
+
+export function turnEnds(s: EscrowState, role: AdjudicatorRole): Pick<LostKey, 'deadline' | 'at'> {
+  if (role === 'appeal' && s.kind === 'Escalated') return { deadline: 'appealDecideBy', at: s.escalation.appealDecideBy };
+  return role === 'primary' ? { deadline: 'judgeBy', at: s.terms.timing.judgeBy } : { deadline: 'fallbackBy', at: s.terms.timing.fallbackBy };
+}
+
+export function lostKeys(waiting: ReadonlyMap<Hex32, WaitingTurn>, stateOf: (id: Hex32) => EscrowState | null): LostKey[] {
+  return [...waiting].flatMap(([commitmentId, w]) => {
+    const s = stateOf(commitmentId);
+    return w.detail.startsWith(LOST_KEY) && s?.kind === w.kind ? [{ commitmentId, role: w.role, ...turnEnds(s, w.role) }] : [];
+  });
+}
+
+export function lostKeyNotice(s: EscrowState, role: AdjudicatorRole): string {
+  const { deadline, at } = turnEnds(s, role);
+  const next = role === 'primary' ? `the fallback adjudicator takes over, and if no adjudicator decides by fallbackBy ${s.terms.timing.fallbackBy}, the default outcome applies` : 'the default outcome applies';
+  return `The ${role} adjudicator lost the key to this deal's delivery, so it signs nothing for it: no reject and no record, and the seller is not blamed. Until ${deadline} ${at}, the buyer can accept the delivery (POST /v1/commitments/${s.id}/accept), or both parties can settle (POST /v1/commitments/${s.id}/settlements). After that, ${next}.`;
 }
 
 export const ROUND_WAKE_MS = 1_500;
@@ -694,12 +718,19 @@ export class PublicWorld {
       balances: {},
       ...(o.live ? {} : { profile: meta.profile ?? 'full' }),
     };
+    let replaced: Array<{ from: number; to: number; at: string }> = [];
     let chain: SimChain | EvmSettlement;
     let journalLength = 0;
     let live: LiveWorld | undefined;
     if (o.live) {
       const books = await withoutDeletedTerms(storage, [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
+      const issued = await storage.get<{ next: number; at: number }>('eh');
+      if (issued && issued.next > events.all().length) {
+        const r = { from: events.all().length, to: issued.next, at: new Date(issued.at).toISOString() };
+        await storage.put({ [`ehr:${String(r.from).padStart(12, '0')}`]: r, eh: { ...issued, next: r.from } });
+      }
+      replaced = [...(await storage.list<{ from: number; to: number; at: string }>({ prefix: 'ehr:' })).values()];
       const mandates = await PagedLog.load<Mandate>(storage, 'mp:');
       await o.live.chain.attach(new StorageLanes(storage));
       const { lanes } = networkOf(o.live.chain.chainId);
@@ -819,7 +850,7 @@ export class PublicWorld {
         minWindowSec: m,
         judges: {
           panel: panel.live ? 'live' : panel.closed ? 'unavailable' : 'scripted',
-          lostKeys: lostKeys(waiting, (id) => chain.escrowState(id)?.kind),
+          lostKeys: lostKeys(waiting, (id) => chain.escrowState(id)),
           registry: { uri: panel.registryUri, hash: panel.registry.hash },
           models: panel.registry.active.map((e) => e.model),
           ...(panel.live
@@ -854,6 +885,13 @@ export class PublicWorld {
     };
     const defaultPays = 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work';
     const notices = async (about: NoticeSubject): Promise<string[]> => {
+      const told = await noticesOf(about);
+      if (about.kind !== 'state' || replaced.length === 0) return told;
+      const mine = chain.log().filter((e) => e.commitmentId === about.commitmentId);
+      const r = replaced.filter((x) => mine.some((e) => e.seq >= x.from && e.seq < x.to)).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+      return r ? [`Crow restored its records from before ${r.at}. Event numbers ${r.from} to ${r.to - 1} named other events before the restore, and this deal's events now use some of them. If you keep events by number, read this deal's events again and check each event's hash and prevHash.`, ...told] : told;
+    };
+    const noticesOf = async (about: NoticeSubject): Promise<string[]> => {
       if (about.kind === 'prepare' && about.prepareKind === 'offer') {
         const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown };
         return i.template === 'checks-only' ? [] : [panelText()];

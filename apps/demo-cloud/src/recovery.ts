@@ -28,12 +28,24 @@ export interface Carry {
   drop(): Promise<void>;
 }
 
-export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:'] as const;
-const KEPT = 'carried:';
+export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'ehr:', 'eh'] as const;
 
-export async function carriedRows(storage: WorldStorage): Promise<Row[]> {
+export interface EventsIssued {
+  next: number;
+  lastHash: string | null;
+  at: number;
+}
+const KEPT = 'carried:';
+const KEPT_FOR_MS = 30 * 86_400_000;
+const dealOf = (key: string): string | undefined => (key.startsWith('dk:') || key.startsWith('jd:') ? key.split('|')[1] : undefined);
+
+export async function carriedRows(storage: WorldStorage, now: () => number = Date.now): Promise<Row[]> {
   const rows: Row[] = [];
-  for (const prefix of CARRIED) for (const [k, v] of await storage.list({ prefix })) rows.push([k, v]);
+  for (const prefix of CARRIED) if (prefix !== 'eh') for (const [k, v] of await storage.list({ prefix })) rows.push([k, v]);
+  const events = [...(await storage.list<Array<{ hash?: string }>>({ prefix: 'e:' })).values()].flat();
+  const before = await storage.get<EventsIssued>('eh');
+  const issued: EventsIssued = { next: events.length, lastHash: events.at(-1)?.hash ?? null, at: now() };
+  rows.push(['eh', before && before.next > issued.next ? before : issued]);
   return rows;
 }
 
@@ -41,10 +53,14 @@ const decidedAt = (v: unknown): number => Date.parse(String((v as { decidedAt?: 
 
 export async function carryBack(storage: WorldStorage, rows: readonly Row[]): Promise<number> {
   const out: Record<string, unknown> = {};
+  const deleted = new Set([...rows.map(([k]) => k), ...(await storage.list({ prefix: 'dl:' })).keys()].filter((k) => k.startsWith('dl:')).map((k) => k.slice(3)));
   for (const [k, v] of rows) {
     if (!CARRIED.some((p) => k.startsWith(p))) continue;
+    const deal = dealOf(k);
+    if (deal !== undefined && deleted.has(deal)) continue;
     const here = await storage.get(k);
-    if (here === undefined || (k.startsWith('jr:') && decidedAt(v) > decidedAt(here))) out[k] = v;
+    const later = k === 'eh' ? (v as EventsIssued).next > ((here as EventsIssued | undefined)?.next ?? -1) : k.startsWith('jr:') && decidedAt(v) > decidedAt(here);
+    if (here === undefined || later) out[k] = v;
   }
   const keys = Object.keys(out);
   for (let i = 0; i < keys.length; i += 100) await storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
@@ -135,12 +151,15 @@ async function act(body: Body | null, state: RecoverableState, now: () => number
   if (body?.action === 'carry-keep') {
     if (typeof body.rows !== 'string') return json(400, { error: '`rows` must be the encoded rows' });
     const fresh: Record<string, unknown> = {};
-    for (const [k, v] of decodeRows(body.rows)) if ((await storage.get(KEPT + k)) === undefined) fresh[KEPT + k] = v;
+    for (const [k, v] of decodeRows(body.rows)) if ((await storage.get(KEPT + k)) === undefined) fresh[KEPT + k] = { at: now(), v };
     const keys = Object.keys(fresh);
     for (let i = 0; i < keys.length; i += 100) await storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, fresh[k]])));
     return json(200, { kept: keys.length });
   }
-  if (body?.action === 'carry-take') return json(200, { rows: encodeRows([...(await storage.list({ prefix: KEPT }))].map(([k, v]): Row => [k.slice(KEPT.length), v])) });
+  if (body?.action === 'carry-take') {
+    const kept = [...(await storage.list<{ at: number; v: unknown }>({ prefix: KEPT }))];
+    return json(200, { rows: encodeRows(kept.filter(([, w]) => now() - w.at < KEPT_FOR_MS).map(([k, w]): Row => [k.slice(KEPT.length), w.v])) });
+  }
   if (body?.action === 'carry-drop') {
     const keys = [...(await storage.list({ prefix: KEPT })).keys()];
     for (let i = 0; i < keys.length; i += 100) await storage.delete(keys.slice(i, i + 100));
@@ -168,7 +187,7 @@ async function act(body: Body | null, state: RecoverableState, now: () => number
   if (body?.action === 'restore') {
     if (!storage.onNextSessionRestoreBookmark || !state.abort) return json(501, { error: 'this runtime keeps no restore history' });
     if (typeof body.bookmark !== 'string' || !BOOKMARK.test(body.bookmark)) return json(400, { error: '`bookmark` must be one that `look` returned' });
-    const rows = carry ? await carriedRows(storage) : [];
+    const rows = carry ? await carriedRows(storage, now) : [];
     if (carry) await carry.keep(rows);
     const undo = await storage.onNextSessionRestoreBookmark(body.bookmark);
     console.warn(`demo world: recovery: restoring bookmark ${body.bookmark}; to undo it, restore ${undo}`);

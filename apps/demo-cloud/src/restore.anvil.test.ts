@@ -247,7 +247,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await upload(ciphertext);
     expect((await post(signed.path, signed.body)).status).toBe(200);
     for (let i = 0; i < 50 && !(await notices(x.id)).includes('lost the key'); i++) await sleep(200);
-    expect(await notices(x.id)).toMatch(/cannot judge this deal yet: lost the key: .*it signs nothing: no reject and no record/);
+    expect(await notices(x.id)).toMatch(/lost the key to this deal's delivery, so it signs nothing for it: no reject and no record/);
     expect(await stage(x.id)).toBe('Delivered');
     await x.buyer.earlyAccept(x.terms, signed.body);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
@@ -334,15 +334,19 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await carryBack(next, rows);
     await restore(next);
   };
+  const lostKey = async (id: string): Promise<J | undefined> => {
+    const k = ((await get('/.well-known/holdback.json')).body.demo.judges.lostKeys ?? []).find((y: J) => y.commitmentId === id);
+    return k ? { role: k.role, deadline: k.deadline, at: k.at } : undefined;
+  };
   const alerts = async (): Promise<string[]> => ((await get('/.well-known/holdback.json')).body.demo.judges.lostKeys ?? []).map((k: J) => `${k.role} ${k.commitmentId}`);
   const records = async (id: string): Promise<Judgment[]> => {
     const r = await get(`/v1/commitments/${id}/judgments`);
     return r.status === 200 ? r.body.items : [];
   };
 
-  it('rule 1: a judge that lost its key for a deal signs nothing for it, and raises an alert before judgeBy', async () => {
+  it('rule 1: a judge that lost its key for a deal signs nothing for it, and raises an alert that names the deal and its deadline before judgeBy; past judgeBy no record blames the seller', async () => {
     const point = await storage.at();
-    const x = await offered({ offerExpiresInSec: 20, fundWithinSec: 25, deliverWithinSec: 30 });
+    const x = await offered({ offerExpiresInSec: 20, fundWithinSec: 25, deliverWithinSec: 30, judgeWithinSec: 20 });
     await fund(x);
     await demo.pause();
     const { signed, ciphertext } = await deliver(x);
@@ -354,10 +358,13 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     for (const end = Date.parse(x.terms.timing.deliverBy) + 10_000; Date.now() < end; ) await sleep(1000);
     expect(await records(x.id)).toEqual([]);
     expect(await stage(x.id)).toBe('Delivered');
-    const said = await alerts();
-    expect(said.join(' ')).toContain(x.id);
+    expect(await lostKey(x.id)).toEqual({ role: 'primary', deadline: 'judgeBy', at: x.terms.timing.judgeBy });
     expect(Date.now()).toBeLessThan(Date.parse(x.terms.timing.judgeBy));
-    expect(await notices(x.id)).toMatch(/lost the key/);
+    expect(await notices(x.id)).toMatch(new RegExp(`lost the key .*the seller is not blamed\\. Until judgeBy ${x.terms.timing.judgeBy}, the buyer can accept`));
+
+    for (const end = Date.parse(x.terms.timing.judgeBy) + 5000; Date.now() < end; ) await sleep(1000);
+    expect(await records(x.id)).toEqual([]);
+    expect((await eventsOf(storage)).filter((e) => e.commitmentId === x.id).map((e) => e.type).filter((t) => /judg|reject/.test(t))).toEqual([]);
   }, 300_000);
 
   it('rule 1, through the recovery path: the judge keeps its key for a deal accepted after the restore point, and the seller is paid', async () => {
@@ -408,6 +415,22 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect((await get(`/v1/commitments/${x.id}/deletion`)).body.signature).toBe(first.signature);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
     expect((await deletion(x.id)).signature).toBe(first.signature);
+    const secrets = [...(await storage.list({ prefix: 'dk:' })).keys(), ...(await storage.list({ prefix: 'jd:' })).keys()];
+    expect(secrets.filter((k) => k.includes(x.id.toLowerCase()) || k.includes(x.id))).toEqual([]);
+  }, 300_000);
+
+  it('event numbers, through the recovery path: a number given out before the restore and used again names the deal that now holds it, in its notices', async () => {
+    const point = await storage.at();
+    const next = (await eventsOf(point)).length;
+    const before = await offered();
+    const was = (await eventsOf(storage))[next]!;
+    await throughRecovery(point);
+    const after = await offered();
+    const is = (await eventsOf(storage))[next]!;
+    expect([is.seq, is.commitmentId, is.hash === was.hash]).toEqual([was.seq, after.id, false]);
+    expect(await notices(after.id)).toMatch(new RegExp(`Event numbers ${next} to \\d+ named other events before the restore`));
+    expect(await notices(after.id)).toMatch(/check each event's hash and prevHash/);
+    expect(before.id).not.toBe(after.id);
   }, 300_000);
 
   const RUNS = Number(process.env['REHEARSAL_RUNS'] ?? 1);

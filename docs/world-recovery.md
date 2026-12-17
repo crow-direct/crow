@@ -115,6 +115,12 @@ node apps/demo-cloud/scripts/recover.mjs look
 
 **What the restore carries over.** Before the restart, the `restore` step hands the judges' deal keys, their kept verdicts and records, held rejects and the signed deletion records to a second object of the same class, inside Cloudflare. `start` puts back each of those rows that the restored data lacks, and keeps any the restored data already holds, so the judges never judge an attempt twice and no deletion comes undone. A restore without the recovery path, or a total loss, carries nothing.
 
+The second object guards against one fault: World's own data going back to an earlier moment. It does not guard against losing the Cloudflare account, or both objects at once. A copy outside Cloudflare is Rafa's decision, together with the copy of World's secret. The carried rows follow the same rules as World's own:
+
+- **They do not outlive the deal.** `start` puts back no deal key or kept verdict of a deal that has a signed deletion, and World deletes any it finds for such a deal when it opens. So a deletion cannot be undone through the carry.
+- **They do not outlive the restore.** `start` empties the second object. Rows a restore left there for more than 30 days are not put back.
+- **Event numbers.** The carry also records how many events World had given out. If the restored data holds fewer, the numbers from there on name new events, and each deal that holds one says so in its notices. A party that keeps events by number reads that deal's events again and checks each event's `hash` and `prevHash`.
+
 ```bash
 node apps/demo-cloud/scripts/recover.mjs start
 ```
@@ -146,7 +152,7 @@ Write to both parties of every deal that is not `ok`, nearest deadline first. Ra
 | `missing`, contract `Delivered` | The seller or the buyer posts the signed offer again, and the seller the delivery and its ciphertext. The judge kept its key for the deal through the restore, so it judges as usual. If it lost the key anyway (the carry failed, or the data was lost without a restore), it signs nothing and the heartbeat posts an alert: then the buyer accepts the delivery, or both sign a settlement | "Crow restored its records to <time>. Your deal <id> is safe in the contract, but our servers no longer know it. Post the same signed offer again to POST /v1/commitments, and the same delivery and ciphertext. Nothing is charged again." |
 | `ok` | Nothing | Only if the party asks |
 
-A judge that cannot open a delivery signs a reject only when it can show the seller's fault: it holds a key for the deal that it published before the seller sealed the delivery. Otherwise it signs nothing, says so in the deal's notice, lists the deal in discovery under `demo.judges.lostKeys`, and the heartbeat posts to `#alerts` at its next check. The deal then ends by its terms unless the parties act: the buyer accepts the delivery (`POST /v1/commitments/<id>/accept`), or both settle (`…/settlements`).
+A judge that cannot open a delivery signs a reject only when it can show the seller's fault: it holds a key for the deal that it published before the seller sealed the delivery. Otherwise it signs nothing, and no record blames the seller. The fallback adjudicator does the same when its turn comes, and so would an appeal adjudicator (its rule, adjudication.md 8.4). The judge says so in the deal's notice, with the deadline of its turn and what the parties can still do before it. It lists the deal in discovery under `demo.judges.lostKeys`, with its role, the deadline's name and its time, and the heartbeat posts the deal, the deadline and the next step to `#alerts` at its next check (every 2 minutes). No deadline moves. The deal then ends by its terms unless the parties act: the buyer accepts the delivery (`POST /v1/commitments/<id>/accept`), or both settle (`…/settlements`).
 
 Tell everyone who reads events by number to start again from a fresh read of the deal: the numbers after the restored moment are used a second time, for other events.
 
