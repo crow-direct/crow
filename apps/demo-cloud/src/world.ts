@@ -698,7 +698,7 @@ export class PublicWorld {
         ...(o.onError ? { onError: o.onError } : {}),
       });
       const refusals = new Map<Hex32, number>();
-      live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals };
+      live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals, turns: { taken: 0, by: new Map() } };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -1434,8 +1434,9 @@ export class PublicWorld {
   private async resendMissing(l: LiveWorld): Promise<void> {
     const missing = l.sync.missing(RESEND_AFTER_MS);
     for (const id of l.refusals.keys()) if (!missing.includes(id)) l.refusals.delete(id);
-    const start = missing.indexOf(l.stuck as Hex32) + 1;
-    for (const id of [...missing.slice(start), ...missing.slice(0, start)]) {
+    for (const id of l.turns.by.keys()) if (!missing.includes(id)) l.turns.by.delete(id);
+    for (const id of missing) if (!l.turns.by.has(id)) l.turns.by.set(id, { used: 0, last: l.turns.taken });
+    for (const id of await this.resendOrder(l, missing)) {
       const before = l.refusals.get(id) ?? 0;
       l.refusals.set(id, 0);
       let stuck = false;
@@ -1450,9 +1451,20 @@ export class PublicWorld {
       }
       await this.persist();
       if (!stuck) continue;
-      l.stuck = id;
+      l.turns.by.set(id, { used: l.turns.by.get(id)!.used + 1, last: ++l.turns.taken });
       return;
     }
+  }
+
+  private async resendOrder(l: LiveWorld, missing: readonly Hex32[]): Promise<readonly Hex32[]> {
+    if (missing.length < 2) return missing;
+    const dueBy = new Map(await Promise.all(missing.map(async (id) => [id, await l.evm.lostStepDueBy(id).catch(() => 0)] as const)));
+    const turn = (id: Hex32) => l.turns.by.get(id)!;
+    const sooner = (a: Hex32, b: Hex32) => (dueBy.get(a)! < dueBy.get(b)! ? -1 : dueBy.get(a)! > dueBy.get(b)! ? 1 : 0);
+    const order = [...missing].sort((a, b) => turn(a).used - turn(b).used || sooner(a, b));
+    if (l.turns.taken % 2 === 0) return order;
+    const [longest] = [...missing].sort((a, b) => turn(a).last - turn(b).last || sooner(a, b));
+    return [longest!, ...order.filter((id) => id !== longest)];
   }
 
   private async endHeld(): Promise<void> {
@@ -1541,7 +1553,7 @@ interface LiveWorld {
   toppedUp: number;
   sync: ChainSync;
   refusals: Map<Hex32, number>;
-  stuck?: Hex32;
+  turns: { taken: number; by: Map<Hex32, { used: number; last: number }> };
   cursor: Cursor | null;
   lastSync?: SyncReport;
   lastRecovery?: RecoverReport;
