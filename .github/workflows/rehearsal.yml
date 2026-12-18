@@ -1,0 +1,105 @@
+# The release rehearsal (apps/demo-cloud/scripts/release/README.md). Rafa, 2026-12-18: "only once every 3 days max".
+# It runs Mondays and Thursdays at 03:30 UTC, so two scheduled runs are always 3 or 4 days apart.
+# Run it by hand (workflow_dispatch) only to check a release before it ships.
+name: rehearsal
+
+on:
+  schedule:
+    - cron: '30 3 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: release rehearsal, ${{ matrix.part.name }} (must not skip)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: buy x10
+            run: buy
+          - name: verdict x10
+            run: verdict
+          - name: faults 1 of 4
+            run: faults --shard 1/4
+          - name: faults 2 of 4
+            run: faults --shard 2/4
+          - name: faults 3 of 4
+            run: faults --shard 3/4
+          - name: faults 4 of 4
+            run: faults --shard 4/4
+          - name: freshness on anvil
+            run: freshness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: submodules
+        id: submodules
+        timeout-minutes: 5
+        run: |
+          git submodule update --init --depth 1 contracts/lib/commerce-payments
+          git -C contracts/lib/commerce-payments submodule update --init --depth 1 lib/forge-std lib/permit2 lib/solady lib/spend-permissions
+          git -C contracts/lib/commerce-payments/lib/spend-permissions submodule update --init --depth 1 lib/openzeppelin-contracts
+          echo "pin=$(git rev-parse HEAD:contracts/lib/commerce-payments)" >> "$GITHUB_OUTPUT"
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
+        with:
+          version: v1.0.0
+      - name: solc 0.8.28, pinned by SHA-256
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -o "$RUNNER_TEMP/solc" https://github.com/argotorg/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: forge-out-v1.0.0-${{ steps.submodules.outputs.pin }}-${{ hashFiles('contracts/src/**', 'contracts/script/**', 'contracts/test/**', 'contracts/foundry.toml', 'contracts/remappings.txt') }}
+      - name: forge build
+        working-directory: contracts
+        run: forge build --skip test
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: ci/pnpm-install.sh
+      - run: pnpm build
+      - name: the release a rollback goes back to, built apart (87a674c9, the release the outside review pinned)
+        if: startsWith(matrix.part.run, 'faults')
+        run: |
+          git fetch --depth 1 origin 87a674c91cbe124d8b5555b02ab6d96837545a60
+          git worktree add --detach "$RUNNER_TEMP/rollback" 87a674c91cbe124d8b5555b02ab6d96837545a60
+          (cd "$RUNNER_TEMP/rollback" && pnpm install --frozen-lockfile && pnpm exec tsc -b apps/demo-cloud)
+          echo "REHEARSAL_ROLLBACK_TO=$RUNNER_TEMP/rollback" >> "$GITHUB_ENV"
+      - name: the served downloads are the committed ones
+        run: git diff --exit-code -- site/buy.mjs site/serve.mjs site/verdict.mjs
+      - name: rehearse (exit 1 on a failure expected.json does not list with its ticket)
+        env:
+          PART: ${{ matrix.part.run }}
+        run: |
+          set -o pipefail
+          node apps/demo-cloud/scripts/release/rehearse.ts $PART --out "$RUNNER_TEMP/rehearsal" | tee rehearsal.log
+      - name: summary
+        if: always()
+        env:
+          PART: ${{ matrix.part.run }}
+        run: |
+          {
+            echo "### ${{ matrix.part.name }}"
+            echo '```'
+            grep -E "CLEAN|EXPECTED|problem:|warning:|faults:|buy:|verdict:|operators show|money at finality" rehearsal.log | cut -c1-400 | head -200 || true
+            echo '```'
+            case "$PART" in faults*) node apps/demo-cloud/scripts/release/rehearse.ts matrix --from "$RUNNER_TEMP/rehearsal" --out "$RUNNER_TEMP/rehearsal" ;; esac
+          } >> "$GITHUB_STEP_SUMMARY"

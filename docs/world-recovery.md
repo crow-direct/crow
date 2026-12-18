@@ -16,7 +16,7 @@ Run every command from a checkout of `main` with `pnpm install` and `pnpm build`
 node apps/demo-cloud/scripts/world-check.ts --since all
 ```
 
-It only reads. It compares every deal funded since the contracts' deployment with what the service shows; that took 2 min 8 s on 2026-12-17. To look only at recent deals, give a time instead of `all`, such as `--since 2026-12-10T00:00:00Z`. It exits 0 when all agree, 1 when something differs, and 3 when it could not finish, which says nothing about the deals.
+It only reads. It compares every deal funded since the contracts' deployment with what the service shows, and lists as `unfunded` a deal the service shows funded while the contract holds none at the newest block, also when asked again a minute later (crow#1386); that took 2 min 8 s on 2026-12-17. To look only at recent deals, give a time instead of `all`, such as `--since 2026-12-10T00:00:00Z`. It exits 0 when all agree, 1 when something differs, and 3 when it could not finish, which says nothing about the deals.
 
 | You see | It means |
 | --- | --- |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inRanges, nextDeadline, printed, type CheckedDeal } from '../scripts/world-check.ts';
+import { inRanges, lostFundings, nextDeadline, printed, type CheckedDeal } from '../scripts/world-check.ts';
 
 describe('world-check.ts', () => {
   it('reads every block once when a node limits the range, and gives up when it refuses any range', async () => {
@@ -25,6 +25,30 @@ describe('world-check.ts', () => {
     expect(partial).toContain('No deal is open: a stop hurts nobody.');
     expect(partial).toContain('Before a stop, run it with --since all');
     expect(text).not.toContain('--since all');
+  });
+
+  it('names a deal the service shows funded while the contract has none, on two asks a wait apart: its funding was taken back by the chain (crow#1386)', async () => {
+    const asked: string[] = [];
+    const stageOf = async (id: `0x${string}`) => (asked.push(id), id === '0x0a' ? 'None' : 'Held');
+    const service = [
+      { commitmentId: '0x0A', escrowState: 'Held' },
+      { commitmentId: '0x0b', escrowState: 'Delivered' },
+      { commitmentId: '0x0c', escrowState: 'Held' },
+      { commitmentId: '0x0d', escrowState: 'Released' },
+    ];
+    let waited = 0;
+    const wait = async () => void waited++;
+    expect(await lostFundings(new Set(['0x0c']), service, async (id) => stageOf(id.toLowerCase() as `0x${string}`), wait)).toEqual(['0x0A']);
+    expect([asked, waited]).toEqual([['0x0a', '0x0b', '0x0a'], 1]);
+    const late = new Map([['0x0e', ['None', 'Held']]]);
+    expect(await lostFundings(new Set(), [{ commitmentId: '0x0e', escrowState: 'Held' }], async (id) => late.get(id)!.shift()!, wait)).toEqual([]);
+    expect(await lostFundings(new Set(), [{ commitmentId: '0x0f', escrowState: 'Released' }], async () => 'None', wait)).toEqual([]);
+    expect(waited).toBe(2);
+    const deal: CheckedDeal = { id: '0x0a', buyer: '0xb', seller: '0x5', judge: '0x1', funded: 'not on chain', stage: 'None', service: 'Held', finding: 'unfunded', deadline: null };
+    const text = printed({ from: '1', lostJudges: [], complete: true, deals: [deal] });
+    expect(text).toContain('1 unfunded: the service shows the deal funded, but the contract has no deal');
+    expect(text).toContain('  0x0a  contract None, service Held, buyer 0xb, seller 0x5, funded not on chain');
+    expect(text).toContain('No deal is open: a stop hurts nobody.');
   });
 
   it('takes the deadline a stop meets first: the primary\'s judgeBy for a delivered deal, then fallbackBy', () => {

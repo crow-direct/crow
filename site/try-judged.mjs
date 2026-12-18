@@ -11018,7 +11018,7 @@ var Agent = class Agent {
 			"content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
 			...extra
 		};
-		if (method === "POST" && !path.startsWith("/v1/prepare/")) headers["idempotency-key"] = crypto.randomUUID();
+		if (method === "POST" && !path.startsWith("/v1/prepare/") && !headers["idempotency-key"]) headers["idempotency-key"] = crypto.randomUUID();
 		const init = {
 			method,
 			headers,
@@ -11221,7 +11221,7 @@ var Agent = class Agent {
 			slots
 		};
 	}
-	async submitAgreeAndFund(prepared, intent, outside) {
+	async submitAgreeAndFund(prepared, intent, outside, o = {}) {
 		const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 		const put = (body, slot, sig) => {
 			const keys = slot.split(".");
@@ -11242,7 +11242,8 @@ var Agent = class Agent {
 		}
 		for (const s of v.toSign) put(v.body, s.slot, await this.account.signTypedData(s.typed));
 		for (const slot of Object.keys(outside)) if (!v.slots.some((s) => s.slot === slot && s.signer !== this.address)) refusal(`there is no ${slot} slot for another signer in this funding`);
-		return this.call("POST", v.path, v.body);
+		const key = o.before?.(v.body);
+		return this.call("POST", v.path, v.body, void 0, key ? { "idempotency-key": key } : {});
 	}
 	async waitFor(id, states, timeoutMs = 2e4) {
 		let notices = [];
