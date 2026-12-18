@@ -451,7 +451,7 @@ describe('heartbeat: the live service', () => {
 
   it('counts a redirect, a page that is not discovery and a hung server as failures', async () => {
     const a = await node();
-    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8` });
+    expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8`, alerts: 0, lost: [] });
     for (const body of ['<html>', '{}', 'null']) {
       a.answer.body = body;
       expect(await readNode(a.url)).toEqual({ host: a.host, why: "an answer without Crow's discovery" });
@@ -460,6 +460,71 @@ describe('heartbeat: the live service', () => {
     expect(await readNode(a.url)).toEqual({ host: a.host, why: 'HTTP 301' });
     const hung = () => Promise.reject(new DOMException('timed out', 'TimeoutError'));
     expect(await readNode(a.url, hung)).toEqual({ host: a.host, why: 'no answer in 10 s' });
+  });
+
+  it('counts the judges\' alerts in discovery, and passes on no text of theirs', async () => {
+    const a = await node();
+    const said = (lostKeys: unknown) => JSON.stringify({ ...JSON.parse(discovery()), demo: { build: { commit: A }, judges: { lostKeys } } });
+    a.answer.body = said([{ commitmentId: '<!channel> https://evil.example', role: 'primary' }]);
+    expect(await readNode(a.url)).toMatchObject({ alerts: 1, lost: [] });
+    const id = `0x${'Ab'.repeat(32)}`;
+    a.answer.body = said([{ commitmentId: id, role: 'fallback', deadline: 'fallbackBy', at: '2026-12-18T10:00:00Z', note: '<!channel>' }, { commitmentId: id, role: 'primary', deadline: 'judgeBy', at: 'tomorrow <!here>' }]);
+    expect(await readNode(a.url)).toMatchObject({ alerts: 2, lost: [{ deal: id.toLowerCase(), role: 'fallback', deadline: 'fallbackBy', at: '2026-12-18T10:00:00Z' }] });
+    a.answer.body = said(Array.from({ length: 500 }, (_, i) => `x${i}`));
+    expect((await readNode(a.url)).alerts).toBe(99);
+    a.answer.body = said('not a list');
+    expect((await readNode(a.url)).alerts).toBe(0);
+  });
+
+  it('posts at the first check that sees a judge alert, and once more when the alerts are gone', () => {
+    const cfg = real();
+    const deal = `0x${'ab'.repeat(32)}`;
+    const lost = (n: number) => Array.from({ length: Math.min(n, 1) }, () => ({ deal, role: 'primary', deadline: 'judgeBy', at: '2026-12-18T10:00:00Z' }));
+    const read = (alerts: number) => [{ host: 'api.crow.direct', build: A, contract: C1, alerts, lost: lost(alerts) }, { host: 'api2.crow.direct', build: A, contract: C1, alerts, lost: lost(alerts) }];
+    let state: Record<string, unknown> = {};
+    const texts: string[] = [];
+    const run = (alerts: number, i: number) => {
+      const r = serviceStep(state, read(alerts), cfg, T0 + i * cfg.everyMinutes * MIN);
+      for (const p of r.posts) texts.push(p.text);
+      state = r.posts.reduce((st, p) => servicePosted(st, p), r.state);
+    };
+    run(0, 0);
+    expect(texts).toEqual([]);
+    run(2, 1);
+    expect(texts).toEqual([expect.stringMatching(/^High · a judge of the live service cannot judge 2 deals: it lost its key, so it signs nothing, and no record blames the seller\.\n/)]);
+    expect(texts[0]).toContain(`• deal ${deal}: the primary adjudicator's turn ends at judgeBy 2026-12-18T10:00:00Z`);
+    expect(texts[0]).toContain('• and 1 more, in demo.judges.lostKeys at https://api.crow.direct/.well-known/holdback.json');
+    expect(texts[0]).toMatch(/Before each deadline, ask the buyer to accept the delivery, or both parties to settle/);
+    run(2, 2);
+    run(1, 3);
+    expect(texts).toHaveLength(1);
+    for (let i = 4; i < 4 + cfg.backChecks; i++) run(0, i);
+    expect(texts).toHaveLength(2);
+    expect(texts[1]).toMatch(/^Info · the live service's judges report no deal they cannot judge since /);
+    expect(texts.join(' ')).not.toMatch(/evil|<!/);
+  });
+
+  it("counts a server whose view of the chain is more than 20 minutes old as failing; one at 20 minutes, or without the number, answers (crow#1376)", async () => {
+    const a = await node();
+    const withLag = (lagSec: unknown) => JSON.stringify({ ...JSON.parse(discovery()), head: { eventSeq: 1, lagSec } });
+    a.answer.body = withLag(1_201);
+    expect(await readNode(a.url)).toEqual({ host: a.host, why: 'its view of the chain is 20 min old (head.lagSec 1201)' });
+    for (const ok of [1_200, 0, '9999', null]) {
+      a.answer.body = withLag(ok);
+      expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8`, alerts: 0, lost: [] });
+    }
+    const cfg = real();
+    let state = {};
+    const texts: string[] = [];
+    for (let i = 0; i < cfg.failChecks; i++) {
+      const reads = ['a', 'b'].map((host) => ({ host, why: 'its view of the chain is 31 min old (head.lagSec 1860)' }));
+      const r = serviceStep(state, reads, cfg, T0 + i * cfg.everyMinutes * MIN);
+      state = r.state;
+      for (const p of r.posts as { text: string }[]) texts.push(p.text);
+      if (i < cfg.failChecks - 1) expect(texts).toEqual([]);
+    }
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toMatch(/^High · the live service answers, but has fallen behind the chain\.\n• a: its view of the chain is 31 min old/);
   });
 
   it('reads both live servers from the runner config and refuses a malformed section', () => {

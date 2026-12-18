@@ -13,10 +13,10 @@ Run every command from a checkout of `main` with `pnpm install` and `pnpm build`
 ### 1. Notice, and see whom a stop hurts
 
 ```bash
-node apps/demo-cloud/scripts/world-check.ts --since 2026-12-10T00:00:00Z
+node apps/demo-cloud/scripts/world-check.ts --since all
 ```
 
-It only reads. It compares every deal funded since that time with what the service shows. Take a time before the oldest open deal. It exits 0 when all agree, 1 when something differs, and 3 when it could not finish, which says nothing about the deals.
+It only reads. It compares every deal funded since the contracts' deployment with what the service shows; that took 2 min 8 s on 2026-12-17. To look only at recent deals, give a time instead of `all`, such as `--since 2026-12-10T00:00:00Z`. It exits 0 when all agree, 1 when something differs, and 3 when it could not finish, which says nothing about the deals.
 
 | You see | It means |
 | --- | --- |
@@ -26,7 +26,7 @@ It only reads. It compares every deal funded since that time with what the servi
 | Deals are `behind` | Nothing else is lost. The seller posts the delivery again (step 6) |
 | Deals `differ` for more than 5 minutes | The sync is stuck. Read the log first; a restore does not help when the RPC node is the cause |
 
-**Then read its last list: the open deals, nearest deadline first.** A `!` marks a deal whose last deadline falls within 45 minutes. A stop can turn it into a refund although the work is good, because no judge runs and a seller cannot deliver through Crow.
+**Then read its last list: the open deals, nearest deadline first.** A `!` marks a deal whose next deadline falls within 45 minutes: `deliverBy` for a held deal, the primary's `judgeBy` for a delivered one, then `fallbackBy`. A stop can turn it into a refund although the work is good, because no judge runs and a seller cannot deliver through Crow.
 
 - World still works for that deal: wait until it is closed, if the damage is not spreading.
 - It does not, or the damage spreads: stop now, and write to both parties first (step 6). The seller can deliver to the contract, and the buyer can accept there.
@@ -43,17 +43,25 @@ gh workflow disable deploy.yml
 gh run list --workflow deploy.yml --limit 5
 ```
 
-2. Stop the service. The command refuses while a deploy runs:
+2. **If a rollback came first,** by hand or by the deploy script, check out the commit that is live now. Ask Cloudflare, not the service: right after a rollback World still names the old commit for up to 60 s, or 300 s after a rollback without the flag. `stop` then uploads that same code together with the key, in one step. It never puts the rolled-back code live again, and it refuses another checkout or a tree with uncommitted changes:
+
+```bash
+git switch --detach $(node apps/demo-cloud/scripts/recover.mjs live) && pnpm install && pnpm build
+```
+
+`stop` keeps every other secret as the newest version holds it (crow#1360). If the bad deploy changed a secret, put the right value back before `start`.
+
+3. Stop the service. The command refuses while a deploy runs:
 
 ```bash
 node apps/demo-cloud/scripts/recover.mjs stop
 ```
 
-Both operators now answer 503 with "Stopped for recovery". No judge, timeout or deletion runs. The command sets the Worker secret `RECOVERY_KEY` and keeps a copy in your home folder, readable only by you. Work on from the same machine.
+Both operators now answer 503 with "Stopped for recovery". No judge, timeout or deletion runs. The command sets the Worker secret `RECOVERY_KEY` and keeps a copy in your home folder, readable only by you. After a rollback it passes the key to Wrangler in a temporary file, readable only by you; if the command is cut off, the next run deletes that file. Work on from the same machine.
 
-**Never roll back while the service is stopped.** Each Worker version carries its own secrets, so a rollback goes to a version without `RECOVERY_KEY`, and the service starts on the damaged data.
+**Never roll back while the service is stopped.** Each Worker version carries its own secrets, so a rollback goes to a version without `RECOVERY_KEY`, and the service starts on the damaged data, within 60 s.
 
-3. **If a deploy caused the damage,** replace its code now, or it damages the restored data again. Check out the last good commit that has `apps/demo-cloud/src/recovery.ts`, then upload it. The service stays stopped:
+4. **If a deploy caused the damage and nobody rolled it back,** replace its code now, or it damages the restored data again. Check out the last good commit that has `apps/demo-cloud/src/recovery.ts`, then upload it. The service stays stopped:
 
 ```bash
 git switch --detach <good commit> && pnpm install && pnpm build
@@ -63,7 +71,7 @@ git switch --detach <good commit> && pnpm install && pnpm build
 node apps/demo-cloud/scripts/recover.mjs code
 ```
 
-Someone already rolled back, or the deploy script did? That is fine. `stop` still works, says so, and `start` then waits until you have run `code`.
+`code` first checks that this commit can judge every open deal our judges accepted, from the stopped service's own data, as the deploy's deal guard does. It refuses an older commit that dropped a policy one of them uses, and names the deals. Pick a later good commit, or add `--anyway` only when you accept that those deals go to their fallback or their refund.
 
 ### 3. Choose the moment
 
@@ -107,11 +115,19 @@ node apps/demo-cloud/scripts/recover.mjs look
 
 ### 5. Start and check
 
+**What the restore carries over.** Before the restart, the `restore` step hands the judges' deal keys, their kept verdicts and records, held rejects, the signed deletion records and the signed verdicts of `/v1/verdicts` to a second object of the same class, inside Cloudflare. `start` puts back each of those rows that the restored data lacks, and keeps any the restored data already holds, so the judges never judge an attempt twice and no deletion comes undone. A restore without the recovery path, or a total loss, carries nothing.
+
+The second object guards against one fault: World's own data going back to an earlier moment. It does not guard against losing the Cloudflare account, or both objects at once. A copy outside Cloudflare is Rafa's decision, together with the copy of World's secret. The carried rows follow the same rules as World's own:
+
+- **They do not outlive the deal.** `start` puts back no deal key or kept verdict of a deal that has a signed deletion, and World deletes any it finds for such a deal when it opens. So a deletion cannot be undone through the carry.
+- **They do not outlive the restore.** `start` empties the second object. Rows a restore left there for more than 30 days are not put back.
+- **Event numbers.** The carry also records how many events World had given out. If the restored data holds fewer, the numbers from there on name new events, and each deal that holds one says so in its notices. A party that keeps events by number reads that deal's events again and checks each event's `hash` and `prevHash`.
+
 ```bash
 node apps/demo-cloud/scripts/recover.mjs start
 ```
 
-It refuses when the stored data is gone, is a simulation or cannot be read, and when the bad code may still be there.
+It refuses when the stored data is gone, is a simulation or cannot be read, and when the bad code may still be there. It also checks again that the code live now can judge every open deal our judges accepted, as they are after the restore: `code` ran before the restore, and after a total loss it saw no deals at all.
 
 The sync then reads the chain from the restored moment. Measured on the public RPC nodes: 0.1 s for 1 day, 17 s for 7 days, 203 s for 25 days. Wait 5 minutes, then run step 1's command again and check that:
 
@@ -135,13 +151,10 @@ Write to both parties of every deal that is not `ok`, nearest deadline first. Ra
 | --- | --- | --- |
 | `missing`, contract `Held` | The seller or the buyer posts the signed offer again. Then the deal goes on | "Crow restored its records to <time>. Your deal <id> is safe in the contract, but our servers no longer know it. Post the same signed offer again to POST /v1/commitments. Nothing is charged again. The delivery deadline has not moved: <deliverBy>." |
 | `behind`, contract `Delivered` | The seller posts the same signed delivery **and** the same ciphertext again | "Crow restored its records to <time>. Our servers lost your delivery for deal <id>; the contract still has it on record. Post the same signed delivery to POST /v1/commitments/<id>/deliveries and the same bytes to POST /v1/ciphertext before <judgeBy>. Do not encrypt the work again: the contract accepts only the delivery you signed." |
-| `missing`, contract `Delivered` | **The judge cannot open this delivery any more** (below). The buyer accepts it, or both sign a settlement | "Crow restored its records to <time>. Our judge lost the key to the delivery of deal <id>, so it cannot judge the work. This is our fault, not the seller's. Please agree now how to close the deal. If nobody acts, the contract refunds the buyer." |
+| `missing`, contract `Delivered` | The seller or the buyer posts the signed offer again, and the seller the delivery and its ciphertext. The judge kept its key for the deal through the restore, so it judges as usual. If it lost the key anyway (the carry failed, or the data was lost without a restore), it signs nothing and the heartbeat posts an alert: then the buyer accepts the delivery, or both sign a settlement | "Crow restored its records to <time>. Your deal <id> is safe in the contract, but our servers no longer know it. Post the same signed offer again to POST /v1/commitments, and the same delivery and ciphertext. Nothing is charged again." |
 | `ok` | Nothing | Only if the party asks |
 
-For the third kind, look at `deliverBy` **before** anyone posts anything:
-
-- **More than 30 minutes left:** the seller posts the offer, the ciphertext and the delivery again. The judge then waits until `deliverBy`. The buyer accepts the work in that time (`POST /v1/commitments/<id>/accept`), or both settle (`…/settlements`).
-- **Less, or already past:** do not post the delivery through Crow. The judge would sign a reject at once, with a record that wrongly blames the seller. The parties send the settlement or the buyer's accept to the contract themselves.
+A judge that cannot open a delivery signs a reject only when it can show the seller's fault: it holds a key for the deal that it published before the delivery reached the settlement layer, by the chain's time, not the time the seller wrote in it. Otherwise it signs nothing, and no record blames the seller. The fallback adjudicator does the same when its turn comes, and so would an appeal adjudicator (its rule, adjudication.md 8.4). The judge says so in the deal's notice, with the deadline of its turn and what the parties can still do before it. It lists the deal in discovery under `demo.judges.lostKeys`, with its role, the deadline's name and its time, and the heartbeat posts the deal, the deadline and the next step to `#alerts` at its next check (every 2 minutes). No deadline moves. The deal then ends by its terms unless the parties act: the buyer accepts the delivery (`POST /v1/commitments/<id>/accept`), or both settle (`…/settlements`).
 
 Tell everyone who reads events by number to start again from a fresh read of the deal: the numbers after the restored moment are used a second time, for other events.
 
@@ -156,10 +169,10 @@ M: measured on a local chain (`apps/demo-cloud/src/restore.anvil.test.ts`). C: r
 | An offer not funded yet | No | Gone; the seller offers again (C) | The same |
 | A delivery's envelopes and ciphertext | The hash only | The seller's copy (M) | The seller's copy, but no judge can open it |
 | The judges', the operators' and the test club's signing keys | No | The same keys: all derive from one secret in the row `meta` (M) | **Gone for good.** New judges appear (M) |
-| A judge's own key for one deal (ADR-0059) | No | **Gone for good** for deals accepted after the moment (M) | Gone for good |
-| A verdict not signed on the chain yet | No | Gone; the judge judges the attempt again and signs a second record (M) | Gone for good |
-| Judgment records | The decision and the record's hash | Gone for good; the parties' copies still verify (C) | The same |
-| Signed deletion records | No | Gone; a second one is signed (M) | Gone for good |
+| A judge's own key for one deal (ADR-0059) | No | Carried over the restore, so the judge still opens the delivery (M) | Gone for good; the judge signs nothing for the deal and an alert goes out (M) |
+| A verdict not signed on the chain yet | No | Carried over; the judge does not judge the attempt again (M) | Gone for good |
+| Judgment records | The decision and the record's hash | Carried over; the same record is served (M) | Gone for good; the parties' copies still verify (C) |
+| Signed deletion records | No | Carried over; the terms of a deleted deal are pruned again before anything is served, and the same record is served (M) | Gone for good |
 | Receipts | No | Not stored: the operator signs one from its event log when asked. Later events, and so their receipts, are gone; a party's own copy still verifies (C) | The same |
 | Answers kept by Idempotency-Key | No | Forgotten; the contract refuses a repeated step (M for funding) | The same |
 | Mandates and faucet counts | No | Gone; the faucet grants again (C). A deal that joins from the chain needs none (M) | The same |
@@ -187,9 +200,12 @@ The chain is ahead of the restored data. Measured:
 
 - **No step is sent twice and nobody is paid twice.** The relayer's transaction count and the seller's balance did not move.
 - **No transaction number is used twice.** The relayer asks the chain for its next number. A transaction that was in flight at the restored moment is found by its stored row.
-- **A signed deletion comes undone.** The deal's readable terms are back. The first passes delete them again, 25 deals a pass, and sign a second record with a later time. Between the two, the first record is not true. Tell the parties if they ask. Until crow#1336 is built, nothing prevents it.
-- **A verdict that was still held is made again.** With live models the second one can differ from the first (inferred).
-- **A correct delivery can be rejected** when the judge has lost its key for the deal (step 6, crow#1336).
+- **A signed deletion stays.** The restore carries the deletion records over, and World prunes those deals' terms when it opens, before it serves anything (measured).
+- **A released deal's work reaches the buyer.** The restored data may lack a delivery that the chain holds. The deal's notice then asks the seller to post the same signed delivery and its ciphertext again, and the buyer opens the exact work, whether the deal is delivered or already released (measured, crow#1373). For 30 minutes after a restore through the recovery path, World keeps a paid deal (Released or Settled) that has no deletion record open until the delivery arrives, instead of deleting its readable content at once. A refunded deal, or one with a deletion record, is deleted at once, as before. A bare restore gets no such wait, since World cannot tell then which deals were deleted. If the seller does not post it by then, the content is deleted and the buyer cannot open the work. The seller's own agent posts it again; the operators cannot, since they keep no copy beyond the restore.
+- **A signed verdict stays readable.** A verdict of `/v1/verdicts` posted after the restored moment comes back with the carry, so both parties read the same one and no judge runs again. A verdict key erased after `workBy` stays erased (measured, crow#1374).
+- **A verdict is not made twice.** The judges' kept verdicts and records are carried over, so a held reject keeps its one record (measured).
+- **A lost key does not turn into a reject.** The judges' deal keys are carried over. A judge that cannot open a delivery signs a reject only if it published a key for the deal before the delivery reached the settlement layer, by the chain's time and not the seller's `submittedAt`; otherwise it signs nothing and raises an alert (measured).
+- **Event numbers can name other events after a restore.** World records the numbers it gave out before the restore, and each deal whose events now reuse them says so in its notices (measured).
 
 Pull requests crow#1305, crow#1327, crow#1330 and crow#1331 change the sync and the relayer. With all four merged in, every measurement above was the same.
 
@@ -203,7 +219,8 @@ Read in Cloudflare's documentation on 2026-12-17 ([SQLite storage API](https://d
 - **Only the object's own code can do it.** The dashboard, Wrangler and `cf` have no command for a Durable Object. `wrangler d1 time-travel` is for D1 databases only. That is why World has a recovery path.
 - The documentation does not say whether the history outlives `deleteAll()`, or what happens to the object's alarm. **It does:** on 2026-12-17 a restore after `deleteAll()` brought back the old world, its judges and its data (measured on the rehearsal Worker). It does not say that the history outlives the deletion of the class or the Worker: treat that as final.
 - **A new version reaches a busy object late.** Since 2026-10-30 an active object may keep its old code for up to 300 s ([code updates](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)). `recover.mjs` asks for the change at once, with `--durable-objects-code-update-mode immediate`. Measured on 2026-12-17: a stop or start with plain `wrangler secret put` took about 5 minutes, with `immediate` 9 to 16 s.
-- **A secret belongs to a version.** `wrangler versions secret put` copies the newest uploaded version, not the live one. Measured on 2026-12-17: after a rollback, plain `wrangler secret put` is refused (error 10215), while `recover.mjs stop` works and marks the code as suspect; a rollback while stopped started the service again about 300 s later.
+- **A secret belongs to a version.** `wrangler versions secret put` copies the newest uploaded version, not the live one. Measured on 2026-12-17: after a rollback, plain `wrangler secret put` is refused (error 10215), and a rollback while stopped started the service again about 300 s later. So after a rollback, `recover.mjs stop` uploads the checked-out live commit with the key in one version (`wrangler deploy --secrets-file`), instead of copying the newest one, which is the rolled-back code.
+- **`holdback-op1` takes up to 60 s for a new version,** not Cloudflare's default 300 s (`code_update_strategy` in `wrangler.op1.jsonc`), and so do the deploy scripts' rollbacks (`scripts/deploy-lib.mjs`). `recover.mjs` still asks for `immediate`.
 
 **The recovery path** (`apps/demo-cloud/src/recovery.ts`) exists only while the Worker secret `RECOVERY_KEY` is set. Without it, `/recovery` is an unknown route. Setting the secret takes the same Cloudflare access that a deploy takes, so the path gives nobody a new power. It never opens World, so it also works when the stored data is too damaged to open.
 

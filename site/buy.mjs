@@ -10,7 +10,7 @@
 Object.defineProperty(globalThis, 'crowCommands', { value: Object.freeze({"buy-with-signer":"node buy.mjs","pay-from-wallet":"node buy.mjs pay","deal-record":"node buy.mjs record"}), enumerable: false, configurable: false, writable: false });
 
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import nacl from "tweetnacl";
 import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, isAddress, keccak256, parseAbiParameters, recoverMessageAddress, recoverTypedDataAddress, toBytes } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -2270,7 +2270,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, deploymentIn, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
+var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, deploymentIn, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, RECEIPT_TYPES, receiptSigner, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, LEVELS, isProjection, TYPE_OF, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_answers();
 	init_deployments();
@@ -2698,6 +2698,29 @@ var init_verify = __esmMin((() => {
 		primaryType,
 		message: ENCODE[primaryType](asReceived(message))
 	});
+	RECEIPT_TYPES = { Receipt: [
+		"operator:address",
+		"eventSeq:uint64",
+		"eventHash:bytes32",
+		"hasCommitment:bool",
+		"commitmentId:bytes32"
+	].map((x) => ({
+		name: x.split(":")[0],
+		type: x.split(":")[1]
+	})) };
+	receiptSigner = (r, domain) => recoverTypedDataAddress({
+		domain,
+		types: RECEIPT_TYPES,
+		primaryType: "Receipt",
+		message: {
+			operator: r.operator,
+			eventSeq: BigInt(r.eventSeq),
+			eventHash: r.eventHash,
+			hasCommitment: r.commitmentId !== void 0,
+			commitmentId: r.commitmentId ?? `0x${"0".repeat(64)}`
+		},
+		signature: r.signature
+	}).then((a) => a.toLowerCase()).catch(() => "");
 	ADDRESS$1 = /^0x[0-9a-fA-F]{40}$/;
 	isAddressText = (a) => {
 		if (typeof a !== "string" || !ADDRESS$1.test(a)) return false;
@@ -2894,7 +2917,7 @@ var init_agent = __esmMin((() => {
 				"content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
 				...extra
 			};
-			if (method === "POST" && !path.startsWith("/v1/prepare/")) headers["idempotency-key"] = crypto.randomUUID();
+			if (method === "POST" && !path.startsWith("/v1/prepare/") && !headers["idempotency-key"]) headers["idempotency-key"] = crypto.randomUUID();
 			const route = routeOf(method, path);
 			const init = {
 				method,
@@ -2987,10 +3010,12 @@ var init_agent = __esmMin((() => {
 			const id = terms.id;
 			delete terms.id;
 			delete terms.signatures;
+			const signed = await this.sign(prepared, intent);
 			return {
 				id,
 				terms,
-				state: await this.signAndSubmit(prepared, intent)
+				signed,
+				state: await this.call("POST", signed.path, signed.body)
 			};
 		}
 		async offerDirect(given) {
@@ -3098,7 +3123,7 @@ var init_agent = __esmMin((() => {
 				slots
 			};
 		}
-		async submitAgreeAndFund(prepared, intent, outside) {
+		async submitAgreeAndFund(prepared, intent, outside, o = {}) {
 			const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 			const put = (body, slot, sig) => {
 				const keys = slot.split(".");
@@ -3119,7 +3144,8 @@ var init_agent = __esmMin((() => {
 			}
 			for (const s of v.toSign) put(v.body, s.slot, await this.account.signTypedData(s.typed));
 			for (const slot of Object.keys(outside)) if (!v.slots.some((s) => s.slot === slot && s.signer !== this.address)) refusal(`there is no ${slot} slot for another signer in this funding`);
-			return this.call("POST", v.path, v.body);
+			const key = o.before?.(v.body);
+			return this.call("POST", v.path, v.body, void 0, key ? { "idempotency-key": key } : {});
 		}
 		async waitFor(id, states, timeoutMs = 2e4) {
 			let notices = [];
@@ -3143,7 +3169,7 @@ var init_agent = __esmMin((() => {
 				delivery: body
 			};
 		}
-		async prepareDelivery(terms, plaintext) {
+		async sealingKeys(terms) {
 			const a = terms.adjudication;
 			const recipients = [];
 			for (const address of [
@@ -3180,6 +3206,11 @@ var init_agent = __esmMin((() => {
 				const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
 				if (deal) r.encryptionPublicKey = deal;
 			}
+			return recipients;
+		}
+		async prepareDelivery(terms, plaintext) {
+			const recipients = await this.sealingKeys(terms);
+			const id = commitmentIdOf(terms);
 			const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 			const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 			const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
@@ -3222,7 +3253,12 @@ var init_agent = __esmMin((() => {
 					plaintextMime: terms.deliverable.format,
 					encryptedKeys
 				}),
-				intent
+				intent,
+				ciphertext,
+				sealedTo: recipients.map((r) => ({
+					address: r.address.toLowerCase(),
+					encryptionPublicKey: r.encryptionPublicKey
+				}))
 			};
 		}
 		async envelopeMaterial(terms, delivery) {
@@ -3439,7 +3475,8 @@ var init_help = __esmMin((() => {
 			usage: (me) => [
 				`${me} <quote URL> <key store directory> '<scope as JSON>' <the most you pay, base units> [<defaults URL> [<options as JSON>]] [--expect-terms <file>] [--stop-after-funding]`,
 				`${me} approve <key store directory> <commitment ID> <the most you pay, base units> [--stop-after-funding]`,
-				`${me} resume <key store directory> [<commitment ID>] [--delivery <file>]`
+				`${me} resume <key store directory> [<commitment ID>] [--delivery <file>]`,
+				`${me} abandon <key store directory> <commitment ID>`
 			],
 			example: (me) => `HOLDBACK_OPERATORS=$OP1,$OP2 ${me} https://seller.example/quote deal-1 '{"commit":"7c1e4b9a2d3f5068a1b2c3d4e5f60718293a4b5c","files":["contracts/Vault.sol"]}' 750000000 https://seller.example/defaults`
 		},
@@ -3738,21 +3775,7 @@ async function view(a, id, o, cache) {
 		for (const e of events.map(asReceived)) {
 			const r = a.receipts.map(asReceived).find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
 			if (!r) continue;
-			const message = {
-				operator: r.operator,
-				eventSeq: BigInt(r.eventSeq),
-				eventHash: r.eventHash,
-				hasCommitment: r.commitmentId !== void 0,
-				commitmentId: r.commitmentId ?? `0x${"0".repeat(64)}`
-			};
-			const got = await recoverTypedDataAddress({
-				domain: pin.domain,
-				types: RECEIPT_TYPES,
-				primaryType: "Receipt",
-				message,
-				signature: r.signature
-			}).catch(() => "");
-			if (lc(got) === signerOf) good++;
+			if (await receiptSigner(r, pin.domain) === signerOf) good++;
 		}
 		add("operator receipts", events.length > 0 && good === events.length, `${good} of ${events.length} events carry a receipt that recovers to the operator's receipt signer ${signerOf}`);
 	}
@@ -4201,7 +4224,7 @@ async function main(argv) {
 	process.stderr.write(`Record of ${r.commitmentId} written${out ? ` to ${out}` : ""}: ${count(true)} checks passed, ${count(null)} not run, ${count(false)} failed. ${r.disagreements.length ? `Operators differ on ${r.disagreements.map((d) => d.section).join(", ")}.` : `The ${r.operators.filter((x) => x.answered).length} answering operators agree.`}\n`);
 	return count(false) || r.disagreements.length ? 1 : 0;
 }
-var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, RECEIPT_TYPES, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
+var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
 var init_deal_record = __esmMin((() => {
 	init_voice();
 	init_answers();
@@ -4236,16 +4259,6 @@ var init_deal_record = __esmMin((() => {
 		"settlement.reclaimed",
 		"commitment.settled"
 	];
-	RECEIPT_TYPES = { Receipt: [
-		"operator:address",
-		"eventSeq:uint64",
-		"eventHash:bytes32",
-		"hasCommitment:bool",
-		"commitmentId:bytes32"
-	].map((s) => ({
-		name: s.split(":")[0],
-		type: s.split(":")[1]
-	})) };
 	lc = (s) => String(s).toLowerCase();
 	lowerAll = (v) => JSON.parse(JSON.stringify(v ?? null), (_k, x) => typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x);
 	sha256$2 = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex")}`;
@@ -4387,10 +4400,20 @@ function readWatched(store, address, id) {
 	if (w.version !== 1 || w.commitmentId !== id) throw new Error(`${file} is not this file's record of ${id}`);
 	return w;
 }
+function sweep(dir) {
+	for (const f of readdirSync(dir)) {
+		if (!/^0x[0-9a-f]{40}(\.watch)?\.json\.[0-9]+\.tmp$/.test(f)) continue;
+		try {
+			if (Date.now() - statSync(join(dir, f)).mtimeMs > STALE_PART_MS) rmSync(join(dir, f), { force: true });
+		} catch {}
+	}
+}
 function saveWatched(store, address, w) {
 	const file = watchFile(store, address);
-	writeFileSync(`${file}.tmp`, `${JSON.stringify(w, null, 2)}\n`, { mode: 384 });
-	renameSync(`${file}.tmp`, file);
+	const part = `${file}.${process.pid}.tmp`;
+	writeFileSync(part, `${JSON.stringify(w, null, 2)}\n`, { mode: 384 });
+	renameSync(part, file);
+	sweep(dirname(file));
 }
 async function agreeing(read, pauses = AGREE_PAUSES_MS) {
 	for (let i = 0;; i++) try {
@@ -4517,9 +4540,11 @@ function save(store, s) {
 		mode: 448
 	});
 	const file = join(store, `${s.address}.json`);
-	writeFileSync(`${file}.tmp`, `${JSON.stringify(s, null, 2)}\n`, { mode: 384 });
-	chmodSync(`${file}.tmp`, 384);
-	renameSync(`${file}.tmp`, file);
+	const part = `${file}.${process.pid}.tmp`;
+	writeFileSync(part, `${JSON.stringify(s, null, 2)}\n`, { mode: 384 });
+	chmodSync(part, 384);
+	renameSync(part, file);
+	sweep(dirname(file));
 }
 function sellerOf(fromEnv, fromTerms) {
 	for (const [name, a] of [["CROW_SELLER", fromEnv], ["the terms file's seller", fromTerms]]) if (a !== void 0 && !isAddressText(a)) throw new Error(`${name} is not an address: 0x and 40 hex characters, with a valid checksum if in mixed case`);
@@ -4527,11 +4552,15 @@ function sellerOf(fromEnv, fromTerms) {
 	if (env !== void 0 && terms !== void 0 && env !== terms) throw new Error(`CROW_SELLER is ${env} and the terms file's seller is ${terms}: name one seller`);
 	return env ?? terms;
 }
-async function openDeals(store, options = {}) {
+async function openDeals(store, options = {}, finished = () => true) {
 	const open = [];
+	sweep(store);
 	for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f)).sort()) {
 		const saved = JSON.parse(readFileSync(join(store, name), "utf8"));
-		if (saved.commitmentId && saved.paid && !readWatched(store, saved.address, saved.commitmentId).outcome) open.push(new BuyerSigner(store, saved, options));
+		const approved = saved.approval?.commitmentId === saved.commitmentId && Date.now() < Date.parse(saved.approval?.expiresAt ?? "");
+		if (!saved.commitmentId || saved.closed || !(saved.paid || saved.pending || saved.checked && approved)) continue;
+		const outcome = readWatched(store, saved.address, saved.commitmentId).outcome;
+		if (!outcome || !finished(saved.commitmentId, outcome)) open.push(new BuyerSigner(store, saved, options));
 	}
 	return open;
 }
@@ -4556,13 +4585,14 @@ async function makeKeys(store, options = {}) {
 }
 async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	const want = commitmentIdOrAddress.toLowerCase();
+	sweep(store);
 	for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f))) {
 		const saved = JSON.parse(readFileSync(join(store, name), "utf8"));
 		if (saved.commitmentId === want || saved.address === want) return new BuyerSigner(store, saved, options);
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, watchFile, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4579,7 +4609,22 @@ var init_buyer_signer = __esmMin((() => {
 		"appealWindowSec",
 		"appealDecideSec"
 	];
+	APPROVAL_MS = 36e5;
+	TEST_NETWORK_CHAIN_IDS = [
+		31337,
+		84532,
+		11155111
+	];
+	onTestNetwork = (pin) => pin.chain === void 0 || TEST_NETWORK_CHAIN_IDS.includes(pin.domain.chainId);
+	PendingFunding = class extends Error {
+		commitmentId;
+		constructor(commitmentId, why) {
+			super(`${commitmentId} is pending: ${why}. Nothing more is signed or paid. Run the same command again in a minute; if it stays pending, tell your principal`);
+			this.commitmentId = commitmentId;
+		}
+	};
 	watchFile = (store, address) => join(store, `${address}.watch.json`);
+	STALE_PART_MS = 6e5;
 	DEC = /^(0|[1-9][0-9]{0,77})$/;
 	ID = /^0x[0-9a-f]{64}$/;
 	EMPTY_RUBRIC = {
@@ -4667,6 +4712,7 @@ var init_buyer_signer = __esmMin((() => {
 		"registryHash",
 		"disclosure"
 	];
+	onDisk = (store, address) => JSON.parse(readFileSync(join(store, `${address}.json`), "utf8"));
 	sellerDiffers = (got, want) => `seller is ${shown(got)}, not the expected ${shown(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
 	BuyerSigner = class {
 		address;
@@ -4686,8 +4732,17 @@ var init_buyer_signer = __esmMin((() => {
 		get commitmentId() {
 			return this.#saved.commitmentId;
 		}
+		get abandoned() {
+			return this.#saved.closed === "abandoned";
+		}
+		get approvalEndsAt() {
+			return this.#saved.approval?.commitmentId === this.#saved.commitmentId ? this.#saved.approval?.expiresAt : void 0;
+		}
 		get shownOffer() {
 			return this.#saved.shown ? structuredClone(this.#saved.shown.offer) : void 0;
+		}
+		get fundingSent() {
+			return this.#saved.pending !== void 0 && this.#saved.pending.commitmentId === this.#saved.commitmentId;
 		}
 		get paid() {
 			return this.#saved.paid;
@@ -4864,6 +4919,11 @@ var init_buyer_signer = __esmMin((() => {
 			if (!DEC.test(amount) || amount === "0") throw new Error("amount is base units as a decimal string, above 0");
 			const { agent, pin } = await this.#connect();
 			if (this.paymentAddress === this.address) {
+				const held = await agreeing(() => agent.trusted(`/v1/balances/${this.address}`, (x) => x.amount)).catch(() => null);
+				if (onTestNetwork(pin) && DEC.test(String(held)) && BigInt(held) >= BigInt(amount)) return {
+					token: pin.token.id,
+					amount: "0"
+				};
 				const grant = await this.#faucet(agent, {
 					address: this.address,
 					amount
@@ -4893,14 +4953,21 @@ var init_buyer_signer = __esmMin((() => {
 			};
 		}
 		async #faucet(agent, body) {
-			const res = await fetch(`${agent.operators[0]}/v1/faucet`, {
+			const init = {
 				method: "POST",
 				headers: {
 					"content-type": "application/json",
 					"idempotency-key": crypto.randomUUID()
 				},
 				body: JSON.stringify(body)
-			});
+			};
+			let res;
+			for (let attempt = 1; !res; attempt++) try {
+				res = await fetch(`${agent.operators[0]}/v1/faucet`, init);
+			} catch (e) {
+				if (attempt >= 3) throw e;
+				await new Promise((r) => setTimeout(r, 1e3 * attempt));
+			}
 			const raw = await res.json().catch(() => null);
 			const out = res.ok && raw !== null ? takeIn("POST /v1/faucet", raw) : raw;
 			if (res.status === 429) {
@@ -5269,6 +5336,8 @@ var init_buyer_signer = __esmMin((() => {
 			const checked = this.#saved.commitmentId === id ? this.#saved.checked : void 0;
 			if (!checked) return refuse(`checkOffer has not passed for ${id} with this key`);
 			if (this.#saved.paid) return this.#saved.paid;
+			const found = await this.recover(id);
+			if (found) return found;
 			const { agent } = await this.#connect();
 			const { price, fees } = checked.offer;
 			const hold = BigInt(price.amount) + BigInt(fees.adjudication.amount);
@@ -5285,22 +5354,158 @@ var init_buyer_signer = __esmMin((() => {
 			const written = this.#saved.funding?.commitmentId === id ? this.#saved.funding : void 0;
 			if (apart && !written) throw new Error(`the payment address ${this.paymentAddress} signs the funding: call fundingFiles, sign its files with that wallet, and pass the signatures here`);
 			if (!apart && signatures) throw new Error("this key is its own payment address: it signs the funding itself, and takes no signatures");
+			const pending = this.#saved.pending?.commitmentId === id ? this.#saved.pending : void 0;
+			const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
 			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
-			if (state === "AcceptedByAdjudicator") {
-				let held;
-				if (apart) {
-					const { prepared, intent, slots } = await this.#prepareFunding(checked, written.nonces);
-					for (const f of written.files) if (slots.find((s) => s.slot === f.slot)?.digest !== f.digest) refuse(`the operators now prepare another ${f.name} message than the one in ${f.path}: call fundingFiles again, and sign the new file`);
-					held = await agent.submitAgreeAndFund(prepared, intent, this.#outsideSignatures(written, signatures, slots));
-				} else {
-					const schedule = await agent.operatorFeeSchedule();
-					const fee = schedule ? operatorFeeOf(price, schedule) : 0n;
-					if (fee.toString() !== fees.operator.amount) refuse(`the operator fee is now ${fee} base units, not the approved ${fees.operator.amount}`);
-					held = await agent.agreeAndFund(checked.terms, BigInt(fees.total.amount));
-				}
-				if (held.escrowState !== "Held" || held.hold?.amount?.amount !== paid.hold.amount) throw new Error(`expected Held with ${paid.hold.amount} base units, got ${stateName(held.escrowState)} ${shown(held.hold?.amount ?? null)}`);
-				paid.receipt = held.receipt ?? null;
-			} else if (!await agreeing(() => agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e) => e.type === "hold.funded")))) throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
+			if (state !== "AcceptedByAdjudicator") {
+				if (pending) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
+				throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
+			}
+			const stage = (nonces, body) => {
+				if (onDisk(this.store, this.address).closed) throw new Error(`${id} was abandoned while this run was finishing it: nothing is sent or paid`);
+				const bodyHash = jcsHash(body);
+				if (pending && pending.bodyHash !== bodyHash) throw new PendingFunding(id, "the operators now prepare another agreement and funding than the one this key sent, so it is not sent again");
+				const p = pending ?? {
+					commitmentId: id,
+					nonces,
+					requestKey: approval?.requestKey ?? crypto.randomUUID(),
+					bodyHash
+				};
+				this.#saved.pending = p;
+				save(this.store, this.#saved);
+				return p;
+			};
+			let held;
+			if (apart) {
+				const { prepared, intent, slots } = await this.#prepareFunding(checked, written.nonces);
+				for (const f of written.files) if (slots.find((s) => s.slot === f.slot)?.digest !== f.digest) refuse(`the operators now prepare another ${f.name} message than the one in ${f.path}: call fundingFiles again, and sign the new file`);
+				held = await agent.submitAgreeAndFund(prepared, intent, this.#outsideSignatures(written, signatures, slots), { before: (body) => stage(written.nonces, body).requestKey });
+			} else {
+				const schedule = await agent.operatorFeeSchedule();
+				const fee = schedule ? operatorFeeOf(price, schedule) : 0n;
+				if (fee.toString() !== fees.operator.amount) refuse(`the operator fee is now ${fee} base units, not the approved ${fees.operator.amount}`);
+				const saved = pending?.nonces ?? approval?.nonces;
+				const { prepared, intent } = await agent.prepareAgreeAndFund(checked.terms, BigInt(fees.total.amount), saved ? { nonces: saved } : {});
+				const i = intent;
+				const { path, body } = await agent.sign(prepared, intent);
+				const p = stage({
+					agreeNonce: i.agreeNonce,
+					fundingNonce: i.fundingNonce,
+					...i.operatorFee ? { operatorFeeNonce: i.operatorFee.nonce } : {}
+				}, body);
+				held = await agent.call("POST", path, body, void 0, { "idempotency-key": p.requestKey });
+			}
+			if (held.escrowState !== "Held" || held.hold?.amount?.amount !== paid.hold.amount) throw new Error(`expected Held with ${paid.hold.amount} base units, got ${stateName(held.escrowState)} ${shown(held.hold?.amount ?? null)}`);
+			paid.receipt = held.receipt ?? null;
+			this.#saved.paid = paid;
+			save(this.store, this.#saved);
+			return paid;
+		}
+		approve(commitmentId, budget) {
+			const id = commitmentId.toLowerCase();
+			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
+			if (!shownOffer) return refuse(`readOffer has not shown ${id} with this key: nothing is approved`);
+			if (this.#saved.closed) return refuse(`you abandoned ${id} with this key, so it is not approved again: nothing is signed or paid. To buy this work, ask the seller for a new offer`);
+			if (!DEC.test(budget) || BigInt(shownOffer.fees.total.amount) > BigInt(budget)) return refuse(`the offer costs ${shownOffer.fees.total.amount} base units, above ${budget}: nothing is approved`);
+			const offerHash = jcsHash(shownOffer);
+			const at = Date.now(), fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
+			const expiresAt = new Date(Math.min(at + APPROVAL_MS, Number.isFinite(fundBy) ? fundBy : at)).toISOString();
+			const kept = this.#saved.approval;
+			if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) this.#saved.approval = {
+				...kept,
+				expiresAt,
+				at: new Date(at).toISOString()
+			};
+			else this.#saved.approval = {
+				commitmentId: id,
+				offerHash,
+				budget,
+				feeCap: shownOffer.fees.total.amount,
+				expiresAt,
+				nonces: {
+					agreeNonce: freshNonce(),
+					fundingNonce: freshNonce(),
+					operatorFeeNonce: freshNonce()
+				},
+				requestKey: crypto.randomUUID(),
+				at: new Date(at).toISOString()
+			};
+			save(this.store, this.#saved);
+		}
+		async finishable(commitmentId) {
+			const id = commitmentId.toLowerCase();
+			const a = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
+			if (!a) return "no approval of it is saved: run its approve line to approve it";
+			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
+			if (!shownOffer || jcsHash(shownOffer) !== a.offerHash) return "the saved approval names another offer than the one shown";
+			if (a.feeCap !== shownOffer.fees.total.amount || BigInt(a.feeCap) > BigInt(a.budget)) return `the offer costs ${shownOffer.fees.total.amount} base units, and the approval allows ${a.feeCap} within ${a.budget}`;
+			if (this.paymentAddress !== this.address) return `the payment address ${this.paymentAddress} signs the funding: sign its files and run pay fund`;
+			const { agent } = await this.#connect();
+			const now = await agent.settlementNow();
+			const fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
+			if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return `the approval ended at ${a.expiresAt}, the earlier of fundBy and one hour after you approved`;
+			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
+			if (state !== "AcceptedByAdjudicator") return `the deal is ${stateName(state)}, not open for funding`;
+			try {
+				await this.checkOffer(id, shownOffer);
+			} catch (e) {
+				return `the offer the operators serve is not the approved one (${e.message})`;
+			}
+			return null;
+		}
+		async abandon(commitmentId) {
+			const id = commitmentId.toLowerCase();
+			if (this.#saved.commitmentId !== id && this.#saved.shown?.commitmentId !== id) throw new Error(`this key shows no deal ${id}`);
+			if (this.#saved.paid || await this.recover(id)) throw new Error(`${id} is funded: follow it with resume`);
+			if (this.fundingSent) throw new Error(`an agreement and funding was sent for ${id}; it may still be funded until fundBy: follow it with resume`);
+			const now = onDisk(this.store, this.address);
+			if (now.pending?.commitmentId === id || now.paid) throw new Error(`another run just sent the agreement and funding for ${id}; it may still be funded until fundBy: follow it with resume`);
+			delete now.approval;
+			now.closed = "abandoned";
+			save(this.store, now);
+			delete this.#saved.approval;
+			this.#saved.closed = "abandoned";
+		}
+		async recover(commitmentId) {
+			const id = commitmentId.toLowerCase();
+			if (this.#saved.commitmentId !== id) return null;
+			if (this.#saved.paid) return this.#saved.paid;
+			const checked = this.#saved.checked;
+			if (!checked) return null;
+			const { agent, pin } = await this.#connect();
+			const sources = agent.sources();
+			let funded;
+			try {
+				funded = await agreeing((n) => this.#agreed(sources, `/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e) => e?.type === "hold.funded"), n > 0, true));
+			} catch (e) {
+				throw new PendingFunding(id, `every operator must answer and agree on its funding before it counts as paid (${e.message})`);
+			}
+			if (funded.length === 0) return null;
+			const { price, fees } = checked.offer;
+			const hold = (BigInt(price.amount) + BigInt(fees.adjudication.amount)).toString();
+			const payer = this.paymentAddress;
+			const sameToken = (m) => m?.amount === hold && String(m?.token).toLowerCase() === String(price.token).toLowerCase();
+			const mine = funded.filter((e) => Array.isArray(e.payload?.postings) ? e.payload.postings.some((p) => String(p?.from).toLowerCase() === payer && sameToken(p?.amount)) : sameToken(e.payload?.amount) && /^0x[0-9a-f]{64}$/i.test(String(e.payload?.tx)));
+			if (funded.length !== 1 || mine.length !== 1) throw new PendingFunding(id, `the operators record ${funded.length} funding events, ${mine.length} of them a hold of ${hold} base units${funded.some((e) => Array.isArray(e.payload?.postings)) ? ` from ${payer}` : " in one chain transaction"}`);
+			const { hash, ...event } = mine[0];
+			if (jcsHash(event) !== String(hash).toLowerCase()) throw new PendingFunding(id, `its funding event does not hash to the hash it carries`);
+			const signed = async (api) => {
+				const signer = String((await agent.call("GET", "/.well-known/holdback.json", void 0, api))?.receiptSigner).toLowerCase();
+				const r = ((await agent.call("GET", `/v1/commitments/${id}/receipts?limit=200`, void 0, api))?.items)?.find((x) => x?.eventSeq === event.seq && String(x?.eventHash).toLowerCase() === String(hash).toLowerCase());
+				if (!r || String(r.operator).toLowerCase() !== signer || String(r.commitmentId).toLowerCase() !== id) return null;
+				return await receiptSigner(r, pin.domain) === signer ? r : null;
+			};
+			const receipt = (await Promise.all(sources.map((api) => signed(api).catch(() => null)))).find(Boolean);
+			if (!receipt) throw new PendingFunding(id, `no operator serves a receipt for its funding event signed by that operator's receipt signer`);
+			const paid = {
+				total: fees.total,
+				hold: {
+					token: price.token,
+					amount: hold
+				},
+				operatorFee: fees.operator,
+				receipt
+			};
 			this.#saved.paid = paid;
 			save(this.store, this.#saved);
 			return paid;
@@ -5491,7 +5696,8 @@ var init_buyer_signer = __esmMin((() => {
 		}
 		async openDelivery(commitmentId, options = {}) {
 			const id = commitmentId.toLowerCase();
-			const paid = this.#saved.commitmentId === id ? this.#saved.paid : void 0;
+			const paid = this.#saved.commitmentId === id ? this.#saved.paid ?? await this.recover(id) : void 0;
+			if (!paid && this.#saved.pending?.commitmentId === id) throw new PendingFunding(id, `an agreement and funding was sent, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
 			if (!paid) throw new Error(`this key funded no hold for ${id}: call agreeAndFund first`);
 			const done = await this.watch(id, options);
 			const { agent, pin } = await this.#connect();
@@ -5751,6 +5957,15 @@ function holds(path, bytes) {
 		if (fd !== void 0) closeSync(fd);
 	}
 }
+function kept(store, commitmentId) {
+	const folder = `${resolve(store)}-files`;
+	const id = commitmentId.toLowerCase();
+	const names = existsSync(folder) ? readdirSync(folder).filter((n) => !n.includes(".part-")) : [];
+	return {
+		work: names.some((n) => n.startsWith(`${id}.work.`)),
+		record: names.some((n) => n.startsWith(`${id}.record`) && n.endsWith(".json"))
+	};
+}
 async function saveWork(d) {
 	if (d.work === null) return { work: null };
 	const no = (problem) => ({
@@ -5833,8 +6048,8 @@ async function saveRecord(d, ms) {
 function keepRecords(say, o = {}) {
 	const saving = [];
 	return {
-		add(d) {
-			saving.push(saveRecord(d, o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
+		add(d, withinMs) {
+			saving.push(saveRecord(d, withinMs ?? o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
 		},
 		async end() {
 			if (saving.length === 0) return;
@@ -5879,7 +6094,7 @@ async function tellRelease(ended) {
 	const line = await releaseNotice(list ?? readList(), async () => ended && !process.exitCode && (await openDeals(store, expect())).length === 0);
 	if (line) console.error(printable(line));
 }
-var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, records, expect, sh, approveOf, finish, releaseTold, readList, list, testFunds, pay;
+var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, unsaved, records, expect, sh, approveOf, finish, pending, finished, follow, releaseTold, readList, list, testFunds, pay;
 var init_buy_with_signer = __esmMin((async () => {
 	init_voice();
 	init_help();
@@ -5896,13 +6111,34 @@ var init_buy_with_signer = __esmMin((async () => {
 	[first, store, third, fourth, defaults, options] = args.filter((a, i) => a !== "--stop-after-funding" && (at < 0 || i !== at && i !== at + 1) && (dl < 0 || i !== dl && i !== dl + 1));
 	usage = help("buy-with-signer", import.meta.url);
 	asked = helpAsked(args);
-	if (asked !== null || first === void 0 || first === "resume" && !store) {
+	if (asked !== null || first === void 0 || (first === "resume" || first === "abandon") && !store) {
 		(asked === 0 ? console.log : console.error)(usage);
 		process.exit(asked ?? 2);
 	} else if (at >= 0 && (!termsFile || termsFile.startsWith("--"))) throw new Error("--expect-terms takes the path of your terms file");
-	else if (first !== "resume" && !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`the most you pay is base units as a decimal string, the fourth argument\n${usage}`);
+	else if (first !== "resume" && first !== "abandon" && !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`the most you pay is base units as a decimal string, the fourth argument\n${usage}`);
 	say = (x) => console.error(printable(JSON.stringify(x)));
-	records = keepRecords(say, { end: () => void tellOnce().then(endProcess) });
+	unsaved = [];
+	records = keepRecords((line) => {
+		const id = line.record.commitmentId;
+		if (!line.record.file) {
+			unsaved.push(id);
+			console.error(printable(`The deal record of ${id} is not saved yet. Nothing more is signed or paid, and the deal stays as it is. To fetch the record, run: ${[
+				...[
+					"HOLDBACK_OPERATORS",
+					"HOLDBACK_DEPLOYMENT",
+					"CROW_EXPECT"
+				].filter((k) => process.env[k]).map((k) => `${k}=${sh(process.env[k])}`),
+				command$1("buy-with-signer", import.meta.url),
+				"resume",
+				sh(store),
+				id
+			].join(" ")}`));
+		}
+		say(line);
+	}, { end: () => {
+		if (unsaved.length) process.exitCode = 5;
+		tellOnce().then(endProcess);
+	} });
 	expect = () => ({ expect: JSON.parse(process.env["CROW_EXPECT"] || "{}") });
 	sh = (s) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
 	approveOf = (id) => [
@@ -5915,7 +6151,7 @@ var init_buy_with_signer = __esmMin((async () => {
 		...stop ? ["--stop-after-funding"] : []
 	].join(" ");
 	finish = async (s) => {
-		const handed = deliveryFile ? JSON.parse(readFileSync(deliveryFile, "utf8")) : void 0, done = await s.openDelivery(s.commitmentId, {
+		const again = kept(store, s.commitmentId).work, handed = deliveryFile ? JSON.parse(readFileSync(deliveryFile, "utf8")) : void 0, done = await s.openDelivery(s.commitmentId, {
 			onReport: say,
 			...handed ? { delivery: handed } : {}
 		}), deal = {
@@ -5940,11 +6176,49 @@ var init_buy_with_signer = __esmMin((async () => {
 		records.add({
 			...deal,
 			record: () => s.record()
+		}, again ? 3e5 : void 0);
+	};
+	pending = (e) => {
+		if (!(e instanceof PendingFunding)) throw e;
+		say({
+			pending: e.commitmentId,
+			why: e.message
 		});
+		process.exitCode = 5;
+	};
+	finished = (store) => (id, o) => {
+		const k = kept(store, id);
+		return k.record && (k.work || o.outcome !== "Released");
+	};
+	follow = async (s) => {
+		const id = s.commitmentId;
+		if (!s.paid && !await s.recover(id)) {
+			if (s.fundingSent) {
+				if (s.paymentAddress === s.address) say({
+					funded: id,
+					paid: (await s.agreeAndFund(id)).total
+				});
+			} else {
+				const why = await s.finishable(id);
+				if (why) return say({
+					commitmentId: id,
+					funded: false,
+					detail: `nothing was paid, and resume does not fund it: ${why}`
+				});
+				const total = s.shownOffer.fees.total;
+				console.error(printable(`finishing the purchase you approved: ${id}, ${total.amount} base units of ${total.token}. Your approval lets resume finish it until ${s.approvalEndsAt}, the earlier of fundBy and one hour after you approved`));
+				if (!await testFunds(s, total.amount)) return;
+				say({
+					funded: id,
+					paid: (await s.agreeAndFund(id)).total
+				});
+			}
+		}
+		await finish(s);
 	};
 	;
 	readList = () => releaseList(releasesUrl(defaultOperators(), process.env["CROW_RELEASES_URL"]));
-	list = first === "approve" || first === "resume" ? void 0 : readList();
+	list = first === "approve" || first === "resume" || first === "abandon" ? void 0 : readList();
 	testFunds = (s, amount) => s.testFunds(amount).then(() => true, async (e) => {
 		if (!(e instanceof FaucetLimited)) throw e;
 		await tellOnce(false);
@@ -5954,6 +6228,13 @@ var init_buy_with_signer = __esmMin((async () => {
 	});
 	pay = async (s, offer, budget) => {
 		if (BigInt(offer.fees.total.amount) > BigInt(budget)) throw new Error(`the offer costs ${offer.fees.total.amount} base units, above ${budget}`);
+		s.approve(offer.commitmentId, budget);
+		if (!s.paid) await s.recover(offer.commitmentId);
+		if (!s.paid && s.fundingSent && s.paymentAddress !== s.address) throw new PendingFunding(offer.commitmentId, `the funding signed by ${s.paymentAddress} was sent, and no funding with a signed receipt is recorded yet; to send it again, run pay fund with the same signature`);
+		if (!s.paid && s.fundingSent) say({
+			funded: offer.commitmentId,
+			paid: (await s.agreeAndFund(offer.commitmentId)).total
+		});
 		if (!s.paid && s.paymentAddress !== s.address) {
 			await s.checkOffer(offer.commitmentId, offer);
 			if (!await testFunds(s, offer.fees.total.amount)) return;
@@ -5978,17 +6259,34 @@ var init_buy_with_signer = __esmMin((async () => {
 		}
 		if (!stop) await finish(s);
 	};
-	if (first === "resume") {
-		const deals = third ? [await loadKeys(store, third, expect())] : await openDeals(store, expect());
+	if (first === "abandon") {
+		if (!/^0x[0-9a-fA-F]{64}$/.test(third ?? "")) throw new Error(`abandon takes <key store directory> <commitment ID>\n${usage}`);
+		await (await loadKeys(store, third, expect())).abandon(third);
+		say({
+			abandoned: third.toLowerCase(),
+			detail: "nothing was paid; resume no longer lists or funds this deal"
+		});
+	} else if (first === "resume") {
+		const deals = third ? [await loadKeys(store, third, expect())] : await openDeals(store, expect(), finished(store));
 		if (deals.length === 0) console.error(printable(`No open deal in ${store}: no funded deal there is waiting for its outcome. To follow a deal again, or to open late work with --delivery, name it: ${command$1("buy-with-signer", import.meta.url)} resume ${sh(store)} <commitment ID>`));
-		const failed = (await Promise.allSettled(deals.map(finish))).filter((r) => r.status === "rejected");
-		for (const f of failed) say({ error: told(f.reason) });
-		process.exitCode = failed.length > 0 ? 1 : 0;
+		const failed = (await Promise.allSettled(deals.map(follow))).filter((r) => r.status === "rejected");
+		process.exitCode = 0;
+		for (const f of failed) if (f.reason instanceof PendingFunding) pending(f.reason);
+		else {
+			say({ error: told(f.reason) });
+			process.exitCode = 1;
+		}
 	} else if (first === "approve") {
 		if (!/^0x[0-9a-fA-F]{64}$/.test(third ?? "") || !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`approve takes <key store directory> <commitment ID> <the most you pay, base units>\n${usage}`);
 		const signer = await loadKeys(store, third, expect()), shown = signer.shownOffer;
 		if (shown?.commitmentId !== third.toLowerCase()) throw new Error(`no stop showed ${third} with a key in ${store}: nothing is approved`);
-		await pay(signer, shown, fourth);
+		if (signer.abandoned) {
+			say({
+				refused: shown.commitmentId,
+				detail: `you abandoned ${shown.commitmentId} with this key, so it is not approved again: nothing is signed or paid. To buy this work, ask the seller for a new offer`
+			});
+			process.exitCode = 1;
+		} else await pay(signer, shown, fourth).catch(pending);
 	} else {
 		if (printable(store) !== store) throw new Error("the key store path holds a control or invisible character: pick a path the approve line can carry");
 		let own = termsFile ? JSON.parse(readFileSync(termsFile, "utf8")) : void 0;
@@ -6043,7 +6341,7 @@ var init_buy_with_signer = __esmMin((async () => {
 			})));
 			console.error(printable(`The offer costs ${offer.fees.total.amount} base units, above ${fourth}: nothing is signed or paid.`));
 			process.exitCode = 1;
-		} else if (own && differences.length === 0) await pay(signer, offer, fourth);
+		} else if (own && differences.length === 0) await pay(signer, offer, fourth).catch(pending);
 		else {
 			const approve = approveOf(offer.commitmentId);
 			console.log(printable(JSON.stringify({

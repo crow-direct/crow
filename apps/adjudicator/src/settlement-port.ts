@@ -24,6 +24,7 @@ export interface DecisionTask {
   role: AdjudicatorRole;
   attempt: number;
   delivery: Delivery;
+  deliveredAt?: Timestamp;
   releasedKey?: EncryptedKey;
   roundFixedAt?: Timestamp;
   firstDecider?: Address;

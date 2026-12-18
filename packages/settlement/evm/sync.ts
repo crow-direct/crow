@@ -70,15 +70,25 @@ const MULTICALL3 = parseAbi([
 ]);
 
 const lc = (a: string) => a.toLowerCase();
-const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|invalid param(eter)?s|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
+const CAPPED = /more than \d+ (results|logs)|query returned more than|block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|response size|limited to a \d+ range|limit exceeded|exceeds? (the )?(max|limit)/i;
 const RATED = /too many requests|rate.?limit|status:?\s*(429|5\d\d)\b/i;
 const MAX_HALVINGS = 16;
+
+type RpcFault = { message?: unknown; details?: unknown; data?: unknown; cause?: unknown };
+
+function said(e: unknown): string {
+  const parts: string[] = [];
+  for (let x = e as RpcFault | undefined, depth = 0; x && depth < 4; x = x.cause as RpcFault | undefined, depth++) {
+    for (const v of [x.message, x.details, x.data]) if (typeof v === 'string') parts.push(v);
+  }
+  return parts.join(' ');
+}
 
 export async function halving<T>(start: bigint, end: bigint, range: (start: bigint, end: bigint) => Promise<T[]>, depth = 0): Promise<T[]> {
   try {
     return await range(start, end);
   } catch (e) {
-    const text = `${(e as Error).message} ${String((e as { details?: unknown }).details ?? '')}`;
+    const text = said(e);
     if (end <= start || depth >= MAX_HALVINGS || !CAPPED.test(text) || RATED.test(text)) throw e;
     const mid = start + (end - start) / 2n;
     return [...(await halving(start, mid, range, depth + 1)), ...(await halving(mid + 1n, end, range, depth + 1))];
@@ -313,22 +323,35 @@ export class ChainSync {
   private lowSince: number | undefined;
   private turn = 0;
   private readonly suspects = new Map<Hex32, number>();
+  private readAt: { block: string; at: number } | undefined;
+  private storedAt: number | undefined;
 
   constructor(
     private readonly evm: EvmSettlement,
-    cursor: Cursor | null = null,
+    cursor: (Cursor & { at?: number }) | null = null,
     private readonly resent?: (id: Hex32) => boolean,
   ) {
-    this.stored = cursor;
-    if (cursor) evm.world.saw?.(BigInt(cursor.block));
+    if (cursor) {
+      const { at, ...rest } = cursor;
+      this.stored = rest;
+      this.storedAt = at;
+      evm.world.saw?.(BigInt(cursor.block));
+    } else this.stored = null;
   }
 
   get cursor(): Cursor | null {
     return this.stored;
   }
 
+  timeOf(c: Cursor | null): number | undefined {
+    if (!c) return undefined;
+    if (this.readAt?.block === c.block) return this.readAt.at;
+    return this.stored?.block === c.block ? this.storedAt : undefined;
+  }
+
   async read(): Promise<{ cursor: Cursor; report: SyncReport } | null> {
     const chain = this.evm.world;
+    this.readAt = undefined;
     if ((chain.blockMs ?? 12_000) < 2_000) return this.readSequenced();
     const read = new Reader(chain);
     const mark = this.evm.eventCount();
@@ -349,7 +372,8 @@ export class ChainSync {
       fetched.push(await read.tx(t.hash));
     }
     const stages = await read.stages(this.evm, touched, head);
-    const { hash } = await read.block(head);
+    const { hash, timestamp } = await read.block(head);
+    this.readAt = { block: head.toString(), at: timestamp };
     chain.saw?.(head);
     const observed = await this.evm.observe(fetched, stages, mark);
     const unknown = new Set(txs.filter((t) => t.block > last).flatMap((t) => t.ids.filter((id) => !this.evm.follows(id))));
@@ -419,7 +443,8 @@ export class ChainSync {
       fetched.push(await read.tx(t.hash));
     }
     const stages = await read.stages(this.evm, touched, head);
-    const { hash } = await read.block(to);
+    const { hash, timestamp } = await read.block(to);
+    this.readAt = { block: to.toString(), at: timestamp };
     if (!more) chain.saw?.(head);
     const observed = more ? { applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 } : await this.evm.observe(fetched, stages, mark);
     const rolledBack = await this.settleChanged(changed, from, now);
@@ -483,6 +508,7 @@ export class ChainSync {
   }
 
   commit(c: Cursor): void {
+    this.storedAt = this.timeOf(c);
     this.stored = c;
   }
 

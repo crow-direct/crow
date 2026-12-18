@@ -238,6 +238,11 @@ const ENCODE: Record<string, (m: J) => J> = {
   Publish: (m) => ({ commitmentId: m.commitmentId, level: m.level, nonce: m.nonce, expiresAt: secs(m.expiresAt) }),
 };
 export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: TYPES, primaryType, message: ENCODE[primaryType]!(asReceived(message)) });
+const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((x) => ({ name: x.split(':')[0]!, type: x.split(':')[1]! })) };
+export const receiptSigner = (r: J, domain: Domain): Promise<string> =>
+  recoverTypedDataAddress({ domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message: { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: r.commitmentId !== undefined, commitmentId: r.commitmentId ?? `0x${'0'.repeat(64)}` }, signature: r.signature })
+    .then((a) => a.toLowerCase())
+    .catch(() => '');
 
 export type Intent =
   | { kind: 'offer'; request: J; registration: { policy: J; policyHash: Hex; registry: { hash: Hex }; fee: { min: J } }; rulebookHash: Hex }

@@ -167,6 +167,7 @@ interface Case {
   commitment: Commitment;
   state: EscrowState;
   delivery?: Delivery;
+  deliveredAt?: Timestamp;
   ciphertextUri?: string;
   held: Map<string, EncryptedKey>;
 }
@@ -249,6 +250,7 @@ export class TestSettlement implements AdjudicatorSettlement {
     const r = this.apply(c, { type: 'deliver', at: this.now(), delivery });
     if (!r.ok) throw new Error(r.error.detail);
     c.delivery = delivery;
+    c.deliveredAt = this.now();
     const { fallbackAdjudicator, appealAdjudicator } = c.commitment.adjudication;
     for (const who of [fallbackAdjudicator, appealAdjudicator]) {
       const env = delivery.encryptedKeys.find((k) => k.recipient.toLowerCase() === who.toLowerCase());
@@ -273,7 +275,7 @@ export class TestSettlement implements AdjudicatorSettlement {
     for (const c of this.cases.values()) {
       const { adjudicator, fallbackAdjudicator, appealAdjudicator } = c.commitment.adjudication;
       const s = c.state;
-      const base = { commitment: c.commitment, attempt: 1 };
+      const base = { commitment: c.commitment, attempt: 1, ...(c.deliveredAt ? { deliveredAt: c.deliveredAt } : {}) };
       if (s.kind === 'Delivered' && adjudicator.toLowerCase() === me) out.push({ ...base, role: 'primary', delivery: s.delivery, deadline: s.terms.timing.judgeBy });
       if (s.kind === 'FallbackJudging' && fallbackAdjudicator.toLowerCase() === me) {
         const env = c.held.get(me);

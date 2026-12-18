@@ -6,10 +6,11 @@ import { networkOf, PublicWorld, type LiveNetwork, type LiveSettlement, type Via
 import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
 import { fileSellers, type HostFiles } from './files.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
-import { recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
+import { carryThrough, recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
 import { SECURITY_TXT_URL, secured } from './headers.js';
 
 interface DurableObjectStorage extends RecoverableStorage {
+  list<T = unknown>(options: { prefix: string; end?: string; limit?: number }): Promise<Map<string, T>>;
   getAlarm(): Promise<number | null>;
   setAlarm(at: number): Promise<void>;
 }
@@ -18,6 +19,7 @@ interface DurableObjectState {
   blockConcurrencyWhile<T>(f: () => Promise<T>): Promise<T>;
   waitUntil?(work: Promise<unknown>): void;
   abort?(reason?: string): void;
+  id?: { toString(): string };
 }
 interface DurableObjectStub {
   fetch(request: Request): Promise<Response>;
@@ -158,7 +160,8 @@ export class World {
     const opened = this.state.blockConcurrencyWhile(async () => {
       const meta = await this.state.storage.get<{ settlement?: Settlement }>('meta');
       const stored = meta ? (meta.settlement ?? 'sim') : null;
-      const why = whyNoWorld(stored, asked, this.env) ?? (meta || (await this.state.storage.list({ prefix: 'b:' })).size === 0 ? null : 'The stored data holds deals and no record of its world, so it is damaged. This node serves nothing and stores nothing (docs/world-recovery.md).');
+      const rows = meta ? null : (await this.state.storage.list({ prefix: stored === null && asked !== 'sim' ? '' : 'b:', limit: 1 })).size;
+      const why = whyNoWorld(stored, asked, this.env) ?? (!rows ? null : 'The stored data holds rows and no record of its world, so it is damaged. This node serves nothing and stores nothing (docs/world-recovery.md).');
       if (why) return new NoWorld(why);
       const kind = stored ?? asked!;
       return PublicWorld.open({
@@ -182,6 +185,13 @@ export class World {
       if (this.world === opening) this.world = undefined;
     });
     return opening;
+  }
+
+  private carry() {
+    const id = this.state.id?.toString();
+    if (!id || !this.env.WORLD) return undefined;
+    const ns = this.env.WORLD;
+    return carryThrough(ns.get(ns.idFromName(`carry:${id}`)), String(this.env['RECOVERY_KEY']));
   }
 
   private files(): { files?: HostFiles } {
@@ -217,7 +227,7 @@ export class World {
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (stoppedForRecovery(this.env)) return recover(request, this.env, this.state);
+    if (stoppedForRecovery(this.env)) return recover(request, this.env, this.state, undefined, this.carry());
     const asked = settlementOf(request.headers.get(SETTLEMENT));
     if (!asked) return unconfigured(request.headers.has(SETTLEMENT));
     const opened = this.open(asked);

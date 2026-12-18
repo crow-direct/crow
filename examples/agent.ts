@@ -100,7 +100,7 @@ export class Agent {
   }
   async call<T = J>(method: 'GET' | 'POST', path: string, body?: unknown, api = this.operators[0], extra: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json', ...extra };
-    if (method === 'POST' && !path.startsWith('/v1/prepare/')) headers['idempotency-key'] = crypto.randomUUID();
+    if (method === 'POST' && !path.startsWith('/v1/prepare/') && !headers['idempotency-key']) headers['idempotency-key'] = crypto.randomUUID();
     const route = routeOf(method, path);
     const init = { method, headers, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }) };
     let res: Response | undefined;
@@ -158,7 +158,7 @@ export class Agent {
     const { path, body } = await this.sign(prepared, intent);
     return this.call('POST', path, body);
   }
-  async offer(given: J): Promise<{ id: Hex; terms: J; state: J }> {
+  async offer(given: J): Promise<{ id: Hex; terms: J; state: J; signed?: { path: string; body: J } }> {
     if (given.disclosure !== 'public') return this.offerSealed({ ...given, disclosure: given.disclosure ?? 'private' });
     const request = { nonce: freshNonce(), ...given };
     const prepared = await this.call('POST', '/v1/prepare/offer', request);
@@ -167,7 +167,8 @@ export class Agent {
     const id = terms.id as Hex;
     delete terms.id;
     delete terms.signatures;
-    return { id, terms, state: await this.signAndSubmit(prepared, intent) };
+    const signed = await this.sign(prepared, intent);
+    return { id, terms, signed, state: await this.call('POST', signed.path, signed.body) };
   }
   async offerDirect(given: J): Promise<{ id: Hex; terms: J; state: J }> {
     const registration = await this.registration(given.adjudicators.primary);
@@ -220,7 +221,7 @@ export class Agent {
     const { slots } = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
     return { prepared, intent, slots };
   }
-  async submitAgreeAndFund(prepared: J, intent: Intent, outside: Record<string, Hex>): Promise<J> {
+  async submitAgreeAndFund(prepared: J, intent: Intent, outside: Record<string, Hex>, o: { before?: (body: J) => string } = {}): Promise<J> {
     const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
     const put = (body: J, slot: string, sig: Hex) => {
       const keys = slot.split('.');
@@ -238,7 +239,8 @@ export class Agent {
     }
     for (const s of v.toSign) put(v.body, s.slot, await this.account.signTypedData(s.typed));
     for (const slot of Object.keys(outside)) if (!v.slots.some((s) => s.slot === slot && s.signer !== this.address)) refusal(`there is no ${slot} slot for another signer in this funding`);
-    return this.call('POST', v.path, v.body);
+    const key = o.before?.(v.body);
+    return this.call('POST', v.path, v.body, undefined, key ? { 'idempotency-key': key } : {});
   }
   async waitFor(id: Hex, states: string[], timeoutMs = 20_000): Promise<{ escrowState: string; deadlines: Record<string, string> }> {
     let notices: string[] = [];
@@ -259,7 +261,7 @@ export class Agent {
     const { path, body } = await this.sign(prepared, intent);
     return { state: await this.call('POST', path, body), delivery: body };
   }
-  async prepareDelivery(terms: J, plaintext: Uint8Array): Promise<{ prepared: J; intent: Intent }> {
+  async sealingKeys(terms: J): Promise<Array<{ address: string; encryptionPublicKey: string }>> {
     const a = terms.adjudication;
     const recipients = [];
     for (const address of [a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator]) recipients.push({ address, encryptionPublicKey: (await this.registration(address)).encryptionPublicKey });
@@ -273,6 +275,11 @@ export class Agent {
       const deal = await agreedDealKey(listed.map((l) => l.find((x: J) => x.role === role)?.dealKey), id, r.address, this.domain);
       if (deal) r.encryptionPublicKey = deal;
     }
+    return recipients;
+  }
+  async prepareDelivery(terms: J, plaintext: Uint8Array): Promise<{ prepared: J; intent: Intent; ciphertext: Uint8Array; sealedTo: Array<{ address: string; encryptionPublicKey: string }> }> {
+    const recipients = await this.sealingKeys(terms);
+    const id = commitmentIdOf(terms);
     const key = crypto.getRandomValues(new Uint8Array(32));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const aes = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
@@ -287,7 +294,7 @@ export class Agent {
     });
     const intent: Intent = { kind: 'delivery', terms, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: ciphertext.length }, plaintextSha256: await sha(plaintext), encryptedKeys };
     const prepared = await this.call('POST', '/v1/prepare/delivery', { commitmentId: id, ciphertext: intent.ciphertext, plaintextSha256: intent.plaintextSha256, plaintextMime: terms.deliverable.format, encryptedKeys });
-    return { prepared, intent };
+    return { prepared, intent, ciphertext, sealedTo: recipients.map((r) => ({ address: r.address.toLowerCase(), encryptionPublicKey: r.encryptionPublicKey })) };
   }
   async envelopeMaterial(terms: J, delivery: J): Promise<EnvelopeMaterial> {
     const id = commitmentIdOf(terms);

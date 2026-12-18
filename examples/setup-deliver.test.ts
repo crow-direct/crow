@@ -198,7 +198,9 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(jsonLines(two.out).at(-1)).toMatchObject({ delivered: [], due: [a] });
     expect(lineOf(jsonLines(two.out), b)).toEqual([]);
     expect(deliveries(b)).toBe(1);
-    expect(journalOf(at.folder).deals[b]).toEqual(journalBefore.deals[b]);
+    const after = journalOf(at.folder).deals[b]!;
+    expect([after.stage, after.signedDelivery?.body, after.startAttempts]).toEqual([journalBefore.deals[b]!.stage, journalBefore.deals[b]!.signedDelivery?.body, journalBefore.deals[b]!.startAttempts]);
+    expect([undefined, 'Released']).toContain(after.outcome);
 
     writeFileSync(join(at.folder, 'work', `${a}.csv`), NO_URL);
     const three = await node(at, ['deliver', '--folder', at.folder, ...operators()]);

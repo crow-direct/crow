@@ -57,7 +57,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { Genesis } from '../sim/simchain.js';
 import { NothingSent, type DryRunSubmission, type Settlement, type StateOptions, type Submission, type SubmitOptions, type SubmitResult, type TimeoutKind } from '../src/interface.js';
 import { oversizedPartySignature, Refusal, refuse, toJson } from '../src/util.js';
-import { RelayRefused, type EvmChain, type LaneRow, type Mined, type RelayNote } from './chain.js';
+import { NotMined, RelayRefused, type EvmChain, type LaneRow, type Mined, type RelayNote, type SentTx } from './chain.js';
 import {
   acceptanceView,
   agreeView,
@@ -80,6 +80,7 @@ import { missingBlock, problemFromRevert, revertData, revertName, transportFaile
 import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
+import { stepDueBy } from './timeouts.js';
 import { commitmentTxs, dealHistory, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, rulesCalls, stepTxs, type ChainTx, type FoundStep, type RulesCall } from './sync.js';
 import type { EvmWorld } from './world.js';
 
@@ -144,6 +145,7 @@ export interface ChainStep extends FoundStep {
   again?: Hex;
   was?: Hex[];
   reverts?: number;
+  sent?: SentTx;
 }
 
 export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'carried' | 'spent']?: Book[K] | undefined };
@@ -246,6 +248,7 @@ const FEE_SEARCH_MS = 600_000_000;
 const SETTLED_WATCH_MS = 300_000;
 const KEPT_COPIES_MAX = 12;
 const RESEND_REVERTS_MAX = 3;
+const RESEND_WAIT_MS = 20_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -477,6 +480,10 @@ export class EvmSettlement implements Settlement {
     return book?.retry ? { stage: book.retry.stage } : null;
   }
 
+  waitsForDelivery(id: Hex32): boolean {
+    return (this.books.get(id)?.behind?.waiting?.length ?? 0) > 0;
+  }
+
   chainFinal(id: Hex32): { state: ChainFinalStage; seenAt: Timestamp } | null {
     const b = this.books.get(id)?.behind;
     if (!b || !CHAIN_FINAL.includes(b.stage)) return null;
@@ -520,6 +527,13 @@ export class EvmSettlement implements Settlement {
   async stage(id: Hex32, blockNumber?: bigint): Promise<{ stage: (typeof STAGES)[number] }> {
     const d = await this.read<{ stage: number }>(this.world.deployment.rules, this.world.abis.rules, 'dealOf', [id], blockNumber);
     return { stage: STAGES[d.stage]! };
+  }
+
+  async lostStepDueBy(id: Hex32): Promise<number> {
+    const book = this.books.get(id);
+    if (!book) return Infinity;
+    const d = await this.read<{ stage: number; t1: bigint | number }>(this.world.deployment.rules, this.world.abis.rules, 'dealOf', [id]);
+    return stepDueBy({ stage: STAGES[d.stage]!, t1: Number(d.t1) }, book.state.terms.timing, this.nowMs());
   }
 
   private async read<T>(address: Address, abi: Abi, functionName: string, args: unknown[], blockNumber?: bigint): Promise<T> {
@@ -1798,6 +1812,12 @@ export class EvmSettlement implements Settlement {
       for (const step of book?.steps ?? []) {
         if (!step.to || !ours.includes(lc(step.to)) || (await this.landedNow(step.again ?? step.tx))) continue;
         const tx = { to: step.to, data: step.data };
+        const late = await this.receiptOfAny(step.sent?.hashes ?? []);
+        if (late) {
+          this.resent(id, step, late.transactionHash, late.status);
+          sent.push(late.transactionHash);
+          continue;
+        }
         if ((step.reverts ?? 0) >= RESEND_REVERTS_MAX) {
           refused = new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
           continue;
@@ -1806,23 +1826,51 @@ export class EvmSettlement implements Settlement {
           await this.world.simulate({ from: this.world.senderFor(id), ...tx });
         } catch (e) {
           if (revertName(this.abi, revertData(e)) === undefined) throw e;
+          await this.refusedFree(id, tx, e as Error);
           refused = new ContractRefused((e as Error).message, { cause: e });
           continue;
         }
-        const mined = await this.world.send({ lane: id, ...tx });
-        if (mined.status !== 'success') {
-          step.reverts = (step.reverts ?? 0) + 1;
-          this.dirty.add(id);
-          throw new Error(`it landed and reverted in ${mined.hash}`);
-        }
-        step.again = mined.hash;
-        this.dirty.add(id);
+        const mined = await this.world.send({ lane: id, ...tx, waitMs: RESEND_WAIT_MS, ...(step.sent ? { prior: step.sent } : {}) }).catch((e: unknown) => {
+          if (e instanceof NotMined && e.sent) {
+            step.sent = e.sent;
+            this.dirty.add(id);
+          }
+          throw e;
+        });
+        this.resent(id, step, mined.hash, mined.status);
         sent.push(mined.hash);
       }
       if (!sent.length && refused) throw refused;
       this.balanceCache.clear();
       return sent;
     });
+  }
+
+  private resent(id: Hex32, step: ChainStep, hash: Hex, status: 'success' | 'reverted'): void {
+    delete step.sent;
+    this.dirty.add(id);
+    this.done(hash);
+    if (status === 'success') {
+      step.again = hash;
+      return;
+    }
+    step.reverts = (step.reverts ?? 0) + 1;
+    throw new Error(`it landed and reverted in ${hash}`);
+  }
+
+  private async receiptOfAny(hashes: readonly Hex[]): Promise<{ transactionHash: Hex; status: 'success' | 'reverted' } | undefined> {
+    for (const hash of hashes) {
+      const r = await this.world.publicClient.getTransactionReceipt({ hash }).catch((e: unknown) => (e instanceof TransactionReceiptNotFoundError ? null : Promise.reject(e)));
+      if (r) return { transactionHash: hash, status: r.status };
+    }
+    return undefined;
+  }
+
+  private async refusedFree(id: Hex32, tx: { to: Address; data: Hex }, first: Error): Promise<void> {
+    const ask = (block?: bigint) => this.world.publicClient.call({ account: this.world.senderFor(id), ...tx, blockNumber: block });
+    const second = await (this.world.pinned ? this.world.pinned(ask, undefined, 'now') : ask()).then(() => undefined, (e: unknown) => e);
+    if (second === undefined) throw new Error(`the contract takes the call when it carries no fee, so this operator's relayer is short of test ETH for its gas: ${first.message}`);
+    if (revertName(this.abi, revertData(second)) === undefined) throw second;
   }
 
   private restoreTo(book: Book, to: BookBase): void {

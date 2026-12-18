@@ -305,7 +305,8 @@ describe('buy-with-signer.ts: the approval stop', () => {
       child.stdout.once('data', () => (outcomeAt = Date.now()));
       const r = await collect(child);
       const ended = Date.now();
-      expect(r.code, r.err).toBe(0);
+      expect(r.code, r.err).toBe(5);
+      expect(r.err).toContain(`To fetch the record, run: `);
       expect(JSON.parse(r.out)).toMatchObject({ commitmentId: shown.commitmentId, outcome: 'Released' });
       expect(ended - outcomeAt, 'the outcome came well before the end').toBeGreaterThan(20_000);
       expect(ended - started).toBeLessThan(45_000);

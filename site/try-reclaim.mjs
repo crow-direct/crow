@@ -10659,6 +10659,16 @@ const typedOf = (primaryType, message, domain) => ({
 	primaryType,
 	message: ENCODE[primaryType](asReceived(message))
 });
+const RECEIPT_TYPES = { Receipt: [
+	"operator:address",
+	"eventSeq:uint64",
+	"eventHash:bytes32",
+	"hasCommitment:bool",
+	"commitmentId:bytes32"
+].map((x) => ({
+	name: x.split(":")[0],
+	type: x.split(":")[1]
+})) };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const isAddressText = (a) => {
 	if (typeof a !== "string" || !ADDRESS.test(a)) return false;
@@ -11495,7 +11505,7 @@ var Agent = class Agent {
 			"content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
 			...extra
 		};
-		if (method === "POST" && !path.startsWith("/v1/prepare/")) headers["idempotency-key"] = crypto.randomUUID();
+		if (method === "POST" && !path.startsWith("/v1/prepare/") && !headers["idempotency-key"]) headers["idempotency-key"] = crypto.randomUUID();
 		const route = routeOf(method, path);
 		const init = {
 			method,
@@ -11588,10 +11598,12 @@ var Agent = class Agent {
 		const id = terms.id;
 		delete terms.id;
 		delete terms.signatures;
+		const signed = await this.sign(prepared, intent);
 		return {
 			id,
 			terms,
-			state: await this.signAndSubmit(prepared, intent)
+			signed,
+			state: await this.call("POST", signed.path, signed.body)
 		};
 	}
 	async offerDirect(given) {
@@ -11699,7 +11711,7 @@ var Agent = class Agent {
 			slots
 		};
 	}
-	async submitAgreeAndFund(prepared, intent, outside) {
+	async submitAgreeAndFund(prepared, intent, outside, o = {}) {
 		const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 		const put = (body, slot, sig) => {
 			const keys = slot.split(".");
@@ -11720,7 +11732,8 @@ var Agent = class Agent {
 		}
 		for (const s of v.toSign) put(v.body, s.slot, await this.account.signTypedData(s.typed));
 		for (const slot of Object.keys(outside)) if (!v.slots.some((s) => s.slot === slot && s.signer !== this.address)) refusal(`there is no ${slot} slot for another signer in this funding`);
-		return this.call("POST", v.path, v.body);
+		const key = o.before?.(v.body);
+		return this.call("POST", v.path, v.body, void 0, key ? { "idempotency-key": key } : {});
 	}
 	async waitFor(id, states, timeoutMs = 2e4) {
 		let notices = [];
@@ -11744,7 +11757,7 @@ var Agent = class Agent {
 			delivery: body
 		};
 	}
-	async prepareDelivery(terms, plaintext) {
+	async sealingKeys(terms) {
 		const a = terms.adjudication;
 		const recipients = [];
 		for (const address of [
@@ -11781,6 +11794,11 @@ var Agent = class Agent {
 			const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
 			if (deal) r.encryptionPublicKey = deal;
 		}
+		return recipients;
+	}
+	async prepareDelivery(terms, plaintext) {
+		const recipients = await this.sealingKeys(terms);
+		const id = commitmentIdOf(terms);
 		const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 		const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 		const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
@@ -11823,7 +11841,12 @@ var Agent = class Agent {
 				plaintextMime: terms.deliverable.format,
 				encryptedKeys
 			}),
-			intent
+			intent,
+			ciphertext,
+			sealedTo: recipients.map((r) => ({
+				address: r.address.toLowerCase(),
+				encryptionPublicKey: r.encryptionPublicKey
+			}))
 		};
 	}
 	async envelopeMaterial(terms, delivery) {

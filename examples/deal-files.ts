@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ENDINGS: ReadonlyMap<unknown, string> = new Map([['text/csv', 'csv'], ['application/json', 'json'], ['text/markdown', 'md']]);
@@ -83,6 +83,13 @@ function holds(path: string, bytes: Buffer): boolean {
 
 const sha256 = async (text: string) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')}`;
 
+export function kept(store: string, commitmentId: string): { work: boolean; record: boolean } {
+  const folder = `${resolve(store)}-files`;
+  const id = commitmentId.toLowerCase();
+  const names = existsSync(folder) ? readdirSync(folder).filter((n) => !n.includes('.part-')) : [];
+  return { work: names.some((n) => n.startsWith(`${id}.work.`)), record: names.some((n) => n.startsWith(`${id}.record`) && n.endsWith('.json')) };
+}
+
 export async function saveWork(d: Deal & { work: string | null; format?: unknown; signedSha256?: unknown }): Promise<WorkSaved> {
   if (d.work === null) return { work: null };
   const no = (problem: string): WorkSaved => ({ work: null, problems: [`the work was not saved: ${problem}`] });
@@ -145,8 +152,8 @@ export const endProcess = () => process.stdout.write('', () => process.stderr.wr
 export function keepRecords(say: (line: { record: RecordSaved }) => void, o: { withinMs?: number; end?: () => void } = {}) {
   const saving: Array<Promise<void>> = [];
   return {
-    add(d: Deal & { record: () => Promise<unknown> }): void {
-      saving.push(saveRecord(d, o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
+    add(d: Deal & { record: () => Promise<unknown> }, withinMs?: number): void {
+      saving.push(saveRecord(d, withinMs ?? o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
     },
     async end(): Promise<void> {
       if (saving.length === 0) return;
