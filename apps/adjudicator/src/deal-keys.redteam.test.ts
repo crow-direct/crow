@@ -104,7 +104,7 @@ async function sealingKey(s: KeyedSettlement, id: Hex32, p: Party): Promise<Uint
 
 const secretBytes = (s: DealSecret) => Uint8Array.from(Buffer.from(s.secretKey.slice(2), 'hex'));
 
-async function setup(o: { scriptA?: FakeScript; offline?: Party[]; beforeDelivery?: (x: { s: KeyedSettlement; id: Hex32 }) => Promise<void> } = {}) {
+async function setup(o: { scriptA?: FakeScript; offline?: Party[]; beforeDelivery?: (x: { s: KeyedSettlement; id: Hex32 }) => Promise<void>; wrongKeyForA?: boolean; submittedAt?: string } = {}) {
   const s = new KeyedSettlement();
   const a = bench(A, 'bench-a', s, o.scriptA);
   const b = bench(B, 'bench-b', s);
@@ -117,8 +117,9 @@ async function setup(o: { scriptA?: FakeScript; offline?: Party[]; beforeDeliver
   for (const x of [b, c]) await x.adj.runOnce();
   await o.beforeDelivery?.({ s, id: commitment.id });
   s.at('2026-11-01T09:59:00Z');
-  const recipients = await Promise.all([A, B, C].map(async (p) => ({ recipient: p.address, publicKey: await sealingKey(s, commitment.id, p) })));
-  const key = await s.deliver(commitment.id, demoCsv(), [...recipients, { recipient: BUYER.address, publicKey: BUYER.enc.publicKey }]);
+  const recipients = await Promise.all([A, B, C].map(async (p) => ({ recipient: p.address, publicKey: p === A && o.wrongKeyForA ? BUYER.enc.publicKey : await sealingKey(s, commitment.id, p) })));
+  const at = o.submittedAt;
+  const key = await s.deliver(commitment.id, demoCsv(), [...recipients, { recipient: BUYER.address, publicKey: BUYER.enc.publicKey }], at ? (d) => ({ ...d, submittedAt: at }) : undefined);
   return { s, a, b, c, commitment, id: commitment.id, key };
 }
 
@@ -193,6 +194,17 @@ describe('red team: per-deal adjudicator keys, early erasure (ADR-0059 §2)', ()
     expect(second.refused.find((x) => x.commitmentId === id)!.problem.detail).toMatch(/^lost the key: .*it signs nothing: no reject and no record/);
     expect(signed(s, id)).toEqual([]);
     expect(s.records.size).toBe(0);
+  });
+
+  it.each([
+    ['backdated before the deal key', '2026-10-01T00:00:00Z'],
+    ['dated in the future', '2027-06-01T00:00:00Z'],
+  ])('attack.seller-chosen-time: a seller who sealed to a wrong key, with submittedAt %s, still gets the signed reject; the judge reads when the delivery reached the settlement layer, not the seller\'s field (review of crow#1367)', async (_name, submittedAt) => {
+    const { s, a, id } = await setup({ wrongKeyForA: true, submittedAt });
+    s.at('2026-11-01T10:00:30Z');
+    const r = await a.adj.runOnce();
+    expect(unavailable(r, id)).toEqual([]);
+    expect(signed(s, id)).toEqual([['primary', 'reject']]);
   });
 
   it('a second pass after a published key never makes or stores another secret', async () => {
