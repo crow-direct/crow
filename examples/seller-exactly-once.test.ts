@@ -329,12 +329,12 @@ describe("the coordinator's rules for re-posting", () => {
     await exactlyOnce(buyer, id, paid);
   });
 
-  it('an offer lost after its offerExpiresAt is not posted again: the adapter alerts, naming deliverBy', async () => {
-    const disk = await setup({ readsUntilComplete: 100_000 });
+  it('an unfunded offer lost after its offerExpiresAt is not posted again: the adapter alerts, naming deliverBy', async () => {
+    const disk = await setup();
     const r = await start(disk);
     const buyer = buyerAgent();
-    const id = await fundedDeal(r, buyer);
-    await until('the job to start', () => r.deal(id)?.stage === 'started');
+    const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
     world.advance(1900);
     const before = offerPosts(r);
     lostOffer(r, id, () => false);
@@ -342,6 +342,44 @@ describe("the coordinator's rules for re-posting", () => {
     expect(alertLine(r, 'offer.lost')).toContain(`its offer expired at`);
     expect(alertLine(r, 'offer.lost')).toContain(`deliverBy ${disk.read()!.deals[id]!.terms.timing.deliverBy}`);
     expect(offerPosts(r), 'no offer posted since the loss').toBe(before);
+  });
+
+  it('a funded offer lost after its offerExpiresAt is posted again with the same bytes, and the deal is paid once', async () => {
+    const disk = await setup({ readsUntilComplete: 8 });
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const paid = await balanceOf(SELLER().address.toLowerCase());
+    const id = await fundedDeal(r, buyer);
+    await until('the job to start', () => r.deal(id)?.stage === 'started');
+    world.advance(1900);
+    const before = offerPosts(r);
+    const reposted = () => offerPosts(r) > before;
+    lostOffer(r, id, reposted);
+    await until('the offer to be posted again', reposted);
+    expect(JSON.parse(r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && x.path === '/v1/commitments').at(-1)!.body!)).toEqual(disk.read()!.deals[id]!.offerPosted!.body);
+    expect(alertLine(r, 'offer.lost')).toBeUndefined();
+    await exactlyOnce(buyer, id, paid);
+  });
+
+  it('review 1369: a restore loses two funded orders of one buyer: both offers are posted again, and both deals are paid once', async () => {
+    const disk = await setup({ readsUntilComplete: 12 });
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const paid = await balanceOf(SELLER().address.toLowerCase());
+    const a = await fundedDeal(r, buyer);
+    const b = await fundedDeal(r, buyer);
+    await until('both jobs started', () => r.deal(a)?.stage === 'started' && r.deal(b)?.stage === 'started');
+    const back = new Set<string>();
+    r.operators.forEach((o) => o.onReply((m, p) => {
+      if (m !== 'POST' || p !== '/v1/commitments') return;
+      const body = o.seen.at(-1)?.body ?? '';
+      for (const id of [a, b]) if (body.includes(id.slice(2))) back.add(id);
+    }));
+    r.operators.forEach((o) => o.rule((m, p) => (m === 'GET' && [a, b].some((id) => p === `/v1/commitments/${id}` && !back.has(id)) ? { status: 404, body: { type: 'not_found', detail: 'no such commitment' } } : 'pass')));
+    await until('both offers posted again', () => back.has(a) && back.has(b));
+    expect(alertLine(r, 'offer.lost')).toBeUndefined();
+    await exactlyOnce(buyer, a, paid);
+    await exactlyOnce(buyer, b, paid + BigInt((await termsOf(buyer, a)).price.amount));
   });
 
   it('an offer lost after the buyer funded a later offer for the same order is not posted again', async () => {
@@ -512,6 +550,33 @@ describe('unattended mode: samples, a start that repeats or can be found, and th
     await exactlyOnce(buyer, id, paid);
     expect(r.deal(id)?.note ?? '').not.toContain('start-unknown');
     expect(r.lines.join('\n')).toContain("found by the deal's ID after the start's answer was lost");
+  });
+
+  it('an order whose quote gives a delivery window under the recovery budget is refused in unattended mode, though the probe passed', async () => {
+    const disk = await unattended();
+    const r = await start(disk);
+    r.api.rule((m, p) => (m === 'POST' && p.endsWith('/estimates') ? { rewrite: (x: J) => ({ estimate: { ...x.estimate, turnaroundSeconds: 600 } }) } : 'pass'));
+    const { status } = await r.quote(order(buyerAgent()), crypto.randomUUID());
+    expect(status).toBe(503);
+    expect(Object.keys(disk.read()!.deals)).toEqual([]);
+    expect(r.lines.join('\n')).toContain("this order's delivery window, 600 s, leaves no room for the 2700 s recovery budget");
+  });
+
+  it("review 1369: a lookup that lists the same buyer's earlier job for a second order delivers nothing of it and alerts job.taken", async () => {
+    const disk = await unattended({ keyIgnored: true }, { repeatable: false, ...FIND });
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const first = await funded(r, buyer);
+    await until('the first delivery', () => r.deal(first)?.stage === 'delivered');
+    const firstJob = r.deal(first)!.jobId!;
+    let lost = 0;
+    r.api.rule((m, p) => (m === 'POST' && p.endsWith('/runs') && lost++ === 0 ? 'lose-reply' : m === 'GET' && p.includes('/references/') ? { rewrite: () => ({ runs: [{ id: Number(firstJob) }] }) } : 'pass'));
+    const second = await funded(r, buyer);
+    await until('the second deal to hold', () => r.deal(second)?.stage === 'start-unknown');
+    expect(r.deal(second)?.jobId).toBeUndefined();
+    expect(r.lines.find((l) => l.includes(`ALERT ${second} job.taken`))).toContain(`deal ${first} already holds it`);
+    await new Promise((x) => setTimeout(x, 500));
+    expect(await count(buyer, second, 'delivery.submitted')).toBe(0);
   });
 
   it('a lookup that lists two jobs for one deal starts none and alerts, naming the guided-pilot fallback', async () => {

@@ -1069,11 +1069,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const posted = deal.offerPosted;
     const t = deal.terms.timing;
     const now = await seller.settlementNow();
-    const other = replacedBy(deal);
+    const other = deal.stage === 'offered' ? replacedBy(deal) : undefined;
     const why =
       posted === undefined ? 'the journal keeps no copy of the signed offer'
       : String(posted.body?.id).toLowerCase() !== deal.id || commitmentIdOf(deal.terms).toLowerCase() !== deal.id ? 'the kept offer does not name this commitment ID'
-      : now >= Date.parse(t.offerExpiresAt) || now >= Date.parse(t.fundBy) ? `its offer expired at ${now >= Date.parse(t.offerExpiresAt) ? t.offerExpiresAt : t.fundBy}`
+      : deal.stage === 'offered' && (now >= Date.parse(t.offerExpiresAt) || now >= Date.parse(t.fundBy)) ? `its offer expired at ${now >= Date.parse(t.offerExpiresAt) ? t.offerExpiresAt : t.fundBy}`
       : other ? `the buyer has funded deal ${other.id} for the same order since`
       : undefined;
     if (why) {
@@ -1082,7 +1082,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       throw new Error(said);
     }
     await (remote ? seller : signerOf(deal)).call('POST', posted!.path, posted!.body);
-    log(`${deal.id} the offer was re-posted after the operators lost it: the same signed offer, with the same commitment ID and signature, before its offerExpiresAt ${t.offerExpiresAt}.`);
+    log(`${deal.id} the offer was re-posted after the operators lost it: the same signed offer, with the same commitment ID and signature, ${deal.stage === 'offered' ? `before its offerExpiresAt ${t.offerExpiresAt}` : 'for a deal the adapter has seen funded'}.`);
     emit('offer.posted_again', { commitmentId: deal.id });
   }
   const receiptSigners = new Map<string, string>();
@@ -1333,6 +1333,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const validForSec = quoted.validForSec;
     if (validForSec !== undefined && (!Number.isSafeInteger(validForSec) || validForSec < 0)) throw cannotPrice({ code: 'timing_unreadable' }, token.symbol);
     const built = termsFor(c, template, scope, options, deliverWithinSec);
+    if (mode === 'unattended' && built.timing.deliverWithinSec <= RECOVERY_SEC) {
+      log(`Quote refused for ${buyer}: this order's delivery window, ${built.timing.deliverWithinSec} s, leaves no room for the ${RECOVERY_SEC} s recovery budget, so unattended mode offers it only with a longer window. No offer is signed.`);
+      throw new Refused(503, 'seller_unavailable', 'the seller cannot sell this order unattended now: its delivery window is too short to recover before it closes');
+    }
     const [unrunnable] = refusedChecks(built.checks);
     if (unrunnable) {
       log(`Quote refused for ${buyer}: ${refusedText(unrunnable)}. No offer is signed.`);
@@ -1476,7 +1480,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     }
     if (deal.stage === 'starting' && !sellerApi.startRepeatable && sellerApi.findsJob && (deal.startAttempts === undefined || deal.startAttempts > 0)) {
       const found = await sellerApi.find({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
-      if (found.length === 1) record(deal, { stage: 'started', jobId: found[0]!, note: `job ${found[0]}, found by the deal's ID after the start's answer was lost; no start was sent again` });
+      if (found.length === 1) {
+        if (takenBy(deal, found[0]!)) return;
+        record(deal, { stage: 'started', jobId: found[0]!, note: `job ${found[0]}, found by the deal's ID after the start's answer was lost; no start was sent again` });
+      }
       else if (found.length > 1) {
         const deliverBy: string = deal.terms.timing.deliverBy;
         const said = `the start's answer was lost, and the job lookup lists ${found.length} jobs for this deal (${found.slice(0, 5).join(', ')}), so the adapter cannot tell which to deliver and starts none. The guided-pilot fallback: a person names the right one with POST /deals/${id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
@@ -1496,13 +1503,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return missed(deal, 'the delivery deadline passed before the job started');
       record(deal, { startAttempts: (deal.startAttempts ?? 0) + 1 });
       const jobId = await sellerApi.start({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
-      const holder = Object.values(journal.deals).find((d) => d.id !== id && d.jobMovedTo === undefined && (d.jobId === jobId || d.existingJob?.jobId === jobId));
-      if (holder) {
-        const deliverBy: string = deal.terms.timing.deliverBy;
-        const said = `the seller API answered the start with job ${jobId}, which deal ${holder.id} already holds, so nothing of that job is delivered for this deal; find this deal's own job and name it with POST /deals/${id}/job before ${deliverBy}, or let the deadline pass and the buyer reclaim`;
-        record(deal, { stage: 'start-unknown', note: said });
-        return alert({ type: 'job.taken', commitmentId: id, jobId, holder: holder.id, deliverBy }, said);
-      }
+      if (takenBy(deal, jobId)) return;
       record(deal, { stage: 'started', jobId, note: `job ${jobId}` });
     }
     if (deal.stage === 'start-unknown') {
@@ -1648,6 +1649,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     deal.alerted = [...(deal.alerted ?? []), body.type];
     save();
     alert(body, summary);
+  }
+
+  function takenBy(deal: Deal, jobId: string): boolean {
+    const holder = Object.values(journal.deals).find((d) => d.id !== deal.id && d.jobMovedTo === undefined && (d.jobId === jobId || d.existingJob?.jobId === jobId));
+    if (!holder) return false;
+    const deliverBy: string = deal.terms.timing.deliverBy;
+    const said = `the seller API named job ${jobId} for this deal, and deal ${holder.id} already holds it, so nothing of that job is delivered for this deal. The guided-pilot fallback: find this deal's own job and name it with POST /deals/${deal.id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
+    record(deal, { stage: 'start-unknown', note: said });
+    alert({ type: 'job.taken', commitmentId: deal.id, jobId, holder: holder.id, deliverBy }, said);
+    return true;
   }
 
   function missed(deal: Deal, note: string): void {
