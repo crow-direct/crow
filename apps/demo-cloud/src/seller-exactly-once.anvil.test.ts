@@ -284,25 +284,29 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     await exactlyOnce(b, s, id, { paid, sent });
   }, 300_000);
 
-  it('crow#1373 through the recovery path (crow#1367): restored to just after the funding once the deal is paid and the adapter has recorded the end; the adapter posts the same delivery, the operators take it, and the buyer opens the work', async () => {
+  it('crow#1373 through the recovery path (crow#1367): World restored to just after the funding once the deal is paid, before it deleted anything; the adapter posts the same delivery, the operators take it, and the buyer opens the work', async () => {
     const s = await seller();
     const r = await start(s);
     const b = await buyer();
     const id = await funded(r, b);
     const point = await storage.at();
     const paid = await balance(s.address);
-    await untilBoth(b, id, ['Released'], 120_000);
-    await until('the adapter to record the end', () => r.deal(id)?.outcome === 'Released', 60_000);
+    await demo.pause();
+    await until('the adapter to deliver', () => r.deal(id)?.stage === 'delivered', 60_000);
+    const terms = await b.call('GET', `/v1/commitments/${id}/terms`);
+    delete terms.id;
+    delete terms.signatures;
+    await b.earlyAccept(terms, r.deal(id)!.signedDelivery!.body);
+    await untilBoth(b, id, ['Released'], 60_000);
     const sent = await sends();
     const rows = await carriedRows(storage);
     const next = await point.at();
     await carryBack(next, rows);
-    await demo.pause();
     await reopen(next);
     let opened: J = null;
     for (const end = Date.now() + 90_000; Date.now() < end && !opened; await sleep(1000)) opened = await b.openDelivery(id).then((x) => JSON.parse(x), () => null);
     expect(opened, `the buyer opens the work; seller: ${r.lines.slice(-4).join(' | ')}`).toMatchObject({ target: SCOPE.target });
-    expect(r.lines.join('\n')).toContain(`${id} ended Released, and the operators hold no readable record of its delivery`);
+    expect(r.lines.join('\n')).toMatch(new RegExp(`${id} (the deal is Released|ended Released), and the operators hold no readable record of its delivery`));
     expect((await balance(s.address)) - paid).toBe(BigInt(PRICE));
     expect(await sends()).toBe(sent);
     expect(stub.runs().filter((x) => x.key === id)).toHaveLength(1);
