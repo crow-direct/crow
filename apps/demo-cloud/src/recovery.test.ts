@@ -159,7 +159,7 @@ describe('stopping the service and restoring its stored data', () => {
     await s.storage.put({ 'dk:judge|0x0c': { secretKey: '0x01', publicKey: 'p' }, 'dkp:0x0c': { judge: { issuedAt: 'x' } }, 'jd:judge|0x0c|primary|1': { outcome: 'reject', bytes }, 'jrr:0x0c:primary:1': { r: 1 }, 'hr:0x0c': { until: 'y' }, 'dl:0x0d': { signature: '0xsig' }, 'dlo:op2|0x0d': { signature: '0xsig2' }, 'jr:0x0a': { decidedAt: '2026-12-17T11:00:00Z', v: 'new' }, 'jd:0x0b': 'kept after', 'b:0x0e': { other: 'not carried' } });
     s.deploy({ RECOVERY_KEY: KEY });
     const restore = await ask({ action: 'restore', bookmark: mark });
-    expect([restore.status, restore.body.carried]).toEqual([202, 10]);
+    expect([restore.status, restore.body.carried]).toEqual([202, 11]);
     await s.restarted();
     expect(await s.storage.get('dk:judge|0x0c')).toBeUndefined();
     s.deploy({ RECOVERY_KEY: KEY });
@@ -217,6 +217,26 @@ describe('stopping the service and restoring its stored data', () => {
     expect(await storage.get('vd:0x02')).toEqual({ decided: ['old'], secret: { secretKey: '0x06' } });
     expect(await storage.get('vd:0x03')).toEqual({ decided: [], secret: { secretKey: '0x07' } });
     expect(await storage.get('vo:0x03')).toBe('2026-12-18T11:00:00Z');
+  });
+
+  it('a start with no restore records no restore time; a restore records its own time, not the start\'s (review of crow#1394)', async () => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: KEY });
+    expect((await ask({ action: 'carry' })).status).toBe(200);
+    expect(await s.storage.get('rs')).toBeUndefined();
+
+    const mark = await s.storage.mark();
+    const restoredAt = Date.now();
+    await ask({ action: 'restore', bookmark: mark });
+    await new Promise((r) => setTimeout(r, 400));
+    await s.restarted();
+    vi.setSystemTime(restoredAt + 600_000);
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'carry' });
+    expect(await s.storage.get('rs')).toEqual({ at: restoredAt });
+    await ask({ action: 'restored', at: new Date(restoredAt - 5_000).toISOString() });
+    expect(await s.storage.get('rs')).toEqual({ at: restoredAt });
   });
 
   it('the carry object answers only with the key, like every recovery action', async () => {

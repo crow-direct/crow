@@ -765,7 +765,7 @@ export class PublicWorld {
     if (o.live) {
       const stored = [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const);
       const setAside = damagedBooks(stored);
-      for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It serves nothing for that deal until the same signed offer is posted again; the row stays in storage`));
+      for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It answers 503 to every request about that deal, sends none of its timeouts, and leaves the row in storage; restore World to a moment before the damage to bring the deal back (docs/world-recovery.md)`));
       const books = await withoutDeletedTerms(storage, stored.filter(([id]) => !setAside.has(id)));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
       const issued = await storage.get<{ next: number; at: number }>('eh');

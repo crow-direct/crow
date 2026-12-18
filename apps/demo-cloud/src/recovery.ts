@@ -46,6 +46,7 @@ export async function carriedRows(storage: WorldStorage, now: () => number = Dat
   const before = await storage.get<EventsIssued>('eh');
   const issued: EventsIssued = { next: events.length, lastHash: events.at(-1)?.hash ?? null, at: now() };
   rows.push(['eh', before && before.next > issued.next ? before : issued]);
+  rows.push(['rs', { at: now() }]);
   return rows;
 }
 
@@ -64,7 +65,14 @@ function mergeVerdict(here: VerdictRow | undefined, carried: VerdictRow): Verdic
   return rest as VerdictRow;
 }
 
-export async function carryBack(storage: WorldStorage, rows: readonly Row[], now: () => number = Date.now): Promise<number> {
+async function markRestored(storage: WorldStorage, at: number): Promise<number> {
+  const was = (await storage.get<{ at: number }>('rs'))?.at;
+  if (was !== undefined && was >= at) return was;
+  await storage.put({ rs: { at } });
+  return at;
+}
+
+export async function carryBack(storage: WorldStorage, rows: readonly Row[]): Promise<number> {
   const out: Record<string, unknown> = {};
   const deleted = new Set([...rows.map(([k]) => k), ...(await storage.list({ prefix: 'dl:' })).keys()].filter((k) => k.startsWith('dl:')).map((k) => k.slice(3)));
   const verdicts = new Map<string, VerdictRow>();
@@ -75,7 +83,12 @@ export async function carryBack(storage: WorldStorage, rows: readonly Row[], now
     verdicts.set(k.slice(3), kept);
     if (JSON.stringify(kept) !== JSON.stringify(here)) out[k] = kept;
   }
+  let restoredAt: number | undefined;
   for (const [k, v] of rows) {
+    if (k === 'rs') {
+      restoredAt = (v as { at?: unknown } | null)?.at as number | undefined;
+      continue;
+    }
     if (!CARRIED.some((p) => k.startsWith(p)) || k.startsWith('vd:')) continue;
     if (k.startsWith('vo:')) {
       if (verdicts.get(k.slice(3))?.secret && (await storage.get(k)) === undefined) out[k] = v;
@@ -89,7 +102,7 @@ export async function carryBack(storage: WorldStorage, rows: readonly Row[], now
   }
   const keys = Object.keys(out);
   for (let i = 0; i < keys.length; i += 100) await storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
-  await storage.put({ rs: { at: now() } });
+  if (typeof restoredAt === 'number') await markRestored(storage, restoredAt);
   const erased = [...verdicts].filter(([, v]) => v.secret === undefined).map(([id]) => `vo:${id}`);
   for (let i = 0; i < erased.length; i += 100) await storage.delete(erased.slice(i, i + 100));
   return keys.length;
@@ -194,12 +207,13 @@ async function act(body: Body | null, state: RecoverableState, now: () => number
     return json(200, { dropped: keys.length });
   }
   if (body?.action === 'restored') {
-    await storage.put({ rs: { at: now() } });
-    return json(200, { restoredAt: new Date(now()).toISOString() });
+    const at = typeof body.at === 'string' && Number.isFinite(Date.parse(body.at)) && Date.parse(body.at) <= now() ? Date.parse(body.at) : now();
+    const kept = await markRestored(storage, at);
+    return json(200, { restoredAt: new Date(kept).toISOString() });
   }
   if (body?.action === 'carry') {
     if (!carry) return json(200, { carriedBack: 0 });
-    const carriedBack = await carryBack(storage, await carry.take(), now);
+    const carriedBack = await carryBack(storage, await carry.take());
     await carry.drop();
     console.warn(`demo world: recovery: put back ${carriedBack} rows the restore would have lost`);
     return json(200, { carriedBack });
