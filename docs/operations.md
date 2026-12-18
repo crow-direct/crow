@@ -211,7 +211,7 @@ The site is set in ABC Areal, which Dinamo gives away for free. Its terms forbid
 
 **What stays manual:** contract deploys and a new world (`docs/redeploy-contracts.md`), the hosted sellers, the approve page and early-access sign-ups (both on `scripts/deploy-worker.mjs`, not yet in the plan), and the two servers ("Machines"). Each keeps Rafa's go-ahead.
 
-**To roll back by hand,** read the rollback targets from the run's record lines, then run `pnpm exec wrangler rollback <target> --name <worker>` for each Worker it changed, both operators together, as in "Deploy" above. Pause the workflow first, or the next CI pass on main deploys again.
+**To roll back by hand,** read the rollback targets from the run's record lines, then run `pnpm exec wrangler rollback <target> --name <worker> --durable-objects-code-update-mode deferred 60s` for each Worker it changed, both operators together, as in "Deploy" above. Pause the workflow first, or the next CI pass on main deploys again.
 
 ## Security headers (T-451, T-462)
 

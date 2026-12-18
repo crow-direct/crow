@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,11 +17,13 @@ const WAIT_SECONDS = 360;
 export const USAGE = `usage: node apps/demo-cloud/scripts/recover.mjs <step>
   stop [--anyway]           stop the service: no request is answered, no judge or timeout runs.
                             After a rollback it uploads the checked-out code with the key, so check out the live commit first
+  live                      print the commit of the version Cloudflare serves now, at 100%
   code [--anyway]           upload the checked-out code while the service stays stopped, after a bad deploy;
                             refuses code that cannot judge an open deal
   look [--at <time>]        what is stored now, and the bookmark for a time in the last 30 days (2026-12-17T09:30:00Z)
   restore --bookmark <b>    set the stored data back to a bookmark that look printed
-  start [--anyway]          start the service again; refuses when the stored data is gone or the code is the bad one
+  start [--anyway]          start the service again; refuses when the stored data is gone, the code is the bad one,
+                            or the live code cannot judge an open deal
 options: --worker ${Object.keys(WORKERS).join(' | ')}, --url <origin> (for the rehearsal)`;
 
 class Stop extends Error {}
@@ -55,7 +57,7 @@ function parse(argv) {
     if (!name || rest[i + 1] === undefined) return null;
     o[name] = rest[++i];
   }
-  if (!['stop', 'code', 'look', 'restore', 'start'].includes(step) || !Object.hasOwn(WORKERS, o.worker) || (step === 'restore') !== (o.bookmark !== undefined)) return null;
+  if (!['stop', 'live', 'code', 'look', 'restore', 'start'].includes(step) || !Object.hasOwn(WORKERS, o.worker) || (step === 'restore') !== (o.bookmark !== undefined)) return null;
   const target = WORKERS[o.worker];
   if (target.url ? o.url !== undefined : o.url === undefined) return null;
   return { ...o, step, target, url: target.url ?? o.url };
@@ -103,6 +105,8 @@ function steps(o, io) {
 
   async function checkedOut() {
     if (!readFileSync(join(ROOT, 'apps/demo-cloud/src/worker.ts'), 'utf8').includes('stoppedForRecovery(this.env)')) refuse('The checked-out code does not know RECOVERY_KEY, so it would start the service. Check out a commit that has apps/demo-cloud/src/recovery.ts.');
+    const changed = await io.sh('git', ['status', '--porcelain', '--untracked-files=no']);
+    if (changed.code !== 0 || changed.stdout.trim()) refuse(`Tracked files differ from the checked-out commit, so the upload would not be that commit, and nothing was uploaded:\n${changed.stdout.trim().slice(0, 600)}\nCommit or stash the change, then run this step again.`);
     const built = await io.sh('pnpm', ['-C', 'apps/demo-cloud', 'build']);
     if (built.code !== 0) refuse(`The build failed, and nothing was uploaded:\n${built.out.trim().slice(-600)}`);
     return (await io.sh('git', ['rev-parse', 'HEAD'])).stdout.trim();
@@ -110,7 +114,8 @@ function steps(o, io) {
 
   async function uploadWithKey(commit, key) {
     const [name, config] = o.target.code[0];
-    const dir = mkdtempSync(join(tmpdir(), 'crow-recovery-'));
+    for (const old of readdirSync(io.tmp ?? tmpdir()).filter((f) => f.startsWith('crow-recovery-'))) rmSync(join(io.tmp ?? tmpdir(), old), { recursive: true, force: true });
+    const dir = mkdtempSync(join(io.tmp ?? tmpdir(), 'crow-recovery-'));
     try {
       const secrets = join(dir, 'secrets.json');
       writeFileSync(secrets, JSON.stringify({ RECOVERY_KEY: key }), { mode: 0o600 });
@@ -122,19 +127,34 @@ function steps(o, io) {
   }
 
   async function liveCommit() {
-    const res = await io.fetch(new URL('/.well-known/holdback.json', o.url)).catch(() => null);
-    const commit = res?.ok ? (await res.json().catch(() => null))?.demo?.build?.commit : undefined;
-    return typeof commit === 'string' && /^[0-9a-f]{40}$/.test(commit) ? commit : null;
+    const holder = o.target.code[0][0];
+    const version = await liveVersion(holder, (c, a) => io.sh(c, a));
+    if (!version) return null;
+    const viewed = await wrangler(['versions', 'view', version, '--name', holder, '--json']);
+    try {
+      const text = JSON.parse(viewed.stdout).resources.bindings.find((b) => b.type === 'plain_text' && b.name === 'BUILD_COMMIT')?.text;
+      return typeof text === 'string' && /^[0-9a-f]{40}$/.test(text) ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function keptAt(commit) {
+    if (!commit) return null;
+    const shown = await io.sh('git', ['show', `${commit}:apps/adjudicator/src/kept-policies.json`]);
+    return shown.code === 0 ? JSON.parse(shown.stdout) : null;
+  }
+
+  async function dropsOpenDeals(next, liveKept, unlisted) {
+    const { stored } = await ask({ action: 'look' });
+    if (!stored?.guard) return o.anyway ? null : refuse(`The stopped service cannot list its open deals, so this step cannot check that the code judges them all. ${unlisted}`);
+    const hashOf = io.hashOf ?? (await import(join(ROOT, 'packages/core/dist/index.js'))).policyHash;
+    return dealsTheCodeDrops({ ...stored.guard, liveKept, next, hashOf });
   }
 
   async function judgesEveryOpenDeal(state) {
-    const { stored } = await ask({ action: 'look' });
-    if (!stored?.guard) return o.anyway ? null : refuse('The stopped service cannot list its open deals, so this step cannot check that the code judges them all. Check them by hand, then add --anyway.');
-    const kept = (text) => JSON.parse(text);
-    const next = kept(readFileSync(join(ROOT, 'apps/adjudicator/src/kept-policies.json'), 'utf8'));
-    const shown = state.liveCommit ? await io.sh('git', ['show', `${state.liveCommit}:apps/adjudicator/src/kept-policies.json`]) : null;
-    const hashOf = io.hashOf ?? (await import(join(ROOT, 'packages/core/dist/index.js'))).policyHash;
-    const dropped = dealsTheCodeDrops({ ...stored.guard, liveKept: shown?.code === 0 ? kept(shown.stdout) : null, next, hashOf });
+    const next = JSON.parse(readFileSync(join(ROOT, 'apps/adjudicator/src/kept-policies.json'), 'utf8'));
+    const dropped = await dropsOpenDeals(next, await keptAt(state.liveCommit), 'Check them by hand, then add --anyway.');
     if (dropped && !o.anyway) refuse(`This code could not judge open deals that our judges accepted, so nothing was uploaded:\n${dropped}\nCheck out a commit that carries their policies, or add --anyway.`);
     if (dropped) io.log(`Uploading anyway, although it cannot judge:\n${dropped}`);
   }
@@ -175,7 +195,8 @@ function steps(o, io) {
       } else {
         const head = (await io.sh('git', ['rev-parse', 'HEAD'])).stdout.trim();
         if (head !== state.liveCommit && !o.anyway) {
-          refuse(`The live version of ${o.worker} is not its newest one: a rollback came before, or a version was uploaded and not deployed. So stop uploads the checked-out code together with the key, and that must be the code that is live now${state.liveCommit ? `, commit ${state.liveCommit}` : ''}. Check it out (git switch --detach ${state.liveCommit ?? '<the live commit>'}, pnpm install) and run stop again, or add --anyway to upload ${head.slice(0, 7)}; start then waits for code.`);
+          const which = state.liveCommit ? `, commit ${state.liveCommit}` : '. Cloudflare names no BUILD_COMMIT for the live version, so this step cannot tell which commit that is';
+          refuse(`The live version of ${o.worker} is not its newest one: a rollback came before, or a version was uploaded and not deployed. So stop uploads the checked-out code together with the key, and that must be the code that is live now${which}. Check it out (git switch --detach ${state.liveCommit ?? '<the live commit>'}, pnpm install) and run stop again, or add --anyway to upload ${head.slice(0, 7)}; start then waits for code.`);
         }
         hold({ ...state, needsCode: state.needsCode || head !== state.liveCommit });
         await uploadWithKey(await checkedOut(), state.key);
@@ -196,8 +217,11 @@ function steps(o, io) {
       }
       await io.sleep(10_000);
       if (!(await isStopped())) refuse('THE SERVICE IS RUNNING: the upload did not keep RECOVERY_KEY. Run stop again now.');
-      hold({ ...state, needsCode: false });
+      hold({ ...state, needsCode: false, codeCommit: commit });
       io.log('The service is still stopped, with the new code.');
+    },
+    async live() {
+      io.log((await liveCommit()) ?? refuse(`Cloudflare names no BUILD_COMMIT for the version of ${o.target.code[0][0]} it serves now. Find the commit in the deploy records.`));
     },
     async look() {
       io.log(JSON.stringify(await ask({ action: 'look', ...(o.at ? { at: o.at } : {}) }), null, 2));
@@ -213,6 +237,11 @@ function steps(o, io) {
         if (!stored.meta) refuse('The stored data is gone, so the service would make new judges. Restore an earlier moment, or add --anyway.');
         if ((stored.meta.settlement === 'sim') !== (o.target.settlement === 'sim')) refuse(`The stored data is a world on ${stored.meta.settlement}, not the live one. Restore an earlier moment, or add --anyway.`);
         if (held().needsCode) refuse('A rollback came before the stop, so the stopped service may hold the bad code. Check out good code and run code first, or add --anyway.');
+        const now = await liveCommit();
+        const next = await keptAt(now);
+        if (!next) refuse(`This step cannot read kept-policies.json at the live commit ${now ?? '(Cloudflare names none)'}, so it cannot check the open deals. Fetch the commit (git fetch origin), or add --anyway.`);
+        const dropped = await dropsOpenDeals(next, await keptAt(held().liveCommit), 'Check them by hand, then add --anyway.');
+        if (dropped) refuse(`The live code, commit ${now.slice(0, 7)}, could not judge open deals that our judges accepted, so the service stays stopped:\n${dropped}\nCheck out a commit that carries their policies and run code, or add --anyway.`);
       }
       await withSecret(['delete', 'RECOVERY_KEY'], 'y\n');
       if (!(await becomes(false))) refuse(`${o.url} still answers "Stopped for recovery" after ${WAIT_SECONDS / 60} minutes. Run start again with --anyway.`);
