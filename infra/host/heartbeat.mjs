@@ -21,6 +21,8 @@ const TIMER_SLACK_MS = 30_000;
 const MAX_ANSWER_BYTES = 64 * 1024;
 const LOST_SHOWN = 5;
 const lostKeyShape = (k) => /^0x[0-9a-fA-F]{64}$/.test(String(k?.commitmentId)) && ['primary', 'fallback', 'appeal'].includes(k?.role) && ['judgeBy', 'fallbackBy', 'appealDecideBy'].includes(k?.deadline) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(k?.at));
+const BEHIND_SEC = 20 * 60;
+const BEHIND = 'its view of the chain is';
 
 export function readConfig(raw) {
   const bad = (why) => { throw new Error(`heartbeat config: ${why}`); };
@@ -136,6 +138,8 @@ export async function readNode(url, send = fetch) {
     const d = await readJson(res);
     const { chainId, verifyingContract, version } = d?.domain ?? {};
     if (!ADDRESS.test(String(verifyingContract)) || !/^[0-9]{1,20}$/.test(String(chainId)) || !/^[0-9.]{1,10}$/.test(String(version))) return { host, why: "an answer without Crow's discovery" };
+    const lag = d.head?.lagSec;
+    if (Number.isSafeInteger(lag) && lag > BEHIND_SEC) return { host, why: `${BEHIND} ${Math.round(lag / 60)} min old (head.lagSec ${lag})` };
     const commit = d.demo?.build?.commit;
     const listed = Array.isArray(d.demo?.judges?.lostKeys) ? d.demo.judges.lostKeys : [];
     const alerts = Math.min(listed.length, 99);
@@ -188,9 +192,10 @@ export function serviceStep(state, reads, cfg, now) {
   const down = hosts.filter(({ i }) => !i.told && i.bad >= cfg.failChecks - 1);
   if (down.some(({ i }) => i.bad >= cfg.failChecks)) {
     const all = reads.every((r) => r.why);
+    const behind = down.every(({ i }) => String(i.facts).startsWith(BEHIND));
     posts.push({
       keys: down.map((h) => h.key), over: false,
-      text: `${all ? 'Critical · the live service is Down' : 'High · the live service is Degraded'}.\n${down.map(({ host, i }) => `• ${host}: ${i.facts}, ${i.bad} failed checks in a row since ${utc(i.since)}`).join('\n')}\n${down.some(({ i }) => i.again) ? `${onAndOff}\n` : ''}A delivery that is due can miss its deadline. Next: docs/operations.md, "When the live service does not answer".`,
+      text: `${behind ? 'High · the live service answers, but has fallen behind the chain' : all ? 'Critical · the live service is Down' : 'High · the live service is Degraded'}.\n${down.map(({ host, i }) => `• ${host}: ${i.facts}, ${i.bad} failed checks in a row since ${utc(i.since)}`).join('\n')}\n${down.some(({ i }) => i.again) ? `${onAndOff}\n` : ''}A delivery that is due can miss its deadline. Next: docs/operations.md, "When the live service does not answer".`,
     });
   }
   const back = hosts.filter(({ i }) => i.told && i.good >= Math.max(1, goodNeeded(i) - 1));
