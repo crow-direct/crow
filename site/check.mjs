@@ -53,11 +53,11 @@ expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-dire
 expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
 {
   const at = (what, re) => expect(re.test(html), `index.html has no ${what} (site/home.mjs, site/build.mjs)`);
-  at('header with the mark, the name, the agent docs link and Contact', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Contact<\/a>/);
-  at('hero: the demo line, one headline, one sentence and the email box', /<section class="hero">\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>\s*<h1>(<span>[^<]+<\/span>\s*){2}<\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form" method="dialog"[^>]* data-join>[\s\S]*?<\/form>\s*<\/section>/);
+  at('header with the mark, the name, the network label, the agent docs link and Contact', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Contact<\/a>/);
+  at('hero: the line that says what Crow is, one headline, one sentence and the email box', /<section class="hero">\s*<p class="ck-eyebrow hero-line">[^<]+<\/p>\s*<h1><span>[^<]+<\/span><\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form" method="dialog"[^>]* data-join>[\s\S]*?<\/form>\s*<\/section>/);
   at('place for the demo', /<section class="demo" id="demo" aria-label="[^"]+"><\/section>/);
-  at('six uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){6}<\/ul>/);
-  at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
+  at('four uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){4}<\/ul>/);
+  at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p class="slide-lead">[^<]+<\/p><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
   at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
   expect(HOME_CSS.includes('.mk-steps li:not(.now) .mk-swap { opacity: 0; pointer-events: none; }'), "on a phone the demo's hidden step labels lie over the visible one: they must take no taps (crow-ops-private#190)");
   expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
@@ -94,7 +94,7 @@ try {
 expect(refused === /^%% CONFIRM/m.test(md), 'a filled build must refuse exactly while a %% CONFIRM note remains');
 
 const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
-for (const [, url] of html.matchAll(/(?:href|src|srcset)="([^"]*)"/g)) {
+for (const url of [...html.matchAll(/(href|src|srcset)="([^"]*)"/g)].flatMap(([, name, value]) => (name === 'srcset' ? value.split(',').map((v) => v.trim().split(/\s+/)[0]) : [value]))) {
   if (url.startsWith('https://')) continue;
   if (url.startsWith('#')) {
     expect(ids.has(url.slice(1)), `anchor ${url} has no target`);
@@ -331,7 +331,7 @@ for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length)
 
 const LOOK_ROOTS = ['site', 'apps', 'tools', 'examples', 'scripts', 'packages'];
 const DRAWS_A_PAGE = /<style|<!doctype html|^:root|\bbody ?\{|\bcolor: ?['"]?#/im;
-const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-scene.js', 'home-sphere.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
 const COPIES = ['../apps/test-agents/src/headers.ts', '../apps/slack-app/src/seller.ts'];
 const PLAIN_ON_PURPOSE = new Map([
   ['brand/tokens.css', 'it holds the values'],

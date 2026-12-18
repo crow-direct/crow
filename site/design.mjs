@@ -67,7 +67,7 @@ export function contrast(a, b) {
   const [hi, lo] = [luminance(TOKENS[a]), luminance(TOKENS[b])].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
-export const PAIRS_CHECKED = [...PAIRS.map(([a, b]) => [a, b]), ['band', 'ink'], ['page', 'ink-2'], ['page', 'ink-3'], ['card', 'ink-2'], ['card', 'ink-3'], ['page', 'paid'], ['page', 'warn'], ['ink', 'first-light'], ['ink', 'groove'], ['page', 'afterglow-line']];
+export const PAIRS_CHECKED = [...PAIRS.map(([a, b]) => [a, b]), ['band', 'ink'], ['page', 'ink-2'], ['page', 'ink-3'], ['night', 'on-photo'], ['card', 'ink-2'], ['card', 'ink-3'], ['page', 'paid'], ['page', 'warn'], ['ink', 'first-light'], ['ink', 'groove'], ['page', 'afterglow-line']];
 
 const CURVE = /clip-path: (shape\(from 0 var\(--r\)[^;]*);/.exec(COMPONENTS_CSS)[1];
 
