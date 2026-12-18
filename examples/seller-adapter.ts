@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { plain } from '@holdback/testkit';
 import { configFrom, createSellerAdapter, DEFAULTS, type Journal, type RemoteSigner, type RunningAdapter, type SellerAdapterConfig } from './seller-adapter-core.ts';
 import { help, helpAsked } from './help.ts';
+import { followReleases, releasesUrl, underWay } from './release.ts';
 
 export * from './seller-adapter-core.ts';
 
@@ -121,9 +122,18 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
   });
   const bound = server.address() as AddressInfo;
   const url = `http://${bound.address}:${bound.port}`;
-  const timer = setInterval(core.wake, c.pollMs);
   core.wake();
   core.announce(`serves POST ${url}/quote; journal ${plain(c.journal)}`);
+  const releases = followReleases({
+    url: releasesUrl((env['HOLDBACK_OPERATORS'] ?? '').split(','), env['CROW_RELEASES_URL']),
+    log: (line) => (c.log ?? console.log)(`${new Date().toISOString()} ${plain(line)}`),
+    open: () => core.deals().some((d) => underWay(d, Date.now())),
+  });
+  releases.tick();
+  const timer = setInterval(() => {
+    core.wake();
+    releases.tick();
+  }, c.pollMs);
   const following = new AbortController();
   if (c.inbox && core.card) {
     writeFileSync(c.inbox.card, `${JSON.stringify(core.card, null, 2)}\n`);
@@ -136,6 +146,7 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
     refusals: core.refusals,
     close: async () => {
       clearInterval(timer);
+      releases.stop();
       following.abort();
       const closing = core.close();
       server.closeAllConnections();

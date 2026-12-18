@@ -64,6 +64,15 @@ export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   ];
 }
 
+export function servedDomain(d: unknown, pins: readonly Pin[] = []): string {
+  if (typeof d !== 'object' || d === null || Array.isArray(d)) return 'a malformed EIP-712 domain';
+  const { chainId, verifyingContract } = d as { chainId?: unknown; verifyingContract?: unknown };
+  const chain = Number.isSafeInteger(chainId) && (chainId as number) > 0 ? `chain ID ${chainId as number}` : 'a malformed chain ID';
+  const contract = typeof verifyingContract === 'string' && /^0x[0-9a-fA-F]{40}$/.test(verifyingContract) ? verifyingContract.toLowerCase() : null;
+  const near = pins.some((p) => p.domain.chainId === chainId && p.domain.verifyingContract.toLowerCase() === contract);
+  return `an EIP-712 domain with ${chain} and ${contract === null ? 'a malformed contract address' : `contract ${contract}`}${near ? ', whose name, version or another field is not the pinned one' : ''}`;
+}
+
 /**
  * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
  * report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
@@ -71,7 +80,7 @@ export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
  */
 export function checkServedSettlement(pin: Pin, settlement: unknown): void {
   const s = (settlement ?? null) as { kind?: unknown; chainId?: unknown } | null;
-  const reported = s?.kind === 'sim' ? 'SimChain' : s?.kind === 'chain' ? `chain ${printableText(s.chainId, 20)}` : 'no settlement';
+  const reported = s?.kind === 'sim' ? 'SimChain' : s?.kind === 'chain' ? (/^[1-9][0-9]{0,15}$/.test(typeof s.chainId === 'number' || typeof s.chainId === 'string' ? String(s.chainId) : '') ? `chain ${String(s.chainId)}` : 'a malformed chain ID') : 'no settlement';
   if (!pin.chain) {
     if (s?.kind === 'sim' || (s?.kind === 'chain' && Number(s.chainId) === LOCAL_CHAIN_ID)) return;
     throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
