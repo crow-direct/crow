@@ -1,6 +1,6 @@
 import type { Hex } from 'viem';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.ts';
 import { RECORD_LIMIT_BYTES, type Journal } from './seller-adapter-core.ts';
 import { jobStubSellerApi, startJobStub, type JobStub, type JobStubOptions } from './seller-adapter-job-stub.ts';
@@ -292,9 +292,10 @@ describe('case 4 on SimChain: the operators answer yes to a delivery and lose it
     expect(kept.ciphertext === undefined || r.lines.every((l) => !l.includes(kept.ciphertext!.slice(0, 40))), 'the ciphertext is never logged').toBe(true);
     await until('the outcome', () => r.deal(id)?.outcome === 'Released');
     expect(r.deal(id)?.signedDelivery?.ciphertext, 'the encrypted delivery is kept after the end, to answer a restore').toBeDefined();
-    expect(Date.parse(r.deal(id)!.keepUntil!) - Date.parse((await buyer.call('GET', '/.well-known/holdback.json')).settlementTime)).toBeGreaterThan(86_000_000);
-    world.advance(86_400 + 60);
-    await until('the copy to be dropped 24 hours after the end', () => r.deal(id)?.signedDelivery?.ciphertext === undefined);
+    expect(Date.parse(r.deal(id)!.keepUntil!) - Date.now(), "24 hours on the adapter's own clock").toBeGreaterThan(86_000_000);
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 86_460_000);
+    await until('the copy to be dropped 24 hours after the end', () => r.deal(id)?.signedDelivery?.ciphertext === undefined).finally(() => (clock.mockRestore(), world.advance(86_460)));
     expect(r.lines.join('\n')).toContain(`${id} dropped its copy of the encrypted delivery: 24 hours have passed since the deal ended.`);
     expect(r.deal(id)?.receipts?.delivery, "the operators' signed receipts for the delivery, verified").toHaveLength(2);
     expect(r.deal(id)?.receipts?.end, "the operators' signed receipts for the release, verified").toHaveLength(2);
@@ -350,6 +351,43 @@ describe('crow#1373: the operators hold a delivery record with no ciphertext add
     expect(JSON.parse(posts.at(-1)!.body!), 'the same signed delivery, byte for byte').toEqual(JSON.parse(posts[0]!.body!));
     expect(uploads(), 'the same ciphertext uploaded again').toBeGreaterThan(uploaded);
   });
+
+  const ended = async (r: AdapterRun, buyer: Agent) => {
+    const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    await until('the end', () => r.deal(id)?.outcome === 'Released');
+    return id;
+  };
+
+  it("review 1401: the operators cannot give the time when 24 hours have passed on the adapter's own clock: the copy is dropped all the same", async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const id = await ended(r, buyerAgent());
+    r.operators.forEach((o) => o.rule((m, p) => (m === 'GET' && p === '/.well-known/holdback.json' ? { status: 503 } : 'pass')));
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 86_460_000);
+    await until('the copy to be dropped', () => r.deal(id)?.signedDelivery?.ciphertext === undefined, 10_000).finally(() => (clock.mockRestore(), world.advance(86_460)));
+    expect(r.deal(id)?.keepUntil).toBeUndefined();
+  });
+
+  it('operators that keep the ciphertext address hidden after the end: three posts at the normal pace, one alert, then the waits double', async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const id = await ended(r, buyer);
+    const before = deliveryPosts(r).length;
+    unreadable(r, id, 'Released', () => false);
+    await new Promise((x) => setTimeout(x, 12_000));
+    const reposts = deliveryPosts(r).length - before;
+    expect(reposts, 'without the back-off, about 20 posts in 12 s at a 600 ms pace').toBeGreaterThanOrEqual(3);
+    expect(reposts).toBeLessThanOrEqual(7);
+    const alerts = r.lines.filter((l) => l.includes(`ALERT ${id} delivery.unreadable`));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain(`until it drops its copy at ${r.deal(id)!.keepUntil}`);
+    expect(await count(buyer, id, 'delivery.submitted'), 'one delivery on the chain').toBe(1);
+  }, 30_000);
 
   it('Released with no readable record and no ciphertext kept: nothing is signed or posted, the adapter alerts delivery.lost and records the end', async () => {
     const disk = await setup();

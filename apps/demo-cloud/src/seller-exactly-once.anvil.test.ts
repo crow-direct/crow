@@ -10,6 +10,7 @@ import { adapterRun, checkLedger, ledgerOf, sellerFiles, until, writeLedger, typ
 import { operatorFeeOf } from '../../../examples/verify.ts';
 import { deploymentOf, host, type J, party, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
+import { carriedRows, carryBack } from './recovery.js';
 
 const ENV = { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000', OPERATOR_FEE_GAS: '4700000' };
 const KEY = 'exactly-once-anvil-credential-9d1e';
@@ -281,5 +282,29 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     expect(r.deal(id)?.stage, r.deal(id)?.note).not.toBe('closed');
     r.api.rule(() => 'pass');
     await exactlyOnce(b, s, id, { paid, sent });
+  }, 300_000);
+
+  it('crow#1373 through the recovery path (crow#1367): restored to just after the funding once the deal is paid and the adapter has recorded the end; the adapter posts the same delivery, the operators take it, and the buyer opens the work', async () => {
+    const s = await seller();
+    const r = await start(s);
+    const b = await buyer();
+    const id = await funded(r, b);
+    const point = await storage.at();
+    const paid = await balance(s.address);
+    await untilBoth(b, id, ['Released'], 120_000);
+    await until('the adapter to record the end', () => r.deal(id)?.outcome === 'Released', 60_000);
+    const sent = await sends();
+    const rows = await carriedRows(storage);
+    const next = await point.at();
+    await carryBack(next, rows);
+    await demo.pause();
+    await reopen(next);
+    let opened: J = null;
+    for (const end = Date.now() + 90_000; Date.now() < end && !opened; await sleep(1000)) opened = await b.openDelivery(id).then((x) => JSON.parse(x), () => null);
+    expect(opened, `the buyer opens the work; seller: ${r.lines.slice(-4).join(' | ')}`).toMatchObject({ target: SCOPE.target });
+    expect(r.lines.join('\n')).toContain(`${id} ended Released, and the operators hold no readable record of its delivery`);
+    expect((await balance(s.address)) - paid).toBe(BigInt(PRICE));
+    expect(await sends()).toBe(sent);
+    expect(stub.runs().filter((x) => x.key === id)).toHaveLength(1);
   }, 300_000);
 });

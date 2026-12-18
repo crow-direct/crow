@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Hex } from 'viem';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.ts';
 import { request as httpRequest } from 'node:http';
 import { mkdtempSync } from 'node:fs';
@@ -104,8 +104,9 @@ describe('seller adapter core (T-434): a deal with no server and no journal file
     expect(io.saved()?.deals[id]?.stage).toBe('delivered');
     await passUntil(c, 'the outcome', () => c.deals().find((d) => d.id === id)?.outcome === 'Released');
     expect(c.hasOpen(), 'the encrypted delivery is kept and watched for 24 hours after the end').toBe(true);
-    world.advance(86_400 + 60);
-    await passUntil(c, 'the copy to be dropped', () => !c.hasOpen());
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 86_460_000);
+    await passUntil(c, 'the copy to be dropped', () => !c.hasOpen()).finally(() => (clock.mockRestore(), world.advance(86_460)));
   }, 45_000);
 
   it('a second core on the same journal resumes the open deal and starts no second job', async () => {
