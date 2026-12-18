@@ -8,6 +8,8 @@ import { jobStubSellerApi, startJobStub, type JobStub } from '../../../examples/
 import { startFaultProxy, type FaultProxy } from '../../../examples/seller-faults-kit.ts';
 import { OwnSellerObject, setupOf, type Env, type OwnBundle } from './worker.ts';
 import { bundleFrom } from '../../../examples/setup-cloudflare.ts';
+import { RECORD_LIMIT_BYTES, type Journal } from '../../../examples/seller-adapter-core.ts';
+import { journalStore } from '../../hosted-sellers/src/worker.ts';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -214,5 +216,50 @@ describe("case 6: a seller's own Worker under the same retries", () => {
     writeFileSync(join(dir, 'seller.json'), JSON.stringify({ template: 'template.json', scope: { target: { type: 'string' } }, sellerApi: api, mode: 'unattended', samples: { good: 'good.json', bad: 'bad.json' }, probe: { scope: { target: 'vault-core' } } }));
     const made = bundleFrom(join(dir, 'seller.json'), { name: 'reviews', offerId: 'review', owner: `0x${'1'.repeat(40)}`, payout: `0x${'2'.repeat(40)}`, access: 'credential', quotesPerDay: 5 });
     expect(Object.keys(made.bundle.seller.files).sort()).toEqual(['bad.json', 'good.json', 'template.json']);
+  });
+
+  it('three deals in their 24 hours after the end: each keeps its encrypted delivery in a record under the limit, and the alarm keeps running', async () => {
+    const one = await instance(generatePrivateKey());
+    const buyer = agent('buyer-1');
+    const ids: Hex[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { body } = await quote(one.object, buyer);
+      const id = body.commitmentId as Hex;
+      await fund(buyer, id);
+      await alarmsUntil(one, 'the end', async () => (await one.storage.get<J>(`deal:${id}`))?.outcome === 'Released');
+      ids.push(id);
+    }
+    for (const id of ids) {
+      const d = await one.storage.get<J>(`deal:${id}`);
+      expect(d.signedDelivery.ciphertext, 'kept after the end').toBeDefined();
+      expect(typeof d.keepUntil).toBe('string');
+      expect(JSON.stringify(d).length).toBeLessThan(RECORD_LIMIT_BYTES);
+    }
+    one.storage.alarm = null;
+    await one.object.alarm();
+    expect(one.storage.alarm, 'the alarm is set again while deals keep their copies').not.toBeNull();
+  }, 60_000);
+
+  it('eight deals that each keep a 1 MiB ciphertext: every stored value stays under the limit and each put holds at most 128 entries', async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    const storage = new FakeStorage();
+    const put = storage.put.bind(storage);
+    storage.put = async (entries: Record<string, unknown>) => {
+      puts.push(entries);
+      return put(entries);
+    };
+    const store = journalStore(storage as never, () => undefined);
+    const big = Buffer.alloc(1_048_576 + 28).toString('base64');
+    const journal: Journal = { deals: {}, quotes: {} };
+    for (let i = 0; i < 8; i++) {
+      const id = `0x${String(i).repeat(64)}`;
+      journal.deals[id] = { id: id as Hex, stage: 'delivered', outcome: 'Released', keepUntil: '2026-12-19T00:00:00.000Z', terms: { price: { token: 'tUSD', amount: '1' }, timing: {} }, scope: {}, signedDelivery: { path: `/v1/commitments/${id}/deliveries`, body: { ciphertext: { sha256: 'sha256:x' } }, ciphertext: big } } as never;
+    }
+    store.save(journal);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(puts.every((p) => Object.keys(p).length <= 128)).toBe(true);
+    const values = [...(await storage.list<J>({ prefix: 'deal:' })).values()];
+    expect(values).toHaveLength(8);
+    for (const v of values) expect(JSON.stringify(v).length).toBeLessThan(RECORD_LIMIT_BYTES);
   });
 });

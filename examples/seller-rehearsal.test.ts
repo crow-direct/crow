@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -120,6 +120,7 @@ describe('the built serve.mjs repeats one order', () => {
       await once(s, b, id, paid);
     }
     expect(Object.values(s.journal().deals).map((d) => [d.stage, d.outcome])).toEqual(Array.from({ length: TEN }, () => ['delivered', 'Released']));
+    expect(statSync(join(s.dir, 'journal.json')).mode & 0o777, 'the journal is readable by its owner only').toBe(0o600);
   }, 180_000);
 
   const steps: Array<[string, () => void, (j: Journal, id: string) => boolean]> = [
@@ -138,9 +139,11 @@ describe('the built serve.mjs repeats one order', () => {
       const id = await order(one.url, b);
       await until('the step', () => existsSync(join(s.dir, 'journal.json')) && at(s.journal(), id), 30_000);
       await kill(one.child);
+      chmodSync(join(s.dir, 'journal.json'), 0o644);
       for (const p of [api, ...operators]) p.rule(() => 'pass');
       await serve(s);
       await once(s, b, id, paid);
+      expect(statSync(join(s.dir, 'journal.json')).mode & 0o777, 'a journal left readable by others is written back at 0600').toBe(0o600);
     }, 120_000);
   }
 });
