@@ -39,7 +39,7 @@ export const USAGE = [
   `  ${ME} check <verdict file> [--work <file>] [--judge <address>]`,
   '',
   'offer, sign, send and alone show what they will do and stop. Add --yes to go on.',
-  'Exit 0: a verified verdict, whatever it says (REJECTED is a valid verdict), or a step done. 1: could not verify: do not rely on it. 2: not finished: run the command on the last line, at the time it gives. 3: stopped for your yes. 4: refused: running it again unchanged will not help; read why.',
+  'Exit 0: a verified verdict, ACCEPTED or REJECTED (REJECTED is a valid verdict), or a step done. 1: could not verify: do not rely on it. 2: not finished, or NOT SETTLED with an attempt left: run the command on the last line, at the time it gives. 3: stopped for your yes. 4: refused, or NOT SETTLED with no attempt left: running it again unchanged will not help; read why.',
 ].join('\n');
 
 export const SAMPLE_REQUEST = {
@@ -71,6 +71,7 @@ interface Trace {
   attempts?: number;
   workBy?: string;
   retryAfterSec?: number;
+  posting?: 'terms' | 'work';
 }
 let trace: Trace = { argv: [] };
 
@@ -341,14 +342,16 @@ function mustBeCurrent(t: VerdictTerms, judge: Judge, now: number): void {
 const all = (io: Io, lines: readonly string[]) => lines.forEach((l) => io.say(l));
 const quoted = (argv: readonly string[]) => `${ME} ${argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(' ')}`;
 const again = (argv: readonly string[]) => `${quoted(argv.filter((a) => a !== '--yes'))} --yes`;
+const termsPath = () => (trace.argv[0] === 'send' || trace.argv[0] === 'read' ? (trace.argv[1] ?? 'terms.json') : 'terms.json');
 const same = () => {
   const [name, , file] = trace.argv;
   return name === 'alone' && file !== undefined && existsSync('terms.json') ? quoted(['send', 'terms.json', file, '--yes']) : quoted(trace.argv);
 };
 function readCommand(): string {
-  const [name, a, b] = trace.argv.filter((x) => x !== '--yes');
-  return name === 'read' ? same() : quoted(['read', name === 'alone' ? 'terms.json' : (a ?? 'terms.json'), ...(b ? [b] : [])]);
+  const [name, , b] = trace.argv.filter((x) => x !== '--yes');
+  return name === 'read' ? same() : quoted(['read', termsPath(), ...(b ? [b] : [])]);
 }
+const sendCommand = () => quoted(['send', termsPath(), trace.argv.filter((x) => x !== '--yes')[2] ?? '<the file>', '--yes']);
 
 function stopForYes(io: Io, argv: readonly string[], what: string): number {
   io.say('');
@@ -418,7 +421,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
   const newer = await releaseNotice(list, () => view.state === 'ended');
   if (newer) all(io, ['', ...row('Release', newer)]);
   let failed = false;
-  let open = work === undefined;
+  let target: { outcome: string; attempt: number; attempts: number; code: number } | undefined;
   for (const d of view.verdicts) {
     const file: SignedVerdictFile = await fileFor(side, f.terms, { post: { terms: undefined as never, signatures: f.signatures as never }, acceptance: view.acceptance }, view, d.work.workSha256);
     const checked = await checkFile(file, { ...(f.terms.adjudicator === judge ? { judge } : {}), ...(work && d.work.workSha256 === given ? { work } : {}) });
@@ -427,7 +430,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
       all(io, checked.lines);
       continue;
     }
-    if (d.work.workSha256 === given && !checked.finished) open = true;
+    if (d.work.workSha256 === given) target = { outcome: d.verdict.outcome, attempt: d.verdict.attempt, attempts: d.verdict.attempts, code: checked.code };
     const name = saveNew(`verdict-${id.slice(2, 10)}-attempt-${d.verdict.attempt}`, file);
     io.say('');
     all(io, checked.lines);
@@ -445,7 +448,16 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
     io.say('THE FILE YOU GAVE IS NOT THE ONE THAT WAS JUDGED. Its SHA-256 differs from each file judged under these terms. Ask the other person for the file they sent to the judges.');
     return EXIT.unverified;
   }
-  return failed ? EXIT.unverified : open ? EXIT.again : EXIT.verified;
+  if (failed) return EXIT.unverified;
+  if (!target) return EXIT.again;
+  if (target.outcome === 'inconclusive' && sent) {
+    io.say('');
+    if (target.code === EXIT.again) {
+      io.say(`NOT SETTLED decides nothing, and used attempt ${target.attempt} of ${target.attempts}. The judges do not read the same file twice under these terms: change ${plain(trace.argv[2] ?? 'the file')} first, such as by making what the terms ask for plain or the file shorter, then send it as attempt ${target.attempt + 1} of ${target.attempts}, before ${f.terms.workBy}:`);
+      io.say(`   ${sendCommand()}`);
+    } else io.say('NOT SETTLED, and no attempt is left under these terms: they end without a decision. New work needs new terms.');
+  }
+  return target.code;
 }
 
 async function sendWork(seller: Side, f: TermsFile, judge: Judge, now: number, work: Uint8Array, path: string, io: Io): Promise<number> {
@@ -454,7 +466,9 @@ async function sendWork(seller: Side, f: TermsFile, judge: Judge, now: number, w
   const id = verdictTermsId(f.terms);
   const sha = sha256(work);
   trace.workBy = f.terms.workBy;
+  trace.posting = 'terms';
   const accepted = await postTerms(io.send, judge, f.terms, f.signatures as never);
+  trace.posting = undefined;
   const end = Date.now() + (io.forMs ?? 300_000);
   let view = await readVerdicts(io.send, seller, id, clock());
   if (view.state === 'judging') io.say('The judges are reading a file under these terms already. This waits for their verdict before it sends anything.');
@@ -478,7 +492,9 @@ async function sendWork(seller: Side, f: TermsFile, judge: Judge, now: number, w
     throw new Stop(`these terms take no more work: ${last === 'accept' ? 'the judges accepted an earlier file' : view.attemptsUsed >= view.attempts ? `all ${view.attempts} attempts are used` : `they ended at ${f.terms.workBy}`}. Nothing was sent. New work needs new terms`);
   }
   replace(sentFile(id), { format: 'verdict-sent-1', termsId: id, workSha256: sha, bytes: work.length, file: path, at: new Date(clock()).toISOString() } satisfies Sent);
+  trace.posting = 'work';
   const receipt = await postWork(io.send, seller, f.terms, accepted, work);
+  trace.posting = undefined;
   io.say('');
   io.say(receipt.state === 'decided' ? 'These judges already decided on this same file, so this is its verdict again. No attempt was used.' : `Sent, encrypted to the judge, as attempt ${view.attemptsUsed + 1} of ${view.attempts}.`);
   return saveVerdicts(seller, f, judge.adjudicator, io, clock, work);
@@ -647,7 +663,7 @@ function stopped(e: unknown): number {
   const say = (line: string) => console.error(line);
   const attempt = trace.attempt === undefined ? 'Nothing was judged, and no attempt was used' : `No attempt was used: the file is still attempt ${trace.attempt} of ${trace.attempts}`;
   if (e instanceof Refused) {
-    const busy = e.status === 429 || e.status >= 500 || trace.retryAfterSec !== undefined;
+    const busy = e.status === 429 || e.status >= 500 || trace.retryAfterSec !== undefined || (e.type === 'adjudicator_unavailable' && trace.posting === 'work');
     say(`verdict.mjs: the service refused (${e.status} ${plain(e.type, 40)}): ${plain(e.message, 600)}.`);
     if (!busy) {
       say('Running the same command again will not change this: read the reason above. Nothing more was sent.');
@@ -669,7 +685,7 @@ function stopped(e: unknown): number {
   }
   say(`verdict.mjs: could not finish: ${plain((e as Error)?.message, 300)}. The service did not answer, or its answer was lost on the way.`);
   say('Nothing is lost. The command below reads what the service holds before it sends anything, so it never starts a second attempt for the same file.');
-  if (trace.argv[0] !== 'read' && existsSync('terms.json')) say(`To read only, sending nothing: ${readCommand()}`);
+  if (trace.argv[0] !== 'read' && existsSync(termsPath())) say(`To read only, sending nothing: ${readCommand()}`);
   say('To go on:');
   say(`   ${same()}`);
   return EXIT.again;
