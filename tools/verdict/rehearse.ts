@@ -27,7 +27,7 @@ export const FAILING = '# Summary\n\nFAIL-ME: we decided nothing.\n';
 const RAISED = { work: 1000, requests: 1000, all: 100_000, callsPerDay: 1000 } as const;
 
 export type Kind = 'discovery' | 'terms' | 'work' | 'read' | 'other';
-export type Fault = { kind: Kind; nth?: number } & ({ do: 'lose-reply' | 'lose-request' } | { do: '429'; retryAfterSec: number } | { do: 'hook'; run: () => void | Promise<void> });
+export type Fault = { kind: Kind; nth?: number; every?: boolean } & ({ do: 'lose-reply' | 'lose-request' } | { do: '429'; retryAfterSec: number } | { do: 'hook'; run: () => void | Promise<void> } | { do: 'answer'; status: number; type: string; detail: string; headers?: Record<string, string> } | { do: 'rewrite'; edit: (body: Record<string, any>) => void }); // eslint-disable-line @typescript-eslint/no-explicit-any
 export interface Seen {
   kind: Kind;
   status: number | 'lost';
@@ -146,7 +146,7 @@ export class Service {
     const kind = kindOf(method, path, raw.toString('utf8'));
     const n = (this.#counts.get(kind) ?? 0) + 1;
     this.#counts.set(kind, n);
-    const fault = this.#faults.find((f) => f.kind === kind && (f.nth ?? 1) === n);
+    const fault = this.#faults.find((f) => f.kind === kind && (f.every || (f.nth ?? 1) === n));
     const seen: Seen = { kind, status: 'lost' };
     if (kind === 'work' || kind === 'terms') {
       try {
@@ -160,6 +160,11 @@ export class Service {
     this.seen.push(seen);
     if (fault?.do === 'hook') await fault.run();
     if (fault?.do === 'lose-request') return void req.socket.destroy();
+    if (fault?.do === 'answer') {
+      seen.status = fault.status;
+      res.writeHead(fault.status, { 'content-type': 'application/problem+json', ...(fault.headers ?? {}) });
+      return void res.end(JSON.stringify({ type: fault.type, title: fault.type, status: fault.status, detail: fault.detail }));
+    }
     if (fault?.do === '429') {
       seen.status = 429;
       res.writeHead(429, { 'content-type': 'application/problem+json', 'retry-after': String(fault.retryAfterSec) });
@@ -167,7 +172,12 @@ export class Service {
     }
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
     const r = await this.world.fetch(new Request(`http://127.0.0.1${path}`, { method, headers, ...(method === 'GET' ? {} : { body: raw }) }), { node: 0, origin: 'http://127.0.0.1', client: '127.0.0.1' });
-    const out = Buffer.from(await r.arrayBuffer());
+    let out = Buffer.from(await r.arrayBuffer());
+    if (fault?.do === 'rewrite') {
+      const body = JSON.parse(out.toString('utf8')) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      fault.edit(body);
+      out = Buffer.from(JSON.stringify(body));
+    }
     if (fault?.do === 'lose-reply') return void req.socket.destroy();
     seen.status = r.status;
     res.writeHead(r.status, Object.fromEntries([...r.headers].filter(([k]) => k !== 'content-length')));
