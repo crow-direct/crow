@@ -122,6 +122,8 @@ export interface SellerApi {
   readsToken: boolean;
   startRepeatable: boolean;
   startOneShotBecause?: string;
+  findsJob: boolean;
+  find(v: Values): Promise<string[]>;
   quote(v: Values): Promise<J>;
   start(v: Values): Promise<string>;
   result(v: Values): Promise<JobAnswer>;
@@ -352,7 +354,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     auth = { header: a.header.toLowerCase(), value: `${a.prefix ?? ''}${value}`, env: a.env };
   }
 
-  const LABELS: Record<string, string> = { 'sellerApi.quote': 'the quote', 'sellerApi.start': 'the start', 'sellerApi.result': 'the result', 'sellerApi.result.reportCall': 'the report call', 'sellerApi.result.files': 'a file', 'sellerApi.result.merge': 'the artifacts call' };
+  const LABELS: Record<string, string> = { 'sellerApi.quote': 'the quote', 'sellerApi.start': 'the start', 'sellerApi.start.find': 'the job lookup', 'sellerApi.result': 'the result', 'sellerApi.result.reportCall': 'the report call', 'sellerApi.result.files': 'a file', 'sellerApi.result.merge': 'the artifacts call' };
   const prepare = (at: string, c: J, use: Use, defaults: { method: Method; body: J }, extraKeys: string[], reserved: string[]): Prepared => {
     if (typeof c === 'string') {
       const url = c.split('{jobId}').join('{{jobId}}');
@@ -411,7 +413,11 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
   const s = api.start;
   const idem = isRecord(s) && s.idempotencyHeader !== undefined ? s.idempotencyHeader : 'Idempotency-Key';
   if (typeof idem !== 'string' || !TOKEN.test(idem) || RESERVED_HEADERS.includes(idem.toLowerCase()) || idem.toLowerCase() === auth?.header) throw new Error('sellerApi.start.idempotencyHeader must be a header name other than the credential\'s');
-  const start = prepare('sellerApi.start', s, 'start', { method: 'POST', body: { commitmentId: '{{commitmentId}}', quoteId: '{{quoteId}}', scope: '{{scope}}', options: '{{options}}' } }, ['read', 'idempotencyHeader', 'repeatable'], [idem.toLowerCase()]);
+  const start = prepare('sellerApi.start', s, 'start', { method: 'POST', body: { commitmentId: '{{commitmentId}}', quoteId: '{{quoteId}}', scope: '{{scope}}', options: '{{options}}' } }, ['read', 'idempotencyHeader', 'repeatable', 'find'], [idem.toLowerCase()]);
+  const findMap: J = isRecord(s) ? s.find : undefined;
+  if (findMap !== undefined && (!isRecord(findMap) || typeof findMap.path !== 'string' || !findMap.path.includes('{{commitmentId}}'))) throw new Error('sellerApi.start.find must be a call whose path names {{commitmentId}}: the lookup that lists the jobs started for one deal');
+  const find = findMap === undefined ? undefined : prepare('sellerApi.start.find', findMap, 'start', { method: 'GET', body: undefined }, ['read'], []);
+  const findRead = pointers('sellerApi.start.find.read', isRecord(findMap) ? findMap.read : undefined, { jobs: '/jobs', jobId: '/id' });
   if (isRecord(s) && s.repeatable !== undefined && typeof s.repeatable !== 'boolean') throw new Error('sellerApi.start.repeatable must be true or false');
   const startRepeatable = !isRecord(s) ? true : s.repeatable ?? s.idempotencyHeader !== undefined;
   const startOneShotBecause = startRepeatable ? undefined : isRecord(s) && s.repeatable === false ? 'the mapping says "repeatable": false' : 'the mapping names no idempotencyHeader';
@@ -511,7 +517,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
   const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
     const v: Values = { ...given, workspace: workspace?.id };
     const url = urlFor(p.what, p.url, v, base);
-    const named = ['sellerApi.quote', 'sellerApi.start', 'sellerApi.result.reportCall', 'sellerApi.result.files', ...(merge?.carries ? ['sellerApi.result.merge'] : [])];
+    const named = ['sellerApi.quote', 'sellerApi.start', 'sellerApi.start.find', 'sellerApi.result.reportCall', 'sellerApi.result.files', ...(merge?.carries ? ['sellerApi.result.merge'] : [])];
     if (workspace && named.includes(p.what) && !url.pathname.split('/').includes(workspace.segment)) {
       throw new Error(`${p.label} would go to ${url.pathname}, which does not name the pinned workspace: nothing was sent`);
     }
@@ -596,6 +602,21 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
         throw new QuoteFailed((e as Error).message, 'api_status', code);
       }
       return answerOf(bytes);
+    },
+
+    findsJob: find !== undefined,
+    async find(v) {
+      if (!find) throw new Error('sellerApi.start.find is not set');
+      const { status: code, bytes } = await send(find, v);
+      ok2xx('the job lookup', code);
+      const list = pick(json(bytes, 'the job lookup'), findRead['jobs']!);
+      if (!Array.isArray(list)) throw new Error(`the job lookup's answer has no list at ${plain(String(findMap.read?.jobs ?? '/jobs'))}`);
+      return list.map((item) => {
+        const id = pick(item, findRead['jobId']!);
+        if (typeof id === 'string' && /^[\x21-\x7e]{1,200}$/.test(id)) return id;
+        if (Number.isSafeInteger(id) && id >= 0) return String(id);
+        throw new Error('the job lookup lists a job with no usable ID');
+      });
     },
 
     async start(v) {
