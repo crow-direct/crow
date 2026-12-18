@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BuyContext, buyOnce, type Hooks, type RunResult } from './buy-flow.ts';
 import { VerdictContext, verdictOnce, type VerdictHooks } from './verdict-flow.ts';
+import { BOUNDARY_CASES } from './boundaries.ts';
 import { clientFault } from './parties.ts';
 import { FEE_ON, sleep, type History, type LocalWorld, type WorldOptions } from './world.ts';
 
@@ -18,6 +19,7 @@ export interface Case {
   before?: (c: BuyContext | VerdictContext) => Promise<void>;
   runAs?: number;
   custom?: (c: BuyContext) => Promise<RunResult>;
+  customVerdict?: (c: VerdictContext) => Promise<RunResult>;
   buy?: (c: BuyContext) => Hooks;
   verdict?: (c: VerdictContext) => VerdictHooks;
 }
@@ -269,6 +271,7 @@ export const CASES: Case[] = [
     await sleep(300);
     await c.world.restart(snap);
   })),
+  ...BOUNDARY_CASES,
 ];
 
 export async function runCase(k: Case, keep: boolean, log: (s: string) => void): Promise<CaseResult> {
@@ -281,6 +284,7 @@ export async function runCase(k: Case, keep: boolean, log: (s: string) => void):
     await c.start();
     await k.before?.(c);
     if (k.custom) run = await k.custom(c as BuyContext);
+    else if (k.customVerdict) run = await k.customVerdict(c as VerdictContext);
     else if (k.flow === 'buy') {
       const hooks = { ...k.buy!(c as BuyContext), fault: k.what };
       run = await buyOnce(c as BuyContext, 1, hooks);

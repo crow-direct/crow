@@ -5,12 +5,12 @@ import { CASES } from './faults.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const BOUNDARIES: Array<{ name: string; cases: RegExp; notHere: string }> = [
-  { name: 'Same request replayed or concurrent, restart mid-write', cases: /^(lost-reply\.(buyer|seller)|kill\.(buyer|seller)|crash\.buyer)/, notHere: 'two concurrent resumes; a changed body under the same key (apps/operator/src/idempotency.test.ts covers the 409)' },
-  { name: 'Wrong amount, token, chain, payee, judge, terms or file', cases: /^(refuse\.|wrong-file\.|fee\.)/, notHere: 'a wrong token, chain, payee, judge or changed terms after the quote (examples/audit-deal.ts shown-mismatch, examples/take.test.ts and the buyer-signer tests cover the refusals)' },
-  { name: 'Late or missing work, reject, unavailable judge, stale RPC or replaced block', cases: /^(chain\.|rpc\.|wrong-file\.)/, notHere: 'an unavailable judge, a stalled relay, a direct submission and a replaced block (packages/settlement/evm/rewritten-blocks.test.ts covers the last)' },
-  { name: 'Worker restart, lost keys, corrupted snapshot, deleted terms or restored cursor', cases: /^(restart\.|restore\.)/, notHere: 'a corrupted snapshot and deleted terms (apps/demo-cloud/src/restore.anvil.test.ts)' },
-  { name: 'Rejected or inconclusive verdict, changed bytes, missing judge, quota, timeout and expiry', cases: /^(verdict\.|quota\.|lost-reply\.verdict|kill\.verdict|restart\.operators\.verdict|restore\.world\.verdict)/, notHere: 'an inconclusive verdict, a timeout and terms past their hours' },
-  { name: 'Shared service outage, stalled chain reader or unsafe rollback', cases: /^(restart\.operators\.down|rpc\.pruned|rpc\.narrow)/, notHere: 'refusing new orders during an outage, and a rollback of the Worker code' },
+  { name: 'Same request replayed or concurrent, restart mid-write', cases: /^(lost-reply\.(buyer|seller)|kill\.(buyer|seller)|crash\.buyer|concurrent\.|replay\.)/, notHere: '' },
+  { name: 'Wrong amount, token, chain, payee, judge, terms or file', cases: /^(refuse\.|wrong|changed\.|fee\.)/, notHere: '' },
+  { name: 'Late or missing work, correction, reject, unavailable judge, pending receipt, stalled relay, direct submission, stale RPC or replaced block', cases: /^(chain\.|rpc\.|wrong-file\.|judge\.|relay\.|direct\.)/, notHere: 'a correction (a second delivery attempt after a reject), and a receipt that stays pending' },
+  { name: 'Worker restart, lost keys, corrupted snapshot, deleted terms or restored cursor', cases: /^(restart\.operators\.(offered|funded|delivered)|restore\.(world\.(offered|funded)|corrupted|deleted))/, notHere: 'a delayed recovery near the shortest deadline' },
+  { name: 'Rejected or inconclusive verdict, changed bytes, missing judge, quota, timeout and expiry', cases: /^(verdict\.|quota\.|lost-reply\.verdict|kill\.verdict|restart\.operators\.verdict|restore\.world\.verdict)/, notHere: '' },
+  { name: 'Shared service outage, stalled chain reader or unsafe rollback', cases: /^(restart\.operators\.down|rpc\.pruned|rpc\.narrow|outage\.|rollback\.)/, notHere: 'a code rollback with deals open, and a notice to the owner before the next deadline' },
 ];
 
 const short = (s: unknown, n = 80) => String(s ?? '').replace(/\|/g, '/').slice(0, n);
@@ -36,7 +36,7 @@ export function matrix(dir: string): string {
       const t = known.find((f) => f.case === k.name);
       out.push(`| \`${k.name}\` | ${r ? (r.ok ? 'PASS' : 'HOLD') : 'not run'} | ${short(k.what, 90)} | ${short(k.expected, 70)} | ${short(r?.got, 110)} | ${ledger} | ${file} | ${decision} | ${times} | ${receipt} | ${t?.ticket ?? ''} |`);
     }
-    out.push(`\nNot covered here, so HOLD until a test covers it: ${b.notHere}.`);
+    if (b.notHere) out.push(`\nNot covered here, so HOLD until a test covers it: ${b.notHere}.`);
   }
   return out.join('\n');
 }

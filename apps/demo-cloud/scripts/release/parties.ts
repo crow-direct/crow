@@ -165,11 +165,13 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
-export function sellerFolder(dir: string, apiPort: number, port: number, timing: Record<string, number> = {}): string {
+export const RUBRIC = { criteria: [{ id: 'answers', description: 'The result answers the request it echoes: the same id and the same digest.', weight: 100, anchors: { '0': 'Neither matches.', '2': 'One matches.', '4': 'Both match.' } }], passThreshold: 300 };
+
+export function sellerFolder(dir: string, apiPort: number, port: number, timing: Record<string, number> = {}, rubric = false): string {
   mkdirSync(dir, { recursive: true });
   copyFileSync(join(root, 'site/serve.mjs'), join(dir, 'serve.mjs'));
   const base = `http://127.0.0.1:${apiPort}/`;
-  writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE, null, 2));
+  writeFileSync(join(dir, 'template.json'), JSON.stringify(rubric ? { ...TEMPLATE, rubric: RUBRIC } : TEMPLATE, null, 2));
   const config = {
     port,
     template: 'template.json',
@@ -177,6 +179,7 @@ export function sellerFolder(dir: string, apiPort: number, port: number, timing:
     sellerApi: { baseUrl: base, auth: { env: JOB_ENV, header: JOB_HEADER }, quote: `${base}quote`, start: `${base}jobs`, result: `${base}jobs/{jobId}/result` },
     signingKey: 'standing',
     timing: { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 7200, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300, ...timing },
+    rubricTiming: { judgeWithinSec: 300, appealDecideSec: 300, ...timing },
     journal: 'seller-adapter.journal.json',
     pollMs: 200,
     redelivery: { refetchEverySec: 60 },

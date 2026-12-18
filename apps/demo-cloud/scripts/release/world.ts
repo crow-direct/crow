@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { honestVerdict, type JudgeProvider } from '@holdback/judgment';
 import { EvmWorld } from '@holdback/settlement/evm';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
@@ -25,6 +27,22 @@ export function deployedEnv(): FeeEnv {
 export const LIFTED_CAPS: FeeEnv = { VERDICT_WORK_PER_CLIENT_PER_DAY: '100000', VERDICTS_PER_CLIENT_PER_DAY: '100000', REQUESTS_PER_CLIENT_PER_DAY: '100000', FUNDED_DEALS_PER_CLIENT_PER_DAY: '100000', JUDGED_DEALS_PER_PAIR_PER_DAY: '100000' };
 export const FEE_ON: FeeEnv = { OPERATOR_FEE_BPS: '100', OPERATOR_FEE_MIN: '10000', OPERATOR_FEE_GAS: '4700000' };
 
+export type Judges = 'pass' | 'fail' | 'abstain' | 'down';
+
+export interface Build {
+  name: string;
+  PublicWorld: J;
+  LiveChain: J;
+}
+
+export async function buildAt(dir: string): Promise<Build> {
+  const dist = join(dir, 'apps/demo-cloud/dist/index.js');
+  if (!existsSync(dist)) throw new Error(`${dist} is missing: build that checkout first (pnpm install && pnpm exec tsc -b apps/demo-cloud)`);
+  const live = await import(pathToFileURL(createRequire(join(dir, 'apps/demo-cloud/package.json')).resolve('@holdback/settlement/live')).href);
+  const demo = await import(pathToFileURL(dist).href);
+  return { name: dir, PublicWorld: demo.PublicWorld, LiveChain: live.LiveChain };
+}
+
 export class History extends MemoryStorage {
   async copy(): Promise<History> {
     const c = new History();
@@ -39,6 +57,8 @@ export interface RpcFaults {
   maxLogRange?: number;
   lagBlocks?: number;
   prunedBelow?: number;
+  refuseSends?: boolean;
+  down?: boolean;
 }
 
 interface Rpc {
@@ -73,6 +93,14 @@ export class RpcNode {
   private async one(r: Rpc): Promise<J> {
     this.calls++;
     const f = this.faults;
+    if (f.down) {
+      this.refused++;
+      return { jsonrpc: '2.0', id: r.id, error: { code: -32603, message: 'the rehearsal took this node down' } };
+    }
+    if (f.refuseSends && (r.method === 'eth_sendRawTransaction' || r.method === 'eth_sendTransaction')) {
+      this.refused++;
+      return { jsonrpc: '2.0', id: r.id, error: { code: -32603, message: 'the rehearsal stalled the relay: no transaction is accepted' } };
+    }
     if (f.delayMs) await sleep(f.delayMs);
     const lag = f.lagBlocks ?? 0;
     const seen = lag ? Math.max(0, (await this.head()) - lag) : null;
@@ -163,9 +191,10 @@ export interface WorldOptions {
   rpc?: RpcFaults;
   twoNodes?: boolean;
   minWindowSec?: number;
-  verdict?: 'pass' | 'fail';
+  verdict?: Judges;
   sellerTiming?: Record<string, number>;
   badWork?: boolean;
+  rubric?: boolean;
 }
 
 export class LocalWorld {
@@ -180,7 +209,11 @@ export class LocalWorld {
   urls: [string, string] = ['', ''];
   world!: PublicWorld;
   storage = new History();
-  verdict: 'pass' | 'fail';
+  verdict: Judges;
+  slowMs = 0;
+  offline = false;
+  rewrite: ((method: string, path: string, body: string, node: number) => string | undefined) | null = null;
+  readonly writes: Array<{ method: string; path: string; headers: Record<string, string>; body: string; status: number }> = [];
   aheadMs = 0;
   readonly deployment: DeploymentFile;
   readonly rpcNodes: RpcNode[];
@@ -217,13 +250,24 @@ export class LocalWorld {
   }
 
   private judge(): JudgeProvider {
-    return { complete: async (req) => honestVerdict(req, this.verdict) };
+    return {
+      complete: async (req) => {
+        if (this.slowMs) await sleep(this.slowMs);
+        if (this.verdict === 'down') return { kind: 'error', transport: true, detail: 'the rehearsal took the judge models offline' };
+        if (this.verdict === 'abstain') return { kind: 'ok', text: 'I cannot judge this.', latencyMs: 1 };
+        return honestVerdict(req, this.verdict);
+      },
+    };
   }
 
+  build: Build | null = null;
+
   private async open(storage: History): Promise<void> {
-    const chain = new LiveChain({ deployment: this.deployment, rpcUrls: this.rpcNodes.map((n) => n.url), relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
+    const Chain = this.build?.LiveChain ?? LiveChain;
+    const World = this.build?.PublicWorld ?? PublicWorld;
+    const chain = new Chain({ deployment: this.deployment, rpcUrls: this.rpcNodes.map((n) => n.url), relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     this.storage = storage;
-    this.world = await PublicWorld.open({ storage, env: { ...deployedEnv(), ...(process.env['REHEARSAL_LIFT_CAPS'] === '1' ? LIFTED_CAPS : {}), ...(this.o.fee ?? {}) }, live: { chain }, now: () => Date.now() + this.aheadMs, requireLiveJudges: false, judgeProvider: this.judge(), liveCallsPerDay: 1_000_000, verdictCallsPerDay: 1_000_000, minWindowSec: this.o.minWindowSec ?? 4, faucetPerClient: 1_000, telemetryLog: () => {}, onError: (e) => this.errors.push(`${new Date().toISOString()} ${e.message}`) } as J);
+    this.world = await World.open({ storage, env: { ...deployedEnv(), ...(process.env['REHEARSAL_LIFT_CAPS'] === '1' ? LIFTED_CAPS : {}), ...(this.o.fee ?? {}) }, live: { chain }, now: () => Date.now() + this.aheadMs, requireLiveJudges: false, judgeProvider: this.judge(), liveCallsPerDay: 1_000_000, verdictCallsPerDay: 1_000_000, minWindowSec: this.o.minWindowSec ?? 4, faucetPerClient: 1_000, telemetryLog: () => {}, onError: (e) => this.errors.push(`${new Date().toISOString()} ${e.message}`) } as J);
   }
 
   private async ready(): Promise<void> {
@@ -239,6 +283,11 @@ export class LocalWorld {
     const method = req.method ?? 'GET';
     const body = ['GET', 'HEAD'].includes(method) ? undefined : Buffer.concat(chunks);
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+    if (this.offline) {
+      this.seen.push({ at: Date.now(), method, path: req.url ?? '/', status: 'dropped', node });
+      req.socket.destroy();
+      return;
+    }
     while (this.paused) await sleep(50);
     const path = req.url ?? '/';
     const r = await this.world.fetch(new Request(`http://${host}${path}`, { method, headers, ...(body ? { body } : {}) }), { node, origin: `http://${host}`, client: req.socket.remoteAddress ?? 'unknown' } as J);
@@ -252,8 +301,10 @@ export class LocalWorld {
       return;
     }
     this.seen.push({ at: Date.now(), method, path, status: r.status, node });
+    if (body) this.writes.push({ method, path, headers, body: body.toString('utf8'), status: r.status });
+    const changed = this.rewrite && r.ok ? this.rewrite(method, path, out.toString('utf8'), node) : undefined;
     res.writeHead(r.status, Object.fromEntries([...r.headers].filter(([k]) => k !== 'content-length')));
-    res.end(out);
+    res.end(changed ?? out);
   }
 
   private async serve(): Promise<void> {
@@ -278,6 +329,15 @@ export class LocalWorld {
     return new Promise((hit) => this.drops.push({ match, hit }));
   }
 
+  async hold(): Promise<void> {
+    this.paused = true;
+    await this.pass;
+  }
+
+  release(): void {
+    this.paused = false;
+  }
+
   async snapshot(): Promise<History> {
     this.paused = true;
     await this.pass;
@@ -288,7 +348,8 @@ export class LocalWorld {
     }
   }
 
-  async restart(from?: History): Promise<void> {
+  async restart(from?: History, build?: Build | null): Promise<void> {
+    if (build !== undefined) this.build = build;
     this.paused = true;
     await this.pass;
     try {

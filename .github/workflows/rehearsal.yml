@@ -74,6 +74,13 @@ jobs:
           cache: pnpm
       - run: ci/pnpm-install.sh
       - run: pnpm build
+      - name: the release a rollback goes back to, built apart (87a674c9, the release the outside review pinned)
+        if: startsWith(matrix.part.run, 'faults')
+        run: |
+          git fetch --depth 1 origin 87a674c91cbe124d8b5555b02ab6d96837545a60
+          git worktree add --detach "$RUNNER_TEMP/rollback" 87a674c91cbe124d8b5555b02ab6d96837545a60
+          (cd "$RUNNER_TEMP/rollback" && pnpm install --frozen-lockfile && pnpm exec tsc -b apps/demo-cloud)
+          echo "REHEARSAL_ROLLBACK_TO=$RUNNER_TEMP/rollback" >> "$GITHUB_ENV"
       - name: the served downloads are the committed ones
         run: git diff --exit-code -- site/buy.mjs site/serve.mjs site/verdict.mjs
       - name: rehearse (exit 1 on a failure expected.json does not list with its ticket)

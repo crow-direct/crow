@@ -32,6 +32,7 @@ export interface Hooks {
   expect?: { outcome?: string; stage?: string; work?: boolean };
   resumeBoth?: boolean;
   fault?: string;
+  extraProblems?: (c: BuyContext) => string[];
 }
 
 export class BuyContext {
@@ -65,7 +66,7 @@ export class BuyContext {
     this.client = createPublicClient({ transport: http(this.world.rpcUrl) }) as PublicClient;
     this.api = await sellerApi(this.jobToken, () => (this.opts.badWork ? JSON.stringify({ request: 'not the request', answers: {} }) : this.order.result), { tokenId: String(this.world.deployment.token.address).toLowerCase(), ...(this.opts.sellerTiming?.['deliverWithinSec'] ? { deliverWithinSec: this.opts.sellerTiming['deliverWithinSec'] } : {}) });
     const sellerDir = join(this.dir, 'seller');
-    sellerFolder(sellerDir, this.api.port, await freePort(), this.opts.sellerTiming);
+    sellerFolder(sellerDir, this.api.port, await freePort(), this.opts.sellerTiming, this.opts.rubric);
     this.seller = sellerProgram(sellerDir, { ...this.env(), HOLDBACK_KEY: this.sellerKey }, this.jobToken);
     await this.startSeller();
     const buyerDir = join(this.dir, 'buyer');
@@ -259,6 +260,7 @@ export async function buyOnce(c: BuyContext, run: number, hooks: Hooks = {}): Pr
       const times = async (b: string | null) => (b ? new Date(Number((await c.client.getBlock({ blockNumber: BigInt(b) })).timestamp) * 1000).toISOString() : null);
       evidence.timestamps = { started: new Date(t0).toISOString(), fundedBlock: deal.fundedBlock, fundedAt: await times(deal.fundedBlock), closedBlock: deal.closedBlock, closedAt: await times(deal.closedBlock), ended: new Date().toISOString() };
     }
+    problems.push(...(hooks.extraProblems?.(c) ?? []));
   } catch (e) {
     problems.push(String((e as Error).message));
   }
