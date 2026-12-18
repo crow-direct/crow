@@ -66,12 +66,18 @@ export async function inRanges<T>(from: bigint, to: bigint, read: (from: bigint,
   return out;
 }
 
-export async function lostFundings(onChain: ReadonlySet<string>, service: ReadonlyArray<{ commitmentId: string; escrowState: string }>, stageOf: (id: Hex) => Promise<string>): Promise<Hex[]> {
-  const lost: Hex[] = [];
+export const RECHECK_MS = 60_000;
+
+export async function lostFundings(onChain: ReadonlySet<string>, service: ReadonlyArray<{ commitmentId: string; escrowState: string }>, stageOf: (id: Hex) => Promise<string>, wait: () => Promise<void> = () => new Promise((ok) => setTimeout(ok, RECHECK_MS))): Promise<Hex[]> {
+  const first: Hex[] = [];
   for (const v of service) {
     if (!(FUNDED_STATES as readonly string[]).includes(v.escrowState) || onChain.has(v.commitmentId.toLowerCase())) continue;
-    if ((await stageOf(v.commitmentId as Hex)) === 'None') lost.push(v.commitmentId as Hex);
+    if ((await stageOf(v.commitmentId as Hex)) === 'None') first.push(v.commitmentId as Hex);
   }
+  if (first.length === 0) return [];
+  await wait();
+  const lost: Hex[] = [];
+  for (const id of first) if ((await stageOf(id)) === 'None') lost.push(id);
   return lost;
 }
 
@@ -91,7 +97,7 @@ async function serviceFunded(api: string): Promise<Array<{ commitmentId: string;
   return out;
 }
 
-export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: readonly string[]; api: string; since: Date }): Promise<WorldCheck> {
+export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: readonly string[]; api: string; since: Date; recheckMs?: number }): Promise<WorldCheck> {
   const client = createPublicClient({ transport: fallback(o.rpcUrls.map((u) => http(u, { timeout: 15_000 }))) });
   const chainId = await client.getChainId();
   if (chainId !== o.deployment.chainId) throw new Error(`the RPC serves chain ${chainId}, the deployment record is for chain ${o.deployment.chainId}`);
@@ -129,8 +135,9 @@ export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: reado
     deals.push({ ...deal, funded: new Date(await at(l.blockNumber)).toISOString(), stage, service: view?.escrowState ?? null, finding, deadline: FINAL.has(stage) ? null : await deadlineOf(l.transactionHash, stage) });
   }
 
-  const stageOf = async (id: Hex) => STAGES[((await client.readContract({ address: rules, abi: LIVE_ABIS.rules, functionName: 'dealOf', args: [id], blockNumber: head.number })) as { stage: number }).stage] ?? 'unknown';
-  for (const id of await lostFundings(new Set(deals.map((d) => d.id.toLowerCase())), await serviceFunded(o.api), stageOf)) {
+  const stageOf = async (id: Hex) => STAGES[((await client.readContract({ address: rules, abi: LIVE_ABIS.rules, functionName: 'dealOf', args: [id], blockNumber: await client.getBlockNumber({ cacheTime: 0 }) })) as { stage: number }).stage] ?? 'unknown';
+  const recheck = () => new Promise<void>((ok) => setTimeout(ok, o.recheckMs ?? RECHECK_MS));
+  for (const id of await lostFundings(new Set(deals.map((d) => d.id.toLowerCase())), await serviceFunded(o.api), stageOf, recheck)) {
     type Terms = { buyer?: Address; seller?: Address; adjudication?: { adjudicator?: string } };
     const read = await fetch(new URL(`/v1/commitments/${id}/terms`, o.api)).then((r) => (r.ok ? (r.json() as Promise<Terms & { terms?: Terms }>) : null)).catch(() => null);
     const terms = { terms: read?.terms ?? read ?? undefined };
