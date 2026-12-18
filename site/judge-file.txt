@@ -146,7 +146,7 @@ The tool shows the buyer everything in the terms before `sign`, and refuses term
 
 - **ACCEPTED:** the judges found that the file meets the terms. The terms are then finished.
 - **REJECTED:** a required check failed, or the judges scored it too low. The seller can change the file and send it again while attempts are left.
-- **NOT SETTLED:** the judges could not decide, so nothing is settled and the tool exits 2. The judges do not read the same file twice, so change it: look for a line that can be read two ways, or a file that is too long. Then send it as the next attempt; the tool prints the command. With no attempt left it exits 4, and new work needs new terms.
+- **NOT SETTLED:** the judges could not decide, so nothing is settled and the tool exits 2. The judges do not read the same file twice, so change it: look for a line that can be read two ways, or a file that is too long. Then send it as the next attempt; the tool prints the command. It exits 4 when no attempt is left, when a later attempt has ended the terms, or when the same file is sent again unchanged.
 - **The scores** come under each of your lines, with the reasons each judge gave. Where a line lost points, the tool also quotes the places in the file that the judges point to. The judges pick their reasons from a fixed list and write no text of their own.
 
 The same file under the same terms always brings back its first verdict. The verdict shows the attempt number, such as 2 of 3.

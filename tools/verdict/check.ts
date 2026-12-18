@@ -132,7 +132,7 @@ export async function checkFile(json: unknown, o: { judge?: string; work?: Uint8
   const settled = v.outcome !== 'inconclusive';
   const left = v.attempt < v.attempts && Date.now() < Date.parse(f.terms.workBy);
   const next = settled ? undefined : left
-    ? `The seller can send a changed file under these terms as attempt ${v.attempt + 1} of ${v.attempts}, until ${f.terms.workBy}: the judges do not read the same file twice`
+    ? `The seller can send a changed file under these terms as attempt ${v.attempt + 1} of ${v.attempts}, until ${f.terms.workBy}, unless a later attempt has ended these terms: the judges do not read the same file twice`
     : `No attempt is left under these terms${v.attempt < v.attempts ? `: they ended at ${f.terms.workBy}` : ''}, so they end without a decision. New work needs new terms`;
   const open = [
     ...(o.judge ? [] : ['WHO THE JUDGE IS']),
