@@ -103,7 +103,9 @@ describe('seller adapter core (T-434): a deal with no server and no journal file
     expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     expect(io.saved()?.deals[id]?.stage).toBe('delivered');
     await passUntil(c, 'the outcome', () => c.deals().find((d) => d.id === id)?.outcome === 'Released');
-    expect(c.hasOpen()).toBe(false);
+    expect(c.hasOpen(), 'the encrypted delivery is kept and watched for 24 hours after the end').toBe(true);
+    world.advance(86_400 + 60);
+    await passUntil(c, 'the copy to be dropped', () => !c.hasOpen());
   }, 45_000);
 
   it('a second core on the same journal resumes the open deal and starts no second job', async () => {

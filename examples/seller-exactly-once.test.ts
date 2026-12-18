@@ -291,7 +291,11 @@ describe('case 4 on SimChain: the operators answer yes to a delivery and lose it
     const kept = disk.read()!.deals[id]!.signedDelivery!;
     expect(kept.ciphertext === undefined || r.lines.every((l) => !l.includes(kept.ciphertext!.slice(0, 40))), 'the ciphertext is never logged').toBe(true);
     await until('the outcome', () => r.deal(id)?.outcome === 'Released');
-    expect(r.deal(id)?.signedDelivery?.ciphertext, 'the ciphertext is dropped once the deal ends').toBeUndefined();
+    expect(r.deal(id)?.signedDelivery?.ciphertext, 'the encrypted delivery is kept after the end, to answer a restore').toBeDefined();
+    expect(Date.parse(r.deal(id)!.keepUntil!) - Date.parse((await buyer.call('GET', '/.well-known/holdback.json')).settlementTime)).toBeGreaterThan(86_000_000);
+    world.advance(86_400 + 60);
+    await until('the copy to be dropped 24 hours after the end', () => r.deal(id)?.signedDelivery?.ciphertext === undefined);
+    expect(r.lines.join('\n')).toContain(`${id} dropped its copy of the encrypted delivery: 24 hours have passed since the deal ended.`);
     expect(r.deal(id)?.receipts?.delivery, "the operators' signed receipts for the delivery, verified").toHaveLength(2);
     expect(r.deal(id)?.receipts?.end, "the operators' signed receipts for the release, verified").toHaveLength(2);
   });
@@ -325,6 +329,26 @@ describe('crow#1373: the operators hold a delivery record with no ciphertext add
     expect(uploads.length, 'the ciphertext uploaded again').toBeGreaterThanOrEqual(2);
     await until('the end', () => r.deal(id)?.outcome === 'Released');
     expect(JSON.parse(await buyer.openDelivery(id))).toMatchObject({ target: SCOPE.target });
+  });
+
+  it('a restore after the end is recorded: within its 24 hours the slow watch posts the same delivery and ciphertext again', async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    await until('the end', () => r.deal(id)?.outcome === 'Released');
+    expect(r.deal(id)?.keepUntil).toBeDefined();
+    const before = deliveryPosts(r).length;
+    const uploads = () => r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && x.path === '/v1/ciphertext').length;
+    const uploaded = uploads();
+    unreadable(r, id, 'Released', () => deliveryPosts(r).length > before);
+    await until('the delivery to be posted again', () => deliveryPosts(r).length > before);
+    const posts = deliveryPosts(r);
+    expect(JSON.parse(posts.at(-1)!.body!), 'the same signed delivery, byte for byte').toEqual(JSON.parse(posts[0]!.body!));
+    expect(uploads(), 'the same ciphertext uploaded again').toBeGreaterThan(uploaded);
   });
 
   it('Released with no readable record and no ciphertext kept: nothing is signed or posted, the adapter alerts delivery.lost and records the end', async () => {

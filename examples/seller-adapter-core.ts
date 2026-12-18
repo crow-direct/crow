@@ -238,6 +238,7 @@ export interface Deal {
   jobStatus?: string;
   signedDelivery?: { path: string; body: J; ciphertext?: string; sealedTo?: Array<{ address: string; encryptionPublicKey: string }> };
   outcome?: string;
+  keepUntil?: string;
   offerPosted?: { path: string; body: J };
   alerted?: string[];
   behindSince?: string | undefined;
@@ -824,11 +825,13 @@ export const SHELL_VARIABLES: readonly string[] = ['HOLDBACK_KEY', 'HOLDBACK_OPE
 const SHELL_MEANING: Record<string, string> = { HOLDBACK_KEY: "the seller's signing key", HOLDBACK_OPERATORS: "the operators' addresses", HOLDBACK_DEPLOYMENT: 'the settlement deployment the adapter pins' };
 
 const OPEN_STAGES: readonly Stage[] = ['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'];
-const watched = (d: Deal): boolean => OPEN_STAGES.includes(d.stage) || (d.stage === 'delivered' && d.outcome === undefined);
+const watched = (d: Deal): boolean => OPEN_STAGES.includes(d.stage) || (d.stage === 'delivered' && (d.outcome === undefined || d.signedDelivery?.ciphertext !== undefined));
 const ENDED: readonly string[] = ['Released', 'Refunded', 'Settled', 'Expired'];
 export const RECORD_LIMIT_BYTES = 2_000_000;
 const RECOVERY_SEC = 2700;
 const BEHIND_POLLS = 120;
+const KEEP_AFTER_END_MS = 86_400_000;
+const SLOW_POLLS = 12;
 const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
 
 export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<Record<string, string | undefined>>, io: AdapterIO): Promise<SellerAdapterCore> {
@@ -1462,6 +1465,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       }
       throw new Error(`the operators show the deal ${state}, earlier than the hold the adapter has already seen: they are behind the chain, as after a restore, so the adapter closes nothing and reads again`);
     };
+    if (deal.stage === 'delivered' && deal.outcome !== undefined) return afterEnd(deal);
     if (deal.stage === 'delivered') return watch(deal, escrowState, behind);
     if (deal.stage === 'offered') {
       const state = await escrowState();
@@ -1617,7 +1621,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (ENDED.includes(state)) {
       if (deal.signedDelivery !== undefined) await keepReceipts(deal, 'delivery', 'delivery.submitted');
       if (state !== 'Expired') await keepReceipts(deal, 'end', state === 'Released' ? 'settlement.released' : state === 'Refunded' ? 'settlement.refunded' : 'commitment.settled');
-      return ended(deal, state);
+      return ended(deal, state, await seller.settlementNow());
     }
     if (deal.signedDelivery === undefined) return;
     if (usable) {
@@ -1644,7 +1648,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     emit('delivery.posted_again', { commitmentId: id, state });
   }
 
-  function ended(deal: Deal, state: string): void {
+  function ended(deal: Deal, state: string, keepFrom?: number): void {
     const price = `${deal.terms.price.amount} base units of ${plain(String(deal.terms.price.token))}`;
     const said =
       state === 'Released' ? `the deal ended Released: the seller is paid ${price}`
@@ -1652,10 +1656,38 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       : state === 'Settled' ? "the deal ended Settled: the parties' mutual settlement paid out as it names"
       : state === 'unknown' ? 'the operators no longer list this deal, so the adapter cannot say how it ended; the settlement layer has the record'
       : `the deal ended ${state}, and the seller is not paid`;
-    if (deal.signedDelivery) deal.signedDelivery = { path: deal.signedDelivery.path, body: deal.signedDelivery.body };
-    record(deal, { outcome: state, behindSince: undefined, note: said });
+    const keep = keepFrom !== undefined && deal.signedDelivery?.ciphertext !== undefined;
+    if (keep) deal.keepUntil = new Date(keepFrom + KEEP_AFTER_END_MS).toISOString();
+    else if (deal.signedDelivery) deal.signedDelivery = { path: deal.signedDelivery.path, body: deal.signedDelivery.body };
+    record(deal, { outcome: state, behindSince: undefined, note: keep ? `${said}; the adapter keeps the encrypted delivery until ${deal.keepUntil}, to post it again if a restore of the operators loses it` : said });
     emit('deal.ended', { commitmentId: deal.id, outcome: state });
     if (state !== 'Released' && state !== 'unknown') alert({ type: 'deal.ended', commitmentId: deal.id, outcome: state, deliverBy: deal.terms.timing.deliverBy }, `${said}; nothing is left to do for this deal`);
+  }
+
+  const afterEndPolls = new Map<string, number>();
+  async function afterEnd(deal: Deal): Promise<void> {
+    const id = deal.id;
+    const n = afterEndPolls.get(id) ?? 0;
+    afterEndPolls.set(id, n + 1);
+    if (n % SLOW_POLLS !== 0) return;
+    const now = await seller.settlementNow();
+    if (deal.keepUntil === undefined || Date.parse(deal.keepUntil) <= now) {
+      deal.signedDelivery = { path: deal.signedDelivery!.path, body: deal.signedDelivery!.body };
+      delete deal.keepUntil;
+      save();
+      afterEndPolls.delete(id);
+      return log(`${id} dropped its copy of the encrypted delivery: 24 hours have passed since the deal ended.`);
+    }
+    let usable: boolean;
+    try {
+      usable = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted' && typeof e.payload?.ciphertext?.uri === 'string' && e.payload.ciphertext.uri !== ''));
+    } catch (e) {
+      if (!/: not_found: /.test((e as Error).message)) throw e;
+      return offerAgain(deal);
+    }
+    if (usable || !(await deliverAgain(deal, deal.outcome!))) return;
+    log(`${id} ended ${deal.outcome}, and the operators hold no readable record of its delivery, as after a restore: the buyer could not open the work. The adapter posted the same signed delivery and its ciphertext again.`);
+    emit('delivery.posted_again', { commitmentId: id, state: deal.outcome });
   }
 
   function alertOnce(deal: Deal, body: { type: string; commitmentId: string } & Record<string, unknown>, summary: string): void {
