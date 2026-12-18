@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MIN_SECONDS, parseDurations } from '../scripts/shard-costs.mjs';
-import { balance } from '../vitest.config.ts';
+import { balance, longestFirst } from '../vitest.config.ts';
 
 describe('shard costs from CI logs', () => {
   it('reads per-file times from shard logs, keeps the slowest sighting, drops files under the floor', () => {
@@ -19,5 +19,16 @@ describe('shard costs from CI logs', () => {
     const sums = balance(files, 4).map((g) => g.reduce((s, f) => s + costs[f], 0));
     const mean = sums.reduce((a, b) => a + b, 0) / 4;
     for (const s of sums) expect(Math.abs(s - mean) / mean).toBeLessThan(0.1);
+  });
+
+  it('the chain tests start with the costliest file, and files without a cost keep their order behind them (CI time)', () => {
+    const { costs } = JSON.parse(readFileSync(new URL('../ci/anvil-costs.json', import.meta.url), 'utf8')) as { costs: Record<string, number> };
+    const listed = ['ci/anvil-world.txt', 'ci/anvil-settlement.txt'].flatMap((l) => readFileSync(new URL(`../${l}`, import.meta.url), 'utf8').split('\n').filter(Boolean));
+    for (const f of Object.keys(costs)) expect(listed.some((l) => f === l || f.startsWith(`${l}/`)), f).toBe(true);
+    const world = readFileSync(new URL('../ci/anvil-world.txt', import.meta.url), 'utf8').split('\n').filter(Boolean);
+    const ordered = longestFirst([...world, 'tests/unknown-a.test.ts', 'tests/unknown-b.test.ts'], (f) => f);
+    expect(ordered[0]).toBe('apps/demo-cloud/src/timeouts.anvil.test.ts');
+    expect(ordered.slice(-2)).toEqual(['tests/unknown-a.test.ts', 'tests/unknown-b.test.ts']);
+    for (let i = 1; i < ordered.length; i++) expect(costs[ordered[i - 1]!] ?? 0).toBeGreaterThanOrEqual(costs[ordered[i]!] ?? 0);
   });
 });

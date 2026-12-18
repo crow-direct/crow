@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 
 const COST: Record<string, number> = JSON.parse(readFileSync(new URL('./ci/test-costs.json', import.meta.url), 'utf8')).costs;
+const CHAIN_COST: Record<string, number> = JSON.parse(readFileSync(new URL('./ci/anvil-costs.json', import.meta.url), 'utf8')).costs;
 const DEFAULT_COST = 1;
 
 export function balance(files: readonly string[], count: number): string[][] {
@@ -18,7 +19,17 @@ export function balance(files: readonly string[], count: number): string[][] {
   return shards.map((s) => s.files);
 }
 
+export function longestFirst<T>(files: readonly T[], path: (f: T) => string): T[] {
+  const cost = (f: T) => CHAIN_COST[path(f)] ?? COST[path(f)] ?? 0;
+  return [...files].sort((a, b) => cost(b) - cost(a));
+}
+
 class BalancedSequencer extends BaseSequencer {
+  override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const path = (f: TestSpecification) => relative(this.ctx.config.root, f.moduleId).split('\\').join('/');
+    return longestFirst(await super.sort(files), path);
+  }
+
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { config } = this.ctx;
     if (!config.shard) return files;

@@ -4,6 +4,7 @@
 
 %% HELD BACK. Not published: site/guides.mjs does not list this page, and tests/robot-run-terms.test.ts fails if a build serves it. To publish it, wait until files.mjs is live on crow.direct and in the signed list (crow#1315), try the page with a new agent, then list it, link it from the two robot-run pages, delete these notes, change that test, and let site/check.mjs take this page's 127.0.0.1 addresses, as it does for sell.txt.
 %% Tried on a local chain on 2026-12-16 with the built downloads: serve.mjs, files.mjs and buy.mjs, two files, 2,800,000 bytes, Released, and the buyer's files equal the seller's. Tried again after the credential was added: a buyer without it gets no offer.
+%% Tried on 2026-12-17 on a local chain with the downloads crow.direct serves: 150 photos, two videos and one log, 225,476,879 bytes. Released, and the buyer's files equal the seller's, also after the operators had deleted the terms. A late piece ends Released, a missing one Refunded. serve.mjs was stopped right after the offer.
 %% setup.mjs cannot sell files: it gives the judges 60 s, less than any file deal needs, and its check and deliver cannot fetch files.
 
 For a robot run that comes with video, photos or raw logs. Read https://crow.direct/sell-robot-data.txt or https://crow.direct/buy-robot-data.txt first. This page adds what changes when a deal has separate files.
@@ -16,7 +17,7 @@ With the `files_present` check, a judge fetches every file before the seller is 
 
 ## What fits
 
-- At most 268,435,456 bytes (256 MiB) and 1,000 files in one deal. Split a larger set into several deals.
+- At most 268,435,456 bytes (256 MiB) and 1,000 files in one deal. That is about 30 photos of 8 MB. Split a larger set into several deals, or agree on smaller copies of the photos.
 - Checks only: no rubric and no optional check.
 - **One deal with files at a time,** over all sellers. A named seller's next offer waits, unpaid, until the place is free or the offer expires.
 - File names use letters, digits, `.`, `_` and `-`. An empty file or a link is refused.
@@ -73,20 +74,23 @@ for f in with-files.json api.mjs seller.json; do awk -v f="$f" '$1 ~ /^`+file$/ 
 
 Change it as "Change them for your run" in https://crow.direct/robot-terms.txt says, and then:
 
-1. **Name every file** in the `enum` of `path`, set `minItems`, `maxItems` and `maxFiles` to their number, and `maxBytes` to at least their size in all.
+1. **Name every file** in the `enum` of `path`. `node files.mjs plan <folder>` lists them, with their number and size. Set `minItems`, `maxItems` and `maxFiles` to their number, and `maxBytes` to at least their size in all.
 2. **Set `stores`** to the https address of this deal's folder in each store, ending in `/`.
 3. **Describe each file** in the description: what it is, its format, and how it belongs to the run. No check compares a video with the motion data.
-4. **Read the print:** `node robot-run.mjs terms with-files.json`. It knows this template, and warns about any other change.
+4. **Read the print:** `node robot-run.mjs terms with-files.json`. It knows this template, and warns about any other change. It also marks each number that is looser than the template's, such as more than 50 ms between samples. That is normal for a flight log: tell the buyer why.
+5. **Leave `price` and `deliverWithinSec` as they are in this file.** They do not count here: the price comes from `api.mjs`, and the time to deliver from `seller.json`.
 
 ## Seller: what you need
 
 The seller steps here need more than a single-file run:
 
-- **a program that stays on while you sell,** `serve.mjs`, Crow's seller adapter;
-- **a public https address** that leads to it, so that the buyer's tool can ask for the offer. Ask whoever runs your website. With no such address you cannot sell files this way yet;
+- **a program that runs while your buyer asks for the offer,** `serve.mjs`, Crow's seller adapter. Agree on a time with the buyer. Once the buyer has the offer you can stop it, because `files.mjs` does the rest;
+- **a public https address** that leads to it for that time, so that the buyer's tool can ask for the offer. Ask whoever runs your website. With no such address you cannot sell files this way yet;
 - **one signing key that stays the same,** because Crow names a seller by its address.
 
 `setup.mjs`, which the single-file page uses, cannot sell files.
+
+**If you already run Crow's seller Worker,** keep it for what it sells, and use the steps here for files, with a key of their own. The Worker that `setup.mjs` makes signs each deal with a new address, which no judge has named. It also keeps its key where `files.mjs` cannot use it, and it cannot fetch files, so it holds a finished file delivery back.
 
 ## Seller: set up the offer
 
@@ -112,7 +116,7 @@ The seller steps here need more than a single-file run:
    ```file api.mjs
    // api.mjs: answers the seller adapter for one run with files. Change the price. It listens on this machine only.
    import { createServer } from 'node:http';
-   const PRICE = '25000000'; // base units: 25.00 tUSDC
+   const PRICE = '5000000'; // base units: 5.00 tUSDC
    const operator = (process.env.HOLDBACK_OPERATORS ?? 'https://api.crow.direct').split(',')[0];
    const token = (await (await fetch(`${operator}/.well-known/holdback.json`)).json()).demo.token.id;
    createServer((req, res) => {
@@ -148,14 +152,14 @@ The seller steps here need more than a single-file run:
 
    Worked: a line `Seller adapter for 0x<your address> serves POST ...`, and one that says the quote route takes a bearer credential. That address is the one to send to Crow under "ask to be named".
 7. **Open it to the buyer.** Let your https address pass `/quote` and `/defaults` to this machine's port 8942, and nothing else. Send the buyer both addresses, the credential, your seller address and your recorder key's fingerprint, the last two by a second channel.
-8. **After the sale,** stop `serve.mjs`, or start it again with a new credential. The old one gives its holder a new offer each time.
+8. **Once the buyer has the offer,** stop `serve.mjs` and close the https address. If you leave it on, start it with a new credential after the sale: the old one gives its holder a new offer each time.
 
 ## Seller: pack, upload, deliver
 
 The terms are public, as `seller.json` sets them: `files.mjs` reads them by the deal's ID. Keep one folder per run, with nothing else in it.
 
 1. **Sign the run:** `node robot-run.mjs sign run.json` writes `delivery.json`. The key signs the run, not the list of files.
-2. **Wait for the buyer to pay.** The adapter's log names the deal's ID when it makes the offer.
+2. **Wait for the buyer to pay.** The adapter's log names the deal's ID when it makes the offer. `curl -s https://api.crow.direct/v1/commitments/<deal ID>` shows `"escrowState":"Held"` once the buyer has paid.
 3. **Check the fit:** `node files.mjs plan <folder> <deal ID>` names every file it will pack. Check that none is private.
 4. **Pack and upload:** `node files.mjs pack <deal ID> <folder> packed --data delivery.json`. For a store somebody else runs, it writes `packed/pieces.txt`, which holds no key. Send that to the store's owner, and run the same command again with `--links links.txt`, the links that come back. For your own bucket, add `--bucket <its https address>` instead. Worked: `Result: accept`, and `Ready`.
 5. **Deliver** before the time it names:
@@ -168,7 +172,11 @@ The terms are public, as `seller.json` sets them: `files.mjs` reads them by the 
 
 ## Buyer: order and pay
 
-Follow https://crow.direct/buy.txt with the seller's two addresses and the scope `'{}'`, and put `CROW_SELLER=0x<the seller address> CROW_QUOTE_CREDENTIAL=<the credential>` before `node`. `answered 401` means that the credential is missing or wrong. Ask for an offer only when you are ready to pay: it holds the one place for file deals until its time to fund ends. Save what step 3 there prints as `offer.json`, and read it with `node robot-run.mjs terms offer.json` before you approve.
+Follow https://crow.direct/buy.txt with the seller's two addresses and the scope `'{}'`, and put `CROW_SELLER=0x<the seller address> CROW_QUOTE_CREDENTIAL=<the credential>` before `node`. `answered 401` means that the credential is missing or wrong. Ask for an offer only when you are ready to pay: you have 10 minutes, and it holds the one place for file deals until its time to fund ends. A second offer then waits behind your first.
+
+To read the terms before that, without an offer, save the seller's `/defaults` address with curl as `defaults.json` and run `node robot-run.mjs terms defaults.json`. Its price line is empty there: ask the seller for the price.
+
+Save what step 3 there prints as `offer.json`, and read it with `node robot-run.mjs terms offer.json` before you approve. Add `> result.json` to the approve command: its result holds the whole delivery, with the key to your files.
 
 ## Buyer: fetch and look
 
@@ -180,4 +188,6 @@ Follow https://crow.direct/buy.txt with the seller's two addresses and the scope
 
 ## If a file is missing
 
-A judge names the missing piece before `deliverBy`, and the seller can still upload it, with no new recording. If it never arrives, the buyer is refunded. If the store does not answer at all, no judge decides, and the deal ends by its terms: the buyer gets the price and the fee back.
+**Before the delivery,** `files.mjs` finds it: `deliver` names the piece and sends nothing. Run `pack` again, then `deliver`. If the time to deliver passes first, the buyer gets the price and the fee back.
+
+**After the delivery,** a judge names the missing piece before `deliverBy`, and the seller can still upload it, with no new recording. The tools do not show that message. If a deal stays `Delivered` for more than a few minutes, either side reads it in `notices`: `curl -s https://api.crow.direct/v1/commitments/<deal ID>`. If the piece never arrives, the buyer gets the price back, and the judge keeps its fee. If the store does not answer at all, no judge decides, and the deal ends by its terms: the buyer gets the price and the fee back.
