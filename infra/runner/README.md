@@ -148,7 +148,7 @@ It prints the commits it will install and asks you to type `yes`. It sends `agen
 
 ### 5. Put the token on the server
 
-- [ ] Run this, paste the token from step 2, save with Ctrl-O then Enter, quit with Ctrl-X:
+- [ ] Run this, paste the token from step 2, save with Ctrl-O then Enter, quit with Ctrl-X. The file holds this one token and nothing else, so the command empties it first:
 
 ```bash
 ssh -t crow@$CROW_RUNNER 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo nano /etc/crow/op-token'
@@ -192,13 +192,19 @@ ssh crow@$CROW_RUNNER sudo journalctl -u crow-slack -f
 
 If @Crow does not answer, the server's copy did not get the message: check that no other copy runs on the bot token, then read the log above.
 
-### 8. Alerts (when the webhook exists)
+### 8. Alerts (first time only)
 
 - [ ] Create an incoming webhook for `#alerts` in the Slack app's settings (Incoming Webhooks → Add New Webhook).
-- [ ] Run this, write one line `CROW_ALERTS_WEBHOOK=https://hooks.slack.com/services/…`, save and quit as in step 5:
+- [ ] Set it on the server. Paste the webhook address at the prompt; it does not show. The command changes only the `CROW_ALERTS_WEBHOOK` line and keeps every other line ("The alert settings", below):
 
 ```bash
-ssh -t crow@$CROW_RUNNER 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
+ssh -t crow@$CROW_RUNNER 'read -rsp "Webhook address: " v && echo && f=/etc/crow/alerts.env && { sudo test -e $f || sudo install -m 600 /dev/null $f; } && sudo sed -i "/^CROW_ALERTS_WEBHOOK=/d" $f && printf "CROW_ALERTS_WEBHOOK=%s\n" "$v" | sudo tee -a $f >/dev/null'
+```
+
+- [ ] **Check:** this prints `root 600` and the names in the file, never a value:
+
+```bash
+ssh crow@$CROW_RUNNER "sudo stat -c '%U %a' /etc/crow/alerts.env && sudo cut -d= -f1 /etc/crow/alerts.env"
 ```
 
 - [ ] **Check:** stop the Slack app for 6 minutes, see `down:` in `#alerts`, start it again, see `back:`:
@@ -211,21 +217,47 @@ ssh crow@$CROW_RUNNER sudo systemctl stop crow-slack
 ssh crow@$CROW_RUNNER sudo systemctl start crow-slack
 ```
 
-- [ ] **Check the live service's alert** without touching the live service. This makes the server read an address on `api2` that does not exist. Within 8 minutes `#alerts` shows `High · the live service is Degraded` with `HTTP 404`:
+- [ ] Run the alert drill (below).
+
+The webhook lives on the server, not in 1Password, so the alarm still works when 1Password access is what broke. Until it exists, alerts go to the heartbeat's log only.
+
+The outside watch, which alerts when the whole server goes quiet, takes two more lines in the same file ("The alert settings", below).
+
+## The alert drill
+
+It checks the live service's alert without touching the live service, and posts two real messages to `#alerts`.
+
+1. Make the server read an address on `api2` that does not exist. Within 8 minutes `#alerts` shows `High · the live service is Degraded` with `HTTP 404`:
 
 ```bash
 ssh crow@$CROW_RUNNER "sudo sed -i 's#api2.crow.direct/.well-known/holdback.json#api2.crow.direct/.well-known/drill#' /etc/crow/heartbeat.json"
 ```
 
-- [ ] Put the address back. Within 6 minutes `#alerts` shows `Info · the live service answers again`:
+2. Put the address back. Within 6 minutes `#alerts` shows `Info · the live service answers again`:
 
 ```bash
 ssh crow@$CROW_RUNNER "sudo sed -i 's#api2.crow.direct/.well-known/drill#api2.crow.direct/.well-known/holdback.json#' /etc/crow/heartbeat.json"
 ```
 
-The webhook lives on the server, not in 1Password, so the alarm still works when 1Password access is what broke. Until it exists, alerts go to the heartbeat's log only.
+## The alert settings
 
-The outside watch, which alerts when the whole server goes quiet, takes two more lines in the same file, `CROW_WATCH_URL` and `CROW_WATCH_TOKEN` (`infra/host/README.md`, "The outside watch"). Add them to the file; the command above replaces it.
+`/etc/crow/alerts.env` (root, mode 0600) holds three lines: the webhook (`CROW_ALERTS_WEBHOOK`) and the outside watch's address and token (`CROW_WATCH_URL`, `CROW_WATCH_TOKEN`). The heartbeat reads it at each run, so a change needs no restart.
+
+**Never empty or replace this file:** each command below changes its own lines and keeps the others. On 2026-12-17 a command that emptied it to set the webhook also dropped the watch lines, and the outside watch reported the server silent for 19 minutes.
+
+**A new webhook:** run the command of step 8, then its check.
+
+**A new beat token.** The token is stored in two places only: this file and the outside watch's own secret. No copy exists anywhere else, by design. So when it is lost, or may have leaked, make a new one and set it on both sides within 10 minutes; until both match, the outside watch hears no beat and then reports the server silent.
+
+1. Make the token and set it on the outside watch, as the maintainers' private runbook for the watch says (`infra/host/README.md`, "The outside watch").
+2. Set the same token on the server. Type the watch's beat address at the first prompt, and paste the token at the second; it does not show:
+
+```bash
+ssh -t crow@$CROW_RUNNER 'read -rp "Beat address: " u && read -rsp "Beat token: " t && echo && f=/etc/crow/alerts.env && { sudo test -e $f || sudo install -m 600 /dev/null $f; } && sudo sed -i "/^CROW_WATCH_/d" $f && printf "CROW_WATCH_URL=%s\nCROW_WATCH_TOKEN=%s\n" "$u" "$t" | sudo tee -a $f >/dev/null'
+```
+
+3. Run the check of step 8: it lists `CROW_ALERTS_WEBHOOK`, `CROW_WATCH_URL` and `CROW_WATCH_TOKEN`.
+4. Clear the clipboard, if the token was in it: `pbcopy </dev/null`.
 
 ## Day to day
 

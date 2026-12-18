@@ -140,7 +140,7 @@ async function saveRecord(d: Deal & { record: () => Promise<unknown> }, ms: numb
   } catch (e) { return no(`its file cannot be written${coded(e)}`); }
 }
 
-const endProcess = () => process.stdout.write('', () => process.stderr.write('', () => process.exit(process.exitCode ?? 0)));
+export const endProcess = () => process.stdout.write('', () => process.stderr.write('', () => process.exit(process.exitCode ?? 0)));
 
 export function keepRecords(say: (line: { record: RecordSaved }) => void, o: { withinMs?: number; end?: () => void } = {}) {
   const saving: Array<Promise<void>> = [];

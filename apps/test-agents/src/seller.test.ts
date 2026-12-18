@@ -209,7 +209,7 @@ describe("Crow's test seller", () => {
     const buyer = await freshBuyer();
     const { token } = await propose(s, buyer, proposalFor(buyer));
     const failed = await statusUntil(s, token, (x) => x.status === 'failed');
-    expect(failed.detail).toMatch(/serve EIP-712 domain .*"chainId":31337.*, not the pinned .*"chainId":11155111/);
+    expect(failed.detail).toMatch(/serve an EIP-712 domain with chain ID 31337 .*, not the pinned .*"chainId":11155111/);
     await s.stop();
   });
 

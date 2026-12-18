@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -319,6 +319,37 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(jsonLines(run.out)).toEqual([expect.objectContaining({ step: 'deliver', ok: true, delivered: [], due: [] })]);
     expect(posts.length).toBe(before);
   }, 60_000);
+
+  it('names a newer release once a day, on standard error, and holds it while a delivered deal can still be judged (crow#1325)', async () => {
+    let reads = 0;
+    const list = createServer((_q, r) => void (reads++, r.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}')));
+    await new Promise<void>((resolve) => list.listen(0, '127.0.0.1', resolve));
+    try {
+      const { at } = await sellerFolder();
+      const pass = (...more: string[]) => node(at, ['deliver', '--folder', at.folder, ...operators(), ...more]);
+      const releases = ['--releases', `http://127.0.0.1:${(list.address() as AddressInfo).port}/releases.json`];
+      const deal = (fallbackBy: string) => writeFileSync(join(at.folder, 'journal.json'), JSON.stringify({ deals: { x: { id: 'x', stage: 'delivered', terms: { timing: { fallbackBy } } } }, quotes: {} }));
+      const notice = (r: Run) => jsonLines(r.err).filter((l) => l.step === 'release');
+      deal('2999-01-01T00:00:00Z');
+      expect(notice(await pass(...releases)), 'the deal comes first').toEqual([]);
+      expect(reads).toBe(1);
+      rmSync(join(at.folder, 'releases.checked'));
+      deal('2026-01-01T00:00:00Z');
+      const told = await pass(...releases);
+      expect(told.code, told.out + told.err).toBe(0);
+      expect(notice(told)).toEqual([expect.objectContaining({ detail: expect.stringContaining("Release 999 of Crow's tools is out") })]);
+      expect(jsonLines(told.out)).toEqual([expect.objectContaining({ step: 'deliver', ok: true })]);
+      expect(notice(await pass(...releases)), 'the same day').toEqual([]);
+      utimesSync(join(at.folder, 'releases.checked'), new Date('2999-01-01'), new Date('2999-01-01'));
+      expect(notice(await pass(...releases)), 'a clock that was ahead hides nothing').toHaveLength(1);
+      rmSync(join(at.folder, 'releases.checked'));
+      for (const off of [['--releases', 'off'], []]) expect(notice(await pass(...off))).toEqual([]);
+      expect(reads).toBe(3);
+    } finally {
+      list.closeAllConnections();
+      list.close();
+    }
+  }, 120_000);
 
   it('refuses a folder that is not a template seller, and a folder another run holds, sending nothing', async () => {
     const at = fresh();

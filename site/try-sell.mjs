@@ -9708,6 +9708,14 @@ function knownPins(o = {}) {
 		...fromEnv ? [fromEnv] : []
 	];
 }
+function servedDomain(d, pins = []) {
+	if (typeof d !== "object" || d === null || Array.isArray(d)) return "a malformed EIP-712 domain";
+	const { chainId, verifyingContract } = d;
+	const chain = Number.isSafeInteger(chainId) && chainId > 0 ? `chain ID ${chainId}` : "a malformed chain ID";
+	const contract = typeof verifyingContract === "string" && /^0x[0-9a-fA-F]{40}$/.test(verifyingContract) ? verifyingContract.toLowerCase() : null;
+	const near = pins.some((p) => p.domain.chainId === chainId && p.domain.verifyingContract.toLowerCase() === contract);
+	return `an EIP-712 domain with ${chain} and ${contract === null ? "a malformed contract address" : `contract ${contract}`}${near ? ", whose name, version or another field is not the pinned one" : ""}`;
+}
 /**
 * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
 * report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
@@ -9715,7 +9723,7 @@ function knownPins(o = {}) {
 */
 function checkServedSettlement(pin, settlement) {
 	const s = settlement ?? null;
-	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? `chain ${printableText(s.chainId, 20)}` : "no settlement";
+	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? /^[1-9][0-9]{0,15}$/.test(typeof s.chainId === "number" || typeof s.chainId === "string" ? String(s.chainId) : "") ? `chain ${String(s.chainId)}` : "a malformed chain ID" : "no settlement";
 	if (!pin.chain) {
 		if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) === 31337) return;
 		throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
@@ -11563,7 +11571,7 @@ async function connect() {
 	}));
 	const pins = knownPins();
 	const pin = pins.find((p) => same(p.domain, found.domain));
-	if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${jcs(found.domain)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(" or ")})`);
+	if (!pin) throw new Refusal(`refusing to sign: the operators serve ${servedDomain(found.domain, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(" or ")})`);
 	checkServedSettlement(pin, found.settlement);
 	if (found.token !== pin.token.id || !found.clubId) throw new Error(`these operators run no ${pin.token.symbol} demo (discovery has no demo.clubId or demo.token ${pin.token.id})`);
 	const role = (r) => {

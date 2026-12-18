@@ -266,7 +266,7 @@ describe('seller adapter: the settlement layer', () => {
         { ...shipped, port: 0, sellerApi: stub.api, journal: join(mkdtempSync(join(tmpdir(), 't321-')), 'journal.json'), log: () => {} },
         { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: served.urls.join(',') },
       );
-      await expect(start).rejects.toThrow(/^the operators serve EIP-712 domain \{"chainId":99999,.*\}, not one pinned in verify\.ts \(/);
+      await expect(start).rejects.toThrow(/^the operators serve an EIP-712 domain with chain ID 99999 and contract 0x[0-9a-f]{40}, not one pinned in verify\.ts \(/);
     } finally {
       await served.close();
     }
@@ -1286,7 +1286,7 @@ describe('seal.ts', () => {
       writeFileSync(terms, '{}');
       const run = await runNode([here('./seal.ts'), terms, terms], { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: served.urls.join(',') });
       expect(run.code).toBe(2);
-      expect(run.err).toMatch(/the operators serve EIP-712 domain \{"chainId":99999,.*\}, not one pinned in verify\.ts/);
+      expect(run.err).toMatch(/the operators serve an EIP-712 domain with chain ID 99999 and contract 0x[0-9a-f]{40}, not one pinned in verify\.ts/);
     } finally {
       await served.close();
     }

@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { readTokenHeader } from './agent.ts';
 import { isMain } from './entry.ts';
 import { help, helpAsked } from './help.ts';
-import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, receiptSigner, typedOf, type Pin } from './verify.ts';
+import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, receiptSigner, servedDomain, typedOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Money = { token: string; amount: string };
@@ -230,7 +230,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   const domain = a.discovery.domain;
   const pin = knownPins({ readOnly: true }).find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...domain, verifyingContract: lc(domain?.verifyingContract) }));
   if (pin?.unpinned) add('domain is pinned', true, `the operator serves EIP-712 domain ${jcs(domain)}, an earlier deployment HOLDBACK_DEPLOYMENT names, which verify.ts does not pin: these results hold only if you trust that file`);
-  else add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
+  else add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves ${servedDomain(domain, knownPins({ readOnly: true }))}, which verify.ts does not pin`);
   const events = a.events;
   const of = (type: string) => events.filter((e) => e.type === type);
   const first = (type: string) => of(type)[0] ?? null;

@@ -68,7 +68,8 @@ describe.skipIf(!ready)(`the public world on a live chain (anvil for Sepolia)${r
     expect(again.nextPass()! - Date.now()).toBeLessThanOrEqual(2000);
     await again.work();
     expect(again.ready()).toBe(true);
-    expect(again.nextPass()).toBeNull();
+    expect(again.nextPass()! - Date.now()).toBeGreaterThan(14 * 60_000);
+    expect(again.nextPass()! - Date.now()).toBeLessThanOrEqual(15 * 60_000);
     expect(errors).toEqual([]);
     expect(again.lastSync()?.applied ?? 0).toBe(0);
 
