@@ -476,6 +476,34 @@ describe('heartbeat: the live service', () => {
     expect((await readNode(a.url)).alerts).toBe(0);
   });
 
+  it('reads the deals World set aside, and names each by its ID only (crow#1387)', async () => {
+    const a = await node();
+    const id = `0x${'Cd'.repeat(32)}`;
+    a.answer.body = JSON.stringify({ ...JSON.parse(discovery()), demo: { build: { commit: A }, judges: { setAside: [{ commitmentId: id, row: `b:${id}`, reason: '<!channel> https://evil.example' }, { commitmentId: 'not an id' }] } } });
+    expect(await readNode(a.url)).toMatchObject({ aside: 2, asideDeals: [id.toLowerCase()] });
+  });
+
+  it('posts at the first check that sees a deal set aside, and once more when none is left (crow#1387)', () => {
+    const cfg = real();
+    const deal = `0x${'cd'.repeat(32)}`;
+    const read = (aside: number) => ['api.crow.direct', 'api2.crow.direct'].map((host) => ({ host, build: A, contract: C1, alerts: 0, lost: [], ...(aside ? { aside, asideDeals: [deal] } : {}) }));
+    let state: Record<string, unknown> = {};
+    const texts: string[] = [];
+    const run = (aside: number, i: number) => {
+      const r = serviceStep(state, read(aside), cfg, T0 + i * cfg.everyMinutes * MIN);
+      for (const p of r.posts) texts.push(p.text);
+      state = r.posts.reduce((st, p) => servicePosted(st, p), r.state);
+    };
+    run(0, 0);
+    run(1, 1);
+    expect(texts).toEqual([expect.stringMatching(/^High · the live service set aside 1 stored deal row it cannot read, and acts on nothing for that deal; every other deal goes on\.\n• deal 0xcd/)]);
+    expect(texts[0]).toMatch(/docs\/world-recovery\.md/);
+    run(1, 2);
+    expect(texts).toHaveLength(1);
+    for (let i = 3; i < 3 + cfg.backChecks; i++) run(0, i);
+    expect(texts[1]).toMatch(/^Info · the live service holds no set-aside deal row since /);
+  });
+
   it('posts at the first check that sees a judge alert, and once more when the alerts are gone', () => {
     const cfg = real();
     const deal = `0x${'ab'.repeat(32)}`;

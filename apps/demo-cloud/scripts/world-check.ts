@@ -11,7 +11,8 @@ const NARROWEST = 250n;
 const MINUTE = 60_000;
 export const STOP_MINUTES = 45;
 
-export type Finding = 'ok' | 'closed' | 'missing' | 'behind' | 'differs' | 'unread';
+export type Finding = 'ok' | 'closed' | 'missing' | 'behind' | 'differs' | 'unread' | 'unfunded';
+const FUNDED_STATES = ['Held', 'Delivered', 'FallbackJudging', 'Escalated'] as const;
 
 export interface CheckedDeal {
   id: Hex;
@@ -39,6 +40,7 @@ const ACTION: Record<Finding, string> = {
   behind: 'the service waits for the delivery: the seller posts the same signed delivery and ciphertext again',
   differs: 'the service shows another state than the contract: wait one minute and check again',
   unread: 'the service did not answer',
+  unfunded: "the service shows the deal funded, but the contract has no deal: the chain took the funding back, and the buyer's money did not move. On Ethereum Sepolia the service does not notice this by itself (crow#1386): ask the buyer to make a new deal",
 };
 
 type Deadline = 'deliverBy' | 'judgeBy' | 'fallbackBy';
@@ -64,7 +66,38 @@ export async function inRanges<T>(from: bigint, to: bigint, read: (from: bigint,
   return out;
 }
 
-export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: readonly string[]; api: string; since: Date }): Promise<WorldCheck> {
+export const RECHECK_MS = 60_000;
+
+export async function lostFundings(onChain: ReadonlySet<string>, service: ReadonlyArray<{ commitmentId: string; escrowState: string }>, stageOf: (id: Hex) => Promise<string>, wait: () => Promise<void> = () => new Promise((ok) => setTimeout(ok, RECHECK_MS))): Promise<Hex[]> {
+  const first: Hex[] = [];
+  for (const v of service) {
+    if (!(FUNDED_STATES as readonly string[]).includes(v.escrowState) || onChain.has(v.commitmentId.toLowerCase())) continue;
+    if ((await stageOf(v.commitmentId as Hex)) === 'None') first.push(v.commitmentId as Hex);
+  }
+  if (first.length === 0) return [];
+  await wait();
+  const lost: Hex[] = [];
+  for (const id of first) if ((await stageOf(id)) === 'None') lost.push(id);
+  return lost;
+}
+
+async function serviceFunded(api: string): Promise<Array<{ commitmentId: string; escrowState: string }>> {
+  const out: Array<{ commitmentId: string; escrowState: string }> = [];
+  for (let cursor: string | null = '', pages = 0; cursor !== null && pages < 200; pages++) {
+    const url = new URL('/v1/commitments', api);
+    for (const s of FUNDED_STATES) url.searchParams.append('escrowState', s);
+    url.searchParams.set('limit', '100');
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`the service answered ${res.status} to its list of funded deals`);
+    const page = (await res.json()) as { items: Array<{ commitmentId: string; escrowState: string }>; nextCursor: string | null };
+    out.push(...page.items);
+    cursor = page.nextCursor;
+  }
+  return out;
+}
+
+export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: readonly string[]; api: string; since: Date; recheckMs?: number }): Promise<WorldCheck> {
   const client = createPublicClient({ transport: fallback(o.rpcUrls.map((u) => http(u, { timeout: 15_000 }))) });
   const chainId = await client.getChainId();
   if (chainId !== o.deployment.chainId) throw new Error(`the RPC serves chain ${chainId}, the deployment record is for chain ${o.deployment.chainId}`);
@@ -102,6 +135,16 @@ export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: reado
     deals.push({ ...deal, funded: new Date(await at(l.blockNumber)).toISOString(), stage, service: view?.escrowState ?? null, finding, deadline: FINAL.has(stage) ? null : await deadlineOf(l.transactionHash, stage) });
   }
 
+  const stageOf = async (id: Hex) => STAGES[((await client.readContract({ address: rules, abi: LIVE_ABIS.rules, functionName: 'dealOf', args: [id], blockNumber: await client.getBlockNumber({ cacheTime: 0 }) })) as { stage: number }).stage] ?? 'unknown';
+  const recheck = () => new Promise<void>((ok) => setTimeout(ok, o.recheckMs ?? RECHECK_MS));
+  for (const id of await lostFundings(new Set(deals.map((d) => d.id.toLowerCase())), await serviceFunded(o.api), stageOf, recheck)) {
+    type Terms = { buyer?: Address; seller?: Address; adjudication?: { adjudicator?: string } };
+    const read = await fetch(new URL(`/v1/commitments/${id}/terms`, o.api)).then((r) => (r.ok ? (r.json() as Promise<Terms & { terms?: Terms }>) : null)).catch(() => null);
+    const terms = { terms: read?.terms ?? read ?? undefined };
+    const view = await fetch(new URL(`/v1/commitments/${id}`, o.api)).then((r) => (r.ok ? (r.json() as Promise<{ escrowState: string }>) : null)).catch(() => null);
+    deals.push({ id, buyer: terms?.terms?.buyer ?? ('unknown' as Address), seller: terms?.terms?.seller ?? ('unknown' as Address), judge: terms?.terms?.adjudication?.adjudicator?.toLowerCase() ?? 'unknown', funded: 'not on chain', stage: 'None', service: view?.escrowState ?? null, finding: 'unfunded', deadline: null });
+  }
+
   const found = await fetch(new URL('/.well-known/holdback.json', o.api)).catch(() => null);
   const served = found?.ok ? ((await found.json()) as { demo?: { adjudicators?: Array<{ address: string }> } }).demo?.adjudicators?.map((a) => a.address.toLowerCase()) : undefined;
   const judges = [...new Set(deals.map((d) => d.judge))];
@@ -112,13 +155,13 @@ export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: reado
 export function printed(r: WorldCheck, now = Date.now()): string {
   const out = [`${r.deals.length} deals were funded since block ${r.from}.`];
   if (r.lostJudges?.length) out.push('', `The judges' keys changed: the service knows no deal of ${r.lostJudges.join(', ')} and does not run that judge. Its stored data was lost. Stop it (docs/world-recovery.md).`);
-  for (const f of ['missing', 'behind', 'differs', 'unread', 'closed', 'ok'] as const) {
+  for (const f of ['unfunded', 'missing', 'behind', 'differs', 'unread', 'closed', 'ok'] as const) {
     const of = r.deals.filter((d) => d.finding === f);
     if (of.length === 0) continue;
     out.push('', `${of.length} ${f}: ${ACTION[f]}`);
     if (f !== 'ok' && f !== 'closed') for (const d of of) out.push(`  ${d.id}  contract ${d.stage}, service ${d.service ?? 'none'}, buyer ${d.buyer}, seller ${d.seller}, funded ${d.funded}`);
   }
-  const open = r.deals.filter((d) => !FINAL.has(d.stage)).sort((a, b) => (a.deadline?.at ?? '').localeCompare(b.deadline?.at ?? ''));
+  const open = r.deals.filter((d) => !FINAL.has(d.stage) && d.finding !== 'unfunded').sort((a, b) => (a.deadline?.at ?? '').localeCompare(b.deadline?.at ?? ''));
   out.push('', open.length === 0 ? 'No deal is open: a stop hurts nobody.' : `${open.length} open, nearest deadline first. A stop of ${STOP_MINUTES} minutes can turn the marked ones into a refund, also when the work is good:`);
   if (!r.complete) out.push('  Deals funded before this check\'s start are not listed. Before a stop, run it with --since all (about 2 minutes).');
   for (const d of open) {

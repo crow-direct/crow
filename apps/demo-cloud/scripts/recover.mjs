@@ -228,13 +228,14 @@ function steps(o, io) {
     },
     async restore() {
       const { undo } = await ask({ action: 'restore', bookmark: o.bookmark });
+      hold({ ...held(), restored: true });
       io.log(`Restoring. To undo it: node apps/demo-cloud/scripts/recover.mjs restore --bookmark ${undo}\nThe Worker's log keeps this bookmark too. Wait 10 s, then run look and compare before you run start.`);
     },
     async start() {
       const { carriedBack } = await ask({ action: 'carry' }).catch((e) => {
         const why = `The second object did not give back the rows the restore carried (${e.message.slice(0, 300)}), so the judges' keys and verdicts and the signed deletions after the restored moment may be missing.`;
         if (!o.anyway) refuse(`${why} Run start again, or add --anyway to start without them.`);
-        io.log(`WARNING: ${why} Starting anyway: a judge that lost a deal's key signs nothing for it and raises an alert, and a deal deleted after the restored moment may show its terms again until its next deletion.`);
+        io.log(`WARNING: ${why} Starting anyway: for a deal funded before the restore, a judge that lost its key signs nothing and raises an alert; a held reject may be judged again; and a deal deleted after the restored moment may show its terms again until its next deletion.`);
         return { carriedBack: 0 };
       });
       if (carriedBack) io.log(`Put back ${carriedBack} rows that the restore would have lost: the judges' keys and verdicts, and the signed deletions.`);
@@ -249,6 +250,12 @@ function steps(o, io) {
         if (!next) refuse(`This step cannot read kept-policies.json at the live commit ${now ?? '(Cloudflare names none)'}, so it cannot check the open deals. Fetch the commit (git fetch origin), or add --anyway.`);
         const dropped = await dropsOpenDeals(next, await keptAt(held().liveCommit), 'Check them by hand, then add --anyway.');
         if (dropped) refuse(`The live code, commit ${now.slice(0, 7)}, could not judge open deals that our judges accepted, so the service stays stopped:\n${dropped}\nCheck out a commit that carries their policies and run code, or add --anyway.`);
+      }
+      if (held().restored) {
+        await ask({ action: 'restored' }).catch((e) => {
+          if (!o.anyway) refuse(`The service could not record when it was restored (${e.message.slice(0, 300)}), so its judges could blame a seller for a key the restore lost. Run start again, or add --anyway.`);
+          io.log(`WARNING: the service could not record when it was restored (${e.message.slice(0, 300)}). Starting anyway.`);
+        });
       }
       await withSecret(['delete', 'RECOVERY_KEY'], 'y\n');
       if (!(await becomes(false))) refuse(`${o.url} still answers "Stopped for recovery" after ${WAIT_SECONDS / 60} minutes. Run start again with --anyway.`);

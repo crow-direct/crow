@@ -144,7 +144,8 @@ export class SettlementAdapter implements AdjudicatorSettlement {
       if (!delivery) continue;
       const releasedKey = task.role === 'primary' ? undefined : released.at(-1);
       const deliveredAt = this.#deliveredAt.get(c.id);
-      out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(deliveredAt ? { deliveredAt } : {}), ...(releasedKey ? { releasedKey } : {}) });
+      const heldAt = 'hold' in s ? s.hold.heldAt : undefined;
+      out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(deliveredAt ? { deliveredAt } : {}), ...(heldAt ? { heldAt } : {}), ...(releasedKey ? { releasedKey } : {}) });
     }
     return out;
   }

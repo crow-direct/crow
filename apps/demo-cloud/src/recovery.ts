@@ -193,6 +193,10 @@ async function act(body: Body | null, state: RecoverableState, now: () => number
     for (let i = 0; i < keys.length; i += 100) await storage.delete(keys.slice(i, i + 100));
     return json(200, { dropped: keys.length });
   }
+  if (body?.action === 'restored') {
+    await storage.put({ rs: { at: now() } });
+    return json(200, { restoredAt: new Date(now()).toISOString() });
+  }
   if (body?.action === 'carry') {
     if (!carry) return json(200, { carriedBack: 0 });
     const carriedBack = await carryBack(storage, await carry.take(), now);
@@ -222,5 +226,5 @@ async function act(body: Body | null, state: RecoverableState, now: () => number
     setTimeout(() => state.abort!('recovery: the object restarts to restore its storage'), RESTART_AFTER_MS);
     return json(202, { restoring: body.bookmark, undo, carried: carry ? rows.length : null });
   }
-  return json(400, { error: '`action` must be `look`, `restore` or `carry`' });
+  return json(400, { error: '`action` must be `look`, `restore`, `carry` or `restored`' });
 }

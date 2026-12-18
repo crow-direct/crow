@@ -144,7 +144,10 @@ export async function readNode(url, send = fetch) {
     const listed = Array.isArray(d.demo?.judges?.lostKeys) ? d.demo.judges.lostKeys : [];
     const alerts = Math.min(listed.length, 99);
     const lost = listed.filter(lostKeyShape).slice(0, LOST_SHOWN).map((k) => ({ deal: k.commitmentId.toLowerCase(), role: k.role, deadline: k.deadline, at: k.at }));
-    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost };
+    const setAside = Array.isArray(d.demo?.judges?.setAside) ? d.demo.judges.setAside : [];
+    const aside = Math.min(setAside.length, 99);
+    const asideDeals = setAside.map((x) => x?.commitmentId).filter((id) => /^0x[0-9a-fA-F]{64}$/.test(String(id))).slice(0, LOST_SHOWN).map((id) => id.toLowerCase());
+    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost, ...(aside ? { aside, asideDeals } : {}) };
   } catch (e) {
     if (e?.name === 'TimeoutError') return { host, why: `no answer in ${DISCOVERY_TIMEOUT_MS / 1000} s` };
     if (e instanceof TooLong) return { host, why: e.message };
@@ -179,7 +182,17 @@ export function serviceStep(state, reads, cfg, now) {
   const alerting = reads.filter((r) => !r.why && r.alerts > 0);
   if (reads.some((r) => !r.why)) see('judges', alerting.length > 0, alerting.map((r) => ({ host: r.host, alerts: r.alerts, lost: r.lost ?? [] })));
 
+  const asideOn = reads.filter((r) => !r.why && r.aside > 0);
+  if (reads.some((r) => !r.why)) see('aside', asideOn.length > 0, asideOn.map((r) => ({ host: r.host, aside: r.aside, deals: r.asideDeals ?? [] })));
+
   const posts = [];
+  const sa = incidents.aside;
+  if (sa && !sa.told && sa.bad >= 1) {
+    const worst = sa.facts.reduce((a, b) => (b.aside > a.aside ? b : a));
+    const more = worst.aside > worst.deals.length ? `\n• and ${worst.aside - worst.deals.length} more, in demo.judges.setAside at https://${worst.host}/.well-known/holdback.json` : '';
+    posts.push({ keys: ['aside'], over: false, text: `High · the live service set aside ${worst.aside} stored deal row${worst.aside === 1 ? '' : 's'} it cannot read, and acts on nothing for ${worst.aside === 1 ? 'that deal' : 'those deals'}; every other deal goes on.\n${worst.deals.map((id) => `• deal ${id}`).join('\n')}${more}\nRestore World to a moment before the damage through the recovery path (docs/world-recovery.md). Meanwhile the settlement contract holds the money and enforces every deadline, and either party can call it directly.` });
+  }
+  if (sa?.told && sa.good >= cfg.backChecks) posts.push({ keys: ['aside'], over: true, at: now, text: `Info · the live service holds no set-aside deal row since ${utc(sa.goodSince)}.` });
   const j = incidents.judges;
   if (j && !j.told && j.bad >= 1) {
     const worst = j.facts.reduce((a, b) => (b.alerts > a.alerts ? b : a));
