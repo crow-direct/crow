@@ -44,7 +44,7 @@ async function checkMatrix(c: VerdictContext, file: string, judge: string, outco
     [['check', file, '--judge', judge, '--work', 'changed.md'], 1, /DOES NOT CHECK OUT/, 'a changed file'],
     [['check', file, '--judge', `0x${'11'.repeat(20)}`, '--work', 'work.md'], 1, /DOES NOT CHECK OUT/, 'another judge'],
     [['check', file, '--work', 'work.md'], 2, /NOT CHECKED/, 'no judge'],
-    [['check', file, '--judge', judge], 0, /NOT CHECKED: WHICH FILE WAS JUDGED/, 'no file'],
+    [['check', file, '--judge', judge], 2, /run it again with --work/, 'no file'],
   ];
   for (const [args, code, says, what] of rows) {
     const r = await third.run(args, 60_000);
