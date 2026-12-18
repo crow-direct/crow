@@ -331,8 +331,8 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
   }, 300_000);
 
-  const throughRecovery = async (point: History) => {
-    const rows = await carriedRows(storage);
+  const throughRecovery = async (point: History, restoredAgoMs = 0) => {
+    const rows = (await carriedRows(storage)).map(([k, v]): [string, unknown] => (k === 'rs' ? [k, { at: (v as { at: number }).at - restoredAgoMs }] : [k, v]));
     const next = await point.at();
     await carryBack(next, rows);
     await restore(next);
@@ -347,7 +347,10 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     return r.status === 200 ? r.body.items : [];
   };
 
-  it('crow#1373, through the recovery path: World goes back to "funded" after the deal is released; it keeps the deal until the seller posts the same delivery, and the buyer opens the exact work', async () => {
+  it.each([
+    ['restored just now', 0],
+    ['restored 31 minutes before start', 31 * 60_000],
+  ])('crow#1373, through the recovery path (%s): World goes back to "funded" after the deal is released; it keeps the deal until the seller posts the same delivery, 20 s after the service is back for a restore long before, and the buyer opens the exact work', async (_name, restoredAgoMs) => {
     const x = await offered();
     await fund(x);
     const point = await storage.at();
@@ -356,7 +359,8 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await x.buyer.earlyAccept(x.terms, signed.body);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
 
-    await throughRecovery(point);
+    await throughRecovery(point, restoredAgoMs);
+    if (restoredAgoMs) await sleep(20_000);
     const posts: string[] = [];
     for (const end = Date.now() + 90_000; Date.now() < end; await sleep(1000)) {
       const view = await get(`/v1/commitments/${x.id}`);

@@ -5,6 +5,7 @@ import { Agent } from '../../../examples/agent.ts';
 import { MemoryStorage } from './storage.js';
 import { carryBack } from './recovery.js';
 import worker, { World, type Env } from './worker.js';
+import { repostWaitOpen } from './world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -237,6 +238,28 @@ describe('stopping the service and restoring its stored data', () => {
     expect(await s.storage.get('rs')).toEqual({ at: restoredAt });
     await ask({ action: 'restored', at: new Date(restoredAt - 5_000).toISOString() });
     expect(await s.storage.get('rs')).toEqual({ at: restoredAt });
+
+    const opened = Date.now();
+    s.deploy({});
+    expect(await start()).toBeDefined();
+    expect(await s.storage.get('rs')).toEqual({ at: restoredAt, openedAt: opened });
+    vi.setSystemTime(opened + 60_000);
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'look' });
+    s.deploy({});
+    await start();
+    expect(await s.storage.get('rs')).toEqual({ at: restoredAt, openedAt: opened });
+  });
+
+  it.each([
+    ['20 s after the first open, the restore 31 minutes before it', 'Released', 20_000, true],
+    ['29 minutes after the first open', 'Released', 29 * 60_000, true],
+    ['30 minutes after the first open', 'Released', 30 * 60_000, false],
+    ['a refunded deal', 'Refunded', 20_000, false],
+  ])('the wait for a re-posted delivery counts from World\'s first open after a restore, not the restore (review of crow#1413): %s', (_name, final, sinceOpen, open) => {
+    const firstOpen = Date.parse('2026-12-18T07:00:00Z');
+    expect(repostWaitOpen(final, firstOpen, firstOpen + sinceOpen)).toBe(open);
+    expect(repostWaitOpen(final, null, firstOpen + sinceOpen)).toBe(false);
   });
 
   it('the carry object answers only with the key, like every recovery action', async () => {
