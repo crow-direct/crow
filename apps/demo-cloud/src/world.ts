@@ -262,6 +262,10 @@ function setAsideResponse(id: string, why: string): Response {
 }
 const ownHeaders = (): Record<string, string> => ({ 'request-id': crypto.randomUUID(), 'holdback-schema-version': SCHEMA_VERSION });
 
+export function repostWaitOpen(final: string | undefined, reopenedAt: number | null, now: number): boolean {
+  return !!final && final !== 'Refunded' && reopenedAt !== null && now < reopenedAt + RE_POST_GRACE_MS;
+}
+
 class PagedLog<T> {
   static readonly PAGE = 64;
   private constructor(
@@ -758,6 +762,8 @@ export class PublicWorld {
       ...(o.live ? {} : { profile: meta.profile ?? 'full' }),
     };
     let replaced: Array<{ from: number; to: number; at: string }> = [];
+    const restored = await storage.get<{ at: number; openedAt?: number }>('rs');
+    if (restored && restored.openedAt === undefined) await storage.put({ rs: { ...restored, openedAt: now() } });
     let damaged = new Map<Hex32, string>();
     let chain: SimChain | EvmSettlement;
     let journalLength = 0;
@@ -765,7 +771,7 @@ export class PublicWorld {
     if (o.live) {
       const stored = [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const);
       const setAside = damagedBooks(stored);
-      for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It serves nothing for that deal until the same signed offer is posted again; the row stays in storage`));
+      for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It answers 503 to every request about that deal, sends none of its timeouts, and leaves the row in storage; restore World to a moment before the damage to bring the deal back (docs/world-recovery.md)`));
       const books = await withoutDeletedTerms(storage, stored.filter(([id]) => !setAside.has(id)));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
       const issued = await storage.get<{ next: number; at: number }>('eh');
@@ -791,7 +797,7 @@ export class PublicWorld {
         ...(o.onError ? { onError: o.onError } : {}),
       });
       const refusals = new Map<Hex32, number>();
-      live = { restoredAt: (await storage.get<{ at: number }>('rs'))?.at ?? null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals, turns: { taken: 0, by: new Map() }, openedAt: now() };
+      live = { restoredAt: restored?.at ?? null, reopenedAt: restored ? (restored.openedAt ?? now()) : null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals, turns: { taken: 0, by: new Map() }, openedAt: now() };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -1538,8 +1544,7 @@ export class PublicWorld {
   }
 
   private waitsForRepost(id: Hex32, final: string | undefined, now: number): boolean {
-    const restoredAt = this.live?.restoredAt;
-    if (!final || final === 'Refunded' || restoredAt == null || now >= restoredAt + RE_POST_GRACE_MS) return false;
+    if (!repostWaitOpen(final, this.live?.reopenedAt ?? null, now)) return false;
     return !this.retirement.has(id) && this.live!.evm.waitsForDelivery(id);
   }
 
@@ -1717,6 +1722,7 @@ async function registerOwn(
 }
 
 interface LiveWorld {
+  reopenedAt: number | null;
   restoredAt: number | null;
   settlement: LiveSettlement;
   evm: EvmSettlement;

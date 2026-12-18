@@ -228,7 +228,7 @@ function steps(o, io) {
     },
     async restore() {
       const { undo } = await ask({ action: 'restore', bookmark: o.bookmark });
-      hold({ ...held(), restored: true });
+      hold({ ...held(), restored: true, restoredAt: new Date().toISOString() });
       io.log(`Restoring. To undo it: node apps/demo-cloud/scripts/recover.mjs restore --bookmark ${undo}\nThe Worker's log keeps this bookmark too. Wait 10 s, then run look and compare before you run start.`);
     },
     async start() {
@@ -252,7 +252,7 @@ function steps(o, io) {
         if (dropped) refuse(`The live code, commit ${now.slice(0, 7)}, could not judge open deals that our judges accepted, so the service stays stopped:\n${dropped}\nCheck out a commit that carries their policies and run code, or add --anyway.`);
       }
       if (held().restored) {
-        await ask({ action: 'restored' }).catch((e) => {
+        await ask({ action: 'restored', at: held().restoredAt }).catch((e) => {
           if (!o.anyway) refuse(`The service could not record when it was restored (${e.message.slice(0, 300)}), so its judges could blame a seller for a key the restore lost. Run start again, or add --anyway.`);
           io.log(`WARNING: the service could not record when it was restored (${e.message.slice(0, 300)}). Starting anyway.`);
         });

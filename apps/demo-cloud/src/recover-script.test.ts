@@ -92,6 +92,7 @@ class Cloudflare {
   carryFails = false;
   restoredFails = false;
   restoredCalls = 0;
+  restoredAt: string | undefined;
   fetch = async (url: URL, init?: { headers?: Record<string, string>; body?: string }): Promise<Response> => {
     const { key } = this.current;
     if (url.pathname === '/recovery') {
@@ -101,6 +102,7 @@ class Cloudflare {
       if (action === 'carry' && this.carryFails) return Response.json({ error: 'the storage refused: carry object unavailable' }, { status: 502 });
       if (action === 'restored') {
         this.restoredCalls++;
+        this.restoredAt = JSON.parse(init.body!).at;
         return this.restoredFails ? Response.json({ error: 'the storage refused' }, { status: 502 }) : Response.json({ restoredAt: '2026-12-18T05:00:00.000Z' });
       }
       return Response.json(action === 'look' ? { now: 'b', stored: this.stored } : action === 'carry' ? { carriedBack: 0 } : { undo: 'undo-bookmark' });
@@ -241,6 +243,7 @@ describe('recover.mjs against a stand-in for Cloudflare versions', () => {
     const before = cf.restoredCalls;
     expect(await run('start')).toBe(0);
     expect(cf.restoredCalls).toBe(before + 1);
+    expect(Date.parse(cf.restoredAt!)).toBeLessThanOrEqual(Date.now());
   });
 
   it('start checks the open deals again against the live code, as they are after a restore', async () => {
