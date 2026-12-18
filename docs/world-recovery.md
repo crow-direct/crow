@@ -13,10 +13,10 @@ Run every command from a checkout of `main` with `pnpm install` and `pnpm build`
 ### 1. Notice, and see whom a stop hurts
 
 ```bash
-node apps/demo-cloud/scripts/world-check.ts --since 2026-12-10T00:00:00Z
+node apps/demo-cloud/scripts/world-check.ts --since all
 ```
 
-It only reads. It compares every deal funded since that time with what the service shows. Take a time before the oldest open deal. It exits 0 when all agree, 1 when something differs, and 3 when it could not finish, which says nothing about the deals.
+It only reads. It compares every deal funded since the contracts' deployment with what the service shows; that took 2 min 8 s on 2026-12-17. To look only at recent deals, give a time instead of `all`, such as `--since 2026-12-10T00:00:00Z`. It exits 0 when all agree, 1 when something differs, and 3 when it could not finish, which says nothing about the deals.
 
 | You see | It means |
 | --- | --- |
@@ -26,7 +26,7 @@ It only reads. It compares every deal funded since that time with what the servi
 | Deals are `behind` | Nothing else is lost. The seller posts the delivery again (step 6) |
 | Deals `differ` for more than 5 minutes | The sync is stuck. Read the log first; a restore does not help when the RPC node is the cause |
 
-**Then read its last list: the open deals, nearest deadline first.** A `!` marks a deal whose last deadline falls within 45 minutes. A stop can turn it into a refund although the work is good, because no judge runs and a seller cannot deliver through Crow.
+**Then read its last list: the open deals, nearest deadline first.** A `!` marks a deal whose next deadline falls within 45 minutes: `deliverBy` for a held deal, the primary's `judgeBy` for a delivered one, then `fallbackBy`. A stop can turn it into a refund although the work is good, because no judge runs and a seller cannot deliver through Crow.
 
 - World still works for that deal: wait until it is closed, if the damage is not spreading.
 - It does not, or the damage spreads: stop now, and write to both parties first (step 6). The seller can deliver to the contract, and the buyer can accept there.
@@ -43,17 +43,23 @@ gh workflow disable deploy.yml
 gh run list --workflow deploy.yml --limit 5
 ```
 
-2. Stop the service. The command refuses while a deploy runs:
+2. **If a rollback came first,** by hand or by the deploy script, check out the commit that is live now. Ask Cloudflare, not the service: right after a rollback World still names the old commit for up to 60 s, or 300 s after a rollback without the flag. `stop` then uploads that same code together with the key, in one step. It never puts the rolled-back code live again, and it refuses another checkout or a tree with uncommitted changes:
+
+```bash
+git switch --detach $(node apps/demo-cloud/scripts/recover.mjs live) && pnpm install && pnpm build
+```
+
+3. Stop the service. The command refuses while a deploy runs:
 
 ```bash
 node apps/demo-cloud/scripts/recover.mjs stop
 ```
 
-Both operators now answer 503 with "Stopped for recovery". No judge, timeout or deletion runs. The command sets the Worker secret `RECOVERY_KEY` and keeps a copy in your home folder, readable only by you. Work on from the same machine.
+Both operators now answer 503 with "Stopped for recovery". No judge, timeout or deletion runs. The command sets the Worker secret `RECOVERY_KEY` and keeps a copy in your home folder, readable only by you. After a rollback it passes the key to Wrangler in a temporary file, readable only by you; if the command is cut off, the next run deletes that file. Work on from the same machine.
 
-**Never roll back while the service is stopped.** Each Worker version carries its own secrets, so a rollback goes to a version without `RECOVERY_KEY`, and the service starts on the damaged data.
+**Never roll back while the service is stopped.** Each Worker version carries its own secrets, so a rollback goes to a version without `RECOVERY_KEY`, and the service starts on the damaged data, within 60 s.
 
-3. **If a deploy caused the damage,** replace its code now, or it damages the restored data again. Check out the last good commit that has `apps/demo-cloud/src/recovery.ts`, then upload it. The service stays stopped:
+4. **If a deploy caused the damage and nobody rolled it back,** replace its code now, or it damages the restored data again. Check out the last good commit that has `apps/demo-cloud/src/recovery.ts`, then upload it. The service stays stopped:
 
 ```bash
 git switch --detach <good commit> && pnpm install && pnpm build
@@ -63,7 +69,7 @@ git switch --detach <good commit> && pnpm install && pnpm build
 node apps/demo-cloud/scripts/recover.mjs code
 ```
 
-Someone already rolled back, or the deploy script did? That is fine. `stop` still works, says so, and `start` then waits until you have run `code`.
+`code` first checks that this commit can judge every open deal our judges accepted, from the stopped service's own data, as the deploy's deal guard does. It refuses an older commit that dropped a policy one of them uses, and names the deals. Pick a later good commit, or add `--anyway` only when you accept that those deals go to their fallback or their refund.
 
 ### 3. Choose the moment
 
@@ -111,7 +117,7 @@ node apps/demo-cloud/scripts/recover.mjs look
 node apps/demo-cloud/scripts/recover.mjs start
 ```
 
-It refuses when the stored data is gone, is a simulation or cannot be read, and when the bad code may still be there.
+It refuses when the stored data is gone, is a simulation or cannot be read, and when the bad code may still be there. It also checks again that the code live now can judge every open deal our judges accepted, as they are after the restore: `code` ran before the restore, and after a total loss it saw no deals at all.
 
 The sync then reads the chain from the restored moment. Measured on the public RPC nodes: 0.1 s for 1 day, 17 s for 7 days, 203 s for 25 days. Wait 5 minutes, then run step 1's command again and check that:
 
@@ -203,7 +209,8 @@ Read in Cloudflare's documentation on 2026-12-17 ([SQLite storage API](https://d
 - **Only the object's own code can do it.** The dashboard, Wrangler and `cf` have no command for a Durable Object. `wrangler d1 time-travel` is for D1 databases only. That is why World has a recovery path.
 - The documentation does not say whether the history outlives `deleteAll()`, or what happens to the object's alarm. **It does:** on 2026-12-17 a restore after `deleteAll()` brought back the old world, its judges and its data (measured on the rehearsal Worker). It does not say that the history outlives the deletion of the class or the Worker: treat that as final.
 - **A new version reaches a busy object late.** Since 2026-10-30 an active object may keep its old code for up to 300 s ([code updates](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)). `recover.mjs` asks for the change at once, with `--durable-objects-code-update-mode immediate`. Measured on 2026-12-17: a stop or start with plain `wrangler secret put` took about 5 minutes, with `immediate` 9 to 16 s.
-- **A secret belongs to a version.** `wrangler versions secret put` copies the newest uploaded version, not the live one. Measured on 2026-12-17: after a rollback, plain `wrangler secret put` is refused (error 10215), while `recover.mjs stop` works and marks the code as suspect; a rollback while stopped started the service again about 300 s later.
+- **A secret belongs to a version.** `wrangler versions secret put` copies the newest uploaded version, not the live one. Measured on 2026-12-17: after a rollback, plain `wrangler secret put` is refused (error 10215), and a rollback while stopped started the service again about 300 s later. So after a rollback, `recover.mjs stop` uploads the checked-out live commit with the key in one version (`wrangler deploy --secrets-file`), instead of copying the newest one, which is the rolled-back code.
+- **`holdback-op1` takes up to 60 s for a new version,** not Cloudflare's default 300 s (`code_update_strategy` in `wrangler.op1.jsonc`), and so do the deploy scripts' rollbacks (`scripts/deploy-lib.mjs`). `recover.mjs` still asks for `immediate`.
 
 **The recovery path** (`apps/demo-cloud/src/recovery.ts`) exists only while the Worker secret `RECOVERY_KEY` is set. Without it, `/recovery` is an unknown route. Setting the secret takes the same Cloudflare access that a deploy takes, so the path gives nobody a new power. It never opens World, so it also works when the stored data is too damaged to open.
 

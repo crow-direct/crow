@@ -139,10 +139,10 @@ So any open deal no longer blocks a deploy: only a deploy that drops what an ope
 **A deploy that changes the screen version needs no wait for open deals** (ADR-0036, built by T-377): the build keeps each released screen version in `apps/adjudicator/src/kept-policies.json`, and the deal guard above refuses a build that drops one an open deal needs. A new default screen still ships in two deploys.
 
 **To roll back by hand**, use the rollback targets the line names, both operators together:
-- `pnpm exec wrangler rollback <holdback-op1 target> --name holdback-op1`
-- `pnpm exec wrangler rollback <holdback-op2 target> --name holdback-op2`
+- `pnpm exec wrangler rollback <holdback-op1 target> --name holdback-op1 --durable-objects-code-update-mode deferred 60s`
+- `pnpm exec wrangler rollback <holdback-op2 target> --name holdback-op2 --durable-objects-code-update-mode deferred 60s`
 
-A rollback brings back code, not data. When the operators' stored data is lost or damaged, follow `docs/world-recovery.md`.
+**A new version reaches World within 60 s** (`code_update_strategy` in `wrangler.op1.jsonc`; Cloudflare's default is 300 s): an active World finishes what it is doing for at most 60 s, then restarts on the new code. Rollbacks by the scripts take the same 60 s. A rollback brings back code, not data. When the operators' stored data is lost or damaged, follow `docs/world-recovery.md`.
 
 **Crow's test seller, the first deploy** (D47; Rafa's go-ahead first). Done on 2026-11-04. Since T-313 the script reads the live version before it uploads, so a Worker that was never deployed takes its first upload from `pnpm exec wrangler deploy --config apps/test-agents/wrangler.jsonc` by hand; every later deploy uses the script. The site's one command buys from the test seller, so the seller goes live before the site that names it:
 
@@ -211,7 +211,7 @@ The site is set in ABC Areal, which Dinamo gives away for free. Its terms forbid
 
 **What stays manual:** contract deploys and a new world (`docs/redeploy-contracts.md`), the hosted sellers, the approve page and early-access sign-ups (both on `scripts/deploy-worker.mjs`, not yet in the plan), and the two servers ("Machines"). Each keeps Rafa's go-ahead.
 
-**To roll back by hand,** read the rollback targets from the run's record lines, then run `pnpm exec wrangler rollback <target> --name <worker>` for each Worker it changed, both operators together, as in "Deploy" above. Pause the workflow first, or the next CI pass on main deploys again.
+**To roll back by hand,** read the rollback targets from the run's record lines, then run `pnpm exec wrangler rollback <target> --name <worker> --durable-objects-code-update-mode deferred 60s` for each Worker it changed, both operators together, as in "Deploy" above. Pause the workflow first, or the next CI pass on main deploys again.
 
 ## Security headers (T-451, T-462)
 

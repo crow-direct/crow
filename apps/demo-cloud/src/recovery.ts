@@ -26,7 +26,14 @@ export interface Stored {
   deletionRecords: number;
   openRelayerRows: number;
   cursorBlock: string | null;
+  guard: {
+    registrations: Array<{ address: string; policy: unknown; registryHash: string | undefined }>;
+    deals: Array<{ id: string; state: string; policyHash: string | undefined; registryHash: string | undefined; primary: string | undefined }>;
+  };
 }
+
+type StoredBook = { state?: { kind?: string; terms?: { adjudication?: { adjudicator?: string; policyHash?: string; registryHash?: string } } }; behind?: { stage?: string } } | null;
+type StoredRegistration = { record?: { address?: string; policy?: unknown; registry?: { hash?: string } } } | null;
 
 const digest = (s: string) => sha256(new TextEncoder().encode(s));
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -40,17 +47,23 @@ function stopped(): Response {
 
 export async function storedNow(storage: WorldStorage): Promise<Stored> {
   const meta = await storage.get<{ start: string; settlement?: string; rules?: string }>('meta');
-  const books = [...(await storage.list<{ state?: { kind?: string }; behind?: { stage?: string } } | null>({ prefix: 'b:' }))].map(([k, b]) => ({ id: k.slice(2), state: b?.behind?.stage ?? b?.state?.kind }));
+  const books = [...(await storage.list<StoredBook>({ prefix: 'b:' }))].map(([k, b]) => ({ id: k.slice(2), state: b?.behind?.stage ?? b?.state?.kind, adjudication: b?.state?.terms?.adjudication }));
+  const open = books.filter((b) => b.state !== undefined && !FINAL.has(b.state));
+  const registrations = [...(await storage.list<StoredRegistration>({ prefix: 'ar:' })).values()].flatMap((r) => (r?.record?.address ? [{ address: r.record.address.toLowerCase(), policy: r.record.policy, registryHash: r.record.registry?.hash }] : []));
   return {
     meta: meta ? { start: meta.start, settlement: meta.settlement ?? 'sim', rules: meta.rules ?? null } : null,
     deals: {
       total: books.length,
-      open: books.flatMap((b) => (b.state === undefined || FINAL.has(b.state) ? [] : [{ id: b.id, state: b.state }])),
+      open: open.map((b) => ({ id: b.id, state: b.state! })),
       unreadable: books.filter((b) => b.state === undefined).map((b) => b.id),
     },
     deletionRecords: (await storage.list({ prefix: 'dl:' })).size,
     openRelayerRows: (await storage.list({ prefix: 'lane:' })).size,
     cursorBlock: (await storage.get<{ block: string }>('cursor'))?.block ?? null,
+    guard: {
+      registrations,
+      deals: open.map((b) => ({ id: b.id, state: b.state!, policyHash: b.adjudication?.policyHash, registryHash: b.adjudication?.registryHash, primary: b.adjudication?.adjudicator?.toLowerCase() })),
+    },
   };
 }
 

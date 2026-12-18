@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { checkout, dealGuard, finishDeploy, liveVersion, recordLine, rollback, sh, stoppedForRecovery, waitForCommit, worldAfterRollback } from '../../../scripts/deploy-lib.mjs';
+import { checkout, dealGuard, finishDeploy, liveVersion, recordLine, rollback, ROLLBACK_CODE_UPDATE, sh, stoppedForRecovery, waitForCommit, worldAfterRollback } from '../../../scripts/deploy-lib.mjs';
 
 const NODES = ['https://api.crow.direct', 'https://api2.crow.direct'];
 const WORKERS = [
@@ -80,7 +80,7 @@ try {
     if (now === w.before) continue;
     w.version ??= now ?? 'unknown';
     w.rolledBack = await rollback(w.name, w.before, 'pnpm demo-cloud:deploy failed a check');
-    if (!w.rolledBack) console.error(`ROLLBACK FAILED for ${w.name}. Run: pnpm exec wrangler rollback ${w.before} --name ${w.name}`);
+    if (!w.rolledBack) console.error(`ROLLBACK FAILED for ${w.name}. Run: pnpm exec wrangler rollback ${w.before} --name ${w.name} ${ROLLBACK_CODE_UPDATE.join(' ')}`);
   }
   world = await worldAfterRollback({ workers: WORKERS, worldWorker: WORKERS[0].name, before: guard?.liveCommit, nodes: NODES, ceilingMs: ROLLBACK_COMMIT_TIMEOUT_MS });
 }

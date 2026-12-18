@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkout, finishDeploy, liveVersion, recordLine, rollback, sh } from '../scripts/deploy-lib.mjs';
+import { checkout, finishDeploy, liveVersion, recordLine, rollback, ROLLBACK_CODE_UPDATE, sh } from '../scripts/deploy-lib.mjs';
 import { SITE_URL, TRY_URL, trySha256 } from './build.mjs';
 import { ARRANGED_FLAG, CERTIFIED_FILE, CERTIFIED_URL, certifiedDigest, gitSigningKey, releaseSteps, signatureOwed } from './certified.mjs';
 
@@ -86,7 +86,7 @@ export async function deploy({ args, sh, probe, clean, built, signedList, signin
     if (uploaded && current !== before) {
       version ??= current ?? 'unknown';
       rolledBack = await rollback(WORKER, before, `${COMMAND} failed a check`, sh);
-      if (!rolledBack) error(`ROLLBACK FAILED for ${WORKER}. Run: pnpm exec wrangler rollback ${before} --name ${WORKER}`);
+      if (!rolledBack) error(`ROLLBACK FAILED for ${WORKER}. Run: pnpm exec wrangler rollback ${before} --name ${WORKER} ${ROLLBACK_CODE_UPDATE.join(' ')}`);
     }
   }
 

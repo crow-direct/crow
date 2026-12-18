@@ -29,6 +29,7 @@ export interface WorldCheck {
   from: string;
   deals: CheckedDeal[];
   lostJudges: string[] | null;
+  complete: boolean;
 }
 
 const ACTION: Record<Finding, string> = {
@@ -39,6 +40,13 @@ const ACTION: Record<Finding, string> = {
   differs: 'the service shows another state than the contract: wait one minute and check again',
   unread: 'the service did not answer',
 };
+
+type Deadline = 'deliverBy' | 'judgeBy' | 'fallbackBy';
+
+export function nextDeadline(stage: string, at: (name: Deadline) => number, now: number): Deadline {
+  const names: Deadline[] = stage === 'Held' ? ['deliverBy'] : stage === 'Delivered' ? ['judgeBy', 'fallbackBy'] : ['fallbackBy'];
+  return names.find((n) => at(n) > now) ?? names.at(-1)!;
+}
 
 export async function inRanges<T>(from: bigint, to: bigint, read: (from: bigint, to: bigint) => Promise<T[]>): Promise<T[]> {
   const out: T[] = [];
@@ -74,9 +82,10 @@ export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: reado
   const deadlineOf = async (tx: Hex, stage: string): Promise<CheckedDeal['deadline']> => {
     const { to, input } = await client.getTransaction({ hash: tx });
     const chain = { deployment: { rules, multicall: o.deployment.multicall, token: o.deployment.token.address } as unknown as Deployment, abis: LIVE_ABIS };
-    const timing = (rulesCalls(chain, { to, input })?.find((c) => c.fn === 'agreeAndFund')?.args[0] as { timing: Record<'deliverBy' | 'fallbackBy', bigint | number> } | undefined)?.timing;
-    const name = stage === 'Held' ? 'deliverBy' : 'fallbackBy';
-    return timing && stage !== 'Escalated' ? { name, at: new Date(Number(timing[name]) * 1000).toISOString() } : null;
+    const timing = (rulesCalls(chain, { to, input })?.find((c) => c.fn === 'agreeAndFund')?.args[0] as { timing: Record<Deadline, bigint | number> } | undefined)?.timing;
+    if (!timing || stage === 'Escalated') return null;
+    const name = nextDeadline(stage, (n) => Number(timing[n]) * 1000, Number(head.timestamp) * 1000);
+    return { name, at: new Date(Number(timing[name]) * 1000).toISOString() };
   };
 
   const deals: CheckedDeal[] = [];
@@ -97,7 +106,7 @@ export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: reado
   const served = found?.ok ? ((await found.json()) as { demo?: { adjudicators?: Array<{ address: string }> } }).demo?.adjudicators?.map((a) => a.address.toLowerCase()) : undefined;
   const judges = [...new Set(deals.map((d) => d.judge))];
   const lostJudges = served ? judges.filter((j) => !served.includes(j) && deals.filter((d) => d.judge === j).every((d) => unknown.has(d.id))) : null;
-  return { from: low.toString(), deals, lostJudges };
+  return { from: low.toString(), deals, lostJudges, complete: low === BigInt(o.deployment.fromBlock) };
 }
 
 export function printed(r: WorldCheck, now = Date.now()): string {
@@ -111,6 +120,7 @@ export function printed(r: WorldCheck, now = Date.now()): string {
   }
   const open = r.deals.filter((d) => !FINAL.has(d.stage)).sort((a, b) => (a.deadline?.at ?? '').localeCompare(b.deadline?.at ?? ''));
   out.push('', open.length === 0 ? 'No deal is open: a stop hurts nobody.' : `${open.length} open, nearest deadline first. A stop of ${STOP_MINUTES} minutes can turn the marked ones into a refund, also when the work is good:`);
+  if (!r.complete) out.push('  Deals funded before this check\'s start are not listed. Before a stop, run it with --since all (about 2 minutes).');
   for (const d of open) {
     const left = d.deadline ? Math.floor((Date.parse(d.deadline.at) - now) / MINUTE) : null;
     out.push(`  ${left === null || left < STOP_MINUTES ? '!' : ' '} ${d.id}  ${d.stage}, ${d.deadline ? `${d.deadline.name} ${d.deadline.at} (${left} minutes)` : 'the appeal deadline is in the deal\'s state'}`);
@@ -123,9 +133,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const i = process.argv.indexOf(`--${name}`);
     return i === -1 ? fallback : (process.argv[i + 1] ?? '');
   };
-  const since = new Date(flag('since', new Date(Date.now() - 7 * 86_400_000).toISOString()));
+  const given = flag('since', new Date(Date.now() - 7 * 86_400_000).toISOString());
+  const since = given === 'all' ? new Date(0) : new Date(given);
   if (Number.isNaN(since.getTime())) {
-    console.error('usage: node apps/demo-cloud/scripts/world-check.ts [--since 2026-12-10T00:00:00Z] [--api <origin>] [--deployment <file>] [--rpc <url>]\nexit codes: 0 all agree, 1 something differs, 2 wrong usage, 3 the check could not finish');
+    console.error('usage: node apps/demo-cloud/scripts/world-check.ts [--since 2026-12-10T00:00:00Z | --since all] [--api <origin>] [--deployment <file>] [--rpc <url>]\nexit codes: 0 all agree, 1 something differs, 2 wrong usage, 3 the check could not finish');
     process.exit(2);
   }
   try {
