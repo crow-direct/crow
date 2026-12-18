@@ -194,7 +194,7 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     await exactlyOnce(b, s, id, { paid, sent });
   }, 300_000);
 
-  it('case 4, crow#1373: the operators are restored to before a delivery after the deal was paid: the adapter posts the same delivery again, so the buyer opens the work, and nothing is paid again', async () => {
+  it('case 4, crow#1373: the operators are restored to before a delivery after the deal was paid: the adapter posts the same delivery again, and nothing is paid again (that the operators take it and the buyer opens the work is crow#1367)', async () => {
     const s = await seller();
     const r = await start(s);
     const b = await buyer();
@@ -203,13 +203,14 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     const paid = await balance(s.address);
     await untilBoth(b, id, ['Released'], 120_000);
     const sent = await sends();
+    const posts = () => r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && /\/deliveries$/.test(x.path) && x.body !== undefined);
+    await until('the adapter to record the end', () => r.deal(id)?.outcome === 'Released', 60_000);
+    const before = posts().length;
     await demo.pause();
     await reopen(point);
     await untilBoth(b, id, ['Released'], 60_000);
-    await until('the adapter to post its delivery again', () => r.lines.some((l) => l.includes(`${id} the deal is Released, and the operators hold no readable record of its delivery`)), 60_000);
-    const opened = JSON.parse(await b.openDelivery(id));
-    expect(opened).toMatchObject({ target: SCOPE.target });
-    await until('the end to be recorded', () => r.deal(id)?.outcome === 'Released', 60_000);
+    await until('the adapter to post its delivery again', () => posts().length > before, 60_000);
+    expect(JSON.parse(posts().at(-1)!.body!), 'the same signed delivery, byte for byte').toEqual(JSON.parse(posts()[0]!.body!));
     expect((await balance(s.address)) - paid).toBe(BigInt(PRICE));
     expect(await sends()).toBe(sent);
     expect(stub.runs().filter((x) => x.key === id)).toHaveLength(1);
