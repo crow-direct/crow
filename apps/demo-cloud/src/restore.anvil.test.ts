@@ -354,12 +354,14 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     const x = await offered();
     await fund(x);
     const point = await storage.at();
+    if (restoredAgoMs) await point.delete(['rs']);
     await demo.pause();
     const { signed, ciphertext } = await deliver(x);
     await x.buyer.earlyAccept(x.terms, signed.body);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
 
     await throughRecovery(point, restoredAgoMs);
+    expect(Date.now() - (await storage.get<{ at: number }>('rs'))!.at).toBeGreaterThanOrEqual(restoredAgoMs);
     if (restoredAgoMs) await sleep(20_000);
     const posts: string[] = [];
     for (const end = Date.now() + 90_000; Date.now() < end; await sleep(1000)) {
