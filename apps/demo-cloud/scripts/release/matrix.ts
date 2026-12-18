@@ -7,10 +7,10 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const BOUNDARIES: Array<{ name: string; cases: RegExp; notHere: string }> = [
   { name: 'Same request replayed or concurrent, restart mid-write', cases: /^(lost-reply\.(buyer|seller)|kill\.(buyer|seller)|crash\.buyer|concurrent\.|replay\.)/, notHere: '' },
   { name: 'Wrong amount, token, chain, payee, judge, terms or file', cases: /^(refuse\.|wrong|changed\.|fee\.)/, notHere: '' },
-  { name: 'Late or missing work, correction, reject, unavailable judge, pending receipt, stalled relay, direct submission, stale RPC or replaced block', cases: /^(chain\.|rpc\.|wrong-file\.|judge\.|relay\.|direct\.)/, notHere: 'a correction (a second delivery attempt after a reject), and a receipt that stays pending' },
-  { name: 'Worker restart, lost keys, corrupted snapshot, deleted terms or restored cursor', cases: /^(restart\.operators\.(offered|funded|delivered)|restore\.(world\.(offered|funded)|corrupted|deleted))/, notHere: 'a delayed recovery near the shortest deadline' },
+  { name: 'Late or missing work, correction, reject, unavailable judge, pending receipt, stalled relay, direct submission, stale RPC or replaced block', cases: /^(chain\.|rpc\.|wrong-file\.|judge\.|relay\.|direct\.|receipt\.|correction\.)/, notHere: '' },
+  { name: 'Worker restart, lost keys, corrupted snapshot, deleted terms or restored cursor', cases: /^(restart\.operators\.(offered|funded|delivered|near)|restore\.(world\.(offered|funded)|bare|corrupted|deleted))/, notHere: '' },
   { name: 'Rejected or inconclusive verdict, changed bytes, missing judge, quota, timeout and expiry', cases: /^(verdict\.|quota\.|lost-reply\.verdict|kill\.verdict|restart\.operators\.verdict|restore\.world\.verdict)/, notHere: '' },
-  { name: 'Shared service outage, stalled chain reader or unsafe rollback', cases: /^(restart\.operators\.down|rpc\.pruned|rpc\.narrow|outage\.|rollback\.)/, notHere: 'a code rollback with deals open, and a notice to the owner before the next deadline' },
+  { name: 'Shared service outage, stalled chain reader or unsafe rollback', cases: /^(restart\.operators\.down|rpc\.pruned|rpc\.narrow|outage\.|rollback\.|notice\.)/, notHere: '' },
 ];
 
 const short = (s: unknown, n = 80) => String(s ?? '').replace(/\|/g, '/').slice(0, n);

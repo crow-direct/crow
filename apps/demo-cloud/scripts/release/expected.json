@@ -18,6 +18,8 @@
     {"case": "restore.corrupted-snapshot", "ticket": "crow#1387", "owner": "operators", "says": "World will not open from the snapshot: a raw TypeError, every deal stops"},
     {"case": "restore.deleted-terms", "ticket": "crow#1336", "owner": "operators", "says": "a second deletion record is signed after the restore"},
     {"case": "verdict.inconclusive", "ticket": "crow#1366", "owner": "verdict", "says": "NOT SETTLED, but no next command printed"},
-    {"case": "verdict.timeout", "ticket": "crow#1366", "owner": "verdict", "says": "prints read <terms file>, a placeholder, not the file's name"}
+    {"case": "verdict.timeout", "ticket": "crow#1366", "owner": "verdict", "says": "prints read <terms file>, a placeholder, not the file's name"},
+    {"case": "notice.stuck-job", "ticket": "crow#1396", "owner": "seller", "says": "no alert reaches the seller's callback for a job that never finishes"},
+    {"case": "restore.bare.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the buyer cannot open the work: the delivery record has no ciphertext address"}
   ]
 }
