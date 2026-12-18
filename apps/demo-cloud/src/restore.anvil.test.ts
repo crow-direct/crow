@@ -344,6 +344,40 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     return r.status === 200 ? r.body.items : [];
   };
 
+  for (const path of ['bare', 'recovery'] as const) {
+    it(`crow#1373 (${path === 'bare' ? 'a bare restore' : 'through the recovery path'}): World goes back to "funded" after the deal is released; the seller posts the same delivery when the notice asks, and the buyer opens the exact work`, async () => {
+      const x = await offered();
+      await fund(x);
+      const point = await storage.at();
+      await demo.pause();
+      const { signed, ciphertext } = await deliver(x);
+      await x.buyer.earlyAccept(x.terms, signed.body);
+      await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+
+      if (path === 'bare') await restore(point);
+      else await throughRecovery(point);
+      const posts: string[] = [];
+      for (const end = Date.now() + 90_000; Date.now() < end; await sleep(1000)) {
+        const view = await get(`/v1/commitments/${x.id}`);
+        const said = (view.body.notices ?? []).join(' ');
+        if (view.status === 404) {
+          posts.push(`offer ${(await post(x.signedOffer.path, x.signedOffer.body)).status}`);
+          continue;
+        }
+        if (/posts the same signed delivery/.test(said)) {
+          await upload(ciphertext);
+          posts.push(`delivery ${(await post(signed.path, signed.body)).status}`);
+          continue;
+        }
+        const opened = await x.buyer.openDelivery(x.id).catch((e: Error) => `refused: ${e.message.slice(0, 200)}`);
+        if (opened === CSV) break;
+      }
+      const events = ((await get(`/v1/commitments/${x.id}/events`)).body.items ?? []).map((e: J) => `${e.seq} ${e.type}`).join(', ');
+      expect(await x.buyer.openDelivery(x.id).catch((e: Error) => `refused: ${e.message}`), `posts: ${posts.join(' | ') || 'none'}; events: ${events}; notices: ${(await notices(x.id)).slice(0, 900)}`).toBe(CSV);
+      expect(posts.filter((p) => p.startsWith('delivery'))).toEqual(['delivery 200']);
+    }, 300_000);
+  }
+
   it('rule 1: a judge that lost its key for a deal signs nothing for it, and raises an alert that names the deal and its deadline before judgeBy; past judgeBy no record blames the seller', async () => {
     const point = await storage.at();
     const x = await offered({ offerExpiresInSec: 20, fundWithinSec: 25, deliverWithinSec: 30, judgeWithinSec: 20 });
