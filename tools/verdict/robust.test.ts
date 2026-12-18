@@ -1,8 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { hashedVerdictTerms } from '../../packages/core/dist/index.js';
 import type { SimChain } from '../../packages/settlement/dist/sim/simchain.js';
 import { checkFile } from './check.ts';
+import { ioFrom, main as cli } from './cli.ts';
 import { checked, FAILING, judgeOf, Person, request, scratch, Service, WORK } from './rehearse.ts';
 import { SCENARIOS, type Ctx } from './scenarios.ts';
 
@@ -72,7 +74,7 @@ describe('2, 3 and 5. the scenarios the rehearsal runs: ten clean verdicts for o
   }, 180_000);
 });
 
-describe('4. check reports the signature, the judge, the terms, the file and the decision apart', () => {
+describe('4. check reports the signature, the judge, the terms, the file, the decision, the judges and the people apart', () => {
   let file: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   let work: Uint8Array;
   let judge: string;
@@ -84,22 +86,25 @@ describe('4. check reports the signature, the judge, the terms, the file and the
     work = new Uint8Array(readFileSync(join(dir.dir, 'work.md')));
     judge = judgeOf(dir);
   }, 60_000);
-  const LABELS = { signature: 'Signature', judge: 'Judge', terms: 'Terms', file: 'File', decision: 'Decision' } as const;
+  const LABELS = { signature: 'Signature', judge: 'Judge', terms: 'Terms', file: 'File', decision: 'Decision', panel: 'Judges', people: 'People' } as const;
   const text = (lines: string[]) => Object.fromEntries(Object.entries(LABELS).map(([k, l]) => [k, { ok: 'ok', FAILS: 'fails', 'not checked': 'not_checked' }[new RegExp(`^ {3}${l} +(ok|FAILS|not checked):`, 'm').exec(lines.join('\n'))?.[1] ?? ''] ?? 'missing']));
-  const ok = { signature: 'ok', judge: 'ok', terms: 'ok', file: 'ok', decision: 'ok' };
+  const ok = { signature: 'ok', judge: 'ok', terms: 'ok', file: 'ok', decision: 'ok', panel: 'ok', people: 'ok' };
 
-  it.each<[string, (f: Record<string, any>) => void, { judge?: string; work?: 'right' | 'other' }, Record<string, string>, number]>([ // eslint-disable-line @typescript-eslint/no-explicit-any
+  it.each<[string, (f: Record<string, any>) => void, { judge?: string; work?: 'right' | 'other'; noLists?: boolean }, Record<string, string>, number]>([ // eslint-disable-line @typescript-eslint/no-explicit-any
     ['nothing changed', () => undefined, { work: 'right' }, ok, 0],
     ["the buyer's signature, and another file", (f) => (f.signatures.buyer = f.signatures.seller), { work: 'other' }, { ...ok, terms: 'fails', file: 'fails' }, 1],
     ['the outcome', (f) => (f.verdict.outcome = f.verdict.outcome === 'accept' ? 'reject' : 'accept'), { work: 'right' }, { ...ok, signature: 'fails', decision: 'fails' }, 1],
     ["a judge's score in the record", (f) => (f.record.panel.members[0].verdict.criteria[0].score = 0), { work: 'right' }, { ...ok, decision: 'fails' }, 1],
-    ["the format in the seller's signed work message", (f) => (f.work.mime = 'text/plain'), { work: 'right' }, { ...ok, file: 'fails', decision: 'fails' }, 1],
+    ["the format in the seller's signed work message", (f) => (f.work.mime = 'text/plain'), { work: 'right' }, { ...ok, file: 'fails', decision: 'fails', panel: 'fails' }, 1],
     ['another judge expected, and another file', () => undefined, { judge: `0x${'12'.repeat(20)}`, work: 'other' }, { ...ok, judge: 'fails', file: 'fails' }, 1],
     ['the judge given, the file not: unresolved, never 0', () => undefined, {}, { ...ok, file: 'not_checked' }, 2],
+    ['a copy of the tool without the judge list the terms name: unresolved, never 0', () => undefined, { work: 'right', noLists: true }, { ...ok, panel: 'not_checked' }, 2],
+    ['only a hash of the terms, so one person or two is unknown: unresolved, never 0', (f) => (f.terms = hashedVerdictTerms(f.terms)), { work: 'right' }, { ...ok, people: 'not_checked' }, 2],
+    ['judges that are not the ones the seed gives', (f) => (f.record.panel.members.reverse()), { work: 'right' }, { ...ok, decision: 'fails', panel: 'fails' }, 1],
   ])('%s', async (_what, change, given, want, code) => {
     const f = structuredClone(file);
     change(f);
-    const r = await checkFile(f, { judge: given.judge ?? judge, ...(given.work ? { work: given.work === 'right' ? work : new TextEncoder().encode('another file') } : {}) });
+    const r = await checkFile(f, { judge: given.judge ?? judge, ...(given.noLists ? { lists: [] } : {}), ...(given.work ? { work: given.work === 'right' ? work : new TextEncoder().encode('another file') } : {}) });
     expect({ text: text(r.lines), json: Object.fromEntries(Object.entries(r.json['checks'] as Record<string, { state: string }>).map(([k, v]) => [k, v.state])), code: r.code }, r.lines.join('\n')).toEqual({ text: want, json: want, code });
   });
 
@@ -140,5 +145,35 @@ describe('5. exit codes: 0 verified, 1 could not verify, 2 not finished, 3 stopp
     expect(c.code, c.out).toBe(0);
     expect(c.out.split('\n')[0]).toBe('THIS VERDICT CHECKS OUT');
     expect(c.out.trim().split('\n').at(-1)).toMatch(/^Verified\. The verdict is REJECTED: .* it does not mean the work was accepted\.$/);
+  }, 60_000);
+});
+
+describe('3. a verdict not back in time: the stop gives the read command with the real file names', () => {
+  it.each([
+    ['alone', (dir: string) => (void dir, ['alone', 'request.json', 'work.md', '--yes']), 'node verdict.mjs read terms.json work.md'],
+    ['send, with the terms file in another folder', (dir: string) => (mkdirSync(join(dir, 'deal')), renameSync(join(dir, 'terms.json'), join(dir, 'deal', 'terms.json')), ['send', 'deal/terms.json', 'work.md', '--yes']), 'node verdict.mjs read deal/terms.json work.md'],
+  ] as const)('%s', async (how, args, wanted) => {
+    const p = person();
+    if (how !== 'alone') {
+      service.arm({ kind: 'work', do: 'lose-request' });
+      await p.run(ALONE, service.url);
+      service.arm();
+    }
+    const said: string[] = [];
+    for (const how of ['log', 'error'] as const) vi.spyOn(console, how).mockImplementation((x: unknown = '') => void said.push(String(x)));
+    const was = process.cwd();
+    service.hang();
+    try {
+      process.chdir(p.dir);
+      const code = await cli(args(p.dir), { ...ioFrom({ HOLDBACK_OPERATORS: service.url }), forMs: 1500, everyMs: 200 });
+      expect(code, said.join('\n')).toBe(2);
+      expect(said.join('\n')).toMatch(/no verdict yet: the judges are still reading/);
+      expect(said.at(-1)!.trim()).toBe(wanted);
+      expect(said.join('\n')).not.toMatch(/<terms file>|'terms file'/);
+    } finally {
+      process.chdir(was);
+      vi.restoreAllMocks();
+      await service.restart();
+    }
   }, 60_000);
 });

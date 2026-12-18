@@ -44,9 +44,16 @@ const kindOf = (method: string, path: string, body: string): Kind => {
 
 export class Judges {
   calls = 0;
+  unusable = false;
   readonly fake: JudgeProvider = markedFake(markerFake());
   provider(hang: () => boolean): JudgeProvider {
-    return { complete: (r) => (this.calls++, hang() ? new Promise(() => undefined) : this.fake.complete(r)) };
+    return {
+      complete: (r) => {
+        this.calls++;
+        if (hang()) return new Promise(() => undefined);
+        return this.unusable ? Promise.resolve({ kind: 'ok', text: 'no verdict in this answer' }) : this.fake.complete(r);
+      },
+    };
   }
 }
 

@@ -254,7 +254,7 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     const hashed = await me.run(['check', 'hashed.json', '--judge', f.terms.adjudicator]);
     expect(hashed.code, hashed.out).toBe(2);
     expect(hashed.out.split('\n')[0]).toBe('THE SIGNATURES IN THIS FILE MATCH. NOT CHECKED: WHETHER ONE PERSON HELD BOTH KEYS, WHICH FILE WAS JUDGED');
-    expect(hashed.out.replace(/\s+/g, ' ')).toMatch(/not known whether one person held both keys: this file holds only a hash of the terms/);
+    expect(hashed.out.replace(/\s+/g, ' ')).toMatch(/People not checked: whether one person held both keys: this file holds only a hash of the terms/);
     expect(hashed.out).not.toContain('both sides signed');
     const nobody = await me.run(['check', verdictIn(me.dir)]);
     expect(nobody.out).not.toContain('CHECKS OUT');
