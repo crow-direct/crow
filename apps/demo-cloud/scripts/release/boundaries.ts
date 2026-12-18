@@ -187,6 +187,26 @@ const flags = new WeakMap<BuyContext, string[]>();
 const flag = (c: BuyContext, p: string) => flags.set(c, [...(flags.get(c) ?? []), p]);
 const flagged = (c: BuyContext) => flags.get(c) ?? [];
 
+async function sepoliaGap(c: BuyContext): Promise<RunResult> {
+  const t0 = Date.now();
+  const problems: string[] = [];
+  const q = await quoteOf(c);
+  if (q.code !== 3) return result('sepolia gap', t0, [`the quote exited ${q.code}`]);
+  const replaced = replaceFundingBlock(c);
+  const approving = c.buyer.run(q.approve, 240_000);
+  await replaced;
+  await sleep(30_000);
+  const chain = await c.stage(q.id).catch(() => 'None');
+  const ops = await c.operatorsSay(q.id);
+  const { worldCheck } = await import('../world-check.ts');
+  const r = (await worldCheck({ deployment: c.world.deployment, rpcUrls: [c.world.rpcUrl], api: c.world.urls[0], since: new Date(0) } as J)) as J;
+  const finding = r.deals?.find((d: J) => String(d.id).toLowerCase() === q.id.toLowerCase())?.finding ?? 'not listed';
+  if (finding !== 'unfunded') problems.push(`world-check lists the deal as ${finding}, not unfunded (chain ${chain}, operators ${ops.join(', ')})`);
+  await c.buyer.kill();
+  await approving;
+  return result('the funding block replaced at Sepolia pace', t0, problems, { id: q.id, outcome: `chain ${chain}, operators ${ops.join(', ')}`, evidence: { chain, operators: ops, worldCheck: finding } });
+}
+
 async function corrupt(c: BuyContext): Promise<void> {
   await seen(c, 'POST', AGREE);
   const id = c.deals.at(-1)!;
@@ -405,7 +425,8 @@ export const BOUNDARY_CASES: Case[] = [
   { name: 'judge.unavailable', flow: 'buy', owner: 'judges', what: 'a deal that needs a judge panel, and every judge model is down; short deadlines', expected: 'no decision is signed; the deal ends by its terms (refunded at its deadline); the buyer gets price + fee back; money reconciled', world: { rubric: true, verdict: 'down', sellerTiming: { offerExpiresInSec: 50, fundWithinSec: 60, deliverWithinSec: 120, judgeWithinSec: 20, fallbackWithinSec: 20, appealDecideSec: 20 } }, buy: () => ({ expect: { outcome: 'Refunded', work: false } }) },
   { name: 'relay.stalled-60s', flow: 'buy', owner: 'operators', what: "the RPC node refuses every transaction the operators send, for 60 s from the buyer's prepare call; a supervisor runs the same approve again once if it stops", expected: CLEAN_RELEASE, buy: () => stalledRelay() },
   { name: 'direct.reclaim', flow: 'buy', owner: 'operators', what: 'the seller never delivers; while the operators are down past deliverBy, a third account calls reclaim straight on the rules contract; then the operators come back', expected: 'the operators show Refunded from the chain, the buyer gets price + fee back, money reconciled', world: { badWork: true, sellerTiming: { offerExpiresInSec: 25, fundWithinSec: 30, deliverWithinSec: 60, judgeWithinSec: 30, fallbackWithinSec: 30 } }, buy: (c) => ({ during: () => directReclaim(c), expect: { outcome: 'Refunded', work: false } }) },
-  { name: 'chain.replaced-block', flow: 'buy', owner: 'operators', what: 'once both operators show the deal Held, the block with the funding is replaced (the chain is reverted to before it and mined again)', expected: CLEAN_RELEASE, buy: (c) => ({ during: () => replaceFundingBlock(c) }) },
+  { name: 'chain.replaced-block', flow: 'buy', owner: 'operators', what: "at Base's pace (0.2 s blocks, the operators' rewritten-block handling on), once both operators show the deal Held, the block with the funding is replaced (the chain is reverted to before it and mined again)", expected: `${CLEAN_RELEASE}; the operators send the lost funding again`, world: { base: true }, buy: (c) => ({ during: () => replaceFundingBlock(c) }) },
+  { name: 'chain.replaced-block.sepolia-pace', flow: 'buy', owner: 'operators', what: "at Ethereum Sepolia's pace (no rewritten-block handling, by design), once both operators show the deal Held, the block with the funding is replaced", expected: 'the known risk, named: the chain has no deal, the operators keep it Held, and world-check lists it as unfunded', custom: sepoliaGap },
   { name: 'restore.corrupted-snapshot', flow: 'buy', owner: 'operators', what: "World is restored from a snapshot whose row for the deal holds corrupted terms, once the work is delivered", expected: 'the operators report the lost trust before serving the deal, and the deal still settles by the chain: Released, file with the buyer', buy: (c) => ({ during: () => corrupt(c), extraProblems: flagged }) },
   { name: 'restore.deleted-terms', flow: 'buy', owner: 'operators', what: 'after the deal ends and its terms are deleted under a signed record, World is restored to just after the funding', expected: 'the terms stay deleted, and no second deletion record is signed', custom: deletedTermsBack },
   { name: 'verdict.inconclusive', flow: 'verdict', owner: 'verdict', what: 'every judge model answers with text the judges cannot use', expected: 'no ACCEPTED or REJECTED; the tool says the verdict is not settled and prints the command to run next; only /v1/verdicts written, nothing on chain', world: { verdict: 'abstain' }, customVerdict: verdictCase('an inconclusive panel', async (cc) => {

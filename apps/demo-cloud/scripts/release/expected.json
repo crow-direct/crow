@@ -11,11 +11,11 @@
     {"case": "lost-reply.buyer.fund.client-3", "ticket": "crow#1378", "owner": "buyer", "says": "Released and the seller paid; both resume forms return no work"},
     {"case": "crash.buyer.fund-reply", "ticket": "crow#1378", "owner": "buyer", "says": "Released and the seller paid; both resume forms return no work"},
     {"case": "relay.stalled-60s", "ticket": "crow#1371", "owner": "buyer", "says": "agree answers 500 during the stall, buy.mjs exits; the rerun is refused by the faucet for 1 h"},
-    {"case": "chain.replaced-block", "ticket": "crow#1386", "owner": "operators", "says": "once the operators show Held, the funding block is replaced: the chain has no deal, operator 1 still says Held; nothing resends"},
     {"case": "restore.corrupted-snapshot", "ticket": "crow#1387", "owner": "operators", "says": "World will not open from the snapshot: a raw TypeError, every deal stops"},
     {"case": "restore.deleted-terms", "ticket": "crow#1336", "owner": "operators", "says": "a second deletion record is signed after the restore"},
     {"case": "verdict.inconclusive", "ticket": "crow#1366", "owner": "verdict", "says": "NOT SETTLED, but it prints only a check command with <the file>, no read or send command for the next step"},
     {"case": "notice.stuck-job", "ticket": "crow#1396", "owner": "seller", "says": "no alert reaches the seller's callback for a job that never finishes"},
-    {"case": "restore.bare.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the buyer cannot open the work: the delivery record has no ciphertext address"}
+    {"case": "restore.bare.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the buyer cannot open the work: the delivery record has no ciphertext address"},
+    {"case": "chain.replaced-block.sepolia-pace", "ticket": "crow#1386", "owner": "operators", "says": "the known risk at Sepolia pace: chain None, operators Held; world-check does not list the deal until crow#1402"}
   ]
 }

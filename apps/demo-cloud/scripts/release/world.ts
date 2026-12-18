@@ -198,6 +198,7 @@ export interface WorldOptions {
   stuckJob?: boolean;
   rubric?: boolean;
   sellerConfig?: Record<string, unknown>;
+  base?: boolean;
 }
 
 export class LocalWorld {
@@ -234,7 +235,7 @@ export class LocalWorld {
   }
 
   static async start(o: WorldOptions = {}): Promise<LocalWorld> {
-    const anvil = await EvmWorld.start(root, { blockTimeSec: o.blockTimeSec ?? 1, token: 'test-usdc' });
+    const anvil = await EvmWorld.start(root, { blockTimeSec: o.base ? 0.2 : (o.blockTimeSec ?? 1), token: 'test-usdc' });
     const nodes = [await new RpcNode(anvil.rpcUrl, o.rpc ?? {}).start()];
     if (o.twoNodes) nodes.push(await new RpcNode(anvil.rpcUrl).start());
     const w = new LocalWorld(anvil, nodes, o);
@@ -268,7 +269,7 @@ export class LocalWorld {
   private async open(storage: History): Promise<void> {
     const Chain = this.build?.LiveChain ?? LiveChain;
     const World = this.build?.PublicWorld ?? PublicWorld;
-    const chain = new Chain({ deployment: this.deployment, rpcUrls: this.rpcNodes.map((n) => n.url), relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
+    const chain = new Chain({ ...(this.o.base ? { blockMs: 200, ownClock: true } : {}), deployment: this.deployment, rpcUrls: this.rpcNodes.map((n) => n.url), relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     this.storage = storage;
     this.world = await World.open({ storage, env: { ...deployedEnv(), ...(process.env['REHEARSAL_LIFT_CAPS'] === '1' ? LIFTED_CAPS : {}), ...(this.o.fee ?? {}) }, live: { chain }, now: () => Date.now() + this.aheadMs, requireLiveJudges: false, judgeProvider: this.judge(), liveCallsPerDay: 1_000_000, verdictCallsPerDay: 1_000_000, minWindowSec: this.o.minWindowSec ?? 4, faucetPerClient: 1_000, telemetryLog: () => {}, onError: (e) => this.errors.push(`${new Date().toISOString()} ${e.message}`) } as J);
   }
