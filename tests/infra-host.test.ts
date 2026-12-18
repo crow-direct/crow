@@ -462,6 +462,29 @@ describe('heartbeat: the live service', () => {
     expect(await readNode(a.url, hung)).toEqual({ host: a.host, why: 'no answer in 10 s' });
   });
 
+  it("counts a server whose view of the chain is more than 20 minutes old as failing; one at 20 minutes, or without the number, answers (crow#1376)", async () => {
+    const a = await node();
+    const withLag = (lagSec: unknown) => JSON.stringify({ ...JSON.parse(discovery()), head: { eventSeq: 1, lagSec } });
+    a.answer.body = withLag(1_201);
+    expect(await readNode(a.url)).toEqual({ host: a.host, why: 'its view of the chain is 20 min old (head.lagSec 1201)' });
+    for (const ok of [1_200, 0, '9999', null]) {
+      a.answer.body = withLag(ok);
+      expect(await readNode(a.url)).toEqual({ host: a.host, build: A, contract: `${C1} on chain 11155111, domain version 0.8` });
+    }
+    const cfg = real();
+    let state = {};
+    const texts: string[] = [];
+    for (let i = 0; i < cfg.failChecks; i++) {
+      const reads = ['a', 'b'].map((host) => ({ host, why: 'its view of the chain is 31 min old (head.lagSec 1860)' }));
+      const r = serviceStep(state, reads, cfg, T0 + i * cfg.everyMinutes * MIN);
+      state = r.state;
+      for (const p of r.posts as { text: string }[]) texts.push(p.text);
+      if (i < cfg.failChecks - 1) expect(texts).toEqual([]);
+    }
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toMatch(/^High · the live service answers, but has fallen behind the chain\.\n• a: its view of the chain is 31 min old/);
+  });
+
   it('reads both live servers from the runner config and refuses a malformed section', () => {
     expect(real().nodes.map((n: string) => new URL(n).host)).toEqual(['api.crow.direct', 'api2.crow.direct']);
     for (const bad of [{ nodes: [] }, { nodes: ['http://api.crow.direct/'] }, { nodes: ['https://a.test/x', 'https://a.test/y'] }, { failChecks: 0 }, { everyMinutes: '2' }]) {
