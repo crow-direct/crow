@@ -1,13 +1,12 @@
+# The release rehearsal (apps/demo-cloud/scripts/release/README.md). Rafa, 2026-12-18: "only once every 3 days max".
+# It runs Mondays and Thursdays at 03:30 UTC, so two scheduled runs are always 3 or 4 days apart.
+# Run it by hand (workflow_dispatch) only to check a release before it ships.
 name: rehearsal
 
 on:
   schedule:
-    - cron: '30 3 * * *'
+    - cron: '30 3 * * 1,4'
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'apps/demo-cloud/scripts/release/**'
-      - '.github/workflows/rehearsal.yml'
 
 permissions:
   contents: read
