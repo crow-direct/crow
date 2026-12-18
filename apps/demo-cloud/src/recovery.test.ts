@@ -3,6 +3,7 @@ import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { MemoryStorage } from './storage.js';
+import { carryBack } from './recovery.js';
 import worker, { World, type Env } from './worker.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -48,14 +49,17 @@ function service() {
   let restarted: Promise<void> | undefined;
   let object: World;
   let env: Record<string, string> = {};
-  const WORLD = { idFromName: (name: string) => name, get: () => object };
-  const envs: Env[] = ['0', '1'].map((NODE_INDEX) => ({ WORLD, NODE_INDEX, SETTLEMENT: 'sim', MIN_WINDOW_SEC: '2' }));
-  const state = { storage, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f(), abort: () => void (restarted = storage.session().then(boot)) };
-  const boot = () => void (object = new World(state, { ...envs[0]!, ...env }));
+  const carry = new MemoryStorage();
+  let carryObject: World | undefined;
+  const WORLD = { idFromName: (name: string) => name, get: (id: string) => (id.startsWith('carry:') ? (carryObject ??= new World({ storage: carry as never, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f() }, { ...envs[0]!, ...env })) : object) };
+  const envs: Env[] = ['0', '1'].map((NODE_INDEX) => ({ WORLD: WORLD as never, NODE_INDEX, SETTLEMENT: 'sim', MIN_WINDOW_SEC: '2' }));
+  const state = { storage, id: { toString: () => 'world-id' }, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f(), abort: () => void (restarted = storage.session().then(boot)) };
+  const boot = () => void ((object = new World(state, { ...envs[0]!, ...env })), (carryObject = undefined));
   boot();
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) => worker.fetch(new Request(input, init), envs[input.startsWith(URLS[1]) ? 1 : 0]!));
   return {
     storage,
+    carry,
     deploy: (next: Record<string, string>) => ((env = next), boot()),
     alarm: () => object.alarm(),
     restarted: async () => {
@@ -144,6 +148,82 @@ describe('stopping the service and restoring its stored data', () => {
     await s.restarted();
     s.deploy({});
     expect([await known(early), await known(late)]).toEqual([200, 200]);
+  });
+
+  it('a restore carries the judges\' keys and verdicts and the signed deletions over to the next session, and carry puts back only what is missing', async () => {
+    const s = service();
+    await start();
+    await s.storage.put({ 'jr:0x0a': { decidedAt: '2026-12-17T10:00:00Z', v: 'old' }, 'jd:0x0b': 'kept before' });
+    const mark = await s.storage.mark();
+    const bytes = Uint8Array.from([1, 2, 3]);
+    await s.storage.put({ 'dk:judge|0x0c': { secretKey: '0x01', publicKey: 'p' }, 'dkp:0x0c': { judge: { issuedAt: 'x' } }, 'jd:judge|0x0c|primary|1': { outcome: 'reject', bytes }, 'jrr:0x0c:primary:1': { r: 1 }, 'hr:0x0c': { until: 'y' }, 'dl:0x0d': { signature: '0xsig' }, 'dlo:op2|0x0d': { signature: '0xsig2' }, 'jr:0x0a': { decidedAt: '2026-12-17T11:00:00Z', v: 'new' }, 'jd:0x0b': 'kept after', 'b:0x0e': { other: 'not carried' } });
+    s.deploy({ RECOVERY_KEY: KEY });
+    const restore = await ask({ action: 'restore', bookmark: mark });
+    expect([restore.status, restore.body.carried]).toEqual([202, 10]);
+    await s.restarted();
+    expect(await s.storage.get('dk:judge|0x0c')).toBeUndefined();
+    s.deploy({ RECOVERY_KEY: KEY });
+    const back = await ask({ action: 'carry' });
+    expect(back.body.carriedBack).toBe(9);
+    expect(await s.storage.get('dk:judge|0x0c')).toEqual({ secretKey: '0x01', publicKey: 'p' });
+    expect(await s.storage.get('jd:judge|0x0c|primary|1')).toEqual({ outcome: 'reject', bytes });
+    expect(await s.storage.get('dl:0x0d')).toEqual({ signature: '0xsig' });
+    expect(await s.storage.get('jr:0x0a')).toEqual({ decidedAt: '2026-12-17T11:00:00Z', v: 'new' });
+    expect(await s.storage.get('jd:0x0b')).toBe('kept before');
+    expect(await s.storage.get('b:0x0e')).toBeUndefined();
+    expect((await s.carry.list({ prefix: '' })).size).toBe(0);
+    expect((await ask({ action: 'carry' })).body.carriedBack).toBe(0);
+  });
+
+  it('a carry never brings back a deleted deal\'s keys or verdicts, and a carry left over 30 days gives nothing back', async () => {
+    const s = service();
+    await start();
+    const mark = await s.storage.mark();
+    await s.storage.put({ 'dk:judge|0x0f': { secretKey: '0x02' }, 'jd:judge|0x0f|primary|1': { outcome: 'accept' }, 'dl:0x0f': { signature: '0xsig' }, 'dk:judge|0x10': { secretKey: '0x03' } });
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'restore', bookmark: mark });
+    await new Promise((r) => setTimeout(r, 400));
+    await s.restarted();
+    expect(await s.storage.get('dl:0x0f')).toBeUndefined();
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'carry' });
+    expect([await s.storage.get('dl:0x0f'), await s.storage.get('dk:judge|0x0f'), await s.storage.get('jd:judge|0x0f|primary|1')]).toEqual([{ signature: '0xsig' }, undefined, undefined]);
+    expect(await s.storage.get('dk:judge|0x10')).toEqual({ secretKey: '0x03' });
+
+    await s.storage.delete(['dk:judge|0x10']);
+    const later = await s.storage.mark();
+    await s.storage.put({ 'dk:judge|0x10': { secretKey: '0x03' } });
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'restore', bookmark: later });
+    await new Promise((r) => setTimeout(r, 400));
+    await s.restarted();
+    vi.setSystemTime(Date.now() + 31 * 86_400_000);
+    s.deploy({ RECOVERY_KEY: KEY });
+    await ask({ action: 'carry' });
+    expect(await s.storage.get('dk:judge|0x10')).toBeUndefined();
+    expect((await s.carry.list({ prefix: '' })).size).toBe(0);
+  });
+
+  it('a carried verdict keeps the most decided work, and a verdict secret erased on either side stays erased', async () => {
+    const storage = new MemoryStorage();
+    await storage.put({ 'vd:0x01': { decided: [], secret: { secretKey: '0x05' } }, 'vo:0x01': '2026-12-18T10:00:00Z', 'vd:0x02': { decided: ['old'], secret: { secretKey: '0x06' } }, 'vo:0x02': '2026-12-18T10:00:00Z' });
+    await carryBack(storage, [
+      ['vd:0x01', { decided: ['judged'] }],
+      ['vd:0x02', { decided: [], secret: { secretKey: '0x06' } }],
+      ['vd:0x03', { decided: [], secret: { secretKey: '0x07' } }],
+      ['vo:0x03', '2026-12-18T11:00:00Z'],
+    ]);
+    expect([await storage.get('vd:0x01'), await storage.get('vo:0x01')]).toEqual([{ decided: ['judged'] }, undefined]);
+    expect(await storage.get('vd:0x02')).toEqual({ decided: ['old'], secret: { secretKey: '0x06' } });
+    expect(await storage.get('vd:0x03')).toEqual({ decided: [], secret: { secretKey: '0x07' } });
+    expect(await storage.get('vo:0x03')).toBe('2026-12-18T11:00:00Z');
+  });
+
+  it('the carry object answers only with the key, like every recovery action', async () => {
+    const s = service();
+    await start();
+    s.deploy({ RECOVERY_KEY: KEY });
+    for (const action of ['carry-keep', 'carry-take', 'carry-drop', 'carry']) expect((await ask({ action, rows: '[]' }, 'cd'.repeat(32))).status).toBe(503);
   });
 
   it('look says when the stored data is gone, and makes no new keys', async () => {

@@ -439,7 +439,7 @@ describe('buyer-signer.ts', () => {
     delete beforeSave.paid;
     writeFileSync(file, JSON.stringify(beforeSave), { mode: 0o600 });
     const third = await loadKeys(dir, first.address, { operators: demo.urls });
-    expect(await third.agreeAndFund(quote.commitmentId)).toEqual({ ...paid, receipt: null });
+    expect(await third.agreeAndFund(quote.commitmentId)).toEqual({ ...paid, receipt: expect.objectContaining({ commitmentId: quote.commitmentId, signature: expect.stringMatching(/^0x[0-9a-f]{130}$/) }) });
     expect(await balance(first.address)).toBe('0');
     await expect(second.quote(seller.quoteUrl, 'again')).rejects.toThrow(/one deal/);
     await expect(loadKeys(dir, `0x${'0'.repeat(64)}`, { operators: demo.urls })).rejects.toThrow(/no key/);

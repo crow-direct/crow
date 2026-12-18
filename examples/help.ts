@@ -13,6 +13,7 @@ const HELP = {
       `${me} <quote URL> <key store directory> '<scope as JSON>' <the most you pay, base units> [<defaults URL> [<options as JSON>]] [--expect-terms <file>] [--stop-after-funding]`,
       `${me} approve <key store directory> <commitment ID> <the most you pay, base units> [--stop-after-funding]`,
       `${me} resume <key store directory> [<commitment ID>] [--delivery <file>]`,
+      `${me} abandon <key store directory> <commitment ID>`,
     ],
     example: (me) => `HOLDBACK_OPERATORS=$OP1,$OP2 ${me} https://seller.example/quote deal-1 '{"commit":"7c1e4b9a2d3f5068a1b2c3d4e5f60718293a4b5c","files":["contracts/Vault.sol"]}' 750000000 https://seller.example/defaults`,
   },
