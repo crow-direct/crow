@@ -231,7 +231,12 @@ function steps(o, io) {
       io.log(`Restoring. To undo it: node apps/demo-cloud/scripts/recover.mjs restore --bookmark ${undo}\nThe Worker's log keeps this bookmark too. Wait 10 s, then run look and compare before you run start.`);
     },
     async start() {
-      const { carriedBack } = await ask({ action: 'carry' });
+      const { carriedBack } = await ask({ action: 'carry' }).catch((e) => {
+        const why = `The second object did not give back the rows the restore carried (${e.message.slice(0, 300)}), so the judges' keys and verdicts and the signed deletions after the restored moment may be missing.`;
+        if (!o.anyway) refuse(`${why} Run start again, or add --anyway to start without them.`);
+        io.log(`WARNING: ${why} Starting anyway: a judge that lost a deal's key signs nothing for it and raises an alert, and a deal deleted after the restored moment may show its terms again until its next deletion.`);
+        return { carriedBack: 0 };
+      });
       if (carriedBack) io.log(`Put back ${carriedBack} rows that the restore would have lost: the judges' keys and verdicts, and the signed deletions.`);
       if (!o.anyway) {
         const { stored, storedError } = await ask({ action: 'look' });

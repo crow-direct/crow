@@ -89,12 +89,15 @@ class Cloudflare {
     if (line.includes('wrangler deploy')) return (this.live = this.add({ code: 'fixed', commit: this.head, key: this.dropsSecretOnUpload ? undefined : newest.key }).id), say('');
     return say('');
   };
+  carryFails = false;
   fetch = async (url: URL, init?: { headers?: Record<string, string>; body?: string }): Promise<Response> => {
     const { key } = this.current;
     if (url.pathname === '/recovery') {
       if (!key) return new Response('{}', { status: 404 });
       if (init?.headers?.['authorization'] !== `Bearer ${key}`) return new Response('{}', { status: 503 });
-      return Response.json(JSON.parse(init.body!).action === 'look' ? { now: 'b', stored: this.stored } : { undo: 'undo-bookmark' });
+      const action = JSON.parse(init.body!).action;
+      if (action === 'carry' && this.carryFails) return Response.json({ error: 'the storage refused: carry object unavailable' }, { status: 502 });
+      return Response.json(action === 'look' ? { now: 'b', stored: this.stored } : action === 'carry' ? { carriedBack: 0 } : { undo: 'undo-bookmark' });
     }
     if (key) return Response.json({ title: 'Stopped for recovery' }, { status: 503 });
     if (url.pathname === '/.well-known/holdback.json' && this.discovery === 500) return new Response('{}', { status: 500 });
@@ -200,6 +203,17 @@ describe('recover.mjs against a stand-in for Cloudflare versions', () => {
     cf.discovery = 500;
     expect(await run('stop')).toBe(0);
     expect(cf.current).toMatchObject({ code: 'good', key: expect.any(String) });
+  });
+
+  it('start refuses when the second object does not give back the carried rows, and --anyway starts with a warning (review of crow#1367)', async () => {
+    await run('stop');
+    cf.carryFails = true;
+    expect(await run('start')).toBe(1);
+    expect(said.at(-1)).toMatch(/^The second object did not give back the rows the restore carried .*carry object unavailable.*Run start again, or add --anyway to start without them\.$/s);
+    expect(cf.current.key).toBeDefined();
+    expect(await run('start', '--anyway')).toBe(0);
+    expect(said.join('\n')).toMatch(/WARNING: The second object did not give back/);
+    expect(cf.current.key).toBeUndefined();
   });
 
   it('start checks the open deals again against the live code, as they are after a restore', async () => {
