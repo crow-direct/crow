@@ -46,7 +46,7 @@ describe('a newer release is published while a deal is under way, on the built s
       const send = (status: number, v: string) => void r.writeHead(status, { 'content-type': 'application/json' }).end(v);
       q.resume();
       if (q.url === '/quote') return send(200, JSON.stringify({ quoteId: 'q', price: { token: 'tUSD', amount: '1000000' }, deliverWithinSec: 7200 }));
-      if (q.url === '/jobs') return send(200, JSON.stringify({ jobId: 'job' }));
+      if (q.url === '/jobs') return send(200, JSON.stringify({ jobId: `job-${String(q.headers['idempotency-key']).slice(2, 14)}` }));
       return workReady ? send(200, WORK) : send(202, '{"status":"running"}');
     });
     writeFileSync(join(home, 'template.json'), JSON.stringify(TEMPLATE));

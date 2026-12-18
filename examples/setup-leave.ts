@@ -52,7 +52,7 @@ export async function leave(c: Call, tool: Tool = npxWrangler(join(c.folder, CF_
     c.say({ step: 'leave', ok: false, detail: `The export from ${scheme}://${host}/export failed: ${plain((e as Error).message, 200)}. Nothing was removed: the Worker's deals are in its Durable Object until the export succeeds.` });
     return 1;
   }
-  const body = got.body as { type?: unknown; journal?: { deals?: Record<string, { stage?: unknown }> } } | null;
+  const body = got.body as { type?: unknown; journal?: { deals?: Record<string, { stage?: unknown; outcome?: unknown }> } } | null;
   if (got.status !== 200 || body?.type !== 'crow-own-seller-export' || typeof body.journal !== 'object' || body.journal === null) {
     c.say({ step: 'leave', ok: false, detail: `${scheme}://${host}/export answered ${got.status}, not the Worker's export. Nothing was removed.` });
     return 1;
@@ -61,7 +61,7 @@ export async function leave(c: Call, tool: Tool = npxWrangler(join(c.folder, CF_
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `cloudflare-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
   writeWhole(file, `${JSON.stringify(body, null, 2)}\n`);
-  const open = Object.entries(body.journal.deals ?? {}).filter(([, d]) => OPEN_STAGES.includes(String(d?.stage)));
+  const open = Object.entries(body.journal.deals ?? {}).filter(([, d]) => OPEN_STAGES.includes(String(d?.stage)) || (d?.stage === 'delivered' && d?.outcome === undefined));
   if (open.length) {
     c.say({ step: 'leave', ok: false, exported: file, open: open.slice(0, 20).map(([id, d]) => ({ commitmentId: plain(id, 80), stage: plain(d?.stage, 40) })), detail: `${open.length} deal${open.length === 1 ? ' is' : 's are'} still open on the Worker: removing it now would leave a funded buyer with no delivery until its deadline. Run leave again once each has ended. Nothing was removed.` });
     return 1;
