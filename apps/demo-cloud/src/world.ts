@@ -1041,6 +1041,7 @@ export class PublicWorld {
             return `${operators[0]!.baseUrl}/v1/commitments/${record.commitmentId}/judgment`;
           },
           publishDealKey: async (k) => {
+            if ((await storage.get(`dl:${k.commitmentId}`)) !== undefined) return;
             const by = (await storage.get<Record<string, DealKey>>(`dkp:${k.commitmentId}`)) ?? {};
             const who = k.adjudicator.toLowerCase();
             if (by[who]?.encryptionPublicKey === k.encryptionPublicKey) return;
@@ -1052,7 +1053,9 @@ export class PublicWorld {
         ...(files ? { files: { sellers: files.sellers, maxOpenPerSeller: HOST_OPEN_FILE_DEALS, starts: fetchStarts(storage), ...(files.background ? { background: files.background } : {}) } } : {}),
         dealKeys: {
           get: (id) => storage.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`),
-          put: (id, secret) => storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret }),
+          put: async (id, secret) => {
+            if ((await storage.get(`dl:${id}`)) === undefined) await storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret });
+          },
         },
         registration,
         policy: async (hash) => (await registrations.policy(hash)) ?? null,
