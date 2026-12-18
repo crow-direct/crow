@@ -35,6 +35,8 @@ Each run's report keeps the fault, the commands run, the balances before, the le
 
 `faults.ts` lists each case with what it does, the party that owns the behaviour and the expected end. They cover a lost reply at each write of each party, a killed process at each step of the buyer and the seller with a restart by the same command, operator restarts, World restored to an earlier moment, a slow chain, a slow RPC node, a node that refuses wide log ranges, and nodes that lag the head. A case passes when the deal ends as a clean run does, after at most a restart by the same command. After a fault that leaves the tool running, the harness runs only a recovery command the tool printed; a step that fails without printing one fails the case. A party's notice about the fault it recovered from does not fail a case; the report lists each one.
 
+`boundaries.ts` adds a case for each boundary of the release review's fault matrix: two resumes at once, a changed body under one idempotency key, a wrong chain, token, payee or judge, a fee changed after the quote, every judge down, a relay that refuses transactions, a reclaim sent straight to the chain, a replaced funding block, a damaged deal row and deleted terms across a restore, an inconclusive or slow panel, terms past their hours, new orders while the service or its chain reader is down, and a code rollback with a deal open. The rollback case needs `REHEARSAL_ROLLBACK_TO`, the path of a built checkout of the release to roll back to (`pnpm install && pnpm exec tsc -b apps/demo-cloud` there); CI builds 87a674c9 for it.
+
 `expected.json` lists the failures known today, each with its ticket and owner. `rehearse.ts` exits 0 when every failure is listed there, and 1 on any other.
 
 ## Money
