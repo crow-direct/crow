@@ -26,6 +26,9 @@ import {
   type RegistrationStore,
   type StoredRegistration,
   type TestAccount,
+  PROBLEM_BASE,
+  PROBLEMS,
+  SCHEMA_VERSION,
 } from '@holdback/operator';
 import { decodePublicKey } from '@holdback/core/crypto';
 import { ChainSync, CLOCK_RETREAT_MS, ContractRefused, EvmSettlement, OperatorTimeouts, rebindToken, NotMined, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
@@ -224,6 +227,8 @@ async function withoutDeletedTerms(storage: WorldStorage, books: Array<readonly 
 }
 
 const RE_POST_GRACE_MS = 30 * 60_000;
+
+const ownHeaders = (): Record<string, string> => ({ 'request-id': crypto.randomUUID(), 'holdback-schema-version': SCHEMA_VERSION });
 
 class PagedLog<T> {
   static readonly PAGE = 64;
@@ -1128,6 +1133,7 @@ export class PublicWorld {
     telemetry.rows('ar', registrations.count());
     if (registrations.policiesKept() > 0) telemetry.rows('ph', registrations.policiesKept());
     const keys = [principal, key('demo-club-operator'), ...adjKeys.map((a) => a.keys), key('demo-operator-1'), key('demo-operator-2')];
+    if (live) live.deleters = [key('demo-operator-1').address, key('demo-operator-2').address];
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
@@ -1465,6 +1471,30 @@ export class PublicWorld {
     return finalAt ? { state: s.kind, finalAt } : null;
   }
 
+  private deletionOfUnknown(request: Request, node: number): Response | null {
+    const id = /^\/v1\/commitments\/(0x[0-9a-fA-F]{64})\/deletion$/.exec(new URL(request.url).pathname)?.[1]?.toLowerCase() as Hex32 | undefined;
+    if (request.method !== 'GET' || !id || this.chain.escrowState(id) || !this.live?.deleters) return null;
+    const record = this.retirement.get(id, this.live.deleters[node]);
+    return record ? new Response(JSON.stringify(record), { status: 200, headers: { 'content-type': 'application/json', ...ownHeaders() } }) : null;
+  }
+
+  private async deletedOffer(request: Request): Promise<Response | null> {
+    const id = await request
+      .clone()
+      .json()
+      .then((v: unknown) => {
+        const b = v as { id?: unknown } | null;
+        return typeof b?.id === 'string' && /^0x[0-9a-fA-F]{64}$/.test(b.id) ? (b.id.toLowerCase() as Hex32) : null;
+      })
+      .catch(() => null);
+    const record = id ? this.retirement.get(id) : null;
+    if (!id || !record || this.chain.escrowState(id)) return null;
+    const detail = `Deal ${id} is ${record.finalState} and Crow deleted its readable content at ${record.deletedAt}, so this node does not take its offer again. The signed deletion record is at GET /v1/commitments/${id}/deletion (ADR-0058).`;
+    const headers = ownHeaders();
+    const body = { type: 'invalid_state', title: PROBLEMS.invalid_state.title, status: 409, detail, instance: `urn:holdback:request:${headers['request-id']}`, state: record.finalState };
+    return new Response(JSON.stringify(body), { status: 409, headers: { 'content-type': 'application/problem+json', link: `<${PROBLEM_BASE}invalid_state>; rel="type"`, ...headers } });
+  }
+
   private waitsForRepost(id: Hex32, final: string | undefined, now: number): boolean {
     const restoredAt = this.live?.restoredAt;
     if (!final || final === 'Refunded' || restoredAt == null || now >= restoredAt + RE_POST_GRACE_MS) return false;
@@ -1601,6 +1631,9 @@ export class PublicWorld {
   }
 
   async fetch(request: Request, via: Via): Promise<Response> {
+    const offer = request.method === 'POST' && new URL(request.url).pathname === '/v1/commitments';
+    const deleted = offer ? await this.deletedOffer(request) : this.deletionOfUnknown(request, via.node);
+    if (deleted) return deleted;
     if (this.failed) await this.persisting;
     this.telemetry.invoked();
     this.tick();
@@ -1656,6 +1689,7 @@ interface LiveWorld {
   lastRecovery?: RecoverReport;
   timeouts: OperatorTimeouts;
   lastTimeouts?: TimeoutReport;
+  deleters?: Address[];
 }
 
 interface FaucetLedger {
