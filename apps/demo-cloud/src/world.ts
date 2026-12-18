@@ -16,7 +16,6 @@ import {
   testAccount,
   TUSD,
   noBond,
-  type ChainSyncFacts,
   type DemoFacts,
   type FaucetOutcome,
   type FinalState,
@@ -765,7 +764,7 @@ export class PublicWorld {
     const feedback = feedbackFrom(o, (id) => telemetry.lookup(id));
     const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
     let reservedJudgeCalls: () => number = () => 0;
-    let chainSyncOf: () => ChainSyncFacts | null = () => null;
+    let chainLagOf: () => number | null = () => null;
     const opensPanel = new Map<Hex32, boolean>();
     const declined = new Map<Hex32, string>();
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
@@ -928,7 +927,7 @@ export class PublicWorld {
           quota: dailyCapQuota(caps, i, async (id) => (await chain.state(id))?.escrowState ?? null, async (id) => (await storage.get(`ct:${id}`)) !== undefined),
           notes: notesFor(club.id, m, { amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec }, panel, operatorFee, chainFacts),
           demo,
-          chainSync: () => chainSyncOf(),
+          chainLagSec: () => chainLagOf(),
           onInternal: (f) => o.onError?.(new Error(`internal on ${f.method} ${f.route} (Request-Id ${f.requestId}, node ${i + 1}${f.nothingSent ? ', nothing sent' : ''}): ${f.cause}`)),
           notices,
           ...(feedback ? { feedback } : {}),
@@ -1071,7 +1070,7 @@ export class PublicWorld {
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
-    chainSyncOf = () => world.chainSync();
+    chainLagOf = () => world.chainLagSec();
     await verdicts.load();
     world.verdicts = verdicts;
     await world.look();
@@ -1257,11 +1256,9 @@ export class PublicWorld {
     await this.persist();
   }
 
-  chainSync(): ChainSyncFacts | null {
+  chainLagSec(): number | null {
     const l = this.live;
-    if (!l) return null;
-    const since = l.caughtUpAt ?? l.openedAt;
-    return { lagSec: Math.max(0, Math.round((this.now() - since) / 1000)), block: l.sync.cursor?.block ?? null, caughtUpAt: l.caughtUpAt === undefined ? null : wholeSecond(l.caughtUpAt) };
+    return l ? Math.max(0, Math.round((this.now() - (l.caughtUpAt ?? l.openedAt)) / 1000)) : null;
   }
 
   lastSync(): SyncReport | null {

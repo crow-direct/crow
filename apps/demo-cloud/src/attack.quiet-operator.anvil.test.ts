@@ -297,9 +297,8 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     const lag = async () => (await read('/v1/status')).head.lagSec as number;
     await w.world.work();
     expect(await lag()).toBeLessThanOrEqual(2);
-    const first = (await read('/.well-known/holdback.json')).chainSync as { block: string; caughtUpAt: string };
-    expect(first.block).toBe((w.world as unknown as { live: { sync: { cursor: { block: string } } } }).live.sync.cursor.block);
-    expect(Date.parse(first.caughtUpAt)).toBeGreaterThan(Date.now() + w.clock.ahead - 5_000);
+    const discovery = await read('/.well-known/holdback.json');
+    expect([discovery.head.lagSec <= 2, Date.parse(discovery.settlementTime) - Date.now() - w.clock.ahead < 5_000]).toEqual([true, true]);
     w.clock.ahead += 120_000;
     expect(await lag()).toBeGreaterThanOrEqual(119);
     expect(await lag()).toBeLessThanOrEqual(125);
@@ -310,7 +309,5 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     await down();
     await w.world.work();
     expect(await lag()).toBeLessThanOrEqual(2);
-    const after = (await read('/.well-known/holdback.json')).chainSync as { block: string; caughtUpAt: string };
-    expect(Date.parse(after.caughtUpAt)).toBeGreaterThan(Date.parse(first.caughtUpAt));
   }, 300_000);
 });
