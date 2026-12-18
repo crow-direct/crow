@@ -4,6 +4,7 @@ const at = process.env['CRASH_AT'] ? new RegExp(process.env['CRASH_AT']) : null;
 const mode = process.env['CRASH_MODE'] ?? 'kill';
 const nth = Number(process.env['CRASH_NTH'] ?? 1);
 const delayMs = Number(process.env['CRASH_DELAY_MS'] ?? 0);
+const host = process.env['CRASH_HOST'];
 const log = process.env['CRASH_LOG'];
 const forge = process.env['CRASH_FORGE'] ? new RegExp(process.env['CRASH_FORGE']) : null;
 const swap = process.env['CRASH_SWAP'] ? (JSON.parse(process.env['CRASH_SWAP']) as [string, string]) : null;
@@ -26,7 +27,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   let res = await real(input, init);
   const idem = new Headers(init?.headers).get('idempotency-key');
   note(`${key} ${res.status}${idem ? ` key=${idem}` : ''}`);
-  if (forge && forge.test(key) && res.ok) {
+  if (forge && forge.test(key) && res.ok && (!host || url.host === host)) {
     const text = await res.text();
     const forged = swap ? text.split(swap[0]).join(swap[1]) : text.replace(/("signature":"0x[0-9a-fA-F]{120})[0-9a-fA-F]{10}"/g, '$1ab12cd34e"');
     note(`forged ${key}`);

@@ -13,7 +13,6 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
-    "rehearse:buyer": "tsc -b && node apps/test-agents/src/test-buyer-rehearsal.ts",
     "near": "node scripts/near-tests.mjs",
     "validate:spec": "node scripts/validate-spec.mjs",
     "openapi": "node scripts/openapi.mjs",

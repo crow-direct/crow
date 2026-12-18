@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -83,9 +83,10 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
           saved.approval.expiresAt = '2000-01-01T00:00:00.000Z';
           writeFileSync(keyFileIn(dir), `${JSON.stringify(saved, null, 2)}\n`);
         }
-        const resumed = await r.buy(dir, ['resume', 'deal-1'], way === 'changed' ? { forge: '^GET /v1/commitments/0x[0-9a-f]{64}/terms$', swap: ['"clubId":"demo-club"', '"clubId":"demo-club-2"'] } : {});
+        if (way === 'ended') expect((await r.buy(dir, ['resume', 'deal-1'])).stderr, 'an ended approval leaves the open deals').toMatch(/No open deal in deal-1/);
+        const resumed = await r.buy(dir, way === 'ended' ? ['resume', 'deal-1', id] : ['resume', 'deal-1'], way === 'changed' ? { forge: '^GET /v1/commitments/0x[0-9a-f]{64}/terms$', swap: ['"clubId":"demo-club"', '"clubId":"demo-club-2"'] } : {});
         expect(resumed.code, resumed.stderr).toBe(0);
-        expect(resumed.stderr).toMatch(way === 'ended' ? /"funded":false.*the approval ended at 2000-01-01/ : /"funded":false.*the offer the operators serve is not the approved one/);
+        expect(resumed.stderr).toMatch(way === 'ended' ? /"funded":false.*the approval ended at 2000-01-01T00:00:00.000Z, the earlier of fundBy and one hour after you approved/ : /"funded":false.*the offer the operators serve is not the approved one/);
         expect(resumed.stderr).not.toMatch(/finishing the purchase/);
         expect(resumed.log.filter((l) => /^POST .*\/agree /.test(l)), way).toEqual([]);
         const dropped = await r.buy(dir, ['abandon', 'deal-1', id]);
@@ -97,6 +98,75 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
+    }
+  }, 240_000);
+
+  it('approve refuses a purchase this key abandoned: nothing is funded, and resume lists nothing (review M1)', async () => {
+    const dir = crowBuy();
+    try {
+      const id = await r.offer(dir);
+      expect((await r.buy(dir, ['abandon', 'deal-1', id])).code).toBe(0);
+      const again = await r.buy(dir, ['approve', 'deal-1', id, BUDGET, '--stop-after-funding']);
+      expect(again.code, again.stderr).toBe(1);
+      expect(again.stderr).toContain(`"refused":"${id}"`);
+      expect(again.stderr).toContain(`you abandoned ${id} with this key, so it is not approved again: nothing is signed or paid`);
+      expect(again.stderr).not.toMatch(/\n\s+at /);
+      expect(again.log.filter((l) => /^POST /.test(l))).toEqual([]);
+      expect((await r.buy(dir, ['resume', 'deal-1'])).stderr).toMatch(/No open deal in deal-1/);
+      expect(await r.fundings(id)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 240_000);
+
+  it('abandon during a resume that is finishing the purchase: before the send, the resume stops and nothing is paid; after it, abandon refuses and the resume completes (review M2)', async () => {
+    const held = async (dir: string, what: RegExp): Promise<void> => {
+      for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((x) => setTimeout(x, 200))) {
+        if (readdirSync(dir).filter((f) => f.startsWith('requests-')).some((f) => what.test(readFileSync(join(dir, f), 'utf8')))) return;
+      }
+      throw new Error(`no run was held at ${what}`);
+    };
+    for (const at of ['^POST /v1/prepare/agree-and-fund$', AGREE]) {
+      const dir = crowBuy();
+      try {
+        const id = await r.offer(dir);
+        await r.buy(dir, ['approve', 'deal-1', id, BUDGET], { at: '^POST /v1/faucet$' });
+        const resuming = r.buy(dir, ['resume', 'deal-1'], { at, mode: 'slow', delayMs: 8_000 });
+        await held(dir, /^held /m);
+        const dropped = await r.buy(dir, ['abandon', 'deal-1', id]);
+        const resumed = await resuming;
+        if (at === AGREE) {
+          expect(dropped.code, 'abandon after the funding is staged').not.toBe(0);
+          expect(dropped.stderr).toContain(`an agreement and funding was sent for ${id}`);
+          expect(resumed.code, resumed.stderr).toBe(0);
+          expect(await r.settled(dir, id)).toBeNull();
+        } else {
+          expect(dropped.code, dropped.stderr).toBe(0);
+          expect(resumed.code).not.toBe(0);
+          expect(resumed.stderr).toContain(`${id} was abandoned while this run was finishing it: nothing is sent or paid`);
+          expect(resumed.log.filter((l) => /^POST .*\/agree /.test(l))).toEqual([]);
+          expect(await r.fundings(id)).toEqual([]);
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }, 240_000);
+
+  it('recovery counts a funding as paid only when every operator serves it: one operator disagreeing leaves it pending, then an honest resume completes (review T1)', async () => {
+    const dir = crowBuy();
+    try {
+      const id = await r.offer(dir);
+      await r.buy(dir, ['approve', 'deal-1', id, BUDGET], { at: AGREE });
+      const split = await r.buy(dir, ['resume', 'deal-1'], { forge: '^GET /v1/commitments/0x[0-9a-f]{64}/events$', swap: ['"type":"hold.funded"', '"type":"hold.funded.not"'], host: new URL(r.world.urls[1]!).host });
+      expect(split.code, split.stderr).toBe(5);
+      expect(split.stderr).toContain('every operator must answer and agree on its funding before it counts as paid');
+      expect(split.log.filter((l) => /^POST /.test(l))).toEqual([]);
+      const honest = await r.buy(dir, ['resume', 'deal-1']);
+      expect(honest.code, honest.stderr).toBe(0);
+      expect(await r.settled(dir, id)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 240_000);
 
@@ -153,6 +223,8 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
         mkdirSync(files, { recursive: true, mode: 0o700 });
         writeFileSync(join(files, `${id}.work.txt.part-zz`), protocolsWork().slice(0, 7));
         writeFileSync(`${keyFile}.99999.tmp`, '{"half":');
+        const old = new Date(Date.now() - 3_600_000);
+        utimesSync(`${keyFile}.99999.tmp`, old, old);
       }
       const args = row.form === 'pay fund again' ? ['pay', 'fund', 'deal-1', id, ...sigs] : FORMS.find(([f]) => f === row.form)![1](id);
       if (row.mode === 'slow') {
@@ -161,8 +233,14 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
       }
       const runs = await Promise.all((row.twice ? [1, 2] : [1]).map(() => r.buy(dir, args, row.mode === 'slow' ? crash : {}, env)));
       for (const run of runs) expect(run.code, run.stderr).toBe(0);
+      if (row.stale) expect(existsSync(`${keyFile}.99999.tmp`), 'a crashed save left a copy of the key file; the next save removes it').toBe(false);
       if (row.noGrant) expect(runs.flatMap((run) => run.log).filter((l) => l.startsWith('POST /v1/faucet '))).toEqual([]);
-      if (row.finishing) expect(runs.map((run) => run.stderr).join('\n')).toMatch(new RegExp(`finishing the purchase you approved: ${id}, \\d+ base units of tUSD`));
+      if (row.finishing) {
+        const approval = JSON.parse(readFileSync(keyFileIn(dir), 'utf8')).approval;
+        expect(Date.parse(approval.expiresAt) - Date.parse(approval.at)).toBeLessThanOrEqual(3_600_000);
+        expect(runs.map((run) => run.stderr).join('\n')).toContain(`finishing the purchase you approved: ${id}, `);
+        expect(runs.map((run) => run.stderr).join('\n')).toMatch(new RegExp(`base units of tUSD\\. Your approval lets resume finish it until ${approval.expiresAt.replace(/[.]/g, '\\.')}, the earlier of fundBy and one hour after you approved`));
+      }
       if (row.form === 'pay fund again') {
         const resumed = await r.buy(dir, ['resume', 'deal-1', id], {}, env);
         expect(resumed.code, resumed.stderr).toBe(0);
