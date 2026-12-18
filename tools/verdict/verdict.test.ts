@@ -36,7 +36,7 @@ describe('pnpm verdict', () => {
     expect(await check([verdict, '--work', report, ...judge])).toBe(0);
     expect(await check([verdict, '--work', report])).toBe(2);
     expect(await check([verdict, '--work', example])).toBe(1);
-    expect(said()).toContain('the work you gave is not the work that was judged');
+    expect(said()).toContain('the file you gave is not the file that was judged');
   }, 60_000);
 
   it('has a model write the report when asked', async () => {
@@ -107,7 +107,7 @@ describe('pnpm verdict:check', () => {
     expect(await check([example])).toBe(2);
     expect(sent).not.toHaveBeenCalled();
     expect(out[0]).toMatch(/^THE SIGNATURES IN THIS FILE MATCH\. NOT CHECKED: WHO THE JUDGE IS, WHICH FILE WAS JUDGED\n/);
-    expect(await check([example, '--judge', JSON.parse(readFileSync(example, 'utf8')).terms.adjudicator])).toBe(0);
+    expect(await check([example, '--judge', JSON.parse(readFileSync(example, 'utf8')).terms.adjudicator]), 'a judge with no file checked is not finished').toBe(2);
     expect(out[1]).toMatch(/^THE SIGNATURES IN THIS FILE MATCH\. NOT CHECKED: WHICH FILE WAS JUDGED\n/);
     expect(said()).toContain('these 3 judges are the ones the seed gives');
     expect(said()).toContain('that two different companies signed. One company can hold both keys');
@@ -124,8 +124,8 @@ describe('pnpm verdict:check', () => {
 
   it('fails when another judge signed than the one named, and refuses a file it cannot read', async () => {
     expect(await check([example, '--judge', `0x${'12'.repeat(20)}`])).toBe(1);
-    expect(await check(['/no/such/file'])).toBe(2);
-    expect(await check([])).toBe(2);
+    expect(await check(['/no/such/file'])).toBe(4);
+    expect(await check([])).toBe(4);
   });
 
   it('reads the judge lists to the same hashes the service uses', () => {
