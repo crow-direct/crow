@@ -480,6 +480,10 @@ export class EvmSettlement implements Settlement {
     return book?.retry ? { stage: book.retry.stage } : null;
   }
 
+  waitsForDelivery(id: Hex32): boolean {
+    return (this.books.get(id)?.behind?.waiting?.length ?? 0) > 0;
+  }
+
   chainFinal(id: Hex32): { state: ChainFinalStage; seenAt: Timestamp } | null {
     const b = this.books.get(id)?.behind;
     if (!b || !CHAIN_FINAL.includes(b.stage)) return null;

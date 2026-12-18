@@ -6,7 +6,7 @@ import { networkOf, PublicWorld, type LiveNetwork, type LiveSettlement, type Via
 import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
 import { fileSellers, type HostFiles } from './files.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
-import { recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
+import { carryThrough, recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
 import { SECURITY_TXT_URL, secured } from './headers.js';
 
 interface DurableObjectStorage extends RecoverableStorage {
@@ -19,6 +19,7 @@ interface DurableObjectState {
   blockConcurrencyWhile<T>(f: () => Promise<T>): Promise<T>;
   waitUntil?(work: Promise<unknown>): void;
   abort?(reason?: string): void;
+  id?: { toString(): string };
 }
 interface DurableObjectStub {
   fetch(request: Request): Promise<Response>;
@@ -186,6 +187,13 @@ export class World {
     return opening;
   }
 
+  private carry() {
+    const id = this.state.id?.toString();
+    if (!id || !this.env.WORLD) return undefined;
+    const ns = this.env.WORLD;
+    return carryThrough(ns.get(ns.idFromName(`carry:${id}`)), String(this.env['RECOVERY_KEY']));
+  }
+
   private files(): { files?: HostFiles } {
     try {
       const sellers = fileSellers(this.env.FILES_SELLERS);
@@ -219,7 +227,7 @@ export class World {
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (stoppedForRecovery(this.env)) return recover(request, this.env, this.state);
+    if (stoppedForRecovery(this.env)) return recover(request, this.env, this.state, undefined, this.carry());
     const asked = settlementOf(request.headers.get(SETTLEMENT));
     if (!asked) return unconfigured(request.headers.has(SETTLEMENT));
     const opened = this.open(asked);

@@ -91,10 +91,13 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return this.#commitments.delete(commitmentId);
   }
 
+  readonly #deliveredAt = new Map<Hex32, Timestamp>();
+
   async #sync(): Promise<void> {
     for await (const e of this.#o.chain.events(this.#seq)) {
       this.#seq = e.seq + 1;
       if (!e.commitmentId) continue;
+      if (e.type === 'delivery.submitted') this.#deliveredAt.set(e.commitmentId, e.at);
       if (e.type === 'commitment.offered') {
         const p = e.payload as { terms: CommitmentTerms; sellerSignature: Signature };
         const terms = (this.#o.chain.escrowState(e.commitmentId)?.terms as CommitmentTerms | undefined) ?? p.terms;
@@ -140,7 +143,8 @@ export class SettlementAdapter implements AdjudicatorSettlement {
       const delivery = this.#delivery(s);
       if (!delivery) continue;
       const releasedKey = task.role === 'primary' ? undefined : released.at(-1);
-      out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(releasedKey ? { releasedKey } : {}) });
+      const deliveredAt = this.#deliveredAt.get(c.id);
+      out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(deliveredAt ? { deliveredAt } : {}), ...(releasedKey ? { releasedKey } : {}) });
     }
     return out;
   }
