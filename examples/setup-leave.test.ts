@@ -34,12 +34,12 @@ describe('T-478: leave', () => {
   it('signs the export with the folder key the Worker checks, and refuses while a deal is open, removing nothing', async () => {
     const { folder, address } = folderWithWorker();
     const seen: Array<{ url: string; headers: Record<string, string> }> = [];
-    const exporter: Exporter = async (url, headers) => (seen.push({ url, headers }), { status: 200, body: { type: 'crow-own-seller-export', journal: { deals: { [`0x${'1'.repeat(64)}`]: { stage: 'started' }, [`0x${'2'.repeat(64)}`]: { stage: 'delivered' } } } } });
+    const exporter: Exporter = async (url, headers) => (seen.push({ url, headers }), { status: 200, body: { type: 'crow-own-seller-export', journal: { deals: { [`0x${'1'.repeat(64)}`]: { stage: 'started' }, [`0x${'2'.repeat(64)}`]: { stage: 'delivered', outcome: 'Released' }, [`0x${'3'.repeat(64)}`]: { stage: 'delivered' } } } } });
     const { tool, runs } = toolLog();
     const c = call(folder);
     expect(await leave(c, tool, exporter)).toBe(1);
-    expect(c.lines.at(-1).detail).toMatch(/1 deal is still open on the Worker/);
-    expect(c.lines.at(-1).open).toEqual([{ commitmentId: `0x${'1'.repeat(64)}`, stage: 'started' }]);
+    expect(c.lines.at(-1).detail).toMatch(/2 deals are still open on the Worker/);
+    expect(c.lines.at(-1).open).toEqual([{ commitmentId: `0x${'1'.repeat(64)}`, stage: 'started' }, { commitmentId: `0x${'3'.repeat(64)}`, stage: 'delivered' }]);
     expect(runs).toEqual([]);
     expect(existsSync(c.lines.at(-1).exported)).toBe(true);
     const { url, headers } = seen[0]!;
