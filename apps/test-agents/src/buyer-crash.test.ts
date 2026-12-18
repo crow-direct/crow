@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BUDGET, crowBuy, FORMS, keyFileIn, rig, type Rig } from './test-buyer-crash.ts';
+import { BUDGET, crowBuy, FORMS, keyFileIn, rig, type Rig, type Run } from './test-buyer-crash.ts';
 import { protocolsWork } from './protocols.ts';
 
 let r: Rig;
@@ -13,7 +13,7 @@ beforeAll(async () => {
 afterAll(() => r?.close());
 
 const AGREE = '^POST /v1/commitments/0x[0-9a-f]{64}/agree$';
-type Row = { name: string; at: string; mode?: 'kill' | 'drop' | 'before'; form: string; wallet?: 'apart'; old?: true; twice?: true; stale?: true; finishing?: true };
+type Row = { name: string; at: string; mode?: 'kill' | 'drop' | 'before' | 'slow'; delayMs?: number; form: string; noGrant?: true; wallet?: 'apart'; old?: true; twice?: true; stale?: true; finishing?: true };
 const REGRESSIONS: Row[] = [
   { name: 'killed once the agree and funding is accepted, then approved again', at: AGREE, form: 'approve again' },
   { name: 'killed once the agree and funding is accepted, then resumed by its key store', at: AGREE, form: 'resume deal-1' },
@@ -22,7 +22,9 @@ const REGRESSIONS: Row[] = [
   { name: 'killed before the agree and funding is sent, then approved again', at: AGREE, mode: 'before', form: 'approve again' },
   { name: 'killed once the faucet grants, then approved again', at: '^POST /v1/faucet$', form: 'approve again' },
   { name: 'the faucet answer lost, then approved again', at: '^POST /v1/faucet$', mode: 'drop', form: 'approve again' },
-  { name: 'killed once the funding is prepared, then approved again', at: '^POST /v1/prepare/agree-and-fund$', form: 'approve again' },
+  { name: 'killed once the funding is prepared, then approved again: no second grant (crow#1371)', at: '^POST /v1/prepare/agree-and-fund$', form: 'approve again', noGrant: true },
+  { name: 'the faucet answer lost: the same run asks again under the same key and finishes (crow#1371)', at: '^POST /v1/faucet$', mode: 'drop', form: 'itself' },
+  { name: 'one operator answers the deal record 35 s late: the run exits 5 with the resume line, and resume, as slow, waits and saves it (crow#1375)', at: '^GET /v1/commitments/0x[0-9a-f]{64}/receipts$', mode: 'slow', delayMs: 35_000, form: 'resume deal-1' },
   { name: 'killed once the faucet grants, then resumed by its key store: resume finishes the approved purchase', at: '^POST /v1/faucet$', form: 'resume deal-1', finishing: true },
   { name: 'killed once the funding is prepared, then resumed by its deal: resume finishes the approved purchase', at: '^POST /v1/prepare/agree-and-fund$', form: 'resume deal-1 <id>', finishing: true },
   { name: 'killed once the faucet grants, then resumed twice at once: one funding', at: '^POST /v1/faucet$', form: 'resume deal-1', finishing: true, twice: true },
@@ -120,7 +122,8 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
     const env = row.wallet === 'apart' ? { CROW_PAYMENT_ADDRESS: wallet.address } : {};
     try {
       const id = await r.offer(dir, env);
-      const crash = { at: row.at, mode: row.mode ?? 'kill' } as const;
+      const crash = { at: row.at, mode: row.mode ?? 'kill', delayMs: row.delayMs ?? 0 } as const;
+      let first: Run | undefined;
       let sigs: string[] = [];
       if (row.wallet === 'apart') {
         const stopped = await r.buy(dir, ['approve', 'deal-1', id, BUDGET], {}, env);
@@ -129,7 +132,15 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
         sigs = await Promise.all(files.sort((a, b) => (a.sign.includes('.funding.') ? -1 : b.sign.includes('.funding.') ? 1 : 0)).map((f) => wallet.sign({ hash: f.digest as Hex })));
         await r.buy(dir, ['pay', 'fund', 'deal-1', id, ...sigs], crash, env);
       } else {
-        await r.buy(dir, ['approve', 'deal-1', id, BUDGET], crash, env);
+        first = await r.buy(dir, ['approve', 'deal-1', id, BUDGET], crash, env);
+      }
+      if (row.form === 'itself') {
+        expect(first!.code, first!.stderr).toBe(0);
+        const grants = first!.log.filter((l) => l.startsWith('POST /v1/faucet '));
+        if (row.mode === 'drop') expect(new Set(grants.map((l) => l.split(' key=')[1])).size, grants.join('\n')).toBe(1);
+        expect(await r.settled(dir, id)).toBeNull();
+        expect(await r.fundings(id)).toHaveLength(1);
+        return;
       }
       const keyFile = keyFileIn(dir);
       if (row.old) {
@@ -144,8 +155,13 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
         writeFileSync(`${keyFile}.99999.tmp`, '{"half":');
       }
       const args = row.form === 'pay fund again' ? ['pay', 'fund', 'deal-1', id, ...sigs] : FORMS.find(([f]) => f === row.form)![1](id);
-      const runs = await Promise.all((row.twice ? [1, 2] : [1]).map(() => r.buy(dir, args, {}, env)));
+      if (row.mode === 'slow') {
+        expect(first!.code, first!.stderr).toBe(5);
+        expect(first!.stderr).toMatch(new RegExp(`The deal record of ${id} is not saved yet\\..*To fetch the record, run: .*buy\\.mjs resume deal-1 ${id}`));
+      }
+      const runs = await Promise.all((row.twice ? [1, 2] : [1]).map(() => r.buy(dir, args, row.mode === 'slow' ? crash : {}, env)));
       for (const run of runs) expect(run.code, run.stderr).toBe(0);
+      if (row.noGrant) expect(runs.flatMap((run) => run.log).filter((l) => l.startsWith('POST /v1/faucet '))).toEqual([]);
       if (row.finishing) expect(runs.map((run) => run.stderr).join('\n')).toMatch(new RegExp(`finishing the purchase you approved: ${id}, \\d+ base units of tUSD`));
       if (row.form === 'pay fund again') {
         const resumed = await r.buy(dir, ['resume', 'deal-1', id], {}, env);

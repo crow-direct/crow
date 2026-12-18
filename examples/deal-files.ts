@@ -147,13 +147,13 @@ async function saveRecord(d: Deal & { record: () => Promise<unknown> }, ms: numb
   } catch (e) { return no(`its file cannot be written${coded(e)}`); }
 }
 
-const endProcess = () => process.stdout.write('', () => process.stderr.write('', () => process.exit(process.exitCode ?? 0)));
+export const endProcess = () => process.stdout.write('', () => process.stderr.write('', () => process.exit(process.exitCode ?? 0)));
 
 export function keepRecords(say: (line: { record: RecordSaved }) => void, o: { withinMs?: number; end?: () => void } = {}) {
   const saving: Array<Promise<void>> = [];
   return {
-    add(d: Deal & { record: () => Promise<unknown> }): void {
-      saving.push(saveRecord(d, o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
+    add(d: Deal & { record: () => Promise<unknown> }, withinMs?: number): void {
+      saving.push(saveRecord(d, withinMs ?? o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
     },
     async end(): Promise<void> {
       if (saving.length === 0) return;

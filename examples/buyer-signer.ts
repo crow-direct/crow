@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { Agent } from './agent.ts';
+import { Agent, CALL_ATTEMPTS } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, RECEIPT_TYPES, type DealRecord } from './deal-record.ts';
 import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
@@ -525,7 +525,16 @@ export class BuyerSigner {
   }
 
   async #faucet(agent: Agent, body: J): Promise<J> {
-    const res = await fetch(`${agent.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) });
+    const init = { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) };
+    let res: Response | undefined;
+    for (let attempt = 1; !res; attempt++) {
+      try {
+        res = await fetch(`${agent.operators[0]}/v1/faucet`, init);
+      } catch (e) {
+        if (attempt >= CALL_ATTEMPTS) throw e;
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+      }
+    }
     const out = (await res.json().catch(() => null)) as J;
     const detail = String(out?.detail ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
     if (res.status === 429) {

@@ -34,7 +34,7 @@ export const POINTS: Array<[string, string]> = [
 export const FORMS: Array<[string, (id: string) => string[]]> = [['approve again', (id) => ['approve', 'deal-1', id, BUDGET]], ['resume deal-1', () => ['resume', 'deal-1']], ['resume deal-1 <id>', (id) => ['resume', 'deal-1', id]]];
 
 export type Run = { code: number | null; signal: string | null; stdout: string; stderr: string; log: string[] };
-export type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before'; nth?: number; forge?: string; swap?: [string, string] };
+export type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before' | 'slow'; delayMs?: number; nth?: number; forge?: string; swap?: [string, string] };
 
 async function serveSeller(operators: readonly string[], pin: Pin): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer(async (req, res) => {
@@ -100,7 +100,7 @@ export async function rig(chain?: Chain): Promise<Rig> {
     writeFileSync(log, '');
     return new Promise((resolve) => {
       const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', HOME: dir, HOLDBACK_OPERATORS: world.urls.join(','), CROW_RELEASES_URL: 'off', CRASH_LOG: log, ...deployment, ...extra };
-      if (crash.at) Object.assign(env, { CRASH_AT: crash.at, CRASH_MODE: crash.mode ?? 'kill', CRASH_NTH: String(crash.nth ?? 1) });
+      if (crash.at) Object.assign(env, { CRASH_AT: crash.at, CRASH_MODE: crash.mode ?? 'kill', CRASH_NTH: String(crash.nth ?? 1), CRASH_DELAY_MS: String(crash.delayMs ?? 0) });
       if (crash.forge) env['CRASH_FORGE'] = crash.forge;
       if (crash.swap) env['CRASH_SWAP'] = JSON.stringify(crash.swap);
       const child = spawn(process.execPath, ['--import', PRELOAD, 'buy.mjs', ...args], { cwd: dir, env });

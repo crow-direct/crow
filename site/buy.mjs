@@ -4257,14 +4257,21 @@ var init_buyer_signer = __esmMin((() => {
 			};
 		}
 		async #faucet(agent, body) {
-			const res = await fetch(`${agent.operators[0]}/v1/faucet`, {
+			const init = {
 				method: "POST",
 				headers: {
 					"content-type": "application/json",
 					"idempotency-key": crypto.randomUUID()
 				},
 				body: JSON.stringify(body)
-			});
+			};
+			let res;
+			for (let attempt = 1; !res; attempt++) try {
+				res = await fetch(`${agent.operators[0]}/v1/faucet`, init);
+			} catch (e) {
+				if (attempt >= 3) throw e;
+				await new Promise((r) => setTimeout(r, 1e3 * attempt));
+			}
 			const out = await res.json().catch(() => null);
 			const detail = String(out?.detail ?? "").replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
 			if (res.status === 429) {
@@ -5348,8 +5355,8 @@ async function saveRecord(d, ms) {
 function keepRecords(say, o = {}) {
 	const saving = [];
 	return {
-		add(d) {
-			saving.push(saveRecord(d, o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
+		add(d, withinMs) {
+			saving.push(saveRecord(d, withinMs ?? o.withinMs ?? RECORD_WITHIN_MS).then((record) => say({ record })));
 		},
 		async end() {
 			if (saving.length === 0) return;
@@ -5387,7 +5394,7 @@ var init_deal_files = __esmMin((() => {
 
 // examples/buy-with-signer.ts
 var buy_with_signer_exports = /* @__PURE__ */ __exportAll({});
-var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, records, expect, sh, approveOf, finish, pending, finished, follow, testFunds, pay;
+var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, unsaved, records, expect, sh, approveOf, finish, pending, finished, follow, testFunds, pay;
 var init_buy_with_signer = __esmMin((async () => {
 	init_help();
 	init_deal_files();
@@ -5408,7 +5415,28 @@ var init_buy_with_signer = __esmMin((async () => {
 	} else if (at >= 0 && (!termsFile || termsFile.startsWith("--"))) throw new Error("--expect-terms takes the path of your terms file");
 	else if (first !== "resume" && first !== "abandon" && !/^[0-9]+$/.test(fourth ?? "")) throw new Error(`the most you pay is base units as a decimal string, the fourth argument\n${usage}`);
 	say = (x) => console.error(printable(JSON.stringify(x)));
-	records = keepRecords(say);
+	unsaved = [];
+	records = keepRecords((line) => {
+		const id = line.record.commitmentId;
+		if (!line.record.file) {
+			unsaved.push(id);
+			console.error(printable(`The deal record of ${id} is not saved yet. Nothing more is signed or paid, and the deal stays as it is. To fetch the record, run: ${[
+				...[
+					"HOLDBACK_OPERATORS",
+					"HOLDBACK_DEPLOYMENT",
+					"CROW_EXPECT"
+				].filter((k) => process.env[k]).map((k) => `${k}=${sh(process.env[k])}`),
+				command$1("buy-with-signer", import.meta.url),
+				"resume",
+				sh(store),
+				id
+			].join(" ")}`));
+		}
+		say(line);
+	}, { end: () => {
+		if (unsaved.length) process.exitCode = 5;
+		endProcess();
+	} });
 	expect = () => ({ expect: JSON.parse(process.env["CROW_EXPECT"] || "{}") });
 	sh = (s) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
 	approveOf = (id) => [
@@ -5421,7 +5449,7 @@ var init_buy_with_signer = __esmMin((async () => {
 		...stop ? ["--stop-after-funding"] : []
 	].join(" ");
 	finish = async (s) => {
-		const handed = deliveryFile ? JSON.parse(readFileSync(deliveryFile, "utf8")) : void 0, done = await s.openDelivery(s.commitmentId, {
+		const again = kept(store, s.commitmentId).work, handed = deliveryFile ? JSON.parse(readFileSync(deliveryFile, "utf8")) : void 0, done = await s.openDelivery(s.commitmentId, {
 			onReport: say,
 			...handed ? { delivery: handed } : {}
 		}), deal = {
@@ -5446,7 +5474,7 @@ var init_buy_with_signer = __esmMin((async () => {
 		records.add({
 			...deal,
 			record: () => s.record()
-		});
+		}, again ? 3e5 : void 0);
 	};
 	pending = (e) => {
 		if (!(e instanceof PendingFunding)) throw e;
