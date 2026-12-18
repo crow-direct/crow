@@ -194,7 +194,7 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     await exactlyOnce(b, s, id, { paid, sent });
   }, 300_000);
 
-  it('case 4: the operators are restored to before a delivery after the deal was paid: nothing is posted or paid again', async () => {
+  it('case 4, crow#1373: the operators are restored to before a delivery after the deal was paid: the adapter posts the same delivery again, so the buyer opens the work, and nothing is paid again', async () => {
     const s = await seller();
     const r = await start(s);
     const b = await buyer();
@@ -206,7 +206,10 @@ describe.skipIf(!ready)(`a seller repeating one order while the adapter and the 
     await demo.pause();
     await reopen(point);
     await untilBoth(b, id, ['Released'], 60_000);
-    await sleep(3000);
+    await until('the adapter to post its delivery again', () => r.lines.some((l) => l.includes(`${id} the deal is Released, and the operators hold no readable record of its delivery`)), 60_000);
+    const opened = JSON.parse(await b.openDelivery(id));
+    expect(opened).toMatchObject({ target: SCOPE.target });
+    await until('the end to be recorded', () => r.deal(id)?.outcome === 'Released', 60_000);
     expect((await balance(s.address)) - paid).toBe(BigInt(PRICE));
     expect(await sends()).toBe(sent);
     expect(stub.runs().filter((x) => x.key === id)).toHaveLength(1);

@@ -1600,14 +1600,27 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       throw e;
     }
     if (await behind(state)) return;
+    const usable = deal.signedDelivery === undefined || (await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted' && typeof e.payload?.ciphertext?.uri === 'string' && e.payload.ciphertext.uri !== '')));
+    if (ENDED.includes(state) && !usable && state !== 'Expired') {
+      if (deal.behindSince === undefined) {
+        deal.behindSince = new Date().toISOString();
+        save();
+      }
+      if (Date.now() - Date.parse(deal.behindSince) <= BEHIND_POLLS * c.pollMs) {
+        if (!(await deliverAgain(deal, state))) return ended(deal, state);
+        log(`${id} the deal is ${state}, and the operators hold no readable record of its delivery, as after a restore: the buyer could not open the work. The adapter posted the same signed delivery and its ciphertext again.`);
+        emit('delivery.posted_again', { commitmentId: id, state });
+        return;
+      }
+      alertOnce(deal, { type: 'delivery.unreadable', commitmentId: id, since: deal.behindSince }, `the deal is ${state}, and the operators have held no readable record of its delivery since ${deal.behindSince}, ${BEHIND_POLLS} polls, though the adapter posted the same delivery again: the buyer cannot open the work from them. A person can send the buyer the operators' status and ask them to take the delivery again`);
+    }
     if (ENDED.includes(state)) {
       if (deal.signedDelivery !== undefined) await keepReceipts(deal, 'delivery', 'delivery.submitted');
       if (state !== 'Expired') await keepReceipts(deal, 'end', state === 'Released' ? 'settlement.released' : state === 'Refunded' ? 'settlement.refunded' : 'commitment.settled');
       return ended(deal, state);
     }
     if (deal.signedDelivery === undefined) return;
-    const recorded = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted'));
-    if (recorded) {
+    if (usable) {
       if (deal.behindSince !== undefined) record(deal, { behindSince: undefined, note: 'the operators hold the delivery again' });
       return keepReceipts(deal, 'delivery', 'delivery.submitted');
     }

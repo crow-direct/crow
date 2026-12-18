@@ -298,6 +298,58 @@ describe('case 4 on SimChain: the operators answer yes to a delivery and lose it
 });
 
 
+describe('crow#1373: the operators hold a delivery record with no ciphertext address after the deal ended', () => {
+  const unreadable = (r: AdapterRun, id: string, state: string, until: () => boolean) =>
+    r.operators.forEach((o) => o.rule((m, p) => {
+      if (until() || r.deal(id)?.stage !== 'delivered') return 'pass';
+      if (m === 'GET' && p === `/v1/commitments/${id}`) return { rewrite: (x: J) => ({ ...x, escrowState: state }) };
+      if (m === 'GET' && p === `/v1/commitments/${id}/events`) return { rewrite: (x: J) => ({ ...x, items: (x.items ?? []).map((e: J) => (e.type === 'delivery.submitted' ? { ...e, payload: { ...e.payload, ciphertext: { ...e.payload.ciphertext, uri: null } } } : e)) }) };
+      return 'pass';
+    }));
+  const deliveryPosts = (r: AdapterRun) => r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && /\/deliveries$/.test(x.path));
+
+  it('Released with no readable record: the adapter posts the same delivery and ciphertext again before it records the end', async () => {
+    const disk = await setup();
+    const r = await start(disk);
+    const buyer = buyerAgent();
+    const reposted = () => deliveryPosts(r).length > 1;
+    const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
+    unreadable(r, id, 'Released', reposted);
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    await until('the delivery to be posted again', reposted);
+    const posts = deliveryPosts(r);
+    expect(JSON.parse(posts[1]!.body!), 'the same signed delivery, byte for byte').toEqual(JSON.parse(posts[0]!.body!));
+    const uploads = r.operators.flatMap((o) => o.seen).filter((x) => x.method === 'POST' && x.path === '/v1/ciphertext');
+    expect(uploads.length, 'the ciphertext uploaded again').toBeGreaterThanOrEqual(2);
+    await until('the end', () => r.deal(id)?.outcome === 'Released');
+    expect(JSON.parse(await buyer.openDelivery(id))).toMatchObject({ target: SCOPE.target });
+  });
+
+  it('Released with no readable record and no ciphertext kept: nothing is signed or posted, the adapter alerts delivery.lost and records the end', async () => {
+    const disk = await setup();
+    const one = await start(disk);
+    const buyer = buyerAgent();
+    const { body: q } = await one.quote(order(buyer), crypto.randomUUID());
+    const id = q.commitmentId as Hex;
+    const funding = await signedFunding(buyer, id);
+    expect((await post(world.info.operators[0]!, funding.path, funding.body)).status).toBe(200);
+    await until('the delivery', () => one.deal(id)?.stage === 'delivered');
+    await one.stop();
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    const j = disk.read()!;
+    delete j.deals[id]!.signedDelivery!.ciphertext;
+    delete j.deals[id]!.outcome;
+    writeFileSync(JSON.parse(readFileSync(disk.file, 'utf8')).journal, JSON.stringify(j));
+    const two = await start(disk);
+    unreadable(two, id, 'Released', () => false);
+    await until('the end', () => two.deal(id)?.outcome === 'Released');
+    expect(two.lines.find((l) => l.includes(`ALERT ${id} delivery.lost`))).toContain('it never signs a second delivery');
+    expect(deliveryPosts(two)).toEqual([]);
+  });
+});
+
 describe("the coordinator's rules for re-posting", () => {
   const fundedDeal = async (r: AdapterRun, buyer: Agent) => {
     const { body: q } = await r.quote(order(buyer), crypto.randomUUID());
