@@ -50,8 +50,8 @@ export const icon = (name) => `<svg class="ck-icon" viewBox="${ICON_BOX[name]}" 
 
 const brand = (home, name) => `<a class="ck-brand" href="${esc(home)}"><span class="ck-mark" aria-hidden="true"></span>${name === 'Crow' ? '<span class="ck-word">Crow</span>' : esc(name)}</a>`;
 
-export const headerBar = ({ home, name = 'Crow', links = [], button }) => `<header class="ck-bar"><div class="ck-bar-in">
-${brand(home, name)}
+export const headerBar = ({ home, name = 'Crow', links = [], button, middleHtml = '' }) => `<header class="ck-bar"><div class="ck-bar-in">
+${brand(home, name)}${middleHtml ? `\n${middleHtml}` : ''}
 <span class="ck-gap"></span>
 ${links.map(([href, label]) => `<a class="ck-nav" href="${esc(href)}">${esc(label)}</a>`).join('\n')}${button ? `\n${buttonHtml({ ...button, size: 'compact' })}` : ''}
 </div></header>`;

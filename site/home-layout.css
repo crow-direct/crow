@@ -13,25 +13,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .skip { position: fixed; left: var(--space-3); top: -60px; z-index: 9; padding: 10px var(--space-4); border-radius: var(--radius-field); background: var(--ink); color: var(--page); }
 .skip:focus { top: 10px; }
 .page { position: relative; z-index: 1; width: 100%; max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
-.home .ck-bar { border-bottom-color: transparent; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color var(--time-hover) ease, border-color var(--time-hover) ease; }
-.home.moved .ck-bar { border-bottom-color: var(--hair); background: color-mix(in srgb, var(--page) 94%, transparent); }
-
-/* the API, one flat sheet far behind the page: two-thirds size, two-thirds scroll speed. It clears a space for the
-   logo, the menu and the words */
-.home { --hero: clamp(540px, 100svh - 82px, 920px); }
-.far { position: absolute; left: 0; top: 0; z-index: 0; width: 100%; overflow: hidden; pointer-events: none;
-  --x: 630px; --y: 318px; --at: calc(43px + var(--hero) / 2); --edge: max(var(--gutter), calc(50% - 600px));
-  -webkit-mask: radial-gradient(ellipse 120px 46px at calc(var(--edge) + 46px) 28px, transparent 62%, black 100%), radial-gradient(ellipse 170px 46px at calc(100% - var(--edge) - 88px) 28px, transparent 62%, black 100%), radial-gradient(ellipse var(--x) var(--y) at 50% var(--at), transparent 74%, black 100%), linear-gradient(color-mix(in srgb, black 25%, transparent), black 120px, black 62%, transparent);
-  mask: radial-gradient(ellipse 120px 46px at calc(var(--edge) + 46px) 28px, transparent 62%, black 100%), radial-gradient(ellipse 170px 46px at calc(100% - var(--edge) - 88px) 28px, transparent 62%, black 100%), radial-gradient(ellipse var(--x) var(--y) at 50% var(--at), transparent 74%, black 100%), linear-gradient(color-mix(in srgb, black 25%, transparent), black 120px, black 62%, transparent);
-  -webkit-mask-composite: source-in; mask-composite: intersect; }
-.far > div { display: flex; justify-content: space-between; padding: 0 var(--gutter); }
-.far > div > div { flex: 0 0 222px; animation: far var(--for) linear infinite; }
-.far.rest > div > div { animation-play-state: paused; }
-.far p { height: 16px; font: 400 calc(var(--size-small) * 2 / 3)/16px var(--mono); letter-spacing: 0; white-space: pre; opacity: .2; transition: opacity 1.4s ease; }
-.far .c { opacity: .13; }
-.far .lit { opacity: .52; transition-duration: .5s; }
-@keyframes far { to { transform: translateY(var(--up)); } }
-
 .hero { display: grid; align-content: center; justify-items: center; min-height: var(--hero); padding-bottom: 28px; text-align: center; }
 .live { text-decoration: none; transition: border-color var(--time-hover) ease; }
 h1 { margin-top: var(--space-6); font-size: min(var(--size-hero), calc((100vw - 40px) / 12.6)); line-height: 1.048; letter-spacing: var(--track-hero); }
@@ -123,16 +104,6 @@ h1 span { display: block; white-space: nowrap; }
 .mk[data-side=right] .mk-p:not(.in) { left: auto; right: 20px; transform-origin: 80% 100%; } .mk .mk-p.in.at-left { left: 16px; right: auto; transform-origin: 0 50%; transform: translateX(-18px); } .mk .mk-scene.in .mk-p.in.at-left { transform: none; }
 .mk .mk-photo::after { background: linear-gradient(200deg, transparent 55%, var(--photo-shade)); }
 @media (max-width: 600px) { .mk[data-side=right] .mk-p:not(.in) { right: 12px; } .mk .mk-p.in.at-left { left: 10px; right: 10px; } }
-
-/* the closing sky: the mark again, one line and the two ways in, over crows in flight */
-.sky { position: relative; width: 100vw; margin-left: calc(50% - 50vw); display: grid; place-items: center; min-height: clamp(440px, 46vw, 680px); margin-top: var(--space-9); padding: 120px var(--gutter) 96px; overflow: hidden; text-align: center; isolation: isolate; }
-.sky::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url(/img/hooded-crows-flying-blue-sky.webp) center 62% / cover no-repeat; -webkit-mask: linear-gradient(transparent, black 34%); mask: linear-gradient(transparent, black 34%); }
-.sky-in { display: grid; justify-items: center; gap: var(--space-5); max-width: 640px; transform: translateY(calc(var(--lift-sky, 0) * 1px)); }
-.sky .ck-brand { gap: 14px; } .sky .ck-mark { width: 105px; height: 63px; } .sky .ck-word { width: 109px; height: 38px; }
-.sky p { font-size: var(--size-lede); line-height: var(--lead-lede); letter-spacing: var(--track-lede); color: var(--ink-2); text-wrap: balance; }
-.sky-cta { display: flex; gap: var(--space-3); margin-top: var(--space-2); } .sky .ck-btn-out { --ck-fill: color-mix(in srgb, var(--page) 70%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.home .ck-foot { margin-top: 0; } .home .ck-foot-row { border-top: 0; } .home .ck-foot-row > .ck-brand { display: none; } .home .ck-foot-nav { margin-left: 0; justify-content: center; } .home .ck-foot-row, .home .ck-foot-bar { justify-content: center; text-align: center; }
-@media (max-width: 700px) { .sky { min-height: 640px; place-items: end center; padding: 96px 20px 132px; } .sky::before { background-position: 76% 0; background-size: auto 100%; } .sky .ck-mark { width: 85px; height: 51px; } .sky .ck-word { width: 89px; height: 31px; } .sky-cta { flex-direction: column; align-self: stretch; } }
 
 /* the two sections share a head */
 .part { padding-top: 112px; }
@@ -230,10 +201,8 @@ h1 span { display: block; white-space: nowrap; }
   .uses::before { content: ""; position: absolute; left: 8px; top: 24px; bottom: 0; width: 2px; background: var(--hair); } .uses::after { content: ""; position: absolute; left: 8px; top: 24px; width: calc(50% - 8px); height: 2px; background: var(--hair); }
   .uses li, .uses li:nth-child(n) { position: relative; inset: auto; width: auto; min-height: 0; transform: none; }
   .uses li::before { content: ""; position: absolute; left: -33px; top: 6px; z-index: 1; width: 16px; height: 16px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--page); transition: background-color .3s ease; } .uses li.lit::before { background: var(--ink); }
-  .uses li:last-child::after { content: ""; position: absolute; left: -28px; top: 22px; bottom: 0; width: 6px; background: var(--page); }
 }
 @media (max-width: 900px) {
-  .far { --x: 66%; }
   .hero { min-height: 0; padding: 76px 0 112px; } .home { --hero: 660px; }
 }
 @media (max-width: 820px) {
@@ -243,10 +212,10 @@ h1 span { display: block; white-space: nowrap; }
   .sheet { min-height: 320px; padding: 24px 20px; transform: translateY(calc(var(--drift) * -15px)); }
 }
 @media (max-width: 600px) {
-  .home { --hero: 458px; } .far { --x: 96%; --y: 212px; } .hero { padding: 76px 0 88px; } h1 { margin-top: var(--space-5); }
+  .home { --hero: 458px; } .hero { padding: 76px 0 88px; } h1 { margin-top: var(--space-5); }
   .sheet svg text { font-size: 14px; } .sheet svg .tight { font-size: 12.8px; }
 }
 @media (max-width: 374px) { .deal h3 { min-height: 56px; } }
 /* the 404 page: the kit's section head, then the ways back as the kit's list rows */
 .nf { max-width: 680px; padding-top: 88px; padding-bottom: 88px; } .nf .ck-rows { margin-top: var(--space-6); }
-@media (prefers-reduced-motion: reduce) { .far > div > div, .tabs[data-auto] [aria-selected=true]::before { animation: none; } .go { transition: none; } .go:active { transform: none; } #spark { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tabs[data-auto] [aria-selected=true]::before { animation: none; } .go { transition: none; } .go:active { transform: none; } #spark { display: none; } }

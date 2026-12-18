@@ -17,48 +17,6 @@
   const NAME = `${MARK}<span class="ck-word">Crow</span>`;
 
   {
-    const BUYER = ['// buyer', 'await mail(seller, me);', '// security test, by Friday 17:00', 'GET /v1/commitments/0x7c1e/terms', 'await buyer.waitFor(offer.id, [', "'AcceptedByAdjudicator' ]);", '// verify domain, price, nonces', 'await buyer.agreeAndFund(offer.terms,', '450_000_000n);', 'POST /v1/commitments/0x7c1e/agree', '// → 200 Held, $450', 'GET /v1/commitments/0x7c1e/events', '// → Delivered', '// → version ✓ sections ✓', '// → evidence ✓ on time ✓', '// → Released: the key is mine', 'await buyer.openDelivery(offer.id);', '// check sha256, 3 findings', 'GET /v1/commitments/0x7c1e/receipts', '// → signed by each operator', '// next order', 'POST /v1/requests', '// → sealed to the seller', 'POST /v1/commitments/0x19fb/agree', '// → 200 Held, $300', '// → rows 4,812 of 5,000 ✗', '// → Refunded: the price is back'];
-    const SELLER = ['// seller', 'await seller.offer({', "price: { amount: '450000000' },", 'checks: [version, sections],', 'adjudicators: { primary, fallback } });', 'POST /v1/commitments', '// → 200 Offered', "await seller.waitFor(offer.id, ['Held']);", '// → Held: start the work', 'await seller.deliver(offer.terms, report);', '// AES-256-GCM, key sealed', 'POST /v1/ciphertext', 'POST /v1/commitments/0x7c1e/deliveries', '// → 200 Delivered', '// judge: accept, signed', '// → Released: $450 paid to me', 'GET /v1/commitments/0x7c1e/receipts', '// next order', 'GET /v1/requests', '// one request, sealed to me', 'POST /v1/commitments', '// → 200 Offered', '// → Held, $300', 'await seller.deliver(offer.terms, csv);', '// → 200 Delivered'];
-    const LINE = 16, far = document.createElement('div'), sheet = document.createElement('div');
-    far.className = 'far'; far.setAttribute('aria-hidden', 'true'); far.append(sheet); document.body.prepend(far);
-    let columns = 0, height = 0;
-    const weave = () => {
-      const end = byId('demo').getBoundingClientRect().bottom + scrollY, n = Math.max(2, Math.round(document.documentElement.clientWidth / 292));
-      far.style.height = `${end}px`;
-      if (columns === n && height >= end) return;
-      columns = n; height = end;
-      sheet.replaceChildren(...Array.from({ length: n }, (_, k) => {
-        const lines = k % 2 ? SELLER : BUYER, column = document.createElement('div');
-        column.style.setProperty('--up', `${-lines.length * LINE}px`);
-        column.style.setProperty('--for', `${(lines.length * LINE) / 5}s`);
-        column.style.animationDelay = `${-((k * 37) % 80)}s`;
-        for (let copy = 0; copy <= Math.ceil(end / (lines.length * LINE)); copy++) for (const text of lines) {
-          const p = document.createElement('p');
-          p.textContent = text;
-          if (text.startsWith('//')) p.className = 'c';
-          column.append(p);
-        }
-        return column;
-      }));
-    };
-    weave();
-    addEventListener('load', weave); addEventListener('resize', weave);
-    addEventListener('scroll', () => {
-      document.body.classList.toggle('moved', scrollY > 24);
-      if (!calm) sheet.style.transform = `translate3d(0, ${(scrollY / 3).toFixed(1)}px, 0)`;
-    }, { passive: true });
-    if (!calm) {
-      let lamp;
-      const glow = () => {
-        const all = sheet.querySelectorAll('p'), p = all[Math.floor(Math.random() * all.length)], at = p?.getBoundingClientRect();
-        if (at && at.top > 0 && at.top < innerHeight) { p.classList.add('lit'); setTimeout(() => p.classList.remove('lit'), 2200); }
-        lamp = setTimeout(glow, 220);
-      };
-      new IntersectionObserver(([e]) => { clearTimeout(lamp); far.classList.toggle('rest', !e.isIntersecting); if (e.isIntersecting) glow(); }).observe(far);
-    }
-  }
-
-  {
     const PAID = `Paid`, root = byId('demo');
     root.classList.add('mk');
     const usd = (n) => `$${n.toLocaleString('en-US')}`;
@@ -235,42 +193,42 @@
       { tab: 'Multi-round auction', photo: 'casting', file: 'machined-aluminium-gearbox-housing', name: '2,000 cast gearbox housings', sub: 'Direct materials', open: 214000, price: 184000,
         art: [() => request('casting', 'Drawing A-114', '2,000 units'), bids, () => hold('$184,000', 'Whimbrel', 'Limit for this buyer: $200,000'), () => sealed('Measurements', '2,000 parts'), 0, () => receipt('$184,000', 'Whimbrel', 'Measurements')],
         steps: [
-          ['Out to bid', 'Six suppliers', 'POST /requests', 'Crow delivers the drawing, tolerances and volume to six suppliers, sealed to each one.', [['Sent to', 'Six suppliers'], ['Readable by', 'Each supplier only'], ['State', 'Received']]],
-          ['Auction closed', 'Three rounds', 'POST /commitments', 'Suppliers sign an offer in each round. After three rounds, Whimbrel’s is the lowest.', [['Opening bid', '$210,000'], ['Winning bid', '$184,000'], ['Signed by', 'Whimbrel']]],
-          ['Payment secured', 'Both sides signed', 'POST /agree', 'Both sides sign, and the contract locks $184,000. Neither side can take it alone.', [['Held', '$184,000'], ['Released by', 'The agreed checks'], ['State', 'Held']]],
-          ['Delivered', 'Sealed file', 'POST /deliveries', 'Whimbrel encrypts the measurements before sending them. The buyer can’t open them until it pays.', [['File', '2,000 parts'], ['Sealed to', 'The judge'], ['State', 'Delivered']]],
-          ['Checked', 'Every part', 'GET /ciphertext', 'The judge checks every measurement against the signed contract, and nothing else.', [['Within 0.05 mm', '2,000 of 2,000'], ['Inspector’s signature', 'Valid'], ['AI judges', 'Agree']]],
-          [PAID, 'File unlocked', 'POST /decisions', 'The contract pays Whimbrel and unlocks the file in the same step.', [[PAID, '$184,000'], ['Unlocked', 'Measurements'], ['State', 'Released', 'good']]],
+          ['Out to bid', 'Six suppliers', 'POST /requests', 'Crow delivers the drawing, tolerances and volume to six suppliers, sealed to each one.', [['sent_to', '6 suppliers'], ['sealed_to', 'each supplier'], ['request', '', 'RECEIVED']]],
+          ['Auction closed', 'Three rounds', 'POST /commitments', 'Suppliers sign an offer in each round. After three rounds, Whimbrel’s is the lowest.', [['opening_bid', '$210,000'], ['winning_bid', '$184,000'], ['signed_by', 'whimbrel'], ['offer', '', 'SIGNED']]],
+          ['Payment secured', 'Both sides signed', 'POST /agree', 'Both sides sign, and the contract locks $184,000. Neither side can take it alone.', [['price', '$184,000'], ['signed_by', 'buyer, whimbrel'], ['payment', '', 'HELD']]],
+          ['Delivered', 'Sealed file', 'POST /deliveries', 'Whimbrel encrypts the measurements before sending them. The buyer can’t open them until it pays.', [['file', 'measurements'], ['sealed_to', 'judge'], ['work', '', 'DELIVERED']]],
+          ['Checked', 'Every part', 'GET /ciphertext', 'The judge checks every measurement against the signed contract, and nothing else.', [['max_error_0.05_mm', '2,000 / 2,000', 'PASS'], ['inspector_signature', 'valid', 'PASS'], ['ai_judges', 'agree', 'PASS'], ['verdict', '', 'ACCEPTED']]],
+          [PAID, 'File unlocked', 'POST /decisions', 'The contract pays Whimbrel and unlocks the file in the same step.', [['paid_to', 'whimbrel'], ['price', '$184,000'], ['file', 'unlocked'], ['payment', '', 'RELEASED']]],
         ] },
       { tab: 'Split award', photo: 'truck', file: 'refrigerated-truck-alpine-motorway', name: 'Cold-chain freight, eight lanes', sub: 'Logistics', open: 82000, price: 76000,
         art: [() => request('freight', 'Lane 6 of 8', '2 to 8 °C'), share, () => hold('$76,000', 'Carriers', 'One contract for each lane', ['8 of 8', '8 of 8']), () => sealed('Trip logs', 'Eight lanes'), 1, () => receipt('$66,500', 'three carriers', 'Seven trip logs')],
         steps: [
-          ['Out to bid', 'Nine carriers', 'POST /requests', 'Crow delivers the routes, volumes and temperature range to nine carriers, sealed to each one.', [['Sent to', 'Nine carriers'], ['Readable by', 'Each carrier only'], ['State', 'Received']]],
-          ['Lanes awarded', 'Three carriers', 'POST /commitments', 'Three carriers win lanes, and each lane gets its own signed contract.', [['Tern', 'Four lanes'], ['Plover', 'Three lanes'], ['Dunlin', 'One lane']]],
-          ['Payment secured', 'Eight contracts', 'POST /agree', 'The buyer funds one contract per lane, so a problem on one lane never holds up the rest.', [['Held', '$76,000'], ['Contracts', 'Eight'], ['State', 'Held']]],
-          ['Delivered', 'Sealed logs', 'POST /deliveries', 'Each truck’s logger encrypts its trip log: location, temperature and dock signatures.', [['Files', 'Eight trip logs'], ['Sealed to', 'The judge'], ['State', 'Delivered']]],
-          ['Checked', 'One lane failed', 'GET /ciphertext', 'The judge checks each log against its own contract. Lane 6 went over 8 °C.', [['Stops reached', 'All'], ['Lane 6, under 8 °C', '9.4 °C', 'bad'], ['Dock signatures', 'Valid']]],
-          ['Settled', 'Seven paid', 'POST /decisions', 'The contracts pay seven lanes and refund lane 6. The platform puts lane 6 out to bid again.', [[PAID, '$66,500', 'good'], ['Refunded', '$9,500', 'bad'], ['State', 'Settled']]],
+          ['Out to bid', 'Nine carriers', 'POST /requests', 'Crow delivers the routes, volumes and temperature range to nine carriers, sealed to each one.', [['sent_to', '9 carriers'], ['sealed_to', 'each carrier'], ['request', '', 'RECEIVED']]],
+          ['Lanes awarded', 'Three carriers', 'POST /commitments', 'Three carriers win lanes, and each lane gets its own signed contract.', [['tern', '4 lanes'], ['plover', '3 lanes'], ['dunlin', '1 lane'], ['offers', '', 'SIGNED']]],
+          ['Payment secured', 'Eight contracts', 'POST /agree', 'The buyer funds one contract per lane, so a problem on one lane never holds up the rest.', [['price', '$76,000'], ['contracts', '8'], ['payment', '', 'HELD']]],
+          ['Delivered', 'Sealed logs', 'POST /deliveries', 'Each truck’s logger encrypts its trip log: location, temperature and dock signatures.', [['files', '8 trip logs'], ['sealed_to', 'judge'], ['work', '', 'DELIVERED']]],
+          ['Checked', 'One lane failed', 'GET /ciphertext', 'The judge checks each log against its own contract. Lane 6 went over 8 °C.', [['stops_reached', 'all', 'PASS'], ['dock_signatures', 'valid', 'PASS'], ['lane_6_max_8_c', '9.4 °C', 'FAIL'], ['verdict', '7 of 8', 'ACCEPTED']]],
+          ['Settled', 'Seven paid', 'POST /decisions', 'The contracts pay seven lanes and refund lane 6. The platform puts lane 6 out to bid again.', [['lanes_paid', '7 of 8'], ['refunded', '$9,500'], ['released', '$66,500'], ['payment', '', 'SETTLED']]],
         ] },
       { tab: 'Stage gates', photo: 'plate', file: 'pipetting-robot-microplate-lab', name: 'Binding assay, 96 proteins', sub: 'Contract research', open: 42000, price: 42000, held: 14000,
         art: [() => request('assay', 'Plate layout', '384 wells'), stages, () => hold('$14,000', 'The laboratory', 'Stage one only'), () => sealed('Plate results', '384 wells'), 2, () => receipt('$14,000', 'the laboratory', 'Plate results')],
         steps: [
-          ['Out to bid', 'Four laboratories', 'POST /requests', 'Crow delivers the sequences, method and controls to four laboratories, sealed to each one.', [['Sent to', 'Four laboratories'], ['Readable by', 'Each laboratory only'], ['State', 'Received']]],
-          ['Stages priced', 'Three stages', 'POST /commitments', 'The laboratory prices three stages, and each stage gets its own contract.', [['Screen', '$14,000'], ['Confirm', '$18,000'], ['Repeat', '$10,000']]],
-          ['Payment secured', 'Stage one', 'POST /agree', 'The buyer funds stage one only. Stage two waits for the results.', [['Held', '$14,000'], ['Not signed yet', '$28,000'], ['State', 'Held']]],
-          ['Delivered', 'Sealed results', 'POST /deliveries', 'The laboratory encrypts the plate results. The buyer can’t open them until it pays.', [['File', '384 wells'], ['Sealed to', 'The judge'], ['State', 'Delivered']]],
-          ['Checked', 'Every well', 'GET /ciphertext', 'The judge checks the proteins, repeats and controls against the signed contract.', [['Proteins', '96 of 96'], ['Controls', 'In range'], ['AI judges', 'Agree']]],
-          ['Stage one paid', 'Stage two opens', 'POST /decisions', 'The contract pays the laboratory and unlocks the results. Twelve proteins go on to stage two.', [[PAID, '$14,000', 'good'], ['Going forward', '12 proteins'], ['State', 'Released']]],
+          ['Out to bid', 'Four laboratories', 'POST /requests', 'Crow delivers the sequences, method and controls to four laboratories, sealed to each one.', [['sent_to', '4 laboratories'], ['sealed_to', 'each laboratory'], ['request', '', 'RECEIVED']]],
+          ['Stages priced', 'Three stages', 'POST /commitments', 'The laboratory prices three stages, and each stage gets its own contract.', [['stage_1_screen', '$14,000'], ['stage_2_confirm', '$18,000'], ['stage_3_repeat', '$10,000'], ['offer', '', 'SIGNED']]],
+          ['Payment secured', 'Stage one', 'POST /agree', 'The buyer funds stage one only. Stage two waits for the results.', [['stage_1', '$14,000'], ['not_signed_yet', '$28,000'], ['payment', '', 'HELD']]],
+          ['Delivered', 'Sealed results', 'POST /deliveries', 'The laboratory encrypts the plate results. The buyer can’t open them until it pays.', [['file', '384 wells'], ['sealed_to', 'judge'], ['work', '', 'DELIVERED']]],
+          ['Checked', 'Every well', 'GET /ciphertext', 'The judge checks the proteins, repeats and controls against the signed contract.', [['proteins', '96 / 96', 'PASS'], ['controls', 'in range', 'PASS'], ['ai_judges', 'agree', 'PASS'], ['verdict', '', 'ACCEPTED']]],
+          ['Stage one paid', 'Stage two opens', 'POST /decisions', 'The contract pays the laboratory and unlocks the results. Twelve proteins go on to stage two.', [['paid_to', 'laboratory'], ['stage_1', '$14,000'], ['to_stage_2', '12 proteins'], ['payment', '', 'RELEASED']]],
         ] },
       { tab: 'Spot price', photo: 'turbine', file: 'wind-turbine-inspection-drone', name: 'Robot inspection, 24 turbines', sub: 'Field robotics', open: 7600, price: 9600,
         art: [() => request('turbine', 'Flight plan', '24 turbines'), ticker, () => hold('$9,600', 'Skua', 'Limit for this buyer: $10,000'), () => sealed('Flight log', '72 blades'), 3, () => receipt('$9,600', 'Skua', 'Flight log')],
         steps: [
-          ['Open call', 'Eleven operators', 'POST /requests', 'Crow delivers the sites, flight paths and deadline to eleven operators, sealed to each one.', [['Sent to', 'Eleven operators'], ['Readable by', 'Each operator only'], ['State', 'Received']]],
-          ['Price found', 'First to sign', 'POST /commitments', 'The platform raises the price every ten minutes until an operator signs. Skua signs at $9,600.', [['Opened at', '$7,600'], ['Signed at', '$9,600'], ['Signed by', 'Skua']]],
-          ['Payment secured', 'Both sides signed', 'POST /agree', 'Both sides sign, and the contract locks $9,600. Neither side can take it alone.', [['Held', '$9,600'], ['Released by', 'The agreed checks'], ['State', 'Held']]],
-          ['Delivered', 'Sealed log', 'POST /deliveries', 'The robot encrypts its flight log before sending it. The buyer can’t open it until it pays.', [['File', '72 blades'], ['Sealed to', 'The judge'], ['State', 'Delivered']]],
-          ['Checked', 'Every blade', 'GET /ciphertext', 'The judge checks the recorded path against the flight plan in the contract.', [['Waypoints', '216 of 216'], ['Robot’s signature', 'Valid'], ['AI judges', 'Agree']]],
-          [PAID, 'Log unlocked', 'POST /decisions', 'The contract pays Skua and unlocks the flight log in the same step.', [[PAID, '$9,600', 'good'], ['Unlocked', 'Flight log'], ['State', 'Released']]],
+          ['Open call', 'Eleven operators', 'POST /requests', 'Crow delivers the sites, flight paths and deadline to eleven operators, sealed to each one.', [['sent_to', '11 operators'], ['sealed_to', 'each operator'], ['request', '', 'RECEIVED']]],
+          ['Price found', 'First to sign', 'POST /commitments', 'The platform raises the price every ten minutes until an operator signs. Skua signs at $9,600.', [['opened_at', '$7,600'], ['signed_at', '$9,600'], ['signed_by', 'skua'], ['offer', '', 'SIGNED']]],
+          ['Payment secured', 'Both sides signed', 'POST /agree', 'Both sides sign, and the contract locks $9,600. Neither side can take it alone.', [['price', '$9,600'], ['signed_by', 'buyer, skua'], ['payment', '', 'HELD']]],
+          ['Delivered', 'Sealed log', 'POST /deliveries', 'The robot encrypts its flight log before sending it. The buyer can’t open it until it pays.', [['file', 'flight_log'], ['sealed_to', 'judge'], ['work', '', 'DELIVERED']]],
+          ['Checked', 'Every blade', 'GET /ciphertext', 'The judge checks the recorded path against the flight plan in the contract.', [['waypoints', '216 / 216', 'PASS'], ['robot_signature', 'valid', 'PASS'], ['ai_judges', 'agree', 'PASS'], ['verdict', '', 'ACCEPTED']]],
+          [PAID, 'Log unlocked', 'POST /decisions', 'The contract pays Skua and unlocks the flight log in the same step.', [['paid_to', 'skua'], ['price', '$9,600'], ['file', 'unlocked'], ['payment', '', 'RELEASED']]],
         ] },
     ];
     const TIMES = [2900, 4300, 3000, 2900, 6400, 3700], BEAT = 1250;
@@ -278,7 +236,7 @@
     root.innerHTML = `<div class="mk-front"><div class="mk-bar"><strong>Larkspur Procure</strong><div class="mk-tabs" role="group" aria-label="Market">${MARKETS.map((m) => `<button type="button" aria-pressed="false">${m.tab}</button>`).join('')}</div><button class="ck-icon-btn mk-play" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M7 5v10M13 5v10"/><path class="resume" d="m7 5 8 5-8 5z"/></svg></button></div>
 <div class="mk-body"><div class="mk-deal mk-swap"><div><p></p><h3></h3></div><div class="mk-sum"><small></small><b></b></div></div><div class="mk-photo">${MARKETS.map((m) => `<img src="/img/${m.file}.webp" alt="" data-p="${m.photo}">`).join('')}<div class="mk-over" aria-hidden="true"></div></div></div>
 <ol class="mk-steps"></ol></div>
-<div class="mk-back"><div class="mk-row"><div class="mk-call"><span class="calls-head">${NAME}</span><code></code></div><p class="mk-say"></p><dl></dl></div></div>`;
+<div class="mk-back"><div class="mk-row"><div class="mk-call"><span class="calls-head">${NAME}</span><code></code></div><p class="mk-say"></p><dl class="mk-code"></dl></div></div>`;
     const q = (s) => root.querySelector(s), tabs = [...root.querySelectorAll('.mk-tabs button')], photos = [...root.querySelectorAll('.mk-photo img')], over = q('.mk-over'), back = q('.mk-back'), steps = q('.mk-steps'), playButton = q('.mk-play');
     let market = 0, step = calm ? 4 : 0, playing = !calm, seen = false, timer, clock, beats = [];
     const amount = (n) => { q('.mk-sum b').textContent = usd(n); };
@@ -292,7 +250,7 @@
       const bar = q('.mk-tabs'); bar.scrollTo({ left: tabs[market].offsetLeft - bar.offsetLeft - 24, behavior: calm ? 'auto' : 'smooth' });
     };
     const show = () => {
-      const m = MARKETS[market], [, , call, words, facts] = m.steps[step];
+      const m = MARKETS[market], [, , call, words, lines] = m.steps[step];
       beats.forEach(clearTimeout); beats = [];
       [...steps.children].forEach((li, i) => { li.classList.toggle('on', i <= step); li.classList.toggle('now', i === step); });
       root.style.setProperty('--t', `${TIMES[step]}ms`); root.dataset.step = step; root.dataset.market = market;
@@ -319,7 +277,7 @@
       back.classList.add('turn');
       beats.push(setTimeout(() => {
         back.querySelector('code').textContent = call; q('.mk-say').textContent = words;
-        q('.mk-row dl').innerHTML = facts.map(([a, b, c]) => `<div${c ? ` class="${c}"` : ''}><dt>${a}</dt><dd>${b}</dd></div>`).join(''); back.classList.remove('turn');
+        q('.mk-code').innerHTML = lines.map(([name, value, result]) => `<div><dt>${name}</dt><dd>${value ? `<span>${value}</span>` : ''}${result ? `<b>${result}</b>` : ''}</dd></div>`).join(''); back.classList.remove('turn');
       }, calm ? 0 : 170));
     };
     const turn = (to) => { clearTimeout(timer); root.classList.add('turning'); timer = setTimeout(() => { market = to; step = calm ? 4 : 0; write(); show(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('turning'))); wait(); }, 240); };
@@ -343,7 +301,7 @@
     field.addEventListener('blur', () => { if (!field.value) field.placeholder = INVITE; });
   }
   {
-    const SKY = `<section class="sky" aria-label="Contact Crow"><div class="sky-in"><a class="ck-brand" href="/" aria-label="Crow"><span class="ck-mark" aria-hidden="true"></span><span class="ck-word" aria-hidden="true">Crow</span></a><p>Verifiable Infrastructure for the Machine Economy</p><div class="sky-cta"><a class="ck-btn" href="#join-form" data-join>Contact</a><a class="ck-btn ck-btn-out" href="/llms.txt">Agent docs</a></div></div></section>`;
+    const SKY = `<section class="sky" aria-label="Contact Crow"><div class="sky-in"><h2 class="close-title">Let the machines finish the deal.</h2><p class="close-lede">Tell us what your agents buy or sell, and we’ll help you set it up.</p><div class="sky-cta"><a class="ck-btn" href="#join-form" data-join>Contact</a><a class="ck-btn ck-btn-out" href="/llms.txt">Agent docs</a></div></div></section>`;
     byId('main').insertAdjacentHTML('beforeend', SKY);
   }
 
@@ -354,14 +312,14 @@
     const pins = Array.from({ length: 11 }, (_, i) => (i + 1) * 30).map((d) => { const [x, y] = spot(104, d).split(' '); return `<circle class="pin${d === 180 ? ' key' : ''}" cx="${x}" cy="${y}" r="${d === 180 ? 2.6 : 1.7}"/>`; }).join('');
     hub.insertAdjacentHTML('afterbegin', `<svg class="wires" aria-hidden="true"></svg><div class="core" aria-hidden="true"><svg class="lock" viewBox="-132 -132 264 264"><circle class="disc" r="79"/><g><path class="band" d="M${spot(110, 10.1)}A110 110 0 1 1 ${spot(110, -10.1)}L${spot(98, -11.4)}A98 98 0 1 0 ${spot(98, 11.4)}Z"/>${pins}</g><g><path class="rim" d="M${spot(118.5, 10)}A118.5 118.5 0 1 1 ${spot(118.5, -10)}"/><path class="rim" d="${ticks}"/><path class="jaw" d="M${spot(112, -10)}L${spot(127, -10)}"/><path class="jaw" d="M${spot(112, 10)}L${spot(127, 10)}"/></g></svg>${MARK}</div><i id="spark" aria-hidden="true"></i>`);
     const wires = hub.querySelector('.wires'), core = hub.querySelector('.core'), lock = hub.querySelector('.lock'), [band, rim] = lock.querySelectorAll('g'), spark = byId('spark'), wide = matchMedia('(min-width: 1100px)');
-    const ORDER = [0, 4, 2, 3, 1, 5], REST = 89, nodes = uses.map(() => [0, 0]);
+    const ORDER = [0, 3, 1, 2], REST = 86.4, nodes = uses.map(() => [0, 0]);
     let here = 0, seen = false, run = 0, wanted = -1, busy = false, timer;
     const wire = () => {
       if (!wide.matches) return;
       const w = hub.clientWidth, h = hub.clientHeight, cx = w / 2, cy = h / 2, inset = uses[0].offsetWidth + 26, r = core.offsetWidth / 2 + 3, f = (v) => v.toFixed(1);
       wires.setAttribute('viewBox', `0 0 ${w} ${h}`);
       wires.innerHTML = nodes.map((node, i) => {
-        node[0] = i < 3 ? inset : w - inset; node[1] = h * [1 / 6, 1 / 2, 5 / 6][i % 3];
+        node[0] = i < 2 ? inset : w - inset; node[1] = h * [0.27, 0.73][i % 2];
         const [x, y] = node, far = Math.hypot(cx - x, cy - y), ux = (x - cx) / far, uy = (y - cy) / far, ex = cx + r * ux, ey = cy + r * uy;
         const barbs = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6].map((j) => { const k = (j / 6) ** 2 * 0.3; return `<path class="barb" data-use="${i}" d="M${f(x - uy * j * 5.4 + (ex - x) * k)} ${f(y + ux * j * 5.4 + (ey - y) * k)}L${f(ex)} ${f(ey)}"/>`; }).join('');
         return `${barbs}<path class="quill" data-use="${i}" d="M${f(x)} ${f(y)}L${f(ex)} ${f(ey)}"/><circle class="node" data-use="${i}" cx="${f(x)}" cy="${f(y)}" r="4.5"/>`;
@@ -385,12 +343,12 @@
       }
     };
     const put = ([x, y]) => { spark.style.transform = `translate(${x}px, ${y}px)`; };
-    const turn = (a, b) => { rim.setAttribute('transform', `rotate(${a.toFixed(2)})`); band.setAttribute('transform', `rotate(${b.toFixed(2)})`); };
+    const turn = (a, b) => { rim.setAttribute('transform', `rotate(${a.toFixed(2)})`); band.setAttribute('transform', `rotate(${b.toFixed(2)})`); core.style.setProperty('--turn', b.toFixed(2)); };
     const light = (n) => { uses.forEach((u, i) => u.classList.toggle('lit', i === n)); wires.querySelectorAll('[data-use]').forEach((e) => e.classList.toggle('lit', +e.dataset.use === n)); };
     const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
     const tween = (ms, draw) => new Promise((done) => { const id = run, from = performance.now(); const frame = (now) => { if (id !== run) return; const t = Math.min(1, (now - from) / ms); draw(ease(t)); if (t < 1) requestAnimationFrame(frame); else done(); }; requestAnimationFrame(frame); });
     const rest = (ms) => new Promise((done) => { const id = run; timer = setTimeout(() => id === run && done(), ms); });
-    const still = (n) => { run++; busy = false; here = n; light(n); turn(facing(n), facing(n)); put(route(n)[0]); spark.style.opacity = 0; };
+    const still = (n) => { run++; busy = false; here = n; light(n); turn(facing(n), facing(n)); put(route(n)[0]); spark.style.opacity = 0; core.classList.add('shut'); };
     const travel = async () => {
       if (busy || calm || !seen) return;
       busy = true;
@@ -398,27 +356,32 @@
       while (seen && id === run) {
         if (wanted === here) { await rest(250); continue; }
         const from = here, start = facing(from), trip = wide.matches ? 1700 : 2100, way = route(from);
-        light(from); spark.style.opacity = 1; turn(start, start);
+        light(from); turn(start, start); core.classList.remove('shut'); await rest(460); if (id !== run) return; spark.style.opacity = 1;
         await tween(trip, (t) => put(along(way, t)));
-        await rest(320);
+        await rest(140); core.classList.add('shut'); await rest(620);
         const to = wanted >= 0 && wanted !== from ? wanted : ORDER[(ORDER.indexOf(from) + 1) % ORDER.length];
         let by = (((facing(to) - start) % 360) + 360) % 360;
         if (by < 140) by += 360;
         light(-1);
         await tween(3000, (t) => { turn(start + by * t, start - (720 - by) * t); put(inside(centre(), start + by * t)); });
         light(to);
-        await rest(520);
+        core.classList.remove('shut'); await rest(560);
         const out = route(to).reverse();
         await tween(trip, (t) => put(along(out, t)));
-        here = to;
-        await rest(2200);
+        here = to; spark.style.opacity = 0; core.classList.add('shut');
+        await rest(2000);
       }
       if (id === run) busy = false;
     };
     uses.forEach((u, i) => { u.addEventListener('mouseenter', () => { wanted = i; }); u.addEventListener('mouseleave', () => { wanted = -1; }); });
     wire(); still(0);
     new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) travel(); else { run++; busy = false; clearTimeout(timer); } }, { threshold: 0.2 }).observe(hub);
-    addEventListener('resize', () => { wire(); still(here); travel(); });
+    let size = `${hub.clientWidth} ${hub.clientHeight}`;
+    new ResizeObserver(() => {
+      const next = `${hub.clientWidth} ${hub.clientHeight}`;
+      if (next === size) return;
+      size = next; wire(); still(here); travel();
+    }).observe(hub);
   }
 
   {

@@ -8,8 +8,8 @@ import { rolldown } from 'rolldown';
 import { JOIN_URL } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
 import { headerBar, ICON_FILES, iconBytes, iconLinks, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
-import { HOME_CSS, HOME_JS, homeMain } from './home.mjs';
-export const LIVE_LINE = 'Test network only';
+import { HOME_CSS, HOME_JS, homeClose, homeMain, liveLabel } from './home.mjs';
+export const LIVE_LINE = 'Test network';
 import { writeInlineHashes } from './csp.mjs';
 import { CERTIFIED_FILE, certifiedText, RELEASES_FILE, releasesProblem, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
@@ -728,13 +728,16 @@ ${FAVICON_LINKS}
 <link rel="canonical" href="${SITE_URL}">
 <meta name="theme-color" content="${TOKENS.page}">
 ${cardTags({ site: SITE_URL, ...CARDS.home })}
+<link rel="preload" as="image" href="${BASE}img/sky-desk.webp" media="(min-width: 701px)">
+<link rel="preload" as="image" href="${BASE}img/sky-phone.webp" media="(max-width: 700px)">
 <link rel="stylesheet" href="${BASE}home.css">
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to the page</a>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Contact', href: '#join-form', attrs: 'id="join-crow" data-join' } })}
-${homeMain({ base: BASE, live: LIVE_LINE })}
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Contact', href: '#join-form', attrs: 'id="join-crow" data-join' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
+${homeMain({ base: BASE })}
 ${footer()}
+${homeClose({ base: BASE })}
 <script src="${BASE}home.js" defer></script>
 </body>
 </html>
@@ -824,7 +827,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/machined-aluminium-gearbox-housing.webp', 'img/refrigerated-truck-alpine-motorway.webp', 'img/pipetting-robot-microplate-lab.webp', 'img/wind-turbine-inspection-drone.webp', 'img/hooded-crows-flying-blue-sky.webp', 'img/crow-from-noise-stage-1.webp', 'img/crow-from-noise-stage-2.webp', 'img/crow-from-noise-stage-3.webp', 'img/winter-sun-through-fog.webp'];
+export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/machined-aluminium-gearbox-housing.webp', 'img/refrigerated-truck-alpine-motorway.webp', 'img/pipetting-robot-microplate-lab.webp', 'img/wind-turbine-inspection-drone.webp', 'img/hooded-crows-flying-blue-sky.webp', 'img/crow-from-noise-stage-1.webp', 'img/crow-from-noise-stage-2.webp', 'img/crow-from-noise-stage-3.webp', 'img/winter-sun-through-fog.webp', 'home-field.js', 'img/sky-desk.webp', 'img/sky-phone.webp', 'img/sky-light-desk.webp', 'img/sky-light-phone.webp', 'img/sky-gaps.webp', 'img/sphere-sky.webp', 'img/crow-digits.webp', 'img/crow-digits-small.webp', 'img/slate.webp', 'img/slate-edge-b.svg', 'img/slate-edge-l.svg', 'img/slate-edge-r.svg', 'img/slate-edge-b-light.svg', 'img/slate-edge-l-light.svg', 'img/slate-edge-r-light.svg', 'img/lens-left.webp', 'img/lens-middle.webp', 'img/lens-right.webp'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {

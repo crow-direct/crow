@@ -9,6 +9,8 @@
   --hood: #08090e; --indigo: #2e3954; --slate: #536587; --haze: #899ab8; --frost: #e9edf3;
   --first-light: #ffb581; --afterglow: #f66b43; --afterglow-line: #cb4a23;
   --wing: #111018; --tail: #151723; --primaries: #201e28; --flight-grey: #484b57; --rump: #767582; --mantle: #81808a; --pale-back: #b2acaa;
+  /* the home page's sky, from morning to night. Text on --night is --on-photo */
+  --sky-high: #bdc6d2; --sky-mid: #a3adba; --sky-low: #878d98; --night: #15263b;
   /* the one action, and the focus ring */
   --accent: var(--ink); --accent-hover: #2c3546; --accent-press: #0b1019; --accent-ink: var(--page);
   --focus-glow: rgba(18, 26, 38, .12); --scrim: rgba(18, 26, 38, .34); --lift: 0 24px 64px -16px rgba(18, 26, 38, .22); --lift-sheet: 0 -12px 40px rgba(18, 26, 38, .12);

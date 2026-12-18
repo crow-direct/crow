@@ -23,14 +23,14 @@ Start every new picture, drawing or layout from one of these, and show one at a 
 
 | Subject | What it brings | Today |
 | --- | --- | --- |
-| Brutalist civic engineering | Hardness: heavy plain blocks, large type, few parts | The headline type and the wide panels |
+| Brutalist civic engineering | Hardness: heavy plain blocks, large type, few parts | The headline type, the steel mount, and the slate under the demo |
 | Diffusion and encryption | Something sealed that becomes readable | The crow from noise |
 | The curves behind proofs | A measured line with a reason | The corner of a button, a notice and a card |
 | A city park at sunrise | Low light, real trees, open air | The winter sun |
-| Fog | Depth that fades, with no hard edge | The sky fading into the page |
-| Crows | The one living thing | The mark, and the sky |
+| Fog | Depth that fades, with no hard edge | The bank of light behind the home page's sections |
+| Crows | The one living thing | The mark, the crow in the glass sphere, and the crow of digits |
 | Inspection robots and their sensors | Work that leaves a measurement | The photographs, with readings drawn over them |
-| Old escrow objects | Trust people could hold: seals, deeds, vaults | The turning lock on the home page |
+| Old escrow objects | Trust people could hold: seals, deeds, vaults | The turning lock and its glass sphere on the home page |
 
 ## Name and mark
 
@@ -75,10 +75,20 @@ These never colour a page's text, a control or a state. The table above does tha
 | The winter sun | `--afterglow-line`, `--afterglow`, `--first-light` | One small warm point in a cool picture |
 | The crow's feathers | `--wing`, `--tail`, `--primaries`, `--flight-grey`, `--rump`, `--mantle`, `--pale-back` | Drawing a hooded crow |
 
-**The winter sun is one warm touch in a view:** a dot, a short rule, or the single line that matters in a chart.
+**The winter sun is one warm touch in a view:** a dot, a short rule, or the single line that matters in a chart. On the home page it marks where things are now: the step under way, the deal on its way to the lock, the tab that plays.
 
 - On a dark ground use `--first-light`. On white use `--afterglow` for a dot and `--afterglow-line` for a line.
-- Never use it for text, a button, a large area, or money that is paid, held or refused.
+- Never use it for text, a button, a large area, or money that is paid, held or refused. One exception: the result word in a code block on slate, such as `PASS` or `RELEASED`, in `--first-light`, as in the deck.
+
+### The home page's sky
+
+The home page stands on one sky, day at the top and night at the foot. No other page uses it.
+
+- `--sky-high`, `--sky-mid`, `--sky-low` and `--night` are the plain colours under the picture, seen while it loads. Text on `--night` is `--on-photo`.
+- **Text on the day sky is `--ink`,** inside the bank of light. `--ink-2` belongs on a card.
+- **The header is clear glass** with a bright rim, and turns to dark glass over the night. In Chrome it bends the page under it; elsewhere it blurs.
+- **Crow's own panel is slate:** small, dark, under the white card, with one short code line for each fact. It is the layer underneath, so it never grows larger than the card.
+- **The code behind the clouds** is decoration. It clears a space around every word, and stands still when someone asks for less motion.
 
 ## Photographs
 
@@ -99,8 +109,33 @@ These never colour a page's text, a control or a state. The table above does tha
 | `wind-turbine-inspection-drone.webp` | Made for Crow with OpenAI's image tool | OpenAI's terms give the output to the person who made it |
 | `hooded-crows-flying-blue-sky.webp` | Made for Crow with OpenAI's image tool | OpenAI's terms give the output to the person who made it |
 | `winter-sun-through-fog.webp` | Made with AI for Crow's brand system | Made for Crow. The tool is not recorded |
+| `sky-desk.webp` | Made for Crow with OpenAI's image tool, then stretched to a page's height | OpenAI's terms give the output to the person who made it |
+| `sky-phone.webp` | The same picture, for phones | The same |
+| `sphere-sky.webp` | The same picture, for the glass sphere's reflections | The same |
+| `sky-light-desk.webp` | Light drawn by our own script along the same picture's streaks | The same |
+| `sky-light-phone.webp` | The same, for phones | The same |
+| `sky-gaps.webp` | The gaps between the same picture's clouds, where the code shows | The same |
 
 The legal page says that the photographs are made with AI. Keep that true when a photo changes.
+
+## The crow of digits, the slate and the lens
+
+Drawn for the home page. They are not photographs, and belong nowhere else.
+
+| File in `site/img/` | Shows | Source and rights |
+| --- | --- | --- |
+| `crow-digits.webp` | The crow made of hexadecimal digits, behind the name at the foot of the page | Drawn for Crow with Claude |
+| `crow-digits-small.webp` | The same, for phones | The same |
+| `slate.webp` | The face of the slate under the demo | Drawn by our own script |
+| `slate-edge-b.svg` | The outline of the slate's bottom edge, used as a mask | The same |
+| `slate-edge-l.svg` | Its left edge | The same |
+| `slate-edge-r.svg` | Its right edge | The same |
+| `slate-edge-b-light.svg` | The light on the worn bottom edge | The same |
+| `slate-edge-l-light.svg` | The light on the left edge | The same |
+| `slate-edge-r-light.svg` | The light on the right edge | The same |
+| `lens-left.webp` | How far the header's glass bends the page at its left end, as red and green values | The same |
+| `lens-middle.webp` | The same, between the ends | The same |
+| `lens-right.webp` | The same, at its right end | The same |
 
 ## The crow from noise
 
