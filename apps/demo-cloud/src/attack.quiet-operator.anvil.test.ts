@@ -382,6 +382,9 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       const filled = async () => (await Promise.all(lanes.map((a) => anvil.publicClient.getBalance({ address: a })))).every((b) => b > 10n ** 17n);
       for (let i = 0; i < 60 && !(await filled()); i++) await sleep(500);
       expect([await filled(), await used()]).toEqual([true, before + 3]);
+      const relayer = w.chain as unknown as { fills: Map<string, unknown> };
+      for (let i = 0; i < 100 && relayer.fills.size > 0; i++) await sleep(100);
+      expect(relayer.fills.size).toBe(0);
       await move(w, 61);
       w.errors.length = 0;
       await w.world.work();
