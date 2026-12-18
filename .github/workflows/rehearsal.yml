@@ -1,10 +1,13 @@
 name: rehearsal
 
 on:
-  pull_request:
   schedule:
     - cron: '30 3 * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/demo-cloud/scripts/release/**'
+      - '.github/workflows/rehearsal.yml'
 
 permissions:
   contents: read

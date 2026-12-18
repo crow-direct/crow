@@ -63,4 +63,4 @@ A correct `lagSec` needs, from each operator: the newest block its sync has read
 
 ## In CI
 
-`.github/workflows/rehearsal.yml` runs every part on each pull request and each night, in seven parallel jobs. A job fails when it cannot run (no anvil or no `contracts/out`), so it never passes by skipping.
+`.github/workflows/rehearsal.yml` runs every part each night and on demand (Actions, "rehearsal", Run workflow), in seven parallel jobs. A pull request runs it only when it changes this folder or the workflow, so a change to the harness is checked before it merges. A job fails when it cannot run (no anvil or no `contracts/out`), so it never passes by skipping.
