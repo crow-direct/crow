@@ -426,10 +426,10 @@ describe("the coordinator's rules for re-posting", () => {
     const buyer = buyerAgent();
     let behind = true;
     const paid = await balanceOf(SELLER().address.toLowerCase());
-    const id = await fundedDeal(r, buyer);
-    await delivered(r, id);
+    let id = '' as Hex;
     const hide = (x: J) => ({ ...x, items: (x.items ?? []).filter((e: J) => e.type !== 'delivery.submitted') });
-    r.operators.forEach((o) => o.rule((m, p) => (!behind ? 'pass' : m === 'GET' && p === `/v1/commitments/${id}` ? { rewrite: (x: J) => ({ ...x, escrowState: 'Delivered' }) } : m === 'GET' && p === `/v1/commitments/${id}/events` ? { rewrite: hide } : m === 'POST' && /\/deliveries$/.test(p) ? { status: 503 } : 'pass')));
+    r.operators.forEach((o) => o.rule((m, p) => (!behind || r.deal(id)?.stage !== 'delivered' ? 'pass' : m === 'GET' && p === `/v1/commitments/${id}` ? { rewrite: (x: J) => ({ ...x, escrowState: 'Delivered' }) } : m === 'GET' && p === `/v1/commitments/${id}/events` ? { rewrite: hide } : m === 'POST' && /\/deliveries$/.test(p) ? { status: 503 } : 'pass')));
+    id = await fundedDeal(r, buyer);
     await until('the operators.behind alert', () => alertLine(r, 'operators.behind') !== undefined, 30_000);
     expect(alertLine(r, 'operators.behind')).toContain(`judgeBy ${disk.read()!.deals[id]!.terms.timing.judgeBy}`);
     behind = false;
