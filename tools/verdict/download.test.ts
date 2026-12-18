@@ -55,12 +55,6 @@ async function newerRelease() {
   return { url: `http://127.0.0.1:${(list.address() as AddressInfo).port}/`, close: () => (list.closeAllConnections(), list.close()) };
 }
 
-async function newerRelease() {
-  const list = createServer((_q, r) => r.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}'));
-  await new Promise<void>((r) => list.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${(list.address() as AddressInfo).port}/`, close: () => (list.closeAllConnections(), list.close()) };
-}
-
 describe('verdict.mjs, the built download (crow#1223)', () => {
   it('two people, each with their own key, get the same verdict', async () => {
     const buyer = person('buyer');
