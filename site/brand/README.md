@@ -86,7 +86,7 @@ The home page stands on one sky, day at the top and night at the foot. No other 
 
 - `--sky-high`, `--sky-mid`, `--sky-low` and `--night` are the plain colours under the picture, seen while it loads. Text on `--night` is `--on-photo`.
 - **Text on the day sky is `--ink`,** inside the bank of light. `--ink-2` belongs on a card.
-- **The header is clear glass** with a bright rim, and turns to dark glass over the night. In Chrome it bends the page under it; elsewhere it blurs.
+- **The header is clear glass** with a bright rim, turns nearly white over the slate so its words stay readable, and turns to dark glass over the night. In Chrome it bends the page under it; elsewhere it blurs.
 - **Crow's own panel is slate:** small, dark, under the white card, with one short code line for each fact. It is the layer underneath, so it never grows larger than the card.
 - **The code behind the clouds** is decoration. It clears a space around every word, and stands still when someone asks for less motion.
 

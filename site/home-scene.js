@@ -11,7 +11,7 @@
   const place = (e) => { const r = e.getBoundingClientRect(); return { top: r.top + scrollY, left: r.left, width: r.width, height: r.height, bottom: r.bottom + scrollY }; };
 
   const onScroll = [], onMeasure = [];
-  let y = scrollY, due = false, late, wide = 0, tall = 0;
+  let y = scrollY, due = false, late, wide = 0, tall = 0, view = innerHeight;
   const run = () => { due = false; y = scrollY; for (const f of onScroll) f(); };
   const measure = () => { for (const f of onMeasure) f(); run(); };
   addEventListener('scroll', () => { if (!due) { due = true; requestAnimationFrame(run); } }, { passive: true });
@@ -20,16 +20,20 @@
     if (w === wide && Math.abs(h - tall) <= 2) return;
     wide = w; tall = h; clearTimeout(late); late = setTimeout(measure, 180);
   }).observe(body);
+  addEventListener('resize', () => {
+    if (Math.abs(innerHeight - view) <= (matchMedia('(hover: none)').matches ? 120 : 2)) return;
+    view = innerHeight; clearTimeout(late); late = setTimeout(measure, 180);
+  });
 
   const flag = (name) => { let was = null; return (on) => { if (on !== was) { was = on; body.classList.toggle(name, on); } }; };
-  const bar = $('.ck-bar-in'), track = $('#track'), part = $('.part'), photo = $('.mk-photo'), moved = flag('moved'), dusk = flag('dusk'), bright = flag('bright');
-  let solutions = null, picture = null, glint = -1;
+  const bar = $('.ck-bar-in'), track = $('#track'), part = $('.part'), photo = $('.mk-photo'), card = $('.mk-front'), slab = $('.mk-back'), moved = flag('moved'), dusk = flag('dusk'), bright = flag('bright'), firm = flag('firm');
+  let solutions = null, picture = null, slate = null, glint = -1;
   onMeasure.push(() => {
-    solutions = place(track); picture = photo && place(photo);
+    solutions = place(track); picture = photo && place(photo); slate = slab && { top: place(card).bottom, bottom: place(slab).bottom };
     body.style.setProperty('--bank', `${Math.round(solutions.top + solutions.height * 0.86 - place(part).top + 120)}px`);
   });
   onScroll.push(() => {
-    moved(y > 24); dusk(solutions.bottom - y < 32); bright(!!picture && picture.top - y < 54 && picture.bottom - y > 18);
+    moved(y > 24); dusk(solutions.bottom - y < 32); bright(!!picture && picture.top - y < 54 && picture.bottom - y > 18); firm(!!slate && slate.top - y < 100 && slate.bottom - y > -20);
     const at = calm ? 115 : (115 + Math.round(y / 84) * 6) % 360;
     if (at !== glint) { glint = at; bar.style.setProperty('--glint', `${at}deg`); }
   });

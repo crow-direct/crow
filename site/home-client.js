@@ -356,7 +356,7 @@
       while (seen && id === run) {
         if (wanted === here) { await rest(250); continue; }
         const from = here, start = facing(from), trip = wide.matches ? 1700 : 2100, way = route(from);
-        light(from); turn(start, start); core.classList.remove('shut'); await rest(460); if (id !== run) return; spark.style.opacity = 1;
+        spark.style.opacity = 0; light(from); turn(start, start); core.classList.remove('shut'); await rest(460); if (id !== run) return; spark.style.opacity = 1;
         await tween(trip, (t) => put(along(way, t)));
         await rest(140); core.classList.add('shut'); await rest(620);
         const to = wanted >= 0 && wanted !== from ? wanted : ORDER[(ORDER.indexOf(from) + 1) % ORDER.length];
