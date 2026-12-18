@@ -1,4 +1,4 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, isPruned, pruneTerms, type AnyCommitmentTerms, type PrunedCommitmentTerms, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Commitment, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, commitmentId, isPruned, pruneTerms, type AnyCommitmentTerms, type PrunedCommitmentTerms, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Commitment, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { filesChecks } from '@holdback/judgment';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
@@ -224,6 +224,38 @@ async function withoutDeletedTerms(storage: WorldStorage, books: Array<readonly 
 }
 
 const RE_POST_GRACE_MS = 30 * 60_000;
+
+export function damagedBooks(books: ReadonlyArray<readonly [Hex32, Book]>): Map<Hex32, string> {
+  const out = new Map<Hex32, string>();
+  for (const [id, b] of books) {
+    try {
+      const s = b?.state as EscrowState | undefined;
+      if (!s || typeof s.kind !== 'string') out.set(id, 'it holds no deal state');
+      else if (lc(commitmentId(s.terms as AnyCommitmentTerms | PrunedCommitmentTerms)) !== lc(id)) out.set(id, "its terms do not hash to the deal's ID");
+    } catch (e) {
+      out.set(id, `its terms cannot be read (${(e as Error)?.name ?? 'error'})`);
+    }
+  }
+  return out;
+}
+
+async function dealOfRequest(request: Request): Promise<Hex32 | undefined> {
+  const path = new URL(request.url).pathname;
+  const named = /^\/v1\/commitments\/(0x[0-9a-fA-F]{64})(?:\/|$)/.exec(path)?.[1];
+  if (named) return named.toLowerCase() as Hex32;
+  if (request.method !== 'POST' || path !== '/v1/commitments') return undefined;
+  try {
+    const body = (await request.clone().json()) as { id?: unknown } | null;
+    return typeof body?.id === 'string' && /^0x[0-9a-fA-F]{64}$/.test(body.id) ? (body.id.toLowerCase() as Hex32) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function setAsideResponse(id: string, why: string): Response {
+  const detail = `This node set aside its stored record of deal ${id}: ${why}. It acts on nothing for this deal and sends none of its timeouts until its operator puts the record back from an earlier copy (docs/world-recovery.md). Every other deal goes on. The money of a funded deal is in the settlement contract, which still enforces every deadline, and either party can call the contract directly.`;
+  return new Response(JSON.stringify({ type: 'internal', title: 'This deal is set aside', status: 503, detail, retryAfterSec: 300 }), { status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '300' } });
+}
 
 class PagedLog<T> {
   static readonly PAGE = 64;
@@ -721,11 +753,15 @@ export class PublicWorld {
       ...(o.live ? {} : { profile: meta.profile ?? 'full' }),
     };
     let replaced: Array<{ from: number; to: number; at: string }> = [];
+    let damaged = new Map<Hex32, string>();
     let chain: SimChain | EvmSettlement;
     let journalLength = 0;
     let live: LiveWorld | undefined;
     if (o.live) {
-      const books = await withoutDeletedTerms(storage, [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const));
+      const stored = [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const);
+      const setAside = damagedBooks(stored);
+      for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It serves nothing for that deal until the same signed offer is posted again; the row stays in storage`));
+      const books = await withoutDeletedTerms(storage, stored.filter(([id]) => !setAside.has(id)));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
       const issued = await storage.get<{ next: number; at: number }>('eh');
       if (issued && issued.next > events.all().length) {
@@ -738,7 +774,8 @@ export class PublicWorld {
       const { lanes } = networkOf(o.live.chain.chainId);
       o.live.chain.keepLanes(lanes.floor, lanes.topUp);
       await o.live.chain.readClock(now).catch(() => undefined);
-      const evm = await EvmSettlement.restore(o.live.chain, genesis, { books, events: events.all(), mandates: mandates.all() }, () => o.live!.chain.time(now()));
+      const evm = await EvmSettlement.restore(o.live.chain, genesis, { books: books.filter(([id]) => !setAside.has(id)), events: events.all(), mandates: mandates.all() }, () => o.live!.chain.time(now()));
+      damaged = setAside;
       chain = evm;
       const cursor = (await storage.get<Cursor & { at?: number }>('cursor')) ?? null;
       const timeouts = new OperatorTimeouts(evm, {
@@ -759,6 +796,9 @@ export class PublicWorld {
       journalLength = journal.length;
     }
     const ledger = ledgerOf(chain, o.live?.chain);
+    const setAsideNow = (): Array<{ commitmentId: Hex32; row: string; reason: string }> =>
+      [...damaged].map(([id, reason]) => ({ commitmentId: id, row: `b:${id}`, reason }));
+    if (live && damaged.size) live.setAside = (id) => damaged.get(id);
 
     const store = new StorageCiphertextStore(storage);
     const records = new Map<Hex32, Judgment>(Array.from(await storage.list<Judgment>({ prefix: 'jr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
@@ -852,6 +892,7 @@ export class PublicWorld {
         operators: publicUrls.length ? publicUrls : operators.map((op) => op.baseUrl).filter(Boolean),
         minWindowSec: m,
         judges: {
+          ...(setAsideNow().length ? { setAside: setAsideNow() } : {}),
           panel: panel.live ? 'live' : panel.closed ? 'unavailable' : 'scripted',
           lostKeys: lostKeys(waiting, (id) => chain.escrowState(id)),
           registry: { uri: panel.registryUri, hash: panel.registry.hash },
@@ -1601,6 +1642,9 @@ export class PublicWorld {
   }
 
   async fetch(request: Request, via: Via): Promise<Response> {
+    const aside = this.live?.setAside ? await dealOfRequest(request) : undefined;
+    const why = aside ? this.live?.setAside?.(aside) : undefined;
+    if (why) return setAsideResponse(aside!, why);
     if (this.failed) await this.persisting;
     this.telemetry.invoked();
     this.tick();
@@ -1656,6 +1700,7 @@ interface LiveWorld {
   lastRecovery?: RecoverReport;
   timeouts: OperatorTimeouts;
   lastTimeouts?: TimeoutReport;
+  setAside?: (id: Hex32) => string | undefined;
 }
 
 interface FaucetLedger {

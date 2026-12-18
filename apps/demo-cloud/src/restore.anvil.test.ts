@@ -375,6 +375,36 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect(posts.filter((p) => p.startsWith('delivery'))).toEqual(['delivery 200']);
   }, 300_000);
 
+  it('crow#1387: one deal row damaged in the stored data; World opens, sets that deal aside and names it, refuses every request for it, every other deal goes on, and the row put back from an earlier copy brings the deal back', async () => {
+    const x = await offered();
+    await fund(x);
+    const y = await offered();
+    await fund(y);
+    const point = await storage.at();
+    const good = (await point.get<J>(`b:${x.id}`))!;
+    await point.put({ [`b:${x.id}`]: { ...good, state: { ...good.state, terms: {} } } });
+
+    await restore(point);
+    expect((await get('/v1/status')).status).toBe(200);
+    expect((await get('/.well-known/holdback.json')).body.demo.judges.setAside).toEqual([{ commitmentId: x.id.toLowerCase(), row: `b:${x.id.toLowerCase()}`, reason: 'its terms cannot be read (TypeError)' }]);
+    expect(errors.join(' ')).toContain(`World set aside the stored row b:${x.id.toLowerCase()}`);
+    const view = await get(`/v1/commitments/${x.id}`);
+    expect([view.status, view.body.title]).toEqual([503, 'This deal is set aside']);
+    expect(view.body.detail).toMatch(/acts on nothing for this deal .*either party can call the contract directly/);
+    expect((await post(`/v1/commitments/${x.id}/deliveries`, {})).status).toBe(503);
+    expect((await post(x.signedOffer.path, x.signedOffer.body)).status).toBe(503);
+
+    await deliver(y);
+    await untilBoth(y.buyer, y.id, ['Released'], 60_000);
+
+    const repaired = await storage.at();
+    await repaired.put({ [`b:${x.id}`]: good });
+    await restore(repaired);
+    expect((await get('/.well-known/holdback.json')).body.demo.judges.setAside).toBeUndefined();
+    await deliver(x);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+  }, 300_000);
+
   it('rule 1: a judge that lost its key for a deal signs nothing for it, and raises an alert that names the deal and its deadline before judgeBy; past judgeBy no record blames the seller', async () => {
     const point = await storage.at();
     const x = await offered({ offerExpiresInSec: 20, fundWithinSec: 25, deliverWithinSec: 30, judgeWithinSec: 20 });

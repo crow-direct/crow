@@ -158,6 +158,16 @@ A judge that cannot open a delivery signs a reject only when it can show the sel
 
 Tell everyone who reads events by number to start again from a fresh read of the deal: the numbers after the restored moment are used a second time, for other events.
 
+## One damaged deal row
+
+World opens even when one deal's stored row is damaged (crow#1387). It checks that each row's terms still hash to the deal's ID, and sets aside any row that fails or cannot be read. The row stays in storage as it is. World then:
+
+- names the deal and the row in its log, and lists them in discovery under `demo.judges.setAside`;
+- answers 503 "This deal is set aside" to every request about that deal, a re-posted offer included, and sends none of its timeouts;
+- serves every other deal as usual.
+
+The heartbeat posts the deal to `#alerts` at its next check. The settlement contract still holds the money and enforces every deadline, and either party can call it directly. To bring the deal back, restore World to a moment before the damage, through steps 2 to 5.
+
 ## What is lost
 
 M: measured on a local chain (`apps/demo-cloud/src/restore.anvil.test.ts`). C: read in the code. "Restored" means after a restore, for what World stored after the chosen moment.
