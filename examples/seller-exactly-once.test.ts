@@ -492,8 +492,19 @@ describe("the coordinator's rules for re-posting", () => {
     r.operators.forEach((o) => o.rule((m, p) => (m === 'GET' && [a, b].some((id) => p === `/v1/commitments/${id}` && !back.has(id)) ? { status: 404, body: { type: 'not_found', detail: 'no such commitment' } } : 'pass')));
     await until('both offers posted again', () => back.has(a) && back.has(b));
     expect(alertLine(r, 'offer.lost')).toBeUndefined();
-    await exactlyOnce(buyer, a, paid);
-    await exactlyOnce(buyer, b, paid + BigInt((await termsOf(buyer, a)).price.amount));
+    let prices = 0n;
+    for (const id of [a, b]) {
+      expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'], 30_000)).escrowState).toBe('Released');
+      expect(stub!.runs().filter((x) => x.key === id), 'one job for the deal').toHaveLength(1);
+      expect(await count(buyer, id, 'delivery.submitted'), 'one delivery').toBe(1);
+      const terms = await termsOf(buyer, id);
+      const l = ledgerOf(await events(buyer, id), terms, 'Released');
+      expect(checkLedger(l, terms), "the deal's own ledger: one payment of its price to the seller").toEqual([]);
+      writeLedger(expect.getState().currentTestName ?? '', l);
+      prices += BigInt(terms.price.amount);
+    }
+    await until('both payouts', async () => (await balanceOf(SELLER().address.toLowerCase())) - paid >= prices);
+    expect((await balanceOf(SELLER().address.toLowerCase())) - paid, 'the two prices, each paid once').toBe(prices);
   });
 
   it('an offer lost after the buyer funded a later offer for the same order is not posted again', async () => {
