@@ -239,7 +239,7 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
         const approval = JSON.parse(readFileSync(keyFileIn(dir), 'utf8')).approval;
         expect(Date.parse(approval.expiresAt) - Date.parse(approval.at)).toBeLessThanOrEqual(3_600_000);
         expect(runs.map((run) => run.stderr).join('\n')).toContain(`finishing the purchase you approved: ${id}, `);
-        expect(runs.map((run) => run.stderr).join('\n')).toMatch(new RegExp(`base units of tUSD\\. Your approval lets resume finish it until ${approval.expiresAt.replace(/[.]/g, '\\.')}, the earlier of fundBy and one hour after you approved`));
+        expect(runs.map((run) => run.stderr).join('\n')).toContain(`base units of tUSD. Your approval lets resume finish it until ${approval.expiresAt}, the earlier of fundBy and one hour after you approved`);
       }
       if (row.form === 'pay fund again') {
         const resumed = await r.buy(dir, ['resume', 'deal-1', id], {}, env);
