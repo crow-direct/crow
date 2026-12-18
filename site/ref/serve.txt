@@ -50,5 +50,5 @@ Add an `inbox` block to take buyers' sealed proposals from the operators' reques
 
 - It refuses to start when any settlement layer it knows is not on Sepolia or a local chain. `HOLDBACK_DEPLOYMENT` pins a local chain (31337) only, as for the adapter; the tools refuse it for any other chain.
 - It removes `NODE_TLS_REJECT_UNAUTHORIZED` from its environment, so each host's certificate is checked.
-- It listens on this machine's loopback address only. It calls the operators, your `sellerApi` addresses, and your `alerts.callback` and `CROW_SIGNER_URL` when set. With `sellerApi` as three plain addresses, it follows their redirects to other hosts; under a `baseUrl` it follows none.
+- It listens on this machine's loopback address only. It calls the operators, your `sellerApi` addresses, and your `alerts.callback` and `CROW_SIGNER_URL` when set. With Crow's operators it also reads https://crow.direct/releases.json once a day, to log when a newer release is out (`ref/releases.txt`). With `sellerApi` as three plain addresses, it follows their redirects to other hosts; under a `baseUrl` it follows none.
 - It loads no code at run time. It is not minified: read it before you run it, beside your key. The SHA-256 shows that the file is the one this page names, not that the file is safe.

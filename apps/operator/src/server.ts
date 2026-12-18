@@ -162,6 +162,7 @@ export interface OperatorOptions {
   token?: AcceptedToken;
   notices?: (about: NoticeSubject) => readonly string[] | Promise<readonly string[]>;
   demo?: () => DemoFacts | Promise<DemoFacts>;
+  chainLagSec?: () => number | null;
   feedback?: FeedbackOptions;
   dealKeys?: (commitmentId: Hex32) => Promise<readonly DealKey[]>;
   dropResponses?: boolean;
@@ -1476,7 +1477,7 @@ export class Operator {
       domain: { name: 'Holdback', version: this.domain.version, chainId, verifyingContract: this.domain.verifyingContract },
       apiVersion: API_VERSION,
       schemaVersion: SCHEMA_VERSION,
-      head: { eventSeq: Math.max(this.head, 0), lagSec: 0 },
+      head: { eventSeq: Math.max(this.head, 0), lagSec: this.o.chainLagSec?.() ?? 0 },
       settlementModes: ['guaranteed_on_decision'],
       ...(this.o.fee ? { fees: { operator: { ...this.o.fee } } } : {}),
     };

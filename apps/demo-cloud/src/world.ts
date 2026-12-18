@@ -740,7 +740,7 @@ export class PublicWorld {
       await o.live.chain.readClock(now).catch(() => undefined);
       const evm = await EvmSettlement.restore(o.live.chain, genesis, { books, events: events.all(), mandates: mandates.all() }, () => o.live!.chain.time(now()));
       chain = evm;
-      const cursor = (await storage.get<Cursor>('cursor')) ?? null;
+      const cursor = (await storage.get<Cursor & { at?: number }>('cursor')) ?? null;
       const timeouts = new OperatorTimeouts(evm, {
         via: 'demo-op-1',
         key: (id, kind) => `operator-timeout:${canonicalKeccak({ operatorTimeout: kind, commitmentId: id, secret })}`,
@@ -749,7 +749,7 @@ export class PublicWorld {
         ...(o.onError ? { onError: o.onError } : {}),
       });
       const refusals = new Map<Hex32, number>();
-      live = { restoredAt: (await storage.get<{ at: number }>('rs'))?.at ?? null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals };
+      live = { restoredAt: (await storage.get<{ at: number }>('rs'))?.at ?? null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals, turns: { taken: 0, by: new Map() }, openedAt: now() };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -812,6 +812,7 @@ export class PublicWorld {
     const feedback = feedbackFrom(o, (id) => telemetry.lookup(id));
     const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
     let reservedJudgeCalls: () => number = () => 0;
+    let chainLagOf: () => number | null = () => null;
     const opensPanel = new Map<Hex32, boolean>();
     const declined = new Map<Hex32, string>();
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
@@ -984,6 +985,7 @@ export class PublicWorld {
           quota: dailyCapQuota(caps, i, async (id) => (await chain.state(id))?.escrowState ?? null, async (id) => (await storage.get(`ct:${id}`)) !== undefined),
           notes: notesFor(club.id, m, { amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec }, panel, operatorFee, chainFacts),
           demo,
+          chainLagSec: () => chainLagOf(),
           onInternal: (f) => o.onError?.(new Error(`internal on ${f.method} ${f.route} (Request-Id ${f.requestId}, node ${i + 1}${f.nothingSent ? ', nothing sent' : ''}): ${f.cause}`)),
           notices,
           ...(feedback ? { feedback } : {}),
@@ -1129,6 +1131,7 @@ export class PublicWorld {
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
+    chainLagOf = () => world.chainLagSec();
     await verdicts.load();
     world.verdicts = verdicts;
     await world.look();
@@ -1173,7 +1176,7 @@ export class PublicWorld {
     const woken = this.wake === null ? Infinity : this.wake > this.chainNow() ? this.wallAt(this.wake, wait) : this.now() + wait;
     const wake = Math.min(woken, look);
     const open = this.live?.evm.openDeals();
-    const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
+    const sync = !open ? null : open.recent > 0 ? this.now() + wait : this.now() + Math.max(wait, IDLE_SYNC_MS);
     const due = this.live?.timeouts.nextAt() ?? null;
     const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due, wait) : this.now() + wait;
     const sweep = this.verdicts?.nextSweep() ?? null;
@@ -1294,7 +1297,8 @@ export class PublicWorld {
     if (r.report.refused && !l.lastSync?.refused) this.o.onError?.(new Error(r.report.refused));
     await this.persist();
     if (r.report.logs > 0 || !l.cursor || Number(BigInt(r.cursor.block) - BigInt(l.cursor.block)) * l.settlement.chain.blockMs >= CURSOR_EVERY_MS) {
-      await this.telemetry.storage.put({ cursor: r.cursor });
+      const at = l.sync.timeOf(r.cursor);
+      await this.telemetry.storage.put({ cursor: at === undefined ? r.cursor : { ...r.cursor, at } });
       l.cursor = r.cursor;
     }
     l.sync.commit(r.cursor);
@@ -1309,6 +1313,13 @@ export class PublicWorld {
     l.lastRecovery = r;
     for (const e of r.errors) this.o.onError?.(new Error(`an in-flight relayer row could not be resolved: ${e}`));
     await this.persist();
+  }
+
+  chainLagSec(): number | null {
+    const l = this.live;
+    if (!l) return null;
+    const at = l.sync.timeOf(l.sync.cursor);
+    return Math.max(0, Math.round((this.now() - (at === undefined ? l.openedAt : at * 1000)) / 1000));
   }
 
   lastSync(): SyncReport | null {
@@ -1518,8 +1529,9 @@ export class PublicWorld {
   private async resendMissing(l: LiveWorld): Promise<void> {
     const missing = l.sync.missing(RESEND_AFTER_MS);
     for (const id of l.refusals.keys()) if (!missing.includes(id)) l.refusals.delete(id);
-    const start = missing.indexOf(l.stuck as Hex32) + 1;
-    for (const id of [...missing.slice(start), ...missing.slice(0, start)]) {
+    for (const id of l.turns.by.keys()) if (!missing.includes(id)) l.turns.by.delete(id);
+    for (const id of missing) if (!l.turns.by.has(id)) l.turns.by.set(id, { used: 0, last: l.turns.taken });
+    for (const id of await this.resendOrder(l, missing)) {
       const before = l.refusals.get(id) ?? 0;
       l.refusals.set(id, 0);
       let stuck = false;
@@ -1534,9 +1546,20 @@ export class PublicWorld {
       }
       await this.persist();
       if (!stuck) continue;
-      l.stuck = id;
+      l.turns.by.set(id, { used: l.turns.by.get(id)!.used + 1, last: ++l.turns.taken });
       return;
     }
+  }
+
+  private async resendOrder(l: LiveWorld, missing: readonly Hex32[]): Promise<readonly Hex32[]> {
+    if (missing.length < 2) return missing;
+    const dueBy = new Map(await Promise.all(missing.map(async (id) => [id, await l.evm.lostStepDueBy(id).catch(() => 0)] as const)));
+    const turn = (id: Hex32) => l.turns.by.get(id)!;
+    const sooner = (a: Hex32, b: Hex32) => (dueBy.get(a)! < dueBy.get(b)! ? -1 : dueBy.get(a)! > dueBy.get(b)! ? 1 : 0);
+    const order = [...missing].sort((a, b) => turn(a).used - turn(b).used || sooner(a, b));
+    if (l.turns.taken % 2 === 0) return order;
+    const [longest] = [...missing].sort((a, b) => turn(a).last - turn(b).last || sooner(a, b));
+    return [longest!, ...order.filter((id) => id !== longest)];
   }
 
   private async endHeld(): Promise<void> {
@@ -1626,9 +1649,10 @@ interface LiveWorld {
   toppedUp: number;
   sync: ChainSync;
   refusals: Map<Hex32, number>;
-  stuck?: Hex32;
+  turns: { taken: number; by: Map<Hex32, { used: number; last: number }> };
   cursor: Cursor | null;
   lastSync?: SyncReport;
+  openedAt: number;
   lastRecovery?: RecoverReport;
   timeouts: OperatorTimeouts;
   lastTimeouts?: TimeoutReport;
