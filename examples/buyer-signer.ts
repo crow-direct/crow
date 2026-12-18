@@ -5,9 +5,9 @@ import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent, CALL_ATTEMPTS } from './agent.ts';
 import { command } from './entry.ts';
-import { dealRecord, RECEIPT_TYPES, type DealRecord } from './deal-record.ts';
+import { dealRecord, type DealRecord } from './deal-record.ts';
 import { UNPINNED_HINT } from './release.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, servedDomain, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, freshNonce, type Intent, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, type Pin, receiptSigner, Refusal, servedDomain, typedDataFile, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -901,9 +901,8 @@ export class BuyerSigner {
     const signed = async (api: string): Promise<J> => {
       const signer = String((await agent.call('GET', '/.well-known/holdback.json', undefined, api))?.receiptSigner).toLowerCase();
       const r = ((await agent.call('GET', `/v1/commitments/${id}/receipts?limit=200`, undefined, api))?.items as J[] | undefined)?.find((x) => x?.eventSeq === event.seq && String(x?.eventHash).toLowerCase() === String(hash).toLowerCase());
-      if (!r || String(r.operator).toLowerCase() !== signer) return null;
-      const message = { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: true, commitmentId: id };
-      return String(await recoverTypedDataAddress({ domain: pin.domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message, signature: r.signature }).catch(() => '')).toLowerCase() === signer ? r : null;
+      if (!r || String(r.operator).toLowerCase() !== signer || String(r.commitmentId).toLowerCase() !== id) return null;
+      return (await receiptSigner(r, pin.domain)) === signer ? r : null;
     };
     const receipt = (await Promise.all(sources.map((api) => signed(api).catch(() => null)))).find(Boolean);
     if (!receipt) throw new PendingFunding(id, `no operator serves a receipt for its funding event signed by that operator's receipt signer`);

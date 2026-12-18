@@ -158,6 +158,6 @@ export function judgeLists(dir = new URL('../config/', import.meta.url.includes(
 }
 
 export { anchorIndex, checkDraw, judgedText, LINE_BREAK, OUTSIDE_FACTS_ADVICE, outsideFacts, preflightDelivery, validateRubric } from '@holdback/judgment';
-export { parseVerdictTerms, readSignedVerdict, readVerdictTerms, verdictOutcomeOf, verdictTermsId, verifySignedVerdict, verifyVerdictTerms } from '@holdback/core';
+export { canonicalKeccak, parseVerdictTerms, readSignedVerdict, readVerdictTerms, seedOpensCommitment, verdictAcceptanceId, verdictOutcomeOf, verdictRecordHash, verdictTermsId, verdictWorkId, verifySignedVerdict, verifyVerdict, verifyVerdictAcceptance, verifyVerdictTerms, verifyVerdictWork } from '@holdback/core';
 export { sha256 } from '@holdback/core/crypto';
 export type { AcceptanceSpec, SignedVerdictFile, VerdictTerms } from '@holdback/core';

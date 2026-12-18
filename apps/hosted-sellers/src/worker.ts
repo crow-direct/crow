@@ -1,4 +1,4 @@
-import { createSellerAdapter, type Journal, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
+import { createSellerAdapter, RECORD_LIMIT_BYTES, type Journal, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
 import { checkBundle, type HostedBundle, type HostedSeller } from './bundle.ts';
 
 export interface DurableObjectStorage {
@@ -28,6 +28,7 @@ export const TEST_CHAINS: readonly number[] = [11_155_111, 31_337];
 const DEAL = 'deal:';
 const QUOTE = 'quote:';
 const MANDATES = 'mandates';
+const API_CHECK = 'api-check';
 const PUT_MAX = 128;
 
 export function journalStore(storage: DurableObjectStorage, log: (line: string) => void) {
@@ -37,8 +38,10 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
       const deals = await storage.list<Journal['deals'][string]>({ prefix: DEAL });
       const quotes = await storage.list<Journal['quotes'][string]>({ prefix: QUOTE });
       const mandates = await storage.get<string[]>(MANDATES);
-      if (deals.size === 0 && quotes.size === 0 && mandates === undefined) return undefined;
-      const journal: Journal = { deals: {}, quotes: {}, ...(mandates === undefined ? {} : { mandatesSeen: mandates }) };
+      const apiCheck = await storage.get<NonNullable<Journal['apiCheck']>>(API_CHECK);
+      if (deals.size === 0 && quotes.size === 0 && mandates === undefined && apiCheck === undefined) return undefined;
+      const journal: Journal = { deals: {}, quotes: {}, ...(mandates === undefined ? {} : { mandatesSeen: mandates }), ...(apiCheck === undefined ? {} : { apiCheck }) };
+      if (apiCheck !== undefined) written.set(API_CHECK, JSON.stringify(apiCheck));
       for (const [k, d] of deals) {
         journal.deals[k.slice(DEAL.length)] = d;
         written.set(k, JSON.stringify(d));
@@ -61,6 +64,7 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
       for (const [id, d] of Object.entries(journal.deals)) consider(`${DEAL}${id}`, d);
       for (const [k, q] of Object.entries(journal.quotes)) consider(`${QUOTE}${k}`, q);
       if (journal.mandatesSeen !== undefined) consider(MANDATES, journal.mandatesSeen);
+      if (journal.apiCheck !== undefined) consider(API_CHECK, journal.apiCheck);
       const keys = Object.keys(changed);
       for (let i = 0; i < keys.length; i += PUT_MAX) {
         const part = Object.fromEntries(keys.slice(i, i + PUT_MAX).map((k) => [k, changed[k]]));
@@ -129,6 +133,7 @@ export class HostedSellerObject {
         },
         loadJournal: () => store.load(),
         saveJournal: (journal) => store.save(journal),
+        maxRecordBytes: RECORD_LIMIT_BYTES,
       });
       if (!TEST_CHAINS.includes(core.chainId)) {
         await core.close();

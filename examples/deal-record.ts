@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { readTokenHeader } from './agent.ts';
 import { isMain } from './entry.ts';
 import { help, helpAsked } from './help.ts';
-import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, servedDomain, typedOf, type Pin } from './verify.ts';
+import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, receiptSigner, servedDomain, typedOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Money = { token: string; amount: string };
@@ -57,7 +57,6 @@ const termsKey = (x: J): J => {
   return { ...x, signed: rest };
 };
 const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
-export const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! })) };
 const lc = (s: unknown) => String(s).toLowerCase();
 const lowerAll = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
 const sha256 = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
@@ -273,9 +272,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
     for (const e of events) {
       const r = a.receipts.find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
       if (!r) continue;
-      const message = { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: r.commitmentId !== undefined, commitmentId: r.commitmentId ?? `0x${'0'.repeat(64)}` };
-      const got = await recoverTypedDataAddress({ domain: pin.domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message, signature: r.signature }).catch(() => '');
-      if (lc(got) === signerOf) good++;
+      if ((await receiptSigner(r, pin.domain)) === signerOf) good++;
     }
     add('operator receipts', events.length > 0 && good === events.length, `${good} of ${events.length} events carry a receipt that recovers to the operator's receipt signer ${signerOf}`);
   }

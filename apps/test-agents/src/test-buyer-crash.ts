@@ -9,13 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { MemoryStorage } from '@holdback/demo-cloud';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
-import { RECEIPT_TYPES } from '../../../examples/deal-record.ts';
 import { knownPins, pinOf, type Pin } from '../../../examples/verify.ts';
 import { protocolsWork } from './protocols.ts';
 import { TestSeller } from './seller.ts';
 import { serveWorld, type TestWorld } from './test-world.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((x) => ({ name: x.split(':')[0]!, type: x.split(':')[1]! })) };
 const BUY = new URL('../../../site/buy.mjs', import.meta.url);
 const PRELOAD = fileURLToPath(new URL('./test-crash-preload.ts', import.meta.url));
 export const BUDGET = '5000000';

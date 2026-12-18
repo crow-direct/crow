@@ -102,6 +102,7 @@ describe('seller adapter core (T-434): a deal with no server and no journal file
     expect(stub!.calls.start).toBe(1);
     expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     expect(io.saved()?.deals[id]?.stage).toBe('delivered');
+    await passUntil(c, 'the outcome', () => c.deals().find((d) => d.id === id)?.outcome === 'Released');
     expect(c.hasOpen()).toBe(false);
   }, 45_000);
 
