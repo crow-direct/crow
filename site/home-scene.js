@@ -26,17 +26,18 @@
   });
 
   const flag = (name) => { let was = null; return (on) => { if (on !== was) { was = on; body.classList.toggle(name, on); } }; };
-  const bar = $('.ck-bar-in'), track = $('#track'), part = $('.part'), photo = $('.mk-photo'), card = $('.mk-front'), slab = $('.mk-back'), moved = flag('moved'), dusk = flag('dusk'), bright = flag('bright'), firm = flag('firm');
-  let solutions = null, picture = null, slate = null, glint = -1;
-  onMeasure.push(() => {
-    solutions = place(track); picture = photo && place(photo); slate = slab && { top: place(card).bottom, bottom: place(slab).bottom };
-    body.style.setProperty('--bank', `${Math.round(solutions.top + solutions.height * 0.86 - place(part).top + 120)}px`);
-  });
+  const bar = $('.ck-bar-in'), moved = flag('moved'), dusk = flag('dusk');
+  let close = 0, glint = -1;
+  onMeasure.push(() => { close = place($('.ghost')).bottom * 0.47; });
   onScroll.push(() => {
-    moved(y > 24); dusk(solutions.bottom - y < 32); bright(!!picture && picture.top - y < 54 && picture.bottom - y > 18); firm(!!slate && slate.top - y < 100 && slate.bottom - y > -20);
+    moved(y > 24); dusk(y + 36 > close);
     const at = calm ? 115 : (115 + Math.round(y / 84) * 6) % 360;
     if (at !== glint) { glint = at; bar.style.setProperty('--glint', `${at}deg`); }
   });
+
+  const field = $('#join-email'), invite = field.placeholder;
+  field.addEventListener('focus', () => { field.placeholder = 'you@company.com'; });
+  field.addEventListener('blur', () => { if (!field.value) field.placeholder = invite; });
 
   if (bends) {
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -53,23 +54,6 @@
     });
   }
 
-  const core = $('.core');
-  if (core && !calm && matchMedia('(hover: hover)').matches) {
-    let at = null, tx = 0, ty = 0, px = 0, py = 0, busy = false;
-    const near = (v) => Math.max(-1, Math.min(1, v));
-    const step = () => {
-      px += (tx - px) * 0.09; py += (ty - py) * 0.09;
-      core.style.setProperty('--px', px.toFixed(3)); core.style.setProperty('--py', py.toFixed(3));
-      busy = Math.abs(tx - px) + Math.abs(ty - py) > 0.003; if (busy) requestAnimationFrame(step);
-    };
-    onMeasure.push(() => { at = place(core); });
-    addEventListener('pointermove', (e) => {
-      if (!at || at.top > y + innerHeight + 240 || at.bottom < y - 240) return;
-      tx = near((e.clientX - at.left - at.width / 2) / 520); ty = near((e.clientY + y - at.top - at.height / 2) / 420);
-      if (!busy) { busy = true; requestAnimationFrame(step); }
-    }, { passive: true });
-  }
-
   const ghost = $('.ghost'), bird = $$('.ghost .digits, .ghost .ember');
   const arrive = new IntersectionObserver(([e]) => { if (e.isIntersecting) { ghost.classList.add('near'); arrive.disconnect(); } }, { rootMargin: '1200px' });
   arrive.observe(ghost);
@@ -81,6 +65,7 @@
   const sheet = canvas(1, 1), ctx = sheet.getContext('2d'), spare = canvas(1, 1), night = spare.getContext('2d');
   sheet.className = 'codes'; sheet.setAttribute('aria-hidden', 'true'); body.prepend(sheet);
   const gaps = new Image(); gaps.src = '/img/sky-gaps.webp';
+  const DUSK = 0.42;
   let tiles = null, masks = null, W = 0, H = 0, V = 0, font = '', glows = [];
   const print = () => {
     const probe = document.createElement('p'); probe.className = 'codes-type'; body.append(probe); font = getComputedStyle(probe).font; probe.remove();
@@ -107,16 +92,15 @@
     };
     const words = (e) => { const r = document.createRange(); r.selectNodeContents(e); return place(r); };
     const around = (q, find, pad, blur) => $$(q).map(find).filter((r) => r.width).forEach((r) => { clear(r, pad, blur, 1); clear(r, pad, blur, 0.7); });
-    around('.hero h1 span, .hero .lede, .part > h2, .close-title, .close-lede', words, 20, 46);
-    around('.hero-line, .signup, .part > .ck-eyebrow, .uses li, .tabs, .sky-cta, .ck-foot-nav, .ck-foot-bar span', place, 12, 34);
-    if (core) { const r = place(core), d = r.width * 0.32; clear({ left: r.left + d, top: r.top + d, width: r.width - 2 * d, height: r.height - 2 * d }, 0, 46, 0.6); }
+    around('.hero h1 span, .hero .lede, .close-title', words, 20, 46);
+    around('.hero-line, .signup, .ck-foot-nav, .ck-foot-bar span', place, 12, 34);
     $$('.ck-bar .ck-brand, .ck-bar .ck-pill, .ck-bar .ck-nav, .ck-bar .ck-btn').forEach((e) => clear(e.getBoundingClientRect(), 12, 26, 1));
     const band = (stops) => {
       const m = canvas(c.width, c.height), z = m.getContext('2d'), g = z.createLinearGradient(0, 0, 0, m.height);
       for (const [at, color] of stops) g.addColorStop(at, color);
       z.fillStyle = g; z.fillRect(0, 0, m.width, m.height); z.globalCompositeOperation = 'source-in'; z.drawImage(c, 0, 0); return m;
     };
-    masks = { day: band([[0, 'black'], [0.6, 'black'], [0.7, 'transparent']]), night: band([[0.68, 'transparent'], [0.78, 'black'], [1, 'black']]) };
+    masks = { day: band([[0, 'black'], [DUSK, 'black'], [DUSK + 0.1, 'transparent']]), night: band([[DUSK + 0.08, 'transparent'], [DUSK + 0.18, 'black'], [1, 'black']]) };
     paint(); sheet.classList.add('ready');
   };
   const count = () => Math.max(2, Math.round(W / 292));
@@ -132,7 +116,7 @@
   };
   const paint = () => {
     if (!masks) return;
-    const now = performance.now(), day = y < H * 0.7, dark = y + V > H * 0.68;
+    const now = performance.now(), day = y < H * (DUSK + 0.1), dark = y + V > H * (DUSK + 0.08);
     glows = glows.filter((g) => now - g.from < 3000);
     if (!dark) return layer(ctx, 'day', now);
     if (!day) return layer(ctx, 'night', now);

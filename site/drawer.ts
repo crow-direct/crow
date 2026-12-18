@@ -5,11 +5,11 @@ export const JOIN_URL = 'https://join.crow.direct/early-access';
 const DRAWER_HTML = dialog({
   id: 'join-drawer',
   titleId: 'drawer-title',
-  title: 'Contact',
-  formHtml: '<p class="ck-dialog-lede">Tell us what you’re working on, and we’ll show you where Crow fits.</p>'
+  title: 'Get in touch',
+  formHtml: '<p class="ck-dialog-lede"><span>Tell us what your agents buy or sell,</span> <span>and we’ll help you set it up.</span></p>'
     + '<label class="ck-label" for="drawer-name">Name</label>'
     + '<input class="ck-field" id="drawer-name" name="name" autocomplete="name" maxlength="100">'
-    + '<label class="ck-label" for="drawer-email">Work email</label>'
+    + '<label class="ck-label" for="drawer-email">Email</label>'
     + '<input class="ck-field" id="drawer-email" name="email" type="email" autocomplete="email" spellcheck="false" required aria-describedby="drawer-error">'
     + '<p class="ck-error" id="drawer-error" role="alert"></p>'
     + '<label class="ck-label" for="drawer-note">Message <span>(optional)</span></label>'
@@ -60,7 +60,7 @@ export const drawerScript = (): string => String.raw`(function () {
   form.addEventListener('submit', function (e) {
     e.preventDefault(); msg.textContent = '';
     var address = email.value.trim(), wrote = name.value.trim() !== '' || note.value.trim() !== '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) { say('Enter your work email, like you@company.com.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) { say('Enter your email, like you@company.com.'); return; }
     send.setAttribute('aria-busy', 'true'); send.disabled = true; send.textContent = 'Sending…';
     fetch('${JOIN_URL}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: address, name: name.value, note: note.value, company: form.company.value, page: location.pathname }) })
       .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b || {} }; }); })

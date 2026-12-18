@@ -5,7 +5,7 @@ export const PITCH_LINE = 'An agent-first API and protocol framework for autonom
 
 export const CODE_URL = 'https://github.com/crow-direct/crow';
 
-export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; agents?: string; after?: string }): string =>
+export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; after?: string }): string =>
   footer({
     home: o.base,
     tagline: TAGLINE,
@@ -17,7 +17,6 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
       { href: `${o.base}legal`, label: 'Legal', current: o.current === 'legal' },
       { href: CODE_URL, label: 'GitHub' },
     ],
-    extraHtml: o.agents ?? '',
     afterHtml: o.after ?? '',
   });
 

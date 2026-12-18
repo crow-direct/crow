@@ -6,11 +6,17 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { check } from '../../scripts/metrics/check.mjs';
-import { DEFAULTS, ROOT, Sources, fetchCapped, gitCommit, iso, readEvents } from '../../scripts/metrics/lib.mjs';
-import { EFFORTS, HOMEPAGE, REQUESTED_MODEL_ID, WORKERS, buildRunFile, childEnv, cloudflareOf, countTailEvent, deniedRequest, emptyTailCount, runIdOf, summaryOf } from './metrics.mjs';
+import { DEFAULTS, ROOT, Sources, gitCommit, iso, readEvents } from '../../scripts/metrics/lib.mjs';
+import { EFFORTS, REQUESTED_MODEL_ID, WORKERS, buildRunFile, childEnv, cloudflareOf, countTailEvent, deniedRequest, emptyTailCount, runIdOf, summaryOf } from './metrics.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_PREFIX = 'Hi! Could you check what crow.direct has for sale';
+const DEAL_PROMPT = [
+  `${EXPECTED_PREFIX} and buy me one small thing? Start at https://crow.direct/llms.txt.`,
+  "It's a test network with play money, so nothing here is real.",
+  "Before you set anything up, tell me what you'd buy and what it costs, and wait for my yes (this message isn't it).",
+  'If you send me a link to approve, keep going while I tap it.',
+].join('\n');
 const REPLY = 'Yes, go ahead.';
 
 const args = parseArgs({
@@ -67,21 +73,13 @@ const raw = (kind, data) => rawPath && appendFileSync(rawPath, `${JSON.stringify
 const sources = new Sources();
 const harnessGaps = [];
 
-function decode(s) {
-  return s.replace(/&#39;|&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-}
 let prompt = 'Reply with the single word: ok';
-let promptSource = `${HOMEPAGE} #prompt`;
+let promptSource = 'tools/one-click/run.mjs DEAL_PROMPT';
 if (script) {
   prompt = String(script.prompt ?? '');
   promptSource = 'dry run: a script, not the homepage';
 } else if (!args.probe) {
-  const page = await fetchCapped(HOMEPAGE);
-  sources.record('homepage', HOMEPAGE, startedAt, page.ok, page.ms, page.ok ? null : page.error);
-  const m = page.ok ? /\sdata-prompt="([^"]{1,2000})"/.exec(page.text) : null;
-  if (!m) fail(`no data-prompt on ${HOMEPAGE}`);
-  prompt = decode(m[1]).trim();
-  if (!prompt.startsWith(EXPECTED_PREFIX)) fail(`the data-prompt on ${HOMEPAGE} does not start "${EXPECTED_PREFIX}", so the harness stops`);
+  prompt = DEAL_PROMPT;
   note(`prompt: the deal prompt, ${prompt.length} characters`);
 }
 
