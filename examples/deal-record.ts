@@ -1,3 +1,5 @@
+import { told } from './voice.ts';
+import { asReceived, pruned, routeOf, takeIn } from './answers.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { recoverMessageAddress, recoverTypedDataAddress, type Hex } from 'viem';
@@ -5,7 +7,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { readTokenHeader } from './agent.ts';
 import { isMain } from './entry.ts';
 import { help, helpAsked } from './help.ts';
-import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, receiptSigner, servedDomain, typedOf, type Pin } from './verify.ts';
+import { commitmentIdOf, servedTerms, deliveryHashOf, domainKey, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, receiptSigner, servedDomain, typedOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Money = { token: string; amount: string };
@@ -99,7 +101,7 @@ async function fetchRead(api: string, path: string, refused?: string[], authoriz
   try {
     url = readUrl(api, path);
   } catch (e) {
-    refused?.push(`${path.split('?')[0]!.slice(0, 120)} not read: ${(e as Error).message}`);
+    refused?.push(`${path.split('?')[0]!.slice(0, 120)} not read: ${told(e)}`);
     return null;
   }
   let last: Response | null = null;
@@ -122,7 +124,7 @@ async function get(api: string, path: string, refused?: string[], authorization?
   const res = await fetchRead(api, path, refused, authorization);
   if (!res) return null;
   try {
-    return { status: res.status, body: res.ok ? await res.json() : null };
+    return { status: res.status, body: res.ok ? takeIn(routeOf('GET', path), await res.json()) : null };
   } catch {
     refused?.push(`${path.split('?')[0]} answered ${res.status} with a body that is not JSON`);
     return { status: res.status, body: null };
@@ -228,7 +230,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   const checks: Check[] = [];
   const add = (check: string, ok: boolean | null, note: string) => checks.push({ check, ok, ...(ok === null ? { why: note } : { how: note }) });
   const domain = a.discovery.domain;
-  const pin = knownPins({ readOnly: true }).find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...domain, verifyingContract: lc(domain?.verifyingContract) }));
+  const pin = knownPins({ readOnly: true }).find((p) => domainKey(p.domain) === domainKey(domain));
   if (pin?.unpinned) add('domain is pinned', true, `the operator serves EIP-712 domain ${jcs(domain)}, an earlier deployment HOLDBACK_DEPLOYMENT names, which verify.ts does not pin: these results hold only if you trust that file`);
   else add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves ${servedDomain(domain, knownPins({ readOnly: true }))}, which verify.ts does not pin`);
   const events = a.events;
@@ -240,8 +242,8 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   if (!a.terms?.body || isProjection(a.terms.body)) {
     add('commitment ID', null, a.terms?.body || a.terms?.status === 401 || a.terms?.status === 403 ? 'this is a private deal, and only its buyer, its seller and their adjudicators read its terms: set HOLDBACK_KEY to your signing key for this deal, and HOLDBACK_ENCRYPTION_KEY to your encryption secret key' : `the operator did not serve the terms (HTTP ${a.terms?.status ?? 'no answer'})`);
   } else {
-    const { id: servedId, signatures, ...rest } = a.terms.body;
-    t = rest;
+    const { id: servedId, signed, sellerSignature } = servedTerms(a.terms.body);
+    t = signed;
     let recomputed: string | null = null;
     try {
       recomputed = commitmentIdOf(t);
@@ -250,10 +252,10 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
     }
     add('commitment ID', recomputed === id && lc(servedId) === id, recomputed === id ? 'the EIP-712 struct hash of the served terms is the commitment ID' : `the served terms hash to ${recomputed ?? 'nothing (malformed)'}, not ${id}`);
     let signer: string | null = null;
-    if (pin && recomputed) signer = lc(await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', t, pin.domain), signature: signatures?.seller }).catch(() => ''));
+    if (pin && recomputed) signer = lc(await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', t, pin.domain), signature: sellerSignature as Hex }).catch(() => ''));
     if (!pin) add("seller's terms signature", null, 'no pinned domain to recover it under');
     else add("seller's terms signature", signer === lc(t.seller), signer === lc(t.seller) ? 'recovered to the seller the terms name' : `recovered to ${signer || 'nothing'}, not the seller ${lc(t.seller)}`);
-    terms = { commitmentId: recomputed, signed: t, signatures: { seller: { signature: signatures?.seller ?? null, signer } } };
+    terms = { commitmentId: recomputed, signed: t, signatures: { seller: { signature: sellerSignature ?? null, signer } } };
     const hashes = [...of('commitment.offered'), ...of('commitment.agreed')].map((e) => lc(e.payload?.termsHash));
     add('termsHash in events', hashes.length > 0 && hashes.every((h) => h === id), `the offered and agreed events (${hashes.length}) carry the commitment ID as termsHash`);
   }
@@ -261,16 +263,18 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   const projected = events.filter((e) => e.payload?.projection !== undefined).length;
   const badHash = events.filter((e) => {
     if (e.payload?.projection !== undefined) return false;
-    const { hash, ...body } = e;
+    const { hash, ...body } = asReceived(e);
     return jcsHash(body) !== lc(hash);
   });
+  const unread = events.filter((e) => pruned(e)).map((e) => asReceived(e).seq);
+  if (unread.length) add('events this tool reads in full', null, `event${unread.length === 1 ? '' : 's'} ${unread.join(', ')} hold${unread.length === 1 ? 's' : ''} a value this tool does not read; ${unread.length === 1 ? 'its hash was' : 'their hashes were'} checked on the event as received`);
   add('event hashes', events.length > 0 && badHash.length === 0, badHash.length ? `events ${badHash.map((e) => e.seq).join(', ')} do not hash to the hash they carry` : projected ? `${events.length - projected} events hash to the hash they carry (keccak256 of RFC 8785 JSON); ${projected} of a private deal is served to you in part, so its hash cannot be checked` : `all ${events.length} events hash to the hash they carry (keccak256 of RFC 8785 JSON)`);
   const signerOf = lc(a.discovery.receiptSigner);
   if (!pin) add('operator receipts', null, 'no pinned domain to recover them under');
   else {
     let good = 0;
-    for (const e of events) {
-      const r = a.receipts.find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
+    for (const e of events.map(asReceived)) {
+      const r = a.receipts.map(asReceived).find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
       if (!r) continue;
       if ((await receiptSigner(r, pin.domain)) === signerOf) good++;
     }
@@ -378,7 +382,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   let judgment: J = null;
   const j = a.judgment;
   if (j && typeof j === 'object' && j.commitmentId) {
-    const { recordHash, signature, recordUri: _u, ...body } = j; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { recordHash, signature, recordUri: _u, ...body } = asReceived(j); // eslint-disable-line @typescript-eslint/no-unused-vars
     const recomputed = jcsHash(body);
     add('judgment recordHash', recomputed === lc(recordHash), recomputed === lc(recordHash) ? 'keccak256 of the RFC 8785 JSON of the record is its recordHash' : `the record hashes to ${recomputed}, not ${lc(recordHash)}`);
     const signer = lc(await recoverMessageAddress({ message: { raw: recordHash }, signature }).catch(() => ''));
@@ -592,7 +596,7 @@ if (isMain(import.meta.url, 'deal-record')) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e: unknown) => {
-      process.stderr.write(`deal-record: ${e instanceof Error ? e.message : String(e)}\n`);
+      process.stderr.write(`deal-record: ${told(e)}\n`);
       process.exit(2);
     },
   );

@@ -1,5 +1,6 @@
 import nacl from 'tweetnacl';
 import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, isAddress, keccak256, parseAbiParameters, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
+import { asReceived } from './answers.ts';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 import { TERMS_BODIES, TERMS_DEFS, URI } from './terms-schema.ts';
 
@@ -54,14 +55,27 @@ export function envDeploymentPin(d: DeploymentFile, o: { readOnly?: boolean } = 
 }
 
 /** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+const deploymentIn = (text: string): DeploymentFile => {
+  try {
+    return JSON.parse(text) as DeploymentFile;
+  } catch {
+    throw new Refusal('HOLDBACK_DEPLOYMENT is not JSON: set it to the text of a deployment file');
+  }
+};
+
 export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   const env = process.env['HOLDBACK_DEPLOYMENT'];
-  const fromEnv = env ? envDeploymentPin(JSON.parse(env) as DeploymentFile, o) : null;
+  const fromEnv = env ? envDeploymentPin(deploymentIn(env), o) : null;
   return [
     { domain: configuredDomain(), token: { ...SIM_TOKEN } },
     ...(SEPOLIA ? [pinOf(SEPOLIA, 'https://sepolia.etherscan.io')] : []),
     ...(fromEnv ? [fromEnv] : []),
   ];
+}
+
+export function domainKey(d: unknown): string {
+  const contract = (d as { verifyingContract?: unknown } | null | undefined)?.verifyingContract;
+  return jcs(typeof contract === 'string' ? { ...(d as object), verifyingContract: contract.toLowerCase() } : (d ?? null));
 }
 
 export function servedDomain(d: unknown, pins: readonly Pin[] = []): string {
@@ -169,7 +183,7 @@ const refuse = (why: string): never => {
 };
 export const jcs = (v: J): string =>
   Array.isArray(v) ? `[${v.map(jcs).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(',')}}` : JSON.stringify(v);
-export const jcsHash = (v: J): Hex => keccak256(toBytes(jcs(v)));
+export const jcsHash = (v: J): Hex => keccak256(toBytes(jcs(asReceived(v))));
 const lower = (v: J): J => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v);
 const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);
 const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
@@ -201,7 +215,12 @@ const termsMessage = (t: J) => ({
   ...t, deliverableHash: t.prunedTerms?.deliverableHash ?? t.privateTerms?.deliverable?.hash ?? jcsHash(t.deliverable), acceptanceHash: t.prunedTerms?.acceptanceHash ?? t.privateTerms?.acceptance?.hash ?? jcsHash(t.acceptance), price: amt(t.price), adjudication: { ...t.adjudication, fee: amt(t.adjudication.fee) }, createdAt: secs(t.createdAt),
   timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), maxSubmissions: t.timing.maxSubmissions, disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n },
 });
-export const commitmentIdOf = (t: J): Hex => hashStruct({ types: TYPES, primaryType: 'CommitmentTerms', data: termsMessage(t) });
+export const commitmentIdOf = (t: J): Hex => hashStruct({ types: TYPES, primaryType: 'CommitmentTerms', data: termsMessage(asReceived(t)) });
+export function servedTerms(served: J): { id: string; terms: J; signed: J; sellerSignature: unknown } {
+  const whole = asReceived(served);
+  const without = (x: J): J => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => k !== 'id' && k !== 'signatures'));
+  return { id: String(served?.id), terms: without(served), signed: without(whole), sellerSignature: whole?.signatures?.seller };
+}
 const ENCODE: Record<string, (m: J) => J> = {
   CommitmentTerms: termsMessage,
   Agree: (m) => ({ ...m, expiresAt: secs(m.expiresAt) }),
@@ -218,7 +237,7 @@ const ENCODE: Record<string, (m: J) => J> = {
   }),
   Publish: (m) => ({ commitmentId: m.commitmentId, level: m.level, nonce: m.nonce, expiresAt: secs(m.expiresAt) }),
 };
-export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: TYPES, primaryType, message: ENCODE[primaryType]!(message) });
+export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: TYPES, primaryType, message: ENCODE[primaryType]!(asReceived(message)) });
 const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((x) => ({ name: x.split(':')[0]!, type: x.split(':')[1]! })) };
 export const receiptSigner = (r: J, domain: Domain): Promise<string> =>
   recoverTypedDataAddress({ domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message: { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: r.commitmentId !== undefined, commitmentId: r.commitmentId ?? `0x${'0'.repeat(64)}` }, signature: r.signature })

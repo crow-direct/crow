@@ -286,7 +286,7 @@ describe('settleDeal against stand-in operators and a stand-in RPC pinned to Sep
     expect((await recoverTypedDataAddress({ ...typed, signature: sellerSignature })).toLowerCase()).toBe(seller);
     expect(world!.asked).not.toContain('eth_sendRawTransaction');
     const text = lines.join('\n');
-    expect(text).toMatch(/127\.0\.0\.1:\d+ refused it: .*invalid_state: Behind the chain/);
+    expect(text).toMatch(/127\.0\.0\.1:\d+ refused it: .*invalid_state: .*checked: "Behind the chain/);
     expect(text).toMatch(/localhost:\d+ relayed it: Settled/);
     expect(text).not.toMatch(/FAIL/);
     for (const name of [`dealOf reads Settled after block ${SETTLED_AT}`, 'the buyer receives 26 tUSDC', 'the seller receives 0 tUSDC', 'CPP holds nothing to capture for the deal']) expect(text).toContain(`ok   ${name}`);
@@ -302,7 +302,7 @@ describe('settleDeal against stand-in operators and a stand-in RPC pinned to Sep
     expect(world!.posts.map((p) => p.node)).toEqual([0, 1]);
     expect(sends().filter((m) => m !== 'eth_getTransactionCount')).toEqual([]);
     const text = lines.join('\n');
-    expect(text).toMatch(/127\.0\.0\.1:\d+ refused it: .*internal: the stand-in relayed it, then failed before answering/);
+    expect(text).toMatch(/127\.0\.0\.1:\d+ refused it: .*internal: the operator failed to process the request.*the stand-in relayed it, then failed before answering/);
     expect(text).toContain(`dealOf reads Settled at block ${SETTLED_AT}: the settlement may have landed through an operator`);
     expect(text).toContain('ok   the settlement is this one, with no key released: mutualSettle with this nonce');
     expect(text).not.toMatch(/FAIL/);
@@ -398,7 +398,7 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
     expect(settlementPosts(deal.id)).toHaveLength(2);
     for (const origin of demo.urls.map((u) => new URL(u).origin)) {
       const line = done.out.split('\n').find((l) => l.includes(`${origin} refused it: `));
-      expect(line, `${origin} in ${done.out}`).toContain('invalid_state: Behind the chain');
+      expect(line, `${origin} in ${done.out}`).toMatch(/invalid_state: .*checked: "Behind the chain/);
     }
     expect(done.out).toMatch(/both operators refused it; the buyer sends mutualSettle to HoldbackRules directly/);
     const hold = BigInt(deal.terms.price.amount) + BigInt(deal.terms.adjudication.fee.amount);

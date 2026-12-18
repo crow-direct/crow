@@ -1,8 +1,10 @@
+import { told } from './voice.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Hex } from 'viem';
+import { stateName, takeIn, theirWords, wordsIn } from './answers.ts';
 import { dealRecord } from './deal-record.ts';
 import { fromParty, sleep, TEST_BUYER } from './goal-kit.ts';
 import { plain as plainLine } from './plain.ts';
@@ -20,7 +22,7 @@ import { checkCardFile, checkPublished, otherOriginsOf, type OwnWorker } from '.
 import { privateKeyToAccount } from 'viem/accounts';
 import { startWorkApi, WORK_CREDENTIAL_ENV, workFor, workPath } from './setup-work-api.ts';
 import { addressOf, FILES, formsOf, holdingAddressOf, locked, pinnedReader, readKey, readState, realPath, seller, writeState, writeWhole, type Call, type FirstDeal, type J, type State } from './setup-seller.ts';
-import { commitmentIdOf, jcs } from './verify.ts';
+import { commitmentIdOf, jcs, servedTerms } from './verify.ts';
 
 const plain = (s: unknown, max = 300) => plainLine(String(s ?? '')).slice(0, max);
 
@@ -412,7 +414,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
     let clock: { settlement: number; readAt: number } | undefined;
     const standing = async (): Promise<{ states: string[]; ended: string | undefined }> => {
-      const states = await Promise.all(reader.sources().map((op) => reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => String(s.escrowState))));
+      const states = await Promise.all(reader.sources().map((op) => reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => stateName(s.escrowState))));
       if (states.every((s) => s === states[0]) && ENDED.includes(states[0]!)) return { states, ended: states[0]! };
       const timing = deal?.terms?.timing;
       if (timing && states.every((s) => BEFORE_HOLD.includes(s))) {
@@ -427,7 +429,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       ({ states: now, ended } = await standing());
     } catch (e) {
       if (!resumed) throw e;
-      return giveUp('Unknown', `The operators do not serve the deal this folder recorded (${plain((e as Error).message, 200)}).`);
+      return giveUp('Unknown', `The operators do not serve the deal this folder recorded (${plain(told(e), 200)}).`);
     }
     if (ended === undefined && (deal === undefined || (!OPEN_STAGES.includes(deal.stage) && deal.stage !== 'delivered'))) {
       return giveUp('SetAside', deal === undefined ? "This folder's journal does not hold the deal, so the adapter cannot deliver it." : `The adapter closed the deal${deal.note ? `: ${plain(deal.note, 300)}` : ''}.`);
@@ -435,11 +437,10 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
     if (ended === undefined && now.every((s) => ['Offered', 'AcceptedByAdjudicator'].includes(s))) {
       const served = await reader.trusted<J>(`/v1/commitments/${id}/terms`);
-      const servedId = served.id;
-      const terms = Object.fromEntries(Object.entries(served).filter(([k]) => k !== 'id' && k !== 'signatures')) as J;
+      const { id: servedId, terms, signed } = servedTerms(served);
       const lc = (v: unknown) => String(v).toLowerCase();
       const expected: Array<[string, unknown, unknown]> = [
-        ['commitment ID', commitmentIdOf(terms), id], ['served ID', lc(servedId), id],
+        ['commitment ID', commitmentIdOf(signed), id], ['served ID', lc(servedId), id],
         ['payout address', lc(terms.sellerPayoutAddress), payout.address],
         ['seller', lc(terms.seller), addressOf(dealKeyOf(key, terms.nonce as Hex))],
         ['buyer', lc(terms.buyer), card.buyer], ['buyer payment address', lc(terms.buyerPaymentAddress), card.buyer], ['buyer encryption key', terms.buyerEncryptionPublicKey, card.encryptionPublicKey],
@@ -450,10 +451,12 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       c.say({ step: 'terms', ok: true, payout: payout.address, seller: lc(terms.seller), buyer: card.buyer, detail: 'The offer every operator serves names the payout address you gave, this deal\'s own key as the seller, and the buyer\'s card.' });
 
       const posted = await fetch(card.intake, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(30_000) });
-      const taken = (await posted.json().catch(() => null)) as J;
-      const why = `${plain(taken?.error ?? taken?.detail, 300)}${taken?.rule ? ` (rule ${plain(taken.rule, 60)})` : ''}`;
-      if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}): ${why}. The offer expires by itself.`);
-      if (posted.status !== 202 && posted.status !== 200) throw new Error(`the test buyer answered ${posted.status}: ${why}${Number.isSafeInteger(taken?.retryAfterSec) ? `; it asks to wait ${taken.retryAfterSec} s` : ''}`);
+      const raw = (await posted.json().catch(() => null)) as J;
+      const taken = posted.ok && raw !== null ? takeIn('intake', raw) : raw;
+      const words = theirWords(new URL(card.intake).host, [taken?.error ?? taken?.detail, taken?.rule && `rule ${taken.rule}`].filter(Boolean).join(', '));
+      if (words && posted.status !== 202 && posted.status !== 200) c.note({ step: 'post', unchecked: words });
+      if (posted.status === 422 || posted.status === 400 || posted.status === 409) return giveUp('RefusedByBuyer', `The test buyer refused the offer (status ${posted.status}). The offer expires by itself.`);
+      if (posted.status !== 202 && posted.status !== 200) throw new Error(`the test buyer answered ${posted.status}${Number.isSafeInteger(taken?.retryAfterSec) ? `; it asks to wait ${taken.retryAfterSec} s` : ''}`);
       c.say({ step: 'post', ok: true, to: urlLine(card.intake), detail: 'The test buyer took the offer: it agrees and funds once the adjudicator accepts.' });
     }
 
@@ -492,7 +495,8 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     return await writeRecord(c, state, id, started);
   } catch (e) {
     const offered = state.firstDeal?.commitmentId !== undefined;
-    c.say({ step: 'first-deal', ok: false, commitmentId: state.firstDeal?.commitmentId ?? null, detail: `${plain((e as Error).message, 900)}. ${offered ? 'Run the same command again: it continues this deal and makes no second offer.' : 'No offer was made. Fix what this line names, then run the same command again.'}` });
+    if (wordsIn(e)) c.note({ step: 'first-deal', unchecked: wordsIn(e) });
+    c.say({ step: 'first-deal', ok: false, commitmentId: state.firstDeal?.commitmentId ?? null, detail: `${plain(told(e), 900)}. ${offered ? 'Run the same command again: it continues this deal and makes no second offer.' : 'No offer was made. Fix what this line names, then run the same command again.'}` });
     return 1;
   } finally {
     await adapter?.close().catch(() => undefined);
@@ -603,7 +607,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       console.error(`setup.mjs: ${text(`${e.message}.`)}\n${text(USAGE)}`);
       return 2;
     }
-    say({ step: plain(command, 40), ok: false, detail: plain((e as Error).message, 900) });
+    if (wordsIn(e)) console.error(json({ step: plain(command, 40), unchecked: wordsIn(e) }));
+    say({ step: plain(command, 40), ok: false, detail: plain(told(e), 900) });
     return 1;
   }
 }

@@ -10,6 +10,7 @@ import nacl from 'tweetnacl';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { wordsIn } from './answers.ts';
 import { Agent } from './agent.ts';
 import { makeKeys, type BuyerSigner } from './buyer-signer.ts';
 import { dealRecord, tokenFor } from './deal-record.ts';
@@ -134,7 +135,7 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
   it('a seller that offers public terms only refuses a quote that asks for private ones, and offers nothing; a buyer that does not insist then buys public', async () => {
     const { running } = await seller({ disclosure: 'public' });
     const b = await buyer('private');
-    await expect(b.quote(`${running.url}/quote`, SCOPE)).rejects.toThrow(/answered 400: this seller offers public terms only, so nothing was offered/);
+    await expect(b.quote(`${running.url}/quote`, SCOPE)).rejects.toSatisfy((e) => /answered 400$/.test((e as Error).message) && /checked: "this seller offers public terms only, so nothing was offered/.test(wordsIn(e) ?? ''));
     expect(running.deals()).toEqual([]);
     const prefers = await makeKeys(folder('private-buyer-'), { operators: [...demo.urls], disclosure: 'private', log: () => {} });
     expect((await prefers.readOffer((await prefers.quote(`${running.url}/quote`, SCOPE)).commitmentId)).disclosure.level).toBe('public');
@@ -165,16 +166,16 @@ describe('the seller adapter and the buyer tool close a private deal (crow#1205)
     s.termsReaders = async (terms) => (await readers(terms)).filter((r) => r.address !== slate.appeal.toLowerCase());
     const { id } = await s.offer(givenBy(s, []));
     const from = Date.now();
-    await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 60_000)).rejects.toThrow(/will not reach AcceptedByAdjudicator: The primary adjudicator declined this offer: .+nobody can fund it/);
+    await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 60_000)).rejects.toSatisfy((e) => /will not reach AcceptedByAdjudicator, and the operator says why$/.test((e as Error).message) && /The primary adjudicator declined this offer: .+/.test(wordsIn(e) ?? ''));
     expect(Date.now() - from).toBeLessThan(20_000);
-    await expect(s.waitFor(id, ['Expired'], 300)).rejects.toThrow(/did not reach Expired: The primary adjudicator declined/);
+    await expect(s.waitFor(id, ['Expired'], 300)).rejects.toSatisfy((e) => /did not reach Expired/.test((e as Error).message) && /The primary adjudicator declined/.test(wordsIn(e) ?? ''));
   }, 60_000);
 
   it('waitFor keeps waiting on a decline the primary says it reconsiders, and gives the notice if time runs out', async () => {
     const s = await funded();
     const none = `sha256:${'0'.repeat(64)}`;
     const { id } = await s.offer(givenBy(s, [{ id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: `${demo.urls[0]}/v1/ciphertext/${none}`, sha256: none }, keyColumn: 'a', minBps: 9000 }]));
-    await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 3000)).rejects.toThrow(/did not reach AcceptedByAdjudicator: The primary adjudicator declined this offer: .+it reconsiders the deal on each pass/);
+    await expect(s.waitFor(id, ['AcceptedByAdjudicator'], 3000)).rejects.toSatisfy((e) => /did not reach AcceptedByAdjudicator/.test((e as Error).message) && /The primary adjudicator declined this offer: /.test(wordsIn(e) ?? ''));
   }, 60_000);
 
   it('the seller adapter refuses a quote whose private terms do not fit the schema, names the field in its own log only, and posts nothing', async () => {

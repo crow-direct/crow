@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { theirWords, withWords, wordsIn } from '../../examples/answers.ts';
+import { told } from '../../examples/voice.ts';
 import { plain } from '../../examples/goal-kit.ts';
 import { releaseList, releaseNotice, releasesUrl } from '../../examples/release.ts';
 import {
@@ -422,7 +424,7 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
   }
   const mine = wait !== undefined && view.verdicts.some((v) => v.work.workSha256 === wait);
   if (view.state === 'judging') throw new Stop(`no verdict yet: the judges are still reading. Read it later with this command, which sends nothing`, EXIT.again, readCommand());
-  if (wait !== undefined && !mine && view.problem) throw new Stop(`the file was not judged: ${plain(view.problem, 300)}. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms`, EXIT.again, same());
+  if (wait !== undefined && !mine && view.problem) throw withWords(new Stop(`the file was not judged. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms`, EXIT.again, same()), theirWords('The service', view.problem));
   if (wait !== undefined && !mine) throw new Stop(`the service is not judging the file any more, and holds no verdict for it: it may have restarted while the judges read it. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms, and the judges read it again from the start, with new judge calls`, EXIT.again, same());
   if (view.verdicts.length === 0) throw new Stop(`the seller has not sent the file yet. Run the same command again after the seller runs "${ME} send"`, EXIT.again, same());
   const list = releaseList(io.releases ?? null).then((r) => r && { ...r, ends: [] });
@@ -679,6 +681,7 @@ export async function main(argv: readonly string[], io: Io = ioFrom(process.env)
   try {
     return await run(argv, { ...io, send });
   } catch (e) {
+    if (wordsIn(e)) console.error(wordsIn(e));
     return stopped(e);
   }
 }
@@ -710,7 +713,7 @@ function stopped(e: unknown): number {
     if (e.next) say(`   ${e.next}`);
     return e.code;
   }
-  say(`verdict.mjs: could not finish: ${plain((e as Error)?.message, 300)}. The service did not answer, or its answer was lost on the way.`);
+  say(`verdict.mjs: could not finish: ${told(e)}. The service did not answer, or its answer was lost on the way.`);
   say('Nothing is lost. The command below reads what the service holds before it sends anything, so it never starts a second attempt for the same file.');
   if (trace.argv[0] !== 'read' && existsSync(termsPath())) say(`To read only, sending nothing: ${readCommand()}`);
   say('To go on:');

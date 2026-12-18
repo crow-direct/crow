@@ -1,4 +1,5 @@
 import { getAddress, keccak256, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
+import { wordsIn } from './answers.ts';
 import { termsTuple, type TxRecord } from './e2e-chain.ts';
 import { get, reason, retry, Run, short, sleep, type Round } from './e2e-run.ts';
 import { commitmentIdOf, freshNonce, Refusal, typedOf } from './verify.ts';
@@ -143,7 +144,7 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
       relayed = true;
       break;
     } catch (e) {
-      r.say(`${new URL(api).origin} refused it: ${reason(e)}`);
+      r.say(`${new URL(api).origin} refused it: ${reason(e)}${wordsIn(e) ? `. ${wordsIn(e)}` : ''}`);
     }
   }
   let tx: TxRecord | undefined;

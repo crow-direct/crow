@@ -1,3 +1,4 @@
+import { told } from './voice.ts';
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -10,6 +11,7 @@ import { helpAsked } from './help.ts';
 import { openFiles } from './open-files.ts';
 import { fitProblems, lookBack, overLimit, packFolder, planLines, scanFolder, type FolderFiles, type Refused } from './pack-files.ts';
 import { pinnedSeller, signerFor } from './seller-adapter-core.ts';
+import { asReceived, stateName, takeIn } from './answers.ts';
 import { releaseList, releaseNotice, releasesUrl } from './release.ts';
 import { linksFor, main as linksMain, signerIn } from './upload-links.ts';
 import { commitmentIdOf } from './verify.ts';
@@ -142,8 +144,8 @@ export async function termsAt(deal: string, io: Io, own: readonly string[] = [])
   for (const api of operatorsIn(io.env)) {
     try {
       const res = await io.fetch(`${api}/v1/commitments/${id}/terms`, { redirect: 'manual', signal: AbortSignal.timeout(READ_MS) });
-      const body = res.ok ? ((await res.json()) as J) : null;
-      if (body && isTermsOf(id, body)) return keep(body, `read from ${new URL(api).host}`);
+      const body = res.ok ? takeIn('GET /v1/commitments/{commitmentId}/terms', (await res.json()) as J) : null;
+      if (body && isTermsOf(id, asReceived(body))) return keep(asReceived(body), `read from ${new URL(api).host}`);
       if (body?.prunedTerms !== undefined) deleted = true;
       why.push(`${new URL(api).host} ${res.status === 404 ? 'knows no such deal' : res.ok ? (body?.prunedTerms !== undefined ? 'holds only hashes of its terms' : 'does not show its terms in the open, as for a private deal') : `answered ${res.status}`}`);
     } catch {
@@ -225,7 +227,7 @@ async function deliver(deal: string, packed: string, io: Io): Promise<number> {
   const done = () => (io.say(`Delivered. Every operator you named shows it. The adjudicator fetches the files and decides before ${plain(String(terms.timing['judgeBy']))}. Keep the files in the store until the buyer has them.`), 0);
   if (all(await shownBy())) return (io.say('This same delivery was made already, and every operator you named shows it. Nothing was sent.'), 0);
   const now = await signer.trusted<string>(`/v1/commitments/${id}`, (x) => String(x.escrowState));
-  if (now !== 'Held') throw new Stop(`the deal is ${plain(now)}, and a deal takes one delivery, while it is Held: ${['Offered', 'AcceptedByAdjudicator', 'Agreed'].includes(now) ? 'the buyer has not paid yet, so wait and run this again' : 'there is nothing to deliver now'}. Nothing was sent`);
+  if (now !== 'Held') throw new Stop(`the deal is ${stateName(now)}, and a deal takes one delivery, while it is Held: ${['Offered', 'AcceptedByAdjudicator', 'Agreed'].includes(now) ? 'the buyer has not paid yet, so wait and run this again' : 'there is nothing to deliver now'}. Nothing was sent`);
   const { prepared, intent } = await signer.prepareDelivery(plainTerms, bytes);
   const { path: to, body } = await signer.sign(prepared, intent);
   const said: string[] = [];
@@ -342,7 +344,7 @@ export async function main(argv: readonly string[], io: Io = { fetch, env: proce
     io.err(USAGE);
     return 2;
   } catch (e) {
-    io.err(`files.mjs ${name}: ${e instanceof Stop || e instanceof UsageError ? e.message : `could not finish: ${plain(e instanceof Error ? e.message : 'error')}`}`);
+    io.err(`files.mjs ${name}: ${e instanceof Stop || e instanceof UsageError ? e.message : `could not finish: ${told(e)}`}`);
     return 2;
   }
 }

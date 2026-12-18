@@ -1,7 +1,9 @@
+import { told } from './voice.ts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { concat, isAddressEqual, keccak256, recoverMessageAddress, recoverTypedDataAddress, stringToHex, type Hex } from 'viem';
 import { generatePrivateKey, toAccount } from 'viem/accounts';
 import { holdUntil, preflightDelivery } from '@holdback/judgment';
+import { refusedBy, stateName, takeIn, wordsIn } from './answers.ts';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
@@ -11,7 +13,7 @@ import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './
 import { refusedChecks, refusedText } from './refused-checks.ts';
 import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, receiptSigner, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, domainKey, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, receiptSigner, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -324,7 +326,7 @@ function notPriced(e: unknown, log: (line: string) => void, symbol: string): Ref
     log(`Quote refused by the seller API: "${e.reason}".`);
     return cannotPrice({ code: 'api_refused' }, symbol, e.reason);
   }
-  log(`Quote failed: ${plain((e as Error).message)}.`);
+  log(`Quote failed: ${plain(told(e))}.`);
   if (e instanceof QuoteBusy) return cannotPrice({ code: 'api_busy', ...(e.retryAfterSec === undefined ? {} : { retryAfterSec: e.retryAfterSec }) }, symbol, undefined, e);
   if (e instanceof QuoteFailed) return cannotPrice({ code: e.fault, ...(e.apiStatus === undefined ? {} : { apiStatus: e.apiStatus }) }, symbol);
   return cannotPrice({ code: 'seller_setup' }, symbol);
@@ -738,7 +740,6 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('set HOLDBACK_KEY to the seller\'s signing key (0x and 64 hex characters)');
   const reader = new Agent(operators, key as Hex, new Uint8Array(32));
   reader.sources();
-  const exact = (d: J) => jcs({ ...d, verifyingContract: String(d?.verifyingContract).toLowerCase() });
   const role = (x: J, r: string) => {
     const a = Array.isArray(x?.demo?.adjudicators) ? x.demo.adjudicators.find((d: J) => d?.role === r)?.address : undefined;
     return typeof a === 'string' ? a : null;
@@ -751,7 +752,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
     faucet: x?.demo?.faucet?.path === '/v1/faucet',
   }));
   const pins = knownPins();
-  const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
+  const pin = pins.find((p) => domainKey(p.domain) === domainKey(served.domain));
   if (!pin) throw new Error(`the operators serve ${servedDomain(served.domain, pins)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { seller: new Agent(operators, key as Hex, termsKeyOf(key as Hex), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
@@ -958,7 +959,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       io.appendEvent(`${JSON.stringify({ schema: 'crow.seller-adapter.event/1', at: new Date().toISOString(), type, ...fields })}\n`);
     } catch (e) {
-      if (!eventsBroken) log(`Events: cannot write ${plain(String(c.events ?? 'the event log'))} (${plain((e as Error).message)}); the adapter goes on without them.`);
+      if (!eventsBroken) log(`Events: cannot write ${plain(String(c.events ?? 'the event log'))} (${plain(told(e))}); the adapter goes on without them.`);
       eventsBroken = true;
     }
   };
@@ -1124,7 +1125,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       list = await seller.trusted(`/v1/agents/${address}`, (x) => x.mandates ?? []);
     } catch (e) {
-      if (/: not_found: /.test((e as Error).message)) return 0;
+      if (/: not_found: /.test(told(e))) return 0;
       throw e;
     }
     const ends = list.filter((x) => x?.clubId === clubId && Array.isArray(x?.scope?.roles) && x.scope.roles.includes('seller')).map((x) => Date.parse(x.scope.expiresAt)).filter(Number.isFinite);
@@ -1167,8 +1168,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       faucetAfter = Date.now() + 60_000;
       mandateUntil = await mandateEnd();
       if (mandateUntil > now) seen();
-      if (mandateUntil > now) return log(`The faucet did not renew the seller's mandate (${plain((e as Error).message)}); the current one ends ${at(mandateUntil)}. The adapter asks again in a minute at the earliest.`);
-      throw new Error(`the seller ${seller.address} holds no mandate in club ${clubId}, and the faucet refused: ${plain((e as Error).message)}`);
+      if (mandateUntil > now) return log(`The faucet did not renew the seller's mandate (${plain(told(e))}); the current one ends ${at(mandateUntil)}. The adapter asks again in a minute at the earliest.`);
+      throw new Error(`the seller ${seller.address} holds no mandate in club ${clubId}, and the faucet refused: ${plain(told(e))}`);
     }
     const waitFor = granted?.clubId === clubId ? 12 : 1;
     for (let tries = 1; ; tries++) {
@@ -1192,10 +1193,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   };
   async function grantDealKey(address: string): Promise<void> {
     const res = await fetch(`${operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify({ address, amount: '1', paymentAddress: holding }) });
-    const granted: J = await res.json().catch(() => ({}));
+    const answer: J = await res.json().catch(() => ({}));
+    const granted: J = res.ok ? takeIn('POST /v1/faucet', answer) : answer;
     if (!res.ok) {
       const retry = Number(res.headers.get('retry-after'));
-      throw Object.assign(new Error(`POST /v1/faucet: ${plain(String(granted?.type))}: ${plain(String(granted?.detail)).slice(0, 200)}`), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});
+      throw Object.assign(refusedBy(new URL(operators[0]!).host, 'POST /v1/faucet', res.status, granted), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});
     }
     const now = await seller.settlementNow();
     const waitFor = granted?.clubId === clubId ? 12 : 1;
@@ -1312,7 +1314,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       if (!perDeal) await ensureMandate(await seller.settlementNow());
     } catch (e) {
-      log(`Quote refused: ${plain((e as Error).message)}.`);
+      log(`Quote refused: ${plain(told(e))}.`);
       throw new Refused(503, 'seller_unavailable', 'the seller holds no mandate to offer now');
     }
     let quoted: J;
@@ -1366,7 +1368,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       } catch (e) {
         const retryAfterSec = Math.max(60, (e as { retryAfterSec?: number }).retryAfterSec ?? 0);
         dealGrantAfter = Date.now() + retryAfterSec * 1000;
-        log(`Quote refused: the faucet gave the deal key ${signer.address} no mandate (${plain((e as Error).message)}). No offer is signed with HOLDBACK_KEY instead; the faucet is asked again in ${retryAfterSec} s at the earliest.`);
+        log(`Quote refused: the faucet gave the deal key ${signer.address} no mandate (${plain(told(e))}). No offer is signed with HOLDBACK_KEY instead; the faucet is asked again in ${retryAfterSec} s at the earliest.`);
         throw new Refused(503, 'seller_unavailable', 'the seller cannot take a key for a new deal now; try again later', { 'retry-after': String(retryAfterSec) });
       }
       grantMs = Date.now() - asked;
@@ -1392,7 +1394,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       };
       offer = remote ? await remoteOffer(given) : await signer.offer(given);
     } catch (e) {
-      log(`Offer failed: ${plain((e as Error).message)}.`);
+      if (wordsIn(e)) log(wordsIn(e)!);
+      log(`Offer failed: ${plain(told(e))}.`);
       throw new Refused(502, 'offer_failed', 'the seller could not make this offer');
     }
     const { id, terms } = offer;
@@ -1447,7 +1450,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const due = Date.parse(deal.terms.timing.deliverBy) <= now || (refusal.refetchEverySec !== undefined && (deal.nextFetchAt === undefined || Date.parse(deal.nextFetchAt) <= now));
       if (!due) return;
     }
-    const read = () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+    const read = () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
     const escrowState = async (): Promise<string> => {
       try {
         return await read();
@@ -1796,7 +1799,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         await ensureMandate(await passNow());
         lastError.delete('mandate');
       } catch (e) {
-        const message = plain((e as Error).message);
+        const message = plain(told(e));
         if (lastError.get('mandate') !== message) log(`The mandate check failed: ${message}. The adapter tries again in a minute.`);
         lastError.set('mandate', message);
       }
@@ -1806,7 +1809,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         await answerRequests(passNow);
         lastError.delete('inbox');
       } catch (e) {
-        const message = plain((e as Error).message);
+        const message = plain(told(e));
         if (lastError.get('inbox') !== message) log(`The inbox pass failed: ${message}. The adapter tries again at the next poll.`);
         lastError.set('inbox', message);
       }
@@ -1820,7 +1823,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         await advance(deal, passNow, full);
         lastError.delete(deal.id);
       } catch (e) {
-        const message = plain((e as Error).message);
+        const message = plain(told(e));
+        if (!closed && lastError.get(deal.id) !== message && wordsIn(e)) log(wordsIn(e)!);
         if (!closed && lastError.get(deal.id) !== message) log(`${deal.id} waits at ${deal.stage}: ${message}. The adapter tries again at the next poll.`);
         lastError.set(deal.id, message);
       } finally {
@@ -1897,7 +1901,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
             changed = true;
             continue;
           }
-          const why = plain((e as Error).message).slice(0, 300);
+          const why = plain(told(e)).slice(0, 300);
           const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
           seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
           log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
@@ -1933,7 +1937,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           changed = true;
           continue;
         }
-        const why = plain((e as Error).message).slice(0, 300);
+        const why = plain(told(e)).slice(0, 300);
         const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
         seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
         log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
@@ -1980,7 +1984,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       emit('request.decline_sent', { requestId: id, accepted: sent.accepted });
       return { id: sent.id, accepted: sent.accepted, at: new Date().toISOString() };
     } catch (e) {
-      log(`Request ${id}: the decline was not sent: ${plain((e as Error).message).slice(0, 200)}.`);
+      log(`Request ${id}: the decline was not sent: ${plain(told(e)).slice(0, 200)}.`);
       return undefined;
     }
   }
@@ -2133,7 +2137,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (e instanceof WrongWorkspace) return send(409, { type: 'wrong_workspace', detail: plain(e.message) });
       if (e instanceof WrongScope) return send(409, { type: 'wrong_scope', detail: plain(e.message) });
       if (e instanceof FilesNotAdded) job = 'checked';
-      else return send(502, { type: 'seller_api', detail: `the job could not be read: ${plain((e as Error).message)}` });
+      else return send(502, { type: 'seller_api', detail: `the job could not be read: ${plain(told(e))}` });
     } finally {
       attaching.delete(id);
     }
@@ -2176,7 +2180,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const cached = shareDecisions.get(id);
     if (cached && Date.now() < cached.until) return cached.ok;
     const decide = async (): Promise<boolean> => {
-      const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x?.escrowState);
+      const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
       if (state !== 'Delivered') return false;
       if (mode === 'delivered') return true;
       const terms = deal.terms;
@@ -2269,7 +2273,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         if (!/^[1-9][0-9]{0,77}$/.test(String(t.price?.amount))) return { status: 409, body: { type: 'nothing_to_refund', detail: 'the price is 0: a settlement needs a positive payout' } };
         const to = String(t.buyerPaymentAddress).toLowerCase();
         if (!isAddressText(to)) return { status: 409, body: { type: 'terms_mismatch', detail: "the terms name no buyer's payment address; nothing was signed" } };
-        const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+        const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
         if (state !== 'Held') return { status: 409, body: { type: 'not_held', detail: `every operator reads the deal ${plain(String(state))}: the seller signs a refund only while it is Held, with nothing delivered` } };
         const settlementNow = await seller.settlementNow();
         const kept = deal.refund;
@@ -2294,7 +2298,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
             signed = { path, body };
             break;
           } catch (e) {
-            why.push(`${new URL(api).host}: ${plain((e as Error).message)}`);
+            why.push(`${new URL(api).host}: ${plain(told(e))}`);
           }
         }
         if (!signed) {
@@ -2310,8 +2314,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         else save();
         return { status: 200, body: refundAnswer(id, deal.refund, false) };
       } catch (e) {
-        log(`${id} no refund was signed: ${plain((e as Error).message)}.`);
-        return { status: 502, body: { type: 'not_signed', detail: `no refund was signed: ${plain((e as Error).message)}` } };
+        log(`${id} no refund was signed: ${plain(told(e))}.`);
+        return { status: 502, body: { type: 'not_signed', detail: `no refund was signed: ${plain(told(e))}` } };
       }
     })().finally(() => refunding.delete(id));
     refunding.set(id, work);

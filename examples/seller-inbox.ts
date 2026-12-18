@@ -1,3 +1,4 @@
+import { asReceived, problem, takeIn } from './answers.ts';
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type Hex32, type InboxRequest } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal, sealProposal } from '@holdback/core/crypto';
 import { hexToBytes, type Hex } from 'viem';
@@ -94,7 +95,7 @@ function proposalOf(json: J): Proposal | string {
 }
 
 export async function readRow(row: Row, o: { domain: ReturnType<typeof holdbackDomain>; to: string; now: number; secretKey: Uint8Array }): Promise<Read> {
-  const r = row?.request;
+  const r = asReceived(row?.request);
   const fallbackId = (typeof row?.id === 'string' ? row.id : ZERO32) as Hex32;
   if (!isRecord(r) || r.type !== 'Request' || typeof r.from !== 'string' || typeof r.to !== 'string' || !isRecord(r.sealed)) return { ok: false, id: fallbackId, why: 'the row holds no Request' };
   let id: Hex32;
@@ -149,7 +150,7 @@ export class InboxReader {
     const now = await this.o.now();
     const held = this.tokens.get(api);
     if (held && held.until - now > 60_000) return held.header;
-    const discovery = (await (await this.get(`${api}/.well-known/holdback.json`)).json()) as J;
+    const discovery = takeIn('GET /.well-known/holdback.json', (await (await this.get(`${api}/.well-known/holdback.json`)).json()) as J);
     const audience = String(discovery?.receiptSigner ?? '').toLowerCase();
     if (!ADDRESS.test(audience)) throw new Error(`${new URL(api).host} serves no receiptSigner`);
     const until = Math.floor(now / 1000) * 1000 + 600_000;
@@ -167,8 +168,8 @@ export class InboxReader {
       const read = await this.pages.read(api, async (url) => {
         const res = await this.get(url, { headers: { authorization: await this.token(api) } });
         const body = (await res.json()) as J;
-        if (!res.ok) throw new Error(`${res.status} ${plain(String(body?.type ?? '')).slice(0, 40)}`);
-        return body;
+        if (!res.ok) throw new Error(`${res.status} ${problem(res.status, body)}`);
+        return takeIn('GET /v1/requests', body);
       });
       for (const row of read.items) if (typeof row?.id === 'string' && !byId.has(row.id)) byId.set(row.id, row as Row);
       if (read.error) failures.push(`${new URL(api).host}: ${plain(read.error.message).slice(0, 160)}`);

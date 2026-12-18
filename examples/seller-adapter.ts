@@ -1,3 +1,5 @@
+import { told } from './voice.ts';
+import { takeIn } from './answers.ts';
 import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -160,7 +162,7 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
 async function followRequests(api: string, core: { wake(): void; inboxToken?(api: string): Promise<string> }, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {
-      const status = (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } };
+      const status = takeIn('GET /v1/status', (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } });
       const from = Number(status.head?.eventSeq ?? 0) + 1;
       const res = await fetch(`${api}/v1/events?from=${from}`, { signal, headers: { authorization: await core.inboxToken!(api) } });
       if (!res.ok || !res.body) throw new Error(`the stream answered ${res.status}`);
@@ -222,7 +224,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     adapter = await startSellerAdapter(settings, env);
   } catch (e) {
-    console.error(`seller-adapter: ${plain((e as Error).message)}`);
+    console.error(`seller-adapter: ${plain(told(e))}`);
     process.exit(2);
   }
 }

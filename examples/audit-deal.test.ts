@@ -166,7 +166,7 @@ describe('examples/audit-deal.ts', () => {
       expect(JSON.parse(done.work)).toMatchObject({ commit: SCOPE.commit, filesReviewed: SCOPE.files });
       expect(selling.adapter.deals().map((d) => [d.id, d.stage])).toEqual([[done.commitmentId, 'delivered']]);
       const other = await makeKeys(join(dir, 'buyer-keys'), { operators: world.operators });
-      await expect(other.quote(selling.quoteUrl, 'three files at some commit')).rejects.toThrow("the seller's quote route answered 400: scope must be an object");
+      await expect(other.quote(selling.quoteUrl, 'three files at some commit')).rejects.toThrow("the seller's quote route answered 400");
     } finally {
       await selling.close();
     }

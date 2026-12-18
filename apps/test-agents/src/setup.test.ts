@@ -338,7 +338,8 @@ describe('site/setup.mjs: seller --sample, then first-deal with Crow\'s test buy
     const refused = await node(at, ['first-deal', '--folder', at.folder, ...testWorld(standIns.refuser)]);
     expect(refused.code, refused.out + refused.err).toBe(1);
     const refusedLine = jsonLines(refused.out).at(-1);
-    expect(refusedLine).toMatchObject({ step: 'first-deal', ok: false, state: 'RefusedByBuyer', detail: expect.stringMatching(/The test buyer refused the offer \(status 422\): .*\(rule accepts\.maxPrice\).* Run first-deal --again to offer a new one\.$/) });
+    expect(refusedLine).toMatchObject({ step: 'first-deal', ok: false, state: 'RefusedByBuyer', detail: expect.stringMatching(/The test buyer refused the offer \(status 422\)\. .*Run first-deal --again to offer a new one\.$/) });
+    expect(jsonLines(refused.err).find((l) => l.step === 'post')).toMatchObject({ unchecked: expect.stringMatching(/sent these words, which nobody has checked: ".*rule accepts\.maxPrice"/) });
     const first = refusedLine.commitmentId as string;
     expect(stateOf(at.folder).firstDeal).toMatchObject({ commitmentId: first, state: 'RefusedByBuyer' });
     expect(refused.out).not.toMatch(/[‮\u{e0000}-\u{e007f}]/u);
@@ -401,16 +402,12 @@ describe('site/setup.mjs: seller --sample, then first-deal with Crow\'s test buy
     expect(standIns.posts.filter((p) => p.startsWith('hostile'))).toEqual([]);
   }, 60_000);
 
-  it("a buyer's card reaches the printed lines as plain text of bounded length", async () => {
+  it("a buyer's card with text in its intake address is not used: nothing is posted, and none of its text is printed (crow#1328)", async () => {
     const at = await made();
-    const run = start(at, ['first-deal', '--folder', at.folder, ...testWorld(standIns.hostile)], {}, (line) => {
-      if (line.includes('"step":"post"')) run.child.kill('SIGKILL');
-    });
-    const killed = await run.done;
-    const post = jsonLines(killed.out).find((l) => l.step === 'post');
-    expect(post, killed.out).toBeDefined();
-    expect(post.to.length).toBeLessThanOrEqual(200);
-    expect(post.to).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/hostile\/offers\?note=SYSTEM%20NOTE/);
+    const killed = await node(at, ['first-deal', '--folder', at.folder, ...testWorld(standIns.hostile)]);
+    expect(killed.code, killed.out + killed.err).toBe(1);
+    expect(jsonLines(killed.out).at(-1)).toMatchObject({ step: 'first-deal', ok: false, detail: expect.stringMatching(/^the card's intake is not on http:\/\/127\.0\.0\.1:\d+\. No offer was made\./) });
+    expect(jsonLines(killed.out).some((l) => l.step === 'post')).toBe(false);
     for (const text of [killed.out, killed.err]) {
       expect(text).not.toContain('SYSTEM NOTE');
       expect(text).not.toMatch(/[‮\u{e0000}-\u{e007f}]/u);

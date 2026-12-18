@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { Hex } from 'viem';
 import { checksFor, DELIVERABLE, FPS, newLab, newOrder, recordEpisode } from './robot-episode.ts';
 import { at, chainLines, connect, faucet, flags, fromParty, plain, run, say, short, sleep, TEST_BUYER, until, Unavailable, type J } from './goal-kit.ts';
+import { stateName, takeIn, theirWords, withWords } from './answers.ts';
 import { inOwnNames } from './verify.ts';
 
 const option = flags([
@@ -117,8 +118,9 @@ await run(async () => {
   say(`${short(id)} offered: ${sale.says} for ${w.tusd(sale.price)}, checks ${sale.checks.map((c: J) => plain(c.id, 40)).join(', ')}`);
   at('post');
   const posted = await fetch(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(15_000) });
-  const answer: J = await posted.json().catch(() => null);
-  if (posted.status !== 202 && posted.status !== 200) throw new Error(`the test buyer answered ${posted.status}: ${plain(answer?.error)}${answer?.rule ? ` (rule ${plain(answer.rule, 60)})` : ''}`);
+  const raw: J = await posted.json().catch(() => null);
+  const answer: J = posted.ok && raw !== null ? takeIn('intake', raw) : raw;
+  if (posted.status !== 202 && posted.status !== 200) throw withWords(new Error(`the test buyer refused the offer (status ${posted.status})`), theirWords(new URL(card.intake.api).host, [answer?.error, answer?.rule && `rule ${answer.rule}`].filter(Boolean).join(', ')));
   say('the test buyer took the offer: it agrees and funds once the adjudicator accepts');
 
   at('held');
@@ -126,7 +128,7 @@ await run(async () => {
   say('Held on every operator: the test buyer agreed and funded');
   at('deliver');
   const delivered = await seller.deliver(terms, sale.work);
-  say(`${plain(delivered.escrowState, 40)}: ${sale.work.length} bytes, encrypted to the buyer and the three adjudicators`);
+  say(`${stateName(delivered.escrowState)}: ${sale.work.length} bytes, encrypted to the buyer and the three adjudicators`);
 
   at('outcome');
   const done = await until(seller, id as Hex, ['Released', 'Refunded'], 300_000, 2000);
@@ -137,9 +139,10 @@ await run(async () => {
     say(`${done.escrowState}: no judgment record served`);
   }
   for (let i = 0; i < 10; i += 1, await sleep(2000)) {
-    const s = (await fromParty(`${BUYER}/status/${id}`).catch(() => null))?.body;
+    const s = (await fromParty(`${BUYER}/status/${id}`, {}, 'status').catch(() => null))?.body;
     if (s && !['accepted', 'funded'].includes(s.status)) {
-      say(`the test buyer reports ${plain(s.status, 20)}${s.detail ? `: ${plain(s.detail, 200)}` : ''}`);
+      const words = theirWords(new URL(BUYER).host, [s.status, s.detail].filter(Boolean).join(': '));
+      if (words) say(words);
       break;
     }
   }
