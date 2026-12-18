@@ -284,6 +284,120 @@ export const SCENARIOS: ReadonlyArray<[string, (ctx: Ctx) => Promise<Found>]> = 
     }
     return look.found;
   }],
+  ['NOT SETTLED with attempts left: exit 2 and the send command, then a changed file decides as attempt 2', async (ctx) => {
+    const look = new Look();
+    const p = me(ctx);
+    ctx.service.judges.unusable = true;
+    const r = await p.run(ALONE, ctx.service.url).finally(() => (ctx.service.judges.unusable = false));
+    look.ran(r, 2, 'not settled: never 0');
+    look.that(/NOT SETTLED/.test(r.out) && /attempt 2 of 3/.test(flat(r)), 'not settled: says so, and that the next file is attempt 2 of 3');
+    look.that(lastLine(r).trim() === 'node verdict.mjs send terms.json work.md --yes', `not settled: the last line is the send command ("${lastLine(r).trim()}")`);
+    const c = await p.run(['check', p.verdicts()[0]!, '--json', '--work', 'work.md', '--judge', JSON.parse(p.read(p.verdicts()[0]!)).terms.adjudicator], ctx.service.url);
+    const j = JSON.parse(c.out) as { result: string; exit: number; verdict: { settled: boolean; accepted: boolean }; next?: string };
+    look.that(c.code === 2 && j.exit === 2 && j.result === 'verified' && !j.verdict.settled && !j.verdict.accepted && /attempt 2 of 3/.test(j.next ?? ''), `not settled: check --json exits 2, verified but not settled, with the next step (${c.code}, ${j.result})`);
+    writeFileSync(join(p.dir, 'work.md'), `${WORK}Every decision: ship on Friday.\n`);
+    const next = await p.run(printed(r), ctx.service.url);
+    look.ran(next, 0, 'the changed file: the command it printed');
+    look.that(p.verdicts().some((f) => JSON.parse(p.read(f)).verdict.attempt === 2 && JSON.parse(p.read(f)).verdict.outcome === 'accept'), 'the changed file: ACCEPTED as attempt 2');
+    return look.found;
+  }],
+  ['NOT SETTLED on the last attempt: exit 4, new terms needed', async (ctx) => {
+    const look = new Look();
+    const p = me(ctx, { 'request.json': request({ attempts: 1 }) });
+    ctx.service.judges.unusable = true;
+    const r = await p.run(ALONE, ctx.service.url).finally(() => (ctx.service.judges.unusable = false));
+    look.ran(r, 4, 'last attempt not settled');
+    look.that(/no attempt is left/i.test(lastLine(r)), `last attempt: the last line says no attempt is left ("${lastLine(r).trim().slice(0, 100)}")`);
+    look.ran(await checked(p, 'http://127.0.0.1:9'), 4, 'last attempt: check exits 4');
+    return look.found;
+  }],
+  ['the judge is busy: exit 2 with the time and the command, then the same file goes through on attempt 1', async (ctx) => {
+    const look = new Look();
+    const from = ctx.service.seen.length;
+    ctx.service.hang();
+    const held = Array.from({ length: 4 }, () => me(ctx));
+    const waiting = held.map((p) => p.run(ALONE, ctx.service.url, { timeoutMs: 60_000 }));
+    for (const end = Date.now() + 20_000; ctx.service.seen.slice(from).filter((x) => x.kind === 'work' && x.status === 200).length < 4 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 100));
+    const p = me(ctx);
+    const r = await p.run(ALONE, ctx.service.url);
+    look.ran(r, 2, 'busy: not finished, not refused');
+    look.that(/in 60 seconds/.test(flat(r)) && /No attempt was used: the file is still attempt 1 of 3/.test(flat(r)), 'busy: gives the time, and says no attempt was used');
+    look.that(lastLine(r).trim() === 'node verdict.mjs send terms.json work.md --yes', `busy: the last line is the send command ("${lastLine(r).trim()}")`);
+    held.forEach((h) => h.kill());
+    await Promise.all(waiting);
+    await ctx.service.restart();
+    const again = await p.run(printed(r), ctx.service.url);
+    look.ran(again, 0, 'busy: the command it printed, once the judge has room');
+    look.that(p.verdicts().length === 1 && JSON.parse(p.read(p.verdicts()[0]!)).verdict.attempt === 1, 'busy: one verdict, attempt 1');
+    return look.found;
+  }],
+  ['NOT SETTLED, then the same file again unchanged: exit 4, nothing sent', async (ctx) => {
+    const look = new Look();
+    const p = me(ctx);
+    ctx.service.judges.unusable = true;
+    look.ran(await p.run(ALONE, ctx.service.url).finally(() => (ctx.service.judges.unusable = false)), 2, 'not settled');
+    const from = ctx.service.seen.length;
+    for (const args of [['send', 'terms.json', 'work.md', '--yes'], ['send', 'terms.json', '--yes', 'work.md'], ALONE]) {
+      const r = await p.run(args, ctx.service.url);
+      look.ran(r, 4, `${args.join(' ')}: refused, running it again unchanged will not help`);
+      look.that(/change work\.md/.test(flat(r)) && !/change --yes/.test(flat(r)), `${args.join(' ')}: the advice names work.md`);
+    }
+    look.that(ctx.service.count('work', from) === 0 && p.verdicts().length === 1, `nothing was sent (${ctx.service.count('work', from)} work posts), one verdict file`);
+    return look.found;
+  }],
+  ['NOT SETTLED, then a later attempt ends the terms: the old file exits 4 with no send command', async (ctx) => {
+    const look = new Look();
+    const p = me(ctx);
+    ctx.service.judges.unusable = true;
+    look.ran(await p.run(ALONE, ctx.service.url).finally(() => (ctx.service.judges.unusable = false)), 2, 'attempt 1 not settled');
+    writeFileSync(join(p.dir, 'old.md'), WORK);
+    writeFileSync(join(p.dir, 'work.md'), `${WORK}Every decision: ship on Friday.\n`);
+    look.ran(await p.run(['send', 'terms.json', 'work.md', '--yes'], ctx.service.url), 0, 'attempt 2 accepted');
+    const from = ctx.service.seen.length;
+    for (const args of [['read', 'terms.json', 'old.md'], ['send', 'terms.json', 'old.md', '--yes']]) {
+      const r = await p.run(args, ctx.service.url);
+      look.ran(r, 4, `${args.join(' ')}: no attempt is left for the old file`);
+      look.that(!/attempt [23] of 3/.test(flat(r).replace(/attempt 1 of 3/g, '')) || /ended these terms|are over/.test(flat(r)), `${args.join(' ')}: offers no next attempt`);
+      look.that(!/^node verdict\.mjs send /.test(lastLine(r).trim()), `${args.join(' ')}: no send command at the end`);
+    }
+    look.that(ctx.service.count('work', from) === 0, 'nothing was sent');
+    return look.found;
+  }],
+  ...([
+    'the live judge models are not all configured, so this service judges no work that needs a panel. No attempt was used',
+    'Crow no longer holds the key for this work',
+  ].map((detail): [string, (ctx: Ctx) => Promise<Found>] => [`a permanent refusal on the work, "${detail.slice(0, 40)}…": exit 4, not busy`, async (ctx) => {
+    const look = new Look();
+    const p = me(ctx);
+    ctx.service.arm({ kind: 'work', every: true, do: 'answer', status: 422, type: 'adjudicator_unavailable', detail });
+    const runs = [await p.run(ALONE, ctx.service.url), await p.run(['send', 'terms.json', 'work.md', '--yes'], ctx.service.url)];
+    ctx.service.arm();
+    runs.forEach((r, i) => look.ran(r, 4, `run ${i + 1}`));
+    look.that(!/in 60 seconds|Run it after/.test(flat(runs[0]!)), 'no retry time is offered');
+    return look.found;
+  }])),
+  ['the busy text on the terms, not the work: exit 4', async (ctx) => {
+    const look = new Look();
+    const p = me(ctx);
+    ctx.service.arm({ kind: 'terms', do: 'answer', status: 422, type: 'adjudicator_unavailable', detail: 'Crow is judging as much work as it takes at once. No attempt was used; send the same work again in a minute' });
+    look.ran(await p.run(ALONE, ctx.service.url), 4, 'busy text on the terms');
+    ctx.service.arm();
+    return look.found;
+  }],
+  ['the service says its judges are unavailable: refused before anything is signed, unless the terms need no judge', async (ctx) => {
+    const look = new Look();
+    const p = me(ctx);
+    const from = ctx.service.seen.length;
+    ctx.service.arm({ kind: 'discovery', every: true, do: 'rewrite', edit: (d) => (d['signedVerdicts'].judges = 'unavailable') });
+    const r = await p.run(ALONE, ctx.service.url);
+    look.ran(r, 4, 'judges unavailable');
+    look.that(/judges/i.test(flat(r)) && /unavailable|not configured/.test(flat(r)), 'says the judges are unavailable');
+    look.that(!p.has('terms.json') && ctx.service.count('terms', from) === 0, 'nothing signed, nothing sent');
+    const q = me(ctx, { 'request.json': request({ criteria: [] }) });
+    look.ran(await q.run(ALONE, ctx.service.url), 0, 'terms with checks only need no judge, and go through');
+    ctx.service.arm();
+    return look.found;
+  }],
   ['a valid rejection exits 0 and says so', async (ctx) => {
     const look = new Look();
     const p = me(ctx, { 'work.md': FAILING });
