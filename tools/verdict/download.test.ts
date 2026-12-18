@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,9 +35,9 @@ function person(name: string, files: Record<string, string | Uint8Array> = {}) {
   mkdirSync(dir, { recursive: true });
   cpSync(built, join(dir, 'verdict.mjs'));
   for (const [f, body] of Object.entries(files)) writeFileSync(join(dir, f), body);
-  const run = (args: string[], api = world.info.operators[0]!) =>
+  const run = (args: string[], api = world.info.operators[0]!, env: Record<string, string> = {}) =>
     new Promise<{ code: number | null; out: string }>((done) => {
-      const p = spawn(process.execPath, ['verdict.mjs', ...args], { cwd: dir, env: { PATH: process.env['PATH'] ?? '', HOLDBACK_OPERATORS: api } });
+      const p = spawn(process.execPath, ['verdict.mjs', ...args], { cwd: dir, env: { PATH: process.env['PATH'] ?? '', HOLDBACK_OPERATORS: api, ...env } });
       let out = '';
       p.stdout.on('data', (d) => (out += d));
       p.stderr.on('data', (d) => (out += d));
@@ -46,6 +48,12 @@ function person(name: string, files: Record<string, string | Uint8Array> = {}) {
 const request = (over: object = {}) => JSON.stringify({ ...REQUEST, ...over });
 const verdictIn = (dir: string) => readdirSync(dir).find((f) => /^verdict-[0-9a-f]{8}-attempt-1\.json$/.test(f))!;
 const keysIn = (dir: string) => readdirSync(join(dir, 'verdict-keys')).filter((f) => /^(buyer|seller)\.json$/.test(f)).map((f) => JSON.parse(readFileSync(join(dir, 'verdict-keys', f), 'utf8')));
+
+async function newerRelease() {
+  const list = createServer((_q, r) => r.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}'));
+  await new Promise<void>((r) => list.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${(list.address() as AddressInfo).port}/`, close: () => (list.closeAllConnections(), list.close()) };
+}
 
 describe('verdict.mjs, the built download (crow#1223)', () => {
   it('two people, each with their own key, get the same verdict', async () => {
@@ -101,6 +109,11 @@ describe('verdict.mjs, the built download (crow#1223)', () => {
     const done = await me.run(['alone', 'request.json', 'work.md', '--yes']);
     expect(done.code, done.out).toBe(0);
     expect((await me.run(['read', 'terms.json'])).out).toContain('ONE PERSON, BOTH KEYS');
+    const list = await newerRelease();
+    const told = await me.run(['read', 'terms.json'], undefined, { CROW_RELEASES_URL: list.url });
+    list.close();
+    expect(told.out.indexOf("Release 999 of Crow's tools")).toBeGreaterThan(0);
+    expect(told.out.trimEnd().split('\n').at(-1), 'the last line is the command that checks the verdict').toContain('node verdict.mjs check');
     const nowhere = 'http://127.0.0.1:9';
     const file = verdictIn(me.dir);
     expect(await me.run(['check', file, '--work', 'work.md'], nowhere)).toMatchObject({ code: 2, out: expect.stringMatching(/NOT CHECKED: WHO THE JUDGE IS\n {3}ONE PERSON {3}held both keys, and the signed terms say so[\s\S]*the file you gave is the file that was judged/) });

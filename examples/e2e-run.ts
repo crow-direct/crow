@@ -7,7 +7,7 @@ import { Agent } from './agent.ts';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 import { RoundChain, type TxRecord } from './e2e-chain.ts';
 import { printable, roundEncryptionKey, roundKey, type MoneyRole, type Role } from './e2e-keys.ts';
-import { commitmentIdOf, freshNonce, fundingNonceOf, jcs, knownPins, operatorFeeNonceOf, operatorFeeOf, Refusal, typedOf, verifyPrepared, type Intent, type Pin } from './verify.ts';
+import { commitmentIdOf, freshNonce, fundingNonceOf, jcs, knownPins, operatorFeeNonceOf, operatorFeeOf, Refusal, servedDomain, typedOf, verifyPrepared, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -64,7 +64,7 @@ export class Round {
     const reader = new Agent(o.operators, roundKey(o.seed, 'master'), roundEncryptionKey(o.seed, 'master'));
     const found: J = await reader.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, demo: x.demo ? { clubId: x.demo.clubId, token: x.demo.token?.id, adjudicators: x.demo.adjudicators, minWindowSec: x.demo.minWindowSec } : null, fees: x.fees?.operator ?? null }));
     const pin = knownPins().find((p) => same(p.domain, found.domain));
-    if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${jcs(found.domain)}, not one pinned here`);
+    if (!pin) throw new Refusal(`refusing to sign: the operators serve ${servedDomain(found.domain, knownPins())}, not one pinned here`);
     if (!found.demo?.clubId || found.demo.token !== pin.token.id) throw new Error(`these operators run no ${pin.token.symbol} demo (discovery has no demo.clubId or demo.token ${pin.token.id})`);
     const role = (r: string): string => {
       const a = found.demo.adjudicators?.find((x: J) => x.role === r)?.address;

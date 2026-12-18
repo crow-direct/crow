@@ -1,6 +1,6 @@
 import { canonicalKeccak } from '@holdback/core';
 import { encodeErrorResult, keccak256, parseTransaction, type Hex } from 'viem';
-import { LiveChain, RelayRefused, type EvmSettlement } from '@holdback/settlement/live';
+import { LiveChain, NotMined, RelayRefused, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CSV, deploymentOf, ENV, estimateShim, host, lc, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth, type J } from '../test/anvil.ts';
@@ -288,4 +288,144 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       await w.demo.close();
     }
   }, 300_000);
+
+  it('attack.round8.top-up: every relayer lane is below its floor and its top-up never lands; a deal is decided and another refunded on time in the same pass, the next pass waits for nothing, and each lane is filled once', async () => {
+    const w = await operators(undefined, undefined, undefined, host);
+    const server = w.demo as Awaited<ReturnType<typeof host>>;
+    try {
+      const decided = await held(w, { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 });
+      const due = await held(w);
+      await server.pause();
+      const [funding, ...lanes] = w.chain.lanes.map((l) => l.address);
+      for (const a of lanes) await anvil.rpc('anvil_setBalance', [a, `0x${(2n * 10n ** 16n).toString(16)}`]);
+      const used = () => anvil.publicClient.getTransactionCount({ address: funding! });
+      const before = await used();
+      const pc = w.chain.publicClient;
+      const honest = pc.sendRawTransaction;
+      const end = await replaced(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => (parseTransaction(a.serializedTransaction as never).value ? keccak256(a.serializedTransaction) : honest(a as never)) });
+      await decided.seller.deliver(decided.offer.terms, new TextEncoder().encode(CSV));
+      await move(w, 870);
+      await sleep(500);
+      const passMs = async () => {
+        const from = performance.now();
+        await w.world.work();
+        return performance.now() - from;
+      };
+      expect(await passMs()).toBeLessThan(40_000);
+      expect([(await w.evm.stage(decided.id)).stage, (await w.evm.stage(due.id)).stage], w.errors.join('\n')).toEqual(['Released', 'Refunded']);
+      await move(w, 61);
+      expect(await passMs()).toBeLessThan(8_000);
+      expect(await used()).toBe(before);
+      await end();
+      const filled = async () => (await Promise.all(lanes.map((a) => anvil.publicClient.getBalance({ address: a })))).every((b) => b > 10n ** 17n);
+      for (let i = 0; i < 60 && !(await filled()); i++) await sleep(500);
+      expect([await filled(), await used()]).toEqual([true, before + 3]);
+      await move(w, 61);
+      w.errors.length = 0;
+      await w.world.work();
+      expect([w.errors, await used()]).toEqual([[], before + 3]);
+    } finally {
+      await w.demo.close();
+    }
+  }, 300_000);
+
+  it('attack.round8.not-in-a-row: after a minute, a refusal, then no answer, then another refusal are not two in a row; nothing is set back', async () => {
+    const { w, id } = await lost();
+    const steps = new Set((w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(id)!.steps.map((x) => x.data));
+    const pc = w.chain.publicClient;
+    const honest = { simulate: w.chain.simulate.bind(w.chain), call: pc.call };
+    const stale = Object.assign(new Error('execution reverted: WrongStage'), { code: 3, data: encodeErrorResult({ abi: w.chain.abis.rules, errorName: 'WrongStage', args: [0] }) });
+    let says: () => Error | null = silent;
+    Object.assign(w.chain, { simulate: async (a: Parameters<typeof honest.simulate>[0]) => { const e = says(); if (e) throw e; return honest.simulate(a); } });
+    Object.assign(pc, { call: async (a: { data?: Hex }) => { const e = a.data && steps.has(a.data) ? says() : null; if (e) throw e; return honest.call(a as never); } });
+    await drive(w, id, 15);
+    await move(w, 55);
+    await drive(w, id, 1);
+    const answers = () => w.errors.flatMap((e) => /sending it again failed: (execution reverted: WrongStage|HTTP request failed)/.exec(e)?.[1]?.slice(0, 4) ?? []);
+    const before = answers().length;
+    for (const next of [() => stale, silent, () => stale]) {
+      says = next;
+      const had = answers().length;
+      for (let i = 0; i < 3 && answers().length === had; i++) await drive(w, id, 1);
+      expect(answers().length).toBe(had + 1);
+    }
+    expect(answers().slice(before)).toEqual(['exec', 'HTTP', 'exec']);
+    says = () => null;
+    expect(await drive(w, id, 300, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released', shown: 'Released', setBack: false });
+  }, 300_000);
+
+  it.each([
+    ['delivery', { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 }, { deliverWithinSec: 200, judgeWithinSec: 3_000, fallbackWithinSec: 600, offerExpiresInSec: 120, fundWithinSec: 130 }],
+    ['decision', { deliverWithinSec: 200, judgeWithinSec: 9_000, fallbackWithinSec: 600, offerExpiresInSec: 120, fundWithinSec: 130 }, { deliverWithinSec: 260, judgeWithinSec: 60, fallbackWithinSec: 600, offerExpiresInSec: 120, fundWithinSec: 130 }],
+  ] as const)('attack.round8.turns: six deals whose lost %s never lands came first; the healthy one with the nearest deadline is sent before any of them is waited for', async (lose, far, near) => {
+    const w = await operators(1_500, undefined, undefined, host);
+    const server = w.demo as Awaited<ReturnType<typeof host>>;
+    try {
+      const stuck: Array<Awaited<ReturnType<typeof held>>> = [];
+      for (let i = 0; i < 6; i++) stuck.push(await held(w, far));
+      const healthy = await held(w, near);
+      const all = [...stuck, healthy];
+      const stage = async (id: Hex) => (await w.evm.stage(id)).stage;
+      const deliver = async () => { for (const d of all) await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV)); };
+      await server.pause();
+      if (lose === 'decision') await deliver();
+      const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
+      if (lose === 'delivery') await deliver();
+      for (let i = 0; i < 10 && (await Promise.all(all.map((d) => stage(d.id)))).some((x) => x !== 'Released'); i++) await w.world.work();
+      expect(await Promise.all(all.map((d) => stage(d.id)))).toEqual(all.map(() => 'Released'));
+      const books = (w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books;
+      const owner = new Map(stuck.flatMap((d) => books.get(d.id)!.steps.slice(1).map((x) => [x.data, d.id] as const)));
+      await takeBack(snapshot);
+      expect(await stage(healthy.id)).toBe(lose === 'delivery' ? 'Held' : 'Delivered');
+      const waited: Array<{ id: Hex; healthy: string }> = [];
+      const pc = w.chain.publicClient;
+      const honest = pc.sendRawTransaction;
+      Object.assign(pc, { sendRawTransaction: async (a: { serializedTransaction: Hex }) => {
+        const id = owner.get(parseTransaction(a.serializedTransaction as never).data ?? '0x');
+        if (!id) return honest(a as never);
+        if (waited.at(-1)?.id !== id) waited.push({ id, healthy: await stage(healthy.id) });
+        return keccak256(a.serializedTransaction);
+      } });
+      for (let i = 0; i < 12 && waited.length < 7; i++) {
+        await w.world.work();
+        await move(w, 5);
+        await sleep(300);
+      }
+      expect(waited.map((x) => x.healthy), w.errors.join('\n')).toEqual(waited.map(() => 'Released'));
+      expect(new Set(waited.slice(0, 6).map((x) => x.id)).size).toBe(6);
+    } finally {
+      await w.demo.close();
+    }
+  }, 300_000);
+
+  async function turnsOf(arrivals: (pass: number) => number) {
+    const w = await operators();
+    await w.demo.close();
+    const world = w.world as unknown as { live: { sync: object; evm: object }; resendMissing(l: unknown): Promise<void> };
+    const idOf = (i: number) => keccak256(`0x${(1_000 + i).toString(16).padStart(4, '0')}`);
+    const missing: Hex[] = [];
+    const tried: Hex[] = [];
+    await replaced(world.live.sync, { missing: () => [...missing] });
+    await replaced(world.live.evm, {
+      lostStepDueBy: async (id: Hex) => 1_000_000 - missing.indexOf(id),
+      resend: async (id: Hex) => { tried.push(id); throw new NotMined('it never lands'); },
+    });
+    for (let pass = 0; pass < 60; pass++) {
+      for (let i = arrivals(pass); i > 0; i--) missing.push(idOf(missing.length));
+      await world.resendMissing(world.live);
+      expect(tried.length).toBe(pass + 1);
+    }
+    return { missing, tried, count: (id: Hex) => tried.filter((x) => x === id).length };
+  }
+
+  it('attack.round8.stream: each pass brings a new stuck deal with a nearer deadline; the first one still gets its turn again and again', async () => {
+    const { missing, count } = await turnsOf((pass) => (pass === 0 ? 2 : 1));
+    expect(count(missing[0]!)).toBeGreaterThanOrEqual(3);
+    expect(missing.slice(-30).filter((id) => count(id) > 0).length).toBeGreaterThanOrEqual(15);
+  }, 120_000);
+
+  it('attack.round8.fewest: three stuck deals, one with the nearest deadline; the turns go round, so each gets as many', async () => {
+    const { missing, count } = await turnsOf((pass) => (pass === 0 ? 3 : 0));
+    expect(missing.map(count)).toEqual([20, 20, 20]);
+  }, 120_000);
 });

@@ -35,7 +35,8 @@
 # It deploys Sepolia's values, the beacon margin included, and Multicall3's canonical code must be at its address. A
 # development node (anvil, Hardhat, Ganache) forking Sepolia answers chain 11155111 but is a rehearsal too (T-410):
 # it follows the local chain's record rules. A rehearsal alone may name DEPLOY_FINALITY (finalized, safe or latest; a
-# local node mines no block between transactions), DEPLOY_POLL_SEC, and a stand-in for forge in DEPLOY_FORGE (a test's).
+# local node mines no block between transactions), DEPLOY_POLL_SEC, a stand-in for forge in DEPLOY_FORGE (a test's), and
+# DEPLOY_TRACE, a file that gets one line for each read of the deployer's nonces while a failed send settles.
 # scripts/deploy-rehearsal.mjs runs the whole redeploy this way and prints each step's Sepolia command.
 #
 # Every check fails closed. Bash ignores a failure inside `$(...)` used as an argument or inside `[ ]`, and inside a
@@ -227,7 +228,7 @@ case "$CHAIN" in
 esac
 # The stand-ins and the knobs a rehearsal may set; Sepolia takes none of them.
 if [ "$REHEARSAL" = no ]; then
-  for knob in DEPLOY_FORGE DEPLOY_FINALITY DEPLOY_POLL_SEC DEPLOY_FINALITY_WAIT_SEC SOURCIFY_URL; do
+  for knob in DEPLOY_FORGE DEPLOY_FINALITY DEPLOY_POLL_SEC DEPLOY_FINALITY_WAIT_SEC DEPLOY_TRACE SOURCIFY_URL; do
     [ -z "${!knob:-}" ] || fail "on Sepolia $knob is not taken; unset it"
   done
 fi
@@ -326,6 +327,7 @@ settle_send() {
   nonce_hex="$(printf '0x%x' "$nonce")" || fail "bad nonce $nonce"
   for ((i = 0; i < 100; i++)); do
     latest="$(nonce_at latest)" || fail "reading the deployer's mined nonce failed"
+    [ -z "${DEPLOY_TRACE:-}" ] || printf '%s settle_send %s nonce %s: mined %s\n' "$(date +%s)" "$i" "$nonce" "$latest" >>"$DEPLOY_TRACE"
     if [ "$latest" -gt "$nonce" ]; then
       # The nonce is used: find its transaction in the blocks since the first send of this creation.
       head="$(cast block-number --rpc-url "$RPC")" || fail "reading the block number failed"
@@ -347,6 +349,7 @@ settle_send() {
       return 0
     fi
     pending="$(nonce_at pending)" || fail "reading the deployer's pending nonce failed"
+    [ -z "${DEPLOY_TRACE:-}" ] || printf '%s settle_send %s nonce %s: pending %s\n' "$(date +%s)" "$i" "$nonce" "$pending" >>"$DEPLOY_TRACE"
     # Unused and nothing pending, from the third read on: the send did not reach the chain.
     if [ "$pending" -le "$nonce" ] && [ "$i" -ge 2 ]; then
       SETTLED=unused

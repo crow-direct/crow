@@ -2,6 +2,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, rea
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { plain } from '../../examples/goal-kit.ts';
+import { releaseList, releaseNotice, releasesUrl } from '../../examples/release.ts';
 import {
   draftTerms, fileFor, judgeLists, judgeOf, OUTSIDE_FACTS_ADVICE, outsideFacts, parseVerdictTerms, postTerms, postWork, preflightDelivery, readVerdicts, readVerdictTerms, Refused, sendTo, sha256, Side, signTermsAs, validateRubric, verdictTermsId, verifyVerdictTerms,
   type AcceptanceSpec, type Judge, type Send, type SignedVerdictFile, type VerdictTerms,
@@ -130,6 +131,7 @@ export function unshown(t: VerdictTerms, alone: boolean): string | undefined {
 export interface Io {
   send: Send;
   api: string;
+  releases?: string | null;
   say: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -412,6 +414,9 @@ async function saveVerdicts(side: Side, f: TermsFile, judge: string, io: Io, clo
   if (wait !== undefined && !mine && view.problem) throw new Stop(`the file was not judged: ${plain(view.problem, 300)}. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms`, EXIT.again, same());
   if (wait !== undefined && !mine) throw new Stop(`the service is not judging the file any more, and holds no verdict for it: it may have restarted while the judges read it. ${usedLine(view)}. Run the command below: it sends the same file under the same signed terms, and the judges read it again from the start, with new judge calls`, EXIT.again, same());
   if (view.verdicts.length === 0) throw new Stop(`the seller has not sent the file yet. Run the same command again after the seller runs "${ME} send"`, EXIT.again, same());
+  const list = releaseList(io.releases ?? null).then((r) => r && { ...r, ends: [] });
+  const newer = await releaseNotice(list, () => view.state === 'ended');
+  if (newer) all(io, ['', ...row('Release', newer)]);
   let failed = false;
   let open = work === undefined;
   for (const d of view.verdicts) {
@@ -616,7 +621,7 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
 
 export function ioFrom(env: Record<string, string | undefined>): Io {
   const api = (env['HOLDBACK_OPERATORS'] || LIVE_API).split(',')[0]!.trim().replace(/\/+$/, '');
-  return { api, send: sendTo(api), say: (l) => console.log(l) };
+  return { api, send: sendTo(api), say: (l) => console.log(l), releases: releasesUrl([api], env['CROW_RELEASES_URL']) };
 }
 
 export async function main(argv: readonly string[], io: Io = ioFrom(process.env)): Promise<number> {
