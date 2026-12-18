@@ -49,6 +49,8 @@ gh run list --workflow deploy.yml --limit 5
 git switch --detach $(node apps/demo-cloud/scripts/recover.mjs live) && pnpm install && pnpm build
 ```
 
+`stop` keeps every other secret as the newest version holds it (crow#1360). If the bad deploy changed a secret, put the right value back before `start`.
+
 3. Stop the service. The command refuses while a deploy runs:
 
 ```bash
