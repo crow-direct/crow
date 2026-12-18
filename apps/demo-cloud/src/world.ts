@@ -1105,6 +1105,7 @@ export class PublicWorld {
             if ((await storage.get(`dl:${id}`)) === undefined) await storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret });
           },
         },
+        lastRestore: () => (live?.restoredAt != null ? new Date(live.restoredAt).toISOString() : undefined),
         registration,
         policy: async (hash) => (await registrations.policy(hash)) ?? null,
         ...(rounds ? { drand: rounds } : {}),

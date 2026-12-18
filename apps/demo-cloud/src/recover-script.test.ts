@@ -90,6 +90,8 @@ class Cloudflare {
     return say('');
   };
   carryFails = false;
+  restoredFails = false;
+  restoredCalls = 0;
   fetch = async (url: URL, init?: { headers?: Record<string, string>; body?: string }): Promise<Response> => {
     const { key } = this.current;
     if (url.pathname === '/recovery') {
@@ -97,6 +99,10 @@ class Cloudflare {
       if (init?.headers?.['authorization'] !== `Bearer ${key}`) return new Response('{}', { status: 503 });
       const action = JSON.parse(init.body!).action;
       if (action === 'carry' && this.carryFails) return Response.json({ error: 'the storage refused: carry object unavailable' }, { status: 502 });
+      if (action === 'restored') {
+        this.restoredCalls++;
+        return this.restoredFails ? Response.json({ error: 'the storage refused' }, { status: 502 }) : Response.json({ restoredAt: '2026-12-18T05:00:00.000Z' });
+      }
       return Response.json(action === 'look' ? { now: 'b', stored: this.stored } : action === 'carry' ? { carriedBack: 0 } : { undo: 'undo-bookmark' });
     }
     if (key) return Response.json({ title: 'Stopped for recovery' }, { status: 503 });
@@ -214,6 +220,27 @@ describe('recover.mjs against a stand-in for Cloudflare versions', () => {
     expect(await run('start', '--anyway')).toBe(0);
     expect(said.join('\n')).toMatch(/WARNING: The second object did not give back/);
     expect(cf.current.key).toBeUndefined();
+  });
+
+  it('start records the restore in the service, so its judges do not blame a seller for a key the restore lost; it refuses when that fails, unless --anyway (second review of crow#1367)', async () => {
+    await run('stop');
+    expect(await run('start')).toBe(0);
+    expect(cf.restoredCalls).toBe(0);
+
+    await run('stop');
+    await run('restore', '--bookmark', 'b');
+    cf.restoredFails = true;
+    expect(await run('start')).toBe(1);
+    expect(said.at(-1)).toMatch(/^The service could not record when it was restored .*Run start again, or add --anyway\.$/);
+    expect(await run('start', '--anyway')).toBe(0);
+    expect(said.join('\n')).toMatch(/WARNING: the service could not record when it was restored/);
+
+    await run('stop');
+    await run('restore', '--bookmark', 'b');
+    cf.restoredFails = false;
+    const before = cf.restoredCalls;
+    expect(await run('start')).toBe(0);
+    expect(cf.restoredCalls).toBe(before + 1);
   });
 
   it('start checks the open deals again against the live code, as they are after a restore', async () => {

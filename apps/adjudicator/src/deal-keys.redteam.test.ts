@@ -75,7 +75,7 @@ class Vault implements DealKeyStore {
   }
 }
 
-function bench(p: Party, name: string, s: KeyedSettlement, script: FakeScript = {}) {
+function bench(p: Party, name: string, s: KeyedSettlement, script: FakeScript = {}, lastRestore?: () => string | undefined) {
   const vault = new Vault();
   const adj = new Adjudicator({
     address: p.address,
@@ -92,6 +92,7 @@ function bench(p: Party, name: string, s: KeyedSettlement, script: FakeScript = 
     settlement: s,
     trustedAdjudicators: [A.address, B.address, C.address],
     dealKeys: vault,
+    ...(lastRestore ? { lastRestore } : {}),
   });
   s.register({ ...adj.registration(), pool: {} as never, poolTermsHash: `0x${'00'.repeat(32)}`, status: 'active' });
   return { adj, vault };
@@ -104,11 +105,12 @@ async function sealingKey(s: KeyedSettlement, id: Hex32, p: Party): Promise<Uint
 
 const secretBytes = (s: DealSecret) => Uint8Array.from(Buffer.from(s.secretKey.slice(2), 'hex'));
 
-async function setup(o: { scriptA?: FakeScript; offline?: Party[]; beforeDelivery?: (x: { s: KeyedSettlement; id: Hex32 }) => Promise<void>; wrongKeyForA?: boolean; submittedAt?: string } = {}) {
+type Bench = ReturnType<typeof bench>;
+async function setup(o: { scriptA?: FakeScript; offline?: Party[]; beforeDelivery?: (x: { s: KeyedSettlement; id: Hex32 }) => Promise<void>; wrongKeyForA?: boolean; submittedAt?: string; lastRestore?: () => string | undefined; sealedThenRestored?: (x: { s: KeyedSettlement; id: Hex32; benches: Bench[] }) => Promise<void> } = {}) {
   const s = new KeyedSettlement();
-  const a = bench(A, 'bench-a', s, o.scriptA);
-  const b = bench(B, 'bench-b', s);
-  const c = bench(C, 'bench-c', s);
+  const a = bench(A, 'bench-a', s, o.scriptA, o.lastRestore);
+  const b = bench(B, 'bench-b', s, {}, o.lastRestore);
+  const c = bench(C, 'bench-c', s, {}, o.lastRestore);
   for (const p of o.offline ?? []) s.offline.add(p.address);
   const commitment = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER });
   s.offer(commitment);
@@ -118,6 +120,7 @@ async function setup(o: { scriptA?: FakeScript; offline?: Party[]; beforeDeliver
   await o.beforeDelivery?.({ s, id: commitment.id });
   s.at('2026-11-01T09:59:00Z');
   const recipients = await Promise.all([A, B, C].map(async (p) => ({ recipient: p.address, publicKey: p === A && o.wrongKeyForA ? BUYER.enc.publicKey : await sealingKey(s, commitment.id, p) })));
+  await o.sealedThenRestored?.({ s, id: commitment.id, benches: [a, b, c] });
   const at = o.submittedAt;
   const key = await s.deliver(commitment.id, demoCsv(), [...recipients, { recipient: BUYER.address, publicKey: BUYER.enc.publicKey }], at ? (d) => ({ ...d, submittedAt: at }) : undefined);
   return { s, a, b, c, commitment, id: commitment.id, key };
@@ -205,6 +208,28 @@ describe('red team: per-deal adjudicator keys, early erasure (ADR-0059 §2)', ()
     const r = await a.adj.runOnce();
     expect(unavailable(r, id)).toEqual([]);
     expect(signed(s, id)).toEqual([['primary', 'reject']]);
+  });
+
+  it.each([
+    ['after a restore', true, []],
+    ['with no restore recorded', false, [['primary', 'reject']]],
+  ])('attack.restore-remade-key: a delivery sealed to K1 is posted only after a restore lost K1 and the judge made K2; %s, the judge signs nothing and blames no one (second review of crow#1367)', async (_name, restored, expected) => {
+    let restoredAt: string | undefined;
+    const { s, a, id } = await setup({
+      lastRestore: () => restoredAt,
+      sealedThenRestored: async ({ s, id, benches }) => {
+        for (const x of benches) x.vault.rows.delete(id);
+        s.published.delete(id);
+        s.at('2026-11-01T09:59:10Z');
+        if (restored) restoredAt = s.now();
+        for (const x of benches) await x.adj.runOnce();
+        s.at('2026-11-01T09:59:20Z');
+      },
+    });
+    s.at('2026-11-01T10:00:30Z');
+    const r = await a.adj.runOnce();
+    expect(signed(s, id)).toEqual(expected);
+    if (restored) expect(r.refused.find((x) => x.commitmentId === id)!.problem.detail).toMatch(/^lost the key: .*after Crow restored its records at 2026-11-01T09:59:10.000Z, and the deal was funded before that.*it signs nothing: no reject and no record/);
   });
 
   it('a second pass after a published key never makes or stores another secret', async () => {

@@ -114,6 +114,7 @@ export interface AdjudicatorConfig {
   judgedStore?: JudgedStore;
   random?: RandomSource;
   dealKeys?: DealKeyStore;
+  lastRestore?: () => Timestamp | undefined;
 }
 
 export interface DealKeyStore {
@@ -517,7 +518,7 @@ export class Adjudicator {
     return unwrapKey(env, this.#cfg.encryptionSecretKey);
   }
 
-  async #lostDealKey(id: Hex32, env: EncryptedKey, deliveredAt?: Timestamp): Promise<Result<Uint8Array | null, Problem>> {
+  async #lostDealKey(id: Hex32, env: EncryptedKey, deliveredAt?: Timestamp, heldAt?: Timestamp): Promise<Result<Uint8Array | null, Problem>> {
     let deal: Uint8Array | null;
     try {
       deal = await this.#dealSecret(id);
@@ -543,9 +544,13 @@ export class Adjudicator {
     if (published && held !== published.encryptionPublicKey) {
       return err(problem('adjudicator_unavailable', `${LOST_KEY}: ${this.#cfg.name} published a key for this deal and no longer holds its secret, so it cannot open the delivery; it does not judge, and its turn passes by the terms (ADR-0059)`));
     }
-    const sellersFault = !this.#cfg.dealKeys || (published !== null && !!deliveredAt && Date.parse(published.issuedAt) <= Date.parse(deliveredAt));
+    const restoredAt = this.#cfg.lastRestore?.();
+    const remade = !!published && !!restoredAt && !!heldAt && Date.parse(heldAt) < Date.parse(restoredAt) && Date.parse(published.issuedAt) >= Date.parse(restoredAt);
+    const sellersFault = !this.#cfg.dealKeys || (published !== null && !!deliveredAt && Date.parse(published.issuedAt) <= Date.parse(deliveredAt) && !remade);
     if (!sellersFault) {
-      const why = published && deliveredAt ? `the key it holds for this deal was made at ${published.issuedAt}, after the delivery reached the settlement layer at ${deliveredAt}` : published ? 'it cannot tell when the delivery reached the settlement layer' : 'it holds no key it made for this deal before the delivery';
+      const why = remade
+        ? `the key it holds for this deal was made at ${published!.issuedAt}, after Crow restored its records at ${restoredAt}, and the deal was funded before that, so the seller may have sealed to a key the restore lost`
+        : published && deliveredAt ? `the key it holds for this deal was made at ${published.issuedAt}, after the delivery reached the settlement layer at ${deliveredAt}` : published ? 'it cannot tell when the delivery reached the settlement layer' : 'it holds no key it made for this deal before the delivery';
       return err(problem('adjudicator_unavailable', `${LOST_KEY}: ${this.#cfg.name} cannot open the delivery, and ${why}. So the seller may have sealed the work to a key this adjudicator has lost, and it signs nothing: no reject and no record. Its turn passes by the terms (ADR-0059)`));
     }
     return ok(deal);
@@ -1212,7 +1217,7 @@ export class Adjudicator {
         return err(problem('adjudicator_unavailable', `${unreadableCiphertext(task.delivery.ciphertext)}${late}; not judged, retrying on each pass (no record). If no store returns it by ${task.deadline}, this turn passes to the fallback or the default outcome by the terms`));
       }
     }
-    const deal = await this.#lostDealKey(id, envelope, task.deliveredAt);
+    const deal = await this.#lostDealKey(id, envelope, task.deliveredAt, task.heldAt);
     if (!deal.ok) return deal;
     if (!ciphertext) return ok(err({ code: 'ciphertext_not_found', detail: "this adjudicator's store answered that it holds no ciphertext under the URI the seller signed" }));
     return ok(

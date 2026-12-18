@@ -25,6 +25,7 @@ export interface DecisionTask {
   attempt: number;
   delivery: Delivery;
   deliveredAt?: Timestamp;
+  heldAt?: Timestamp;
   releasedKey?: EncryptedKey;
   roundFixedAt?: Timestamp;
   firstDecider?: Address;
