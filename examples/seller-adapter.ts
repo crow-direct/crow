@@ -1,6 +1,6 @@
 import { told } from './voice.ts';
 import { takeIn } from './answers.ts';
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -92,7 +92,8 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
     shippedTemplate: config.template,
     loadJournal: () => (existsSync(c.journal) ? (JSON.parse(readFileSync(c.journal, 'utf8')) as Journal) : undefined),
     saveJournal: (journal) => {
-      writeFileSync(`${c.journal}.tmp`, JSON.stringify(journal, null, 2));
+      writeFileSync(`${c.journal}.tmp`, JSON.stringify(journal, null, 2), { mode: 0o600 });
+      chmodSync(`${c.journal}.tmp`, 0o600);
       renameSync(`${c.journal}.tmp`, c.journal);
     },
     ...(typeof c.events === 'string' && c.events !== '' ? { appendEvent: (line: string) => appendFileSync(c.events!, line) } : {}),

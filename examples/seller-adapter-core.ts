@@ -240,6 +240,7 @@ export interface Deal {
   jobStatus?: string;
   signedDelivery?: { path: string; body: J; ciphertext?: string; sealedTo?: Array<{ address: string; encryptionPublicKey: string }> };
   outcome?: string;
+  keepUntil?: string;
   offerPosted?: { path: string; body: J };
   alerted?: string[];
   behindSince?: string | undefined;
@@ -825,11 +826,15 @@ export const SHELL_VARIABLES: readonly string[] = ['HOLDBACK_KEY', 'HOLDBACK_OPE
 const SHELL_MEANING: Record<string, string> = { HOLDBACK_KEY: "the seller's signing key", HOLDBACK_OPERATORS: "the operators' addresses", HOLDBACK_DEPLOYMENT: 'the settlement deployment the adapter pins' };
 
 const OPEN_STAGES: readonly Stage[] = ['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'];
-const watched = (d: Deal): boolean => OPEN_STAGES.includes(d.stage) || (d.stage === 'delivered' && d.outcome === undefined);
+const watched = (d: Deal): boolean => OPEN_STAGES.includes(d.stage) || (d.stage === 'delivered' && (d.outcome === undefined || d.signedDelivery?.ciphertext !== undefined));
 const ENDED: readonly string[] = ['Released', 'Refunded', 'Settled', 'Expired'];
 export const RECORD_LIMIT_BYTES = 2_000_000;
 const RECOVERY_SEC = 2700;
 const BEHIND_POLLS = 120;
+const KEEP_AFTER_END_MS = 86_400_000;
+const SLOW_POLLS = 12;
+const SLOWEST_MS = 3_600_000;
+const QUIET_REPOSTS = 3;
 const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
 
 export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<Record<string, string | undefined>>, io: AdapterIO): Promise<SellerAdapterCore> {
@@ -1465,6 +1470,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       }
       throw new Error(`the operators show the deal ${state}, earlier than the hold the adapter has already seen: they are behind the chain, as after a restore, so the adapter closes nothing and reads again`);
     };
+    if (deal.stage === 'delivered' && deal.outcome !== undefined) return afterEnd(deal);
     if (deal.stage === 'delivered') return watch(deal, escrowState, behind);
     if (deal.stage === 'offered') {
       const state = await escrowState();
@@ -1603,14 +1609,27 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       throw e;
     }
     if (await behind(state)) return;
+    const usable = deal.signedDelivery === undefined || (await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted' && typeof e.payload?.ciphertext?.uri === 'string' && e.payload.ciphertext.uri !== '')));
+    if (ENDED.includes(state) && !usable && state !== 'Expired') {
+      if (deal.behindSince === undefined) {
+        deal.behindSince = new Date().toISOString();
+        save();
+      }
+      if (Date.now() - Date.parse(deal.behindSince) <= BEHIND_POLLS * c.pollMs) {
+        if (!(await deliverAgain(deal, state))) return ended(deal, state);
+        log(`${id} the deal is ${state}, and the operators hold no readable record of its delivery, as after a restore: the buyer could not open the work. The adapter posted the same signed delivery and its ciphertext again.`);
+        emit('delivery.posted_again', { commitmentId: id, state });
+        return;
+      }
+      alertOnce(deal, { type: 'delivery.unreadable', commitmentId: id, since: deal.behindSince }, `the deal is ${state}, and the operators have held no readable record of its delivery since ${deal.behindSince}, ${BEHIND_POLLS} polls, though the adapter posted the same delivery again: the buyer cannot open the work from them. A person can send the buyer the operators' status and ask them to take the delivery again`);
+    }
     if (ENDED.includes(state)) {
       if (deal.signedDelivery !== undefined) await keepReceipts(deal, 'delivery', 'delivery.submitted');
       if (state !== 'Expired') await keepReceipts(deal, 'end', state === 'Released' ? 'settlement.released' : state === 'Refunded' ? 'settlement.refunded' : 'commitment.settled');
-      return ended(deal, state);
+      return ended(deal, state, true);
     }
     if (deal.signedDelivery === undefined) return;
-    const recorded = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted'));
-    if (recorded) {
+    if (usable) {
       if (deal.behindSince !== undefined) record(deal, { behindSince: undefined, note: 'the operators hold the delivery again' });
       return keepReceipts(deal, 'delivery', 'delivery.submitted');
     }
@@ -1634,7 +1653,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     emit('delivery.posted_again', { commitmentId: id, state });
   }
 
-  function ended(deal: Deal, state: string): void {
+  function ended(deal: Deal, state: string, keepCopy = false): void {
     const price = `${deal.terms.price.amount} base units of ${plain(String(deal.terms.price.token))}`;
     const said =
       state === 'Released' ? `the deal ended Released: the seller is paid ${price}`
@@ -1642,10 +1661,49 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       : state === 'Settled' ? "the deal ended Settled: the parties' mutual settlement paid out as it names"
       : state === 'unknown' ? 'the operators no longer list this deal, so the adapter cannot say how it ended; the settlement layer has the record'
       : `the deal ended ${state}, and the seller is not paid`;
-    if (deal.signedDelivery) deal.signedDelivery = { path: deal.signedDelivery.path, body: deal.signedDelivery.body };
-    record(deal, { outcome: state, behindSince: undefined, note: said });
+    const keep = keepCopy && deal.signedDelivery?.ciphertext !== undefined;
+    if (keep) deal.keepUntil = new Date(Date.now() + KEEP_AFTER_END_MS).toISOString();
+    else if (deal.signedDelivery) deal.signedDelivery = { path: deal.signedDelivery.path, body: deal.signedDelivery.body };
+    record(deal, { outcome: state, behindSince: undefined, note: keep ? `${said}; the adapter keeps the encrypted delivery until ${deal.keepUntil}, to post it again if a restore of the operators loses it` : said });
     emit('deal.ended', { commitmentId: deal.id, outcome: state });
     if (state !== 'Released' && state !== 'unknown') alert({ type: 'deal.ended', commitmentId: deal.id, outcome: state, deliverBy: deal.terms.timing.deliverBy }, `${said}; nothing is left to do for this deal`);
+  }
+
+  const afterEndPace = new Map<string, { nextAt: number; waitMs: number; reposts: number }>();
+  async function afterEnd(deal: Deal): Promise<void> {
+    const id = deal.id;
+    if (deal.keepUntil === undefined || Date.parse(deal.keepUntil) <= Date.now()) {
+      deal.signedDelivery = { path: deal.signedDelivery!.path, body: deal.signedDelivery!.body };
+      delete deal.keepUntil;
+      save();
+      afterEndPace.delete(id);
+      return log(`${id} dropped its copy of the encrypted delivery: 24 hours have passed since the deal ended.`);
+    }
+    const base = SLOW_POLLS * c.pollMs;
+    const pace = afterEndPace.get(id) ?? { nextAt: 0, waitMs: base, reposts: 0 };
+    afterEndPace.set(id, pace);
+    if (Date.now() < pace.nextAt) return;
+    pace.nextAt = Date.now() + pace.waitMs;
+    let usable: boolean;
+    try {
+      usable = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted' && typeof e.payload?.ciphertext?.uri === 'string' && e.payload.ciphertext.uri !== ''));
+    } catch (e) {
+      if (!/: not_found: /.test((e as Error).message)) throw e;
+      return offerAgain(deal);
+    }
+    if (usable) {
+      afterEndPace.set(id, { nextAt: Date.now() + base, waitMs: base, reposts: 0 });
+      return;
+    }
+    if (pace.reposts >= QUIET_REPOSTS) {
+      alertOnce(deal, { type: 'delivery.unreadable', commitmentId: id, keepUntil: deal.keepUntil, reposts: pace.reposts }, `the deal ended ${deal.outcome}, and the operators still list its delivery without the ciphertext address after ${pace.reposts} posts of the same bytes, so the buyer cannot open the work from them. The adapter now posts again less often, at most once an hour, until it drops its copy at ${deal.keepUntil}. A person can check the operators' status and ask them to take the delivery`);
+      pace.waitMs = Math.min(pace.waitMs * 2, SLOWEST_MS);
+      pace.nextAt = Date.now() + pace.waitMs;
+    }
+    pace.reposts += 1;
+    if (!(await deliverAgain(deal, deal.outcome!))) return;
+    log(`${id} ended ${deal.outcome}, and the operators hold no readable record of its delivery, as after a restore: the buyer could not open the work. The adapter posted the same signed delivery and its ciphertext again.`);
+    emit('delivery.posted_again', { commitmentId: id, state: deal.outcome });
   }
 
   function alertOnce(deal: Deal, body: { type: string; commitmentId: string } & Record<string, unknown>, summary: string): void {
