@@ -88,6 +88,13 @@ export function nextOnChain(d: { stage: string; t1: number }, t: Timing): DueTim
   }
 }
 
+export function stepDueBy(d: { stage: string; t1: number }, t: Timing, now: number): number {
+  const judgeBy = Date.parse(t.judgeBy);
+  if (d.stage === 'None') return Date.parse(t.fundBy);
+  if (d.stage === 'Delivered' && judgeBy > now) return judgeBy;
+  return nextOnChain(d, t)?.at ?? Infinity;
+}
+
 interface Watch {
   notBefore: number;
   misses: number;

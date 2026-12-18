@@ -80,6 +80,7 @@ import { missingBlock, problemFromRevert, revertData, revertName, transportFaile
 import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
+import { stepDueBy } from './timeouts.js';
 import { commitmentTxs, dealHistory, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, rulesCalls, stepTxs, type ChainTx, type FoundStep, type RulesCall } from './sync.js';
 import type { EvmWorld } from './world.js';
 
@@ -522,6 +523,13 @@ export class EvmSettlement implements Settlement {
   async stage(id: Hex32, blockNumber?: bigint): Promise<{ stage: (typeof STAGES)[number] }> {
     const d = await this.read<{ stage: number }>(this.world.deployment.rules, this.world.abis.rules, 'dealOf', [id], blockNumber);
     return { stage: STAGES[d.stage]! };
+  }
+
+  async lostStepDueBy(id: Hex32): Promise<number> {
+    const book = this.books.get(id);
+    if (!book) return Infinity;
+    const d = await this.read<{ stage: number; t1: bigint | number }>(this.world.deployment.rules, this.world.abis.rules, 'dealOf', [id]);
+    return stepDueBy({ stage: STAGES[d.stage]!, t1: Number(d.t1) }, book.state.terms.timing, this.nowMs());
   }
 
   private async read<T>(address: Address, abi: Abi, functionName: string, args: unknown[], blockNumber?: bigint): Promise<T> {
