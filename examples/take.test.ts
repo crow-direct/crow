@@ -48,7 +48,12 @@ const refusal = async (p: Promise<unknown> | (() => unknown)) => {
 describe('take.ts: what it refuses from a card (T-551)', () => {
   const out = join(root, 'contracts/out/HoldbackStandingSeller.sol/HoldbackStandingSeller.json');
   it.skipIf(!existsSync(out))(`pins the creation code forge builds, so the address it computes is the contract the deployer makes${existsSync(out) ? '' : ' (SKIPPED: needs contracts/out; the anvil case checks the address)'}`, () => {
-    expect(STANDING_SELLER_CREATION_CODE, 'examples/standing-seller-code.ts is not contracts/out: copy bytecode.object again, then build the site').toBe(JSON.parse(readFileSync(out, 'utf8')).bytecode.object);
+    const built = JSON.parse(readFileSync(out, 'utf8')) as { bytecode: { object: string }; metadata?: { settings?: { remappings?: string[] } } };
+    const code = (hex: string) => hex.slice(0, hex.length - 4 - 2 * parseInt(hex.slice(-4), 16));
+    const why = STANDING_SELLER_CREATION_CODE !== built.bytecode.object && code(STANDING_SELLER_CREATION_CODE) === code(built.bytecode.object)
+      ? `contracts/out differs from the pinned code in its metadata hash only. forge adds a remapping for each nested submodule it finds, and the remappings are part of the metadata, so this build had other nested submodules checked out than CI. Check out the submodules as CI's "submodules" step does (.github/workflows/ci.yml), then run forge build again. This build's remappings: ${(built.metadata?.settings?.remappings ?? []).join(', ')}`
+      : 'examples/standing-seller-code.ts is not contracts/out: copy bytecode.object again, then build the site';
+    expect(STANDING_SELLER_CREATION_CODE, why).toBe(built.bytecode.object);
   });
 
   it('reads the card as JSON or from a page\'s crow-agent block', async () => {
