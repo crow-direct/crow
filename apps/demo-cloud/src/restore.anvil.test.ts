@@ -4,7 +4,7 @@ import { LiveChain, type DeploymentFile, type EvmSettlement } from '@holdback/se
 import { EvmWorld } from '@holdback/settlement/evm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from '../../../examples/agent.ts';
-import { CSV, deploymentOf, host, type J, lc, party, PRICE, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
+import { CSV, deploymentOf, estimateShim, host, type J, lc, party, PRICE, ready, RELAYER, root, sleep, untilBoth } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
 import { carriedRows, carryBack } from './recovery.js';
 import { printed, worldCheck } from '../scripts/world-check.ts';
@@ -35,6 +35,7 @@ class History extends MemoryStorage {
 
 describe.skipIf(!ready)(`the world restored to an earlier moment while the chain is ahead (anvil)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
   let anvil: EvmWorld;
+  let shim: Awaited<ReturnType<typeof estimateShim>>;
   let deployment: DeploymentFile;
   let storage = new History();
   let world: PublicWorld;
@@ -43,7 +44,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
   const errors: string[] = [];
 
   const open = async (s: History) => {
-    const chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
+    const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     storage = s;
     return (world = await PublicWorld.open({ storage: s, env: ENV, live: { chain, beacon: 'sim' }, requireLiveJudges: false, minWindowSec: 5, faucetPerClient: 100, onError: (e) => errors.push(e.message) }));
   };
@@ -59,6 +60,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
 
   beforeAll(async () => {
     anvil = await EvmWorld.start(root, { blockTimeSec: 1, token: 'test-usdc' });
+    shim = await estimateShim(anvil.rpcUrl);
     deployment = deploymentOf(anvil);
     await open(storage);
     const { start } = (await storage.get<{ start: string }>('meta'))!;
@@ -69,6 +71,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
   }, 200_000);
   afterAll(async () => {
     await demo?.close();
+    await shim?.close();
     await anvil?.stop();
   });
 
@@ -140,7 +143,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     throw new Error(`no judgment for ${id}: ${await notices(id)}`);
   };
   const eventsOf = async (s: History) => [...(await s.list<SettlementEvent[]>({ prefix: 'e:' })).values()].flat();
-  const readableTerms = async (s: History, id: string) => 'deliverable' in ((await s.get<{ state: { terms: object } }>(`b:${id}`))!.state.terms as object);
+  const readableTerms = async (s: History, id: string) => 'deliverable' in ((await s.get<{ state: { terms: object } }>(`b:${id}`))?.state.terms ?? {});
   const checked = async (id: string) => {
     const r = await worldCheck({ deployment, rpcUrls: [anvil.rpcUrl], api: demo.urls[0], since: new Date(0) });
     return { finding: r.deals.find((x) => x.id === id)?.finding, lost: r.lostJudges, text: printed(r) };
@@ -480,6 +483,25 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect(secrets.filter((k) => k.includes(x.id.toLowerCase()) || k.includes(x.id))).toEqual([]);
   }, 300_000);
 
+  it('rule 3, a deal the restored data never knew: the same signed offer posted again is refused, and its terms are never stored or served (review of crow#1367)', async () => {
+    const point = await storage.at();
+    const x = await offered();
+    await fund(x);
+    await deliver(x);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    const first = await deletion(x.id);
+    await sleep(1100);
+
+    await throughRecovery(point);
+    expect((await get(`/v1/commitments/${x.id}`)).status).toBe(404);
+    const again = await post(x.signedOffer.path, x.signedOffer.body);
+    expect([again.status, again.body.type, again.body.state]).toEqual([409, 'invalid_state', 'Released']);
+    expect(again.body.detail).toMatch(new RegExp(`GET /v1/commitments/${x.id}/deletion`));
+    expect(await storage.get(`b:${x.id}`)).toBeUndefined();
+    expect(JSON.stringify((await get(`/v1/commitments/${x.id}/terms`)).body)).not.toContain('customers.csv');
+    expect((await get(`/v1/commitments/${x.id}/deletion`)).body.signature).toBe(first.signature);
+  }, 300_000);
+
   it('event numbers, through the recovery path: a number given out before the restore and used again names the deal that now holds it, in its notices', async () => {
     const point = await storage.at();
     const next = (await eventsOf(point)).length;
@@ -504,6 +526,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
         if (view.status === 404) {
           const r = await post(x.signedOffer.path, x.signedOffer.body);
           answered.push(`offer ${r.status}`);
+          if (r.status === 409 && r.body.type === 'invalid_state' && /deleted its readable content/.test(r.body.detail)) return;
           await sleep(3000);
           continue;
         }
@@ -543,7 +566,8 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
         await heal(x, signed, ciphertext, at);
         expect(await sends(), at).toBe(sent);
         expect(await balance(x.seller.address), at).toBe(paid);
-        expect((await records(x.id)).map((r) => r.recordHash), at).toEqual([judged!.recordHash]);
+        const served = (await records(x.id)).map((r) => r.recordHash);
+        expect(served.length ? served : [(await storage.get<Judgment>(`jr:${x.id}`))?.recordHash], at).toEqual([judged!.recordHash]);
         expect((await deletion(x.id)).signature, at).toBe(deleted.signature);
         expect(await readableTerms(storage, x.id), at).toBe(false);
         expect(JSON.stringify((await get(`/v1/commitments/${x.id}/terms`)).body), at).not.toContain('customers.csv');

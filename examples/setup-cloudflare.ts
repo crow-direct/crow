@@ -139,17 +139,19 @@ export function bundleFrom(configPath: string, o: { name: string; offerId: strin
   if (c.alerts?.callback !== undefined && !isHttpsHost(c.alerts.callback)) throw new Error('--config: alerts.callback must be an https address that is not this machine');
   const files: Record<string, string> = {};
   const here = dirname(resolve(configPath));
-  for (const field of ['template', 'reportMapping']) {
-    const name = c[field];
+  const named: Array<[string, unknown, boolean]> = [['template', c.template, true], ['reportMapping', c.reportMapping, true], ['samples.good', c.samples?.good, false], ['samples.bad', c.samples?.bad, false]];
+  for (const [field, name, json] of named) {
     if (name === undefined) continue;
     if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,120}$/.test(name) || name.startsWith('.') || isAbsolute(name)) throw new Error(`--config: ${field} must name a file beside the configuration, with no folder in the name`);
     const path = join(here, name);
     if (o.keyFile !== undefined && existsSync(path) && existsSync(o.keyFile) && statSync(path).ino === statSync(o.keyFile).ino && statSync(path).dev === statSync(o.keyFile).dev) throw new Error(`--config: ${field} names the folder's signing key: a key is never uploaded`);
     const text = readNamed(path, `--config's ${field}`);
-    try {
-      JSON.parse(text);
-    } catch {
-      throw new Error(`--config: ${field} ${plain(name, 80)} is not JSON`);
+    if (json) {
+      try {
+        JSON.parse(text);
+      } catch {
+        throw new Error(`--config: ${field} ${plain(name, 80)} is not JSON`);
+      }
     }
     files[name] = text;
   }

@@ -9,6 +9,7 @@ export interface JobStubOptions {
   fail?: boolean;
   failFirstStart?: boolean;
   startsDown?: boolean;
+  keyIgnored?: boolean;
   fileList?: J;
   files?: Record<string, string | Uint8Array>;
   brokenFiles?: string[];
@@ -82,11 +83,14 @@ export async function startJobStub(o: JobStubOptions): Promise<JobStub> {
         const key = header('x-request-key');
         if (!key) return send(400, { detail: 'POST runs needs X-Request-Key' });
         if (startsDown) return send(503, { detail: 'the seller API is down' });
-        if (!runs.has(key)) runs.set(key, { id: o.runId ?? 41 + runs.size, key, reference: body?.reference, input: body?.input, reads: 0, ...(account === undefined ? {} : { workspace: account }) });
+        if (o.keyIgnored) runs.set(`${key}#${runs.size}`, { id: o.runId ?? 41 + runs.size, key, reference: body?.reference, input: body?.input, reads: 0 });
+        else if (!runs.has(key)) runs.set(key, { id: o.runId ?? 41 + runs.size, key, reference: body?.reference, input: body?.input, reads: 0, ...(account === undefined ? {} : { workspace: account }) });
         startsSeen++;
         if (o.failFirstStart && startsSeen === 1) return send(503, { detail: 'the run was made, but the answer was lost' });
-        return send(201, { run: { id: runs.get(key)!.id } });
+        return send(201, { run: { id: [...runs.values()].filter((r) => r.key === key).at(-1)!.id } });
       }
+      const byRef = /^references\/([^/]+)\/runs$/.exec(route);
+      if (req.method === 'GET' && byRef) return send(200, { runs: [...runs.values()].filter((r) => r.reference === decodeURIComponent(byRef[1]!)).map((r) => ({ id: r.id })) });
       const file = /^runs\/([^/]+)\/files\/(.+)$/.exec(route);
       if (req.method === 'GET' && file) {
         const name = file[2]!.split('/').map(decodeURIComponent).join('/');
