@@ -127,7 +127,7 @@ export async function measureLive(minutes: number, log: (s: string) => void): Pr
       head: { block: Number(latest.number), ageSec: Math.round(t / 1000 - Number(latest.timestamp)) },
       finalized: { block: Number(finalized.number), behindHeadBlocks: Number(latest.number - finalized.number!), behindHeadSec: Number(latest.timestamp - finalized.timestamp) },
       safe: { behindHeadBlocks: Number(latest.number - safe.number!) },
-      operators: ops.map((o: J) => ({ eventSeq: o.head?.eventSeq, lagSec: o.head?.lagSec, settlementBehindHeadSec: Math.round(Number(latest.timestamp) - Date.parse(o.settlementTime) / 1000), settlementBehindWallSec: Math.round(t / 1000 - Date.parse(o.settlementTime) / 1000) })),
+      operators: ops.map((o: J) => ({ eventSeq: o.head?.eventSeq, lagSec: o.head?.lagSec, settlementLessLagBehindHeadSec: Math.round(Number(latest.timestamp) - (Date.parse(o.settlementTime) / 1000 - Number(o.head?.lagSec ?? 0))), settlementBehindHeadSec: Math.round(Number(latest.timestamp) - Date.parse(o.settlementTime) / 1000), settlementBehindWallSec: Math.round(t / 1000 - Date.parse(o.settlementTime) / 1000) })),
     });
   }
   const live = await watch;
@@ -205,12 +205,31 @@ export async function measureLocal(log: (s: string) => void, runs = 3): Promise<
       }
       log(`run ${i}: ${r.clean ? 'clean' : 'unclean'}; ${JSON.stringify(transitions.filter((t) => t.run === i))}`);
     }
+    const times = new Map<number, number>();
+    const pairs: Array<{ published: number; own: number; window: string }> = [];
+    const comparing = async (window: string, ms: number) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
+        const read = c.world.readCursor();
+        if (read === null) continue;
+        if (!times.has(read)) times.set(read, Number((await c.client.getBlock({ blockNumber: BigInt(read) })).timestamp));
+        const s = (await (await fetch(`${c.world.urls[0]}/v1/status`)).json()) as J;
+        pairs.push({ published: Number(s.head?.lagSec ?? NaN), own: Math.round(Date.now() / 1000 - times.get(read)!), window });
+      }
+    };
+    await comparing('healthy', 15_000);
+    for (const n of c.world.rpcNodes) n.faults = { ...n.faults, lagBlocks: 20 };
+    await comparing('node 20 blocks behind', 30_000);
+    for (const n of c.world.rpcNodes) n.faults = { ...n.faults, lagBlocks: 0 };
+    await comparing('honest again', 15_000);
     const fin = await c.client.getBlock({ blockTag: 'finalized' });
     const head = await c.client.getBlock({ blockTag: 'latest' });
     sampling = false;
     await blockWatch;
+    const off = pairs.filter((p) => Math.abs(p.published - p.own) > 3);
+    const lagSec = { samples: pairs.length, publishedSec: spread(pairs.map((p) => p.published)), ownSec: spread(pairs.map((p) => p.own)), behindWindow: { published: spread(pairs.filter((p) => p.window === 'node 20 blocks behind').map((p) => p.published)), own: spread(pairs.filter((p) => p.window === 'node 20 blocks behind').map((p) => p.own)) }, agreeWithin3s: `${pairs.length - off.length} of ${pairs.length}` };
+    log(`head.lagSec against the age of the newest block World has read: ${lagSec.agreeWithin3s} samples agree within 3 s; with the node 20 blocks behind, published max ${lagSec.behindWindow.published.max} s, own max ${lagSec.behindWindow.own.max} s`);
     const lags = transitions.flatMap((t) => [t.op1AfterChainMs, t.op2AfterChainMs]).filter((x): x is number => x !== null);
-    const r = { when: new Date().toISOString(), blockTimeSec: 1, pollMs: 200, transitions, operatorAfterChainMs: spread(lags), cursorBehindHeadBlocks: spread(cursorLag.map((x) => x.blocks)), oldestUnreadBlockWaitMs: spread(cursorLag.map((x) => x.ms)), samples: cursorLag.length, finalizedBehindHeadBlocks: Number(head.number - fin.number!) };
+    const r = { when: new Date().toISOString(), blockTimeSec: 1, pollMs: 200, lagSec, transitions, operatorAfterChainMs: spread(lags), cursorBehindHeadBlocks: spread(cursorLag.map((x) => x.blocks)), oldestUnreadBlockWaitMs: spread(cursorLag.map((x) => x.ms)), samples: cursorLag.length, finalizedBehindHeadBlocks: Number(head.number - fin.number!) };
     log(`operators show a state ${r.operatorAfterChainMs.p50} ms (p50), ${r.operatorAfterChainMs.max} ms (max) after the chain does; World's read cursor trails the head by ${r.cursorBehindHeadBlocks.p50} blocks (p50), ${r.cursorBehindHeadBlocks.max} (max), and the oldest unread block has waited ${r.oldestUnreadBlockWaitMs.p50} ms (p50), ${r.oldestUnreadBlockWaitMs.p95} ms (p95), ${r.oldestUnreadBlockWaitMs.max} ms (max), over ${r.samples} samples; anvil's finalized block trails head by ${r.finalizedBehindHeadBlocks} blocks`);
     return r;
   } finally {

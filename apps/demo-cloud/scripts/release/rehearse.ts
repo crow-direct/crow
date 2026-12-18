@@ -167,6 +167,17 @@ async function main(): Promise<number> {
   if (what === 'freshness') {
     const r = args.includes('--live') ? await measureLive(Number(flag('--minutes') ?? '10'), log) : await measureLocal(log);
     write(args.includes('--live') ? 'freshness-live' : 'freshness-local', r);
+    const lag = (r as J).lagSec;
+    if (!lag) return 0;
+    if (lag.publishedSec.max === 0) {
+      log('head.lagSec reads 0 throughout: this build does not report it yet (crow#1376)');
+      return 0;
+    }
+    const [agree, total] = String(lag.agreeWithin3s).split(' of ').map(Number);
+    if (agree! < 0.9 * total!) {
+      log(`head.lagSec disagrees with the age of the newest block World has read in ${total! - agree!} of ${total} samples`);
+      return 1;
+    }
     return 0;
   }
   if (!chainReady()) {
