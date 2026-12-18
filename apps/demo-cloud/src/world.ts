@@ -692,7 +692,7 @@ export class PublicWorld {
       await o.live.chain.readClock(now).catch(() => undefined);
       const evm = await EvmSettlement.restore(o.live.chain, genesis, { books, events: events.all(), mandates: mandates.all() }, () => o.live!.chain.time(now()));
       chain = evm;
-      const cursor = (await storage.get<Cursor>('cursor')) ?? null;
+      const cursor = (await storage.get<Cursor & { at?: number }>('cursor')) ?? null;
       const timeouts = new OperatorTimeouts(evm, {
         via: 'demo-op-1',
         key: (id, kind) => `operator-timeout:${canonicalKeccak({ operatorTimeout: kind, commitmentId: id, secret })}`,
@@ -1115,7 +1115,7 @@ export class PublicWorld {
     const woken = this.wake === null ? Infinity : this.wake > this.chainNow() ? this.wallAt(this.wake, wait) : this.now() + wait;
     const wake = Math.min(woken, look);
     const open = this.live?.evm.openDeals();
-    const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
+    const sync = !open ? null : open.recent > 0 ? this.now() + wait : this.now() + Math.max(wait, IDLE_SYNC_MS);
     const due = this.live?.timeouts.nextAt() ?? null;
     const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due, wait) : this.now() + wait;
     const sweep = this.verdicts?.nextSweep() ?? null;
@@ -1230,20 +1230,17 @@ export class PublicWorld {
 
   private async syncOnce(l: LiveWorld): Promise<boolean> {
     const r = await l.sync.read();
-    if (!r) {
-      l.caughtUpAt = this.now();
-      return false;
-    }
+    if (!r) return false;
     if (r.report.rewritten) this.o.onError?.(new Error(`the chain was rewritten below block ${r.cursor.block}: each deal whose steps are not final is checked against it`));
     if (r.report.refused && !l.lastSync?.refused) this.o.onError?.(new Error(r.report.refused));
     await this.persist();
     if (r.report.logs > 0 || !l.cursor || Number(BigInt(r.cursor.block) - BigInt(l.cursor.block)) * l.settlement.chain.blockMs >= CURSOR_EVERY_MS) {
-      await this.telemetry.storage.put({ cursor: r.cursor });
+      const at = l.sync.timeOf(r.cursor);
+      await this.telemetry.storage.put({ cursor: at === undefined ? r.cursor : { ...r.cursor, at } });
       l.cursor = r.cursor;
     }
     l.sync.commit(r.cursor);
     l.lastSync = r.report;
-    if (!r.report.more && !r.report.refused) l.caughtUpAt = this.now();
     return r.report.more === true;
   }
 
@@ -1258,7 +1255,9 @@ export class PublicWorld {
 
   chainLagSec(): number | null {
     const l = this.live;
-    return l ? Math.max(0, Math.round((this.now() - (l.caughtUpAt ?? l.openedAt)) / 1000)) : null;
+    if (!l) return null;
+    const at = l.sync.timeOf(l.sync.cursor);
+    return Math.max(0, Math.round((this.now() - (at === undefined ? l.openedAt : at * 1000)) / 1000));
   }
 
   lastSync(): SyncReport | null {
@@ -1573,7 +1572,6 @@ interface LiveWorld {
   cursor: Cursor | null;
   lastSync?: SyncReport;
   openedAt: number;
-  caughtUpAt?: number;
   lastRecovery?: RecoverReport;
   timeouts: OperatorTimeouts;
   lastTimeouts?: TimeoutReport;

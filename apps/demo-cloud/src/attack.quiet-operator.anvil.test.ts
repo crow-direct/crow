@@ -289,25 +289,65 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     }
   }, 300_000);
 
-  it("head.lagSec: the seconds since the operators last read the chain to its head; it grows while no pass reads or a read fails, and drops once one succeeds (crow#1376)", async () => {
+  async function lagWorld() {
     const w = await operators();
     await w.demo.close();
     const via = { node: 0 as const, origin: 'http://lag.test', client: 'lag' };
-    const read = async (path: string) => (await (await w.world.fetch(new Request(`http://lag.test${path}`), via)).json()) as J;
-    const lag = async () => (await read('/v1/status')).head.lagSec as number;
-    await w.world.work();
-    expect(await lag()).toBeLessThanOrEqual(2);
-    const discovery = await read('/.well-known/holdback.json');
-    expect([discovery.head.lagSec <= 2, Date.parse(discovery.settlementTime) - Date.now() - w.clock.ahead < 5_000]).toEqual([true, true]);
-    w.clock.ahead += 120_000;
-    expect(await lag()).toBeGreaterThanOrEqual(119);
-    expect(await lag()).toBeLessThanOrEqual(125);
-    const down = await replaced(w.chain.publicClient, { getBlockNumber: async () => { throw silent(); } });
-    w.clock.ahead += 30_000;
-    await w.world.work();
-    expect(await lag()).toBeGreaterThanOrEqual(149);
-    await down();
-    await w.world.work();
-    expect(await lag()).toBeLessThanOrEqual(2);
+    const lagOf = async (world: PublicWorld, path = '/v1/status') => ((await (await world.fetch(new Request(`http://lag.test${path}`), via)).json()) as J).head.lagSec as number;
+    const pass = async () => {
+      await sleep(400);
+      await w.world.work();
+    };
+    const pc = w.chain.publicClient;
+    const honest = pc.getBlockNumber.bind(pc);
+    const cursor = () => BigInt((w.world as unknown as { live: { sync: { cursor: { block: string } } } }).live.sync.cursor.block);
+    await pass();
+    expect([await lagOf(w.world), await lagOf(w.world, '/.well-known/holdback.json')]).toEqual([expect.any(Number), expect.any(Number)]);
+    expect(Math.max(await lagOf(w.world), await lagOf(w.world, '/.well-known/holdback.json'))).toBeLessThanOrEqual(3);
+    return { w, lag: () => lagOf(w.world), lagOf, pass, pc, honest, cursor };
+  }
+
+  it.each([
+    ['the node freezes its head', (x: Awaited<ReturnType<typeof lagWorld>>) => { const at = x.cursor(); Object.assign(x.pc, { getBlockNumber: async () => at }); }],
+    ['the node trails by 3 blocks', (x: Awaited<ReturnType<typeof lagWorld>>) => { const at = x.cursor() - 3n; Object.assign(x.pc, { getBlockNumber: async () => at }); }],
+    ['the node fails every read', (x: Awaited<ReturnType<typeof lagWorld>>) => { Object.assign(x.pc, { getBlockNumber: async () => { throw silent(); } }); }],
+  ] as const)('head.lagSec (crow#1376): %s for 600 s; the lag shows it, and drops once the node is honest again', async (_, fault) => {
+    const x = await lagWorld();
+    fault(x);
+    await move(x.w, 600);
+    await x.pass();
+    await x.pass();
+    expect(await x.lag()).toBeGreaterThanOrEqual(599);
+    Object.assign(x.pc, { getBlockNumber: x.honest });
+    await x.pass();
+    expect(await x.lag()).toBeLessThanOrEqual(3);
+  }, 300_000);
+
+  it('head.lagSec (crow#1376): a pass that takes 300 s shows its own length; no pass for 120 s shows 120 s', async () => {
+    const x = await lagWorld();
+    let slow = true;
+    Object.assign(x.pc, { getBlockNumber: async (a?: object) => {
+      const n = await x.honest(a as never);
+      if (slow) {
+        slow = false;
+        await move(x.w, 300);
+      }
+      return n;
+    } });
+    await x.pass();
+    Object.assign(x.pc, { getBlockNumber: x.honest });
+    expect(await x.lag()).toBeGreaterThanOrEqual(295);
+    await x.pass();
+    expect(await x.lag()).toBeLessThanOrEqual(3);
+    await move(x.w, 120);
+    expect(await x.lag()).toBeGreaterThanOrEqual(119);
+  }, 300_000);
+
+  it('head.lagSec (crow#1376): right after a restart, the lag is the age of the newest block read before it', async () => {
+    const x = await lagWorld();
+    await move(x.w, 900);
+    const chain = new LiveChain({ deployment: x.w.deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
+    const reopened = await PublicWorld.open({ storage: x.w.storage, env: ENV, live: { chain, beacon: 'sim' }, minWindowSec: 5, faucetPerClient: 100, now: () => Date.now() + x.w.clock.ahead, onError: () => undefined });
+    expect(await x.lagOf(reopened)).toBeGreaterThanOrEqual(899);
   }, 300_000);
 });
