@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { readTokenHeader } from './agent.ts';
 import { isMain } from './entry.ts';
 import { help, helpAsked } from './help.ts';
-import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, typedOf, type Pin } from './verify.ts';
+import { commitmentIdOf, deliveryHashOf, isProjection, jcs, jcsHash, knownPins, openPrivateTerms, operatorFeeOf, receiptSigner, servedDomain, typedOf, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Money = { token: string; amount: string };
@@ -57,7 +57,6 @@ const termsKey = (x: J): J => {
   return { ...x, signed: rest };
 };
 const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
-const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! })) };
 const lc = (s: unknown) => String(s).toLowerCase();
 const lowerAll = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
 const sha256 = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
@@ -231,7 +230,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   const domain = a.discovery.domain;
   const pin = knownPins({ readOnly: true }).find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...domain, verifyingContract: lc(domain?.verifyingContract) }));
   if (pin?.unpinned) add('domain is pinned', true, `the operator serves EIP-712 domain ${jcs(domain)}, an earlier deployment HOLDBACK_DEPLOYMENT names, which verify.ts does not pin: these results hold only if you trust that file`);
-  else add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
+  else add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves ${servedDomain(domain, knownPins({ readOnly: true }))}, which verify.ts does not pin`);
   const events = a.events;
   const of = (type: string) => events.filter((e) => e.type === type);
   const first = (type: string) => of(type)[0] ?? null;
@@ -273,9 +272,7 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
     for (const e of events) {
       const r = a.receipts.find((x) => x.eventSeq === e.seq && lc(x.eventHash) === lc(e.hash) && lc(x.operator) === signerOf);
       if (!r) continue;
-      const message = { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: r.commitmentId !== undefined, commitmentId: r.commitmentId ?? `0x${'0'.repeat(64)}` };
-      const got = await recoverTypedDataAddress({ domain: pin.domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message, signature: r.signature }).catch(() => '');
-      if (lc(got) === signerOf) good++;
+      if ((await receiptSigner(r, pin.domain)) === signerOf) good++;
     }
     add('operator receipts', events.length > 0 && good === events.length, `${good} of ${events.length} events carry a receipt that recovers to the operator's receipt signer ${signerOf}`);
   }

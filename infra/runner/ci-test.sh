@@ -265,4 +265,20 @@ systemctl stop crow-secrets
 [ "$(systemctl is-active crow-slack || true)" != active ] || fail "the Slack app runs without its secrets"
 ok "stopping crow-secrets removes /run/crow and stops the Slack app"
 rm -f /usr/local/sbin/op /var/tmp/crow-op-fail-once
+runbook() { grep -F "$1" "$HERE/README.md" | head -1 | sed "s/^ssh -t crow@\$CROW_RUNNER '//; s/'\$//"; }
+hook_cmd="$(runbook 'read -rsp "Webhook address: "')"
+watch_cmd="$(runbook 'read -rp "Beat address: "')"
+[ -n "$hook_cmd" ] && [ -n "$watch_cmd" ] || fail "the runbook's commands for /etc/crow/alerts.env were not found"
+saved_alerts="$(mktemp)"; cp -p /etc/crow/alerts.env "$saved_alerts" 2>/dev/null || rm -f "$saved_alerts"
+rm -f /etc/crow/alerts.env
+printf 'https://hooks.slack.com/services/T0/B0/first\n' | bash -c "$hook_cmd" >/dev/null
+printf 'https://watch.example.test/beat\nCITESTTOKEN-old\n' | bash -c "$watch_cmd" >/dev/null
+printf 'https://hooks.slack.com/services/T0/B0/second\n' | bash -c "$hook_cmd" >/dev/null
+printf 'https://watch.example.test/beat\nCITESTTOKEN-new\n' | bash -c "$watch_cmd" >/dev/null
+want="$(printf 'CROW_ALERTS_WEBHOOK=https://hooks.slack.com/services/T0/B0/second\nCROW_WATCH_URL=https://watch.example.test/beat\nCROW_WATCH_TOKEN=CITESTTOKEN-new')"
+[ "$(sort /etc/crow/alerts.env)" = "$(printf '%s\n' "$want" | sort)" ] || { sed 's/=.*/=…/' /etc/crow/alerts.env; fail "the runbook's commands did not keep exactly one line of each setting"; }
+[ "$(stat -c '%U %a' /etc/crow/alerts.env)" = "root 600" ] || fail "the runbook's commands left /etc/crow/alerts.env other than root 0600"
+rm -f /etc/crow/alerts.env
+[ -z "${saved_alerts:-}" ] || [ ! -e "$saved_alerts" ] || mv "$saved_alerts" /etc/crow/alerts.env
+ok "the runbook's commands change one setting in /etc/crow/alerts.env and keep the others"
 echo "ci-test: all checks passed"

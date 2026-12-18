@@ -277,16 +277,30 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
     expect(shown.out).toBe('');
   }, 120_000);
 
-  it('a take funded with --stop-after-funding gets its standing delivery and its file from resume', async () => {
-    const shown = await run([cardUrl, 'customers-2', store, '100000000'], env);
+  it('a take funded with --stop-after-funding gets its standing delivery and its file from resume, and a newer release is named only then (crow#1325)', async () => {
+    const list = createServer((_q, res) => res.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[]}'));
+    await new Promise<void>((r) => list.listen(0, '127.0.0.1', r));
+    const told = { ...env, CROW_RELEASES_URL: `http://127.0.0.1:${(list.address() as AddressInfo).port}/` }, newer = "Release 999 of Crow's tools is out";
+    const ends = createServer((_q, res) => res.end('{"schema":"crow.releases/1","current":{"release":999,"date":"2027-01-08"},"ends":[{"before":999,"at":"2000-01-01T00:00:00Z"}]}'));
+    await new Promise<void>((r) => ends.listen(0, '127.0.0.1', r));
+    const dated = await run([cardUrl, 'customers-2', store, '100000000'], { ...env, CROW_RELEASES_URL: `http://127.0.0.1:${(ends.address() as AddressInfo).port}/` });
+    ends.closeAllConnections();
+    ends.close();
+    expect(dated.err).toContain('2000-01-01T00:00:00Z');
+    expect(dated.err.trim().split('\n').at(-1), 'the last line is the command to run').toBe(JSON.parse(dated.out).approve);
+    const shown = await run([cardUrl, 'customers-2', store, '100000000'], told);
     expect(shown.code, shown.err).toBe(3);
     const id = JSON.parse(shown.out).commitmentId;
-    const funded = await run(['approve', store, id, '100000000', '--stop-after-funding'], env);
+    const funded = await run(['approve', store, id, '100000000', '--stop-after-funding'], told);
     expect(funded.code, funded.err).toBe(0);
+    expect(shown.err + funded.err, 'the deal comes first').not.toContain(newer);
     expect(funded.err).toMatch(new RegExp(`resume \\S+ ${id}`));
     expect((await call(a.urls[0], 'GET', `/v1/commitments/${id}`)).escrowState).toBe('Held');
-    const resumed = await run(['resume', store, id], env);
+    const resumed = await run(['resume', store, id], told);
+    list.closeAllConnections();
+    list.close();
     expect(resumed.code, resumed.err).toBe(0);
+    expect(resumed.err.trim().split('\n').at(-1)).toContain(newer);
     const result = JSON.parse(resumed.out.trim().split('\n').at(-1)!);
     expect(result).toMatchObject({ commitmentId: id, outcome: 'Released' });
     expect(result.otherFile).toBeUndefined();
