@@ -223,6 +223,8 @@ async function withoutDeletedTerms(storage: WorldStorage, books: Array<readonly 
   return out;
 }
 
+const RE_POST_GRACE_MS = 30 * 60_000;
+
 class PagedLog<T> {
   static readonly PAGE = 64;
   private constructor(
@@ -747,7 +749,7 @@ export class PublicWorld {
         ...(o.onError ? { onError: o.onError } : {}),
       });
       const refusals = new Map<Hex32, number>();
-      live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals };
+      live = { restoredAt: (await storage.get<{ at: number }>('rs'))?.at ?? null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -1209,6 +1211,7 @@ export class PublicWorld {
       const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true, skew) : null;
       if (at === null) {
         if (!chainFinal && evm?.behindStage(id)) continue;
+        if (this.waitsForRepost(id, chainFinal?.state, now)) continue;
         this.commitments.delete(id);
         if (!this.retirement.has(id) || this.live?.evm.holdsBody(id) || (this.chain instanceof SimChain && this.chain.holdsBody(id))) this.toRetire.add(id);
         continue;
@@ -1448,6 +1451,12 @@ export class PublicWorld {
     return finalAt ? { state: s.kind, finalAt } : null;
   }
 
+  private waitsForRepost(id: Hex32, final: string | undefined, now: number): boolean {
+    const restoredAt = this.live?.restoredAt;
+    if (!final || final === 'Refunded' || restoredAt == null || now >= restoredAt + RE_POST_GRACE_MS) return false;
+    return !this.retirement.has(id) && this.live!.evm.waitsForDelivery(id);
+  }
+
   private async retireDue(): Promise<boolean> {
     let retired = 0;
     if (this.retirement.waitingFiles() > 0) {
@@ -1604,6 +1613,7 @@ async function registerOwn(
 }
 
 interface LiveWorld {
+  restoredAt: number | null;
   settlement: LiveSettlement;
   evm: EvmSettlement;
   events: PagedLog<SettlementEvent>;
