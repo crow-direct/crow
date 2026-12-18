@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,23 +23,27 @@ const GOOD = 'a'.repeat(40);
 const BAD = 'b'.repeat(40);
 const sorted = (o: object) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
 const OLD_POLICY = { id: 'demo/p1', screenVersion: 'screen-retired-0', promptTemplateHash: '0x01', appealPromptTemplateHash: '0x02', aggregationVersion: 'agg-retired-0' };
-const KEPT = JSON.parse(readFileSync(fileURLToPath(new URL('../../adjudicator/src/kept-policies.json', import.meta.url)), 'utf8')) as { default: object; registries: Array<{ hash: string; status: string }> };
+const KEPT_TEXT = readFileSync(fileURLToPath(new URL('../../adjudicator/src/kept-policies.json', import.meta.url)), 'utf8');
+const KEPT = JSON.parse(KEPT_TEXT) as { default: object; registries: Array<{ hash: string; status: string }> };
 const KEPT_REGISTRY = KEPT.registries.find((r) => r.status === 'kept')!.hash;
 const CURRENT_POLICY = { id: 'demo/p1', ...KEPT.default };
 const GUARD = (policy: object, registryHash = KEPT_REGISTRY) => ({
   registrations: [{ address: '0xjudge', policy, registryHash }],
   deals: [{ id: '0xdeal', state: 'Delivered', policyHash: sorted(policy), registryHash, primary: '0xjudge' }],
 });
+const tmp = mkdtempSync(join(tmpdir(), 'crow-recover-tmp-'));
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const META = { start: '2026-11-19T17:40:00Z', settlement: 'sepolia', rules: '0xaa' };
 
 class Cloudflare {
   versions: Version[] = [{ id: id(1), number: 1, code: 'good', commit: GOOD }];
   head = GOOD;
+  dirty = '';
+  discovery: string | null | 500 = null;
   secretsFiles: string[] = [];
   live = id(1);
   calls: string[] = [];
-  stored: unknown = { meta: META };
+  stored: unknown = { meta: META, guard: { registrations: [], deals: [] } };
   running = '';
   fail: RegExp | undefined;
   dropsSecretOnUpload = false;
@@ -60,11 +64,18 @@ class Cloudflare {
     const newest = this.versions.at(-1)!;
     if (cmd === 'gh') return say(this.running);
     if (cmd === 'git' && args[0] === 'rev-parse') return say(`${this.head}\n`);
+    if (cmd === 'git' && args[0] === 'status') return say(this.dirty);
+    if (cmd === 'git' && args[0] === 'show' && [GOOD, BAD].some((c) => args[1] === `${c}:apps/adjudicator/src/kept-policies.json`)) return say(KEPT_TEXT);
     if (cmd === 'git') return say('fatal: not in this test', 128);
+    const viewed = /versions view (\S+) /.exec(line)?.[1];
+    if (viewed) {
+      const v = this.versions.find((x) => x.id === viewed)!;
+      return say(JSON.stringify({ id: v.id, resources: { bindings: [{ type: 'plain_text', name: 'NODE_INDEX', text: '0' }, ...(v.commit ? [{ type: 'plain_text', name: 'BUILD_COMMIT', text: v.commit }] : []), ...(v.key ? [{ type: 'secret_text', name: 'RECOVERY_KEY' }] : [])] } }));
+    }
     if (line.includes('deployments status')) return say(JSON.stringify({ versions: [{ version_id: this.live, percentage: 100 }] }));
     if (line.includes('versions list')) return say(JSON.stringify(this.versions));
-    if (line.includes('versions secret put')) return say(`Success! Created version ${this.add({ code: newest.code, key: o.input }).id} with secret RECOVERY_KEY.`);
-    if (line.includes('versions secret delete')) return say(`Success! Created version ${this.add({ code: newest.code }).id} with deleted secret RECOVERY_KEY.`);
+    if (line.includes('versions secret put')) return say(`Success! Created version ${this.add({ code: newest.code, commit: newest.commit, key: o.input }).id} with secret RECOVERY_KEY.`);
+    if (line.includes('versions secret delete')) return say(`Success! Created version ${this.add({ code: newest.code, commit: newest.commit }).id} with deleted secret RECOVERY_KEY.`);
     const deployed = /versions deploy (\S+)@100%/.exec(line)?.[1];
     if (deployed) return (this.live = deployed), say('');
     if (line.includes('wrangler deploy') && line.includes('op2')) return say('');
@@ -86,7 +97,8 @@ class Cloudflare {
       return Response.json(JSON.parse(init.body!).action === 'look' ? { now: 'b', stored: this.stored } : { undo: 'undo-bookmark' });
     }
     if (key) return Response.json({ title: 'Stopped for recovery' }, { status: 503 });
-    return Response.json(url.pathname === '/.well-known/holdback.json' ? { demo: { build: { commit: this.current.commit ?? null } } } : {});
+    if (url.pathname === '/.well-known/holdback.json' && this.discovery === 500) return new Response('{}', { status: 500 });
+    return Response.json(url.pathname === '/.well-known/holdback.json' ? { demo: { build: { commit: this.discovery ?? this.current.commit ?? null } } } : {});
   };
 }
 
@@ -95,7 +107,7 @@ describe('recover.mjs against a stand-in for Cloudflare versions', () => {
   let cf: Cloudflare;
   let said: string[];
   const file = () => join(home, '.holdback-op1-recovery.json');
-  const run = (...argv: string[]) => recover(argv, { sh: cf.sh, fetch: cf.fetch, home, hashOf: sorted, log: (s: string) => void said.push(s), sleep: async () => undefined } as never) as Promise<number>;
+  const run = (...argv: string[]) => recover(argv, { sh: cf.sh, fetch: cf.fetch, home, hashOf: sorted, tmp, log: (s: string) => void said.push(s), sleep: async () => undefined } as never) as Promise<number>;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'crow-recover-'));
     cf = new Cloudflare();
@@ -167,8 +179,76 @@ describe('recover.mjs against a stand-in for Cloudflare versions', () => {
     expect(await run('code')).toBe(0);
   });
 
+  it('right after a hand rollback, while discovery still names the bad commit, stop takes the live commit from Cloudflare', async () => {
+    cf.live = cf.add({ code: 'bad', commit: BAD }).id;
+    cf.live = id(1);
+    cf.discovery = BAD;
+    expect(await run('live')).toBe(0);
+    expect(said.at(-1)).toBe(GOOD);
+    cf.head = BAD;
+    expect(await run('stop')).toBe(1);
+    expect(said.at(-1)).toContain(`git switch --detach ${GOOD}`);
+    expect(cf.versions.some((v) => v.code !== 'good' && v.key)).toBe(false);
+    cf.head = GOOD;
+    expect(await run('stop')).toBe(0);
+    expect(cf.current).toMatchObject({ code: 'good', commit: GOOD, key: expect.any(String) });
+  });
+
+  it('stop works when World cannot open and discovery fails, with no --anyway', async () => {
+    cf.live = cf.add({ code: 'bad', commit: BAD }).id;
+    cf.live = id(1);
+    cf.discovery = 500;
+    expect(await run('stop')).toBe(0);
+    expect(cf.current).toMatchObject({ code: 'good', key: expect.any(String) });
+  });
+
+  it('start checks the open deals again against the live code, as they are after a restore', async () => {
+    await run('stop');
+    expect(await run('code')).toBe(0);
+    cf.stored = { meta: META, guard: GUARD(OLD_POLICY) };
+    expect(await run('start')).toBe(1);
+    expect(said.at(-1)).toMatch(new RegExp(`^The live code, commit ${GOOD.slice(0, 7)}, could not judge open deals that our judges accepted, so the service stays stopped:\\n {2}0xdeal Delivered: this code does not carry screen-retired-0`));
+    expect(cf.current.key).toBeDefined();
+    cf.stored = { meta: META, guard: GUARD(CURRENT_POLICY) };
+    expect(await run('start')).toBe(0);
+  });
+
+  it('start refuses when it cannot read kept-policies.json at the live commit', async () => {
+    await run('stop');
+    cf.versions.at(-1)!.commit = 'c'.repeat(40);
+    expect(await run('start')).toBe(1);
+    expect(said.at(-1)).toMatch(/cannot read kept-policies\.json at the live commit c{40}/);
+    expect(await run('start', '--anyway')).toBe(0);
+  });
+
+  it('stop and code refuse a tree whose tracked files differ from the commit, and upload nothing', async () => {
+    cf.live = cf.add({ code: 'bad', commit: BAD }).id;
+    cf.live = id(1);
+    cf.dirty = ' M apps/demo-cloud/src/world.ts\n';
+    const before = cf.versions.length;
+    expect(await run('stop')).toBe(1);
+    expect(said.at(-1)).toMatch(/^Tracked files differ from the checked-out commit[^]*apps\/demo-cloud\/src\/world\.ts/);
+    expect(cf.versions).toHaveLength(before);
+    cf.dirty = '';
+    await run('stop');
+    cf.dirty = ' M x\n';
+    expect(await run('code')).toBe(1);
+    expect(said.at(-1)).toMatch(/^Tracked files differ/);
+  });
+
+  it('a key file a crash left in the temporary folder is deleted at the next upload', async () => {
+    const left = join(tmp, 'crow-recovery-left');
+    mkdirSync(left);
+    writeFileSync(join(left, 'secrets.json'), '{}', { mode: 0o600 });
+    cf.live = cf.add({ code: 'bad', commit: BAD }).id;
+    cf.live = id(1);
+    expect(await run('stop')).toBe(0);
+    expect(readdirSync(tmp).filter((f) => f.startsWith('crow-recovery-'))).toEqual([]);
+  });
+
   it('code refuses when the stopped service cannot list its open deals', async () => {
     await run('stop');
+    cf.stored = { meta: META };
     expect(await run('code')).toBe(1);
     expect(said.at(-1)).toMatch(/cannot list its open deals/);
   });

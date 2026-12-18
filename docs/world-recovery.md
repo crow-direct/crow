@@ -43,10 +43,10 @@ gh workflow disable deploy.yml
 gh run list --workflow deploy.yml --limit 5
 ```
 
-2. **If a rollback came first,** by hand or by the deploy script, check out the commit that is live now: discovery names it as `demo.build.commit`. `stop` then uploads that same code together with the key, in one step. It never puts the rolled-back code live again, and it refuses another checkout:
+2. **If a rollback came first,** by hand or by the deploy script, check out the commit that is live now. Ask Cloudflare, not the service: right after a rollback World still names the old commit for up to 60 s, or 300 s after a rollback without the flag. `stop` then uploads that same code together with the key, in one step. It never puts the rolled-back code live again, and it refuses another checkout or a tree with uncommitted changes:
 
 ```bash
-git switch --detach $(curl -s https://api.crow.direct/.well-known/holdback.json | jq -r .demo.build.commit) && pnpm install && pnpm build
+git switch --detach $(node apps/demo-cloud/scripts/recover.mjs live) && pnpm install && pnpm build
 ```
 
 3. Stop the service. The command refuses while a deploy runs:
@@ -55,7 +55,7 @@ git switch --detach $(curl -s https://api.crow.direct/.well-known/holdback.json 
 node apps/demo-cloud/scripts/recover.mjs stop
 ```
 
-Both operators now answer 503 with "Stopped for recovery". No judge, timeout or deletion runs. The command sets the Worker secret `RECOVERY_KEY` and keeps a copy in your home folder, readable only by you. Work on from the same machine.
+Both operators now answer 503 with "Stopped for recovery". No judge, timeout or deletion runs. The command sets the Worker secret `RECOVERY_KEY` and keeps a copy in your home folder, readable only by you. After a rollback it passes the key to Wrangler in a temporary file, readable only by you; if the command is cut off, the next run deletes that file. Work on from the same machine.
 
 **Never roll back while the service is stopped.** Each Worker version carries its own secrets, so a rollback goes to a version without `RECOVERY_KEY`, and the service starts on the damaged data, within 60 s.
 
@@ -125,7 +125,7 @@ The second object guards against one fault: World's own data going back to an ea
 node apps/demo-cloud/scripts/recover.mjs start
 ```
 
-It refuses when the stored data is gone, is a simulation or cannot be read, and when the bad code may still be there.
+It refuses when the stored data is gone, is a simulation or cannot be read, and when the bad code may still be there. It also checks again that the code live now can judge every open deal our judges accepted, as they are after the restore: `code` ran before the restore, and after a total loss it saw no deals at all.
 
 The sync then reads the chain from the restored moment. Measured on the public RPC nodes: 0.1 s for 1 day, 17 s for 7 days, 203 s for 25 days. Wait 5 minutes, then run step 1's command again and check that:
 
