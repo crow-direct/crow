@@ -113,7 +113,7 @@ node apps/demo-cloud/scripts/recover.mjs look
 
 ### 5. Start and check
 
-**What the restore carries over.** Before the restart, the `restore` step hands the judges' deal keys, their kept verdicts and records, held rejects and the signed deletion records to a second object of the same class, inside Cloudflare. `start` puts back each of those rows that the restored data lacks, and keeps any the restored data already holds, so the judges never judge an attempt twice and no deletion comes undone. A restore without the recovery path, or a total loss, carries nothing.
+**What the restore carries over.** Before the restart, the `restore` step hands the judges' deal keys, their kept verdicts and records, held rejects, the signed deletion records and the signed verdicts of `/v1/verdicts` to a second object of the same class, inside Cloudflare. `start` puts back each of those rows that the restored data lacks, and keeps any the restored data already holds, so the judges never judge an attempt twice and no deletion comes undone. A restore without the recovery path, or a total loss, carries nothing.
 
 The second object guards against one fault: World's own data going back to an earlier moment. It does not guard against losing the Cloudflare account, or both objects at once. A copy outside Cloudflare is Rafa's decision, together with the copy of World's secret. The carried rows follow the same rules as World's own:
 
@@ -199,6 +199,8 @@ The chain is ahead of the restored data. Measured:
 - **No step is sent twice and nobody is paid twice.** The relayer's transaction count and the seller's balance did not move.
 - **No transaction number is used twice.** The relayer asks the chain for its next number. A transaction that was in flight at the restored moment is found by its stored row.
 - **A signed deletion stays.** The restore carries the deletion records over, and World prunes those deals' terms when it opens, before it serves anything (measured).
+- **A released deal's work reaches the buyer.** The restored data may lack a delivery that the chain holds. The deal's notice then asks the seller to post the same signed delivery and its ciphertext again, and the buyer opens the exact work, whether the deal is delivered or already released (measured, crow#1373). The seller's own agent posts it again; the operators cannot, since they keep no copy beyond the restore.
+- **A signed verdict stays readable.** A verdict of `/v1/verdicts` posted after the restored moment comes back with the carry, so both parties read the same one and no judge runs again. A verdict key erased after `workBy` stays erased (measured, crow#1374).
 - **A verdict is not made twice.** The judges' kept verdicts and records are carried over, so a held reject keeps its one record (measured).
 - **A correct delivery is never rejected for a lost key.** The judge's deal keys are carried over. A judge that lost one anyway signs nothing and raises an alert (measured).
 

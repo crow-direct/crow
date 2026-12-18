@@ -28,7 +28,7 @@ export interface Carry {
   drop(): Promise<void>;
 }
 
-export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'ehr:', 'eh'] as const;
+export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'vd:', 'vo:', 'ehr:', 'eh'] as const;
 
 export interface EventsIssued {
   next: number;
@@ -51,11 +51,36 @@ export async function carriedRows(storage: WorldStorage, now: () => number = Dat
 
 const decidedAt = (v: unknown): number => Date.parse(String((v as { decidedAt?: unknown } | null)?.decidedAt ?? ''));
 
+interface VerdictRow {
+  secret?: unknown;
+  decided: unknown[];
+}
+
+function mergeVerdict(here: VerdictRow | undefined, carried: VerdictRow): VerdictRow {
+  if (!here) return carried;
+  const kept = (carried.decided?.length ?? 0) > (here.decided?.length ?? 0) ? carried : here;
+  if (here.secret !== undefined && carried.secret !== undefined) return kept;
+  const { secret: _erased, ...rest } = kept; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return rest as VerdictRow;
+}
+
 export async function carryBack(storage: WorldStorage, rows: readonly Row[]): Promise<number> {
   const out: Record<string, unknown> = {};
   const deleted = new Set([...rows.map(([k]) => k), ...(await storage.list({ prefix: 'dl:' })).keys()].filter((k) => k.startsWith('dl:')).map((k) => k.slice(3)));
+  const verdicts = new Map<string, VerdictRow>();
   for (const [k, v] of rows) {
-    if (!CARRIED.some((p) => k.startsWith(p))) continue;
+    if (!k.startsWith('vd:')) continue;
+    const here = await storage.get<VerdictRow>(k);
+    const kept = mergeVerdict(here, v as VerdictRow);
+    verdicts.set(k.slice(3), kept);
+    if (JSON.stringify(kept) !== JSON.stringify(here)) out[k] = kept;
+  }
+  for (const [k, v] of rows) {
+    if (!CARRIED.some((p) => k.startsWith(p)) || k.startsWith('vd:')) continue;
+    if (k.startsWith('vo:')) {
+      if (verdicts.get(k.slice(3))?.secret && (await storage.get(k)) === undefined) out[k] = v;
+      continue;
+    }
     const deal = dealOf(k);
     if (deal !== undefined && deleted.has(deal)) continue;
     const here = await storage.get(k);
@@ -64,6 +89,8 @@ export async function carryBack(storage: WorldStorage, rows: readonly Row[]): Pr
   }
   const keys = Object.keys(out);
   for (let i = 0; i < keys.length; i += 100) await storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
+  const erased = [...verdicts].filter(([, v]) => v.secret === undefined).map(([id]) => `vo:${id}`);
+  for (let i = 0; i < erased.length; i += 100) await storage.delete(erased.slice(i, i + 100));
   return keys.length;
 }
 

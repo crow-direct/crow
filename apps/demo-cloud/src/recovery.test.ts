@@ -3,6 +3,7 @@ import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { MemoryStorage } from './storage.js';
+import { carryBack } from './recovery.js';
 import worker, { World, type Env } from './worker.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -201,6 +202,21 @@ describe('stopping the service and restoring its stored data', () => {
     await ask({ action: 'carry' });
     expect(await s.storage.get('dk:judge|0x10')).toBeUndefined();
     expect((await s.carry.list({ prefix: '' })).size).toBe(0);
+  });
+
+  it('a carried verdict keeps the most decided work, and a verdict secret erased on either side stays erased', async () => {
+    const storage = new MemoryStorage();
+    await storage.put({ 'vd:0x01': { decided: [], secret: { secretKey: '0x05' } }, 'vo:0x01': '2026-12-18T10:00:00Z', 'vd:0x02': { decided: ['old'], secret: { secretKey: '0x06' } }, 'vo:0x02': '2026-12-18T10:00:00Z' });
+    await carryBack(storage, [
+      ['vd:0x01', { decided: ['judged'] }],
+      ['vd:0x02', { decided: [], secret: { secretKey: '0x06' } }],
+      ['vd:0x03', { decided: [], secret: { secretKey: '0x07' } }],
+      ['vo:0x03', '2026-12-18T11:00:00Z'],
+    ]);
+    expect([await storage.get('vd:0x01'), await storage.get('vo:0x01')]).toEqual([{ decided: ['judged'] }, undefined]);
+    expect(await storage.get('vd:0x02')).toEqual({ decided: ['old'], secret: { secretKey: '0x06' } });
+    expect(await storage.get('vd:0x03')).toEqual({ decided: [], secret: { secretKey: '0x07' } });
+    expect(await storage.get('vo:0x03')).toBe('2026-12-18T11:00:00Z');
   });
 
   it('the carry object answers only with the key, like every recovery action', async () => {

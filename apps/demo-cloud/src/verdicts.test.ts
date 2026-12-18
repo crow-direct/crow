@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { checkExchange } from '../../../tests/contract/openapi-check.ts';
 import { draftTerms, fileFor, judgeOf, postTerms, postWork, readVerdicts, Refused, Side, signTermsAs, waitForVerdict, type Send } from '../../../examples/signed-verdict.ts';
 import { MemoryStorage, PublicWorld, type PublicWorldOptions } from './index.js';
+import { carriedRows, carryBack } from './recovery.js';
 import type { JudgeProvider } from './judges.js';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -62,6 +63,33 @@ describe('signed verdicts on the demo world (ADR-0074)', () => {
     expect(kept).not.toContain('CANARY');
     expect((await first.storage.get<VerdictRow>(`vd:${receipt.termsId}`))?.secret).toBeUndefined();
     expect([...(await first.storage.list({ prefix: 'vo:' }))]).toEqual([]);
+  });
+
+  it('crow#1374: World restored to before the terms were posted; a bare restore loses the verdict, and through the recovery path both parties read the one verdict with no judge called again', async () => {
+    const copy = async (from: MemoryStorage) => {
+      const to = new MemoryStorage();
+      for (const [k, v] of await from.list({ prefix: '' })) await to.put({ [k]: structuredClone(v) });
+      return to;
+    };
+    const l = live();
+    const first = await open({ judgeProvider: l.provider });
+    await judgeOf(first.from(0));
+    const point = await copy(first.storage);
+    const a = await agreed(first.from(0), RUBRIC);
+    const { file, receipt } = await judge(first.from(0), a, 'CANARY-REPORT');
+    const calls = l.calls.length;
+
+    const bare = await open({ storage: await copy(point), judgeProvider: l.provider });
+    expect(await refusal(readVerdicts(bare.from(1), a.buyer, receipt.termsId, Date.now()))).toMatch(/^404 /);
+
+    const restored = await copy(point);
+    expect(await carryBack(restored, await carriedRows(first.storage))).toBeGreaterThan(0);
+    const after = await open({ storage: restored, judgeProvider: l.provider });
+    for (const side of [a.buyer, a.seller]) expect((await readVerdicts(after.from(1), side, receipt.termsId, Date.now())).verdicts).toHaveLength(1);
+    expect((await judge(after.from(0), a, 'CANARY-REPORT')).file).toEqual(file);
+    expect(l.calls).toHaveLength(calls);
+    expect((await restored.get<VerdictRow>(`vd:${receipt.termsId}`))?.secret).toBeUndefined();
+    expect([...(await restored.list({ prefix: 'vo:' }))]).toEqual([]);
   });
 
   it('spends only its own daily limit, refuses a panel that may not fit, and gives the attempt back', async () => {
