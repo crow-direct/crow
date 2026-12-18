@@ -10,15 +10,11 @@
     {"case": "rpc.slow-2s", "ticket": "crow#1375", "owner": "buyer", "says": "Released, but no receipt: the record read stops at 30 s"},
     {"case": "lost-reply.buyer.fund.client-3", "ticket": "crow#1378", "owner": "buyer", "says": "Released and the seller paid; both resume forms return no work"},
     {"case": "crash.buyer.fund-reply", "ticket": "crow#1378", "owner": "buyer", "says": "Released and the seller paid; both resume forms return no work"},
-    {"case": "lost-reply.verdict.send", "ticket": "crow#1366", "owner": "verdict", "says": "exit 2, fetch failed, no recovery command printed"},
-    {"case": "lost-reply.verdict.terms", "ticket": "crow#1366", "owner": "verdict", "says": "exit 2, fetch failed, no recovery command printed"},
-    {"case": "quota.verdict.reset", "ticket": "crow#1366", "owner": "verdict", "says": "429 with no send command to run after the reset"},
     {"case": "relay.stalled-60s", "ticket": "crow#1371", "owner": "buyer", "says": "agree answers 500 during the stall, buy.mjs exits; the rerun is refused by the faucet for 1 h"},
     {"case": "chain.replaced-block", "ticket": "crow#1386", "owner": "operators", "says": "once the operators show Held, the funding block is replaced: the chain has no deal, operator 1 still says Held; nothing resends"},
     {"case": "restore.corrupted-snapshot", "ticket": "crow#1387", "owner": "operators", "says": "World will not open from the snapshot: a raw TypeError, every deal stops"},
     {"case": "restore.deleted-terms", "ticket": "crow#1336", "owner": "operators", "says": "a second deletion record is signed after the restore"},
-    {"case": "verdict.inconclusive", "ticket": "crow#1366", "owner": "verdict", "says": "NOT SETTLED, but no next command printed"},
-    {"case": "verdict.timeout", "ticket": "crow#1366", "owner": "verdict", "says": "prints read <terms file>, a placeholder, not the file's name"},
+    {"case": "verdict.inconclusive", "ticket": "crow#1366", "owner": "verdict", "says": "NOT SETTLED, but it prints only a check command with <the file>, no read or send command for the next step"},
     {"case": "notice.stuck-job", "ticket": "crow#1396", "owner": "seller", "says": "no alert reaches the seller's callback for a job that never finishes"},
     {"case": "restore.bare.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the buyer cannot open the work: the delivery record has no ciphertext address"}
   ]

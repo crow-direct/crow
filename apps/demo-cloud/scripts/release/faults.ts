@@ -147,7 +147,7 @@ const PRINTED = /node verdict\.mjs (read|send) terms\.json \S+( --yes)?/;
 
 async function recoverAsPrinted(cc: VerdictContext, r: { code: number | string; out: string }, before?: () => void): Promise<{ code: number | string; out: string; problems: string[]; recovered: string[] }> {
   if (r.code === 0) return { ...r, problems: [], recovered: [] };
-  const printed = PRINTED.exec(r.out);
+  const printed = /To go on:\s*\n\s*(node verdict\.mjs (read|send) terms\.json \S+( --yes)?)/.exec(r.out)?.slice(1) ?? PRINTED.exec(r.out);
   const problems = printed ? [] : [`verdict.mjs exited ${r.code} and printed no recovery command: "${r.out.trim().split('\n').at(-1)!.slice(0, 200)}"`];
   const args = printed ? printed[0].split(/\s+/).slice(2) : ['send', 'terms.json', 'work.md', '--yes'];
   before?.();
