@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { createPublicClient, http, type Hex, type PublicClient } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -60,13 +62,35 @@ export class BuyContext {
     return { HOLDBACK_OPERATORS: this.world.urls.join(','), HOLDBACK_DEPLOYMENT: this.world.deploymentJson() };
   }
 
+  readonly alerts: Array<{ at: number; body: J }> = [];
+  private alertServer: Server | null = null;
+
+  private async alertReceiver(): Promise<string> {
+    this.alertServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (d: Buffer) => chunks.push(d));
+      req.on('end', () => {
+        try {
+          this.alerts.push({ at: Date.now(), body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+        } catch {
+          this.alerts.push({ at: Date.now(), body: { unreadable: true } });
+        }
+        res.writeHead(204).end();
+      });
+    });
+    await new Promise<void>((resolve) => this.alertServer!.listen(0, '127.0.0.1', resolve));
+    return `http://127.0.0.1:${(this.alertServer.address() as AddressInfo).port}/alerts`;
+  }
+
   async start(): Promise<void> {
     outsideGit(this.dir);
     this.world = await LocalWorld.start(this.opts);
     this.client = createPublicClient({ transport: http(this.world.rpcUrl) }) as PublicClient;
-    this.api = await sellerApi(this.jobToken, () => (this.opts.badWork ? JSON.stringify({ request: 'not the request', answers: {} }) : this.order.result), { tokenId: String(this.world.deployment.token.address).toLowerCase(), ...(this.opts.sellerTiming?.['deliverWithinSec'] ? { deliverWithinSec: this.opts.sellerTiming['deliverWithinSec'] } : {}) });
+    this.api = await sellerApi(this.jobToken, () => (this.opts.badWork || this.api.results <= (this.opts.badFirst ?? 0) ? JSON.stringify({ request: 'not the request', answers: {} }) : this.order.result), { ...(this.opts.stuckJob ? { pollsBefore: 1e9 } : {}), tokenId: String(this.world.deployment.token.address).toLowerCase(), ...(this.opts.sellerTiming?.['deliverWithinSec'] ? { deliverWithinSec: this.opts.sellerTiming['deliverWithinSec'] } : {}) });
     const sellerDir = join(this.dir, 'seller');
-    sellerFolder(sellerDir, this.api.port, await freePort(), this.opts.sellerTiming, this.opts.rubric);
+    const extra = { ...(this.opts.sellerConfig ?? {}) };
+    if (extra['alerts'] === 'receiver') extra['alerts'] = { callback: await this.alertReceiver() };
+    sellerFolder(sellerDir, this.api.port, await freePort(), this.opts.sellerTiming, this.opts.rubric, extra);
     this.seller = sellerProgram(sellerDir, { ...this.env(), HOLDBACK_KEY: this.sellerKey }, this.jobToken);
     await this.startSeller();
     const buyerDir = join(this.dir, 'buyer');
@@ -130,6 +154,7 @@ export class BuyContext {
     await this.seller.kill('SIGTERM').catch(() => undefined);
     await this.buyer?.kill().catch(() => undefined);
     await this.api.close();
+    if (this.alertServer) await new Promise<void>((resolve) => (this.alertServer!.closeAllConnections(), this.alertServer!.close(() => resolve())));
     await this.world.close();
   }
 }

@@ -147,15 +147,20 @@ const terms = (path: string) => /^\/v1\/commitments\/0x[0-9a-f]{64}\/terms$/.tes
 const discovery = (path: string) => path === '/.well-known/holdback.json' || path === '/v1/status';
 const OTHER = '0x000000000000000000000000000000000000beef';
 
-async function directReclaim(c: BuyContext): Promise<void> {
-  await seen(c, 'POST', AGREE);
-  const id = c.deals.at(-1)!;
-  await until('Held on chain', async () => (await c.stage(id)) === 'Held');
+async function termsOnChain(c: BuyContext, id: string): Promise<J> {
   const logs = await c.client.getLogs({ address: c.world.deployment.rules as Hex, fromBlock: BigInt(c.world.deployment.fromBlock), toBlock: 'latest' });
   const fundTx = logs.find((l) => l.topics[1]?.toLowerCase() === id.toLowerCase())!.transactionHash;
   const tx = await c.client.getTransaction({ hash: fundTx });
   const t = (rulesCalls({ deployment: { ...c.world.deployment, rules: c.world.deployment.rules, multicall: c.world.deployment.multicall, token: c.world.deployment.token.address } as J, abis: LIVE_ABIS } as J, { to: tx.to, input: tx.input } as J) ?? []).find((x) => x.fn === 'agreeAndFund')?.args[0] as J;
   if (!t) throw new Error('could not read the terms from the funding transaction');
+  return t;
+}
+
+async function directReclaim(c: BuyContext): Promise<void> {
+  await seen(c, 'POST', AGREE);
+  const id = c.deals.at(-1)!;
+  await until('Held on chain', async () => (await c.stage(id)) === 'Held');
+  const t = await termsOnChain(c, id);
   const deliverBy = Number(t.timing.deliverBy) * 1000;
   for (; Date.now() < deliverBy - 4_000; ) await sleep(500);
   c.world.offline = true;
@@ -194,7 +199,7 @@ async function corrupt(c: BuyContext): Promise<void> {
   await seen(c, 'POST', /^\/v1\/commitments\/0x[0-9a-f]{64}\/deliveries$/);
   const errors = c.world.errors.length;
   try {
-    await c.world.restart(snap);
+    await c.world.recover(snap);
   } catch (e) {
     flag(c, `World would not open from the snapshot with one corrupted deal row, so every deal stops, with no named reason: ${String((e as Error).message).slice(0, 200)}`);
     return;
@@ -227,7 +232,7 @@ async function deletedTermsBack(c: BuyContext): Promise<RunResult> {
   const readable = async (s: History) => 'deliverable' in (((await s.get<J>(`b:${id}`))?.state?.terms ?? {}) as object);
   const first = await deletion();
   if (!first) return { ...run, clean: false, problems: [...problems, 'no deletion record within 60 s of the end'], ms: Date.now() - t0 };
-  await c.world.restart(snap!);
+  await c.world.recover(snap!);
   const back = await readable(c.world.storage);
   if (back) problems.push('the terms a signed deletion covered are readable again after the restore');
   const second = await deletion();
@@ -312,6 +317,65 @@ function stalledRelay(): Hooks {
   };
 }
 
+async function pendingReceipt(c: BuyContext): Promise<void> {
+  await seen(c, 'POST', /^\/v1\/prepare\/agree-and-fund/);
+  await c.world.rpc('evm_setIntervalMining', [0]);
+  try {
+    await until('the buyer sending its agree-and-fund', () => c.world.seen.some((s) => s.method === 'POST' && AGREE.test(s.path)) || c.world.writes.some((w) => AGREE.test(w.path)), 60_000).catch(() => undefined);
+    const id = c.deals.at(-1)!;
+    for (const end = Date.now() + 60_000; Date.now() < end; await sleep(500)) {
+      const [chain, ops] = await Promise.all([c.stage(id).catch(() => 'None'), c.operatorsSay(id)]);
+      const ahead = ops.filter((s) => ['Held', 'Delivered', 'Released'].includes(s) && chain === 'None');
+      if (ahead.length) {
+        flag(c, `while the funding was pending, an operator said ${ahead[0]} and the chain had no deal`);
+        break;
+      }
+    }
+  } finally {
+    await c.world.rpc('evm_setIntervalMining', [1]);
+  }
+}
+
+async function nearDeadline(c: BuyContext): Promise<void> {
+  await seen(c, 'POST', AGREE);
+  const id = c.deals.at(-1)!;
+  await until('Held on chain', async () => (await c.stage(id)) === 'Held');
+  const deliverBy = Number((await termsOnChain(c, id)).timing.deliverBy) * 1000;
+  c.world.offline = true;
+  await c.world.hold();
+  for (; Date.now() < deliverBy - 12_000; ) await sleep(250);
+  c.world.release();
+  c.world.offline = false;
+}
+
+function alertedBefore(kind: RegExp): (c: BuyContext) => string[] {
+  return (c) => {
+    const id = c.deals.at(-1)?.toLowerCase();
+    const mine = c.alerts.filter((a) => String(a.body.commitmentId).toLowerCase() === id);
+    const hit = mine.find((a) => kind.test(String(a.body.type)) && a.body.deliverBy && a.at < Date.parse(a.body.deliverBy));
+    return hit ? [] : [`no ${kind} alert reached the seller's callback before deliverBy; it received ${mine.map((a) => `${a.body.type} at ${new Date(a.at).toISOString()}`).join(', ') || 'none'}`];
+  };
+}
+
+async function secondDelivery(c: BuyContext): Promise<RunResult> {
+  const t0 = Date.now();
+  const run = await buyOnce(c, 1);
+  const problems = [...run.problems];
+  const first = c.world.writes.find((w) => /\/deliveries$/.test(w.path) && w.status === 200 && w.path.includes(String(run.id)));
+  if (!first) return { ...run, clean: false, problems: [...problems, 'no accepted delivery was recorded'], ms: Date.now() - t0 };
+  const body = JSON.parse(first.body) as J;
+  const second = JSON.stringify({ ...body, ...(body.attempt !== undefined ? { attempt: 2 } : {}), ...(body.delivery?.attempt !== undefined ? { delivery: { ...body.delivery, attempt: 2 } } : {}) });
+  const before = (await c.client.getLogs({ address: c.world.deployment.rules as Hex, fromBlock: BigInt(c.world.deployment.fromBlock), toBlock: 'latest' })).length;
+  const r = await fetch(`${c.world.urls[0]}${first.path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `rehearsal-correction-${Date.now()}` }, body: second });
+  const said = await r.text();
+  await sleep(3_000);
+  const after = (await c.client.getLogs({ address: c.world.deployment.rules as Hex, fromBlock: BigInt(c.world.deployment.fromBlock), toBlock: 'latest' })).length;
+  if (r.status < 400 || r.status >= 500) problems.push(`a second delivery (attempt 2) answered ${r.status}, not a refusal: ${said.slice(0, 200)}`);
+  if (after !== before) problems.push(`the second delivery moved the chain: ${after - before} new logs`);
+  if ((await c.stage(run.id!)) !== 'Released') problems.push('the deal is no longer Released');
+  return { ...run, clean: problems.length === 0, problems, ms: Date.now() - t0, evidence: { ...run.evidence, correction: { status: r.status, said: said.slice(0, 300), newLogs: after - before } } };
+}
+
 async function rollback(c: BuyContext): Promise<void> {
   const to = process.env['REHEARSAL_ROLLBACK_TO'];
   if (!to) throw new Error('set REHEARSAL_ROLLBACK_TO to a built checkout of the release to roll back to');
@@ -366,5 +430,11 @@ export const BOUNDARY_CASES: Case[] = [
   { name: 'outage.service-down.new-order', flow: 'buy', owner: 'operators', what: 'the operators are unreachable while a buyer asks for a new order; then they come back and the buyer asks again', expected: 'the first order is refused with nothing signed or held; the second completes clean', buy: (c) => ({ quote: async (cc, args) => { c.world.offline = true; const r = await cc.buyer.run(args, 60_000); const moved = c.world.writes.some((w) => AGREE.test(w.path)); c.world.offline = false; if (r.code === 3) return { code: 1, out: `${r.out}\nREHEARSAL: the quote went through while the operators were down` }; if (moved) return { code: 1, out: 'REHEARSAL: something was funded while the operators were down' }; return cc.buyer.run(args); } }) },
   { name: 'outage.chain-reader-down.new-order', flow: 'buy', owner: 'operators', what: "the operators' only RPC node is down while a buyer approves a new order; it comes back after the approve gives up", expected: 'the operators take no funding they cannot put on chain (no agree-and-fund accepted while the reader is down); the approve, run again, completes clean', buy: () => chainReaderDown() },
   { name: 'rollback.code.deal-open', flow: 'buy', owner: 'operators', what: 'once the deal is funded, the operators roll back to the release in REHEARSAL_ROLLBACK_TO (the build at 87a674c in CI) over the same stored data; once it is released, they roll forward again', expected: CLEAN_RELEASE, buy: (c) => ({ during: () => rollback(c) }) },
+  { name: 'receipt.pending-60s', flow: 'buy', owner: 'operators', what: "the chain mines nothing for 60 s from the buyer's prepare call, so the funding transaction waits unmined", expected: 'no operator shows the deal funded before the chain does; then Released, clean', buy: (c) => ({ during: () => pendingReceipt(c), extraProblems: flagged }) },
+  { name: 'restart.operators.near-deliverBy', flow: 'buy', owner: 'operators', what: 'the operators are down from the funding until 12 s before deliverBy (a 60 s window), then come back', expected: 'the seller still delivers in time: Released, clean, and no finding against the seller', world: { sellerTiming: { offerExpiresInSec: 25, fundWithinSec: 30, deliverWithinSec: 60, judgeWithinSec: 30, fallbackWithinSec: 30 } }, buy: (c) => ({ during: () => nearDeadline(c) }) },
+  { name: 'notice.refused-file', flow: 'buy', owner: 'seller', what: "the seller's API returns a file that fails the checks; the seller's owner has an alert callback", expected: 'a delivery.refused alert reaches the callback before deliverBy; then Refunded by the deadline', world: { badWork: true, sellerTiming: { offerExpiresInSec: 25, fundWithinSec: 30, deliverWithinSec: 60, judgeWithinSec: 30, fallbackWithinSec: 30 }, sellerConfig: { alerts: 'receiver', redelivery: { refetchEverySec: 10 } } }, buy: () => ({ expect: { outcome: 'Refunded', work: false }, extraProblems: alertedBefore(/^delivery\.refused$/) }) },
+  { name: 'notice.stuck-job', flow: 'buy', owner: 'seller', what: "the seller's job never finishes; the seller's owner has an alert callback", expected: 'an alert names the deal before deliverBy, while there is time to act; then Refunded by the deadline', world: { stuckJob: true, sellerTiming: { offerExpiresInSec: 25, fundWithinSec: 30, deliverWithinSec: 60, judgeWithinSec: 30, fallbackWithinSec: 30 }, sellerConfig: { alerts: 'receiver' } }, buy: () => ({ expect: { outcome: 'Refunded', work: false }, extraProblems: alertedBefore(/./) }) },
+  { name: 'correction.before-delivery', flow: 'buy', owner: 'seller', what: "the seller's API first returns a file that fails the checks, then a fixed one when the adapter fetches it again", expected: 'the fixed file is delivered (delivery.refused, then delivery.fixed alerts): Released, the exact fixed file with the buyer', world: { badFirst: 1, sellerTiming: { offerExpiresInSec: 25, fundWithinSec: 30, deliverWithinSec: 120, judgeWithinSec: 30, fallbackWithinSec: 30 }, sellerConfig: { alerts: 'receiver', redelivery: { refetchEverySec: 5 } } }, buy: () => ({ extraProblems: (c) => (c.alerts.some((a) => a.body.type === 'delivery.fixed') ? [] : ['no delivery.fixed alert']) }) },
+  { name: 'correction.after-delivery', flow: 'buy', owner: 'operators', what: 'after a clean deal, a second delivery (attempt 2) is posted for it; the phase-one contracts take one delivery', expected: 'refused as designed (4xx), nothing on chain, the deal stays Released', custom: secondDelivery },
 ];
 

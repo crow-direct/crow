@@ -194,7 +194,10 @@ export interface WorldOptions {
   verdict?: Judges;
   sellerTiming?: Record<string, number>;
   badWork?: boolean;
+  badFirst?: number;
+  stuckJob?: boolean;
   rubric?: boolean;
+  sellerConfig?: Record<string, unknown>;
 }
 
 export class LocalWorld {
@@ -358,6 +361,28 @@ export class LocalWorld {
       this.paused = false;
     }
     await this.ready();
+  }
+
+  restores: Array<'recovery path' | 'bare'> = [];
+
+  async recover(from: History): Promise<'recovery path' | 'bare'> {
+    const mod = (await import(pathToFileURL(join(root, 'apps/demo-cloud/dist/recovery.js')).href).catch(() => null)) as J;
+    if (typeof mod?.carriedRows !== 'function' || typeof mod?.carryBack !== 'function') {
+      await this.restart(from);
+      this.restores.push('bare');
+      return 'bare';
+    }
+    this.paused = true;
+    await this.pass;
+    try {
+      await mod.carryBack(from, await mod.carriedRows(this.storage));
+      await this.open(from);
+    } finally {
+      this.paused = false;
+    }
+    await this.ready();
+    this.restores.push('recovery path');
+    return 'recovery path';
   }
 
   async stopFor(ms: number): Promise<void> {

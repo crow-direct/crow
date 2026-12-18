@@ -107,7 +107,7 @@ function operatorRestart(trigger: (c: BuyContext) => Promise<void>, pauseMs = 0)
   };
 }
 
-function restore(at: (c: BuyContext) => Promise<void>, to: (c: BuyContext) => Promise<void>): (c: BuyContext) => Hooks {
+function restore(at: (c: BuyContext) => Promise<void>, to: (c: BuyContext) => Promise<void>, bare = false): (c: BuyContext) => Hooks {
   return (c) => {
     const snapped = within(at(c), 300_000, 'no snapshot point').then(() => c.world.snapshot());
     const reached = snapped.then(() => within(to(c), 300_000, 'no restore point'));
@@ -115,7 +115,7 @@ function restore(at: (c: BuyContext) => Promise<void>, to: (c: BuyContext) => Pr
       during: async () => {
         const snap: History = await snapped;
         await reached;
-        await c.world.restart(snap);
+        await (bare ? c.world.restart(snap) : c.world.recover(snap));
       },
     };
   };
@@ -234,6 +234,7 @@ export const CASES: Case[] = [
   buy('restore.world.offered-to-funded', 'seller', 'World is restored to just after the offer once the deal is funded', restore(offered, heldOnChain)),
   buy('restore.world.funded-to-delivered', 'operators', 'World is restored to just after the funding once the work is delivered', restore(heldOnChain, delivered)),
   buy('restore.world.funded-to-released', 'operators', 'World is restored to just after the funding once the deal is released', restore(heldOnChain, released)),
+  buy('restore.bare.funded-to-delivered', 'operators', "World's data is set back to just after the funding once the work is delivered, and nothing is carried over (the judges' keys and records are lost too)", restore(heldOnChain, delivered, true), { expected: `${CLEAN_RELEASE}; with nothing carried over this is the lost-everything case, kept bare on purpose` }),
   buy('chain.slow-12s', 'operators', 'blocks every 12 s, as on Sepolia', () => ({}), { world: { blockTimeSec: 12 } }),
   buy('rpc.slow-2s', 'operators', 'the only RPC node answers each call 2 s late', () => ({}), { world: { rpc: { delayMs: 2_000 } } }),
   buy('rpc.narrow-ranges.restart', 'operators', 'the only RPC node refuses a log query wider than 5 blocks (-32602, as public nodes do), and the operators are down 30 s after the funding, so they must catch up in narrow ranges', operatorRestart(funded, 30_000), { world: { rpc: { maxLogRange: 5 } } }),
@@ -269,7 +270,7 @@ export const CASES: Case[] = [
     const snap = await c.world.snapshot();
     await verdictPosts(c, 2);
     await sleep(300);
-    await c.world.restart(snap);
+    await c.world.recover(snap);
   })),
   ...BOUNDARY_CASES,
 ];
@@ -293,6 +294,10 @@ export async function runCase(k: Case, keep: boolean, log: (s: string) => void):
       run = await verdictOnce(c as VerdictContext, k.runAs ?? 1, hooks);
     }
     problems.push(...run.problems);
+    if (c.world.restores.length) {
+      run.evidence = { ...(run.evidence ?? {}), restores: c.world.restores };
+      log(`  restored by: ${c.world.restores.join(', ')}`);
+    }
     const refused = c.world.rpcNodes.reduce((a, n) => a + n.refused, 0);
     if ((k.world?.rpc?.maxLogRange || k.world?.rpc?.prunedBelow) && refused === 0) problems.push('the fault never fired: the RPC node refused no request');
     if (refused) log(`  the RPC node refused ${refused} of ${c.world.rpcNodes.reduce((a, n) => a + n.calls, 0)} calls`);

@@ -167,7 +167,7 @@ export async function freePort(): Promise<number> {
 
 export const RUBRIC = { criteria: [{ id: 'answers', description: 'The result answers the request it echoes: the same id and the same digest.', weight: 100, anchors: { '0': 'Neither matches.', '2': 'One matches.', '4': 'Both match.' } }], passThreshold: 300 };
 
-export function sellerFolder(dir: string, apiPort: number, port: number, timing: Record<string, number> = {}, rubric = false): string {
+export function sellerFolder(dir: string, apiPort: number, port: number, timing: Record<string, number> = {}, rubric = false, extra: Record<string, unknown> = {}): string {
   mkdirSync(dir, { recursive: true });
   copyFileSync(join(root, 'site/serve.mjs'), join(dir, 'serve.mjs'));
   const base = `http://127.0.0.1:${apiPort}/`;
@@ -183,6 +183,7 @@ export function sellerFolder(dir: string, apiPort: number, port: number, timing:
     journal: 'seller-adapter.journal.json',
     pollMs: 200,
     redelivery: { refetchEverySec: 60 },
+    ...extra,
   };
   writeFileSync(join(dir, 'seller.json'), JSON.stringify(config, null, 2));
   return join(dir, 'seller.json');
