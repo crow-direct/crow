@@ -223,7 +223,10 @@ describe('stopping the service and restoring its stored data', () => {
     const s = service();
     await start();
     s.deploy({ RECOVERY_KEY: KEY });
-    for (const action of ['carry-keep', 'carry-take', 'carry-drop', 'carry']) expect((await ask({ action, rows: '[]' }, 'cd'.repeat(32))).status).toBe(503);
+    for (const action of ['carry-keep', 'carry-take', 'carry-drop', 'carry', 'restored']) expect((await ask({ action, rows: '[]' }, 'cd'.repeat(32))).status).toBe(503);
+    expect(await s.storage.get('rs')).toBeUndefined();
+    const marked = await ask({ action: 'restored' });
+    expect([marked.status, await s.storage.get('rs')]).toEqual([200, { at: Date.now() }]);
   });
 
   it('look says when the stored data is gone, and makes no new keys', async () => {

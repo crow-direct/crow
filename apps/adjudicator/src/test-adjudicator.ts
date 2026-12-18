@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPruned, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type AnyCommitment, type Commitment, type EscrowState, type Hex32, type HoldbackDomain, type Sha256, type TokenAmount } from '@holdback/core';
+import { isPruned, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type AnyCommitment, type Commitment, type EscrowState, type Hex32, type HoldbackDomain, type Timestamp, type Sha256, type TokenAmount } from '@holdback/core';
 import { fakeProvider, type FakeScript, type JudgeProvider, type LoadedRegistry } from '@holdback/judgment';
 import { keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -87,6 +87,7 @@ export interface TestAdjudicatorOptions {
   drand?: RandomnessSource;
   judgedStore?: JudgedStore;
   dealKeys?: DealKeyStore;
+  lastRestore?: () => Timestamp | undefined;
   files?: AdjudicatorConfig['files'];
 }
 
@@ -168,6 +169,7 @@ export function testAdjudicator(o: TestAdjudicatorOptions): TestAdjudicator {
     ...(o.trustedAdjudicators ? { trustedAdjudicators: o.trustedAdjudicators } : {}),
     ...(o.judgedStore ? { judgedStore: o.judgedStore } : {}),
     ...(o.dealKeys ? { dealKeys: o.dealKeys } : {}),
+    ...(o.lastRestore ? { lastRestore: o.lastRestore } : {}),
     ...(o.files ? { files: o.files } : {}),
   });
   return { address, service, settlement, registration: () => service.registration(), runOnce: () => service.runOnce() };
