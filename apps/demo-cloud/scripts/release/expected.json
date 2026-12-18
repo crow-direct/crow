@@ -1,21 +1,11 @@
 {
   "failures": [
-    {"case": "verdict", "ticket": "crow#1370", "owner": "verdict", "says": "the fifth verdict in a day from one client is refused with 429"},
-    {"case": "lost-reply.buyer.faucet", "ticket": "crow#1371", "owner": "buyer", "says": "buy.mjs approve exits 1 with fetch failed"},
-    {"case": "kill.buyer.prepared", "ticket": "crow#1371", "owner": "buyer", "says": "the second approve is refused by the faucet for an hour"},
-    {"case": "restore.world.offered-to-funded", "ticket": "crow#1372", "owner": "seller", "says": "serve.mjs closes the funded deal as Offered; no job starts"},
-    {"case": "restore.world.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the delivery record has no ciphertext address and the buyer cannot open the work"},
-    {"case": "restore.world.funded-to-released", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the delivery record has no ciphertext address and the buyer cannot open the work"},
-    {"case": "restore.world.verdict", "ticket": "crow#1374", "owner": "operators", "says": "the buyer's read answers 404"},
-    {"case": "rpc.slow-2s", "ticket": "crow#1375", "owner": "buyer", "says": "Released, but no receipt: the record read stops at 30 s"},
-    {"case": "lost-reply.buyer.fund.client-3", "ticket": "crow#1378", "owner": "buyer", "says": "Released and the seller paid; both resume forms return no work"},
-    {"case": "crash.buyer.fund-reply", "ticket": "crow#1378", "owner": "buyer", "says": "Released and the seller paid; both resume forms return no work"},
-    {"case": "relay.stalled-60s", "ticket": "crow#1371", "owner": "buyer", "says": "agree answers 500 during the stall, buy.mjs exits; the rerun is refused by the faucet for 1 h"},
-    {"case": "restore.corrupted-snapshot", "ticket": "crow#1387", "owner": "operators", "says": "World will not open from the snapshot: a raw TypeError, every deal stops"},
-    {"case": "restore.deleted-terms", "ticket": "crow#1336", "owner": "operators", "says": "a second deletion record is signed after the restore"},
-    {"case": "verdict.inconclusive", "ticket": "crow#1366", "owner": "verdict", "says": "NOT SETTLED, but it prints only a check command with <the file>, no read or send command for the next step"},
-    {"case": "notice.stuck-job", "ticket": "crow#1396", "owner": "seller", "says": "no alert reaches the seller's callback for a job that never finishes"},
-    {"case": "restore.bare.funded-to-delivered", "ticket": "crow#1373", "owner": "operators", "says": "Released, but the buyer cannot open the work: the delivery record has no ciphertext address"},
-    {"case": "chain.replaced-block.sepolia-pace", "ticket": "crow#1386", "owner": "operators", "says": "the known risk at Sepolia pace: chain None, operators Held; world-check does not list the deal until crow#1402"}
+    {"case": "verdict", "ticket": "crow#1370", "owner": "verdict", "says": "the fifth verdict of a day from one client is refused (429): the quota Rafa kept (#1370 closed, not planned); a partner's daily volume is agreed with that partner"},
+    {"case": "kill.buyer.prepared", "ticket": "crow#1375", "owner": "buyer", "says": "passes, except under heavy load: the record read passes 30 s and buy.mjs exits 5 with a resume line, by design (#1379); the case does not follow that line yet"},
+    {"case": "rpc.slow-2s", "ticket": "crow#1375", "owner": "buyer", "says": "buy.mjs exits 5 with a resume line when the record is unread after 30 s, by design (#1379); the case does not follow that line yet"},
+    {"case": "relay.stalled-60s", "ticket": "crow#1371", "owner": "buyer", "says": "agree answers 500 while the relay refuses transactions and buy.mjs exits 1; the same approve, run again by a supervisor, completes with one debit"},
+    {"case": "restore.corrupted-snapshot", "ticket": "crow#1387", "owner": "operators", "says": "by design (#1387): World sets the damaged deal aside with a named error and answers 503 for it; the deal comes back only with a restore by hand"},
+    {"case": "restore.world.offered-to-funded", "ticket": "crow#1372", "owner": "seller", "says": "held by Rafa until next week; passes 10 of 10 locally and in CI on main af3dd83f"},
+    {"case": "notice.stuck-job", "ticket": "crow#1396", "owner": "seller", "says": "held by Rafa until next week: the owner gets delivery.deadline_passed after deliverBy, no alert before it"}
   ]
 }
