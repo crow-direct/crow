@@ -126,6 +126,7 @@ body > .ck-foot { margin-top: auto; }
 .ck-dialog-head .ck-icon-btn { position: absolute; top: -6px; right: -12px; }
 .ck-dialog-head .ck-icon { width: 14px; height: 14px; }
 .ck-dialog-lede { margin: 0 0 18px; font-size: var(--size-body); line-height: var(--lead-body); letter-spacing: var(--track-body); color: var(--ink-2); text-wrap: balance; }
+.ck-dialog-lede span { display: inline-block; }
 .ck-dialog .ck-field { margin-bottom: 10px; }
 .ck-dialog .ck-error { margin: -8px 0 8px; }
 .ck-dialog .ck-btn { margin-top: 8px; }

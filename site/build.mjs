@@ -667,18 +667,7 @@ export function render(md) {
 
 export const strip = (md) => md.split('\n').filter((l) => !l.startsWith('%% ')).join('\n');
 
-export const homePrompt = () =>
-  [
-    `Hi! Could you check what crow.direct has for sale and buy me one small thing? Start at ${SITE_URL}llms.txt.`,
-    "It's a test network with play money, so nothing here is real.",
-    "Before you set anything up, tell me what you'd buy and what it costs, and wait for my yes (this message isn't it).",
-    "If you send me a link to approve, keep going while I tap it.",
-  ].join('\n');
-const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
-const footer = () => footerHtml({
-  base: BASE,
-  agents: `<span class="try-line"><button class="copy" id="copy" data-prompt="${esc(homePrompt())}" type="button">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
-});
+const footer = () => footerHtml({ base: BASE });
 export { JOIN_URL };
 export { HOME_CSS, HOME_JS };
 
@@ -734,8 +723,8 @@ ${cardTags({ site: SITE_URL, ...CARDS.home })}
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to the page</a>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Contact', href: '#join-form', attrs: 'id="join-crow" data-join' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
-${homeMain({ base: BASE })}
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: '#join-form', attrs: 'id="join-crow" data-join' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
+${homeMain()}
 ${footer()}
 ${homeClose({ base: BASE })}
 <script src="${BASE}home.js" defer></script>
@@ -827,7 +816,7 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/machined-aluminium-gearbox-housing.webp', 'img/refrigerated-truck-alpine-motorway.webp', 'img/pipetting-robot-microplate-lab.webp', 'img/wind-turbine-inspection-drone.webp', 'img/hooded-crows-flying-blue-sky.webp', 'img/crow-from-noise-stage-1.webp', 'img/crow-from-noise-stage-2.webp', 'img/crow-from-noise-stage-3.webp', 'img/winter-sun-through-fog.webp', 'home-field.js', 'img/sky-desk.webp', 'img/sky-phone.webp', 'img/sky-light-desk.webp', 'img/sky-light-phone.webp', 'img/sky-gaps.webp', 'img/sphere-sky.webp', 'img/crow-digits.webp', 'img/crow-digits-small.webp', 'img/slate.webp', 'img/slate-edge-b.svg', 'img/slate-edge-l.svg', 'img/slate-edge-r.svg', 'img/slate-edge-b-light.svg', 'img/slate-edge-l-light.svg', 'img/slate-edge-r-light.svg', 'img/lens-left.webp', 'img/lens-middle.webp', 'img/lens-right.webp'];
+export const ASSETS = ['crow-mark.svg', 'crow-word.svg', 'og.png', 'img/machined-aluminium-gearbox-housing.webp', 'img/refrigerated-truck-alpine-motorway.webp', 'img/pipetting-robot-microplate-lab.webp', 'img/wind-turbine-inspection-drone.webp', 'img/hooded-crows-flying-blue-sky.webp', 'img/crow-from-noise-stage-1.webp', 'img/crow-from-noise-stage-2.webp', 'img/crow-from-noise-stage-3.webp', 'img/winter-sun-through-fog.webp', 'img/sky-desk.webp', 'img/sky-phone.webp', 'img/sky-gaps.webp', 'img/crow-digits.webp', 'img/crow-digits-small.webp', 'img/lens-left.webp', 'img/lens-middle.webp', 'img/lens-right.webp'];
 export const CARD_SCHEMA = 'card.schema.json';
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {

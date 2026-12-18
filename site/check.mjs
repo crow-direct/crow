@@ -53,19 +53,16 @@ expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-dire
 expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
 {
   const at = (what, re) => expect(re.test(html), `index.html has no ${what} (site/home.mjs, site/build.mjs)`);
-  at('header with the mark, the name, the network label, the agent docs link and Contact', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Contact<\/a>/);
+  at('header with the mark, the name, the network label, the agent docs link and Get in touch', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Get in touch<\/a>/);
   at('hero: the line that says what Crow is, one headline, one sentence and the email box', /<section class="hero">\s*<p class="ck-eyebrow hero-line">[^<]+<\/p>\s*<h1><span>[^<]+<\/span><\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form" method="dialog"[^>]* data-join>[\s\S]*?<\/form>\s*<\/section>/);
-  at('place for the demo', /<section class="demo" id="demo" aria-label="[^"]+"><\/section>/);
-  at('four uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){4}<\/ul>/);
-  at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p class="slide-lead">[^<]+<\/p><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
-  at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
-  expect(HOME_CSS.includes('.mk-steps li:not(.now) .mk-swap { opacity: 0; pointer-events: none; }'), "on a phone the demo's hidden step labels lie over the visible one: they must take no taps (crow-ops-private#190)");
+  at('footer with the agent docs link and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
   expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
+  at('last words over the footer', /<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">[^<]+<\/h2><\/section>\s*<\/main>/);
   expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
   expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
   for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
 }
-expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared contact form and the demo on the page');
+expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared contact form');
 expect(!/%%|CONFIRM/.test(html) && !/^%% /m.test(strip(md)), 'an editor note reached index.html');
 expect(!/127\.0\.0\.1|localhost/.test(md + html), 'a local address is in the site');
 for (const [p, text] of guides) if (!['llms.txt', 'sell.txt'].includes(p)) expect(!/127\.0\.0\.1|localhost/.test(text), `${p} has a local address`);
@@ -179,11 +176,7 @@ expect(!command.includes('npm') && command.startsWith(`mkdir -p crow-try && cd c
 expect(bundle.includes(`viem@${viem} (MIT License`) && bundle.includes(`tweetnacl@${tweetnacl} (public domain`), 'the try.mjs banner names other versions than the lockfile pins');
 const filledTry = sampleTxt.slice(sampleTxt.indexOf('## Try it'));
 const filledStart = sampleTxt.slice(sampleTxt.indexOf('## Start here'), sampleTxt.indexOf('\n## ', sampleTxt.indexOf('## Start here') + 3));
-const span = /<button class="copy" id="copy" data-prompt="([^"]*)"/.exec(html);
-const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-expect(prompt.includes('check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.length <= 400, "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
-expect(!prompt.includes('try.mjs') && !html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
-expect(/\.copied \{[^}]*white-space: pre-wrap;/.test(HOME_CSS), "the .copied fallback must use white-space: pre-wrap, or a hand copy breaks the command's hash check");
+expect(!html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
 expect(!/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/.test(tryIt), '"Try it" asks the agent to fetch try.mjs before the command: each fetch is one more approval');
 expect(tryIt.includes('runs it only if its SHA-256 matches the one in the command') && tryIt.includes('`examples/` of https://github.com/crow-direct/crow') && tryIt.includes('`goal-kit.ts`, `agent.ts` and `verify.ts`'), '"Try it" lost a trust anchor: the SHA-256 pin or the source on GitHub');
 for (const [name, g] of Object.entries(GOALS)) {
@@ -218,13 +211,12 @@ const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adju
 const filledTryIt = filledTry.slice(0, filledTry.indexOf('\n## ', 3));
 for (const f of tryFacts) expect(filledStart.includes(f) || filledTryIt.includes(f), `"Start here" and "Try it" do not say: ${f}`);
 expect(filledTryIt.indexOf('wait for one yes') < filledTryIt.indexOf('```'), '"Try it" must ask for the principal\'s yes before its first command');
-for (const f of ['wait for my yes', "this message isn't it", 'keep going while I tap it', 'play money']) expect(prompt.includes(f), `the home page's prompt does not say: ${f}`);
 {
   const pm = JSON.parse(read('../package.json')).packageManager;
   const named = [...read('sell.txt').matchAll(/pnpm@[0-9.]+/g)].map((m) => m[0]);
   expect(named.length > 0 && named.every((n) => n === pm), `sell.txt names ${named.join(', ') || 'no pnpm@<version>'} for a Node without corepack, not ${pm}, the packageManager in package.json`);
 }
-expect(!/Node 20\b/.test(sampleTxt) && !/Node 20\b/.test(prompt), `llms.txt or the home page's prompt still says Node 20: the goal commands run under the permission flag on Node ${NODE_MIN} or later`);
+expect(!/Node 20\b/.test(sampleTxt), `llms.txt still says Node 20: the goal commands run under the permission flag on Node ${NODE_MIN} or later`);
 for (const line of [command, ...Object.keys(GOALS).map((n) => goalCommand(n))]) expect(line.includes(` node ${NODE_PERMISSION} `), `a goal command runs without ${NODE_PERMISSION}: ${line}`);
 const intake = ref('intake.txt');
 const testSeller = intake.indexOf("## Crow's test seller") < 0 ? '' : intake.slice(intake.indexOf("## Crow's test seller"), intake.indexOf('\n## ', intake.indexOf("## Crow's test seller") + 3));
@@ -331,7 +323,7 @@ for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length)
 
 const LOOK_ROOTS = ['site', 'apps', 'tools', 'examples', 'scripts', 'packages'];
 const DRAWS_A_PAGE = /<style|<!doctype html|^:root|\bbody ?\{|\bcolor: ?['"]?#/im;
-const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-scene.js', 'home-sphere.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-scene.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
 const COPIES = ['../apps/test-agents/src/headers.ts', '../apps/slack-app/src/seller.ts'];
 const PLAIN_ON_PURPOSE = new Map([
   ['brand/tokens.css', 'it holds the values'],
@@ -432,7 +424,7 @@ const faq = (file, h) => {
   expect(listed.length === qas.length && qas.every((q) => listed.includes(q.id)), `site/${file}'s list of questions does not link each answer once`);
   for (const [, hd] of h.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/g)) expect(!/,\s*and\b|, and what|, and who|, and how/i.test(shownText(hd)), `site/${file} has a paired heading ("X, and Y"): ${shownText(hd).trim()}`);
   const header = /<header class="ck-bar">([\s\S]*?)<\/header>/.exec(h)?.[1] ?? '';
-  expect(/<a class="ck-btn[^"]*" href="[^"]*#join-form" data-join>Contact<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Contact button that opens the contact form`);
+  expect(/<a class="ck-btn[^"]*" href="[^"]*#join-form" data-join>Get in touch<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Get in touch button that opens the contact form`);
   expect(!/<main[\s\S]*class="ck-btn"[\s\S]*<\/main>/.test(h), `site/${file} has a filled button in the page body: the call to action sits in the header`);
 };
 expect(typeof trust.PAGES_CSS === 'string' && /\.doc \.ck-title \{[^}]*text-wrap: balance/.test(trust.PAGES_CSS) && /\.doc \.ck-lede \{[^}]*max-width: 65ch[^}]*text-wrap: balance/.test(trust.PAGES_CSS), 'site/pages.css does not balance the pages\' title and lede at a 65-character measure');
