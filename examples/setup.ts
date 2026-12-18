@@ -141,8 +141,8 @@ function status(c: Call): number {
   }
   let open: Array<{ commitmentId: string; stage: string }> = [];
   try {
-    const journal = JSON.parse(readFileSync(join(c.folder, FILES.journal), 'utf8')) as { deals?: Record<string, { stage?: string; outcome?: string }> };
-    open = Object.entries(journal.deals ?? {}).filter(([, d]) => OPEN_STAGES.includes(String(d.stage)) || (d.stage === 'delivered' && d.outcome === undefined)).map(([id, d]) => ({ commitmentId: plain(id, 80), stage: plain(d.stage, 40) }));
+    const journal = JSON.parse(readFileSync(join(c.folder, FILES.journal), 'utf8')) as { deals?: Record<string, { stage?: string }> };
+    open = Object.entries(journal.deals ?? {}).filter(([, d]) => OPEN_STAGES.includes(String(d.stage))).map(([id, d]) => ({ commitmentId: plain(id, 80), stage: plain(d.stage, 40) }));
   } catch {
   }
   const deal = (d: FirstDeal | undefined) => (d === undefined ? null : Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'journalBefore').map(([k, v]) => [k, plain(v, 300)])));
