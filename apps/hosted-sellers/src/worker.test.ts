@@ -270,6 +270,19 @@ describe('the hosted seller\'s journal store (T-435)', () => {
     expect(await journalStore(new FakeStorage(), () => {}).load()).toBeUndefined();
   });
 
+  it('stores an entry again after a write that failed', async () => {
+    const storage = new FakeStorage(), put = storage.put.bind(storage), tick = () => new Promise((r) => setTimeout(r, 0)), said: string[] = [];
+    const journal: J = { deals: { '0x1': { id: '0x1', stage: 'offered' } }, quotes: {} }, store = journalStore(storage, (l) => void said.push(l));
+    storage.put = async () => Promise.reject(new Error('storage is away'));
+    store.save(journal);
+    await tick();
+    expect(said.join()).toContain('storage is away');
+    storage.put = put;
+    store.save(journal);
+    await tick();
+    expect(await journalStore(storage, () => {}).load()).toEqual(journal);
+  });
+
   it('keeps one entry per inbox request, loads them back, and deletes the ones the journal drops (partner B Q15)', async () => {
     const storage = new FakeStorage();
     const tick = () => new Promise((r) => setTimeout(r, 0));

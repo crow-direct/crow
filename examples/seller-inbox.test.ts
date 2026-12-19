@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -153,6 +153,24 @@ describe('the seller tool answers proposals in the request inbox (T-658, ADR-005
     await new Promise((res) => setTimeout(res, 400));
     expect((await offersTo(buyer)).filter((t) => t.nonce === requestId(domain, good))).toHaveLength(1);
     expect(running.deals().filter((d) => d.requestId === requestId(domain, good))).toHaveLength(1);
+  });
+
+  it('a restart that lost the inbox but kept the deal finds the offer it made, and asks for no second price (partner B Q15)', async () => {
+    const journal = join(mkdtempSync(join(tmpdir(), 'q15-')), 'journal.json');
+    const first = await adapter({ journal });
+    const buyer = buyerAgent('buyer-1'), r = await request(buyer, first.card.seller, first.card.intake.encryptionPublicKey, proposalOf(buyer, '1999000000'));
+    await postAll(r);
+    const id = requestId(await domainOf(), r);
+    const deal = await until('the offer', async () => first.running.deals().find((d) => d.requestId === id));
+    await until('the answer stored', async () => ((JSON.parse(readFileSync(journal, 'utf8')) as J).inbox?.[id]?.outcome === 'offered' ? true : undefined));
+    await first.running.close();
+    const kept = JSON.parse(readFileSync(journal, 'utf8')) as J;
+    delete kept.inbox[id];
+    writeFileSync(journal, JSON.stringify(kept));
+    const second = await adapter({ journal });
+    await until('the request settled again', async () => (second.lines.some((l) => l.includes(id) && l.includes(`has its offer ${deal.id} already`)) ? true : undefined));
+    expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(1);
+    expect(second.lines.join('\n')).not.toContain(`Request ${id} gets no offer`);
   });
 
   it('refuses inbox with a per-deal signing key: the offer must come from the address requests go to', async () => {

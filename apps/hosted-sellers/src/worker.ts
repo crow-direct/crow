@@ -76,7 +76,10 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
       const keys = Object.keys(changed);
       for (let i = 0; i < keys.length; i += PUT_MAX) {
         const part = Object.fromEntries(keys.slice(i, i + PUT_MAX).map((k) => [k, changed[k]]));
-        void storage.put(part).catch((e: Error) => log(`The journal could not be stored: ${e.message}`));
+        void storage.put(part).catch((e: Error) => {
+          for (const [k, v] of Object.entries(part)) if (written.get(k) === JSON.stringify(v)) written.delete(k);
+          log(`The journal could not be stored, and is stored again with the next change: ${e.message}`);
+        });
       }
       const dropped = [...written.keys()].filter((k) => k.startsWith(INBOX) && !Object.hasOwn(journal.inbox ?? {}, k.slice(INBOX.length)));
       for (const k of dropped) written.delete(k);
