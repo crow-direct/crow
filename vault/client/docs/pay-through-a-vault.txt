@@ -1,6 +1,6 @@
 # Paying through a Crest vault (draft, for agents)
 
-State: a draft for test runs on a local chain. Test tokens only. Crest is unreviewed.
+State: a draft for test runs on a local chain. Test tokens only. Crest has had AI security reviews and no outside audit.
 
 Use `vault-buy` where Crow's buy guide says `buy.mjs`: it is the same quote, check and approval, with the vault paying.
 

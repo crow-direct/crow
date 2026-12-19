@@ -1,6 +1,8 @@
 (() => {
   const ghost = document.querySelector('.home .ghost');
-  if (!ghost || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  if (!ghost || calm.matches) return;
+  const rest = () => new Promise((done) => (window.requestIdleCallback ? requestIdleCallback(done, { timeout: 1200 }) : setTimeout(done, 120)));
   const still = ghost.querySelector('.digits'), FRAME = 1000 / 32, SIGNS = '0123456789abcdef', LETTERS = 8200;
   const SWAY = `uniform float time, aspect;
 vec2 sway(vec2 p) { return vec2(.0042 * sin(p.y * 9. + time * .34) + .0022 * sin(p.y * 21. - time * .5), .0062 * sin(p.x * 5. - time * .46) + .0026 * cos(p.x * 16. + time * .38)); }
@@ -105,7 +107,9 @@ void main() { float a = texture(signs, at).a * hue.a; ink = vec4(hue.rgb * a, a)
     return new Float32Array(rows);
   };
   const wake = async () => {
-    await still.decode();
+    if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }));
+    await rest(); await still.decode(); await rest();
+    if (calm.matches) return;
     const sheet = document.createElement('canvas'), gl = sheet.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'low-power' });
     if (!gl) return;
     const aspect = still.naturalWidth / still.naturalHeight, rows = 110, columns = Math.round(rows * aspect);
@@ -127,13 +131,18 @@ void main() { float a = texture(signs, at).a * hue.a; ink = vec4(hue.rgb * a, a)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
     };
-    const threads = build(THREADS, 0), letters = build(LETTER, 1);
+    const threads = build(THREADS, 0);
+    await rest();
+    const letters = build(LETTER, 1);
     const face = document.createElement('canvas'), pen = face.getContext('2d');
     face.width = 64 * SIGNS.length; face.height = 64;
     pen.font = `600 58px ${getComputedStyle(document.documentElement).getPropertyValue('--mono')}`; pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.fillStyle = 'white';
     [...SIGNS].forEach((s, i) => pen.fillText(s, i * 64 + 32, 34));
+    await rest();
+    const cast = scatter(aspect);
+    await rest();
     picture(0, still); picture(1, face);
-    const cast = scatter(aspect), count = cast.length / 12;
+    const count = cast.length / 12;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, cast, gl.STATIC_DRAW);
     const full = gl.createVertexArray(), bare = gl.createVertexArray();
     gl.bindVertexArray(full);
@@ -159,10 +168,11 @@ void main() { float a = texture(signs, at).a * hue.a; ink = vec4(hue.rgb * a, a)
     };
     const go = () => { if (!next && seen && !document.hidden) { last = performance.now(); next = requestAnimationFrame(step); } };
     sheet.className = 'digits flying'; sheet.setAttribute('aria-hidden', 'true');
-    size(); draw(); still.after(sheet); ghost.classList.add('alive');
-    sheet.addEventListener('webglcontextlost', () => { seen = false; ghost.classList.remove('alive'); sheet.remove(); });
-    new ResizeObserver(() => { size(); draw(); }).observe(still);
-    new IntersectionObserver(([e]) => { seen = e.isIntersecting; go(); }).observe(ghost);
+    size(); draw(); sheet.style.transform = still.style.transform; still.after(sheet); ghost.classList.add('alive');
+    const grown = new ResizeObserver(() => { size(); draw(); }), shown = new IntersectionObserver(([e]) => { seen = e.isIntersecting; go(); });
+    const end = () => { seen = false; grown.disconnect(); shown.disconnect(); ghost.classList.remove('alive'); sheet.remove(); };
+    sheet.addEventListener('webglcontextlost', end); calm.addEventListener('change', () => { if (calm.matches) end(); });
+    grown.observe(still); shown.observe(ghost);
     document.addEventListener('visibilitychange', go);
   };
   const near = new IntersectionObserver(([e]) => { if (e.isIntersecting) { near.disconnect(); wake().catch(() => {}); } }, { rootMargin: '900px' });
