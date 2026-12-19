@@ -35,9 +35,19 @@
     if (at !== glint) { glint = at; bar.style.setProperty('--glint', `${at}deg`); }
   });
 
-  const field = $('#join-email'), invite = field.placeholder;
-  field.addEventListener('focus', () => { field.placeholder = 'you@company.com'; });
-  field.addEventListener('blur', () => { if (!field.value) field.placeholder = invite; });
+  const ask = $('.ask'), said = $('#ask-with'), works = said.textContent;
+  let back = 0;
+  $('#ask-copy').addEventListener('click', async () => {
+    const line = $('#ask-text').textContent;
+    let done = true;
+    try { await navigator.clipboard.writeText(line); } catch { done = false; }
+    ask.classList.toggle('copied', done); said.textContent = done ? 'Copied. Paste it into your AI assistant.' : `Not copied. Type it instead: ${line}`;
+    clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, 2600);
+  });
+
+  fetch('/status/operators.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
+    $('.live').classList.toggle('lit', b.operators.length > 1 && b.operators.every((o) => o.state === 'operational'));
+  }).catch(() => {});
 
   if (bends) {
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -93,7 +103,7 @@
     const words = (e) => { const r = document.createRange(); r.selectNodeContents(e); return place(r); };
     const around = (q, find, pad, blur) => $$(q).map(find).filter((r) => r.width).forEach((r) => { clear(r, pad, blur, 1); clear(r, pad, blur, 0.7); });
     around('.hero h1 span, .hero .lede, .close-title', words, 20, 46);
-    around('.hero-line, .signup, .ck-foot-nav, .ck-foot-bar span', place, 12, 34);
+    around('.hero-line, .ask-line, .ask-with, .ck-foot-nav, .ck-foot-bar span', place, 12, 34);
     $$('.ck-bar .ck-brand, .ck-bar .ck-pill, .ck-bar .ck-nav, .ck-bar .ck-btn').forEach((e) => clear(e.getBoundingClientRect(), 12, 26, 1));
     const band = (stops) => {
       const m = canvas(c.width, c.height), z = m.getContext('2d'), g = z.createLinearGradient(0, 0, 0, m.height);

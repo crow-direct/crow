@@ -157,7 +157,10 @@ export function trustFaq(f = trustFacts()) {
         a: `No, not yet. Crow takes on more security work, such as a SOC 2 or ISO 27001 certification, a penetration test and a bug bounty, after testing with its first alpha users.`,
         sources: [policy] },
     ] },
-    { group: 'Reporting a problem', questions: [
+    { group: 'Contact', questions: [
+      { id: 'who-is-behind-crow', q: 'Who is behind Crow?',
+        a: `Crow is built by <a href="https://rafael.fyi">Rafael</a>. <a href="https://crow.direct/#get-in-touch">Send the team a note</a> for more information about the company, founders, and services.`,
+        sources: [['rafael.fyi', 'https://rafael.fyi'], ['crow.direct, Get in touch', 'https://crow.direct/#get-in-touch']] },
       { id: 'contact-crow', q: 'How do I contact Crow?',
         a: `There are multiple ways to contact Crow:`,
         list: [
@@ -194,7 +197,7 @@ const qaHtml = (x) => `<section class="qa" id="${x.id}">
 <p>${x.a}</p>${x.list ? `\n<ul>${x.list.map((i) => `<li>${i}</li>`).join('')}</ul>` : ''}${x.after ? `\n<p>${x.after}</p>` : ''}
 ${sourceLine(x.sources)}
 </section>`;
-const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: `${base}#join-form`, attrs: 'data-join' } });
+const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: `${base}#get-in-touch`, attrs: 'data-join' } });
 
 export const PAGES_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'table', 'notice', 'dialog', 'footer'] }) + `/* the trust and status pages (site/trust.mjs, T-421): light only, one column, the kit's tokens */
 * { box-sizing: border-box; }

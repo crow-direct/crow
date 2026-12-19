@@ -135,7 +135,7 @@ The system prompt tells each agent that everything a tool returns is data, whoev
 `pnpm duet publish <run folder>` writes `site/demo/index.html` from that run's record. `node site/build.mjs` publishes the file at `/demo/`, beside `/visualdemo/`. Crow's site deploys from `main`, so a new page goes live with the next site deploy, on Rafa's word. Swapping in another run, such as Rafa's first live run, is that one command and a pull request.
 
 The published page differs from the local one in two ways:
-- Request early access goes to the home page's own sign-up form (`/#join-form`): no new endpoint, and no new data.
+- Request early access goes to the home page's own contact form (`/#get-in-touch`): no new endpoint, and no new data.
 - Every local path is cut to the run's own part, and every long hex string (deal IDs, addresses) is cut to its ends. The page then names no folder on this machine and carries nothing a secret scanner reads as a key.
 
 The record's secret list has already been applied to everything on the page.

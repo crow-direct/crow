@@ -34,16 +34,16 @@ export const drawerScript = (): string => String.raw`(function () {
   var phone = window.matchMedia('(max-width: 640px)'), head = d.querySelector('.ck-dialog-head'), title = d.querySelector('.ck-dialog-title');
   title.tabIndex = -1;
   var say = function (text) { error.textContent = text; if (text) { email.setAttribute('aria-invalid', 'true'); email.focus(); } else email.removeAttribute('aria-invalid'); };
-  var open = function (e) {
-    e.preventDefault(); e.stopPropagation();
-    opener = e.submitter || e.currentTarget;
-    var typed = e.currentTarget.tagName === 'FORM' ? e.currentTarget.querySelector('input[type=email]').value.trim() : '';
-    if (typed) email.value = typed;
+  var show = function () {
+    if (d.open) return;
     form.hidden = false; done.hidden = true; say(''); msg.textContent = '';
     d.showModal();
     (phone.matches ? title : name).focus(); // a phone's keyboard waits for a tap
   };
-  for (var i = 0; i < opens.length; i++) opens[i].addEventListener(opens[i].tagName === 'FORM' ? 'submit' : 'click', open);
+  var open = function (e) { e.preventDefault(); e.stopPropagation(); opener = e.currentTarget; show(); };
+  var linked = function () { if (/^#(get-in-touch|join-form)$/.test(location.hash)) { show(); requestAnimationFrame(function () { window.scrollTo(0, 0); }); } }; // join-form: the link older pages carry
+  for (var i = 0; i < opens.length; i++) opens[i].addEventListener('click', open);
+  window.addEventListener('hashchange', linked);
   var close = function () { d.close(); };
   d.querySelector('.ck-dialog-close').addEventListener('click', close);
   done.querySelector('button').addEventListener('click', close);
@@ -73,5 +73,6 @@ export const drawerScript = (): string => String.raw`(function () {
       .catch(function () { msg.textContent = 'That didn’t go through. Check your connection and try again.'; })
       .then(function () { send.removeAttribute('aria-busy'); send.disabled = false; send.textContent = 'Send'; });
   });
+  linked();
 })();
 `;

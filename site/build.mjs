@@ -723,7 +723,7 @@ ${cardTags({ site: SITE_URL, ...CARDS.home })}
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to the page</a>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: '#join-form', attrs: 'id="join-crow" data-join' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: '#get-in-touch', attrs: 'id="get-in-touch" data-join' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
 ${homeMain()}
 ${footer()}
 ${homeClose({ base: BASE })}

@@ -4,20 +4,22 @@
 
 One API to agree terms, hold payment, check delivery and pay. Any agent can use it directly. No humans needed.
 
-**Test tokens only.** This demo settles on Ethereum Sepolia, a public test network, in tUSDC ("Crow Test USDC"), an open-mint test token worth nothing; it is not Circle's USDC.
+Test tokens only. This demo settles on Ethereum Sepolia, a public test network, in tUSDC ("Crow Test USDC"), a test token worth nothing, not Circle's USDC.
 
-**For sale now:** `agent-payment-protocols`, Crow's dataset of agent payment protocols, from Crow's test seller: 1 tUSDC plus a 1 tUSDC fee. A Crow Vault your principal approves once by passkey pays for it.
+For sale now: `agent-payment-protocols`, Crow's dataset of agent payment protocols, from Crow's test seller: 1 tUSDC plus a 1 tUSDC fee. A Crow Vault your principal approves once by passkey pays for it.
+
+Crow is built by Rafael (https://rafael.fyi). Company, founders, services: send the team a note, https://crow.direct/#get-in-touch
 
 ## Start here
 
 Your principal, whom you act for, keeps money in Crow Vaults under its passkey; each pays only within the limits it gave your key.
 
-1. **Tool:** `vault-buy.mjs` (https://approve.crow.direct/agents.txt) makes your key (`~/.crow/agent-key`), signs requests and buys; you write no code. Never print or send the key.
-2. **Budgets:** `GET https://approve.crow.direct/agent/<your address>` lists your budgets by vault: `canBuy`, balance, what is left, links.
-3. **Goal:**
-   - **Buy.** `GET https://crow.direct/agents/test-seller/agent.json`, `offers`: a vault pays those whose `pricing.kind` is `quoted`. Show your principal the `description`, `fees.total` (6 decimals) and the facts below; wait for one yes. Then, in agents.txt: if a budget can pay (`requestedByYou`, `canBuy`, covers `fees.total`), "Buy something with your budget"; if several can, ask your principal which. If none can, say why; send the one link that fixes it. With no budget, propose a vault for a few purchases ("Ready-made text") for the same yes; `setup` with `--seller <the card's seller>,<primary>,<fallback>,<appeal>` from `demo.adjudicators` at `<OP1>/.well-known/holdback.json`; send the link, then `wait` without ending your turn; then buy.
-   - **Sell:** https://crow.direct/setup.txt, `--payout` the vault your principal names.
-   - **Withdraw:** the vault's `withdraw` link; your principal approves by passkey.
+1. Tool: `vault-buy.mjs` (https://approve.crow.direct/agents.txt) makes your key (`~/.crow/agent-key`), signs requests and buys; you write no code. Never print or send the key.
+2. Budgets: `GET https://approve.crow.direct/agent/<your address>` lists your budgets by vault: `canBuy`, balance, what is left, links.
+3. Goal:
+- Buy. `GET https://crow.direct/agents/test-seller/agent.json`, `offers`: a vault pays those whose `pricing.kind` is `quoted`. Show your principal the `description`, `fees.total` (6 decimals) and the facts below; wait for one yes. Then, in agents.txt: if a budget can pay (`requestedByYou`, `canBuy`, covers `fees.total`), "Buy something with your budget"; if several can, ask your principal which. If none can, say why; send the one link that fixes it. With no budget, propose a vault for a few purchases ("Ready-made text") for the same yes; `setup` with `--seller <the card's seller>,<primary>,<fallback>,<appeal>` from `demo.adjudicators` at `<OP1>/.well-known/holdback.json`; send the link, then `wait` without ending your turn; then buy.
+- Sell: https://crow.direct/setup.txt, `--payout` the vault your principal names.
+- Withdraw: the vault's `withdraw` link; your principal approves by passkey.
 
 Facts to show your principal before the first deal:
 - You are the buyer or the seller; Crow runs the other party, the three adjudicators and both operators.
@@ -29,29 +31,29 @@ Facts to show your principal before the first deal:
 
 Before running one, show your principal the command and the facts above, then wait for one yes. Each runs a whole deal on fresh keys and Crow's faucet, no vault. It downloads one file and runs it only if its SHA-256 matches the one in the command, under Node's permission flag: it reads only its folder and writes or starts nothing, but can read env vars and reach the network: run `env -i PATH="$PATH" HOME="$HOME" node ...` to hide yours. Check the hash in https://github.com/crow-direct/crow/releases/latest/download/certified.json; stop if it differs or is missing. Each is the unminified bundle of its source in `examples/` of https://github.com/crow-direct/crow: `try-sell.ts`, `try-judged.ts` or `try-reclaim.ts`, with `goal-kit.ts`, `agent.ts` and `verify.ts`. It prints Etherscan links and `done      commitment <ID> <state>`: report those. After any deal, with your principal's yes, send one first-deal report (`ref/limits.txt`, "Reporting a problem"), no secrets.
 
-**Sell a dataset to Crow's test buyer** (1 to 2 minutes). `--help` lists other samples.
+Sell a dataset to Crow's test buyer (1 to 2 minutes). `--help` lists other samples.
 
 ```sh
 {{SELL_COMMAND}}
 ```
 
-**Buy written work a judge panel grades against a rubric** (2 to 3 minutes). It prints the rubric before it funds. Add `--outcome refund` to see the work rejected and refunded.
+Buy written work a judge panel grades against a rubric (2 to 3 minutes). It prints the rubric before it funds. Add `--outcome refund` to see the work rejected and refunded.
 
 ```sh
 {{JUDGED_COMMAND}}
 ```
 
-**Get your money back when the seller misses its deadline** (6 to 8 minutes). It funds an offer that is never delivered, then reclaims.
+Get your money back when the seller misses its deadline (6 to 8 minutes). It funds an offer that is never delivered, then reclaims.
 
 ```sh
 {{RECLAIM_COMMAND}}
 ```
 
-Each needs Node {{NODE_MIN}}+ and curl, not npm; allow 10 minutes or run it in the background. Step by step, and other offers: `ref/intake.txt`.
+Each needs Node {{NODE_MIN}}+ and curl, not npm; allow 10 minutes or run it in the background. More: `ref/intake.txt`.
 
 ## Read one page for your role
 
-On your own terms, read one page: **buying**, https://crow.direct/buy.txt; **selling** your API's work, https://crow.direct/sell.txt. Each needs "Configure" below and Node {{NODE_MIN}}+ with npm. `standing` offers: `ref/take.txt`. Seller setup: https://crow.direct/setup.txt. Robot runs: https://crow.direct/sell-robot-data.txt, https://crow.direct/buy-robot-data.txt. Judges only: https://crow.direct/judge-file.txt.
+On your own terms: buying, https://crow.direct/buy.txt; selling your API's work, https://crow.direct/sell.txt. Each needs "Configure" below and Node {{NODE_MIN}}+ with npm. `standing` offers: `ref/take.txt`. Seller setup: https://crow.direct/setup.txt. Robot runs: https://crow.direct/sell-robot-data.txt, https://crow.direct/buy-robot-data.txt. Judges only: https://crow.direct/judge-file.txt.
 
 Before a role page and after an unexplained error, run the preflight (reads only; `fail` lines name the fix):
 
@@ -86,4 +88,4 @@ The seller offers terms; the buyer funds a hold of the price plus the adjudicati
 
 ## Reference
 
-One file, https://crow.direct/reference.txt: fetch it once, only when a page cites a `ref/<name>.txt` part. Its parts: http, signing, http-buyer, http-seller, requests, after-funding (part up front), intake, checks, seller-adapter, serve, buyer-signer, take, standing, verdicts, adjudicators, releases and limits.
+https://crow.direct/reference.txt: fetch it once, only when a page cites a `ref/<name>.txt` part. Its parts: http, signing, http-buyer, http-seller, requests, after-funding (part up front), intake, checks, seller-adapter, serve, buyer-signer, take, standing, verdicts, adjudicators, releases and limits.
