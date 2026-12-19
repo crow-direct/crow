@@ -325,6 +325,9 @@ importers:
         specifier: ^2.57.13
         version: 2.57.13(typescript@6.0.3)
     devDependencies:
+      '@holdback/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@holdback/demo-cloud':
         specifier: workspace:*
         version: link:../demo-cloud

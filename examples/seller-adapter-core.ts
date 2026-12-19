@@ -1877,6 +1877,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     };
     for (const row of rows) {
       if (closed) break;
+      if (changed) save();
+      changed = false;
       if (typeof row.id === 'string' && settled(seen[row.id])) continue;
       const r = await readRow(row, { domain: inboxDomain!, to: seller.address, now, secretKey: intake!.secretKey });
       if (settled(seen[r.id])) continue;
@@ -1889,6 +1891,13 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         continue;
       }
       const p = r.proposal;
+      const made = Object.values(journal.deals).find((d) => d.requestId === r.id);
+      if (made) {
+        seen[r.id] = { at, outcome: 'offered', commitmentId: made.id, expiresAt: r.expiresAt, from: String(row.request.from).toLowerCase(), proposal: p, price: made.terms.price };
+        changed = true;
+        log(`Request ${r.id} has its offer ${made.id} already.`);
+        continue;
+      }
       if (inbox!.approve === 'manual') {
         try {
           const catalogue = await catalogueFor(p.buyer, p.scope, p.options);
@@ -1907,6 +1916,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
           emit('request.ignored', { requestId: r.id, why });
           if (sellerReason) {
+            save();
             const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
             if (declineSent) seen[r.id] = { ...seen[r.id]!, declineSent };
           }
@@ -1943,6 +1953,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
         emit('request.ignored', { requestId: r.id, why });
         if (sellerReason) {
+          save();
           const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
           if (declineSent) seen[r.id] = { ...seen[r.id]!, declineSent };
         }
