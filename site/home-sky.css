@@ -62,6 +62,5 @@ html:has(.home) { background: var(--night); }
 .home.dusk .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); }
 @media (hover: hover) and (pointer: fine) { .home .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--on-photo) 85%, transparent); } .home.dusk .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--night) 85%, transparent); } }
 .home .ck-bar .ck-bar-in .ck-fold:active { --ck-fill: var(--on-photo); } .home.dusk .ck-bar .ck-bar-in .ck-fold:active { --ck-fill: var(--night); }
-@media (max-width: 600px) { .home .ck-bar-in { gap: 14px; } .home .ck-bar .ck-nav.ck-fold, .home .ck-bar .ck-btn.ck-fold { margin-left: -6px; } }
 @media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ember::before { animation: none; } .lit .light::after { display: none; } }
