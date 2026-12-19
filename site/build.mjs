@@ -688,7 +688,7 @@ ${FAVICON_LINKS}
 <link rel="stylesheet" href="${BASE}home.css">
 </head>
 <body>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']] })}
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs', 'robot']] })}
 <main class="page nf">
 ${sectionHead({ eyebrow: '404', title: 'Page not found', lede: 'The address may be mistyped, or the page has moved.' })}
 ${listRows([
@@ -723,7 +723,7 @@ ${cardTags({ site: SITE_URL, ...CARDS.home })}
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to the page</a>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: '#get-in-touch', attrs: 'data-join', mobileIcon: 'mail' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs', 'robot']], button: { label: 'Get in touch', href: '#get-in-touch', attrs: 'data-join', sign: 'mail' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
 ${homeMain()}
 ${footer()}
 ${homeClose({ base: BASE })}
@@ -747,7 +747,7 @@ ${FAVICON_LINKS}
 <link rel="stylesheet" href="${BASE}pages.css">
 </head>
 <body>
-${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']] })}
+${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs', 'robot']] })}
 <main class="doc">
 ${body}
 </main>

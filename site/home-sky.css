@@ -49,26 +49,19 @@ html:has(.home) { background: var(--night); }
   .ghost { --up: 200px; height: calc(70vw + var(--up)); } .ghost i { top: calc(var(--up) + 41vw); } .ghost .digits, .ghost .ember { left: -30vw; top: calc(var(--up) - 37vw); width: 158vw; }
   .ghost .ember { -webkit-mask-image: url(/img/crow-digits-small.webp); mask-image: url(/img/crow-digits-small.webp); }
 }
-/* the light in the network label: green and breathing only while both operators answer, plain until then */
-.light { position: relative; width: 7px; height: 7px; flex: none; margin-right: 7px; border-radius: 50%; background: var(--live); transition: background-color 400ms ease; } .home.dusk .light { background: var(--live-night); }
-.down .light, .home.dusk .down .light { background: var(--warn); }
+/* the light in the network label: blue marks the test network. It breathes while both operators answer, is grey until then, and turns to the warning colour when one says it is down */
+.light { position: relative; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--ink-3); transition: background-color 400ms ease; } .home.dusk .light { background: color-mix(in srgb, var(--on-photo) 60%, transparent); }
 .lit .light { background: var(--live); } .home.dusk .lit .light { background: var(--live-night); }
+.down .light { background: var(--warn); } .home.dusk .down .light { background: color-mix(in srgb, var(--warn) 55%, var(--on-photo)); }
 .lit .light::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: breathe 3.6s ease-out infinite; }
 @keyframes breathe { 0% { transform: scale(1); opacity: .5; } 65%, 100% { transform: scale(2.6); opacity: 0; } }
-@media (max-width: 600px) { .home .ck-bar-in { gap: 14px; } .home .live { padding: 0 8px; font-size: 11px; } }
-@media (max-width: 430px) { .home .live { padding: 0 7px; font-size: 10.5px; } .home .ck-bar .ck-brand { gap: 7px; } .home .ck-bar .ck-btn { padding-inline: 12px; font-size: 13px; white-space: nowrap; } }
-@media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } .home .ck-bar-in { gap: 8px; } .home .ck-bar .ck-btn { padding-inline: 10px; } }
-@media (max-width: 600px) {
-  .home .ck-bar .live { left: auto; right: calc(var(--gutter) + 40px); transform: translateY(-50%); min-height: 32px; min-width: 32px; justify-content: center; padding: 0 12px; border-radius: var(--radius-field); corner-shape: squircle; font-size: 11px; }
-  .home .ck-bar .live::after { inset: calc(50% - 22px) -4px auto; }
-  .home .ck-bar .ck-bar-in .ck-btn.ck-btn-mi { width: 32px; min-height: 32px; --ck-fill: color-mix(in srgb, var(--on-photo) 55%, transparent); border: var(--hairline) solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: var(--radius-field); box-shadow: none; }
-  .home .ck-bar .ck-btn-mi .ck-icon { width: 18px; height: 18px; }
-  .home .ck-bar .live:not(.open) { padding: 0; }
-  .home .ck-bar .live .light { margin-right: 0; transition: background-color 400ms ease, margin-right var(--time-hover) ease; }
-  .home .ck-bar .live .live-text { display: inline-block; max-width: 0; overflow: hidden; opacity: 0; transition: max-width var(--time-hover) ease, opacity var(--time-hover) ease; }
-  .home .ck-bar .live.open .light { margin-right: 7px; }
-  .home .ck-bar .live.open .live-text { max-width: 12em; opacity: 1; }
-}
-@media (max-width: 600px) and (prefers-reduced-motion: reduce) { .home .ck-bar .live .light, .home .ck-bar .live .live-text { transition: none; } }
-@media (max-width: 600px) { .home.dusk .ck-bar .ck-bar-in .ck-btn.ck-btn-mi { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); } }
+/* status, docs and mail: three frosted squares at the right */
+.home .ck-bar-in { padding-right: 10px; }
+.home .ck-bar .live { order: 1; left: auto; top: auto; transform: none; } .home .ck-bar .ck-nav { order: 2; } .home .ck-bar .ck-btn { order: 3; }
+.home .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--on-photo) 55%, transparent); border-color: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); }
+.home.dusk .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); }
+@media (hover: hover) and (pointer: fine) { .home .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--on-photo) 85%, transparent); } .home.dusk .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--night) 85%, transparent); } }
+.home .ck-bar .ck-bar-in .ck-fold:active { --ck-fill: var(--on-photo); } .home.dusk .ck-bar .ck-bar-in .ck-fold:active { --ck-fill: var(--night); }
+@media (max-width: 600px) { .home .ck-bar-in { gap: 14px; } .home .ck-bar .ck-nav.ck-fold, .home .ck-bar .ck-btn.ck-fold { margin-left: -6px; } }
+@media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ember::before { animation: none; } .lit .light::after { display: none; } }

@@ -197,7 +197,7 @@ const qaHtml = (x) => `<section class="qa" id="${x.id}">
 <p>${x.a}</p>${x.list ? `\n<ul>${x.list.map((i) => `<li>${i}</li>`).join('')}</ul>` : ''}${x.after ? `\n<p>${x.after}</p>` : ''}
 ${sourceLine(x.sources)}
 </section>`;
-const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Get in touch', href: `${base}#get-in-touch`, attrs: 'data-join', mobileIcon: 'mail' } });
+const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs', 'robot']], button: { label: 'Get in touch', href: `${base}#get-in-touch`, attrs: 'data-join', sign: 'mail' } });
 
 export const PAGES_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'table', 'notice', 'dialog', 'footer'] }) + `/* the trust and status pages (site/trust.mjs, T-421): light only, one column, the kit's tokens */
 * { box-sizing: border-box; }

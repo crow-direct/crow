@@ -45,16 +45,16 @@
     clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, done ? 2600 : 12000);
   });
 
-  const state = (up) => { $('.live').classList.toggle('lit', up); $('.live').classList.toggle('down', !up); };
+  const live = $('.live'), tap = matchMedia('(max-width: 600px), (hover: none)');
   fetch('/status/operators.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((b) => {
-    state(b.operators.length > 1 && b.operators.every((o) => o.state === 'operational'));
-  }).catch(() => state(false));
+    const up = b.operators.length > 1 && b.operators.every((o) => o.state === 'operational');
+    live.classList.toggle('lit', up); live.classList.toggle('down', !up);
+  }).catch(() => {});
 
-  const live = $('.live'), small = matchMedia('(max-width: 600px)');
   let shut = 0;
   const fold = () => { clearTimeout(shut); live.classList.remove('open'); };
   live.addEventListener('click', (e) => {
-    if (!small.matches || live.classList.contains('open')) return;
+    if (!tap.matches || live.classList.contains('open')) return;
     e.preventDefault(); live.classList.add('open'); clearTimeout(shut); shut = setTimeout(fold, 5000);
   });
   document.addEventListener('click', (e) => { if (!live.contains(e.target)) fold(); });
