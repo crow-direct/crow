@@ -35,6 +35,6 @@
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 64px; --space-9: 96px; --space-10: 128px;
   --radius-small: 8px; --radius-field: 12px; --radius-box: 16px; --radius-card: 24px; --radius-pill: 999px;
   --hairline: 1px;
-  --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-move: cubic-bezier(.77, 0, .175, 1); --ease-sheet: cubic-bezier(.32, .72, 0, 1);
-  --time-hover: 150ms; --time-press: 160ms; --time-enter: 220ms; --time-sheet: 400ms;
+  --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-move: cubic-bezier(.77, 0, .175, 1); --ease-sheet: cubic-bezier(.32, .72, 0, 1); --ease-soft: cubic-bezier(.4, .1, .3, 1);
+  --time-hover: 150ms; --time-press: 160ms; --time-enter: 220ms; --time-sheet: 400ms; --time-open: 520ms;
   --width: 1240px; --gutter: 20px; }

@@ -8,7 +8,7 @@ A principal's vault holds the money. Each agent, and each agent's short-lived su
 
 Crow Vault knows how to pay; it knows nothing of what it pays for. A module per venue says what a payment is. The first module pays a hold in Holdback, the escrow behind Crow, whose contracts Crow Vault uses unchanged.
 
-**State:** design and first build, on test networks only. No real money. Not audited: unreviewed.
+**State:** design and first build, on test networks only. No real money. AI security reviews only: not audited.
 
 **Deployed on Sepolia, a test network, since 2026-11-26: the vault as the buyer.** The addresses are in `deployments/11155111.json`. Its Holdback module takes only the vault as a deal's buyer (`VAULT_IS_BUYER`) and pays holds in the Holdback rules contract that record names. Nowhere else.
 - **The code:** `main` at `8decee3`. It includes the fixes found after the stable tag `vault-stable-1`: RT-2 and SF-4 (`docs/design.md`, section 20).

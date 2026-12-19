@@ -140,7 +140,7 @@ for (const r of ['/terms', '/recipients', '/events', '/judgment', '/key?recipien
 
 const { PROBLEMS, PROBLEM_BASE } = await import(here('../apps/operator/src/problems.ts'));
 const problems = await problemPages();
-const built = new Map([['index.html', html], ['404.html', read('404.html')], ...['trust.html', 'status.html', 'legal.html', 'design.html'].filter((f) => existsSync(here(f))).map((f) => [f, read(f)]), ...problems]);
+const built = new Map([['index.html', html], ['404.html', read('404.html')], ...['about.html', 'trust.html', 'status.html', 'legal.html', 'design.html'].filter((f) => existsSync(here(f))).map((f) => [f, read(f)]), ...problems]);
 for (const [path, h] of built) {
   expect(/<title>[^<]+<\/title>/.test(h) && ['name="description"', 'property="og:title"', 'property="og:description"', 'property="og:url"', 'property="og:image"', 'name="twitter:card" content="summary_large_image"'].every((t) => h.includes(t)), `${path} lacks its title, description or link-preview card (site/footer.ts)`);
   expect(h.includes('<footer class="ck-foot">') && h.includes('© 2026 Crow · Verifiable Infrastructure for the Machine Economy'), `${path} lacks the site's footer (site/footer.ts)`);
@@ -273,7 +273,7 @@ for (const [p, text] of guides) {
   for (const u of links(text)) {
     if (u.host !== new URL(SITE_URL).host) continue;
     const path = u.pathname.slice(BASE.length);
-    const ok = guides.has(path) || published.has(path) || ['', 'problems/'].includes(path) || problems.has(`${path.replace(/\.html$/, '')}.html`) || /^agents\/test-(seller|buyer)(\/agent\.json)?$/.test(path) || `/${path}` === STATUS_PATH;
+    const ok = guides.has(path) || published.has(path) || ['', 'problems/', 'about.txt'].includes(path) || problems.has(`${path.replace(/\.html$/, '')}.html`) || /^agents\/test-(seller|buyer)(\/agent\.json)?$/.test(path) || `/${path}` === STATUS_PATH;
     expect(ok, `${p} links ${u.href}, which neither the publish build, the test agents nor the site's Worker serve`);
   }
   for (const [, f] of text.matchAll(/`((?:examples|fixtures|spec)\/[A-Za-z0-9_./-]+\.[a-z]+)`/g)) expect(existsSync(here(`../${f}`)), `${p} names ${f}, which is not in the repository`);
@@ -324,7 +324,7 @@ for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length)
 
 const LOOK_ROOTS = ['site', 'apps', 'tools', 'examples', 'scripts', 'packages'];
 const DRAWS_A_PAGE = /<style|<!doctype html|^:root|\bbody ?\{|\bcolor: ?['"]?#/im;
-const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-scene.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-scene.js', 'home-crow.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
 const COPIES = ['../apps/test-agents/src/headers.ts', '../apps/slack-app/src/seller.ts'];
 const PLAIN_ON_PURPOSE = new Map([
   ['brand/tokens.css', 'it holds the values'],
@@ -372,7 +372,7 @@ const SCALE = new Set([...read('brand/tokens.css').matchAll(/--size-[a-z]+: (\d+
 for (const [file, css] of [['site/brand/components.css', read('brand/components.css')], ['site/design.css', design.DESIGN_CSS]]) for (const m of css.matchAll(/font(?:-size)?: (\d+(?:\.\d+)?)px/g)) expect(SCALE.has(m[1]), `${file} sets type at ${m[1]}px, which is not one of the sizes in site/brand/tokens.css`);
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
 {
-  const served = new Set([...published, ...guides.keys(), ...ICON_FILES, ...SHEETS, ...FACES.map(([file]) => `fonts/${file}`), ...built.keys(), 'trust.txt', 'legal.txt', 'status.json']);
+  const served = new Set([...published, ...guides.keys(), ...ICON_FILES, ...SHEETS, ...FACES.map(([file]) => `fonts/${file}`), ...built.keys(), 'about.txt', 'trust.txt', 'legal.txt', 'status.json']);
   const pageOf = (path) => (path === '' || path.endsWith('/') ? `${path}index.html` : `${path}.html`);
   const isServed = (path) => served.has(path) || built.has(pageOf(path)) || `/${path}` === STATUS_PATH || path === '.well-known/security.txt' || /^agents\/test-(seller|buyer)(\/(agent\.json|health))?$/.test(path);
   const own = (u, at) => {
@@ -393,9 +393,9 @@ expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && r
   for (const f of ASSETS) expect(existsSync(here(f)), `ASSETS in site/build.mjs names ${f}, which is not in site/`);
 }
 for (const [path, h] of built) {
-  for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
+  for (const p of ['about', 'trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
 }
-for (const file of ['trust.html', 'status.html', 'legal.html']) expect(built.has(file), `${file} is not among the pages whose card and footer group 5 checks`);
+for (const file of ['about.html', 'trust.html', 'status.html', 'legal.html']) expect(built.has(file), `${file} is not among the pages whose card and footer group 5 checks`);
 const shownText = (h) => {
   let t = h.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>|<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>|<!--[\s\S]*?-->/gi, ' '), before;
   do {
@@ -462,6 +462,13 @@ if (existsSync(here('trust.html'))) {
   const record = JSON.parse(read('../contracts/deployments/sepolia.json'));
   for (const a of [record.escrow, record.rules, record.token.address]) expect(t.includes(`https://sepolia.etherscan.io/address/${a}`), `site/trust.html does not link ${a} from contracts/deployments/sepolia.json`);
 }
+{
+  const about = await import('./about.mjs');
+  expect(read('about.html') === about.aboutPage({ site: SITE_URL, base: BASE }) && read('about.txt') === about.aboutText({ site: SITE_URL }), 'site/about.html or site/about.txt is stale: run node site/build.mjs');
+  const shown = shownText(read('about.html'));
+  for (const w of ['test network', 'doesn’t charge any real money', 'isn’t a registered company yet', 'an outside audit will come before real money', 'Stripe’s test mode', 'Crow runs the judges']) expect(shown.includes(w), `site/about.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Crow holds', 'audited', 'coming soon', 'insured']) expect(!shown.toLowerCase().includes(w.toLowerCase()), `site/about.html says "${w}"`);
+}
 if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   const lh = read('legal.html'), l = shownText(lh), lt = read('legal.txt');
   for (const w of ['test network', 'No real money', 'no terms of service yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
@@ -500,7 +507,7 @@ const secOk = (text, where) => {
 expect(typeof trust.securityTxt === 'function', 'site/trust.mjs exports no securityTxt()');
 if (typeof trust.securityTxt === 'function') secOk(trust.securityTxt(new Date()), 'security.txt as built today');
 if (existsSync(here('../reports/site-out/llms.txt'))) {
-  for (const f of ['trust.html', 'trust.txt', 'status.html', 'status.json', 'legal.html', 'legal.txt', 'pages.css', 'design.html', 'design.css', 'security.txt']) expect(existsSync(here(`../reports/site-out/${f}`)), `reports/site-out/${f} is missing: build with --out again`);
+  for (const f of ['about.html', 'about.txt', 'trust.html', 'trust.txt', 'status.html', 'status.json', 'legal.html', 'legal.txt', 'pages.css', 'design.html', 'design.css', 'security.txt']) expect(existsSync(here(`../reports/site-out/${f}`)), `reports/site-out/${f} is missing: build with --out again`);
   if (existsSync(here('../reports/site-out/security.txt'))) secOk(read('../reports/site-out/security.txt'), 'reports/site-out/security.txt');
 }
 expect(typeof trust.SECURITY_CONTACT === 'string' && read('../SECURITY.md').includes(trust.SECURITY_CONTACT) && read('../SECURITY.md').includes(`${SITE_URL}.well-known/security.txt`), 'SECURITY.md does not name the contact that security.txt names, or does not point to security.txt');

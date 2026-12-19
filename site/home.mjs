@@ -35,6 +35,6 @@ export const homeClose = ({ base }) => `<div class="ghost" aria-hidden="true"><i
 
 export const HOME_LAYOUT = read('./home-layout.css');
 export const HOME_SKY = read('./home-sky.css');
-export const HOME_SCENE = read('./home-scene.js');
+export const HOME_SCENE = read('./home-scene.js') + read('./home-crow.js');
 export const HOME_CSS = kitCss({ parts: ['bar', 'button', 'iconbutton', 'field', 'pill', 'head', 'row', 'footer', 'dialog'] }) + HOME_LAYOUT + HOME_SKY;
 export const HOME_JS = HOME_SCENE + drawerScript();

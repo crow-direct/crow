@@ -1,6 +1,6 @@
 # Crest's thin client, and the two-model test
 
-State: a test client for a local chain, test tokens only (T-560, stage 1). Crest is unreviewed. Nothing here is deployed.
+State: a test client for a local chain, test tokens only (T-560, stage 1). Crest has had AI security reviews and no outside audit. Nothing here is deployed.
 
 ## vault-buy: an agent buys on Crow and its vault pays
 
