@@ -49,6 +49,16 @@
     $('.live').classList.toggle('lit', b.operators.length > 1 && b.operators.every((o) => o.state === 'operational'));
   }).catch(() => {});
 
+  // Under 600 px the network label is a status light beside the mail icon. The first tap opens it to show the words; a tap on the open label follows its link to the legal notice.
+  const live = $('.live'), small = matchMedia('(max-width: 600px)');
+  let shut = 0;
+  const fold = () => { clearTimeout(shut); live.classList.remove('open'); };
+  live.addEventListener('click', (e) => {
+    if (!small.matches || live.classList.contains('open')) return;
+    e.preventDefault(); live.classList.add('open'); clearTimeout(shut); shut = setTimeout(fold, 5000);
+  });
+  document.addEventListener('click', (e) => { if (!live.contains(e.target)) fold(); });
+
   if (bends) {
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     for (const [k, v] of [['width', 0], ['height', 0], ['aria-hidden', 'true'], ['class', 'lens']]) defs.setAttribute(k, v);
