@@ -32,7 +32,9 @@
 .ck-btn[aria-busy=true] { --ck-fill: var(--accent-hover); color: var(--accent-ink); cursor: progress; }
 .ck-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .ck-btn-mi .ck-icon { display: none; width: 20px; height: 20px; }
-@media (max-width: 600px) { .ck-btn-mi { width: 44px; min-height: 44px; padding: 0; } .ck-btn-mi .ck-icon { display: block; } .ck-btn-mi .ck-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (max-width: 600px) { .ck-bar .ck-bar-in .ck-btn.ck-btn-mi { width: 36px; min-height: 36px; padding: 0; --ck-fill: transparent; color: var(--ink); } .ck-btn-mi .ck-icon { display: block; } .ck-btn-mi .ck-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (max-width: 600px) and (hover: hover) and (pointer: fine) { .ck-bar .ck-bar-in .ck-btn.ck-btn-mi:hover { --ck-fill: var(--band); } }
+@media (max-width: 600px) { .ck-bar .ck-bar-in .ck-btn.ck-btn-mi:active { --ck-fill: var(--hair); } }
 /* part: iconbutton */
 .ck-icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-field); --ck-fill: transparent; background: var(--ck-fill); color: var(--ink-2); cursor: pointer; touch-action: manipulation; transition: --ck-fill var(--time-hover) ease, transform var(--time-press) var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .ck-icon-btn:hover { --ck-fill: var(--band); } }

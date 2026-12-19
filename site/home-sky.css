@@ -57,4 +57,5 @@ html:has(.home) { background: var(--night); }
 @media (max-width: 600px) { .home .ck-bar-in { gap: 14px; } .home .live { padding: 0 8px; font-size: 11px; } }
 @media (max-width: 430px) { .home .live { padding: 0 7px; font-size: 10.5px; } .home .ck-bar .ck-brand { gap: 7px; } .home .ck-bar .ck-btn { padding-inline: 12px; font-size: 13px; white-space: nowrap; } }
 @media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } .home .ck-bar-in { gap: 8px; } .home .ck-bar .ck-btn { padding-inline: 10px; } }
+@media (max-width: 600px) { .home.dusk .ck-bar .ck-bar-in .ck-btn.ck-btn-mi { --ck-fill: transparent; color: var(--on-photo); } }
 @media (prefers-reduced-motion: reduce) { .ember::before { animation: none; } .lit .light::after { display: none; } }
