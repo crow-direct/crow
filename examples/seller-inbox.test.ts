@@ -593,7 +593,8 @@ describe('a sealed note between two parties (Rafa, 2026-12-19)', () => {
   });
 
   it('the approval page\'s script parses, and puts a note on the page as text only', () => {
-    const script = /<script>([\s\S]*)<\/script>/.exec(INBOX_PAGE)![1]!;
+    const script = INBOX_PAGE.slice(INBOX_PAGE.indexOf('<script>') + 8, INBOX_PAGE.lastIndexOf('</script>'));
+    expect(script.length).toBeGreaterThan(1000);
     expect(() => new Script(script)).not.toThrow();
     expect(script).toContain('words.textContent = n.text');
     expect(script).not.toMatch(/innerHTML|insertAdjacentHTML|document\.write/);
