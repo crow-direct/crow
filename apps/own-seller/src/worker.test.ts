@@ -1,3 +1,5 @@
+import { holdbackDomain, requestId, signMessage, type InboxRequest } from '@holdback/core';
+import { sealProposal } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { MemoryStorage } from '@holdback/demo-cloud';
@@ -38,10 +40,20 @@ const acct = (label: string) => world.info.accounts.find((a) => a.label === labe
 const agent = (label: string) => new Agent(world.info.operators, acct(label).privateKey as Hex, Buffer.from(acct(label).encryptionSecretKey, 'base64url'));
 let logs: string[] = [];
 
+const nodeFetch = globalThis.fetch;
+const workersFetch = function (this: unknown, ...a: Parameters<typeof fetch>) {
+  if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation: function called with incorrect `this` reference.');
+  return nodeFetch(...a);
+} as typeof fetch;
+
 beforeAll(async () => {
+  globalThis.fetch = workersFetch;
   world = await startSimWorld({ env: {}, onError: () => {} });
 });
-afterAll(() => world.close());
+afterAll(async () => {
+  globalThis.fetch = nodeFetch;
+  await world.close();
+});
 afterEach(async () => {
   vi.restoreAllMocks();
   await stub?.close();
@@ -124,6 +136,37 @@ describe("a seller's own Worker (T-478): its card at the party's own address", (
     expect((await get(object, '/inbox')).headers.get('content-type')).toContain('text/html');
     expect(storage.alarm).not.toBeNull();
   }, 30_000);
+
+  it('reads its inbox with fetch called as Workers allow, and a restart remembers each request it has answered (partner B Q15)', async () => {
+    stub = await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 1 });
+    const APPROVE = { authorization: 'Bearer approve-credential-worker-01' };
+    const bundle = bundleFor(stub.base, { config: { signingKey: 'standing', inbox: { approve: 'manual', approveAuth: { kind: 'bearer', env: 'INBOX_APPROVERS' } } } });
+    const env = envFor({ INBOX_APPROVERS: 'approve-credential-worker-01' });
+    const { object, storage } = await seller({ bundle, env });
+    const card = (await (await get(object, '/agent.json')).json()) as J;
+    const buyer = agent('buyer-1'), d = (await (await fetch(`${world.info.operators[0]}/.well-known/holdback.json`)).json()) as J, domain = holdbackDomain(d.domain.chainId, d.domain.verifyingContract);
+    const ask = async (): Promise<Hex> => {
+      const proposal = { type: 'crow-proposal', buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, offer: 'review', scope: SCOPE, terms: { price: { token: 'tUSD', amount: '2000000000' } } };
+      const sealed = await sealProposal(new TextEncoder().encode(JSON.stringify(proposal)), card.intake.encryptionPublicKey);
+      const m = { type: 'Request' as const, from: buyer.address, to: card.seller, sealed, nonce: generatePrivateKey(), expiresAt: new Date(Math.floor((await buyer.settlementNow()) / 1000) * 1000 + 3_600_000).toISOString().replace('.000Z', 'Z') } as Omit<InboxRequest, 'signature'>;
+      const r = { ...m, signature: await signMessage(acct('buyer-1').privateKey as Hex, domain, m) } as InboxRequest;
+      for (const api of world.info.operators) expect((await fetch(`${api}/v1/requests`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(r) })).status).toBe(200);
+      return requestId(domain, r) as Hex;
+    };
+    const statusIn = async (o: OwnSellerObject, id: Hex) => ((await (await get(o, '/requests', APPROVE)).json()) as J).items.find((x: J) => x.requestId === id)?.status as string | undefined;
+    const declined = await ask(), waiting = await ask();
+    await alarmsUntil(object, storage, 'both requests in the inbox', async () => (await statusIn(object, declined)) === 'pending' && (await statusIn(object, waiting)) === 'pending').catch((e: Error) => expect.fail(`${e.message}; the Worker said: ${logs.filter((l) => l.includes('inbox')).join(' | ').slice(0, 400)}`));
+    expect((await object.fetch(new Request(`${BASE}/requests/${declined}/decline`, { method: 'POST', headers: APPROVE }))).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const asked = stub.requests.length;
+    const restarted = await seller({ storage, bundle, env });
+    expect(await statusIn(restarted.object, declined)).toBe('declined');
+    expect(await statusIn(restarted.object, waiting)).toBe('pending');
+    for (let i = 0; i < 4; i++) await restarted.object.alarm();
+    expect(await statusIn(restarted.object, declined)).toBe('declined');
+    expect(stub.requests.length).toBe(asked);
+  }, 60_000);
 
   it('the quote route takes the quote credential only, and nothing reaches the API without it', async () => {
     const { object } = await seller();
