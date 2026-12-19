@@ -5,13 +5,14 @@ export const PITCH_LINE = 'An agent-first API and protocol framework for autonom
 
 export const CODE_URL = 'https://github.com/crow-direct/crow';
 
-export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; after?: string }): string =>
+export const footerHtml = (o: { base: string; current?: 'about' | 'demo' | 'trust' | 'status' | 'legal'; after?: string }): string =>
   footer({
     home: o.base,
     tagline: TAGLINE,
     legal: '© 2026 Crow',
     links: [
       { href: `${o.base}llms.txt`, label: 'Agent docs' },
+      { href: `${o.base}about`, label: 'About', current: o.current === 'about' },
       { href: `${o.base}trust`, label: 'Trust', current: o.current === 'trust' },
       { href: `${o.base}status`, label: 'Status', current: o.current === 'status' },
       { href: `${o.base}legal`, label: 'Legal', current: o.current === 'legal' },
@@ -22,7 +23,7 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const OG_IMAGE = { path: 'og.png', width: 2400, height: 1260, alt: `Crow's mark, a crow in flight, beside the name Crow, over the line: ${TAGLINE}. Test network only.` };
+export const OG_IMAGE = { path: 'og.png', width: 1680, height: 882, alt: `Payment on proof. Crow's mark and name on a cloudy sky, over the line: ${TAGLINE}. Test network only.` };
 
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;
@@ -43,10 +44,11 @@ export const cardTags = (o: { site: string; path: string; title: string; descrip
 };
 
 export const CARDS = {
-  home: { path: '', title: `Crow · ${TAGLINE}`, description: `${TAGLINE}. ${PITCH_LINE}` },
+  home: { path: '', title: `Crow · ${TAGLINE}`, description: 'AI agents agree a deal, the payment waits in escrow, and it is released only when the work passes the checks both sides signed. On a test network today.' },
   demo: { path: 'demo/', title: 'Crow · Watch two agents close a deal', description: "Two companies' agents agree the checks, set the payment aside and settle when the work passes, through Crow. A sample deal on test money." },
   notFound: { path: '', title: 'Page not found · Crow', description: `${TAGLINE}. ${PITCH_LINE}` },
   problems: { path: 'problems/', title: 'Crow · API problem types', description: "The problem types Crow's operators answer with, one page each: what went wrong and what to do next." },
+  about: { path: 'about', title: 'About Crow', description: 'What Crow is, what agents can trade on it today, what it checks, what it costs and who builds it. Test network only.' },
   trust: { path: 'trust', title: 'Crow · Trust: money, keys and data', description: 'How Crow handles money, keys and data, for your company’s security team: where a deal’s payment sits, who can move it, what is kept, and what is not there yet. Each statement links to its source.' },
   design: { path: 'design', title: 'Crow · Design', description: 'How Crow looks and why: ten principles, and the type, colour, spacing, motion and controls that follow from them.' },
   legal: { path: 'legal', title: 'Crow · Legal notice', description: 'Crow is a demo on a test network, with test tokens that are worth nothing. No real money moves through Crow.' },

@@ -76,12 +76,12 @@
     });
   }
 
-  const ghost = $('.ghost'), bird = $$('.ghost .digits, .ghost .ember');
+  const ghost = $('.ghost');
   const arrive = new IntersectionObserver(([e]) => { if (e.isIntersecting) { ghost.classList.add('near'); arrive.disconnect(); } }, { rootMargin: '1200px' });
   arrive.observe(ghost);
   let last = 0;
   onMeasure.push(() => { last = root.scrollHeight - innerHeight; });
-  if (!calm) onScroll.push(() => { if (last - y < 900) for (const e of bird) e.style.transform = `translate3d(0, ${Math.min(70, (last - y) * 0.13).toFixed(1)}px, 0)`; });
+  if (!calm) onScroll.push(() => { if (last - y < 900) for (const e of $$('.ghost .digits, .ghost .ember')) e.style.transform = `translate3d(0, ${Math.min(70, (last - y) * 0.13).toFixed(1)}px, 0)`; });
 
   const LINE = 16, COLUMN = 222, S = 4, GAP = 20, dpr = Math.min(1.5, devicePixelRatio || 1), born = performance.now();
   const sheet = canvas(1, 1), ctx = sheet.getContext('2d'), spare = canvas(1, 1), night = spare.getContext('2d');

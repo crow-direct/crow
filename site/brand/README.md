@@ -90,6 +90,8 @@ The home page stands on one sky, day at the top and night at the foot. The horiz
 - **The light in the network label** names the network by its colour: blue, `--live` by day and `--live-night` by night, is the test network. Green is kept for mainnet, so never show it before then. It breathes, one slow ring every 3.6 s, while both operators answer; it is grey until they do, and turns to the warning colour, with the words "Network degraded", when one is down. It holds still when someone asks for less motion. Use it nowhere else.
 - **The question to copy** is one white control: a click anywhere on it copies the line, the icon turns to a tick, and the sentence under it says so.
 - **The code behind the clouds** is decoration. It clears a space around every word, and stands still when someone asks for less motion.
+- **The sky breathes:** it swells by a twenty-fifth and settles again, about a minute each time, from the foot up, so the night never leaves the last words. It stands still when someone asks for less motion.
+- **The crow of digits floats** (`site/home-crow.js`). Each letter drifts and turns by itself over threads that sway; towards the outline the letters thin out, fade and come back, and the beak alone keeps an edge. It runs only while it is on screen. A browser that cannot draw it, or a person who asks for less motion, gets the still picture.
 
 ## Photographs
 
@@ -122,7 +124,7 @@ Drawn for the home page. They are not photographs, and belong nowhere else.
 
 | File in `site/img/` | Shows | Source and rights |
 | --- | --- | --- |
-| `crow-digits.webp` | The crow made of hexadecimal digits, behind the name at the foot of the page | Drawn for Crow with Claude |
+| `crow-digits.webp` | The crow made of hexadecimal digits, behind the name at the foot of the page: the still picture, and the shape the floating letters take | Drawn for Crow with Claude |
 | `crow-digits-small.webp` | The same, for phones | The same |
 | `lens-left.webp` | How far the header's glass bends the page at its left end, as red and green values | Drawn by our own script |
 | `lens-middle.webp` | The same, between the ends | The same |
@@ -166,7 +168,7 @@ Build a page from these. Place a part where you need it, and never change its si
 | Part | For | Never |
 | --- | --- | --- |
 | Header bar, `headerBar` | The top of every page | Add a second button or a search box |
-| Header sign, `sign` in `headerBar` | A header link or button shown as its icon: `[:]` for the agent docs, an envelope for the contact form. It opens to its words when pointed at or reached by keyboard | Use one whose words appear nowhere else on the page |
+| Header sign, `sign` in `headerBar` | A header link or button shown as its icon: `[:]` for the agent docs, an envelope for the contact form. It opens to its words when pointed at or reached by keyboard, over `--time-open` with `--ease-soft`, after an 80 ms wait | Use one whose words appear nowhere else on the page |
 | Footer, `footer` | The foot of every page | Grow it into columns of links |
 | Button, `button` | The one action a view asks for | Put two filled ones side by side |
 | Pill, `pill` | A short state beside a title | Use it as a control, or colour without a word |

@@ -14,6 +14,7 @@ import { writeInlineHashes } from './csp.mjs';
 import { CERTIFIED_FILE, certifiedText, RELEASES_FILE, releasesProblem, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
 import { DESIGN_CSS, designPage } from './design.mjs';
+import { aboutPage, aboutText } from './about.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
 
 export const SITE_URL = 'https://crow.direct/';
@@ -851,7 +852,7 @@ export function commitOf(head, status) {
 
 export function sitemapPaths(problemPaths = []) {
   const problems = problemPaths.map((p) => (p === 'problems/index.html' ? 'problems/' : p.replace(/\.html$/, '')));
-  return ['', 'trust', 'status', 'legal', 'design', ...guideFiles(), REFERENCE_PATH, 'trust.txt', 'legal.txt', ...problems];
+  return ['', 'about', 'trust', 'status', 'legal', 'design', ...guideFiles(), REFERENCE_PATH, 'about.txt', 'trust.txt', 'legal.txt', ...problems];
 }
 
 export function sitemapXml(paths, site = SITE_URL) {
@@ -906,6 +907,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(here('design.css'), DESIGN_CSS);
     writeFileSync(here('trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(here('status.json'), statusJson({ site: SITE_URL }));
+    writeFileSync(here('about.html'), aboutPage({ site: SITE_URL, base: BASE }));
+    writeFileSync(here('about.txt'), aboutText({ site: SITE_URL }));
     writeFileSync(here('legal.html'), legalPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('legal.txt'), legalText({ site: SITE_URL }));
     console.log(`wrote site/try.mjs (sha256 ${trySha256()}), site/buy.mjs (sha256 ${buySha256()}), ${Object.keys(GOALS).concat(PREFLIGHT.name).map((n) => `site/${n}.mjs (sha256 ${goalSha256(n)})`).join(', ')}, site/setup.mjs (sha256 ${setupSha256()}), site/seller-worker.mjs (sha256 ${sellerWorkerSha256()}), site/take.mjs (sha256 ${takeSha256()}), site/serve.mjs (sha256 ${serveSha256()}), site/files.mjs (sha256 ${filesSha256()}), site/verdict.mjs (sha256 ${verdictSha256()}), site/index.html, site/home.css, site/home.js, site/404.html, site/trust.html, site/trust.txt, site/status.html, site/status.json, site/legal.html, site/legal.txt and site/pages.css${generatedOnly ? ' (try.mjs, buy.mjs and the goal bundles read, not rebuilt)' : ''}`);
@@ -930,6 +933,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(join(out, 'design.css'), DESIGN_CSS);
     writeFileSync(join(out, 'trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(join(out, 'status.json'), statusJson({ site: SITE_URL }));
+    writeFileSync(join(out, 'about.html'), aboutPage({ site: SITE_URL, base: BASE }));
+    writeFileSync(join(out, 'about.txt'), aboutText({ site: SITE_URL }));
     writeFileSync(join(out, 'legal.html'), legalPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'legal.txt'), legalText({ site: SITE_URL }));
     writeFileSync(join(out, 'security.txt'), securityTxt(new Date(), SITE_URL));

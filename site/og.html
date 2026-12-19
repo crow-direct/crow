@@ -1,9 +1,9 @@
 <!doctype html>
 <!--
-  The source of site/og.png, the site's share image (T-400): 2400 by 1260 px (1200 by 630 at twice the density), in the home page's look, from the repository's
-  own mark (crow-mark.svg), the wordmark (crow-word.svg) and the kit's tokens (no font fetched). Not published. To redraw it, serve the folder first (python3 -m http.server 8963 --bind 127.0.0.1 --directory site):
-  Chrome leaves the mark out of a page opened from a file.
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
+  The source of site/og.png, the site's share image (T-400): 1680 by 882 px (1200 by 630 at 1.4 times the density, so the file stays under the 600 kB some chat apps stop at), in the home page's look: its sky, the mark
+  (crow-mark.svg), the wordmark (crow-word.svg) and the kit's tokens. Not published. The type is ABC Areal, kept in the private repository: to redraw, put its
+  two files in site/fonts/ (ignored by git), then serve the folder (python3 -m http.server 8963 --bind 127.0.0.1 --directory site) and run:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=1.4 \
     --window-size=1200,630 --screenshot=site/og.png http://127.0.0.1:8963/og.html
   Keep OG_IMAGE.alt in site/footer.ts true to what this shows.
 -->
@@ -13,22 +13,30 @@
 <title>Crow share image</title>
 <link rel="stylesheet" href="brand/tokens.css">
 <style>
+@font-face { font-family: "ABC Areal"; src: url(fonts/ABCAreal-Medium.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "ABC Areal"; src: url(fonts/ABCAreal-Regular.woff2) format("woff2"); font-weight: 400; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--page); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
-.card { position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 1200px; height: 630px; padding: 72px 80px; }
-.brand { display: flex; align-items: center; gap: 22px; }
-.mark { display: block; width: 150px; height: 90px; background: var(--ink); -webkit-mask: url(crow-mark.svg) center / contain no-repeat; mask: url(crow-mark.svg) center / contain no-repeat; }
-.word { display: block; height: 50px; }
-.tag { font-size: 88px; line-height: 1.048; letter-spacing: var(--track-hero); font-weight: var(--weight-strong); }
-.tag span { display: block; }
-.site { display: flex; justify-content: space-between; padding-top: 28px; border-top: 1px solid var(--line); font-size: 26px; letter-spacing: var(--track-lede); color: var(--ink-2); }
+html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--sky-mid); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+.card { position: relative; display: grid; justify-items: center; align-content: center; width: 1200px; height: 630px; padding: 40px 64px 20px; text-align: center; background: url(img/sky-desk.webp) 50% 0 / 1200px auto no-repeat; }
+.brand { position: absolute; left: 56px; top: 44px; display: flex; align-items: center; gap: 14px; }
+.mark { display: block; width: 92px; height: 55px; background: var(--ink); -webkit-mask: url(crow-mark.svg) center / contain no-repeat; mask: url(crow-mark.svg) center / contain no-repeat; }
+.word { display: block; height: 31px; }
+.net { position: absolute; right: 56px; top: 54px; display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 18px; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--on-photo) 55%, transparent); font-size: 18px; font-weight: 500; }
+.net i { width: 11px; height: 11px; border-radius: 50%; background: var(--live); }
+.rule { width: 40px; height: 3px; background: var(--afterglow-line); }
+.tag { margin-top: 20px; font-size: 19px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
+h1 { margin-top: 18px; font-size: 136px; line-height: 1.02; letter-spacing: var(--track-hero); font-weight: 500; white-space: nowrap; }
+.site { margin-top: 34px; font-size: 32px; letter-spacing: var(--track-lede); }
 </style>
 </head>
 <body>
 <div class="card">
   <div class="brand"><span class="mark" role="img" aria-label="Crow’s mark"></span><img class="word" src="crow-word.svg" alt="Crow"></div>
-  <p class="tag"><span>Verifiable Infrastructure</span> <span>for the Machine Economy</span></p>
-  <p class="site"><span>crow.direct</span><span>Test network only</span></p>
+  <p class="net"><i></i>Test network only</p>
+  <span class="rule"></span>
+  <p class="tag">Verifiable infrastructure for the machine economy</p>
+  <h1>Payment on proof.</h1>
+  <p class="site">crow.direct</p>
 </div>
 </body>
 </html>

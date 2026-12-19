@@ -123,8 +123,8 @@ export function trustFaq(f = trustFacts()) {
         a: `Hourly and daily summaries (counts, timings and the deal funnel, with no addresses) and error lines, in Cloudflare’s Workers Logs, which keeps them for 7 days. Request headers are not logged.`,
         sources: [telemetry] },
       { id: 'how-long-deal-records-stay', q: 'How long does an operator keep a deal’s records?',
-        a: `As long as the contracts the deal settles on are in use. The terms, the events and the receipts start over only when the contracts are deployed again, and the chain keeps its part for good. Keep your own copy of the terms you sign.`,
-        sources: [limits] },
+        a: `The readable content goes as soon as the settlement is final: the terms’ text, the adjudicators’ copy of the work and the keys that open them. The host’s backups can still recover it for 30 days. The signed record stays for as long as the contracts the deal settles on are in use: the events, the hashes, the receipts and a signed record of the deletion. The chain keeps its part for good, so keep your own copy of the terms you sign.`,
+        sources: [limits, ['docs/privacy-baseline.md, “How long Crow’s servers keep readable content”', src('docs/privacy-baseline.md')], ['docs/api.md, the deletion record', src('docs/api.md')]] },
       { id: 'are-problem-reports-stored', q: 'Does an operator store problem reports?',
         a: `Yes, when you send one. Each live operator keeps a report sent to <code>POST /v1/feedback</code> for 90 days in its private store, with its log line for the report’s <code>requestId</code>. A report is not encrypted, and the live operators take no sealed reports yet, so leave out keys, the work and terms.`,
         sources: [feedback, ['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt']] },
@@ -180,7 +180,7 @@ const STATUS_NOW = { title: 'Test network only', text: 'Crow runs on a test netw
 const statusSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')], ['contracts/test/', src('contracts/test/')]];
 
 const sourceLine = (list) => `<p class="source">Source: ${list.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join('; ')}</p>`;
-const plain = (html) => {
+export const plain = (html) => {
   let text = String(html), before;
   do {
     before = text;
@@ -226,6 +226,8 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 /* the legal notice (T-564): a few short paragraphs at a reading measure */
 .legal { margin-top: 32px; }
 .legal p { max-width: 65ch; margin: 0 0 16px; text-wrap: pretty; }
+/* the about page (site/about.mjs): a few questions, each with room around it */
+.doc.about .qa { padding-top: 48px; } .doc.about .qa h2 { margin: 0; padding: 0; border: 0; font-family: var(--display); font-size: var(--size-title); line-height: 1.2; letter-spacing: var(--track-title, -.015em); text-transform: none; color: var(--ink); text-wrap: balance; } .doc.about .qa p, .doc.about .qa ul { margin-top: 14px; }
 .qa p, .qa ul { max-width: 68ch; margin: 8px 0 0; text-wrap: pretty; }
 .qa ul { padding-left: 1.25em; }
 .qa li { margin-top: 4px; }
@@ -245,7 +247,7 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 }
 `;
 
-const head = ({ site, base, card, alternate }) => `<!doctype html>
+export const pageHead = ({ site, base, card, alternate }) => `<!doctype html>
 <!-- For AI agents: this page's answers are in plain text at ${site}${alternate.path}. Crow's guide for agents is ${site}llms.txt. -->
 <html lang="en">
 <head>
@@ -264,7 +266,7 @@ ${header(base)}`;
 
 export function trustPage({ site = 'https://crow.direct/', base = '/', facts = trustFacts() } = {}) {
   const groups = trustFaq(facts);
-  return `${head({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
+  return `${pageHead({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
 ${notice(STATUS_NOW)}
@@ -312,7 +314,7 @@ const LEGAL_TITLE = 'Test network only';
 
 export function legalPage({ site = 'https://crow.direct/', base = '/' } = {}) {
   const part = (x) => (Array.isArray(x) ? `<a href="${esc(x[1].startsWith(site) ? `${base}${x[1].slice(site.length)}` : x[1])}">${esc(x[0])}</a>` : esc(x));
-  return `${head({ site, base, card: CARDS.legal, alternate: { type: 'text/plain', title: 'This notice in plain text (legal.txt)', path: 'legal.txt' } })}
+  return `${pageHead({ site, base, card: CARDS.legal, alternate: { type: 'text/plain', title: 'This notice in plain text (legal.txt)', path: 'legal.txt' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Legal', title: LEGAL_TITLE, lede: `Last updated ${LEGAL_UPDATED_WORDS}.` })}
 <section class="legal">
@@ -432,7 +434,7 @@ export function statusFaq({ site = 'https://crow.direct/' } = {}) {
 
 export function statusPage({ site = 'https://crow.direct/', base = '/' } = {}) {
   const groups = statusFaq({ site });
-  return `${head({ site, base, card: CARDS.status, alternate: { type: 'application/json', title: 'The services this page checks (status.json)', path: 'status.json' } })}
+  return `${pageHead({ site, base, card: CARDS.status, alternate: { type: 'application/json', title: 'The services this page checks (status.json)', path: 'status.json' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Status', title: 'Is Crow answering?', lede: 'Each service is checked when this page opens, with one plain GET. The table shows the state in a word and the time of each check in UTC.' })}
 <div class="status-table">
