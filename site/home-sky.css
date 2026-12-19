@@ -18,7 +18,7 @@ html:has(.home) { background: var(--night); }
 .home.dusk .ck-bar-in::before { background: linear-gradient(180deg, color-mix(in srgb, var(--on-photo) 10%, transparent), transparent 55%, color-mix(in srgb, var(--on-photo) 5%, transparent)), color-mix(in srgb, var(--night) 40%, transparent); box-shadow: inset 0 0 14px color-mix(in srgb, var(--frost) 14%, transparent), inset 0 1px 1px color-mix(in srgb, var(--on-photo) 22%, transparent), 0 14px 36px -14px color-mix(in srgb, var(--hood) 55%, transparent); } .home.dusk .ck-bar-in::after { opacity: .7; }
 .home .ck-bar .ck-btn { border-radius: calc(var(--radius-box) - 8px); corner-shape: squircle; }
 .home .ck-nav { color: var(--ink); } .home.dusk .ck-bar .ck-brand, .home.dusk .ck-bar .ck-nav { color: var(--on-photo); } .home.dusk .ck-bar .ck-btn { --ck-fill: var(--on-photo); color: var(--ink); }
-.home .live { --ck-fill: color-mix(in srgb, var(--on-photo) 55%, transparent); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-color: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); white-space: nowrap; transition: color .35s ease, border-color .35s ease, background-color .35s ease; }
+.home .live { transition: color .35s ease, border-color .35s ease, background-color .35s ease; }
 .home .live::after { content: ""; position: absolute; inset: calc(50% - 22px) -4px auto; height: 44px; } .home.dusk .live { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); }
 
 /* the first screen */
@@ -57,7 +57,7 @@ html:has(.home) { background: var(--night); }
 @keyframes breathe { 0% { transform: scale(1); opacity: .5; } 65%, 100% { transform: scale(2.6); opacity: 0; } }
 /* status, docs and mail: three frosted squares at the right */
 .home .ck-bar-in { padding-right: 10px; }
-.home .ck-bar .live { order: 1; left: auto; top: auto; transform: none; } .home .ck-bar .ck-nav { order: 2; } .home .ck-bar .ck-btn { order: 3; }
+.home .ck-bar .live { order: 1; } .home .ck-bar .ck-nav { order: 2; } .home .ck-bar .ck-btn { order: 3; }
 .home .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--on-photo) 55%, transparent); border-color: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); }
 .home.dusk .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); }
 @media (hover: hover) and (pointer: fine) { .home .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--on-photo) 85%, transparent); } .home.dusk .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--night) 85%, transparent); } }

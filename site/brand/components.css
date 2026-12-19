@@ -27,8 +27,9 @@
 .ck-fold .ck-icon { width: 19px; height: 19px; }
 .ck-fold-text { display: inline-block; max-width: 0; overflow: hidden; opacity: 0; line-height: 1.5; transition: max-width var(--time-enter) var(--ease-out), margin-left var(--time-enter) var(--ease-out), opacity var(--time-enter) ease; }
 .ck-fold:focus-visible .ck-fold-text, .ck-fold.open .ck-fold-text { max-width: 9em; margin-left: 7px; opacity: 1; }
-@media (hover: hover) and (pointer: fine) { .ck-fold:hover .ck-fold-text { max-width: 9em; margin-left: 7px; opacity: 1; } .ck-fold.ck-fold:hover { --ck-fill: var(--band); text-decoration: none; } }
-.ck-fold.ck-fold:active { --ck-fill: var(--hair); transform: none; }
+@media (hover: hover) and (pointer: fine) { .ck-fold:hover .ck-fold-text { max-width: 9em; margin-left: 7px; opacity: 1; } }
+@media (hover: hover) and (pointer: fine) { .ck-fold.ck-fold:hover { --ck-fill: var(--band); text-decoration: none; } }
+.ck-fold.ck-fold:active { --ck-fill: var(--hair); opacity: 1; transform: none; }
 @media (max-width: 600px) { .ck-fold.ck-fold { min-width: 32px; height: 32px; padding: 0 6px; } }
 @media (prefers-reduced-motion: reduce) { .ck-fold-text { transition: none; } }
 /* part: button */
