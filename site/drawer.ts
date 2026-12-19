@@ -41,7 +41,7 @@ export const drawerScript = (): string => String.raw`(function () {
     (phone.matches ? title : name).focus(); // a phone's keyboard waits for a tap
   };
   var open = function (e) { e.preventDefault(); e.stopPropagation(); opener = e.currentTarget; show(); };
-  var linked = function () { if (/^#(get-in-touch|join-form)$/.test(location.hash)) { show(); requestAnimationFrame(function () { window.scrollTo(0, 0); }); } }; // join-form: the link older pages carry
+  var linked = function () { if (/^#(get-in-touch|join-form)$/.test(location.hash)) show(); }; // join-form: the link older pages carry
   for (var i = 0; i < opens.length; i++) opens[i].addEventListener('click', open);
   window.addEventListener('hashchange', linked);
   var close = function () { d.close(); };
@@ -50,7 +50,7 @@ export const drawerScript = (): string => String.raw`(function () {
   var outside = false; // a press that starts and ends outside the sheet
   d.addEventListener('pointerdown', function (e) { outside = e.target === d; });
   d.addEventListener('click', function (e) { if (outside && e.target === d) d.close(); });
-  d.addEventListener('close', function () { if (opener) opener.focus(); });
+  d.addEventListener('close', function () { (opener || opens[0]).focus(); });
   var from = null, moved = 0, since = 0; // on a phone the sheet follows the finger: a pull of 90 px or a quick flick closes it
   head.addEventListener('pointerdown', function (e) { if (!phone.matches || e.target.closest('button')) return; from = e.clientY; moved = 0; since = Date.now(); head.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
   head.addEventListener('pointermove', function (e) { if (from === null) return; moved = e.clientY - from; d.style.translate = '0 ' + (moved < 0 ? -1.6 * Math.sqrt(-moved) : moved) + 'px'; });

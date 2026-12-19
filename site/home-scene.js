@@ -42,10 +42,10 @@
     let done = true;
     try { await navigator.clipboard.writeText(line); } catch { done = false; }
     ask.classList.toggle('copied', done); said.textContent = done ? 'Copied. Paste it into your AI assistant.' : `Not copied. Type it instead: ${line}`;
-    clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, 2600);
+    clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, done ? 2600 : 12000);
   });
 
-  fetch('/status/operators.json', { cache: 'no-store' }).then((r) => r.json()).then((b) => {
+  fetch('/status/operators.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((b) => {
     $('.live').classList.toggle('lit', b.operators.length > 1 && b.operators.every((o) => o.state === 'operational'));
   }).catch(() => {});
 
