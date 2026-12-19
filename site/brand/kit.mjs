@@ -44,8 +44,8 @@ export const iconLinks = ({ base = '/' } = {}) => [
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const ICON_PATHS = { chevron: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M3 3l8 8M11 3l-8 8"/>' };
-const ICON_BOX = { chevron: '0 0 24 24', close: '0 0 14 14' };
+const ICON_PATHS = { chevron: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M3 3l8 8M11 3l-8 8"/>', mail: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/>' };
+const ICON_BOX = { chevron: '0 0 24 24', close: '0 0 14 14', mail: '0 0 24 24' };
 export const icon = (name) => `<svg class="ck-icon" viewBox="${ICON_BOX[name]}" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
 
 const brand = (home, name) => `<a class="ck-brand" href="${esc(home)}"><span class="ck-mark" aria-hidden="true"></span>${name === 'Crow' ? '<span class="ck-word">Crow</span>' : esc(name)}</a>`;
@@ -62,10 +62,12 @@ export const footer = ({ home, name = 'Crow', tagline, pill, legal, links = [], 
 <div class="ck-foot-bar"><span>${esc(legal)} · ${esc(tagline)}</span>${pill ? pillHtml({ label: pill }) : ''}</div>${afterHtml ? `\n${afterHtml}` : ''}
 </footer>`;
 
-function buttonHtml({ label, href, type = 'button', variant = 'filled', size = 'tall', attrs = '' }) {
-  const cls = `ck-btn${variant === 'outlined' ? ' ck-btn-out' : ''}${size === 'compact' ? ' ck-btn-s' : ''}`;
+// mobileIcon: under 600 px the button shows only this icon; the label stays in the markup, visually hidden, so it remains the accessible name.
+function buttonHtml({ label, href, type = 'button', variant = 'filled', size = 'tall', attrs = '', mobileIcon }) {
+  const cls = `ck-btn${variant === 'outlined' ? ' ck-btn-out' : ''}${size === 'compact' ? ' ck-btn-s' : ''}${mobileIcon ? ' ck-btn-mi' : ''}`;
   const extra = attrs ? ` ${attrs}` : '';
-  return href ? `<a class="${cls}" href="${esc(href)}"${extra}>${esc(label)}</a>` : `<button class="${cls}" type="${esc(type)}"${extra}>${esc(label)}</button>`;
+  const inner = mobileIcon ? `${icon(mobileIcon)}<span class="ck-btn-label">${esc(label)}</span>` : esc(label);
+  return href ? `<a class="${cls}" href="${esc(href)}"${extra}>${inner}</a>` : `<button class="${cls}" type="${esc(type)}"${extra}>${inner}</button>`;
 }
 export const button = buttonHtml;
 

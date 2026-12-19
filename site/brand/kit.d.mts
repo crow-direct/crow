@@ -11,7 +11,7 @@ export declare function iconLinks(o?: { base?: string }): string;
 export declare function iconTags(html: string): string[];
 export declare function icon(name: 'chevron' | 'close'): string;
 type Link = [href: string, label: string];
-export declare function headerBar(o: { home: string; name?: string; links?: Link[]; button?: { label: string; href: string }; middleHtml?: string }): string;
+export declare function headerBar(o: { home: string; name?: string; links?: Link[]; button?: { label: string; href: string; attrs?: string; mobileIcon?: 'mail' | 'chevron' | 'close' }; middleHtml?: string }): string;
 export type FooterLink = { href: string; label: string; current?: boolean; attrs?: string };
 export declare function footer(o: { home: string; name?: string; tagline: string; pill?: string; legal: string; links: FooterLink[]; extraHtml?: string; afterHtml?: string }): string;
 export declare function button(o: { label: string; href?: string; type?: string; variant?: 'filled' | 'outlined'; size?: 'tall' | 'compact'; attrs?: string }): string;
