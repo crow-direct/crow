@@ -87,6 +87,8 @@ The home page stands on one sky, day at the top and night at the foot. The horiz
 - `--sky-high`, `--sky-mid`, `--sky-low` and `--night` are the plain colours under the picture, seen while it loads. Text on `--night` is `--on-photo`.
 - **Text on the day sky is `--ink`.** `--ink-2` belongs on a card.
 - **The header is clear glass** with a bright rim, and turns to dark glass over the night. In Chrome it bends the page under it; elsewhere it blurs.
+- **The light in the network label** is `--live` by day and `--live-night` by night. It is green and breathes, one slow ring every 3.6 s, only when both operators answered as the page opened; until then it is grey. It holds still when someone asks for less motion. Use it nowhere else.
+- **The question to copy** is one white control: a click anywhere on it copies the line, the icon turns to a tick, and the sentence under it says so.
 - **The code behind the clouds** is decoration. It clears a space around every word, and stands still when someone asks for less motion.
 
 ## Photographs

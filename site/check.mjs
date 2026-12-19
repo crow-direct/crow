@@ -53,8 +53,8 @@ expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-dire
 expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
 {
   const at = (what, re) => expect(re.test(html), `index.html has no ${what} (site/home.mjs, site/build.mjs)`);
-  at('header with the mark, the name, the network label, the agent docs link and Get in touch', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Get in touch<\/a>/);
-  at('hero: the line that says what Crow is, one headline, one sentence and the email box', /<section class="hero">\s*<p class="ck-eyebrow hero-line">[^<]+<\/p>\s*<h1><span>[^<]+<\/span><\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form" method="dialog"[^>]* data-join>[\s\S]*?<\/form>\s*<\/section>/);
+  at('header with the mark, the name, the network label, the agent docs link and Get in touch', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live" href="\/legal"><i class="light" aria-hidden="true"><\/i>[^<]+<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#get-in-touch" data-join>Get in touch<\/a>/);
+  at('hero: the line that says what Crow is, one headline, one sentence and the question to copy', /<section class="hero">\s*<p class="ck-eyebrow hero-line">[^<]+<\/p>\s*<h1><span>[^<]+<\/span><\/h1>\s*<p class="lede">[^<]+<\/p>\s*<div class="ask">\s*<button class="ask-line" id="ask-copy" type="button"[^>]*>[\s\S]*?<\/button>\s*<p class="ask-with" id="ask-with" role="status">[^<]+<\/p>\s*<\/div>\s*<\/section>/);
   at('footer with the agent docs link and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
   expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
   at('last words over the footer', /<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">[^<]+<\/h2><\/section>\s*<\/main>/);
@@ -94,7 +94,7 @@ const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
 for (const url of [...html.matchAll(/(href|src|srcset)="([^"]*)"/g)].flatMap(([, name, value]) => (name === 'srcset' ? value.split(',').map((v) => v.trim().split(/\s+/)[0]) : [value]))) {
   if (url.startsWith('https://')) continue;
   if (url.startsWith('#')) {
-    expect(ids.has(url.slice(1)), `anchor ${url} has no target`);
+    expect(ids.has(url.slice(1)) || (url === '#get-in-touch' && read('home.js').includes('#(get-in-touch|join-form)')), `anchor ${url} has no target`);
     continue;
   }
   const resolved = new URL(url, `${SITE_URL}index.html`);
@@ -424,7 +424,7 @@ const faq = (file, h) => {
   expect(listed.length === qas.length && qas.every((q) => listed.includes(q.id)), `site/${file}'s list of questions does not link each answer once`);
   for (const [, hd] of h.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/g)) expect(!/,\s*and\b|, and what|, and who|, and how/i.test(shownText(hd)), `site/${file} has a paired heading ("X, and Y"): ${shownText(hd).trim()}`);
   const header = /<header class="ck-bar">([\s\S]*?)<\/header>/.exec(h)?.[1] ?? '';
-  expect(/<a class="ck-btn[^"]*" href="[^"]*#join-form" data-join>Get in touch<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Get in touch button that opens the contact form`);
+  expect(/<a class="ck-btn[^"]*" href="[^"]*#get-in-touch" data-join>Get in touch<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Get in touch button that opens the contact form`);
   expect(!/<main[\s\S]*class="ck-btn"[\s\S]*<\/main>/.test(h), `site/${file} has a filled button in the page body: the call to action sits in the header`);
 };
 expect(typeof trust.PAGES_CSS === 'string' && /\.doc \.ck-title \{[^}]*text-wrap: balance/.test(trust.PAGES_CSS) && /\.doc \.ck-lede \{[^}]*max-width: 65ch[^}]*text-wrap: balance/.test(trust.PAGES_CSS), 'site/pages.css does not balance the pages\' title and lede at a 65-character measure');

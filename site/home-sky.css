@@ -49,7 +49,12 @@ html:has(.home) { background: var(--night); }
   .ghost { --up: 200px; height: calc(70vw + var(--up)); } .ghost i { top: calc(var(--up) + 41vw); } .ghost .digits, .ghost .ember { left: -30vw; top: calc(var(--up) - 37vw); width: 158vw; }
   .ghost .ember { -webkit-mask-image: url(/img/crow-digits-small.webp); mask-image: url(/img/crow-digits-small.webp); }
 }
+/* the light in the network label: green and breathing only while both operators answer, plain until then */
+.light { position: relative; width: 7px; height: 7px; flex: none; margin-right: 7px; border-radius: 50%; background: var(--ink-3); transition: background-color 400ms ease; } .home.dusk .light { background: color-mix(in srgb, var(--on-photo) 60%, transparent); }
+.lit .light { background: var(--live); } .home.dusk .lit .light { background: var(--live-night); }
+.lit .light::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: breathe 3.6s ease-out infinite; }
+@keyframes breathe { 0% { transform: scale(1); opacity: .5; } 65%, 100% { transform: scale(2.6); opacity: 0; } }
 @media (max-width: 600px) { .home .ck-bar-in { gap: 14px; } .home .live { padding: 0 8px; font-size: 11px; } }
 @media (max-width: 430px) { .home .live { padding: 0 7px; font-size: 10.5px; } .home .ck-bar .ck-brand { gap: 7px; } .home .ck-bar .ck-btn { padding-inline: 12px; font-size: 13px; white-space: nowrap; } }
 @media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } .home .ck-bar-in { gap: 8px; } .home .ck-bar .ck-btn { padding-inline: 10px; } }
-@media (prefers-reduced-motion: reduce) { .ember::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ember::before { animation: none; } .lit .light::after { display: none; } }

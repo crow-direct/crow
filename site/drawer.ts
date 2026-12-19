@@ -34,23 +34,23 @@ export const drawerScript = (): string => String.raw`(function () {
   var phone = window.matchMedia('(max-width: 640px)'), head = d.querySelector('.ck-dialog-head'), title = d.querySelector('.ck-dialog-title');
   title.tabIndex = -1;
   var say = function (text) { error.textContent = text; if (text) { email.setAttribute('aria-invalid', 'true'); email.focus(); } else email.removeAttribute('aria-invalid'); };
-  var open = function (e) {
-    e.preventDefault(); e.stopPropagation();
-    opener = e.submitter || e.currentTarget;
-    var typed = e.currentTarget.tagName === 'FORM' ? e.currentTarget.querySelector('input[type=email]').value.trim() : '';
-    if (typed) email.value = typed;
+  var show = function () {
+    if (d.open) return;
     form.hidden = false; done.hidden = true; say(''); msg.textContent = '';
     d.showModal();
     (phone.matches ? title : name).focus(); // a phone's keyboard waits for a tap
   };
-  for (var i = 0; i < opens.length; i++) opens[i].addEventListener(opens[i].tagName === 'FORM' ? 'submit' : 'click', open);
+  var open = function (e) { e.preventDefault(); e.stopPropagation(); opener = e.currentTarget; show(); };
+  var linked = function () { if (/^#(get-in-touch|join-form)$/.test(location.hash)) show(); }; // join-form: the link older pages carry
+  for (var i = 0; i < opens.length; i++) opens[i].addEventListener('click', open);
+  window.addEventListener('hashchange', linked);
   var close = function () { d.close(); };
   d.querySelector('.ck-dialog-close').addEventListener('click', close);
   done.querySelector('button').addEventListener('click', close);
   var outside = false; // a press that starts and ends outside the sheet
   d.addEventListener('pointerdown', function (e) { outside = e.target === d; });
   d.addEventListener('click', function (e) { if (outside && e.target === d) d.close(); });
-  d.addEventListener('close', function () { if (opener) opener.focus(); });
+  d.addEventListener('close', function () { (opener || opens[0]).focus(); });
   var from = null, moved = 0, since = 0; // on a phone the sheet follows the finger: a pull of 90 px or a quick flick closes it
   head.addEventListener('pointerdown', function (e) { if (!phone.matches || e.target.closest('button')) return; from = e.clientY; moved = 0; since = Date.now(); head.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
   head.addEventListener('pointermove', function (e) { if (from === null) return; moved = e.clientY - from; d.style.translate = '0 ' + (moved < 0 ? -1.6 * Math.sqrt(-moved) : moved) + 'px'; });
@@ -73,5 +73,6 @@ export const drawerScript = (): string => String.raw`(function () {
       .catch(function () { msg.textContent = 'That didn’t go through. Check your connection and try again.'; })
       .then(function () { send.removeAttribute('aria-busy'); send.disabled = false; send.textContent = 'Send'; });
   });
+  linked();
 })();
 `;
