@@ -138,12 +138,10 @@ export class InboxReader {
   private readonly tokens = new Map<string, { header: string; until: number }>();
   private readonly pages = new InboxPages();
   private readonly o: InboxReaderOptions;
+  private readonly get: typeof fetch;
   constructor(o: InboxReaderOptions) {
     this.o = o;
-  }
-
-  private get get(): typeof fetch {
-    return this.o.fetch ?? fetch;
+    this.get = (...a) => (o.fetch ?? fetch)(...a);
   }
 
   async token(api: string): Promise<string> {
