@@ -11,7 +11,7 @@ import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteFailed, 
 import { UNPINNED_HINT } from './release.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
 import { refusedChecks, refusedText } from './refused-checks.ts';
-import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
+import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, NOTE_DAYS, NOTES_KEPT, NOTES_PER_DAY, NOTES_PER_SENDER, readRow, sendDecline, sendNote, type InboxConfig, type Note, type Posted } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, domainKey, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, receiptSigner, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
@@ -253,7 +253,8 @@ export interface Deal {
 }
 export interface InboxEntry {
   at: string;
-  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined' | 'waiting';
+  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined' | 'waiting' | 'note' | 'note-sent';
+  note?: Note;
   attempts?: number;
   retryAt?: string;
   commitmentId?: string;
@@ -1890,6 +1891,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         emit('request.ignored', { requestId: r.id, why: r.why });
         continue;
       }
+      if ('note' in r) {
+        const from = String(row.request.from).toLowerCase();
+        const waiting = Object.values(seen).filter((x) => x.outcome === 'note');
+        const why = waiting.length >= NOTES_KEPT ? `${NOTES_KEPT} notes wait already` : waiting.filter((x) => x.from === from).length >= NOTES_PER_SENDER ? `${NOTES_PER_SENDER} notes from its sender wait already` : undefined;
+        seen[r.id] = why === undefined ? { at, outcome: 'note', expiresAt: r.expiresAt, from, note: r.note } : { at, outcome: 'ignored', why, expiresAt: r.expiresAt };
+        changed = true;
+        log(why === undefined ? `Note ${r.id} from ${from} waits: read it ${inbox!.approve === 'manual' ? 'at GET /inbox' : 'with node examples/note.ts read and this seller\'s key'}. It binds nobody.` : `Note ${r.id} from ${from} is dropped: ${why}.`);
+        emit(why === undefined ? 'note.received' : 'request.ignored', { requestId: r.id, ...(why === undefined ? { from } : { why }) });
+        continue;
+      }
       const p = r.proposal;
       const made = Object.values(journal.deals).find((d) => d.requestId === r.id);
       if (made) {
@@ -1999,6 +2010,50 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       return undefined;
     }
   }
+  let sendingNotes = 0;
+  async function notesRoute(req: Request, path: string, seen: Record<string, InboxEntry>, now: number, json: (status: number, body: unknown) => Response): Promise<Response> {
+    if (path !== '/notes') {
+      const id = /^\/notes\/(0x[0-9a-f]{64})\/dismiss$/.exec(path)?.[1];
+      if (!id || req.method !== 'POST') return json(404, { type: 'not_found', detail: 'GET /notes, POST /notes or POST /notes/<noteId>/dismiss' });
+      const e = seen[id];
+      if (e?.outcome !== 'note') return json(404, { type: 'not_found', detail: `no note ${id} waits here` });
+      seen[id] = { at: e.at, outcome: 'ignored', why: 'dismissed', ...(e.expiresAt === undefined ? {} : { expiresAt: e.expiresAt }) };
+      save();
+      return json(200, { noteId: id, status: 'dismissed' });
+    }
+    if (req.method === 'GET') {
+      const items = Object.entries(seen).filter(([, e]) => e.outcome === 'note').map(([id, e]) => ({ noteId: id, from: e.from, receivedAt: e.at, expiresAt: e.expiresAt, ...e.note! })).sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
+      return json(200, { items });
+    }
+    if (req.method !== 'POST') return json(405, { type: 'method_not_allowed', detail: 'GET /notes lists the notes, and POST /notes sends one' });
+    const text = await req.text();
+    const shape = 'the body is {"to": "0x<address>", "toKey": "<x25519 key>", "text": "<your words>", "about": "0x<deal or request ID, optional>"}';
+    if (text.length > 65_536) return json(413, { type: 'payload_too_large', detail: 'the body is at most 65,536 characters' });
+    let body: J;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return json(400, { type: 'invalid_body', detail: shape });
+    }
+    if (!isRecord(body) || Object.keys(body).some((k) => !['to', 'toKey', 'text', 'about'].includes(k))) return json(400, { type: 'invalid_body', detail: shape });
+    if (Object.values(seen).filter((x) => x.outcome === 'note-sent' && Date.parse(x.at) > Date.now() - 86_400_000).length + sendingNotes >= NOTES_PER_DAY) return json(429, { type: 'rate_limited', detail: `this seller sends at most ${NOTES_PER_DAY} notes in 24 hours` });
+    const expiresAt = new Date(Math.floor(now / 1000) * 1000 + NOTE_DAYS * 86_400_000).toISOString().replace('.000Z', 'Z');
+    let sent: Posted;
+    sendingNotes++;
+    try {
+      sent = await sendNote({ operators, key: sellerKey, domain: inboxDomain!, from: seller.address, to: String(body.to), toKey: String(body.toKey), expiresAt, note: { text: body.text, replyKey: intake!.publicKey, ...(body.about === undefined ? {} : { about: body.about }) } });
+      if (sent.accepted > 0) seen[sent.id] = { at: new Date().toISOString(), outcome: 'note-sent', expiresAt };
+    } catch (e) {
+      return json(400, { type: 'invalid_body', detail: plain(told(e)).slice(0, 300) });
+    } finally {
+      sendingNotes--;
+    }
+    if (sent.accepted === 0) return json(502, { type: 'not_sent', detail: `no operator took the note: ${sent.statuses.join(', ')}` });
+    save();
+    log(`Note ${sent.id} went to ${String(body.to).toLowerCase()}: ${sent.statuses.join(', ')}.`);
+    emit('note.sent', { requestId: sent.id, accepted: sent.accepted });
+    return json(200, { noteId: sent.id, accepted: sent.accepted, expiresAt });
+  }
   async function inboxRoute(req: Request, path: string): Promise<Response | undefined> {
     if (inbox?.approve !== 'manual') return undefined;
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -2006,10 +2061,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /inbox serves the approval page' });
       return new Response(INBOX_PAGE, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'", 'x-content-type-options': 'nosniff' } });
     }
-    if (path !== '/requests' && !path.startsWith('/requests/')) return undefined;
+    if (path !== '/notes' && !path.startsWith('/notes/') && path !== '/requests' && !path.startsWith('/requests/')) return undefined;
     if (!bearerOk(req, approvers)) return json(401, { type: 'unauthorized', detail: `this route needs Authorization: Bearer <a credential from ${inbox.approveAuth!.env}>` }, { 'www-authenticate': 'Bearer realm="requests"' });
     const seen = (journal.inbox ??= {});
     const now = await seller.settlementNow();
+    if (path === '/notes' || path.startsWith('/notes/')) return notesRoute(req, path, seen, now, json);
     if (path === '/requests') {
       if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /requests lists the requests' });
       const items = Object.entries(seen)
