@@ -45,13 +45,11 @@
     clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, done ? 2600 : 12000);
   });
 
-  // The light is green from the first paint. It breathes once the operators report operational and turns to the warning colour if they don't, or if the check fails.
   const state = (up) => { $('.live').classList.toggle('lit', up); $('.live').classList.toggle('down', !up); };
   fetch('/status/operators.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((b) => {
     state(b.operators.length > 1 && b.operators.every((o) => o.state === 'operational'));
   }).catch(() => state(false));
 
-  // Under 600 px the network label is a status light beside the mail icon. The first tap opens it to show the words; a tap on the open label follows its link to the legal notice.
   const live = $('.live'), small = matchMedia('(max-width: 600px)');
   let shut = 0;
   const fold = () => { clearTimeout(shut); live.classList.remove('open'); };

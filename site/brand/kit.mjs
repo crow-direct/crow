@@ -62,7 +62,6 @@ export const footer = ({ home, name = 'Crow', tagline, pill, legal, links = [], 
 <div class="ck-foot-bar"><span>${esc(legal)} · ${esc(tagline)}</span>${pill ? pillHtml({ label: pill }) : ''}</div>${afterHtml ? `\n${afterHtml}` : ''}
 </footer>`;
 
-// mobileIcon: under 600 px the button shows only this icon; the label stays in the markup, visually hidden, so it remains the accessible name.
 function buttonHtml({ label, href, type = 'button', variant = 'filled', size = 'tall', attrs = '', mobileIcon }) {
   const cls = `ck-btn${variant === 'outlined' ? ' ck-btn-out' : ''}${size === 'compact' ? ' ck-btn-s' : ''}${mobileIcon ? ' ck-btn-mi' : ''}`;
   const extra = attrs ? ` ${attrs}` : '';
