@@ -89,6 +89,7 @@ const CONTROLS = [
   ['Button', (s) => still(button({ label: s === 'loading' ? 'Sending…' : 'Send', attrs: s === 'disabled' ? 'disabled' : s === 'loading' ? 'aria-busy="true"' : '' }), s), ['rest', 'hover', 'pressed', 'focus', 'disabled', 'loading']],
   ['Outlined button', (s) => still(button({ label: 'Read more', variant: 'outlined' }), s), ['rest', 'hover', 'pressed', 'focus']],
   ['Icon button', (s) => still(ICON_BUTTON, s), ['rest', 'hover', 'pressed', 'focus']],
+  ['Header sign', (s) => still(`<a class="ck-nav ck-fold">${icon('robot')}<span class="ck-fold-text">Agent docs</span></a>`, s), ['rest', 'hover', 'pressed', 'focus']],
   ['Link', (s) => still('<a class="ck-nav">Agent docs</a>', s), ['rest', 'hover', 'pressed', 'focus']],
   ['Field', (s) => still(s === 'invalid' ? FIELD.replace('type=', 'aria-invalid="true" type=') : FIELD, s), ['rest', 'hover', 'typing', 'invalid']],
 ];
@@ -219,7 +220,7 @@ ${iconLinks({ base })}
 <link rel="stylesheet" href="${base}design.css">
 </head>
 <body>
-${headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']] })}
+${headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs', 'robot']] })}
 <main>
 ${sectionHead({ title: 'Crow design', lede: 'The current look of everything Crow makes. Ten principles, and the name, type, colours, photographs and controls that follow from them.' })}
 <section><h2>Name</h2><p>The crow in flight, then “Crow” in D-DIN Bold. Both are drawings, so no page retypes the name in another face. The crow’s head is the icon: it goes in browser tabs and app icons, where the wings would blur.</p>

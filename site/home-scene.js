@@ -45,9 +45,21 @@
     clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, done ? 2600 : 12000);
   });
 
+  const live = $('.live'), words = $('.live .ck-fold-text'), tap = matchMedia('(max-width: 600px), (hover: none)');
   fetch('/status/operators.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((b) => {
-    $('.live').classList.toggle('lit', b.operators.length > 1 && b.operators.every((o) => o.state === 'operational'));
+    const up = b.operators.length > 1 && b.operators.every((o) => o.state === 'operational');
+    const down = b.operators.some((o) => o.state === 'down');
+    live.classList.toggle('lit', up); live.classList.toggle('down', down);
+    if (down) words.textContent = 'Network degraded';
   }).catch(() => {});
+
+  let shut = 0;
+  const fold = () => { clearTimeout(shut); live.classList.remove('open'); };
+  live.addEventListener('click', (e) => {
+    if (!tap.matches || e.detail === 0 || words.offsetWidth > 20) return;
+    e.preventDefault(); live.classList.add('open'); clearTimeout(shut); shut = setTimeout(fold, 5000);
+  });
+  document.addEventListener('click', (e) => { if (!live.contains(e.target)) fold(); });
 
   if (bends) {
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

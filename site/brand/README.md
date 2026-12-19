@@ -87,7 +87,7 @@ The home page stands on one sky, day at the top and night at the foot. The horiz
 - `--sky-high`, `--sky-mid`, `--sky-low` and `--night` are the plain colours under the picture, seen while it loads. Text on `--night` is `--on-photo`.
 - **Text on the day sky is `--ink`.** `--ink-2` belongs on a card.
 - **The header is clear glass** with a bright rim, and turns to dark glass over the night. In Chrome it bends the page under it; elsewhere it blurs.
-- **The light in the network label** is `--live` by day and `--live-night` by night. It is green and breathes, one slow ring every 3.6 s, only when both operators answered as the page opened; until then it is grey. It holds still when someone asks for less motion. Use it nowhere else.
+- **The light in the network label** names the network by its colour: blue, `--live` by day and `--live-night` by night, is the test network. Green is kept for mainnet, so never show it before then. It breathes, one slow ring every 3.6 s, while both operators answer; it is grey until they do, and turns to the warning colour, with the words "Network degraded", when one is down. It holds still when someone asks for less motion. Use it nowhere else.
 - **The question to copy** is one white control: a click anywhere on it copies the line, the icon turns to a tick, and the sentence under it says so.
 - **The code behind the clouds** is decoration. It clears a space around every word, and stands still when someone asks for less motion.
 
@@ -166,6 +166,7 @@ Build a page from these. Place a part where you need it, and never change its si
 | Part | For | Never |
 | --- | --- | --- |
 | Header bar, `headerBar` | The top of every page | Add a second button or a search box |
+| Header sign, `sign` in `headerBar` | A header link or button shown as its icon: `[:]` for the agent docs, an envelope for the contact form. It opens to its words when pointed at or reached by keyboard | Use one whose words appear nowhere else on the page |
 | Footer, `footer` | The foot of every page | Grow it into columns of links |
 | Button, `button` | The one action a view asks for | Put two filled ones side by side |
 | Pill, `pill` | A short state beside a title | Use it as a control, or colour without a word |
