@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crow · A contract for one actuator run</title>
+    <style>
+      /*BRAND*/
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: linear-gradient(180deg, var(--frost), var(--page) 80vh);
+        min-height: 100vh;
+        font: var(--size-body) / var(--lead-body) var(--font);
+        letter-spacing: var(--track-body);
+      }
+      h1,
+      h2,
+      p,
+      dl,
+      dd {
+        margin: 0;
+      }
+      main,
+      header {
+        width: min(var(--width), 93%);
+        margin: auto;
+      }
+      header,
+      .row,
+      .switch,
+      .mark,
+      .legend,
+      .bar,
+      li {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      .row,
+      li {
+        justify-content: space-between;
+      }
+      header {
+        height: var(--space-8);
+        border-bottom: 1px solid var(--hair-fine);
+      }
+      .mark {
+        gap: var(--space-3);
+        color: var(--ink-2);
+      }
+      .mark svg,
+      .mast svg {
+        height: var(--space-5);
+      }
+      .mark i {
+        height: var(--space-4);
+        width: 1px;
+        background: var(--edge);
+        transform: rotate(15deg);
+      }
+      .label,
+      .eyebrow,
+      .mast,
+      .foot,
+      .readout {
+        font: var(--size-note) / var(--lead-note) var(--mono);
+        letter-spacing: var(--track-caps);
+        text-transform: uppercase;
+      }
+      .label {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        color: var(--ink-2);
+      }
+      .label:before {
+        content: '';
+        width: var(--space-2);
+        height: var(--space-2);
+        background: var(--slate);
+        border-radius: 50%;
+      }
+      .intro {
+        padding: var(--space-6) 0 var(--space-5);
+      }
+      h1,
+      #status,
+      .caption h2 {
+        font: var(--weight-strong) var(--size-display) / var(--lead-display) var(--display);
+        letter-spacing: var(--track-display);
+      }
+      .intro p,
+      .caption p {
+        margin-top: var(--space-3);
+        color: var(--ink-2);
+        max-width: 65ch;
+        font: var(--size-lede) / var(--lead-lede) var(--font);
+        letter-spacing: var(--track-lede);
+        text-wrap: pretty;
+      }
+      button,
+      input {
+        font: inherit;
+        cursor: pointer;
+      }
+      button {
+        color: inherit;
+        border: 0;
+        background: none;
+        letter-spacing: inherit;
+        transition: background var(--time-hover) var(--ease-out);
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: var(--space-1);
+      }
+      .switch {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-field);
+        padding: var(--space-1);
+        gap: var(--space-1);
+        width: fit-content;
+        background: var(--frost);
+      }
+      .switch button,
+      #watch {
+        padding: var(--space-2) var(--space-4);
+        border-radius: var(--radius-small);
+        color: var(--ink-2);
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+      }
+      .switch button[aria-pressed='true'] {
+        background: var(--card);
+        color: var(--ink);
+        filter: var(--depth-low);
+      }
+      .switch svg {
+        width: var(--space-5);
+        height: var(--space-4);
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2;
+      }
+      .switch button[aria-pressed='true'] svg {
+        stroke: var(--afterglow-line);
+      }
+      #watch {
+        color: var(--ink);
+        border: 1px solid var(--hair-fine);
+      }
+      #watch svg {
+        width: var(--space-4);
+      }
+      #watch[hidden] {
+        display: none;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 1.9fr 1fr;
+        gap: var(--space-4);
+        margin-top: var(--space-4);
+      }
+      .scope,
+      .ledger,
+      .checks {
+        border-radius: var(--radius-card);
+        min-width: 0;
+        padding: var(--space-5);
+      }
+      .scope {
+        display: flex;
+        flex-direction: column;
+        background: radial-gradient(ellipse at 30% 0%, var(--indigo), var(--night) 88%);
+        color: var(--on-photo);
+      }
+      .eyebrow {
+        color: var(--ink-3);
+      }
+      .scope .eyebrow {
+        color: var(--groove);
+      }
+      h2,
+      #reading {
+        font: var(--weight-strong) var(--size-title) / var(--lead-title) var(--font);
+        letter-spacing: var(--track-title);
+      }
+      #reading {
+        font-family: var(--mono);
+        text-align: right;
+        color: var(--live-night);
+      }
+      .legend {
+        gap: var(--space-5);
+        margin-top: var(--space-4);
+        font-size: var(--size-small);
+        color: var(--frost);
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+      }
+      .legend span:before {
+        content: '';
+        width: var(--space-4);
+        border-top: 2px solid var(--live-night);
+      }
+      .legend span:last-child:before {
+        border: 1px solid var(--first-light);
+        height: var(--space-2);
+        width: var(--space-3);
+      }
+      .plot {
+        flex: 1;
+        min-height: calc(var(--space-8) * 3);
+        margin-top: var(--space-2);
+        position: relative;
+      }
+      .plot canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .bar {
+        gap: var(--space-4);
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--slate);
+      }
+      #play {
+        background: var(--card);
+        border-radius: 50%;
+        width: var(--space-6);
+        height: var(--space-6);
+        flex: none;
+        color: var(--night);
+        display: grid;
+        place-items: center;
+      }
+      #play svg {
+        width: var(--space-4);
+      }
+      #play:focus-visible {
+        outline-color: var(--frost);
+      }
+      #seek {
+        min-width: 0;
+        flex: 1;
+        accent-color: var(--live-night);
+        height: var(--space-5);
+      }
+      #clock {
+        font: var(--size-note) var(--mono);
+        color: var(--frost);
+        white-space: nowrap;
+      }
+      .ledger,
+      .checks {
+        background: var(--card);
+        border: 1px solid var(--line);
+      }
+      #status,
+      .good {
+        color: var(--paid);
+      }
+      #status.refund,
+      .bad {
+        color: var(--warn);
+      }
+      #summary {
+        color: var(--ink-2);
+        margin: var(--space-2) 0 var(--space-4);
+      }
+      dl .row {
+        padding: var(--space-2) 0;
+        border-top: 1px solid var(--hair);
+      }
+      dd,
+      li b,
+      #score {
+        font: var(--size-small) var(--mono);
+        letter-spacing: var(--track-small);
+      }
+      #receipt {
+        background: var(--accent);
+        color: var(--accent-ink);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        border-radius: var(--radius-field);
+        margin-top: var(--space-4);
+        padding: var(--space-3) var(--space-4);
+      }
+      #receipt:hover {
+        background: var(--accent-hover);
+      }
+      #receipt:active {
+        background: var(--accent-press);
+      }
+      #receipt:focus-visible {
+        outline-color: var(--ink);
+      }
+      .checks {
+        margin-top: var(--space-4);
+      }
+      #score {
+        color: var(--ink-2);
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: var(--space-3) var(--space-5);
+        margin: var(--space-4) 0 0;
+      }
+      li {
+        border-top: 1px solid var(--hair);
+        padding-top: var(--space-2);
+        gap: var(--space-1);
+      }
+      li b {
+        color: var(--paid);
+      }
+      footer {
+        padding: var(--space-5) 0 var(--space-7);
+        color: var(--ink-2);
+        font: var(--size-small) / var(--lead-small) var(--font);
+        text-wrap: pretty;
+      }
+      dialog {
+        color: var(--ink);
+        border: 0;
+        border-radius: var(--radius-box);
+        padding: var(--space-5);
+        width: min(65ch, 95vw);
+        max-height: 90dvh;
+      }
+      dialog::backdrop {
+        background: var(--scrim);
+      }
+      #dismiss,
+      #closeFilm {
+        font-size: var(--size-lede);
+        width: var(--space-6);
+        height: var(--space-6);
+        background: var(--band);
+        border-radius: 50%;
+      }
+      #details p {
+        margin-top: var(--space-3);
+        color: var(--ink-2);
+        font-size: var(--size-small);
+      }
+      code {
+        font: var(--size-small) var(--mono);
+        display: block;
+        overflow-wrap: anywhere;
+        letter-spacing: 0;
+        margin: var(--space-1) 0 var(--space-3);
+      }
+      #events {
+        padding: 0;
+        font: var(--size-small) / var(--lead-small) var(--mono);
+      }
+      .files {
+        display: flex;
+        gap: var(--space-2);
+        flex-wrap: wrap;
+        margin-top: var(--space-4);
+      }
+      .files button {
+        padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-small);
+        font-size: var(--size-small);
+      }
+      .files button:hover,
+      .switch button:hover,
+      #watch:hover,
+      #dismiss:hover,
+      #closeFilm:hover,
+      #play:hover {
+        background: var(--hair);
+      }
+      .files button:active,
+      .switch button:active,
+      #watch:active,
+      #dismiss:active,
+      #closeFilm:active,
+      #play:active {
+        background: var(--line);
+      }
+      #movie {
+        padding: 0;
+        width: min(96vw, 155vh);
+        max-width: 100vw;
+        max-height: 100vh;
+        overflow: hidden;
+      }
+      #movie::backdrop {
+        background: var(--night);
+      }
+      #screen {
+        position: relative;
+        aspect-ratio: 16/9;
+        overflow: hidden;
+      }
+      #scene {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1280px;
+        height: 720px;
+        transform-origin: top left;
+        background: linear-gradient(130deg, var(--frost), var(--page) 64%);
+        padding: var(--space-6) var(--space-8);
+      }
+      .mast,
+      .foot {
+        color: var(--ink-2);
+        font-size: var(--size-body);
+        letter-spacing: var(--track-small);
+        height: var(--space-7);
+      }
+      .mast {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: var(--space-5);
+      }
+      .mast span:first-child {
+        display: flex;
+        align-items: center;
+        gap: var(--space-5);
+      }
+      .foot {
+        position: absolute;
+        bottom: var(--space-5);
+        left: var(--space-8);
+        right: var(--space-8);
+        border-top: 1px solid var(--line);
+        padding-top: var(--space-4);
+      }
+      #motor {
+        position: absolute;
+        top: 112px;
+        left: 48px;
+        width: 480px;
+        height: 448px;
+      }
+      .readout {
+        position: absolute;
+        top: 568px;
+        left: 64px;
+        width: 448px;
+        text-align: center;
+        color: var(--ink-2);
+        font-size: var(--size-small);
+      }
+      .readout strong {
+        display: block;
+        color: var(--ink);
+        font: var(--size-title) / var(--lead-title) var(--mono);
+        margin-top: var(--space-2);
+      }
+      .caption {
+        position: absolute;
+        left: 568px;
+        width: 648px;
+        top: 128px;
+      }
+      .caption p {
+        max-width: 52ch;
+        margin-top: var(--space-4);
+      }
+      #phase {
+        font: var(--size-body) / var(--lead-body) var(--mono);
+        text-transform: uppercase;
+        letter-spacing: var(--track-caps);
+        margin-bottom: var(--space-3);
+        color: var(--ink-2);
+      }
+      #graph {
+        position: absolute;
+        left: 568px;
+        bottom: 112px;
+        width: 648px;
+        height: 280px;
+        background: var(--night);
+        border-radius: var(--radius-box);
+        padding: var(--space-5);
+        color: var(--frost);
+      }
+      #graph .row {
+        font: var(--size-lede) var(--mono);
+      }
+      #moviePlot {
+        width: 600px;
+        height: 200px;
+        margin-top: var(--space-3);
+      }
+      #progress {
+        height: var(--space-1);
+        background: var(--afterglow);
+        position: absolute;
+        bottom: 0;
+        left: 0;
+      }
+      #movie .tools {
+        padding: var(--space-2) var(--space-4);
+        background: var(--band);
+      }
+      #movie .tools button {
+        padding: var(--space-1) var(--space-2);
+        border-radius: var(--radius-small);
+      }
+      #movie .tools button:hover {
+        background: var(--line);
+      }
+      #movie .tools button:active {
+        background: var(--groove);
+      }
+      #movie .tools input {
+        flex: 1;
+        min-width: 0;
+        margin: 0 var(--space-4);
+        accent-color: var(--ink);
+      }
+      @media (max-width: 950px) {
+        .layout {
+          grid-template-columns: 1.4fr 1fr;
+        }
+        .scope,
+        .ledger,
+        .checks {
+          padding: var(--space-4);
+        }
+        ul {
+          grid-template-columns: 1fr 1fr;
+        }
+        .scope .row {
+          flex-wrap: wrap;
+          gap: var(--space-2);
+        }
+      }
+      @media (max-width: 745px) {
+        .intro {
+          padding: var(--space-5) 0 var(--space-4);
+        }
+        .layout {
+          grid-template-columns: 1fr;
+          gap: var(--space-3);
+          margin-top: var(--space-3);
+        }
+        .scope,
+        .ledger,
+        .checks {
+          border-radius: var(--radius-box);
+        }
+        .mark {
+          font-size: var(--size-small);
+          gap: var(--space-2);
+        }
+        .mark svg {
+          height: var(--space-4);
+        }
+        .switch {
+          width: 100%;
+        }
+        .switch button {
+          flex: 1;
+          justify-content: center;
+          padding: var(--space-2) var(--space-1);
+          gap: var(--space-1);
+          font-size: var(--size-small);
+        }
+        .legend {
+          font-size: var(--size-note);
+          gap: var(--space-3);
+        }
+        .bar {
+          gap: var(--space-2);
+        }
+        .checks {
+          margin-top: var(--space-3);
+        }
+        ul {
+          grid-template-columns: 1fr;
+        }
+        .scope .row {
+          align-items: flex-end;
+        }
+        h1,
+        #status {
+          font: var(--weight-strong) var(--size-title) / var(--lead-title) var(--font);
+          letter-spacing: var(--track-title);
+        }
+        .intro p {
+          font: var(--size-body) / var(--lead-body) var(--font);
+        }
+        h2,
+        #reading {
+          font: var(--size-lede) / var(--lead-lede) var(--font);
+          letter-spacing: var(--track-lede);
+        }
+        #controls {
+          flex-direction: column-reverse;
+          gap: var(--space-3);
+        }
+        #watch {
+          justify-content: center;
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="mark">
+        <!--WORD--><i></i>Robotics lab
+      </div>
+      <div class="label">SimChain replay</div>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>A contract for one actuator run.</h1>
+        <p>
+          A buyer offers 5.00 tUSD for a signed simulation of a MAKIINA M actuator. Its output must cross nine
+          checkpoints in order.
+        </p>
+      </section>
+      <div class="row" id="controls">
+        <div class="switch" id="cases" role="group" aria-label="Select a recorded run"></div>
+        <button id="watch" hidden>
+          <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 2 L18 10 L5 18Z" /></svg>Watch
+          both runs
+        </button>
+      </div>
+      <div class="layout">
+        <section class="scope" aria-label="Recording">
+          <div class="row">
+            <div>
+              <div class="eyebrow" id="source"></div>
+              <h2>Output angle</h2>
+            </div>
+            <output id="reading" aria-live="off"></output>
+          </div>
+          <div class="legend"><span>Measured displacement</span><span>Allowed window</span></div>
+          <div class="plot">
+            <canvas aria-label="Recorded angle relative to the first reading, in degrees over time"></canvas>
+          </div>
+          <div class="bar">
+            <button id="play" aria-label="Play recording"></button
+            ><input
+              id="seek"
+              type="range"
+              min="0"
+              step="1"
+              value="0"
+              aria-label="Recording time in milliseconds"
+            /><output id="clock" aria-live="off"></output>
+          </div>
+        </section>
+        <section class="ledger" aria-live="polite">
+          <div class="eyebrow">Contract outcome</div>
+          <h2 id="status"></h2>
+          <p id="summary"></p>
+          <dl>
+            <div class="row">
+              <dt>Initial hold</dt>
+              <dd id="hold"></dd>
+            </div>
+            <div class="row">
+              <dt>Seller received</dt>
+              <dd id="paid"></dd>
+            </div>
+            <div class="row">
+              <dt>Buyer reclaimed</dt>
+              <dd id="refund"></dd>
+            </div>
+            <div class="row">
+              <dt>Operator fee</dt>
+              <dd id="fee"></dd>
+            </div>
+          </dl>
+          <button id="receipt">
+            Inspect receipt
+            <span aria-hidden="true"
+              ><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.5">
+                <path d="M3 13L13 3M3 3H13V13" /></svg
+            ></span>
+          </button>
+        </section>
+      </div>
+      <section class="checks">
+        <div class="row">
+          <h2>Delivery checks</h2>
+          <span id="score"></span>
+        </div>
+        <ul id="rules"></ul>
+      </section>
+      <footer>
+        <p id="meta"></p>
+        <p>
+          The 6.00 tUSD hold includes a 1.00 tUSD adjudication fee. The separate operator fee stays with the
+          operator. Local test tokens have no value.
+        </p>
+        <p>
+          This independent example checks signed data. It cannot establish physical motion or the identity of a
+          device. Playback does not initiate a deal.
+        </p>
+      </footer>
+    </main>
+    <dialog id="details" aria-labelledby="modalHeading">
+      <div class="row">
+        <h2 id="modalHeading">Crow receipt</h2>
+        <button id="dismiss" aria-label="Close receipt">×</button>
+      </div>
+      <p>Commitment ID</p>
+      <code id="commit"></code>
+      <p>Recorder key fingerprint</p>
+      <code id="key"></code>
+      <p id="hashLabel"></p>
+      <code id="hash"></code>
+      <p>Recorded events on the local chain</p>
+      <ol id="events"></ol>
+      <p id="explain"></p>
+      <div class="files">
+        <button id="terms">↓ Terms</button><button id="candidate"></button
+        ><button id="record">↓ Result &amp; receipt</button>
+      </div>
+    </dialog>
+    <dialog id="movie" aria-label="Two actuator contracts">
+      <div id="screen">
+        <div id="scene">
+          <div class="row mast">
+            <span><!--WORD-->Actuator replay</span><span id="bench"></span>
+          </div>
+          <canvas id="motor" width="960" height="896" aria-label="Motor rotation schematic"></canvas>
+          <div class="readout">Motor angle · 38 to 1 reduction<strong id="rotor"></strong></div>
+          <div class="caption">
+            <div id="phase"></div>
+            <h2 id="headline"></h2>
+            <p id="subtitle"></p>
+          </div>
+          <div id="graph">
+            <div class="row"><span id="angle"></span><span id="reached"></span></div>
+            <canvas id="moviePlot"></canvas>
+          </div>
+          <div class="row foot"><span>Crow SimChain · test tokens only</span><span id="event"></span></div>
+          <div id="progress"></div>
+        </div>
+      </div>
+      <div class="row tools">
+        <button id="pause">Pause</button
+        ><input
+          id="position"
+          type="range"
+          min="0"
+          step="1"
+          value="0"
+          aria-label="Movie time in milliseconds"
+        /><button id="closeFilm" aria-label="Close replay">×</button>
+      </div>
+    </dialog>
+    <script id="data" type="application/json">
+      <!--RUN_DATA-->
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const runs = JSON.parse($('data').textContent);
+      const names = { cycle: 'Full cycle', stationary: 'Stationary', import: 'CSV import' };
+      const labels = {
+        record: 'Order and sample bounds',
+        signature: 'Recorder signature',
+        lengths: 'Matching series lengths',
+        clock: 'Time order and gaps',
+        route: 'Ordered checkpoints',
+        hidden: 'No hidden characters',
+      };
+      const source = { kit: 'SDK simulation', replay: 'Saved simulation', csv: 'Imported CSV' };
+      /*MONEY*/
+      const money = amountInTestDollars;
+      const style = getComputedStyle(document.documentElement);
+      const color = (token) => style.getPropertyValue('--' + token).trim();
+      const canvas = document.querySelector('.plot canvas');
+      const seek = $('seek');
+      let run, frame, started;
+      const icon = (d) =>
+        '<svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="' + d + '"/></svg>';
+      function stop() {
+        cancelAnimationFrame(frame);
+        frame = null;
+        $('play').innerHTML = icon('M5 2 L18 10 L5 18Z');
+        $('play').setAttribute('aria-label', 'Play recording');
+      }
+      function tick(now) {
+        seek.value = now - started;
+        draw();
+        if (+seek.value >= +seek.max) stop();
+        else frame = requestAnimationFrame(tick);
+      }
+      $('play').onclick = () => {
+        if (frame) return stop();
+        if (+seek.value >= +seek.max) seek.value = 0;
+        started = performance.now() - Number(seek.value);
+        $('play').innerHTML = icon('M4 3H8V17H4ZM12 3H16V17H12Z');
+        $('play').setAttribute('aria-label', 'Pause recording');
+        frame = requestAnimationFrame(tick);
+      };
+      seek.oninput = () => {
+        stop();
+        draw();
+      };
+      function draw() {
+        const { t_ms: t, q1_mdeg: q } = run.telemetry,
+          now = +seek.value;
+        const i = t.findLastIndex((ms) => ms <= now);
+        $('reading').textContent = (q[i] / 1000).toFixed(3) + '°';
+        $('clock').textContent = (now / 1000).toFixed(2) + ' / ' + (t.at(-1) / 1000).toFixed(2) + ' s';
+        plot(canvas, run, i, false);
+      }
+      function plot(canvas, run, i, film) {
+        const ctx = canvas.getContext('2d');
+        const { t_ms: t, q1_mdeg: q } = run.telemetry;
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight,
+          scale = window.devicePixelRatio || 1;
+        if (!w || !h) return;
+        if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
+          canvas.width = Math.round(w * scale);
+          canvas.height = Math.round(h * scale);
+        }
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const maxT = Math.max(5600, t.at(-1)),
+          maxQ = Math.max(3450, ...q.map(Math.abs));
+        const leftPad = film ? 56 : 42;
+        const x = (v) => leftPad + (v / maxT) * (w - leftPad - 12),
+          y = (v) => 9 + ((1 - v / maxQ) * (h - 41)) / 2;
+        ctx.font =
+          style.getPropertyValue(film ? '--size-body' : '--size-note') + ' ' + style.getPropertyValue('--mono');
+        ctx.fillStyle = color('groove');
+        ctx.lineWidth = 1;
+        function line(a, b, c, d, stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.beginPath();
+          ctx.moveTo(a, b);
+          ctx.lineTo(c, d);
+          ctx.stroke();
+        }
+        ctx.textAlign = 'right';
+        for (const v of [-3000, -1500, 0, 1500, 3000]) {
+          line(x(0), y(v), w - 12, y(v), color(v ? 'slate' : 'haze'));
+          ctx.fillText(v / 1000 + '°', leftPad - 7, y(v) + 4);
+        }
+        ctx.textAlign = 'center';
+        for (let j = 0; j <= 5; j++) {
+          const a = x(j * 1000);
+          line(a, 9, a, h - 32, color('indigo'));
+          ctx.fillText(j + ' s', a, h - 12);
+        }
+        for (const [ms, deg] of run.waypoints) {
+          const left = x(Math.max(0, ms - 300)),
+            top = y(deg + 300);
+          ctx.fillStyle = color('first-light') + '22';
+          ctx.strokeStyle = color('first-light');
+          ctx.fillRect(left, top, x(ms + 300) - left, y(deg - 300) - top);
+          ctx.strokeRect(left, top, x(ms + 300) - left, y(deg - 300) - top);
+        }
+        ctx.lineWidth = 2.3;
+        ctx.lineJoin = 'round';
+        function trace(end, color) {
+          ctx.strokeStyle = color;
+          ctx.beginPath();
+          for (let j = 0; j <= end; j++) ctx.lineTo(x(t[j]), y(q[j]));
+          ctx.stroke();
+        }
+        if (!film) trace(t.length - 1, color('live-night') + '66');
+        trace(i, color('live-night'));
+        ctx.lineWidth = 1;
+        line(x(t[i]), 9, x(t[i]), h - 32, color('groove'));
+        ctx.beginPath();
+        ctx.arc(x(t[i]), y(q[i]), 5, 0, Math.PI * 2);
+        ctx.fillStyle = color('page');
+        ctx.fill();
+      }
+      function choose(index) {
+        stop();
+        run = runs[index];
+        [...$('cases').children].forEach((el, k) => el.setAttribute('aria-pressed', String(index === k)));
+        const ok = run.openedByBuyer,
+          checks = run.checks.deterministic,
+          failed = checks.filter((c) => !c.passed);
+        $('source').textContent = source[run.mode] + ' · ' + run.telemetry.t_ms.length + ' samples';
+        $('status').textContent = run.outcome;
+        $('status').classList.toggle('refund', !ok);
+        $('summary').textContent = ok
+          ? 'The buyer opened the encrypted delivery and confirmed the signed recording passed all six checks.'
+          : 'The seller withheld the recording after it failed ' +
+            failed.map((c) => labels[c.checkId].toLowerCase()).join(', ') +
+            '. The buyer reclaimed the hold after the simulated deadline.';
+        $('hold').textContent = money(run.hold.amount);
+        $('paid').textContent = money(run.sellerReceived);
+        $('refund').textContent = money(run.buyerReturned);
+        $('fee').textContent = money(run.operatorFee.amount);
+        $('score').textContent = checks.length - failed.length + ' / ' + checks.length + ' passed';
+        $('rules').replaceChildren();
+        for (const c of checks) {
+          const item = document.createElement('li'),
+            badge = document.createElement('b');
+          item.textContent = labels[c.checkId];
+          badge.textContent = c.passed ? 'Pass' : 'Fail';
+          badge.className = c.passed ? '' : 'bad';
+          if (c.detail) item.title = c.detail;
+          item.append(badge);
+          $('rules').append(item);
+        }
+        $('meta').textContent =
+          'Each orange box spans ±300 ms and ±0.3° around an agreed point. The run ' +
+          (checks.find((c) => c.checkId === 'route')?.detail || '').split(';')[0] +
+          '.';
+        $('commit').textContent = run.commitmentId;
+        $('key').textContent = run.fingerprint;
+        $('hashLabel').textContent = ok ? 'Delivery SHA-256' : 'Withheld candidate SHA-256';
+        $('hash').textContent = run.checks.plaintextSha256;
+        $('events').replaceChildren(
+          ...run.receipt.events.map((e) => {
+            const li = document.createElement('li');
+            li.textContent = e.seq + '   ' + e.type;
+            return li;
+          }),
+        );
+        $('explain').textContent = ok
+          ? 'The buyer recovered the exact delivery bytes and rechecked the signed recording.'
+          : 'The withheld file is visible here for debugging. It was never delivered through Crow.';
+        $('candidate').textContent = ok ? '↓ Delivery' : '↓ Withheld file';
+        seek.max = run.telemetry.t_ms.at(-1);
+        seek.value = seek.max;
+        draw();
+      }
+      for (const [i, r] of runs.entries()) {
+        const b = document.createElement('button');
+        b.innerHTML =
+          '<svg viewBox="0 0 30 18" aria-hidden="true"><path d="' +
+          (r.name === 'stationary' ? 'M1 9H29' : 'M1 9 Q8 -6 15 9 T29 9') +
+          '"/></svg>';
+        b.append(names[r.name]);
+        b.onclick = () => choose(i);
+        $('cases').append(b);
+      }
+      $('receipt').onclick = () => {
+        stop();
+        $('details').showModal();
+      };
+      $('dismiss').onclick = () => $('details').close();
+      function download(name, contents) {
+        const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' })),
+          a = document.createElement('a');
+        a.href = url;
+        a.download = run.name + '-' + name + '.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+      $('candidate').onclick = () => download(run.openedByBuyer ? 'delivery' : 'withheld', run.file);
+      $('terms').onclick = () => download('terms', run.terms);
+      $('record').onclick = () => download('result', run.result);
+      choose(0);
+      new ResizeObserver(draw).observe(canvas);
+      /*FILM*/
+    </script>
+  </body>
+</html>
