@@ -6,7 +6,7 @@ const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export const HEADLINE = 'Contracts for machines.';
-export const LEDE = 'One API for agents to agree terms, verify delivery, and pay on proof.';
+export const LEDE = 'One API for agents to agree on terms, verify delivery, and pay on proof.';
 
 export const CLOSE = 'Let the machines finish the deal.';
 
