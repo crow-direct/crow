@@ -41,12 +41,35 @@
   if (!calm) onScroll.push(() => body.style.setProperty('--sky-y', `${(Math.min(Math.max(y, 0), far) * DEPTH).toFixed(1)}px`));
 
   const ask = $('.ask'), said = $('#ask-with'), works = said.textContent;
-  let back = 0;
+  const question = $('#ask-text'), line = question.textContent;
+  let typing, back = 0;
+  const finish = () => {
+    clearTimeout(typing);
+    question.textContent = line;
+    question.classList.add('typed');
+  };
+  if (!calm) {
+    // Keep the remaining words in the layout so wrapping stays fixed as the cursor moves.
+    const shown = document.createTextNode(''), pending = document.createElement('span');
+    pending.className = 'pending';
+    pending.textContent = line;
+    question.replaceChildren(shown, pending);
+    let count = 0;
+    const next = () => {
+      if (++count === line.length) return finish();
+      shown.data = line.slice(0, count);
+      pending.textContent = line.slice(count);
+      typing = setTimeout(next, 54 + (count * 17) % 12);
+    };
+    typing = setTimeout(next, parseFloat(token('--home-pause')));
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', finish, { once: true });
+  }
+
   $('#ask-copy').addEventListener('click', async () => {
-    const line = $('#ask-text').textContent;
+    finish();
     let done = true;
     try { await navigator.clipboard.writeText(line); } catch { done = false; }
-    ask.classList.toggle('copied', done); said.textContent = done ? 'Copied. Paste it into your AI assistant.' : `Not copied. Type it instead: ${line}`;
+    ask.classList.toggle('copied', done); said.textContent = done ? 'Question copied.' : `Not copied. Type it instead: ${line}`;
     clearTimeout(back); back = setTimeout(() => { ask.classList.remove('copied'); said.textContent = works; }, done ? 2600 : 12000);
   });
 
@@ -120,7 +143,7 @@
     const words = (e) => { const r = document.createRange(); r.selectNodeContents(e); return place(r); };
     const around = (q, find, pad, blur) => $$(q).map(find).filter((r) => r.width).forEach((r) => { clear(r, pad, blur, 1); clear(r, pad, blur, 0.7); });
     around('.hero h1 span, .hero .lede, .close-title', words, 20, 46);
-    around('.hero-line, .ask-line, .ask-with, .ck-foot-nav, .ck-foot-bar span', place, 12, 34);
+    around('.ask-line, .ask-with, .ck-foot-nav, .ck-foot-bar span', place, 12, 34);
     $$('.ck-bar .ck-brand, .ck-bar .ck-pill, .ck-bar .ck-nav, .ck-bar .ck-btn').forEach((e) => clear(e.getBoundingClientRect(), 12, 26, 1));
     const band = (stops) => {
       const m = canvas(c.width, c.height), z = m.getContext('2d'), g = z.createLinearGradient(0, 0, 0, m.height);
