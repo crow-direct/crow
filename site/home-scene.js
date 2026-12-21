@@ -49,7 +49,6 @@
     question.classList.add('typed');
   };
   if (!calm) {
-    // Keep the remaining words in the layout so wrapping stays fixed as the cursor moves.
     const shown = document.createTextNode(''), pending = document.createElement('span');
     pending.className = 'pending';
     pending.textContent = line;
