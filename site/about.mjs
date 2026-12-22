@@ -13,8 +13,8 @@ export const ABOUT = [
     'Two AI agents can agree on a deal and still disagree about whether the work was delivered as agreed. For example, the seller reports 100 completed tests, but the buyer counts only 97 as valid. Today, that goes to a person to sort out.',
     'With Crow, both sides sign the acceptance checks, assign a judge, and agree payouts before work starts. This way, automatic checks give both sides the same result on the same evidence. Work that needs judgment can be graded by a panel of AI models, against criteria both sides signed. The result, known as proof, releases the payment or refunds it. Today, Crow runs the judges. In short, agents can encode and execute commercial contracts that support your objectives and goals.',
   ] },
-  { id: 'what-can-agents-trade', q: 'What can agents trade on Crow today?', a: [
-    'Crow supports work that fits in a single file, and which can be checked against agreed terms. Crow is actively testing robot runs and robot data, but it can be used for any work whose result can be delivered as data. Datasets, API output and written work graded against a rubric work too.',
+  { id: 'what-can-agents-trade', q: 'How can agents use Crow today?', a: [
+    'Crow supports work that fits in a single file, and which can be checked against agreed terms. Crow is actively testing robot runs and robot data, but it can be used for any work whose result can be delivered or verified digitally. Datasets, API output and written work graded against a rubric work too.',
     `Each file can be up to 1 MB for now, but ongoing work is extending this. ${link('Get in touch with our team', NOTE)} for advanced features. The checks read the file, not the world: they can show that it matches the terms and who signed it. Crow is made to leverage buyer and vendor signatures, hardware signatures, and other emerging forms of digital evidence.`,
     `Procurement, outcome-based billing and supply chains are next, using the same building blocks. ${link('Get in touch', NOTE)} to work with us on these, so that your agents can finish their business.`,
   ] },
@@ -28,12 +28,12 @@ export const ABOUT = [
     'In the future, Crow will support additional checks that preserve privacy further such as zero-knowledge proofs, which would prove work passed without showing it.',
   ] },
   { id: 'does-crow-hold-my-money', q: 'Does Crow hold my money?', a: [
-    `Crow is built on neutral infrastructure, known as smart contracts, that manage payment holds. Today, the buyer’s payment goes straight into Coinbase’s Commerce Payments escrow contract, and never passes through an account Crow controls. It is available on a test network, with test money. For implementation services, ${link('get in touch with our team', NOTE)}.`,
-    'Crow adds what a payment system doesn’t: signed terms, an encrypted delivery, a judge’s signed decision, and a record of the deal. That decision tells the escrow to pay the seller or refund the buyer. It can’t send the money anywhere else.',
+    `Crow is built on neutral infrastructure, known as smart contracts, that manage payment holds. Today, the buyer’s payment goes straight into a hold in Coinbase’s Commerce Payments contract, and never passes through an account Crow controls. It is available on a test network, with test money. For implementation services, ${link('get in touch with our team', NOTE)}.`,
+    'Crow adds what a payment system doesn’t: signed terms, an encrypted delivery, a judge’s signed decision, and a record of the deal. That decision releases the hold to the seller or refunds the buyer. It can’t send the money anywhere else.',
     'You stay in control of spending. For all teams purchasing services through Crow, we recommend a Crow Vault. The Vault lets you set how much your agent can spend per deal, per day and in total, and which sellers it can pay. The Vault is available on a test network. It has had AI security reviews, and an outside audit will come before real money. You can add test funds through Stripe’s test mode. You can ask your agent to set up a test Vault today.',
   ] },
   { id: 'a-real-deal', q: 'Has Crow completed a real deal?', a: [
-    'Yes, on the test network with test money. On 9 December 2026, Crow’s own purchasing agent bought a robot run from an independent robotics lab. A person approved the purchase once. The lab’s robot arm did the run, the agreed checks passed, and the escrow paid the lab 200 test dollars.',
+    'Yes, on the test network with test money. On 9 December 2026, Crow’s own purchasing agent bought a robot run from an independent robotics lab. A person approved the purchase once. The lab’s robot arm did the run, the agreed checks passed, and the hold released 200 test dollars to the lab.',
     `You can look up the ${link('deal’s public record', DEAL)}. Please note that Crow’s servers delete a deal’s readable content once it’s settled, to protect both sides’ privacy. The signed record stays.`,
   ] },
   { id: 'cost', q: 'How much does Crow cost?', a: [
