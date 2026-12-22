@@ -54,6 +54,7 @@ import { namedByPosition } from './service.js';
 export const MAX_VERDICT_WORK_BYTES = 524_288;
 export const DEFAULT_VERDICT_ATTEMPTS = 10;
 export const DEFAULT_VERDICTS_AT_ONCE = 4;
+export const MAX_ANSWERS_HELD = 4;
 
 export interface VerdictRow {
   terms: VerdictTermsHashed;
@@ -95,6 +96,7 @@ export interface VerdictDeskConfig {
   reserve?: PanelReserve;
   kept?: KeptPolicies;
   random?: RandomSource;
+  alive?: () => boolean;
   maxAttempts?: number;
   atOnce?: number;
 }
@@ -142,7 +144,7 @@ export class VerdictDesk {
   readonly #running = new Map<Hex32, Running>();
   readonly #unsaved = new Map<Hex32, VerdictRow>();
   readonly #problems = new Map<Hex32, string>();
-  readonly #answered = new Map<Hex32, Answered>();
+  readonly #answered = new Map<Hex32, Answered[]>();
   readonly #keysUntil = new Map<Hex32, number>();
   #starting = 0;
 
@@ -347,13 +349,17 @@ export class VerdictDesk {
   }
 
   #answeredFor(id: Hex32, workSha256: string, attempt: number): JudgmentDraft | undefined {
-    const a = this.#answered.get(id);
-    return a && a.workSha256 === workSha256 && a.attempt === attempt ? a.draft : undefined;
+    return this.#answered.get(id)?.find((a) => a.workSha256 === workSha256 && a.attempt === attempt)?.draft;
+  }
+
+  #retired(): boolean {
+    return this.#cfg.alive?.() === false;
   }
 
   async #keep(id: Hex32, judgedFrom: VerdictRow, decided: DecidedWork): Promise<void> {
+    if (this.#retired()) return;
     const row = (await this.#row(id).catch(() => undefined)) ?? judgedFrom;
-    if (row.decided.length !== judgedFrom.decided.length) return;
+    if (this.#retired() || row.decided.length !== judgedFrom.decided.length) return;
     const { judging: _judged, ...rest } = row; // eslint-disable-line @typescript-eslint/no-unused-vars
     const next: VerdictRow = { ...rest, decided: [...row.decided, decided] };
     if (this.#ended(next)) {
@@ -411,7 +417,8 @@ export class VerdictDesk {
         });
     if (!run.ok) return 'the checks could not run on these terms';
     const draft = run.value;
-    this.#answered.set(id, { workSha256: work.workSha256, attempt, draft });
+    const others = (this.#answered.get(id) ?? []).filter((a) => a.attempt === attempt && a.workSha256 !== work.workSha256);
+    this.#answered.set(id, [...others.slice(-(MAX_ANSWERS_HELD - 1)), { workSha256: work.workSha256, attempt, draft }]);
     const { weightedScore, ...aggregate } = draft.aggregate;
     const decidedAt = wholeSecond(this.#cfg.now());
     const { intake: taken, deterministic, screen, panel, aggregate: result, notes } = await sealJudgment(
