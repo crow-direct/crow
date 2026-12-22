@@ -144,26 +144,32 @@ describe('audit C: the read token at the desk', () => {
     expect(!answers[0]!.ok && answers[0]!.error.type).toBe('unauthorized');
   });
 
-  it('holds: a token is a bearer credential until it expires: it reads any number of times, and at any desk of this key that holds the terms', async () => {
+  it('holds: a token stops reading when it expires: signed for 600 seconds, it reads three times at once and is refused 601 seconds later', async () => {
     const store = memoryVerdictStore();
     const desk = deskOf({ store });
     const a = await accepted(desk);
     await fileOf(desk, a, '# Review\n\nFirst piece of work.');
     const token = await tokenOf(BUYER, a.id);
     for (let i = 0; i < 3; i++) expect((await desk.read(token, a.id)).ok).toBe(true);
-    const sameRows = deskOf({ store });
-    expect((await sameRows.read(token, a.id)).ok).toBe(true);
     const later = deskOf({ store, now: () => NOW + 601_000 });
     expect((await later.read(token, a.id)).ok).toBe(false);
   });
 
-  it('holds: the desk sets no upper bound on a token\'s life; the signer picks it', async () => {
-    const store = memoryVerdictStore();
-    const desk = deskOf({ store });
+  it.fails('open VJ-23: a read token is refused at a desk it was not made for, another desk of the same key that holds the same terms', async () => {
+    const first = deskOf({ store: memoryVerdictStore() });
+    const a = await accepted(first);
+    const second = deskOf({ store: memoryVerdictStore() });
+    await second.post(a.post);
+    const token = await tokenOf(BUYER, a.id);
+    await first.read(token, a.id);
+    expect((await second.read(token, a.id)).ok).toBe(false);
+  });
+
+  it.fails('open VJ-23: the desk refuses a read token whose life is over a stated bound (here: one that expires in the year 9999)', async () => {
+    const desk = deskOf({ store: memoryVerdictStore() });
     const a = await accepted(desk);
     const forever = await tokenOf(BUYER, a.id, '9999-12-31T23:59:59Z');
-    const tenYearsOn = deskOf({ store, now: () => NOW + 10 * 365 * 86_400_000 });
-    expect((await tenYearsOn.read(forever, a.id)).ok).toBe(true);
+    expect((await desk.read(forever, a.id)).ok).toBe(false);
   });
 
   it('holds: what a reader gets holds no terms text, no work and no key', async () => {

@@ -18,12 +18,12 @@ No test calls a model. Providers are fake (`packages/judgment/src/providers/fake
 
 ## What the review added
 
-Four passes wrote 26 test files, named `*.audit-a.test.ts` to `*.audit-d.test.ts`, beside the code they test. Two kinds of test are in them:
+Four passes wrote 26 test files, named `*.audit-a.test.ts` to `*.audit-d.test.ts`, beside the code they test. After the independent review of this package, one more file came, `apps/adjudicator/src/cure-republish.audit-d.test.ts` (VJ-22), with the `open` tests of VJ-23 and VJ-24; the tests of VJ-15 and VJ-19 were rewritten to assert the safe behaviour with `it.fails`. Two kinds of test are in the 27 files:
 
 - **`holds: ...`** pins a property the pass confirmed. [`invariants.md`](invariants.md) maps each property to its file.
-- **`open VJ-n: ...`** is written with `it.fails`. It asserts the safe behaviour for an open finding of [`known-issues.md`](known-issues.md), so it fails today, which `it.fails` reports as a pass. When someone fixes the finding the suite turns red at that test, and the fix changes it to a plain test.
+- **`open VJ-n: ...`** is written with `it.fails`. It asserts the safe behaviour for an open finding of [`known-issues.md`](known-issues.md), so it fails today, which `it.fails` reports as a pass. When someone fixes the finding the suite turns red at that test, and the fix changes it to a plain test. The two tests of VJ-15 measure processor time, so they are written with `it.skipIf(!FULL).fails` and run only with `AUDIT_FULL=1`.
 
-Findings that are fixed have their tests in the fix's own pull request, written to fail before the fix and pass after it:
+A finding with a fix has its tests in the fix's own pull request, written to fail before the fix and pass after it. crow#1441 and crow#1443 are merged; crow#1454 is open; crow#1444, crow#1448 and crow#1447 wait for a signed release:
 
 | Finding | Pull request | Test file | Before the fix | After |
 | --- | --- | --- | --- | --- |
@@ -39,18 +39,18 @@ Findings that are fixed have their tests in the fix's own pull request, written 
 **Costly tests.** Two files do less unless `AUDIT_FULL=1` is set:
 
 - `packages/judgment/src/aggregate-bounds.audit-a.test.ts`. By default it walks every pattern of 16 seat states over 3 seats and of 6 states over 5 seats, 23,744 patterns per rule, for all 6 decision rules and all 4 properties. With `AUDIT_FULL=1` it walks the 10 states over 5 seats, 208,192 patterns per rule: 62 s of processor time [measured]. The default leaves out, on 5-seat panels only, the states where a seat's label and score disagree and the middle scores.
-- `packages/judgment/src/checks/budget-time.audit-b.test.ts`. Its three measurements of processor time (VJ-15) run only with `AUDIT_FULL=1`, because a time limit is not stable across machines; `tests/ci-gated.test.ts` lists the file for that reason. Measured with it on an Apple M1 Pro: 9,085 ms for the whole budget on 1 MiB of empty objects, 6,435 ms on empty arrays, 970 ms for the pattern engine's worst shape.
+- `packages/judgment/src/checks/budget-time.audit-b.test.ts`. Its three measurements of processor time (VJ-15) run only with `AUDIT_FULL=1`, because a time limit is not stable across machines; `tests/ci-gated.test.ts` lists the file for that reason. Two are titled `open VJ-15: spending the whole check budget takes less than 5000 ms of processor time: ...`, one for each JSON shape. The third is a `holds:` test of the pattern engine against a limit of 20,000 ms. Measured with it on an Apple M1 Pro: 9,119 ms for the whole budget on 1 MiB of empty objects and 7,374 ms on empty arrays, both over the 5,000 ms the two tests ask for, and 924 ms for the pattern engine's worst shape.
 
 ## Property-based and exhaustive tests
 
 | Subject | File | Kind | Size |
 | --- | --- | --- | --- |
-| Every coded check gives the same outcome twice | `checks/determinism.audit-b.test.ts` | generated inputs | 14 check kinds, 1,500 cases each |
+| Every coded check gives the same outcome twice | `checks/determinism.audit-b.test.ts` | generated inputs, one seed | One property for each of the 14 check kinds, 1,500 draws each, 21,000 draws in all; one more property of 3,000 lists of mixed checks |
 | The pattern engine against `RegExp` | `checks/safe-regex.audit-b.test.ts` | generated patterns | 6,000 |
 | The JSON Schema subset against Ajv 2020-12 | `checks/json-schema.audit-b.test.ts` | generated schemas | 8,000 |
 | Aggregation bounds and monotonicity | `aggregate-bounds.audit-a.test.ts` | exhaustive | 208,192 seat patterns per rule with `AUDIT_FULL=1` |
-| The prompt's data position | `prompt-escape.audit-a.test.ts` | generated hostile texts | over 1,500 |
-| Judge output parsers | `verdict-parse.audit-a.test.ts` | generated outputs | over 3,000 |
+| The prompt's data position | `prompt-escape.audit-a.test.ts` | generated hostile texts, fixed seeds | 1,500 draws over 288 combinations of template pair, MIME type, data cap, role, sampler and stride, all 288 reached; two more properties of 40 and 500 draws |
+| Judge output parsers | `verdict-parse.audit-a.test.ts` | generated outputs, fixed seed | 3,000 draws in the generated property, beside the listed cases |
 | `Decision` digests against the contract's vector | `packages/core/src/decision-binding.audit-c.test.ts` | cases, field by field | 59 tests |
 | The keep, publish and sign order | [`model/`](model/README.md) | exhaustive within its constants | 20 configs |
 
@@ -81,8 +81,6 @@ VITEST_MAX_WORKERS=2 node apps/adjudicator/scripts/mutants.mjs
 
 **Why the run is partial.** One judgment mutant took about 2.5 minutes and one adjudicator mutant about 6, because two other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). At that pace the two lists need about 5 and 8 hours. The runs were left going, split over three checkouts; the pull request that carries this page says how far they got. A figure on this page is a dated record: run the two commands above for the current one.
 
-**Groups complete, all killed** [measured]: judgment: panel parameters (12), pinned models (4), transport (2), seat selection (7), registry (5).
-
 **The two that were not killed, and what was done.**
 
 | Mutant | Result | Why | Fix, in this pull request |
@@ -96,7 +94,7 @@ Neither is a defect in the engine. The first was a weak assertion; the second wa
 
 - **The lists are hand-written.** They cover the defences their authors thought of. A defence with no mutant is not measured: the verdict desk (`verdict-desk.ts`), the checker and most of the coded checks' parsers have none.
 - **A kill by any failing test counts.** The scripts do not say which test killed a mutant.
-- **The review's findings were not found by mutation.** VJ-1, VJ-2 and VJ-3 are behaviours no listed mutant touches.
+- **The review's findings were not found by mutation.** VJ-1, VJ-2 and VJ-3 are behaviours no listed mutant touches, and so is the cure path of VJ-22.
 
 ## What is not tested
 
@@ -104,3 +102,5 @@ Neither is a defect in the engine. The first was a weak assertion; the second wa
 - The engine against live models.
 - Two processes on one store with real concurrency: the tests interleave promises in one process.
 - The anvil tests were not run for this package.
+- A stranger spending the judge calls that signed verdicts share ([`threat-model.md`](threat-model.md), TJ-6): the caps are read from the code, and no test runs the attack.
+- The cure path of a deal on chain beyond one restart: a publish that fails from the service's side and lands at the store is argued in VJ-22, not tested.

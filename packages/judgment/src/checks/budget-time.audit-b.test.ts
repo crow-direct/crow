@@ -58,8 +58,8 @@ describe('audit-b budget: the processor time one delivery can take before its ch
   });
 
   for (const s of SHAPES) {
-    it.skipIf(!FULL)(`open VJ-15: spending the whole check budget takes more than ${LIMIT_MS} ms of processor time today: ${s.name}`, () => {
-      expect(wholeBudgetMs(s)).toBeGreaterThan(LIMIT_MS);
+    it.skipIf(!FULL).fails(`open VJ-15: spending the whole check budget takes less than ${LIMIT_MS} ms of processor time: ${s.name}`, () => {
+      expect(wholeBudgetMs(s)).toBeLessThan(LIMIT_MS);
     }, 300_000);
   }
 

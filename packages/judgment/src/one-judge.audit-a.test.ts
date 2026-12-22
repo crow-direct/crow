@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ADJUDICATOR, delivery, fakeUnwrap, GOOD_CSV, NONCES, POLICY, RUBRIC, seal, utf8 } from './_helpers.js';
 import { intake } from './intake.js';
@@ -8,13 +9,13 @@ import { criterionIdsOf, honestVerdict } from './providers/fake.js';
 
 const MARK = 'ZQXJJUDGETEXT';
 const coded = (agg: string): PolicyVersions => ({ screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR_3.appealHash, aggregationVersion: agg });
-const DEFAULT = coded('agg-7');
+const DEFAULT = (JSON.parse(readFileSync(new URL('../../../apps/adjudicator/src/kept-policies.json', import.meta.url), 'utf8')) as { default: PolicyVersions }).default;
 const VERSIONS: Array<[string, PolicyVersions, boolean]> = [
   ['agg-3 with pair 1', { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR.appealHash, aggregationVersion: 'agg-3' }, false],
   ['agg-4 with pair 1', { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR.appealHash, aggregationVersion: 'agg-4' }, false],
   ['agg-5 with pair 2', { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_2.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR_2.appealHash, aggregationVersion: 'agg-5' }, false],
   ['agg-6 with pair 3', coded('agg-6'), true],
-  ['agg-7 with pair 3 (the default)', DEFAULT, true],
+  ['agg-7 with pair 3 (the default)', coded('agg-7'), true],
   ['agg-8 with pair 3', coded('agg-8'), true],
   ['agg-9 with pair 3', coded('agg-9'), true],
   ['agg-10 with pair 3', coded('agg-10'), true],
@@ -101,6 +102,16 @@ async function reach(versions: PolicyVersions, seats: PanelSeat[], role: Role, r
   return { decisions: [...decisions].sort(), drafts };
 }
 
+const RANK = { reject: 0, escalate: 1, accept: 2 } as const;
+const SILENT: Answer[] = [() => ({ kind: 'error', transport: false, detail: 'the provider blocked the prompt' }), () => ({ kind: 'timeout' }), (r) => shaped(r, { overall: 'abstain', score: 0 })];
+async function failThenSilent(versions: PolicyVersions) {
+  const borderline: Answer = (r) => honestVerdict(r, 'pass', 3);
+  const third = async (a: Answer) => (await run(versions, THREE, 'first', (s) => (s === 'claude-a' ? others('pass') : s === 'gpt-a' ? borderline : a))).aggregate.decision;
+  const silent: Array<JudgmentDraft['aggregate']['decision']> = [];
+  for (const a of SILENT) silent.push(await third(a));
+  return { failing: await third(others('fail')), silent };
+}
+
 describe.each(VERSIONS)('what one judge can do alone: %s', (_name, versions, codedFormat) => {
   it('holds: at first instance, whatever one seat returns, a panel whose other seats pass never rejects and one whose other seats fail never accepts', async () => {
     for (const seat of THREE) {
@@ -159,16 +170,15 @@ describe('the default policy (screen-1, pair 3, agg-7) and one model', () => {
     expect(appeal.aggregate.passCount).toBe(5);
   });
 
-  it('holds (known, crow#994, fixed from agg-8; the default still binds agg-7): a seat that would fail and instead returns nothing lets two passes accept', async () => {
-    const borderline: Answer = (r) => honestVerdict(r, 'pass', 3);
-    const answers = (third: Answer) => (s: string) => (s === 'claude-a' ? others('pass') : s === 'gpt-a' ? borderline : third);
-    const failing = await run(DEFAULT, THREE, 'first', answers(others('fail')));
-    const silent = await run(DEFAULT, THREE, 'first', answers(() => ({ kind: 'error', transport: false, detail: 'the provider blocked the prompt' })));
-    const abstains = await run(DEFAULT, THREE, 'first', answers((r) => shaped(r, { overall: 'abstain', score: 0 })));
-    expect([failing.aggregate.decision, silent.aggregate.decision, abstains.aggregate.decision]).toEqual(['escalate', 'accept', 'accept']);
-    expect(silent.aggregate.reasons.join(' ')).not.toMatch(/blocked|error|no valid verdict/);
-    const eight = await run(coded('agg-8'), THREE, 'first', answers(() => ({ kind: 'error', transport: false, detail: 'the provider blocked the prompt' })));
-    expect(eight.aggregate.decision).toBe('escalate');
+  it.fails('open VJ-19: under the default policy a seat that goes from fail to silent never raises the decision', async () => {
+    const { failing, silent } = await failThenSilent(DEFAULT);
+    for (const d of silent) expect(RANK[d]).toBeLessThanOrEqual(RANK[failing]);
+  });
+
+  it.each(['agg-8', 'agg-9', 'agg-10'])('holds: under %s with pair 3 the same seat going from fail to silent does not raise the decision, and two passes beside a silent seat do not accept', async (agg) => {
+    const { failing, silent } = await failThenSilent(coded(agg));
+    for (const d of silent) expect(RANK[d]).toBeLessThanOrEqual(RANK[failing]);
+    expect(silent).not.toContain('accept');
   });
 
   it('holds: the first instance does not pass its judges\' injection suspicion to the appeal; an appeal whose own five seats raise no flag decides by the 2/3 share', async () => {

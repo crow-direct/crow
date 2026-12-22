@@ -2,7 +2,7 @@
 
 This page is where an outside reviewer of Crow's verdict engine starts. Crow (protocol name Holdback) is escrow for AI agents: two parties sign acceptance checks and name an adjudicator before work starts, the seller delivers, and the adjudicator's signed decision tells the escrow to pay the seller or refund the buyer. The verdict engine is the off-chain code that produces that decision. Today Crow operates the adjudicator service the parties name. It runs on Ethereum Sepolia with test tokens only.
 
-The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure.
+The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. Four findings let a delivery reach an accept that the signed terms do not support: VJ-14, VJ-11(a) and VJ-19 are open, and the fix for VJ-3 waits for a signed release ([`known-issues.md`](known-issues.md)).
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading).
 
@@ -18,7 +18,18 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit to read
 
-Read `main` at the merge of this package's six pull requests. The first fix, crow#1441 (VJ-1), merged on 2026-12-22 as `c3e2f64f`. Four more source fixes are open: crow#1443 (VJ-4 to VJ-6), crow#1454 (VJ-20, VJ-21, stacked on crow#1443), crow#1444 (VJ-2) and crow#1448 (VJ-3). crow#1447 (VJ-17) is the checker's fix. The review itself read `e562f1c4`.
+Read `main` once this package's pull request (crow#1451) has merged. The review itself read `e562f1c4`. Since then the fixes stand as follows [documented: each pull request]:
+
+| Pull request | Findings | State on 2026-12-22 |
+| --- | --- | --- |
+| crow#1441 | VJ-1 | merged as `c3e2f64f` |
+| crow#1443 | VJ-4, VJ-5, VJ-6 | merged as `a946ce0b` |
+| crow#1454 | VJ-20, VJ-21 | open |
+| crow#1444 | VJ-2 | written; waits for a signed release |
+| crow#1448 | VJ-3 | written; waits for a signed release |
+| crow#1447 | VJ-17, the checker's fix | written; waits for a signed release |
+
+A reviewer who reads `main` before the three held fixes merge reads code that still has VJ-2, VJ-3 and VJ-17.
 
 **Which of them change a signed download** [measured on 2026-12-22: `pnpm tsc -b && node site/build.mjs --generated` at `e562f1c4` and at each branch's head, comparing the SHA-256 of the 12 bundles in the certified set]:
 
@@ -28,9 +39,9 @@ Read `main` at the merge of this package's six pull requests. The first fix, cro
 | crow#1444, crow#1448 | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
 | crow#1447 | `verdict.mjs` |
 
-So crow#1444, crow#1448 and crow#1447 reach users only with a release Rafa signs, and one release can carry all three. The open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) belong in that same release if Rafa decides them in time.
+So crow#1444, crow#1448 and crow#1447 reach users only with a signed release, and one release can carry all three. The open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) fit the same release, if they are decided before it.
 
-On 2026-12-22 a local merge of `c3e2f64f`, the four open fixes and this package was clean, and the review's tests and each fix's tests passed on it: 594 pass, 68 fail as `it.fails` expects, 3 opt-in measurements skipped [measured].
+On 2026-12-22, before crow#1443 merged, a local merge of `c3e2f64f`, the fix branches that were open then and this package was clean. The review's tests and each fix's tests passed on it: 594 pass, 68 fail as `it.fails` expects, 3 opt-in measurements skipped [measured]. That run is older than the tests of VJ-22, VJ-23 and VJ-24 and the rewritten tests of VJ-15 and VJ-19, so the counts have moved since.
 
 ## The engine on one page
 
@@ -39,9 +50,11 @@ One judging takes signed terms and one delivered file, and ends in one signed me
 ```mermaid
 flowchart TD
   T["Signed terms<br/>checks, rubric, policy hash, registry hash"] --> O
-  D["Delivery<br/>sealed file, hash signed by the seller"] --> IN
-  O["Offer<br/>the adjudicator checks it can judge these terms,<br/>then signs its acceptance with a seed commitment"] --> IN
-  IN["Intake<br/>seller's signature, decrypt, SHA-256, MIME, size, normalize"] --> CH
+  D["Delivery<br/>sealed file, hash signed by the seller"] --> SV
+  O["Offer<br/>the adjudicator checks it can judge these terms,<br/>then signs its acceptance with a seed commitment"] --> SV
+  SV["The service checks the seller's signature<br/>before intake"] --> IN
+  IN["Intake<br/>decrypt, SHA-256, MIME, size, normalize"] --> CH
+  IN -->|a defect the seller may still cure, before deliverBy| CU["cure notice, deals on chain only<br/>published, not stored first (VJ-22); no decision"]
   CH["Coded checks<br/>declarative, under a step budget"] -->|a required check fails| REJ["reject"]
   CH -->|budget ran out| ESC["escalate"]
   CH -->|all pass, empty rubric| ACC["accept"]
@@ -52,7 +65,7 @@ flowchart TD
   REJ --> REC
   ESC --> REC
   ACC --> REC
-  REC["Record<br/>what every step answered; kept in the store first"] --> SIG
+  REC["Record<br/>what every step answered; a judged record is kept in the store first"] --> SIG
   SIG["Signature<br/>Decision (on chain) or Verdict (file)"]
 ```
 
@@ -61,11 +74,16 @@ flowchart TD
 - **A deal on chain** (`apps/adjudicator/src/service.ts`). The adjudicator reads its tasks from the settlement layer, judges, keeps the result, publishes the record, and signs a `Decision` that anyone may relay to the rules contract's `decide`. Three roles exist: the primary, whose panel seed is its own commit and reveal; the fallback, which takes over when the primary is silent; and the appeal adjudicator, which decides an escalation. The last two take their seed from a drand round the contract proves. An escalation at the appeal has no further step: it falls to the default, a refund.
 - **A signed verdict** (`apps/adjudicator/src/verdict-desk.ts`). No funds are held. Both parties sign terms, the desk signs an acceptance with a seed commitment and a key for the work, the seller sends sealed work, and the desk stores a signed verdict that either party reads back and checks offline with `verdict.mjs`. Terms allow a number of attempts; an accept ends them.
 
-**What a signature binds.** A `Decision` is EIP-712 under the domain "Holdback" with the chain and the rules contract: commitment ID, role, attempt, delivery hash, outcome, adjudicator, seed, record hash and beacon fields. A verdict is EIP-712 under the domain "Signed Verdict": terms ID, acceptance ID, work ID, attempt, outcome, seed and record hash. The terms ID covers the parties, the adjudicator, the hashes of the deliverable and the acceptance, the policy hash and the registry hash. [`threat-model.md`](threat-model.md), TJ-5, has the tests.
+**What a signature binds** [inferred from the type lists in `packages/core/src/eip712.ts` and `packages/core/src/signed-verdict.ts`; [`threat-model.md`](threat-model.md), TJ-5, has the tests].
+
+- **A `Decision`** is EIP-712 under the domain "Holdback", version 0.8, with the chain ID and the rules contract. The message binds 16 fields: commitment ID, attempt, delivery hash, adjudicator, role, outcome, seed, policy hash, registry hash, judgment record hash, the key for the buyer (`keyForBuyer`), the appeal ground, the beacon (source, round, value and signature), the keys released to the next adjudicator (`encryptedKeys`), a nonce and an expiry.
+- **A verdict** is EIP-712 under the domain "Signed Verdict", version 1. That domain names no chain, no contract and no service, so a signed verdict verifies anywhere. The message binds 10 fields: terms ID, acceptance ID, work ID, adjudicator, attempt, the number of attempts the terms allow, outcome, seed, record hash and the time of the decision (`decidedAt`).
+- **The terms ID** of a signed verdict covers 12 fields: buyer, seller, adjudicator, the hashes of the deliverable and of the acceptance, policy hash, registry hash, the number of attempts, `workBy`, the buyer's and the seller's encryption keys, and a nonce.
+- **The record hash** of a deal on chain covers the record without three of its fields: `recordHash`, `signature` and `recordUri` (`recordHashOf` in `service.ts`).
 
 **The keys.** One adjudicator has a signing key (acceptances, decisions, verdicts and records), an encryption key (sealed terms and released work keys), a seed secret for its panel seeds, and one key per deal for the work. In Crow's deployment all of them derive from one value in the stored data (KJ-4, KJ-5).
 
-**Where a decision is kept.** The store of judged results (`jd:` and draft rows) for deals on chain, the published record, and the row `vd:<terms ID>` for signed verdicts. The order is always: store, then publish or show, then sign ([`model/`](model/README.md)).
+**Where a decision is kept.** The store of judged results (`jd:` and draft rows) for deals on chain, the published record, and the row `vd:<terms ID>` for signed verdicts. For a judged result the order on chain is: store, then publish, then sign the `Decision`. On the desk the verdict is signed in memory, then stored, then shown, and a reader sees only what the store holds ([`model/`](model/README.md)) [measured in the two models; inferred for the mapping to the code]. One path does not keep that order: a cure notice, the record the service publishes when a delivery has a defect the seller may still cure, is published and never stored first (VJ-22). The models leave that path out.
 
 **Policy versions.** A deal binds a policy hash. The policy names a screen version, a pair of prompt templates and an aggregation version; the code keeps older versions so a deal is judged under what it bound (`packages/judgment/src/kept.ts`, `apps/adjudicator/src/kept-policies.json`). Changing any of them is a new version, never an edit.
 
@@ -93,9 +111,10 @@ Measured on 2026-12-22 at `e562f1c4` unless a row says otherwise.
 
 | What | Figure |
 | --- | --- |
-| Code in scope | about 12,100 lines in 75 files ([`scope.md`](scope.md)) |
+| Code in scope | about 11,700 lines in 71 whole files, and parts of 3 more ([`scope.md`](scope.md)) |
 | Review passes | 4, independent, each confirming its claims with tests |
-| Findings | 21 rows: 8 fixed in source pull requests, 1 more fixed in the checker's pull request, 12 open or waiting for a decision |
+| Findings | 24 rows (VJ-1 to VJ-24): 4 fixed and merged, 2 with a fix in an open pull request, 3 with a fix written that waits for a signed release, 15 open. Of the 15, 7 say that their fix waits for a decision. Counted on 2026-12-22 from [`known-issues.md`](known-issues.md) |
+| Limits of how the service is run | 10 rows (KJ-1 to KJ-10) |
 | TLA+ configs | 20, 0 not as expected; the desk's safety config visited 2,508,762 states |
 | Mutation | see [`test-quality.md`](test-quality.md) |
 

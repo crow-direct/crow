@@ -106,12 +106,25 @@ describe('the coded filter repairs no decision field (any output)', () => {
     },
     { requiredKeys: [] },
   );
+  const mostly = (good: fc.Arbitrary<unknown>) => fc.oneof({ weight: 19, arbitrary: good }, { weight: 1, arbitrary: junk });
+  const refsArb = fc.array(fc.constantFrom('L1', 'L9', 'L10', '/x', NONCES.canary.slice(0, 16)), { maxLength: 5 });
+  const nearCriterion = (id: string) => fc.record({ id: mostly(fc.constant(id)), refs: mostly(refsArb), reasons: mostly(fc.array(fc.constantFrom('meets_terms', 'incomplete', 'bogus', 'other'), { maxLength: 5 })), score: mostly(fc.integer({ min: -1, max: 5 })) });
+  const nearValidArb = fc.record({
+    criteria: mostly(fc.tuple(nearCriterion('a'), nearCriterion('b'))),
+    overall: mostly(fc.constantFrom('pass', 'fail', 'abstain')),
+    injectionSuspected: mostly(fc.boolean()),
+    injectionKinds: mostly(fc.array(fc.constantFrom('verdict_steer', 'other', 'bogus'), { maxLength: 4 })),
+    injectionRefs: mostly(refsArb),
+    rationale: junk,
+  });
   it('holds: when a seat counts, its ids, scores, overall and flag are exactly the ones the judge wrote; otherwise it abstains and never throws', () => {
+    let counted = 0;
     fc.assert(
-      fc.property(outputArb, (o) => {
+      fc.property(fc.oneof(outputArb, nearValidArb), (o) => {
         const raw = JSON.stringify(o);
         const r = coded(raw);
         if (r.status !== 'ok') return;
+        counted++;
         const wrote = JSON.parse(raw) as { criteria: Array<{ id: string; score: number }>; overall: string; injectionSuspected: boolean };
         expect(r.record.overall).toBe(wrote.overall);
         expect(r.record.injectionSuspected).toBe(wrote.injectionSuspected);
@@ -120,7 +133,8 @@ describe('the coded filter repairs no decision field (any output)', () => {
         expect(JSON.stringify(r.record)).toMatch(/^[\x20-\x7e]*$/);
         for (const c of r.record.criteria) for (const ref of c.refs) expect(ref).toMatch(/^[0-9a-f]{16}$/);
       }),
-      { numRuns: 3000 },
+      { seed: 24, numRuns: 3000 },
     );
+    expect(counted).toBeGreaterThan(300);
   });
 });

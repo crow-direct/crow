@@ -54,6 +54,14 @@ function forms(sig: Signature): Record<'highS' | 'parity' | 'upper' | 'compact',
   };
 }
 
+const reencoded = (f: Full, form: 'highS' | 'parity'): Full => ({
+  ...f,
+  signatures: { buyer: forms(f.signatures.buyer)[form] as Signature, seller: forms(f.signatures.seller)[form] as Signature },
+  acceptance: { ...f.acceptance, signature: forms(f.acceptance.signature)[form] as Signature },
+  work: { ...f.work, signature: forms(f.work.signature)[form] as Signature },
+  verdict: { ...f.verdict, signature: forms(f.verdict.signature)[form] as Signature },
+});
+
 describe('audit C: what verifySignedVerdict checks', () => {
   it('holds: the file this suite signs verifies, with and without the adjudicator pinned', async () => {
     const f = await signed();
@@ -164,20 +172,22 @@ describe('audit C: the encodings of one signature', () => {
     }
   });
 
-  it('holds: a high-s or 0/1-parity re-encoding of a signature verifies, and no ID in the file depends on signature bytes', async () => {
+  it('holds: a re-encoded signature (high s, or parity 0 or 1) changes no ID in the file, because no ID covers signature bytes', async () => {
     const f = await signed();
     const ids = (x: Full) => [verdictTermsId(x.terms), verdictAcceptanceId(x.acceptance), verdictWorkId(x.work), verdictId(x.verdict)];
     for (const form of ['highS', 'parity'] as const) {
-      const again: Full = {
-        ...f,
-        signatures: { buyer: forms(f.signatures.buyer)[form] as Signature, seller: forms(f.signatures.seller)[form] as Signature },
-        acceptance: { ...f.acceptance, signature: forms(f.acceptance.signature)[form] as Signature },
-        work: { ...f.work, signature: forms(f.work.signature)[form] as Signature },
-        verdict: { ...f.verdict, signature: forms(f.verdict.signature)[form] as Signature },
-      };
+      const again = reencoded(f, form);
       expect(again.verdict.signature).not.toBe(f.verdict.signature);
-      expect(await verifySignedVerdict(again, { adjudicator: JUDGE.address })).toEqual({ ok: true, value: true });
       expect(ids(again)).toEqual(ids(f));
+    }
+  });
+
+  it.fails('open VJ-24: a re-encoded signature (high s, or parity 0 or 1) does not verify', async () => {
+    const f = await signed();
+    for (const form of ['highS', 'parity'] as const) {
+      const again = reencoded(f, form);
+      expect(await verifyVerdict(again.verdict, JUDGE.address)).toBe(false);
+      expect((await verifySignedVerdict(again, { adjudicator: JUDGE.address })).ok).toBe(false);
     }
   });
 });

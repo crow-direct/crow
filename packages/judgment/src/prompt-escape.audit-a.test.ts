@@ -84,7 +84,7 @@ describe('delivered text stays in the data position', () => {
         expect(p.value.user.includes(NONCES.canary)).toBe(false);
         expect(p.value.system.split(NONCES.canary).length - 1).toBe(1);
       }),
-      { numRuns: 1500 },
+      { seed: 21, numRuns: 1500 },
     );
   });
 
@@ -99,7 +99,7 @@ describe('delivered text stays in the data position', () => {
         expect(dataSection(p.value.user, p.value.datamark).why).toBe('');
         expect(p.value.user.length).toBeLessThan(200_000);
       }),
-      { numRuns: 40 },
+      { seed: 22, numRuns: 40 },
     );
   });
 
@@ -113,7 +113,7 @@ describe('delivered text stays in the data position', () => {
         expect(p.value.user.includes(NONCES.canary)).toBe(false);
         expect(dataSection(p.value.user, p.value.datamark).why).toBe('');
       }),
-      { numRuns: 500 },
+      { seed: 23, numRuns: 500 },
     );
   });
 
