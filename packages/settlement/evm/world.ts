@@ -6,6 +6,7 @@ import { createPublicClient, createWalletClient, http, toHex, TransactionReceipt
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { spawnAnvil } from './anvil.js';
+export { spawnAnvil } from './anvil.js';
 import type { Abis, Deployment, EvmChain, Mined } from './chain.js';
 import { assertLocalRpc, assertSafeChain } from './guard.js';
 import { rawCheckCall, type CheckCall } from './signer-reads.js';
