@@ -4592,7 +4592,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4656,6 +4656,12 @@ var init_buyer_signer = __esmMin((() => {
 		2e3,
 		4e3,
 		8e3
+	];
+	FUNDED_MEANWHILE_PAUSES_MS = [
+		500,
+		1e3,
+		2e3,
+		4e3
 	];
 	isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 	PLACEHOLDER = /(\\?)\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}/g;
@@ -5358,7 +5364,9 @@ var init_buyer_signer = __esmMin((() => {
 			const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
 			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
 			if (state !== "AcceptedByAdjudicator") {
-				if (pending) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
+				const meanwhile = await this.#fundedMeanwhile(id, pending);
+				if (meanwhile) return meanwhile;
+				if (this.fundingSent) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
 				throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
 			}
 			const stage = (nonces, body) => {
@@ -5400,6 +5408,23 @@ var init_buyer_signer = __esmMin((() => {
 			this.#saved.paid = paid;
 			save(this.store, this.#saved);
 			return paid;
+		}
+		async #fundedMeanwhile(id, mine) {
+			const other = onDisk(this.store, this.address);
+			const theirs = other.commitmentId === id && other.pending?.commitmentId === id ? other.pending : void 0;
+			if (!mine && theirs) this.#saved.pending = theirs;
+			const pauses = mine || theirs || other.commitmentId === id && other.paid ? FUNDED_MEANWHILE_PAUSES_MS : [];
+			for (let i = 0, none = 0;; i++) {
+				try {
+					const found = await this.recover(id);
+					if (found) return found;
+					if (++none > 1) return null;
+				} catch (e) {
+					if (!(e instanceof PendingFunding) || i >= pauses.length) throw e;
+				}
+				if (i >= pauses.length) return null;
+				await sleep(pauses[i]);
+			}
 		}
 		approve(commitmentId, budget) {
 			const id = commitmentId.toLowerCase();
