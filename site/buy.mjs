@@ -4592,7 +4592,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4623,6 +4623,7 @@ var init_buyer_signer = __esmMin((() => {
 			this.commitmentId = commitmentId;
 		}
 	};
+	sentElsewhere = (commitmentId) => new PendingFunding(commitmentId, "another run with this key store sent an agreement and funding, and no funding with a signed receipt is recorded yet");
 	watchFile = (store, address) => join(store, `${address}.watch.json`);
 	STALE_PART_MS = 6e5;
 	DEC = /^(0|[1-9][0-9]{0,77})$/;
@@ -6148,7 +6149,7 @@ async function tellRelease(ended) {
 	const line = await releaseNotice(list ?? readList(), async () => ended && !process.exitCode && (await openDeals(store, expect())).length === 0);
 	if (line) console.error(printable(line));
 }
-var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, unsaved, records, expect, sh, approveOf, finish, pending, finished, SENT_ELSEWHERE, follow, releaseTold, readList, list, testFunds, pay;
+var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, unsaved, records, expect, sh, approveOf, finish, pending, finished, follow, releaseTold, readList, list, testFunds, pay;
 var init_buy_with_signer = __esmMin((async () => {
 	init_voice();
 	init_help();
@@ -6244,7 +6245,6 @@ var init_buy_with_signer = __esmMin((async () => {
 		const k = kept(store, id);
 		return k.record && (k.work || o.outcome !== "Released");
 	};
-	SENT_ELSEWHERE = "another run with this key store sent an agreement and funding, and no funding with a signed receipt is recorded yet";
 	follow = async (s) => {
 		const id = s.commitmentId;
 		if (!s.paid && !await s.recover(id)) {
@@ -6263,7 +6263,7 @@ var init_buy_with_signer = __esmMin((async () => {
 					});
 					return finish(s);
 				}
-				if (why && s.fundingSent) throw new PendingFunding(id, SENT_ELSEWHERE);
+				if (why && s.fundingSent) throw sentElsewhere(id);
 				if (why) return say({
 					commitmentId: id,
 					funded: false,
@@ -6314,7 +6314,7 @@ var init_buy_with_signer = __esmMin((async () => {
 			return;
 		}
 		if (!s.paid) {
-			const late = await s.checkOffer(offer.commitmentId, offer).then(() => null, async (e) => await s.fundedMeanwhile(offer.commitmentId) ?? Promise.reject(s.fundingSent ? new PendingFunding(offer.commitmentId, SENT_ELSEWHERE) : e));
+			const late = await s.checkOffer(offer.commitmentId, offer).then(() => null, async (e) => await s.fundedMeanwhile(offer.commitmentId) ?? Promise.reject(s.fundingSent ? sentElsewhere(offer.commitmentId) : e));
 			if (!late && !await testFunds(s, offer.fees.total.amount)) return;
 			say({
 				funded: offer.commitmentId,
