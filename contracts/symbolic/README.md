@@ -17,7 +17,7 @@ Tests that Halmos runs on symbolic inputs: one run stands for every value of eac
 - **`check_closed_*`:** a closed deal takes no call, whatever the arguments.
 - **One check per function:** when the call lands, the stage before it, the block time against the deadline, the stage after it, and exactly what the escrow was asked to do. Every payment named has the terms' two money addresses, the rules contract as operator, the deployment's token, price + fee as the amount and the commitment ID as salt (`_paymentOfTerms`). A fee goes only to the adjudicator whose turn it is (`_feeOnlyTo`).
 - **`check_paymentInfo_*`:** the payment's amount and expiry are the exact sums, or the call reverts.
-- **`Digests.sym.t.sol`:** two messages with one struct hash have the same fields; two message types never share a struct hash; one struct hash gives different digests on two deployments and on two chains. Halmos treats keccak256 as a function without collisions.
+- **`Digests.sym.t.sol`:** two messages with one struct hash have the same fields; two message types never share a struct hash; one struct hash gives different digests on two deployments and on two chains. Halmos treats keccak256 as a function without collisions. The two-chains check leaves out the chain of deployment: there the contract uses the separator it stored when it was built, and Halmos does not tie that stored number to the hash of an unknown chain ID, so it would report a false equality. `test/crosscheck/TokenAndDomain.t.sol` covers that case with real hashes.
 
 ## Run it
 
@@ -32,6 +32,8 @@ One contract, or one check:
 ```bash
 FOUNDRY_PROFILE=symbolic halmos --forge-build-out out-symbolic --contract RulesSymbolicTest --match-test '^check_reclaim'
 ```
+
+Halmos builds with its own compiler output. If it prints "No tests", a plain `forge build` under this profile has replaced that output: delete `out-symbolic` and `cache-symbolic` and run it again.
 
 A full run takes one to two hours on a laptop. The checks of `decide`, `earlyAccept` and `mutualSettle` take the longest.
 

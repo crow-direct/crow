@@ -169,7 +169,7 @@ contract DigestsSymbolicTest is Test {
     }
 
     function check_digest_bindsTheChain(bytes32 structHash, uint64 chain1, uint64 chain2) public {
-        vm.assume(chain1 != chain2);
+        vm.assume(chain1 != chain2 && chain1 != block.chainid && chain2 != block.chainid);
         vm.chainId(chain1);
         bytes32 first = rulesA.typedDataHash(structHash);
         vm.chainId(chain2);
