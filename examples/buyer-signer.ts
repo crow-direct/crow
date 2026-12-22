@@ -150,6 +150,7 @@ export class PendingFunding extends Error {
     this.commitmentId = commitmentId;
   }
 }
+export const sentElsewhere = (commitmentId: string): PendingFunding => new PendingFunding(commitmentId, 'another run with this key store sent an agreement and funding, and no funding with a signed receipt is recorded yet');
 
 type Watched = {
   version: 1;
@@ -210,6 +211,9 @@ export class FaucetLimited extends Error {
 }
 
 export const AGREE_PAUSES_MS: readonly number[] = [1000, 2000, 4000, 8000];
+export const FUNDED_MEANWHILE_PAUSES_MS: readonly number[] = [500, 1000, 2000, 4000];
+const FUNDED_MEANWHILE_MS = 10_000;
+const PAST_FUNDING: readonly unknown[] = ['Held', 'Delivered', 'Disputed', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled', 'Defaulted', 'Expired'];
 export async function agreeing<T>(read: (attempt: number) => Promise<T>, pauses: readonly number[] = AGREE_PAUSES_MS): Promise<T> {
   for (let i = 0; ; i++) {
     try {
@@ -481,6 +485,7 @@ export class BuyerSigner {
     for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(400)) {
       seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api)));
       if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
+      if (seen.every((s) => PAST_FUNDING.includes(s?.escrowState) && !states.includes(s.escrowState))) throw new Error(`${id} is ${seen.map((s) => stateName(s.escrowState)).join(' / ')}: it can no longer become ${states.join(' or ')}`);
     }
     throw new Error(`${id} is still ${seen.map((s) => stateName(s.escrowState)).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`);
   }
@@ -795,7 +800,9 @@ export class BuyerSigner {
     const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : undefined;
     const state = (await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState))) as string;
     if (state !== 'AcceptedByAdjudicator') {
-      if (pending) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
+      const meanwhile = await this.fundedMeanwhile(id);
+      if (meanwhile) return meanwhile;
+      if (this.fundingSent) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
       throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
     }
     const stage = (nonces: Nonces, body: J): Pending => {
@@ -830,6 +837,39 @@ export class BuyerSigner {
     this.#saved.paid = paid;
     save(this.store, this.#saved);
     return paid;
+  }
+
+  async fundedMeanwhile(commitmentId: string): Promise<Paid | null> {
+    const id = commitmentId.toLowerCase() as Hex;
+    if (this.#saved.commitmentId !== id) return null;
+    if (this.#saved.paid) return this.#saved.paid;
+    const mine = this.#saved.pending?.commitmentId === id;
+    let other: Saved | undefined;
+    try {
+      other = onDisk(this.store, this.address);
+    } catch {
+      other = undefined;
+    }
+    const theirs = other?.commitmentId === id && other.pending?.commitmentId === id ? other.pending : undefined;
+    if (!mine && theirs) this.#saved.pending = theirs;
+    const theirCheck = !this.#saved.checked && other?.commitmentId === id ? other.checked : undefined;
+    if (theirCheck) this.#saved.checked = theirCheck;
+    const pauses = mine || theirs || (other?.commitmentId === id && other.paid) ? FUNDED_MEANWHILE_PAUSES_MS : [];
+    const until = Date.now() + FUNDED_MEANWHILE_MS;
+    try {
+      for (let i = 0; ; i++) {
+        try {
+          const found = await this.recover(id);
+          if (found) return found;
+        } catch (e) {
+          if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
+        }
+        if (i >= pauses.length || Date.now() > until) return null;
+        await sleep(pauses[i]!);
+      }
+    } finally {
+      if (theirCheck && !this.#saved.paid) delete this.#saved.checked;
+    }
   }
 
   approve(commitmentId: string, budget: string): void {
