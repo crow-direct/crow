@@ -9,6 +9,7 @@ This page lists every state a deal can be in on chain under the phase-one contra
 - **On 2026-11-11 an independent red-team check of the 0.7 model found no break.** The phase-one rows have had no such read of this page. `contracts/test/attack/PhaseOneRedTeam.t.sol` (T-346) tests three of its questions in code: whether a funded deal can get stuck, whether funds or the key can move outside the terms, and whether a state outside section 9.3 is reachable.
 - **Three findings,** all Low or Info (section 11): F-1 is closed, F-2 is a stated limit and F-3 is a record. None moves money outside the signed terms.
 - **What phase one is.** One token per deployment, fixed at deploy (`TOKEN`). The buyer's payment address funds the hold with one ERC-3009 signature. The seller delivers once. The primary decides, or the fallback when the primary is late; either may escalate to the appeal adjudicator. The buyer may accept early, both parties may settle, and anyone may trigger a timeout. The first decision is final. A settlement pays the seller's payout address and the buyer's payment address only. Nothing on chain records an unfunded offer's expiry. Appendix A lists what is not in phase one.
+- **Corrected on 2026-12-22 against the next contract version.** On this branch `contracts/src` is the next version (EIP-712 domain 0.9, not deployed). Ten places that described the deployed version only now also say what the next version does, each marked "next contract version": sections 3, 4 (class I13), 5.2, 6.1 to 6.3, 7, 8 and 9.2 [measured: read in `HoldbackRules.sol` and `HoldbackTypes.sol` at `667f3bab`; no test and no TLC run was made for this pass].
 
 **Which table to use.** Section 9.3 holds the rows; section 9.4 holds what the escrow holds per row. A test oracle uses those two: `contracts/test/invariant/StateOracle.sol` is that oracle. The section numbers stay as they are because the contract's NatSpec, the state oracle, the formal model and the tests cite them.
 
@@ -60,12 +61,14 @@ Every entry point of the rules contract is permissionless: the contract never re
 | --- | --- | --- | --- | --- |
 | `agreeAndFund` | P01 | P02 | stage None (`WrongStage`); `now < offerExpiresAt` and `now < fundBy` (`DeadlinePassed`); both message expiries (`MessageExpired`); `bondReserved = 0` and the terms' token is `TOKEN` (`InvalidMessage`); the deadlines strictly in order `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`, `maxSubmissions = 1`, `D ≥ 1` and `appealWindowSec = 0` (`InvalidMessage`); `fallbackBy ≤ LAST_TIMESTAMP` and `D ≤ 2^32 − 1` (`Unrepresentable`); then the three signatures; then, in `_paymentInfo`, `H ≤ 2^120 − 1` and the escrow's expiry `≤ 2^48 − 1` (`Unrepresentable`). In the escrow: `H > 0` (`E:179`); `fundBy ≤` the escrow's expiry (`E:494`), which the order makes true; the token store receives exactly `H` (`E:424`) | the seller (the commitment ID), the primary (the acceptance, `H.acceptanceHash`), the buyer (the Agree, `H.agreeHash`), the buyer's payment address (the ERC-3009 authorization, checked by the collector `ERC3009_COLLECTOR` and the token) |
 | `deliver` | P02 | P03 | stage Held (`WrongStage`); in `_acceptDelivery`: `now < deliverBy` (`DeadlinePassed`), attempt 1 (`InvalidMessage`) | the seller (`_acceptDelivery`) |
-| `decide`, primary | P02 carrying a delivery (under `_acceptDelivery`'s guards), or P03 | accept: P06. reject: P07. escalate: P05 | the common guards, with deadline `judgeBy`; the revealed seed hashes, with the ID, to the stored `seedTag` (`BadSeed`); no appeal ground (`_firstInstance`, `InvalidMessage`); no beacon field: an empty source, round 0, value 0 and no signature (`decide`, `InvalidMessage`); a key on an accept (`_settleDecision`, `InvalidMessage`) | the primary |
-| `decide`, fallback | P04 | accept: P08. reject: P09. escalate: P05 | the common guards, with deadline `fallbackBy`; the round is `_fallbackRound`, the first published after `judgeBy − 1 + BEACON_MARGIN`, its value is proven by `BEACON` and the seed is `H.panelSeed` of it (`BadSeed`); no appeal ground; a key on an accept | the fallback |
-| `decide`, escalation | P05 | accept: P10. reject: P11 | the common guards, with deadline `t1 + D` (`_escalationDecideBy`); accept or reject only; the round is `_escalationRound`, the first published after `t1 + BEACON_MARGIN`; a key on an accept; no appeal ground (`_escalationDecision`, `InvalidMessage`) | the appeal adjudicator |
-| `earlyAccept` | P02 carrying a delivery (under `_acceptDelivery`'s guards), or P03 | P13 | stage Held or Delivered (`WrongStage`); message expiry (`MessageExpired`); the message names the carried and posted delivery and its attempt (`InvalidMessage`); the buyer's envelope is in the delivery's key list (`_requireKeyProof`, `BadKeyProof`). No deadline of its own | the buyer; the seller's delivery signature when carried |
-| `mutualSettle` | P02, P03, P04, P05 | P15 (from P02), P16 (from P03), P17 (from P04 or P05) | stage (`WrongStage`); message expiry (`MessageExpired`); without a delivery only in Held, with no key and no named hash (`InvalidMessage`); outside Held it names the posted delivery (`InvalidMessage`); with a key, the carried delivery hashes to the named one and holds the buyer's envelope (`BadKeyProof`); in `_payOut`, each payout is above zero and names the seller's payout address or the buyer's payment address, and the payouts sum to `P` (`InvalidMessage`). No deadline of its own | the buyer and the seller |
-| `reclaim` | P02 | P14 | stage Held (`WrongStage`); `now ≥ deliverBy` (`TooEarly`) | nobody |
+| `decide`, primary | P02 carrying a delivery (under `_acceptDelivery`'s guards), or P03. Next contract version: from Held (P02 or P18) the call must be an accept or a cure (`decide`, `InvalidMessage`), so a reject or an escalation needs P03 | accept: P06. reject: P07, or P20 when `rejectGraceSec > 0` (next contract version, `_decidedStage`). escalate: P05 | the common guards, with deadline `judgeBy`; the revealed seed hashes, with the ID, to the stored `seedTag` (`BadSeed`); no appeal ground (`_firstInstance`, `InvalidMessage`); no beacon field: an empty source, round 0, value 0 and no signature (`decide`, `InvalidMessage`); a key on an accept (`_settleDecision`, `InvalidMessage`). Next contract version, for an accept at every role: the call carries the posted delivery, and the key is the one that delivery commits (`decide`, `_requireCommittedKey`, `BadKeyProof`), unless the terms say `on_decision` and the delivery commits none | the primary |
+| `decide`, cure (next contract version only; ADR-0062, crow#982) | P03, or Held (P02 or P18) carrying a delivery | P18 | the common guards, with deadline `judgeBy`; the role is the primary's, the only one that may cure (`H.isValidOutcome`, `InvalidMessage`); `now < deliverBy` (`_requireCure`, `DeadlinePassed`); the message's `expiresAt ≤ deliverBy`, a zero seed, no appeal ground, no beacon field, no escalation keys, no key scheme and no key (`_requireCure`, `decide`, `InvalidMessage`). No seed is checked and no money moves. `_returnForCure` adds 1 to `curesOf` and marks the returned delivery in `returnedOf`; a returned delivery never lands again (`_acceptDelivery`, `DeliveryReturned`) | the primary |
+| `decide`, fallback | P04 | accept: P08. reject: P09, or P21 when `rejectGraceSec > 0` (next contract version). escalate: P05 | the common guards, with deadline `fallbackBy`; the round is `_fallbackRound`, the first published after `judgeBy − 1 + BEACON_MARGIN`, its value is proven by `BEACON` and the seed is `H.panelSeed` of it (`BadSeed`); no appeal ground; a key on an accept | the fallback |
+| `decide`, escalation | P05 | accept: P10. reject: P11, or P22 when `rejectGraceSec > 0` (next contract version) | the common guards, with deadline `t1 + D` (`_escalationDecideBy`); accept or reject only; the round is `_escalationRound`, the first published after `t1 + BEACON_MARGIN`; a key on an accept; no appeal ground (`_escalationDecision`, `InvalidMessage`) | the appeal adjudicator |
+| `earlyAccept` | P02 carrying a delivery (under `_acceptDelivery`'s guards), or P03. Next contract version: also P18, naming the returned delivery or carrying another, and P20 to P22 | P13; from P20 to P22: P23 to P25 | stage Held or Delivered (`WrongStage`); message expiry (`MessageExpired`); the message names the carried and posted delivery and its attempt (`InvalidMessage`); the buyer's envelope is in the delivery's key list (`_requireKeyProof`, `BadKeyProof`). No deadline of its own. **Next contract version:** stage Held, Delivered or Rejected (`WrongStage`). In Held `now < deliverBy`, whether or not the call carries a delivery (D142), and in Rejected `now < t1 + rejectGraceSec` (`_graceEnd`; `DeadlinePassed`); only in Delivered it has no deadline of its own. The message's `afterReject` is true exactly in Rejected (`InvalidMessage`). The key is the one the delivery commits (`_requireCommittedKey`, `BadKeyProof`); `_requireKeyProof` is gone. From Rejected the fee stays with the decider | the buyer; the seller's delivery signature when carried |
+| `mutualSettle` | P02, P03, P04, P05. Next contract version: also P18 and P20 to P22 | P15 (from P02), P16 (from P03 or P18), P17 (from P04 or P05), P26 to P28 (from P20 to P22) | stage (`WrongStage`); message expiry (`MessageExpired`); without a delivery only in Held, with no key and no named hash (`InvalidMessage`); outside Held it names the posted delivery (`InvalidMessage`); with a key, the carried delivery hashes to the named one and holds the buyer's envelope (`BadKeyProof`); in `_payOut`, each payout is above zero and names the seller's payout address or the buyer's payment address, and the payouts sum to `P` (`InvalidMessage`). No deadline of its own. **Next contract version:** stage Rejected is taken too (`WrongStage` otherwise), and there `now < t1 + rejectGraceSec` (`_graceEnd`, `DeadlinePassed`); outside Rejected it has no deadline of its own. The message's `afterReject` is true exactly in Rejected (`InvalidMessage`). Once a delivery is posted the settlement names it, in Held after a return (P18) too, so a settlement without a delivery lands only in P02. One exception, the late-work rule: in P18 from `deliverBy`, a settlement with `releaseKey` may name another delivery that was never returned (`returnedOf`; `InvalidMessage` otherwise). With a key, the key is the one the named delivery commits (`_requireCommittedKey`, `BadKeyProof`). From Rejected the fee stays with the decider (`_payOut`) | the buyer and the seller |
+| `reclaim` | P02; next contract version: also P18 | P14; from P18: P19 | stage Held (`WrongStage`); `now ≥ deliverBy` (`TooEarly`) | nobody |
+| `triggerRefund` (next contract version only; ADR-0048, crow#982) | P20, P21, P22 | P07 (from P20), P09 (from P21), P11 (from P22) | stage Rejected (`WrongStage`); `now ≥ t1 + rejectGraceSec` (`_graceEnd`, `TooEarly`). It returns the price; the decider keeps the fee the reject paid (`_refundAll`) | nobody |
 | `cancel` (next contract version only; ADR-0073, crow#1159) | P02 | P29 | stage Held (`WrongStage`); message expiry (`MessageExpired`); `now < deliverBy` (`DeadlinePassed`); `dh = 0`, so never from P18 (`DeliveryPosted`) | the seller (`H.cancelHash`, which names the commitment and the terms' seller) |
 | `triggerFallback` | P03 | P04 | stage Delivered (`WrongStage`); `now ≥ judgeBy` (`TooEarly`) | nobody |
 | `triggerDefault` | P04, P05 | P12 | from P04: `now ≥ fallbackBy`; from P05: `now ≥ t1 + D` (`TooEarly`); any other stage (`WrongStage`) | nobody |
@@ -80,11 +83,11 @@ One call outside the rules contract changes what a deal holds without changing i
 | --- | --- | --- |
 | The buyer's payment address calls `reclaim` on the escrow, from the escrow's expiry | Empties a hold that is still in P02 to P05 (section 5.2) | `E:323-340` |
 
-**Terminal rows:** P06 to P17. No entry point accepts them: each checks the stage first, and `decide` finds no turn in Released, Refunded or Settled (`_turn`) [measured; `PhaseOneNoBonds.t.sol`, `test_decisionOnAReleasedDeal_revertsWrongStage` and `test_decisionOnARefundedDeal_revertsWrongStage`].
+**Terminal rows:** P06 to P17. No entry point accepts them: each checks the stage first, and `decide` finds no turn in Released, Refunded or Settled (`_turn`) [measured; `PhaseOneNoBonds.t.sol`, `test_decisionOnAReleasedDeal_revertsWrongStage` and `test_decisionOnARefundedDeal_revertsWrongStage`]. On the next contract version the terminal rows are P06 to P17, P19 and P23 to P29. P18 (Held after a return) and P20 to P22 (Rejected, inside the grace period) are open [measured: `Stage`, and the stage check at the top of each entry point].
 
-**Every funded, non-terminal row has an exit anyone can take once its deadline passes:** P02 by `reclaim`, P03 by `triggerFallback`, P04 and P05 by `triggerDefault`. One limit applies:
+**Every funded, non-terminal row has an exit anyone can take once its deadline passes:** P02 by `reclaim`, P03 by `triggerFallback`, P04 and P05 by `triggerDefault`. On the next contract version P18 leaves by `reclaim` too, to P19, and P20 to P22 leave by `triggerRefund`, to P07, P09 and P11. One limit applies:
 
-- **Two exits push tokens.** `reclaim` and `triggerDefault` return the hold to the buyer's payment address, unless that address already took it from the escrow (`_refundAll`). Section 5.3 states what this rests on. `triggerFallback` moves nothing.
+- **Two exits push tokens.** `reclaim` and `triggerDefault` return the hold to the buyer's payment address, unless that address already took it from the escrow (`_refundAll`). Section 5.3 states what this rests on. `triggerFallback` moves nothing. On the next contract version `triggerRefund` is a third: it returns the price the same way.
 
 ## 4. Illegal combinations
 
@@ -96,7 +99,7 @@ Each class is a set of combinations the storage can hold and no entry point writ
 | I02 | `attempt ≥ 2` | `_acceptDelivery` refuses any attempt but 1; its callers `deliver`, `decide` (in Held) and `earlyAccept` (in Held) copy that value | A decision could name an attempt nobody delivered |
 | I03 | `attempt = 1` in Held (phase one; on the next contract version a return for cure writes it, row P18), or `attempt = 0` in Delivered, FallbackJudging or Escalated | The delivery and the move out of Held are one call (`deliver`, `decide`, `earlyAccept`); a revert undoes both | A reclaim over a posted delivery, or a decision with no delivery |
 | I04 | `dh = 0` with `attempt = 1`, or `dh ≠ 0` with `attempt = 0` | `_acceptDelivery` writes `dh` in the call that sets `attempt`, and nothing clears either. Assumes no delivery hashes to zero | A decision could not name the delivery, or a hash with no delivery |
-| I13 | `t1 = 0` in FallbackJudging, in Escalated, or after a decision; `t1 ≠ 0` in Held or Delivered | `triggerFallback` and `_firstInstance` write block time; nothing writes `t1` before them, and `_escalationDecision` keeps the escalation's `t1` | Escalation and fallback deadlines would be measured from zero and be over at once |
+| I13 | `t1 = 0` in FallbackJudging, in Escalated, or after a decision; `t1 ≠ 0` in Held or Delivered | `triggerFallback` and `_firstInstance` write block time; nothing writes `t1` before them, and `_escalationDecision` keeps the escalation's `t1`. On the next contract version it keeps `t1` on an accept and on a reject without a grace period; on a reject with `rejectGraceSec > 0` it overwrites `t1` with the reject's time, from which the grace period runs (known issue NV-4). The class stays unreachable: a cure, the one step back to Held, is the primary's in Delivered, where `t1` is 0 | Escalation and fallback deadlines would be measured from zero and be over at once |
 | I14 | Released with `reason = accepted_early` and `t1 ≠ 0`; Refunded with `reason = reclaimed` and `attempt = 1` (phase one; on the next contract version, row P19); Refunded with `reason = defaulted` and `t1 = 0`; Settled with `attempt = 0` and `t1 ≠ 0` | `earlyAccept` runs only from Held or Delivered, where `t1` is 0. `reclaim` runs only from Held. `triggerDefault` runs only from FallbackJudging or Escalated, where `t1` is set. `t1` is first written at `triggerFallback` or an escalation, both after a delivery; a settlement from Held finds `t1` at zero | A release with no delivery, or a fallback turn with none |
 | I16 | The escrow's `capturableAmount` is neither `H` nor 0; it is `H` in a terminal row; it is 0 in P02 to P05 before the escrow's expiry | The rules contract is the escrow's only operator (`_paymentInfo` sets `operator: address(this)`; `E:241`, `E:270`, `E:304`). It authorizes `H` once (`agreeAndFund`), and every settlement path leaves `capturableAmount` at 0 in the call that leaves the funded rows (section 9.4). The payment address's own reclaim needs the expiry (`E:325`). A call nested inside the funding call cannot void or capture: the escrow's reentry guard refuses it (`E:269`, `E:304`) | Money left in the escrow after a deal closed, or a hold gone before its deadline |
 | I17 | `reason` other than `open` in None, Held, Delivered, FallbackJudging or Escalated; `reason = open` in Released, Refunded or Settled; `decider ≠ none` without `reason = decided`, or `none` with it; a reason that gives another stage than the stored one | The only writers set the reason in the storage write that closes the deal (`_firstInstance`, `_escalationDecision`, `earlyAccept`, `mutualSettle`, `_refundAll`); an escalation leaves it open | A reader reports the wrong cause or the wrong fee recipient |
@@ -116,6 +119,8 @@ The closing reason tells every terminal row apart: an escalation's reject is `de
 ### 5.2 The one state the word does not show: a funded deal with an empty escrow
 
 From the escrow's expiry (`fallbackBy + D + EXPIRY_MARGIN`, `_escrowExpiry`), the buyer's payment address can call the escrow's `reclaim` and take `H` back directly (`E:323-340`). The deal's word stays in P02, P03, P04 or P05. This is the plan's IS-6.
+
+On the next contract version the escrow's expiry is `fallbackBy + D + rejectGraceSec + EXPIRY_MARGIN` (`_escrowExpiry`): the grace period comes before the margin. The word can then also stay in P18, or in P20 to P22, where the escrow held only `P`. A grace period ends before `fallbackBy + D + rejectGraceSec`, so `triggerRefund` is due before the escrow's expiry, and it closes P20 to P22 through the same `_refundAll` [inferred from `_firstInstance`, `_escalationDecision` and `_graceEnd`].
 
 In that state [measured at the cited lines]:
 
@@ -141,11 +146,12 @@ The exits in section 3 that move tokens rest on the token letting the transfer t
 | --- | --- | --- |
 | `offerExpiry` | `t.timing.offerExpiresAt` | `agreeAndFund` |
 | `fundBy` | `t.timing.fundBy`; also the escrow's `preApprovalExpiry` | `agreeAndFund`, `_paymentInfo` |
-| `deliverBy` | `t.timing.deliverBy` | `_acceptDelivery`, `reclaim` |
+| `deliverBy` | `t.timing.deliverBy` | `_acceptDelivery`, `reclaim`; on the next contract version also `cancel`, `earlyAccept` in Held, `_requireCure`, and `mutualSettle` for late work after a return |
 | `judgeBy` | `t.timing.judgeBy` | `_turn` (the primary's deadline), `triggerFallback` |
 | `fallbackBy` | `t.timing.fallbackBy` | `_turn` (the fallback's deadline), `triggerDefault` from P04 |
 | `escalationDecideBy` | `d.t1 + D`, in P05 | `_escalationDecideBy`, read by `_turn` and `triggerDefault` from P05 |
-| `escrowExpiry` | `fallbackBy + D + EXPIRY_MARGIN`; the escrow's `authorizationExpiry` and `refundExpiry`. `EXPIRY_MARGIN` is set at deploy; the freeze record in [`scope.md`](scope.md) states it | `_escrowExpiry`, `_paymentInfo` |
+| `escrowExpiry` | `fallbackBy + D + EXPIRY_MARGIN`; on the next contract version `fallbackBy + D + rejectGraceSec + EXPIRY_MARGIN`. The escrow's `authorizationExpiry` and `refundExpiry`. `EXPIRY_MARGIN` is set at deploy; the freeze record in [`scope.md`](scope.md) states it | `_escrowExpiry`, `_paymentInfo` |
+| `graceEnd` (next contract version only) | `d.t1 + rejectGraceSec`, in P20 to P22, with `t1` the reject's time | `_graceEnd`, read by `earlyAccept`, `mutualSettle` and `triggerRefund`; emitted by a reject in `RejectHeld` |
 | Message expiries | `acc.expiresAt`, `ag.expiresAt`, and `m.expiresAt` of a decision, an early accept and a settlement. A message is good while `now < expiresAt` | `agreeAndFund`, `decide`, `earlyAccept`, `mutualSettle` |
 | `BEACON_MARGIN` | Set at deploy: 29 s on Ethereum mainnet and Sepolia; 0 only on the local chain, which the constructor checks (`NoBeaconMargin`) | the constructor; `_roundAfter` |
 | `fallbackRound` | `BEACON.roundAt(judgeBy − 1 + BEACON_MARGIN) + 1`: the first round published after the last second a primary's decision can land, plus the margin | `_fallbackRound`; emitted by `triggerFallback` in `FallbackTriggered` |
@@ -163,10 +169,12 @@ Each step that needs a deadline to be open is paired with the timeout that needs
 | `judgeBy` | the primary's decision (`decide`, through `_turn`) | `triggerFallback` |
 | `fallbackBy` | the fallback's decision | `triggerDefault` from P04 |
 | `escalationDecideBy` | the escalation decision | `triggerDefault` from P05 |
+| `deliverBy` (next contract version) | the seller's cancel (`cancel`); the buyer's accept in Held, of a carried delivery or of the returned one (`earlyAccept`, D142); a cure (`_requireCure`) | `reclaim`, from P02 and from P18 |
+| `graceEnd` (next contract version) | the buyer's accept after a reject (`earlyAccept`); a settlement after a reject (`mutualSettle`) | `triggerRefund` |
 
 The funding deadlines have no opposing timeout. `agreeAndFund` refuses from either, and nothing is stored.
 
-Three steps have no deadline of their own and can race a timeout: `earlyAccept` in P03 after `judgeBy`, `mutualSettle` in any funded row, and `triggerFallback` when it comes late. The first one applied wins, because each leaves the row the other needs. A capture reverts from `escrowExpiry` (`E:277`), so from then on no path pays the seller's payout address out of the hold.
+Three steps have no deadline of their own and can race a timeout: `earlyAccept` in P03 after `judgeBy`, `mutualSettle` in any funded row, and `triggerFallback` when it comes late. On the next contract version `mutualSettle` has a deadline in Rejected and none elsewhere, so in Held from `deliverBy` a settlement and the `reclaim` are both valid (known issues NV-2 and NV-10). The first one applied wins, because each leaves the row the other needs. A capture reverts from `escrowExpiry` (`E:277`), so from then on no path pays the seller's payout address out of the hold.
 
 ### 6.3 What the contract refuses, and two stated limits
 
@@ -178,7 +186,7 @@ The contract refuses, at funding, terms that settlement cannot process (`agreeAn
 - an `appealWindowSec` other than 0 (ADR-0033 §2b);
 - a `disputeBy`, `disputeJudgeSec` or `disputeFallbackSec` other than 0: the optimistic mode's fields, which phase one does not run (T-529).
 
-It also refuses with `Unrepresentable()` what core cannot represent, as core does: a `fallbackBy` after 9999-12-31T23:59:59-23:59, so every deadline after it; an escalation window above 2^32 − 1 s; and a hold above 2^120 − 1 base units [measured: `agreeAndFund`, `_paymentInfo`; `contracts/test/unit/Unrepresentable.t.sol`; core's `MAX_HOLD` and its parser]. This closes the plan's IS-5.
+It also refuses with `Unrepresentable()` what core cannot represent, as core does: a `fallbackBy` after 9999-12-31T23:59:59-23:59, so every deadline after it; an escalation window above 2^32 − 1 s; and a hold above 2^120 − 1 base units [measured: `agreeAndFund`, `_paymentInfo`; `contracts/test/unit/Unrepresentable.t.sol`; core's `MAX_HOLD` and its parser]. This closes the plan's IS-5. The next contract version also refuses, with `Unrepresentable()`, a `rejectGraceSec` above 2^32 − 1 s (`agreeAndFund`); any value up to that bound funds, and 0 means a reject refunds at once (`_decidedStage`).
 
 Two limits remain. Both are stated, and the contract does not refuse them (D31; ADR-0032 §5):
 
@@ -191,18 +199,21 @@ The operator's prepare route warns below both numbers and refuses neither (`beac
 
 ## 7. The effective outcome
 
-The closing reason is the outcome. `decided` reads released or refunded from the stage, and the decider names who earned the fee. The other reasons are `accepted_early`, `settled`, `reclaimed` and `defaulted`. Every terminal row is final when it is written.
+The closing reason is the outcome. `decided` reads released or refunded from the stage, and the decider names who earned the fee. The other reasons are `accepted_early`, `settled`, `reclaimed` and `defaulted`. Every terminal row is final when it is written. The next contract version adds two reasons, `accepted_after_reject` and `cancelled`, and one open stage, Rejected. After a reject with a grace period the decider is already paid, so the decider is set in every row that follows such a reject, P20 to P28 (`_firstInstance`, `_escalationDecision`).
 
 | Outcome | Rows | Final | Payment address | Payout address | Adjudicators |
 | --- | --- | --- | --- | --- | --- |
 | unfunded | P01 | no | 0 | 0 | 0 |
-| open | P02 to P05 | no | `−H` held, or 0 after its own reclaim on the escrow | 0 | 0 |
+| open | P02 to P05; next contract version: also P18 | no | `−H` held, or 0 after its own reclaim on the escrow | 0 | 0 |
 | released | P06, P08, P10 | yes | `−H`; the buyer holds the key | `+P` | the decider `+F` |
-| refunded | P07, P09, P11 | yes | `−F` | 0 | the decider `+F` |
+| refunded | P07, P09, P11; on the next contract version also reached from P20 to P22 by `triggerRefund` | yes | `−F` | 0 | the decider `+F` |
 | defaulted | P12 | yes | 0 | 0 | 0 |
 | accepted_early | P13 | yes | `−P`; the buyer holds the key | `+P` | 0 |
-| reclaimed | P14 | yes | 0 | 0 | 0 |
+| reclaimed | P14; next contract version: also P19 | yes | 0 | 0 | 0 |
 | cancelled (next contract version only) | P29 | yes | 0 | 0 | 0 |
+| rejected, the price held (next contract version only) | P20 to P22 | no | `−H`: `F` is paid and `P` is held, or `−F` after its own reclaim on the escrow | 0 | the decider `+F` |
+| accepted_after_reject (next contract version only) | P23 to P25 | yes | `−H`; the buyer holds the key | `+P` | the decider `+F` |
+| settled after a reject (next contract version only) | P26 to P28 | yes | `−F − s`, with `s` the seller's share; the buyer holds the key when the settlement released it | `+s` | the decider `+F` |
 | settled | P15, P16, P17 | yes | `−s`, with `s` the seller's share; the buyer holds the key when the settlement released it | `+s` | 0 |
 
 ## 8. The signed-field register
@@ -226,7 +237,9 @@ The seller signs the commitment ID (`agreeAndFund`). The buyer's Agree, the prim
 | `timing.appealWindowSec` | yes: must be 0 (ADR-0033 §2b) | `agreeAndFund` |
 | `timing.maxSubmissions` | yes: must be 1 | `agreeAndFund`; attempt 1 only (`_acceptDelivery`) |
 | `timing.disputeBy`, `disputeJudgeSec`, `disputeFallbackSec` | yes: each must be 0 (T-529) | `agreeAndFund` |
+| `timing.rejectGraceSec` (next contract version only; ADR-0048) | yes: at most 2^32 − 1 s (`Unrepresentable`). Above 0, a reject holds the price for that long; the value is also part of the escrow's expiry | `agreeAndFund`, `_decidedStage`, `_graceEnd`, `_escrowExpiry` |
 | `settlement.mode`, `settlement.token` | yes, by construction: the hash uses the constant `guaranteed_on_decision` and the price token | `H.commitmentId` |
+| `settlement.release` (next contract version only; ADR-0046) | yes: `on_decision` or `on_decision_and_key`, and nothing else (`InvalidMessage`). Under `on_decision`, an adjudicator's accept of a delivery that commits no key is compared with no committed key (known issue NV-9) | `agreeAndFund`, `decide`; hashed as `releaseHash` in `H.commitmentId` |
 | `remedy` | **no**: an opaque hash. A reject always refunds the price in full | `H.commitmentId`, `_settleDecision` |
 | `createdAt` | **no** | `H.commitmentId` |
 
@@ -242,7 +255,8 @@ The seller signs the commitment ID (`agreeAndFund`). The buyer's Agree, the prim
 | | `nonce` | no | |
 | Delivery, seller | `attempt` | must be 1 | `_acceptDelivery` |
 | | `ciphertext`, `plaintextSha256`, `plaintextMime` | no: bound only, through the posted hash | `H.deliveryHash`, `_acceptDelivery` |
-| | `encryptedKeys` | its hash, when a key is released by early accept or settlement. The recipients are not checked; core checks them | `_requireKeyProof` |
+| | `encryptedKeys` | its hash, when a key is released by early accept or settlement. The recipients are not checked; core checks them. Next contract version: no, bound only; the contract no longer reads the list, and `proofs` is bound only too | `_requireKeyProof`; next contract version: `H.deliveryHash` |
+| | `buyerSealedKeyHash` (next contract version only; ADR-0046) | yes: the only key of the buyer's that a payment may release. An accept, an early accept and a settlement with `releaseKey` each release a key that hashes to it (`BadKeyProof` otherwise). Zero commits no key; then only an adjudicator's accept under `on_decision` releases one | `_requireCommittedKey`, `H.sealedKeyHash`; called from `decide`, `earlyAccept`, `mutualSettle` |
 | | `submittedAt` | **no** | |
 | Decision, the adjudicator whose turn it is | `attempt`, `deliveryHash`, `role`, `outcome` | yes | `decide` |
 | | `seed` | yes | `decide` |
@@ -255,9 +269,15 @@ The seller signs the commitment ID (`agreeAndFund`). The buyer's Agree, the prim
 | | `expiresAt` | yes | `decide` |
 | | `nonce` | no | |
 | EarlyAccept, buyer | `attempt`, `deliveryHash`, `expiresAt` | yes | `earlyAccept` |
+| | `afterReject` (next contract version only; D140) | yes: true exactly when the deal is in Rejected (`InvalidMessage` otherwise), so a reject ends every early accept signed before it | `earlyAccept` |
 | | `nonce` | no | |
 | MutualSettlement, buyer and seller | `hasDelivery`, `releaseKey`, `payouts`, `expiresAt` | yes; each payout names the payout address or the payment address | `mutualSettle`, `_payOut` |
-| | `deliveryHash` | outside Held, and with a key. **Not checked** in Held without a key, by design (finding F-1, closed) | `mutualSettle` |
+| | `deliveryHash` | outside Held, and with a key. **Not checked** in Held without a key, by design (finding F-1, closed). Next contract version: also checked in Held once a delivery is posted (P18), with the late-work exception of section 3 | `mutualSettle` |
+| | `afterReject` (next contract version only; D140) | yes: true exactly when the deal is in Rejected (`InvalidMessage` otherwise), so a reject ends every settlement signed before it | `mutualSettle` |
+| | `nonce` | no | |
+| Cancel, seller (next contract version only; ADR-0073) | the commitment ID and the seller's address | yes: both are in the signed hash, and the contract takes both from the terms | `H.cancelHash`, `cancel` |
+| | `expiresAt` | yes | `cancel` |
+| | `reasonCode` | no: bound only. `Cancelled` carries the cancel's hash, not the code | `H.cancelHash` |
 | | `nonce` | no | |
 
 No message's nonce is stored. Each signed message applies at most once because its step leaves the row it needs, and the commitment ID and the EIP-712 domain stop a replay on another deal or deployment [inferred from section 3].
@@ -323,6 +343,12 @@ The word records why a deal closed, so each terminal row has one cause (refactor
 
 The reason fixes the stage: `decided` gives Released or Refunded, `accepted_early` gives Released, `settled` gives Settled, `reclaimed` and `defaulted` give Refunded. The contract encodes them as the enums `Reason` (`Open`, `Decided`, `AcceptedEarly`, `Settled`, `Reclaimed`, `Defaulted`) and `Decider` (`None`, `Primary`, `Fallback`, `Appeal`). `StateOracle.sol` checks these rules after every step of the fuzzing campaign.
 
+**On the next contract version both rules change** [measured: `_decidedStage`, `_firstInstance`, `_escalationDecision`, `earlyAccept`, `mutualSettle`, `cancel`; the NatSpec of `Reason` and `Decider` in `IHoldbackRules.sol`]:
+
+- **`reason`** gains `accepted_after_reject`, which gives Released, and `cancelled`, which gives Refunded (`Reason.AcceptedAfterReject`, `Reason.Cancelled`). It is `open` in Rejected too.
+- **`decider`** is no longer set exactly when the reason is `decided`. With `rejectGraceSec > 0` a reject writes the decider and leaves the reason `open` (P20 to P22). The decider then stays through each way out: `decided` after `triggerRefund`, `accepted_after_reject` (P23 to P25), and `settled` on a settlement made in Rejected (P26 to P28). So a settled deal has a decider exactly when a reject came first.
+- **The predicate `legalPhaseOne` below is the deployed version's.** It refuses the rows P18 to P29, each of which the next version writes. `legalNext` follows it.
+
 ### 9.3 The rows
 
 | Row | stage | attempt | `reason` | `decider` | `t1` | `dh` | Written by |
@@ -382,6 +408,30 @@ legalPhaseOne(d, dh) :=
       (d.reason = reclaimed ∧ d.decider = none ∧ d.attempt = 0 ∧ d.t1 = 0 ∧ dh = 0)
   d.stage = Settled:         d.reason = settled ∧ d.decider = none ∧
       ((d.attempt = 0 ∧ d.t1 = 0 ∧ dh = 0) ∨ (d.attempt = 1 ∧ dh ≠ 0))
+  otherwise: false
+```
+
+**The predicate for the next contract version,** rows P01 to P29 [measured: it restates `rows()` and `matches` in `contracts/test/invariant/StateOracle.sol` on this branch, which carry all 29 rows; inferred that it equals the table above row for row]. A deal with `rejectGraceSec = 0` never stands in a row that follows a held reject (`_times` in the oracle).
+
+```
+legalNext(d, dh) :=
+  d.stage = None, Delivered, FallbackJudging, Escalated: as legalPhaseOne
+  d.stage = Held:            d.reason = open ∧ d.decider = none ∧ d.t1 = 0 ∧
+      ((d.attempt = 0 ∧ dh = 0) ∨ (d.attempt = 1 ∧ dh ≠ 0))
+  d.stage = Rejected:        d.attempt = 1 ∧ d.reason = open ∧ d.decider ≠ none ∧ d.t1 > 0 ∧ dh ≠ 0
+  d.stage = Released:        d.attempt = 1 ∧ dh ≠ 0 ∧
+      ((d.reason = decided ∧ d.decider ≠ none ∧ d.t1 > 0) ∨
+       (d.reason = accepted_early ∧ d.decider = none ∧ d.t1 = 0) ∨
+       (d.reason = accepted_after_reject ∧ d.decider ≠ none ∧ d.t1 > 0))
+  d.stage = Refunded:
+      (d.reason = decided   ∧ d.decider ≠ none ∧ d.attempt = 1 ∧ d.t1 > 0 ∧ dh ≠ 0) ∨
+      (d.reason = defaulted ∧ d.decider = none ∧ d.attempt = 1 ∧ d.t1 > 0 ∧ dh ≠ 0) ∨
+      (d.reason = reclaimed ∧ d.decider = none ∧ d.t1 = 0 ∧
+          ((d.attempt = 0 ∧ dh = 0) ∨ (d.attempt = 1 ∧ dh ≠ 0))) ∨
+      (d.reason = cancelled ∧ d.decider = none ∧ d.attempt = 0 ∧ d.t1 = 0 ∧ dh = 0)
+  d.stage = Settled:         d.reason = settled ∧
+      ((d.decider = none ∧ ((d.attempt = 0 ∧ d.t1 = 0 ∧ dh = 0) ∨ (d.attempt = 1 ∧ dh ≠ 0))) ∨
+       (d.decider ≠ none ∧ d.attempt = 1 ∧ d.t1 > 0 ∧ dh ≠ 0))
   otherwise: false
 ```
 
