@@ -107,6 +107,99 @@ a step from the base's `Next`.
 
 `broken/key/` plants five faults, one for each guard: each must fail. `key/reach/` shows the cases the rule does not cover are in the model: a buyer that accepts early can still pay for a wrong key, and so can a deal whose adjudicator skips the check.
 
+## One outcome at a time (crow#1414)
+
+**State:** the model reaches 42 pairs of calls that are valid in one state, come from different signers and decide
+something differently, and TLC prints a trace to each. Forty are variants of rows `docs/audit/known-issues.md` and
+`docs/audit/threat-model.md` already record; two are new (CX-2). No pair the design means to exclude is reached
+[measured: the commands below, 2026-12-22].
+
+Two calls **overlap** when both are valid in the same state, different sets of signers send them, and the one that
+lands first decides something the other would have decided differently. The model tells three kinds apart:
+
+- **payout:** one call pays the price to the seller's payout address and the other returns it to the buyer's payment
+  address.
+- **key:** one call carries the buyer's key in its calldata, and the other, landed first, leaves it unable to land. The
+  key is then public and that call pays nobody.
+- **fee:** both calls close the deal; one returns the fee to the buyer's payment address and the other pays it to an
+  adjudicator.
+
+Two calls with the same signers never count: an adjudicator that may accept or reject has a choice, not a race.
+
+How it is checked:
+
+- **`Overlaps(c)`** asks each call of the model's own actions through `ENABLED`, so a guard that changes in an action
+  changes in the property with it.
+- **`OnlyKnownOverlaps`** (an invariant) fails on any pair that `KnownOverlaps` does not name.
+- **`formal/reach.list`** has one witness per named pair, `W_Overlap_...`. TLC must reach each, so a pair that a later
+  contract closes fails its witness and leaves both lists.
+- **`BlocksAsListed`** (an action property) checks the table of calls that change the stage without closing the deal
+  (`StageBlocks`): if a step by someone else leaves a signed message with the key unable to land, the step closed the
+  deal or the table lists it. It found the two CX-2 pairs.
+- **Eight broken variants** (`broken/*/overlap-*.cfg`) each drop one guard that keeps a pair apart, and TLC reports the
+  pair: the buyer's accept of returned work against the reclaim (D142), an accept or the refund on the wrong side of the
+  grace period's end, the fallback's takeover before `judgeBy`, a carried accept from `deliverBy`, and a capture after
+  the escrow's expiry.
+
+Pairs that are **not** reached, in either profile: the buyer's accept against the reclaim; an accept or a settlement
+against the refund after the grace period; a decision against its own timeout (the fallback's takeover or the default);
+any paying call against the payment address's reclaim on the escrow.
+
+| Kind | The call that loses | The call that lands first | Profiles | Recorded as |
+| --- | --- | --- | --- | --- |
+| payout | the buyer's accept that carries the delivery (pays) | the seller's cancel (refunds) | phase one | CX-1 |
+| payout | the primary's accept that carries the delivery (pays) | the seller's cancel (refunds) | phase one | CX-1 |
+| payout | a settlement that pays the seller (pays) | the seller's cancel (refunds) | both | CX-1, the settlement variant (crow#1356) |
+| payout | the buyer's accept of the posted delivery (pays) | a settlement that only refunds (refunds) | both | by design (ADR-0019): both parties signed the settlement |
+| payout | an adjudicator's accept (pays) | a settlement that only refunds (refunds) | both | by design (ADR-0019): both parties signed the settlement |
+| payout | the primary's accept that carries the delivery (pays) | a settlement that only refunds (refunds) | phase one | by design (ADR-0019): both parties signed the settlement |
+| payout | a settlement that pays the seller (pays) | an adjudicator's reject (refunds) | both | by design (ADR-0019): both parties signed the settlement |
+| payout | the buyer's accept of the posted delivery (pays) | an adjudicator's reject (refunds) | both | the "H-2 limit" row |
+| payout | a settlement that pays the seller (pays) | the default (anyone, once due) (refunds) | both | the "H-2 limit" row; late work (NV-2) |
+| payout | a settlement that pays the seller (pays) | the reclaim (anyone, from `deliverBy`) (refunds) | both | the "H-2 limit" row; late work (NV-2) |
+| key | the buyer's accept that carries the delivery | the seller's cancel | phase one | CX-1 |
+| key | the primary's accept that carries the delivery | the seller's cancel | phase one | CX-1 |
+| key | a settlement with the key | the seller's cancel | both | CX-1, the settlement variant (crow#1356) |
+| key | the buyer's accept of the posted delivery | the primary's return for cure that carries another delivery | phase one | CX-2, new |
+| key | a settlement with the key | the primary's return for cure that carries another delivery | phase one | CX-2, new |
+| key | the buyer's accept of the posted delivery | the seller's (other) delivery | both | OS-1's rest and NV-10 |
+| key | the buyer's accept that carries the delivery | the seller's (other) delivery | phase one | OS-1's rest and NV-10 |
+| key | the primary's accept that carries the delivery | the seller's (other) delivery | phase one | OS-1's rest and NV-10 |
+| key | a settlement with the key | the seller's (other) delivery | both | OS-1's rest and NV-10 |
+| key | the buyer's accept of the posted delivery | a settlement that pays the seller | both | by design (ADR-0019): both parties signed the settlement |
+| key | the buyer's accept of the posted delivery | a settlement that only refunds | both | by design (ADR-0019): both parties signed the settlement |
+| key | an adjudicator's accept | a settlement that pays the seller | both | by design (ADR-0019): both parties signed the settlement |
+| key | an adjudicator's accept | a settlement that only refunds | both | by design (ADR-0019): both parties signed the settlement |
+| key | the primary's accept that carries the delivery | a settlement that pays the seller | phase one | by design (ADR-0019): both parties signed the settlement |
+| key | the primary's accept that carries the delivery | a settlement that only refunds | phase one | by design (ADR-0019): both parties signed the settlement |
+| key | a settlement with the key | an adjudicator's reject | both | by design (ADR-0019): both parties signed the settlement |
+| key | a settlement with the key | the payment address's own reclaim on the escrow | both | harmless: the payment address has the whole hold either way |
+| key | the buyer's accept of the posted delivery | an escalation | both | the "H-2 limit" row |
+| key | the buyer's accept of the posted delivery | an adjudicator's reject | both | the "H-2 limit" row |
+| key | a settlement with the key | the default (anyone, once due) | both | the "H-2 limit" row; late work (NV-2) |
+| key | a settlement with the key | the reclaim (anyone, from `deliverBy`) | both | the "H-2 limit" row; late work (NV-2) |
+| key | the buyer's accept of the posted delivery | the fallback's takeover (anyone, from `judgeBy`) | both | the late accept, crow#1251; known issue "H-2 limit" |
+| fee | an adjudicator's accept (fee to the adjudicator) | the buyer's accept of the posted delivery (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | the primary's accept that carries the delivery (fee to the adjudicator) | the buyer's accept of the posted delivery (fee back to the buyer) | phase one | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | an adjudicator's reject (fee to the adjudicator) | the buyer's accept of the posted delivery (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | the primary's accept that carries the delivery (fee to the adjudicator) | the buyer's accept that carries the delivery (fee back to the buyer) | phase one | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | an adjudicator's accept (fee to the adjudicator) | a settlement that pays the seller (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | the primary's accept that carries the delivery (fee to the adjudicator) | a settlement that pays the seller (fee back to the buyer) | phase one | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | an adjudicator's reject (fee to the adjudicator) | a settlement that pays the seller (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | an adjudicator's accept (fee to the adjudicator) | a settlement that only refunds (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | the primary's accept that carries the delivery (fee to the adjudicator) | a settlement that only refunds (fee back to the buyer) | phase one | by design: `docs/audit/threat-model.md`, the buyer's row |
+| fee | an adjudicator's reject (fee to the adjudicator) | a settlement that only refunds (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
+
+Limits of this check [inferred]: it is a property of the model, not of the bytecode. "Valid" means some actor that has
+not halted can sign the call now, or signed it ahead; a decision is never signed ahead in the model. The fee pairs
+after a reject are out, because the fee is paid by then. The design half of crow#1414, a rule that separates paying
+from revealing the key, is not in the model.
+
+```
+formal/check.sh overlap      # the four overlaps configs and the eight broken variants (about 1.5 minutes)
+formal/check.sh Overlap      # the 42 reach witnesses (about 2 minutes)
+```
+
 ## Not modelled
 
 - **Most signatures ahead of their step.** A signature is "the named actor took the step", with one exception: in
@@ -205,6 +298,7 @@ The five properties the phase-one contracts must keep, and where each is checked
 | `phase-one/safety-equal.cfg`, `safety-apart.cfg`, `safety-buyer-apart.cfg`, `safety-seller-apart.cfg` | none | every invariant and action property of the phase-one profile, for each choice of which money addresses are apart |
 | `full/safety-halting.cfg`, `phase-one/safety-halting.cfg` | any one actor, addresses apart | the same invariants and action properties while one actor halts at some point; TLC covers each choice of actor. This is where a missing signature shows |
 | `full/safety-signed-ahead.cfg`, `phase-one/safety-signed-ahead.cfg` | any one actor, addresses apart, one commitment with a grace period | the same invariants and action properties while an accept or a settlement may be signed ahead and land later (`Presign`) |
+| `full/overlaps-grace.cfg`, `full/overlaps-nograce.cfg`, `phase-one/overlaps-grace.cfg`, `phase-one/overlaps-nograce.cfg` | any one actor, addresses apart, one commitment, with and without a grace period, messages signed ahead | `OnlyKnownOverlaps` and `BlocksAsListed` (crow#1414, above) |
 | `full/live-<actor>.cfg` | buyer, seller, primary, fallback, appeal, operator, beacon (addresses equal), payer (addresses apart) | `FundedSettles`, `OfferEnds` and every action property, plus `TypeOK`, `Conservation` and `SettleOnce` |
 | `phase-one/live-<actor>.cfg` | the same eight actors, addresses apart | `FundedSettles` and every action property, plus `TypeOK`, `Conservation`, `SettleOnce` and `PhaseOneCuts` |
 
