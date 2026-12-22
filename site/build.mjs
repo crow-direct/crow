@@ -9,7 +9,7 @@ import { JOIN_URL } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
 import { headerBar, ICON_FILES, iconBytes, iconLinks, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
 import { HOME_CSS, HOME_JS, homeClose, homeMain, liveLabel } from './home.mjs';
-export const LIVE_LINE = 'Test network';
+export const LIVE_LINE = 'Live demo';
 import { writeInlineHashes } from './csp.mjs';
 import { CERTIFIED_FILE, certifiedText, RELEASES_FILE, releasesProblem, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';

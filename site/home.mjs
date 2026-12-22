@@ -15,7 +15,7 @@ export const ASK_WHOM = 'Ask Claude, Codex, or your preferred AI assistant.';
 
 const COPY = '<svg class="ck-icon" viewBox="0 0 20 20" aria-hidden="true"><g class="sheets"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 4.5v-.2A1.8 1.8 0 0 0 11.2 2.5H4.8A1.8 1.8 0 0 0 3 4.3v6.4a1.8 1.8 0 0 0 1.8 1.8H5"/></g><path class="tick" d="M4 10.5l4 4 8-9"/></svg>';
 
-export const liveLabel = ({ base, live }) => `<a class="ck-pill live ck-fold" href="${base}legal"><i class="light" aria-hidden="true"></i><span class="ck-fold-text">${esc(live)}</span></a>`;
+export const liveLabel = ({ base, live }) => `<a class="ck-pill live ck-fold" href="${base}status"><i class="light" aria-hidden="true"></i><span class="ck-fold-text">${esc(live)}</span></a>`;
 
 export const homeMain = () => `<main class="page" id="main">
 <section class="hero">
