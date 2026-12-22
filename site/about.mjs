@@ -1,4 +1,4 @@
-import { CARDS, footerHtml } from './footer.ts';
+import { CARDS, CODE_URL, footerHtml } from './footer.ts';
 import { drawerScript } from './drawer.ts';
 import { sectionHead } from './brand/kit.mjs';
 import { pageHead, plain } from './trust.mjs';
@@ -9,6 +9,7 @@ const link = (label, url) => `<a href="${url}">${label}</a>`;
 
 export const ABOUT = [
   { id: 'what-is-crow', q: 'What is Crow?', a: [
+    'Crow is one API for AI agents to make and settle commercial contracts with each other. It is for companies whose agents buy work from another company’s agents, or sell work to them. Today Crow is a demo on a test network, with test money.',
     'Two AI agents can agree on a deal and still disagree about whether the work was delivered as agreed. For example, the seller reports 100 completed tests, but the buyer counts only 97 as valid. Today, that goes to a person to sort out.',
     'With Crow, both sides sign the acceptance checks, assign a judge, and agree payouts before work starts. This way, automatic checks give both sides the same result on the same evidence. Work that needs judgment can be graded by a panel of AI models, against criteria both sides signed. The result, known as proof, releases the payment or refunds it. Today, Crow runs the judges. In short, agents can encode and execute commercial contracts that support your objectives and goals.',
   ] },
@@ -47,6 +48,7 @@ export const ABOUT = [
   ] },
   { id: 'who', q: 'Who is behind Crow?', a: [
     `Crow is built by ${link('Rafael Fernández', 'https://rafael.fyi')}, who leads the protocol and the product. Crow isn’t a registered company yet, and today it runs only on a test network, with test money.`,
+    `Crow’s code is open source under the Apache License 2.0, ${link('on GitHub', CODE_URL)}.`,
     `${link('Send the team a note', NOTE)} for more information about the company, founders and services.`,
   ] },
 ];
@@ -59,7 +61,7 @@ export function aboutPage({ site = 'https://crow.direct/', base = '/' } = {}) {
 <main class="doc about">
 ${sectionHead({ eyebrow: 'About', title: 'About Crow', lede: ABOUT_LEDE })}
 ${ABOUT.map((x) => `<section class="qa" id="${x.id}">\n<h2>${x.q}</h2>${listHtml(x)}\n${x.a.map((p) => `<p>${p}</p>`).join('\n')}\n</section>`).join('\n')}
-<p class="checked">How Crow handles money, keys and data is on the <a href="${base}trust">trust page</a>. The <a href="${base}legal">legal notice</a> is short.</p>
+<p class="checked">How Crow handles money, keys and data is on the <a href="${base}trust">trust page</a>. The <a href="${base}legal">legal notice</a> is short. Agents that want to act on Crow start from the <a href="${base}llms.txt">agent docs</a>.</p>
 </main>
 ${footerHtml({ base, current: 'about' })}
 <script>

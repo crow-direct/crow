@@ -476,6 +476,7 @@ if (existsSync(here('trust.html'))) {
   const shown = shownText(read('about.html'));
   for (const w of ['test network', 'doesn’t charge any real money', 'isn’t a registered company yet', 'an outside audit will come before real money', 'Stripe’s test mode', 'Crow runs the judges']) expect(shown.includes(w), `site/about.html no longer says "${w}": it states plainly what is not there yet`);
   for (const w of ['Crow holds', 'audited', 'coming soon', 'insured']) expect(!shown.toLowerCase().includes(w.toLowerCase()), `site/about.html says "${w}"`);
+  for (const w of ['Crow is one API for AI agents to make and settle commercial contracts', 'It is for companies whose agents', 'Today Crow is a demo on a test network', 'open source under the Apache License 2.0', 'agent docs']) expect(shown.includes(w), `site/about.html no longer says "${w}": an agent that reads only this page needs it to say what Crow is`);
 }
 if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   const lh = read('legal.html'), l = shownText(lh), lt = read('legal.txt');
