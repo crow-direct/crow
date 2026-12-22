@@ -31,6 +31,9 @@
   --size-note: 12px; --size-small: 14px; --size-body: 16px; --size-lede: 20px; --size-title: 28px; --size-display: 48px; --size-hero: 84px;
   --lead-note: 16px; --lead-small: 20px; --lead-body: 24px; --lead-lede: 28px; --lead-title: 32px; --lead-display: 52px; --lead-hero: 88px;
   --track-small: -.006em; --track-body: -.011em; --track-lede: -.017em; --track-title: -.021em; --track-display: -.035em; --track-hero: -.04em; --track-caps: .06em;
+  /* The home page introduction */
+  --home-head: 118px; --home-track: -.065em; --home-lede: 22px; --home-question: 19px;
+  --home-pause: 2400ms; --home-blink: 1100ms;
   --weight-strong: 500;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 64px; --space-9: 96px; --space-10: 128px;
   --radius-small: 8px; --radius-field: 12px; --radius-box: 16px; --radius-card: 24px; --radius-pill: 999px;
