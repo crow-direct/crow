@@ -4,7 +4,7 @@ import { stageOne } from '../pipeline.js';
 import type { JudgmentCheck } from '../terms.js';
 import { UntrustedData } from '../untrusted.js';
 import { runChecks } from './index.js';
-import { parseDelivery, REPEATED_KEY } from './signature-valid.js';
+import { jsonDelivery, REPEATED_KEY } from './signature-valid.js';
 
 const json = (text: string) => ({ data: UntrustedData.wrap(text), mime: 'application/json' as const });
 const SCHEMA: JudgmentCheck = { id: 'shape', type: 'json_schema', required: true, schema: { type: 'object', properties: { ok: { const: true } }, required: ['ok'] } };
@@ -43,21 +43,21 @@ describe('a JSON delivery that repeats a key has more than one reading', () => {
     ['the same text as a key and as a value', '{"a":"a","b":"a"}', false],
     ['a key that only looks repeated inside a string', '{"a":"{\\"a\\":1,\\"a\\":2}"}', false],
   ])('reads %s', (_name, text, repeated) => {
-    expect(parseDelivery(text)).toEqual(repeated ? { ok: false, repeated: true } : { ok: true, value: JSON.parse(text) });
+    expect(jsonDelivery(text)).toEqual(repeated ? { ok: false, repeated: true } : { ok: true, value: JSON.parse(text) });
   });
 
   it('reads every document that repeats no key exactly as JSON.parse does (property)', () => {
     fc.assert(
       fc.property(fc.jsonValue(), (value) => {
         const text = JSON.stringify(value);
-        expect(parseDelivery(text)).toEqual({ ok: true, value: JSON.parse(text) });
+        expect(jsonDelivery(text)).toEqual({ ok: true, value: JSON.parse(text) });
       }),
       { seed: 11, numRuns: 500 },
     );
   });
 
   it('still says a text that is not JSON is not JSON', () => {
-    expect(parseDelivery('{"a":1,')).toEqual({ ok: false });
+    expect(jsonDelivery('{"a":1,')).toEqual({ ok: false });
     expect(runChecks([SCHEMA], json('{"ok":')).outcomes[0]!.detail).toBe('deliverable is not valid JSON');
   });
 });

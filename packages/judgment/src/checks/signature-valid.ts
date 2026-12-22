@@ -92,7 +92,7 @@ function jsonEqual(left: unknown, right: unknown, budget: StepBudget): boolean {
   return true;
 }
 
-export function parseDelivery(text: string): ParsedDelivery {
+export function jsonDelivery(text: string): ParsedDelivery {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -109,7 +109,7 @@ const fail = (detail: string): SignatureOutcome => ({ passed: false, detail });
 export function evaluateSignatureValid(check: SignatureCheck, delivered: string | (() => ParsedDelivery), budget: StepBudget): SignatureOutcome {
   const invalid = validateSignatureCheck(check);
   if (invalid) return fail(`check invalid: ${invalid}`);
-  const parsed = typeof delivered === 'string' ? parseDelivery(delivered) : delivered();
+  const parsed = typeof delivered === 'string' ? jsonDelivery(delivered) : delivered();
   if (!parsed.ok) return fail(unread(parsed, 'not a JSON document'));
   const document = parsed.value;
 
