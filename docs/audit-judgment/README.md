@@ -18,13 +18,13 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit to read
 
-Read `main` at the merge of this package's six pull requests. The first fix, crow#1441 (VJ-1), merged on 2026-12-22 as `c3e2f64f`. Three more source fixes are open: crow#1443 (VJ-4 to VJ-6), crow#1444 (VJ-2) and crow#1448 (VJ-3). crow#1447 (VJ-17) is the checker's fix. The review itself read `e562f1c4`.
+Read `main` at the merge of this package's six pull requests. The first fix, crow#1441 (VJ-1), merged on 2026-12-22 as `c3e2f64f`. Four more source fixes are open: crow#1443 (VJ-4 to VJ-6), crow#1454 (VJ-20, VJ-21, stacked on crow#1443), crow#1444 (VJ-2) and crow#1448 (VJ-3). crow#1447 (VJ-17) is the checker's fix. The review itself read `e562f1c4`.
 
 **Which of them change a signed download** [measured on 2026-12-22: `pnpm tsc -b && node site/build.mjs --generated` at `e562f1c4` and at each branch's head, comparing the SHA-256 of the 12 bundles in the certified set]:
 
 | Pull request | Bundles whose bytes change |
 | --- | --- |
-| crow#1441, crow#1443, and this package | none |
+| crow#1441, crow#1443, crow#1454 and this package | none |
 | crow#1444, crow#1448 | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
 | crow#1447 | `verdict.mjs` |
 
@@ -95,7 +95,7 @@ Measured on 2026-12-22 at `e562f1c4` unless a row says otherwise.
 | --- | --- |
 | Code in scope | about 12,100 lines in 75 files ([`scope.md`](scope.md)) |
 | Review passes | 4, independent, each confirming its claims with tests |
-| Findings | 19 rows: 6 fixed in pull requests, 1 more fixed in the checker's pull request, 12 open or waiting for a decision |
+| Findings | 21 rows: 8 fixed in source pull requests, 1 more fixed in the checker's pull request, 12 open or waiting for a decision |
 | TLA+ configs | 20, 0 not as expected; the desk's safety config visited 2,508,762 states |
 | Mutation | see [`test-quality.md`](test-quality.md) |
 

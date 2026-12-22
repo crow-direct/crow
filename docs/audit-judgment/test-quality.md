@@ -31,6 +31,7 @@ Findings that are fixed have their tests in the fix's own pull request, written 
 | VJ-2 | crow#1444 | `packages/judgment/src/checks/csv-ragged.test.ts` | 3 of 5 fail | 5 pass [measured] |
 | VJ-3 | crow#1448 | `packages/judgment/src/checks/json-repeated-key.test.ts` | the file does not load: the reader it tests does not exist; the review's 5 tests of the same behaviour failed | 12 pass [measured] |
 | VJ-4, VJ-5, VJ-6 | crow#1443 | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 4 of 6 fail | 6 pass [measured] |
+| VJ-20, VJ-21 | crow#1454 | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 2 of 9 fail | 9 pass [measured] |
 | VJ-17 | crow#1447 | `tools/verdict/retry-after.test.ts` | 6 of 10 fail | 10 pass [measured] |
 
 **The files in numbers** [measured on 2026-12-22, `pnpm vitest run` on the 26 files]: 585 tests, 0 failures. 514 pass, 68 are `open VJ-n` tests that fail as `it.fails` expects, and 3 are the opt-in measurements below, skipped by default.
