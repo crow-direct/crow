@@ -29,6 +29,7 @@ formal/check.sh broken/      # every deliberately broken variant: each must stil
 formal/check.sh live-        # the liveness configs of both profiles (tens of minutes: run it in the background)
 formal/check.sh phase-one/   # everything of the phase-one profile, liveness included; full/ likewise
 formal/check.sh reach/       # the reach witnesses alone
+formal/check.sh standing     # the seller's standing-offer contract (StandingSeller.tla): about 4 minutes
 ```
 
 The argument is a filter on the config's name. CI runs `safety` and `broken/` on every pull request, and
@@ -82,6 +83,39 @@ a step from the base's `Next`.
 | Operator | Relays signed messages or is bypassed (ADR-0005). It has no action that authors a message. |
 | Beacon | Fallback and escalation decisions need it (ADR-0018: no beacon fact, no decision). The primary does not. |
 | The escrow's hold (T-337) | `escrow[c]` is the hold in Commerce Payments' `AuthCaptureEscrow` (CPP). `cppExp[c]` says its `authorizationExpiry` has passed. From then on no capture succeeds, a void still does, and the payer alone, which is the payment address, may reclaim the hold on the escrow directly (`CppReclaim`, `cppRec[c]`). The rules contract's timeouts then close the deal and move no money. With ordered deadlines the expiry comes after every deadline a capture could meet. |
+
+## The seller's standing-offer contract
+
+`StandingSeller.tla` is a second, small model, for `contracts/src/HoldbackStandingSeller.sol` (ADR-0040): the
+contract that is a seller's address and answers the rules contract, through ERC-1271, whether the seller signed a
+digest. `Holdback.tla` treats a signature as "the named actor took the step"; this model opens that step for one
+seller contract. It has two templates (one for work done after funding, one with a standing delivery for a fixed
+file), two fills, the key's steps (sign a template, sign one digest directly, revoke, retire), the template's expiry,
+a fill whose `createdAt` is still ahead, and an abstract rules contract that funds a commitment ID once and lands one
+delivery when the seller contract says yes.
+
+| Property | What it says |
+| --- | --- |
+| `BlobSignsOnlyItsOwn` | A take or a standing-delivery blob approves one digest only: the offer of its own take, or the standing delivery on its own take, under the rules deployment the template names, on this chain. Never a settlement, another delivery, another take, another deployment or another chain |
+| `TakeNeedsAnOpenTemplate` | A take funds only while the key has signed its template, the template is not revoked or expired, the contract is not retired, and the fill's `createdAt` is not ahead |
+| `OnlyTheKeyGoesBeyondTheTemplate` | A deal funded outside a template, and any delivery but the standing one, carries the key's own signature of that digest |
+| `FundedTakeKeepsItsDelivery` | Once a take of a file template has funded, its standing delivery stays approved through revocation, retirement and expiry |
+| `OnlyTheKeyWrites`, `OneWay` | Only the key signs, revokes and retires; a revocation, the retirement and a template's signature are never undone |
+| `FundsOnce` | The rules contract funds one commitment ID once, so a replayed take lands nothing |
+
+`broken/standing/` plants 16 faults, one for each guard and each write, and each must fail. `standing/reach/` has
+seven witnesses, among them a standing delivery that lands after the contract is retired and after its template is
+revoked.
+
+Not in this model [inferred]: the bytes of a blob and their decoding; the template's fields one by one (the model
+takes "the take's terms are the template's" as given, and the test vectors in
+`contracts/test/unit/StandingOfferVectors.t.sol` check it); how far a buyer can backdate `createdAt`; a chain-ID change
+under a deployed contract; code at the key's address; the 0.9 additions (the release rule, a return for cure of a
+standing delivery). The contract's tests cover the first four.
+
+```
+formal/check.sh standing     # the safety config, the 16 broken variants and the 7 witnesses (about 4 minutes)
+```
 
 ## Not modelled
 
