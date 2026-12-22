@@ -169,7 +169,8 @@ describe('what is kept and who reads it', () => {
     await judged(desk, a, GOOD);
     const kept = JSON.stringify(rows);
     expect(['SECRET-', 'secret-c', 'FAIL-ME', 'finding one'].filter((x) => kept.includes(x))).toEqual([]);
-    expect(rows.map((r) => !!r.secret)).toEqual([true, true, false]);
+    expect(rows.map((r) => !!r.secret)).toEqual([true, true, true, true, false]);
+    expect(rows.map((r) => r.judging !== undefined)).toEqual([false, true, false, true, false]);
     expect((await judged(desk, a, GOOD)).state).toBe('decided');
   });
 
