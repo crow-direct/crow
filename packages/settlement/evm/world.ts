@@ -1,10 +1,12 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { createPublicClient, createWalletClient, http, toHex, TransactionReceiptNotFoundError, type Abi, type Address, type Hex, type PublicClient, type TransactionReceipt, type WalletClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
+import { spawnAnvil } from './anvil.js';
+export { spawnAnvil } from './anvil.js';
 import type { Abis, Deployment, EvmChain, Mined } from './chain.js';
 import { assertLocalRpc, assertSafeChain } from './guard.js';
 import { rawCheckCall, type CheckCall } from './signer-reads.js';
@@ -119,9 +121,7 @@ export class EvmWorld implements EvmChain {
     if (!rpcUrl) {
       const port = await freePort();
       const clock = options.blockTimeSec ? [...(options.blockTimeSec < 1 ? ['--no-mining'] : ['--block-time', String(options.blockTimeSec)]), ...(options.startAt ? ['--timestamp', String(options.startAt)] : [])] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
-      proc = spawn('anvil', ['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent'], {
-        stdio: 'ignore',
-      });
+      proc = spawnAnvil(['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent']);
       rpcUrl = `http://127.0.0.1:${port}`;
     }
     assertLocalRpc(rpcUrl);

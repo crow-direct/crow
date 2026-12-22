@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { bls12_381 } from '@noble/curves/bls12-381';
@@ -27,7 +27,7 @@ import {
   type UnsignedMessage,
 } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, wrapKeyForRecipients } from '@holdback/core/crypto';
-import { EvmWorld } from '@holdback/settlement/evm';
+import { EvmWorld, spawnAnvil } from '@holdback/settlement/evm';
 import { EvmSettlement, rebindToken } from '@holdback/settlement/live';
 import { SIM_RULEBOOK, type Genesis } from '@holdback/settlement/sim';
 import { keccak256, stringToBytes } from 'viem';
@@ -136,7 +136,7 @@ describe.runIf(ready)('the local check against DrandQuicknetBeacon on anvil (red
         s.close(() => resolve(p));
       });
     });
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent'], { stdio: 'ignore' });
+    anvil = spawnAnvil(['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent']);
     const transport = http(`http://127.0.0.1:${port}`);
     const pub = createPublicClient({ chain: foundry, transport });
     for (let i = 0; ; i++) {

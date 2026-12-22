@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { rehearse } from '../../../scripts/deploy-rehearsal.mjs';
 // @ts-expect-error -- a plain .mjs script with no types
 import { CONTRACTS, USER_AGENT } from '../../../scripts/sourcify-verify.mjs';
+import { spawnAnvil } from './anvil.js';
 import { anvilAvailable } from './world.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -70,7 +71,7 @@ export class Rehearsal {
 
   static async start(extra: string[] = []): Promise<Rehearsal> {
     const port = await freePort();
-    const proc = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent', ...extra], { stdio: 'ignore' });
+    const proc = spawnAnvil(['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent', ...extra]);
     const rpc = `http://127.0.0.1:${port}`;
     const dir = mkdtempSync(join(tmpdir(), 't383-deploy-'));
     const r = new Rehearsal(rpc, dir, '', join(dir, 'password'), proc);
