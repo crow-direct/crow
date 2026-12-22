@@ -23,8 +23,8 @@ export const footerHtml = (o: { base: string; current?: 'about' | 'demo' | 'trus
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const OG_VIDEO = { path: 'og.mp4', width: 1200, height: 630, type: 'video/mp4' };
-export const OG_IMAGE = { path: 'og.jpg', width: 1680, height: 882, alt: "Contracts for machines. In white on a sky towards dusk, over a crow drawn in digits. Crow's mark and name, and crow.direct, at the foot." };
+export const OG_VIDEO = { path: 'og.mp4', width: 1600, height: 840, type: 'video/mp4' };
+export const OG_IMAGE = { path: 'og.jpg', width: 2400, height: 1260, alt: "Contracts for machines. In white on a sky towards dusk, over a crow drawn in digits. Crow's mark and name, and crow.direct, at the foot." };
 
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;
