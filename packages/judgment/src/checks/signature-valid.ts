@@ -1,3 +1,4 @@
+import { hasRepeatedKey } from '../json-keys.js';
 import type { JudgmentCheck } from '../terms.js';
 import { StepBudget } from './safe-regex.js';
 import {
@@ -13,7 +14,10 @@ import {
 
 type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
-export type ParsedDelivery = { ok: true; value: unknown } | { ok: false };
+export type ParsedDelivery = { ok: true; value: unknown } | { ok: false; repeated?: true };
+
+export const REPEATED_KEY = 'the delivery repeats a key, so it has more than one reading';
+export const unread = (parsed: { repeated?: true }, otherwise: string): string => (parsed.repeated ? REPEATED_KEY : otherwise);
 
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
@@ -88,12 +92,14 @@ function jsonEqual(left: unknown, right: unknown, budget: StepBudget): boolean {
   return true;
 }
 
-function parseDelivery(text: string): ParsedDelivery {
+export function parseDelivery(text: string): ParsedDelivery {
+  let value: unknown;
   try {
-    return { ok: true, value: JSON.parse(text) as unknown };
+    value = JSON.parse(text);
   } catch {
     return { ok: false };
   }
+  return hasRepeatedKey(text) ? { ok: false, repeated: true } : { ok: true, value };
 }
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -104,7 +110,7 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
   const invalid = validateSignatureCheck(check);
   if (invalid) return fail(`check invalid: ${invalid}`);
   const parsed = typeof delivered === 'string' ? parseDelivery(delivered) : delivered();
-  if (!parsed.ok) return fail('not a JSON document');
+  if (!parsed.ok) return fail(unread(parsed, 'not a JSON document'));
   const document = parsed.value;
 
   const strings = {} as Record<'publicKey' | 'message' | 'signature', string>;

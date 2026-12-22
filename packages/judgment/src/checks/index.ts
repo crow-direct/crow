@@ -9,7 +9,7 @@ import { chargeChars, codePoints, MAX_CANONICAL_DEPTH, SET_UNITS, TooDeep } from
 import { isIso8601 } from './iso8601.js';
 import { compileJsonSchema, type Validator } from './json-schema.js';
 import { BudgetExhausted, compileSafeRegex, countsAsMatch, MAX_SUBJECT_CHARS, StepBudget, SubjectTooLong, type SafeRegex } from './safe-regex.js';
-import { evaluateSignatureValid, validateSignatureCheck, type ParsedDelivery } from './signature-valid.js';
+import { evaluateSignatureValid, parseDelivery, unread, validateSignatureCheck, type ParsedDelivery } from './signature-valid.js';
 import { evaluateEqualLengths, validateEqualLengths } from './equal-lengths.js';
 import { evaluateMonotonicColumn, validateMonotonicColumn } from './monotonic-column.js';
 import { evaluateFilesPresent, validateFilesPresent, type FilesResult } from '../files.js';
@@ -205,19 +205,13 @@ function once<T>(f: () => T): () => T {
 }
 
 function newRun(input: CheckInput, budget: StepBudget, checks: readonly JudgmentCheck[]): Run {
-  const json = once((): ParsedDelivery => {
-    try {
-      return { ok: true, value: JSON.parse(input.data.reveal()) as unknown };
-    } catch {
-      return { ok: false };
-    }
-  });
+  const json = once((): ParsedDelivery => parseDelivery(input.data.reveal()));
   const table = once((): Result<Indexed, string> => {
     try {
       let t: Result<Table, string>;
       if (input.mime === 'application/json') {
         const doc = json();
-        t = doc.ok ? jsonTable(doc.value, budget) : err('deliverable is not valid JSON');
+        t = doc.ok ? jsonTable(doc.value, budget) : err(unread(doc, 'deliverable is not valid JSON'));
       } else t = toTable(input.data.reveal(), input.mime, budget);
       return t.ok ? ok(indexed(t.value, budget)) : t;
     } catch (e) {
@@ -276,7 +270,7 @@ function evaluate(check: JudgmentCheck, prepared: Prepared, run: Run): Outcome {
   const { input, budget } = run;
   if (check.type === 'json_schema') {
     const doc = run.json();
-    if (!doc.ok) return fail('deliverable is not valid JSON');
+    if (!doc.ok) return fail(unread(doc, 'deliverable is not valid JSON'));
     const e = prepared.schema!(doc.value, budget);
     return e === undefined ? pass() : fail(`schema: ${e}`);
   }
