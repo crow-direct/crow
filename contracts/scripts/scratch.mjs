@@ -49,6 +49,8 @@ export const GAS_CAP_TESTS = [
   'test_attack_forge_twoHundredCompressedStrings_refusedAtABoundedCost',
   'test_boundary_fork_aPairingThatAlwaysAnswersTrue_acceptsAPointOutsideG1',
   'test_review_gasOfOneVerification',
+  'test_aListOfProofsOfAnyLength_costsTheAcceptNothing',
+  'test_gas_deployment',
 ];
 /** forge --no-match-test regex for GAS_CAP_TESTS (unanchored: forge 1.0 did not match them with `^(…)$`). */
 export const GAS_CAP_REGEX = `(${GAS_CAP_TESTS.join('|')})`;

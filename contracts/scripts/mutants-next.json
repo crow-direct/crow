@@ -1,0 +1,447 @@
+{
+  "about": "Mutants for what the next contracts (signing domain 0.9) add to mutants-lane.json's subject: the seller's cancel, the return for cure, the grace period after a reject and the committed key (crow#1346; the review of 2026-12-22, finding MUT-1). Same format and operators as mutants-lane.json. `quick` marks one mutant per guard that moves money.",
+  "mutants": [
+    {
+      "id": "N001",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "cancel: no stage check (a cancel lands on a delivered or closed deal)",
+      "find": "if (d.stage != Stage.Held) revert WrongStage(d.stage);\n        if (block.timestamp >= m.expiresAt) revert MessageExpired();\n        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id]",
+      "replace": "if (block.timestamp >= m.expiresAt) revert MessageExpired();\n        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id]"
+    },
+    {
+      "id": "N002",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "cancel: the message's expiry unchecked",
+      "find": "if (block.timestamp >= m.expiresAt) revert MessageExpired();\n        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id]",
+      "replace": "if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id]"
+    },
+    {
+      "id": "N003",
+      "file": "src/HoldbackRules.sol",
+      "op": "cmp",
+      "money": true,
+      "what": "cancel: lands at expiresAt itself",
+      "find": "if (block.timestamp >= m.expiresAt) revert MessageExpired();\n        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id]",
+      "replace": "if (block.timestamp > m.expiresAt) revert MessageExpired();\n        if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id]"
+    },
+    {
+      "id": "N004",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "cancel: no deliverBy deadline (it races the reclaim)",
+      "find": "if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id] != bytes32(0)) revert DeliveryPosted();",
+      "replace": "if (deliveryHashOf[id] != bytes32(0)) revert DeliveryPosted();"
+    },
+    {
+      "id": "N005",
+      "file": "src/HoldbackRules.sol",
+      "op": "cmp",
+      "money": true,
+      "what": "cancel: lands at deliverBy itself",
+      "find": "if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id] != bytes32(0)) revert DeliveryPosted();",
+      "replace": "if (block.timestamp > t.timing.deliverBy) revert DeadlinePassed();\n        if (deliveryHashOf[id] != bytes32(0)) revert DeliveryPosted();"
+    },
+    {
+      "id": "N006",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "cancel: lands after a delivery was posted (after a return for cure)",
+      "find": "        if (deliveryHashOf[id] != bytes32(0)) revert DeliveryPosted();\n",
+      "replace": ""
+    },
+    {
+      "id": "N007",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "cancel: the seller's signature unchecked",
+      "find": "        _requireSigned(t.seller, structHash, m.signature);\n        emit Cancelled",
+      "replace": "        emit Cancelled"
+    },
+    {
+      "id": "N008",
+      "file": "src/HoldbackRules.sol",
+      "op": "swap",
+      "money": true,
+      "what": "cancel: the buyer's signature is taken for the seller's",
+      "find": "_requireSigned(t.seller, structHash, m.signature);",
+      "replace": "_requireSigned(t.buyer, structHash, m.signature);"
+    },
+    {
+      "id": "N009",
+      "file": "src/HoldbackRules.sol",
+      "op": "const",
+      "money": true,
+      "what": "cancel: the signed message names the buyer as the seller",
+      "find": "bytes32 structHash = H.cancelHash(id, t.seller, m);",
+      "replace": "bytes32 structHash = H.cancelHash(id, t.buyer, m);"
+    },
+    {
+      "id": "N010",
+      "file": "src/HoldbackRules.sol",
+      "op": "event",
+      "what": "cancel: Refunded reports the price alone",
+      "find": "_refundAll(id, t, d, Reason.Cancelled, t.price + t.fee);",
+      "replace": "_refundAll(id, t, d, Reason.Cancelled, t.price);"
+    },
+    {
+      "id": "N011",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "money": true,
+      "what": "cancel: the close is recorded as a reclaim",
+      "find": "_refundAll(id, t, d, Reason.Cancelled, t.price + t.fee);",
+      "replace": "_refundAll(id, t, d, Reason.Reclaimed, t.price + t.fee);"
+    },
+    {
+      "id": "N012",
+      "file": "src/HoldbackRules.sol",
+      "op": "event",
+      "what": "cancel: no Cancelled",
+      "find": "        emit Cancelled(id, structHash);\n",
+      "replace": ""
+    },
+    {
+      "id": "N013",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "decide: a reject or an escalation may carry the delivery in Held (D85)",
+      "find": "            if (m.outcome != H.OUTCOME_ACCEPT && m.outcome != H.OUTCOME_CURE) revert InvalidMessage();\n",
+      "replace": ""
+    },
+    {
+      "id": "N014",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "cure: lands from deliverBy",
+      "find": "if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();\n        if (\n            m.expiresAt > t.timing.deliverBy",
+      "replace": "if (\n            m.expiresAt > t.timing.deliverBy"
+    },
+    {
+      "id": "N015",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "cure: a message that outlives deliverBy is taken",
+      "find": "m.expiresAt > t.timing.deliverBy || m.seed != bytes32(0)",
+      "replace": "m.seed != bytes32(0)"
+    },
+    {
+      "id": "N016",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "cure: may reveal a seed",
+      "find": "|| m.seed != bytes32(0) || m.appealGroundHash != H.EMPTY_HASH",
+      "replace": "|| m.appealGroundHash != H.EMPTY_HASH"
+    },
+    {
+      "id": "N017",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "cure: may carry a key scheme",
+      "find": " || bytes(m.keyScheme).length != 0",
+      "replace": ""
+    },
+    {
+      "id": "N018",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "cure: encryptedKeysHash unchecked",
+      "find": " || m.encryptedKeysHash != H.EMPTY_HASH",
+      "replace": ""
+    },
+    {
+      "id": "N019",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "money": true,
+      "quick": true,
+      "what": "cure: the deal does not go back to Held",
+      "find": "        d.stage = Stage.Held;\n        _deals[id] = d;\n        uint32 cures",
+      "replace": "        _deals[id] = d;\n        uint32 cures"
+    },
+    {
+      "id": "N020",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "money": true,
+      "quick": true,
+      "what": "cure: the returned delivery is not marked",
+      "find": "        returnedOf[id][m.deliveryHash] = true;\n",
+      "replace": ""
+    },
+    {
+      "id": "N021",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "what": "cure: the count is not stored",
+      "find": "        curesOf[id] = cures;\n",
+      "replace": ""
+    },
+    {
+      "id": "N022",
+      "file": "src/HoldbackRules.sol",
+      "op": "event",
+      "what": "cure: no ReturnedForCure",
+      "find": "        emit ReturnedForCure(id, adjudicator, m.role, m.deliveryHash, m.judgmentRecordHash, cures);\n",
+      "replace": ""
+    },
+    {
+      "id": "N023",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "a returned delivery lands again",
+      "find": "        if (returnedOf[id][dh]) revert DeliveryReturned();\n",
+      "replace": ""
+    },
+    {
+      "id": "N024",
+      "file": "src/HoldbackTypes.sol",
+      "op": "cmp",
+      "money": true,
+      "what": "isValidOutcome: the fallback may return for cure",
+      "find": "(outcome == OUTCOME_CURE && role == ROLE_PRIMARY)",
+      "replace": "(outcome == OUTCOME_CURE && role != ROLE_APPEAL)"
+    },
+    {
+      "id": "N025",
+      "file": "src/HoldbackTypes.sol",
+      "op": "const",
+      "money": true,
+      "what": "outcomeHash: a cure signs as an escalation",
+      "find": "        if (outcome == OUTCOME_CURE) return keccak256(\"cure\");\n",
+      "replace": ""
+    },
+    {
+      "id": "N026",
+      "file": "src/HoldbackRules.sol",
+      "op": "cmp",
+      "money": true,
+      "what": "grace: a period of one second is ignored",
+      "find": "if (t.timing.rejectGraceSec > 0) return (Stage.Rejected, Reason.Open);",
+      "replace": "if (t.timing.rejectGraceSec > 1) return (Stage.Rejected, Reason.Open);"
+    },
+    {
+      "id": "N027",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "money": true,
+      "quick": true,
+      "what": "grace: a reject voids the price at once",
+      "find": "if (!held && t.price > 0) _void(pi);",
+      "replace": "if (t.price > 0) _void(pi);"
+    },
+    {
+      "id": "N028",
+      "file": "src/HoldbackRules.sol",
+      "op": "const",
+      "money": true,
+      "quick": true,
+      "what": "grace: the period ends at the reject",
+      "find": "return uint256(t1) + t.timing.rejectGraceSec;",
+      "replace": "return uint256(t1);"
+    },
+    {
+      "id": "N029",
+      "file": "src/HoldbackRules.sol",
+      "op": "const",
+      "money": true,
+      "what": "the escrow's expiry leaves out the grace period",
+      "find": "+ t.timing.appealDecideSec + t.timing.rejectGraceSec + EXPIRY_MARGIN;",
+      "replace": "+ t.timing.appealDecideSec + EXPIRY_MARGIN;"
+    },
+    {
+      "id": "N030",
+      "file": "src/HoldbackRules.sol",
+      "op": "cmp",
+      "money": true,
+      "quick": true,
+      "what": "triggerRefund: one second early",
+      "find": "if (block.timestamp < _graceEnd(t, d.t1)) revert TooEarly();",
+      "replace": "if (block.timestamp + 1 < _graceEnd(t, d.t1)) revert TooEarly();"
+    },
+    {
+      "id": "N031",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "triggerRefund: no stage check",
+      "find": "        if (d.stage != Stage.Rejected) revert WrongStage(d.stage);\n",
+      "replace": ""
+    },
+    {
+      "id": "N032",
+      "file": "src/HoldbackRules.sol",
+      "op": "event",
+      "what": "triggerRefund: Refunded reports price plus fee",
+      "find": "_refundAll(id, t, d, Reason.Decided, t.price);",
+      "replace": "_refundAll(id, t, d, Reason.Decided, t.price + t.fee);"
+    },
+    {
+      "id": "N033",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "earlyAccept: lands after the grace period ended",
+      "find": "block.timestamp >= (rejected ? _graceEnd(t, d.t1) : t.timing.deliverBy)",
+      "replace": "!rejected && block.timestamp >= t.timing.deliverBy"
+    },
+    {
+      "id": "N034",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "earlyAccept in Held: lands from deliverBy (D142)",
+      "find": "block.timestamp >= (rejected ? _graceEnd(t, d.t1) : t.timing.deliverBy)",
+      "replace": "rejected && block.timestamp >= _graceEnd(t, d.t1)"
+    },
+    {
+      "id": "N035",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "earlyAccept: afterReject unchecked",
+      "find": "        if (m.afterReject != rejected) revert InvalidMessage();\n        _requireSigned(t.buyer, H.earlyAcceptHash",
+      "replace": "        _requireSigned(t.buyer, H.earlyAcceptHash"
+    },
+    {
+      "id": "N036",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "money": true,
+      "what": "earlyAccept after a reject returns the fee a second time",
+      "find": "bool feeBack = t.fee > 0 && !rejected;",
+      "replace": "bool feeBack = t.fee > 0;"
+    },
+    {
+      "id": "N037",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "mutualSettle: lands after the grace period ended",
+      "find": "        if (rejected && block.timestamp >= _graceEnd(t, d.t1)) revert DeadlinePassed();\n",
+      "replace": ""
+    },
+    {
+      "id": "N038",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "mutualSettle: afterReject unchecked",
+      "find": "        if (m.afterReject != rejected) revert InvalidMessage();\n        if (!m.hasDelivery",
+      "replace": "        if (!m.hasDelivery"
+    },
+    {
+      "id": "N039",
+      "file": "src/HoldbackRules.sol",
+      "op": "event",
+      "what": "mutualSettle after a reject: Refunded counts the fee as still held",
+      "find": "uint256 rest = (feePaid ? t.price : pi.maxAmount) - toSeller;",
+      "replace": "uint256 rest = pi.maxAmount - toSeller;"
+    },
+    {
+      "id": "N040",
+      "file": "src/HoldbackRules.sol",
+      "op": "write",
+      "money": true,
+      "what": "the appeal adjudicator's reject under grace keeps the escalation's time",
+      "find": "        if (d.stage == Stage.Rejected) d.t1 = uint40(block.timestamp);\n",
+      "replace": ""
+    },
+    {
+      "id": "N041",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "decide: an accept skips the committed key under on_decision_and_key",
+      "find": "if (t.releaseHash != H.RELEASE_ON_DECISION || dv.buyerSealedKeyHash != bytes32(0)) {",
+      "replace": "if (t.releaseHash != H.RELEASE_ON_DECISION && dv.buyerSealedKeyHash != bytes32(0)) {"
+    },
+    {
+      "id": "N042",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "decide: an accept takes another delivery's body for the key check",
+      "find": "            if (H.deliveryHash(id, dv) != m.deliveryHash) revert BadKeyProof();\n            if (t.releaseHash",
+      "replace": "            if (t.releaseHash"
+    },
+    {
+      "id": "N043",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "quick": true,
+      "what": "earlyAccept: the committed key unchecked",
+      "find": "        _requireCommittedKey(t.buyer, dv, k.scheme, k.ciphertext);\n\n        (d.stage, d.reason) = (Stage.Released,",
+      "replace": "\n        (d.stage, d.reason) = (Stage.Released,"
+    },
+    {
+      "id": "N044",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "an empty key passes the committed-key check",
+      "find": "bytes(sealedKey).length == 0 || H.sealedKeyHash",
+      "replace": "H.sealedKeyHash"
+    },
+    {
+      "id": "N045",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "agreeAndFund: any release rule funds",
+      "find": "\n                || (t.releaseHash != H.RELEASE_ON_DECISION && t.releaseHash != H.RELEASE_ON_DECISION_AND_KEY)",
+      "replace": ""
+    },
+    {
+      "id": "N046",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "agreeAndFund: a grace period above 32 bits funds",
+      "find": " || tm.rejectGraceSec > type(uint32).max",
+      "replace": ""
+    },
+    {
+      "id": "N047",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "mutualSettle: late work after a return lands before deliverBy",
+      "find": "s != Stage.Held || !m.releaseKey || block.timestamp < t.timing.deliverBy",
+      "replace": "s != Stage.Held || !m.releaseKey"
+    },
+    {
+      "id": "N048",
+      "file": "src/HoldbackRules.sol",
+      "op": "req",
+      "money": true,
+      "what": "mutualSettle: a returned delivery settles as late work",
+      "find": "\n                        || returnedOf[id][m.deliveryHash]",
+      "replace": ""
+    }
+  ]
+}
