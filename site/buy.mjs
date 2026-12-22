@@ -4592,7 +4592,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4663,6 +4663,7 @@ var init_buyer_signer = __esmMin((() => {
 		2e3,
 		4e3
 	];
+	FUNDED_MEANWHILE_MS = 1e4;
 	isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 	PLACEHOLDER = /(\\?)\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}/g;
 	WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
@@ -4850,6 +4851,7 @@ var init_buyer_signer = __esmMin((() => {
 			for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(400)) {
 				seen = await Promise.all(agent.sources().map((api) => agent.call("GET", `/v1/commitments/${id}`, void 0, api)));
 				if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
+				if (seen.every((s) => typeof s?.escrowState === "string" && s.escrowState !== "Offered" && !states.includes(s.escrowState))) throw new Error(`${id} is ${seen.map((s) => stateName(s.escrowState)).join(" / ")}, which comes after ${states.join(" or ")}: waiting does not bring it back`);
 			}
 			throw new Error(`${id} is still ${seen.map((s) => stateName(s.escrowState)).join(" / ")} after ${timeoutMs / 1e3} s, waiting for ${states.join(" or ")}`);
 		}
@@ -5364,7 +5366,7 @@ var init_buyer_signer = __esmMin((() => {
 			const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
 			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
 			if (state !== "AcceptedByAdjudicator") {
-				const meanwhile = await this.#fundedMeanwhile(id, pending);
+				const meanwhile = await this.fundedMeanwhile(id);
 				if (meanwhile) return meanwhile;
 				if (this.fundingSent) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
 				throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
@@ -5409,20 +5411,30 @@ var init_buyer_signer = __esmMin((() => {
 			save(this.store, this.#saved);
 			return paid;
 		}
-		async #fundedMeanwhile(id, mine) {
-			const other = onDisk(this.store, this.address);
-			const theirs = other.commitmentId === id && other.pending?.commitmentId === id ? other.pending : void 0;
+		async fundedMeanwhile(commitmentId) {
+			const id = commitmentId.toLowerCase();
+			if (this.#saved.commitmentId !== id) return null;
+			if (this.#saved.paid) return this.#saved.paid;
+			const mine = this.#saved.pending?.commitmentId === id;
+			let other;
+			try {
+				other = onDisk(this.store, this.address);
+			} catch {
+				other = void 0;
+			}
+			const theirs = other?.commitmentId === id && other.pending?.commitmentId === id ? other.pending : void 0;
 			if (!mine && theirs) this.#saved.pending = theirs;
-			const pauses = mine || theirs || other.commitmentId === id && other.paid ? FUNDED_MEANWHILE_PAUSES_MS : [];
+			const pauses = mine || theirs || other?.commitmentId === id && other.paid ? FUNDED_MEANWHILE_PAUSES_MS : [];
+			const until = Date.now() + FUNDED_MEANWHILE_MS;
 			for (let i = 0, none = 0;; i++) {
 				try {
 					const found = await this.recover(id);
 					if (found) return found;
 					if (++none > 1) return null;
 				} catch (e) {
-					if (!(e instanceof PendingFunding) || i >= pauses.length) throw e;
+					if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
 				}
-				if (i >= pauses.length) return null;
+				if (i >= pauses.length || Date.now() > until) return null;
 				await sleep(pauses[i]);
 			}
 		}
@@ -6225,6 +6237,14 @@ var init_buy_with_signer = __esmMin((async () => {
 				});
 			} else {
 				const why = await s.finishable(id);
+				const late = why ? await s.fundedMeanwhile(id) : null;
+				if (late) {
+					say({
+						funded: id,
+						paid: late.total
+					});
+					return finish(s);
+				}
 				if (why) return say({
 					commitmentId: id,
 					funded: false,
@@ -6275,11 +6295,11 @@ var init_buy_with_signer = __esmMin((async () => {
 			return;
 		}
 		if (!s.paid) {
-			await s.checkOffer(offer.commitmentId, offer);
-			if (!await testFunds(s, offer.fees.total.amount)) return;
+			const late = await s.checkOffer(offer.commitmentId, offer).then(() => null, async (e) => await s.fundedMeanwhile(offer.commitmentId) ?? Promise.reject(e));
+			if (!late && !await testFunds(s, offer.fees.total.amount)) return;
 			say({
 				funded: offer.commitmentId,
-				paid: (await s.agreeAndFund(offer.commitmentId)).total
+				paid: (late ?? await s.agreeAndFund(offer.commitmentId)).total
 			});
 		}
 		if (!stop) await finish(s);
