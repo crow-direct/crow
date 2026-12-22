@@ -79,7 +79,7 @@
 (* Bug selects a deliberately broken variant for formal/broken/ ("none" is *)
 (* the model itself).                                                      *)
 (***************************************************************************)
-EXTENDS Integers, FiniteSets
+EXTENDS Integers, FiniteSets, TLC
 
 CONSTANTS C,        \* commitment ids (model values)
           Halted,   \* "none" or the one named actor that halts
@@ -1141,6 +1141,161 @@ FundedSettles == \A c \in C : (esc[c] = "Held") ~> (esc[c] \in MoneyDone)
 OfferEnds == \A c \in C : (esc[c] = "Offered") ~> (esc[c] \in MoneyDone \cup {"Expired"})
 
 -----------------------------------------------------------------------------
+(* One outcome at a time (crow#1414).                                                                              *)
+(* Two calls overlap when both are valid in one state, different signers send them, and the one that lands first   *)
+(* decides something the other would have decided differently. Three kinds are told apart:                          *)
+(*   payout  one call pays the price to PayoutAddr and the other returns it to PayAddr;                             *)
+(*   key     one call carries the buyer's key in its calldata, and the other, landed first, leaves it unable to     *)
+(*           land, so the key is public and that call pays nobody;                                                  *)
+(*   fee     both calls close the deal, one returns the fee to PayAddr and the other pays it to an adjudicator.     *)
+(* An adjudicator that may accept or reject has a choice, not a race, so two calls with the same signers never      *)
+(* count. Each call is asked of the model's own action through ENABLED: a guard that changes in an action changes   *)
+(* here with it. KnownOverlaps names every pair the model reaches; OnlyKnownOverlaps fails on any other pair, and   *)
+(* formal/reach.list has TLC reach each named pair, with a trace. A pair closes when its two guards no longer      *)
+(* meet: its witness then fails and the row leaves both lists.                                                      *)
+
+Calls == {"accept", "accept_carrying", "settle_paying", "settle_refunding", "settle_with_key", "cancel", "deliver",
+          "judge_accept", "judge_accept_carrying", "judge_reject", "judge_escalate", "cure", "cure_carrying",
+          "reclaim", "fallback", "default", "refund", "escrow_reclaim"}
+
+\* The call is valid now: someone can send it and it lands.
+On(c, n) ==
+  CASE n = "accept" -> \E m \in Accepts : m.names = "posted" /\ ENABLED EarlyAccept(c, m)
+    [] n = "accept_carrying" -> \E m \in Accepts : m.names = "unposted" /\ ENABLED EarlyAccept(c, m)
+    [] n = "settle_paying" -> \E m \in Splits : m.share > 0 /\ ENABLED MutualSettle(c, m)
+    [] n = "settle_refunding" -> \E m \in Splits : m.share = 0 /\ ENABLED MutualSettle(c, m)
+    [] n = "settle_with_key" -> \E m \in Splits : m.key /\ ENABLED MutualSettle(c, m)
+    [] n = "cancel" -> ENABLED Cancel(c)
+    [] n = "deliver" -> ENABLED Deliver(c)
+    [] n = "judge_accept" ->
+         /\ esc[c] # "Held"
+         /\ ENABLED DecidePrimary(c, "accept") \/ ENABLED DecideFallback(c, "accept") \/ ENABLED DecideEscalated(c, "accept")
+    [] n = "judge_accept_carrying" -> esc[c] = "Held" /\ ENABLED DecidePrimary(c, "accept")
+    [] n = "judge_reject" ->
+         ENABLED DecidePrimary(c, "reject") \/ ENABLED DecideFallback(c, "reject") \/ ENABLED DecideEscalated(c, "reject")
+    [] n = "judge_escalate" -> ENABLED DecidePrimary(c, "escalate") \/ ENABLED DecideFallback(c, "escalate")
+    [] n = "cure" -> esc[c] # "Held" /\ ENABLED Cure(c)
+    [] n = "cure_carrying" -> esc[c] = "Held" /\ ENABLED Cure(c)
+    [] n = "reclaim" -> ENABLED Reclaim(c)
+    [] n = "fallback" -> ENABLED TriggerFallback(c)
+    [] n = "default" -> ENABLED TriggerDefault(c)
+    [] n = "refund" -> ENABLED TriggerRefund(c)
+    [] n = "escrow_reclaim" -> ENABLED CppReclaim(c)
+
+\* Whose signatures the call needs. "adjudicator" is the one whose turn it is; a timeout needs none.
+Who(n) ==
+  CASE n = "accept" -> {"buyer"}
+    [] n \in {"accept_carrying", "settle_paying", "settle_refunding", "settle_with_key"} -> Parties
+    [] n \in {"cancel", "deliver"} -> {"seller"}
+    [] n \in {"judge_accept", "judge_reject", "judge_escalate", "cure"} -> {"adjudicator"}
+    [] n \in {"judge_accept_carrying", "cure_carrying"} -> {"adjudicator", "seller"}
+    [] n = "escrow_reclaim" -> {"payer"}
+    [] OTHER -> {}
+
+\* What the call does to the price: pays it out, returns it, or leaves it held and changes the stage.
+Paying == {"accept", "accept_carrying", "settle_paying", "judge_accept", "judge_accept_carrying"}
+Refunding(c) == {"settle_refunding", "cancel", "reclaim", "default", "refund", "escrow_reclaim"}
+                  \cup (IF c \in Grace THEN {} ELSE {"judge_reject"})
+\* The calls whose calldata shows the buyer's key (ADR-0012): an accept, an adjudicator's accept, a settlement with it.
+Keyed == {"accept", "accept_carrying", "settle_with_key", "judge_accept", "judge_accept_carrying"}
+\* The closing calls that return the fee to PayAddr, and the ones that pay it to the deciding adjudicator. After a
+\* reject the fee is paid already, and no adjudicator has a turn.
+FeeBack == {"accept", "accept_carrying", "settle_paying", "settle_refunding"}
+FeePaid == {"judge_accept", "judge_accept_carrying", "judge_reject"}
+
+\* Landing b first leaves a unable to land. A call that closes the deal blocks every other. A call that only changes
+\* the stage blocks the ones listed: the fallback's takeover, an escalation and a reject under a grace period end the
+\* buyer's accept signed before them (the reject also ends a settlement signed before it, D140); another delivery by
+\* the seller replaces the one a message named or carried, and ends the seller's own cancel. BlocksAsListed checks
+\* this list against the actions, step by step.
+StageBlocks(c) ==
+  {<<"fallback", "accept">>, <<"fallback", "judge_accept">>, <<"judge_escalate", "accept">>,
+   <<"deliver", "accept">>, <<"deliver", "accept_carrying">>, <<"deliver", "judge_accept_carrying">>,
+   <<"deliver", "settle_with_key">>, <<"cure_carrying", "accept">>, <<"cure_carrying", "settle_with_key">>}
+    \cup (IF c \in Grace THEN {<<"judge_reject", "accept">>, <<"judge_reject", "settle_with_key">>} ELSE {})
+Closing(c) == Paying \cup Refunding(c)
+Blocks(c, b, a) == b \in Closing(c) \/ <<b, a>> \in StageBlocks(c)
+
+Overlaps(c) ==
+  LET on == {n \in Calls : On(c, n)}
+      apart(a, b) == a # b /\ Who(a) # Who(b)
+  IN {<<"payout", a, b>> : <<a, b>> \in {x \in (on \cap Paying) \X (on \cap Refunding(c)) : apart(x[1], x[2])}}
+     \cup {<<"key", a, b>> : <<a, b>> \in {x \in (on \cap Keyed) \X (on \ Keyed) : apart(x[1], x[2]) /\ Blocks(c, x[2], x[1])}}
+     \cup {<<"fee", a, b>> : <<a, b>> \in {x \in (on \cap FeeBack) \X (on \cap FeePaid) : apart(x[1], x[2])}}
+
+\* Every overlap the model reaches, in both profiles, with where it is recorded (docs/audit/known-issues.md unless
+\* another file is named). "accept" is the buyer's accept of a posted delivery; "_carrying" calls land the seller's
+\* delivery themselves, in Held (phase one only).
+KnownOverlaps == {
+  \* The late accept (crow#1251; the H-2 limit): in Delivered from judgeBy, the buyer's accept and the fallback's
+  \* takeover. The key is public and the accept pays nobody.
+  <<"key", "accept", "fallback">>,
+  \* The H-2 limit, before judgeBy: the buyer's accept against the primary's reject, escalation or return for cure.
+  <<"payout", "accept", "judge_reject">>, <<"key", "accept", "judge_reject">>, <<"key", "accept", "judge_escalate">>,
+  \* CX-1: the seller's cancel ahead of a call that carries its unposted delivery.
+  <<"payout", "accept_carrying", "cancel">>, <<"key", "accept_carrying", "cancel">>,
+  <<"payout", "judge_accept_carrying", "cancel">>, <<"key", "judge_accept_carrying", "cancel">>,
+  \* CX-1, the settlement variant (crow#1356): the seller signed both.
+  <<"payout", "settle_paying", "cancel">>, <<"key", "settle_with_key", "cancel">>,
+  \* OS-1's rest: the seller posts another delivery ahead of a call that carries or names one.
+  <<"key", "accept_carrying", "deliver">>, <<"key", "judge_accept_carrying", "deliver">>,
+  <<"key", "accept", "deliver">>, <<"key", "settle_with_key", "deliver">>,
+  \* After a return for cure: the primary returns another delivery, carried in its own call, ahead of the buyer's accept
+  \* of the first returned work or of a settlement that names it (known-issues CX-2).
+  <<"key", "accept", "cure_carrying">>, <<"key", "settle_with_key", "cure_carrying">>,
+  \* A settlement beside an adjudicator's turn or the buyer's accept, by design (ADR-0019): both parties signed it, and
+  \* whichever lands first stands.
+  <<"payout", "settle_paying", "judge_reject">>, <<"payout", "judge_accept", "settle_refunding">>,
+  <<"payout", "judge_accept_carrying", "settle_refunding">>, <<"payout", "accept", "settle_refunding">>,
+  <<"key", "settle_with_key", "judge_reject">>, <<"key", "judge_accept", "settle_refunding">>,
+  <<"key", "judge_accept", "settle_paying">>, <<"key", "judge_accept_carrying", "settle_refunding">>,
+  <<"key", "judge_accept_carrying", "settle_paying">>, <<"key", "accept", "settle_refunding">>,
+  <<"key", "accept", "settle_paying">>,
+  \* After the escrow's expiry: a settlement that only refunds and names the key, against the payer's own reclaim on
+  \* the escrow. Either way the payment address has the whole hold.
+  <<"key", "settle_with_key", "escrow_reclaim">>,
+  \* A settlement against a timeout that is due (the H-2 limit; late work, NV-2).
+  <<"payout", "settle_paying", "reclaim">>, <<"key", "settle_with_key", "reclaim">>,
+  <<"payout", "settle_paying", "default">>, <<"key", "settle_with_key", "default">>,
+  \* The fee: the buyer's accept, or a settlement, ahead of the adjudicator's decision. The adjudicator judged and
+  \* is not paid; by design (docs/audit/threat-model.md, the buyer's row and "what the model leaves out").
+  <<"fee", "accept", "judge_accept">>, <<"fee", "accept", "judge_reject">>,
+  <<"fee", "accept_carrying", "judge_accept_carrying">>, <<"fee", "accept", "judge_accept_carrying">>,
+  <<"fee", "settle_paying", "judge_accept">>, <<"fee", "settle_paying", "judge_reject">>,
+  <<"fee", "settle_refunding", "judge_accept">>, <<"fee", "settle_refunding", "judge_reject">>,
+  <<"fee", "settle_paying", "judge_accept_carrying">>, <<"fee", "settle_refunding", "judge_accept_carrying">>}
+
+OnlyKnownOverlaps == \A c \in C : Overlaps(c) \subseteq KnownOverlaps
+
+\* StageBlocks, checked against the actions. Take a message with the key that was signed ahead and can land. If a step
+\* by someone else leaves it unable to land, that step closed the deal or is listed as blocking that kind of message.
+\* Time passing and a signer halting are not calls.
+CanLand(c, m) == CASE m.kind = "accept" -> ENABLED EarlyAccept(c, m)
+                   [] m.kind = "split" -> ENABLED MutualSettle(c, m)
+                   [] OTHER -> FALSE
+MsgCall(m) == IF m.kind = "split" THEN "settle_with_key"
+              ELSE IF m.names = "unposted" THEN "accept_carrying" ELSE "accept"
+StepCall(c) == CASE esc'[c] \in MoneyDone \/ act'.name = "cpp_reclaim" -> "closing"
+                 [] act'.name = "deliver" -> "deliver"
+                 [] act'.name = "trigger_fallback" -> "fallback"
+                 [] act'.name = "trigger_default" -> "default"
+                 [] act'.name = "cure" /\ esc[c] = "Held" -> "cure_carrying"
+                 [] act'.name = "decide" /\ esc'[c] = "Escalated" -> "judge_escalate"
+                 [] act'.name = "decide" /\ esc'[c] = "Rejected" -> "judge_reject"
+                 [] OTHER -> act'.name
+BlocksAsListed ==
+  [][\A c \in C :
+       (/\ act'.c = c /\ act'.name \notin {"tick", "crash", "sign"}
+        /\ msg[c].kind \in {"accept", "split"} /\ msg[c].key
+        /\ CanLand(c, msg[c]) /\ ~CanLand(c, msg[c])')
+         => StepCall(c) = "closing" \/ Blocks(c, StepCall(c), MsgCall(msg[c]))]_vars
+
+\* For the first run of a changed model: prints every overlap a state has, so the list above can be compared.
+PrintOverlaps == \A c \in C : \A l \in Overlaps(c) : PrintT(l)
+
+Overlapping(l) == \E c \in C : l \in Overlaps(c)
+
+-----------------------------------------------------------------------------
 (* Reach witnesses. Each names a state the model must reach. formal/check.sh runs each as an invariant and        *)
 (* requires TLC to violate it (formal/reach.list). They show that the safety configs do not pass for want of       *)
 (* behaviour: every closing row of the phase-one state model is reached, by the step its name says, and the full   *)
@@ -1218,4 +1373,47 @@ W_EarlierMessageAfterReject == ~Some(LAMBDA c : esc[c] = "Rejected" /\ msg[c] # 
 W_OfferExpired == ~Some(LAMBDA c : esc[c] = "Expired")
 W_DefaultApplied == ~Some(LAMBDA c : Did("apply_default", "Defaulted", c))
 
+\* Every pair KnownOverlaps names is reached (crow#1414): TLC prints the trace to a state where both calls are valid.
+W_Overlap_Key_Accept_Vs_Fallback == ~Overlapping(<<"key", "accept", "fallback">>)
+W_Overlap_Payout_Accept_Vs_JudgeReject == ~Overlapping(<<"payout", "accept", "judge_reject">>)
+W_Overlap_Key_Accept_Vs_JudgeReject == ~Overlapping(<<"key", "accept", "judge_reject">>)
+W_Overlap_Key_Accept_Vs_JudgeEscalate == ~Overlapping(<<"key", "accept", "judge_escalate">>)
+W_Overlap_Payout_AcceptCarrying_Vs_Cancel == ~Overlapping(<<"payout", "accept_carrying", "cancel">>)
+W_Overlap_Key_AcceptCarrying_Vs_Cancel == ~Overlapping(<<"key", "accept_carrying", "cancel">>)
+W_Overlap_Payout_JudgeAcceptCarrying_Vs_Cancel == ~Overlapping(<<"payout", "judge_accept_carrying", "cancel">>)
+W_Overlap_Key_JudgeAcceptCarrying_Vs_Cancel == ~Overlapping(<<"key", "judge_accept_carrying", "cancel">>)
+W_Overlap_Payout_SettlePaying_Vs_Cancel == ~Overlapping(<<"payout", "settle_paying", "cancel">>)
+W_Overlap_Key_SettleWithKey_Vs_Cancel == ~Overlapping(<<"key", "settle_with_key", "cancel">>)
+W_Overlap_Key_AcceptCarrying_Vs_Deliver == ~Overlapping(<<"key", "accept_carrying", "deliver">>)
+W_Overlap_Key_JudgeAcceptCarrying_Vs_Deliver == ~Overlapping(<<"key", "judge_accept_carrying", "deliver">>)
+W_Overlap_Key_Accept_Vs_Deliver == ~Overlapping(<<"key", "accept", "deliver">>)
+W_Overlap_Key_SettleWithKey_Vs_Deliver == ~Overlapping(<<"key", "settle_with_key", "deliver">>)
+W_Overlap_Key_Accept_Vs_CureCarrying == ~Overlapping(<<"key", "accept", "cure_carrying">>)
+W_Overlap_Key_SettleWithKey_Vs_CureCarrying == ~Overlapping(<<"key", "settle_with_key", "cure_carrying">>)
+W_Overlap_Payout_SettlePaying_Vs_JudgeReject == ~Overlapping(<<"payout", "settle_paying", "judge_reject">>)
+W_Overlap_Payout_JudgeAccept_Vs_SettleRefunding == ~Overlapping(<<"payout", "judge_accept", "settle_refunding">>)
+W_Overlap_Payout_JudgeAcceptCarrying_Vs_SettleRefunding == ~Overlapping(<<"payout", "judge_accept_carrying", "settle_refunding">>)
+W_Overlap_Payout_Accept_Vs_SettleRefunding == ~Overlapping(<<"payout", "accept", "settle_refunding">>)
+W_Overlap_Key_SettleWithKey_Vs_JudgeReject == ~Overlapping(<<"key", "settle_with_key", "judge_reject">>)
+W_Overlap_Key_JudgeAccept_Vs_SettleRefunding == ~Overlapping(<<"key", "judge_accept", "settle_refunding">>)
+W_Overlap_Key_JudgeAccept_Vs_SettlePaying == ~Overlapping(<<"key", "judge_accept", "settle_paying">>)
+W_Overlap_Key_JudgeAcceptCarrying_Vs_SettleRefunding == ~Overlapping(<<"key", "judge_accept_carrying", "settle_refunding">>)
+W_Overlap_Key_JudgeAcceptCarrying_Vs_SettlePaying == ~Overlapping(<<"key", "judge_accept_carrying", "settle_paying">>)
+W_Overlap_Key_Accept_Vs_SettleRefunding == ~Overlapping(<<"key", "accept", "settle_refunding">>)
+W_Overlap_Key_Accept_Vs_SettlePaying == ~Overlapping(<<"key", "accept", "settle_paying">>)
+W_Overlap_Key_SettleWithKey_Vs_EscrowReclaim == ~Overlapping(<<"key", "settle_with_key", "escrow_reclaim">>)
+W_Overlap_Payout_SettlePaying_Vs_Reclaim == ~Overlapping(<<"payout", "settle_paying", "reclaim">>)
+W_Overlap_Key_SettleWithKey_Vs_Reclaim == ~Overlapping(<<"key", "settle_with_key", "reclaim">>)
+W_Overlap_Payout_SettlePaying_Vs_Default == ~Overlapping(<<"payout", "settle_paying", "default">>)
+W_Overlap_Key_SettleWithKey_Vs_Default == ~Overlapping(<<"key", "settle_with_key", "default">>)
+W_Overlap_Fee_Accept_Vs_JudgeAccept == ~Overlapping(<<"fee", "accept", "judge_accept">>)
+W_Overlap_Fee_Accept_Vs_JudgeReject == ~Overlapping(<<"fee", "accept", "judge_reject">>)
+W_Overlap_Fee_AcceptCarrying_Vs_JudgeAcceptCarrying == ~Overlapping(<<"fee", "accept_carrying", "judge_accept_carrying">>)
+W_Overlap_Fee_Accept_Vs_JudgeAcceptCarrying == ~Overlapping(<<"fee", "accept", "judge_accept_carrying">>)
+W_Overlap_Fee_SettlePaying_Vs_JudgeAccept == ~Overlapping(<<"fee", "settle_paying", "judge_accept">>)
+W_Overlap_Fee_SettlePaying_Vs_JudgeReject == ~Overlapping(<<"fee", "settle_paying", "judge_reject">>)
+W_Overlap_Fee_SettleRefunding_Vs_JudgeAccept == ~Overlapping(<<"fee", "settle_refunding", "judge_accept">>)
+W_Overlap_Fee_SettleRefunding_Vs_JudgeReject == ~Overlapping(<<"fee", "settle_refunding", "judge_reject">>)
+W_Overlap_Fee_SettlePaying_Vs_JudgeAcceptCarrying == ~Overlapping(<<"fee", "settle_paying", "judge_accept_carrying">>)
+W_Overlap_Fee_SettleRefunding_Vs_JudgeAcceptCarrying == ~Overlapping(<<"fee", "settle_refunding", "judge_accept_carrying">>)
 =============================================================================

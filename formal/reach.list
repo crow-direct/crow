@@ -85,3 +85,49 @@ full apart none W_RefundedAfterGrace
 full apart ahead W_LandedInGraceAfterSignerHalted
 full apart none W_Cancelled
 full apart ahead W_CancelledAfterSellerHalted
+
+# One outcome at a time (crow#1414): every pair of calls KnownOverlaps names is reached, so TLC prints a trace to a
+# state where both are valid. Each is recorded in docs/audit/known-issues.md. "ahead-nograce" is "ahead" on terms with
+# no grace period after a reject.
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_Fallback
+phase-one apart ahead-nograce W_Overlap_Payout_Accept_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_JudgeEscalate
+phase-one apart ahead         W_Overlap_Payout_AcceptCarrying_Vs_Cancel
+phase-one apart ahead         W_Overlap_Key_AcceptCarrying_Vs_Cancel
+phase-one apart ahead         W_Overlap_Payout_JudgeAcceptCarrying_Vs_Cancel
+phase-one apart ahead         W_Overlap_Key_JudgeAcceptCarrying_Vs_Cancel
+phase-one apart ahead         W_Overlap_Payout_SettlePaying_Vs_Cancel
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_Cancel
+phase-one apart ahead         W_Overlap_Key_AcceptCarrying_Vs_Deliver
+phase-one apart ahead         W_Overlap_Key_JudgeAcceptCarrying_Vs_Deliver
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_Deliver
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_Deliver
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_CureCarrying
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_CureCarrying
+phase-one apart ahead-nograce W_Overlap_Payout_SettlePaying_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Payout_JudgeAccept_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Payout_JudgeAcceptCarrying_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Payout_Accept_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Key_JudgeAccept_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Key_JudgeAccept_Vs_SettlePaying
+phase-one apart ahead         W_Overlap_Key_JudgeAcceptCarrying_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Key_JudgeAcceptCarrying_Vs_SettlePaying
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Key_Accept_Vs_SettlePaying
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_EscrowReclaim
+phase-one apart ahead         W_Overlap_Payout_SettlePaying_Vs_Reclaim
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_Reclaim
+phase-one apart ahead         W_Overlap_Payout_SettlePaying_Vs_Default
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_Default
+phase-one apart ahead         W_Overlap_Fee_Accept_Vs_JudgeAccept
+phase-one apart ahead         W_Overlap_Fee_Accept_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Fee_AcceptCarrying_Vs_JudgeAcceptCarrying
+phase-one apart ahead         W_Overlap_Fee_Accept_Vs_JudgeAcceptCarrying
+phase-one apart ahead         W_Overlap_Fee_SettlePaying_Vs_JudgeAccept
+phase-one apart ahead         W_Overlap_Fee_SettlePaying_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Fee_SettleRefunding_Vs_JudgeAccept
+phase-one apart ahead         W_Overlap_Fee_SettleRefunding_Vs_JudgeReject
+phase-one apart ahead         W_Overlap_Fee_SettlePaying_Vs_JudgeAcceptCarrying
+phase-one apart ahead         W_Overlap_Fee_SettleRefunding_Vs_JudgeAcceptCarrying
