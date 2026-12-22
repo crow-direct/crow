@@ -1,6 +1,6 @@
 # Test quality of the verdict engine
 
-**Of the 128 judgment mutants, 101 had run when this page was written: 99 were killed, 1 survived and 1 no longer applied; both are repaired here and killed. Of the 80 adjudicator mutants, 10 had run and all were killed. The rest were still running: the machine was shared with other test campaigns.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
+**Every judgment mutant that still applies was run: 114 of 128, of which 113 were killed and 1 survived. The other 14, and 4 of the 80 adjudicator mutants, no longer apply to the source, so they measured nothing. Of the adjudicator mutants that apply, 33 of 76 had run when this page was written, all killed.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading). Figures are of `e562f1c4` on 2026-12-22 unless a line says otherwise.
 
@@ -34,7 +34,7 @@ A finding with a fix has its tests in the fix's own pull request, written to fai
 | VJ-20, VJ-21 | crow#1454 | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 2 of 9 fail | 9 pass [measured] |
 | VJ-17 | crow#1447 | `tools/verdict/retry-after.test.ts` | 6 of 10 fail | 10 pass [measured] |
 
-**The files in numbers** [measured on 2026-12-22, `pnpm vitest run` on the 26 files]: 585 tests, 0 failures. 514 pass, 68 are `open VJ-n` tests that fail as `it.fails` expects, and 3 are the opt-in measurements below, skipped by default.
+**The files in numbers** [measured on 2026-12-23 with `main` at `a946ce0b` merged in, `pnpm vitest run` on the 27 files]: 593 tests, 0 failures. 517 pass, 73 are `open VJ-n` tests that fail as `it.fails` expects, and 3 are the opt-in measurements below, skipped by default.
 
 **Costly tests.** Two files do less unless `AUDIT_FULL=1` is set:
 
@@ -72,23 +72,31 @@ VITEST_MAX_WORKERS=2 node packages/judgment/scripts/mutants.mjs
 VITEST_MAX_WORKERS=2 node apps/adjudicator/scripts/mutants.mjs
 ```
 
-| Script | Mutants | Run | Killed | Survived | Not applied | Not run yet |
+| Script | Listed | Do not apply | Run | Killed | Survived | Not run yet |
 | --- | --- | --- | --- | --- | --- | --- |
-| judgment | 128 | 101 | 99 | 1 | 1 | 27 |
-| adjudicator | 80 | 10 | 10 | 0 | 0 | 70 |
+| judgment | 128 | 14 | 114 | 113 | 1 | 0 |
+| adjudicator | 80 | 4 | 33 | 33 | 0 | 43 |
 
-[measured at 22:50 by the machine's clock, from the lines the scripts print]
+[measured at `e562f1c4`, from the lines the scripts print; the adjudicator figures as of 00:01 on 2026-12-23 by the machine's clock]
 
-**Why the run is partial.** One judgment mutant took about 2.5 minutes and one adjudicator mutant about 6, because two other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). At that pace the two lists need about 5 and 8 hours. The runs were left going, split over three checkouts; the pull request that carries this page says how far they got. A figure on this page is a dated record: run the two commands above for the current one.
+**Why the adjudicator run is partial.** One adjudicator mutant took about 6 minutes, because two other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). Run so far, all killed: demo deliverable (2), key on takeover (2), seed for the role (4), drand (9 of 19), consent (11 of 14) and simchain adapter (5). The groups policy binding, no re-roll, appeal, cure, keys, record, decision and acceptance had not run. A figure on this page is a dated record: run the two commands above for the current one.
 
-**The two that were not killed, and what was done.**
+**The mutants that do not apply** [measured: each mutant's text was searched for in the source at `e562f1c4`]. A mutant names a piece of source text. When the source changes, the text is gone, the script prints "NOT APPLIED", and that defence is no longer measured. The script exits 1 for it, so the last full run that passed predates these changes.
 
-| Mutant | Result | Why | Fix, in this pull request |
-| --- | --- | --- | --- |
-| seeded sampling: no head rows (`SAMPLE_HEAD = 0`) | survived | The test compared the first `SAMPLE_HEAD` rows with themselves, so 0 rows passed | `sample.test.ts` now also compares the first 20 rows by number. Rerun: killed, 1 test fails [measured] |
-| intake: agreed format not bound at intake | not applied, 0 matches | The script's text was stale: the check moved into `refuseMime` | The script names the current text. Rerun: killed, 2 tests fail [measured]. The check itself was in place all along [inferred from reading `intake.ts`] |
+| Script | Mutants whose text is gone |
+| --- | --- |
+| judgment | injection screen: override phrase pattern dropped; decoded runs not re-screened; party terms not screened. two-family rule: duplicate model IDs allowed. invalid verdict to abstain: schema failure accepted; policy rationale cap ignored; prose read as a pass. check order: panel runs after a required failure; checks run on normalized text. integer thresholds: null rate boundary exclusive. null and hidden checks: null tokens not null; regex uses search instead of full match. prompt placement: no datamarking. intake: agreed format not bound at intake |
+| adjudicator | no re-roll: publication failure not caught. appeal: appeal panel uses the first-instance minValid. consent: offers accepted whatever their terms; it dodges the appeal of its own fallback decision |
 
-Neither is a defect in the engine. The first was a weak assertion; the second was a mutant that had stopped measuring anything, which the script reports as "not applied" and counts with the survivors.
+This pull request repairs the intake mutant, which is then killed (2 tests fail) [measured]. The other 17 are being repaired and run; until then, nothing on this page says those 17 defences are under mutation.
+
+**The one that survived.**
+
+| Mutant | Why it survived | Fix, in this pull request |
+| --- | --- | --- |
+| seeded sampling: no head rows (`SAMPLE_HEAD = 0`) | The test compared the first `SAMPLE_HEAD` rows with themselves, so 0 rows passed | `sample.test.ts` now also compares the first 20 rows by number. Rerun: killed, 1 test fails [measured] |
+
+It was a weak assertion, not a defect in the engine.
 
 ### What mutation does not measure here
 

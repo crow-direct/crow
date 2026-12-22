@@ -41,7 +41,7 @@ A reviewer who reads `main` before the three held fixes merge reads code that st
 
 So crow#1444, crow#1448 and crow#1447 reach users only with a signed release, and one release can carry all three. The open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) fit the same release, if they are decided before it.
 
-On 2026-12-22, before crow#1443 merged, a local merge of `c3e2f64f`, the fix branches that were open then and this package was clean. The review's tests and each fix's tests passed on it: 594 pass, 68 fail as `it.fails` expects, 3 opt-in measurements skipped [measured]. That run is older than the tests of VJ-22, VJ-23 and VJ-24 and the rewritten tests of VJ-15 and VJ-19, so the counts have moved since.
+On 2026-12-23, with `main` at `a946ce0b` merged into this package's branch, the review's 27 test files pass: 517 tests pass, 73 fail as `it.fails` expects, and 3 opt-in measurements are skipped [measured]. An earlier local merge of every fix branch open on 2026-12-22 with the package was clean and passed its tests [measured then; not repeated after the later changes].
 
 ## The engine on one page
 
