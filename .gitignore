@@ -16,6 +16,8 @@ tools/sim/runs/
 # Foundry (contracts/)
 contracts/out/
 contracts/cache/
+contracts/out-symbolic/
+contracts/cache-symbolic/
 
 # Personal Claude Code settings
 .claude/settings.local.json
