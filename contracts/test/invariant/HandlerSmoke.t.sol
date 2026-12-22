@@ -154,6 +154,63 @@ contract HandlerSmokeTest is Test {
         _closedAs(IHoldbackRules.Reason.Reclaimed, IHoldbackRules.Decider.None);
     }
 
+    function test_cancel() public {
+        _funded();
+        H.Terms memory t = h.termsOf(0);
+        assertEq(h.capturable(0), t.price + t.fee);
+        h.cancel(PICK, 6, 0, 0);
+        assertEq(uint8(_stage()), uint8(IHoldbackRules.Stage.Refunded));
+        _closedAs(IHoldbackRules.Reason.Cancelled, IHoldbackRules.Decider.None);
+        assertEq(h.closedBy(h.dealId(0)), h.R_CANCELLED());
+        assertEq(h.closings(h.dealId(0)), 1);
+        assertEq(h.capturable(0), 0);
+        assertEq(h.cancelsLanded(), 1);
+        assertEq(h.cancelsRefused(), 0);
+        assertEq(h.cancelMismatch(), 0, h.lastViolation());
+        assertEq(h.cancelledAt(h.dealId(0)), block.timestamp);
+        h.cancel(PICK, 6, 0, 0);
+        assertEq(h.cancelsRefusedBy(IHoldbackRules.WrongStage.selector), 1);
+        assertEq(h.cancelMismatch(), 0, h.lastViolation());
+    }
+
+    function test_cancel_countsEachRefusalByItsError() public {
+        h.offer(OFFER);
+        h.cancel(PICK, 0, 0, 0);
+        assertEq(h.cancelsRefusedBy(IHoldbackRules.WrongStage.selector), 1);
+        h.agreeAndFund(PICK, 0, 0);
+        h.cancel(PICK, 0, 0, uint256(7) << 24);
+        assertEq(h.cancelsRefusedBy(IHoldbackRules.MessageExpired.selector), 1);
+        h.cancel(PICK, 0, 7, 0);
+        assertEq(h.cancelsRefusedBy(IHoldbackRules.BadSignature.selector), 1);
+        _warpTo(h.termsOf(0).timing.deliverBy);
+        h.cancel(PICK, 0, 0, 0);
+        assertEq(h.cancelsRefusedBy(IHoldbackRules.DeadlinePassed.selector), 1);
+        assertEq(h.cancelCalls(), 4);
+        assertEq(h.cancelsRefused(), 4);
+        assertEq(h.cancelsLanded(), 0);
+        assertEq(h.cancelMismatch(), 0, h.lastViolation());
+        assertEq(h.unauthorisedSuccess(), 0, h.lastViolation());
+        assertEq(uint8(_stage()), uint8(IHoldbackRules.Stage.Held));
+    }
+
+    function test_cancel_thenTheAcceptsAndTheDeliveryAreRefused_andAnAcceptFirstRefusesTheCancel() public {
+        _funded();
+        h.cancel(PICK, 6, 0, 0);
+        vm.expectRevert(RulesHandler.Refused.selector);
+        h.decide(PICK, 0, 0, H.OUTCOME_ACCEPT);
+        vm.expectRevert(RulesHandler.Refused.selector);
+        h.earlyAccept(PICK, 0, 0);
+        assertEq(h.cancelMismatch(), 0, h.lastViolation());
+        h.offer(OFFER + (uint256(1) << 8));
+        h.agreeAndFund(PICK, 0, 0);
+        h.earlyAccept(PICK, 0, 0);
+        assertEq(uint8(h.word(h.dealId(1)).stage), uint8(IHoldbackRules.Stage.Released));
+        h.cancel(5, 0, 0, 0);
+        assertEq(h.cancelsRefusedBy(IHoldbackRules.WrongStage.selector), 1);
+        assertEq(h.cancelsLanded(), 1);
+        assertEq(h.cancelMismatch(), 0, h.lastViolation());
+    }
+
     /// SC-6 (T-356): the phase-one contract has no `expireOffer`. The handler's action, kept for the side-by-side
     /// harness, is refused with no violation, and the offer past its expiry stays unfunded and cannot fund.
     function test_expireOffer_isGone_offerStaysUnfundedAndCannotFund() public {

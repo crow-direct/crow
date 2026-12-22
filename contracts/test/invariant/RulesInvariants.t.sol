@@ -7,6 +7,8 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AuthCaptureEscrow} from "commerce-payments/AuthCaptureEscrow.sol";
 
 import {HoldbackRules} from "../../src/HoldbackRules.sol";
+import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
+import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {RulesHandler} from "../handlers/RulesHandler.sol";
 import {StateOracle} from "./StateOracle.sol";
 
@@ -38,7 +40,7 @@ contract RulesInvariants is Test {
 
         // T-356 (SC-6): `expireOffer` left the phase-one contract; like the appeal actions, its handler action stays
         // for the side-by-side harness only, where it is always refused, so the campaign does not target it.
-        bytes4[] memory s = new bytes4[](13);
+        bytes4[] memory s = new bytes4[](14);
         s[0] = RulesHandler.offer.selector;
         s[1] = RulesHandler.agreeAndFund.selector;
         s[2] = RulesHandler.deliver.selector;
@@ -52,6 +54,7 @@ contract RulesInvariants is Test {
         s[10] = RulesHandler.stranger.selector;
         s[11] = RulesHandler.warp.selector;
         s[12] = RulesHandler.decideFallback.selector;
+        s[13] = RulesHandler.cancel.selector;
         targetContract(address(h));
         targetSelector(StdInvariant.FuzzSelector({addr: address(h), selectors: s}));
     }
@@ -87,6 +90,26 @@ contract RulesInvariants is Test {
             assertEq(h.capturable(i), h.heldMirror(i), "capturable != the stage's hold");
         }
         assertEq(h.unexpectedMovement(), 0, h.lastViolation());
+        _aCancelledDealReturnedItsWholeHold();
+    }
+
+    function _aCancelledDealReturnedItsWholeHold() internal view {
+        uint256 cancelledDeals;
+        for (uint256 i; i < h.dealCount(); i++) {
+            bytes32 id = h.dealId(i);
+            IHoldbackRules.Deal memory d = h.word(id);
+            bool cancelled = d.reason == IHoldbackRules.Reason.Cancelled;
+            assertEq(h.cancelled(id), cancelled, "the stored closing reason != the handler's record of a cancel");
+            if (!cancelled) continue;
+            cancelledDeals++;
+            (, uint120 capturable, uint120 refundable) = h.holdOf(i);
+            assertEq(uint8(d.stage), uint8(IHoldbackRules.Stage.Refunded), "a cancelled deal is not Refunded");
+            assertEq(h.closedBy(id), h.R_CANCELLED(), "a cancelled deal closed for another reason");
+            assertEq(capturable, 0, "a cancelled deal still holds money");
+            assertEq(refundable, 0, "a cancelled deal paid the seller or an adjudicator");
+            assertEq(uint8(d.decider), uint8(IHoldbackRules.Decider.None), "a cancelled deal names a decider");
+        }
+        assertEq(h.cancelsLanded(), cancelledDeals, "the landed cancels != the cancelled deals");
     }
 
     /// Settle once: each commitment closes (Released, Refunded or Settled) at most once and never reopens.
@@ -106,6 +129,22 @@ contract RulesInvariants is Test {
     /// forge-config: default.invariant.depth = 100
     function invariant_timeoutsExactlyWhenDue() public view {
         assertEq(h.timeoutMismatch(), 0, h.lastViolation());
+        _cancelsLandOnlyInTheirWindow();
+    }
+
+    function _cancelsLandOnlyInTheirWindow() internal view {
+        assertEq(h.cancelMismatch(), 0, h.lastViolation());
+        assertEq(h.cancelCalls(), h.cancelsLanded() + h.cancelsRefused(), "a cancel neither landed nor was refused");
+        for (uint256 i; i < h.dealCount(); i++) {
+            bytes32 id = h.dealId(i);
+            if (!h.cancelled(id)) continue;
+            H.Terms memory t = h.termsOf(i);
+            assertLt(h.cancelledAt(id), t.timing.deliverBy, "a cancel landed at or after deliverBy");
+            assertLt(h.cancelledAt(id), h.cancelExpiresAt(id), "a cancel landed at or after its own expiresAt");
+            assertEq(h.postedHash(id), bytes32(0), "a cancel landed after a delivery was posted");
+            assertEq(rules.deliveryHashOf(id), bytes32(0), "a cancelled deal stores a delivery hash");
+            assertEq(h.word(id).attempt, 0, "a cancelled deal has a delivery attempt");
+        }
     }
 
     /// No movement without an authorised signature or a due timeout: no call carrying a wrong key succeeds, and
