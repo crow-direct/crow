@@ -39,18 +39,23 @@ describe('a CSV with a wide header and short rows', () => {
     expect(out.inconclusive).toEqual([]);
   });
 
-  it('a well-formed CSV stores at most one cell per character (property)', () => {
+  it('a well-formed CSV stores at most two cells for each character of its text, whatever the seed (property)', () => {
     const cell = fc.constantFrom('', 'a', '12', '"q,""x"', 'é');
     const table = fc.integer({ min: 1, max: 6 }).chain((width) => fc.array(fc.array(cell, { minLength: width, maxLength: width }), { minLength: 1, maxLength: 20 }));
     fc.assert(
       fc.property(table, (rows) => {
         const text = rows.map((r) => r.join(',')).join('\n');
+        fc.pre(text !== '');
         const { result, pushed } = pushesDuring(() => parseCsv(text, new StepBudget(CHECK_BUDGET)));
         expect(result.ok).toBe(true);
         expect(pushed).toBeLessThanOrEqual(2 * text.length + 2);
       }),
-      { seed: 5, numRuns: 300 },
+      { numRuns: 300 },
     );
+  });
+
+  it('the empty text is refused as an empty CSV, not read as a table', () => {
+    expect(parseCsv('', new StepBudget(CHECK_BUDGET))).toEqual({ ok: false, error: 'empty CSV' });
   });
 
   it('reading a 600-byte CSV stores cells in proportion to its size, not to columns times rows', () => {
