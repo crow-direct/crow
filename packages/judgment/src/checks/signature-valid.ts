@@ -14,10 +14,11 @@ import {
 
 type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
-export type ParsedDelivery = { ok: true; value: unknown } | { ok: false; repeated?: true };
+export type ParsedDelivery = { ok: true; value: unknown } | { ok: false; repeated?: true; tooLarge?: true };
 
 export const REPEATED_KEY = 'the delivery repeats a key, so it has more than one reading';
-export const unread = (parsed: { repeated?: true }, otherwise: string): string => (parsed.repeated ? REPEATED_KEY : otherwise);
+export const NUMBER_TOO_LARGE = 'the delivery holds a number too large to read exactly';
+export const unread = (parsed: { repeated?: true; tooLarge?: true }, otherwise: string): string => (parsed.repeated ? REPEATED_KEY : parsed.tooLarge ? NUMBER_TOO_LARGE : otherwise);
 
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
@@ -92,6 +93,21 @@ function jsonEqual(left: unknown, right: unknown, budget: StepBudget): boolean {
   return true;
 }
 
+function holdsUnsafeNumber(document: unknown): boolean {
+  const pending: unknown[] = [document];
+  while (pending.length > 0) {
+    const v = pending.pop();
+    if (typeof v === 'number') {
+      if (!(Math.abs(v) <= Number.MAX_SAFE_INTEGER)) return true;
+    } else if (Array.isArray(v)) {
+      for (const item of v) pending.push(item);
+    } else if (isObject(v)) {
+      for (const item of Object.values(v)) pending.push(item);
+    }
+  }
+  return false;
+}
+
 export function jsonDelivery(text: string): ParsedDelivery {
   let value: unknown;
   try {
@@ -101,6 +117,8 @@ export function jsonDelivery(text: string): ParsedDelivery {
   }
   return hasRepeatedKey(text) ? { ok: false, repeated: true } : { ok: true, value };
 }
+
+export const exactNumbers = (parsed: ParsedDelivery): ParsedDelivery => (parsed.ok && holdsUnsafeNumber(parsed.value) ? { ok: false, tooLarge: true } : parsed);
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
