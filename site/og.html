@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   The source of the site's share card (T-400): site/og.jpg, the still every app shows (2400 by 1260 px, 1200 by 630 at twice the density), and
-  site/og.mp4, a six-second loop that Messages and some other apps play in its place (1600 by 840 px). In the look of the home page: its sky towards
+  site/og.mp4, a twelve-second loop that Messages and some other apps play in its place (1600 by 840 px). In the look of the home page: its sky towards
   dusk, the crow of digits moving as home-crow.js moves it, the mark (crow-mark.svg), the wordmark (crow-word.svg) and the kit's tokens. The still is
   a JPEG because the sky and the digits make a PNG pass the 600 kB some chat apps stop at. In the loop the crow swells and the sky drifts with --u,
   from 0 to 1 and back. Not published. The type is ABC Areal, kept in the private repository: to redraw, put its two files in site/fonts/ (ignored
@@ -20,8 +20,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--night); color: var(--on-photo); font-family: var(--font); -webkit-font-smoothing: antialiased; }
 .card { position: relative; width: 1200px; height: 630px; overflow: hidden; background: var(--night); }
-.card::before { content: ""; position: absolute; inset: 0; transform-origin: 50% 60%; transform: scale(calc(1.03 + .045 * var(--u, 0))) translate(calc(-1% * var(--u, 0)), 0); background: linear-gradient(color-mix(in srgb, var(--night) 46%, transparent), color-mix(in srgb, var(--night) 22%, transparent) 52%, color-mix(in srgb, var(--night) 30%, transparent) 80%, color-mix(in srgb, var(--night) 62%, transparent)), url(img/sky-desk.webp) 50% -40px / 1200px 900px no-repeat, var(--night); }
-.ghost { position: absolute; left: 330px; top: -70px; width: 960px; aspect-ratio: 2400 / 1739; transform-origin: 52% 46%; scale: calc(1 + .055 * var(--u, 0)); }
+.card::before { content: ""; position: absolute; inset: 0; transform-origin: 50% 60%; transform: scale(calc(1.02 + .012 * var(--u, 0))) translate(calc(-.3% * var(--u, 0)), 0); background: linear-gradient(color-mix(in srgb, var(--night) 46%, transparent), color-mix(in srgb, var(--night) 22%, transparent) 52%, color-mix(in srgb, var(--night) 30%, transparent) 80%, color-mix(in srgb, var(--night) 62%, transparent)), url(img/sky-desk.webp) 50% -40px / 1200px 900px no-repeat, var(--night); }
+.ghost { position: absolute; left: 330px; top: -70px; width: 960px; aspect-ratio: 2400 / 1739; transform-origin: 52% 46%; scale: calc(1 + .018 * var(--u, 0)); }
 .ghost .digits, .ghost .ember { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ghost img.digits { opacity: .95; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--on-photo) 42%, transparent)) drop-shadow(0 0 44px color-mix(in srgb, var(--on-photo) 26%, transparent)); }
 .ghost .ember { -webkit-mask: url(img/crow-digits.webp) center / 100% 100% no-repeat; mask: url(img/crow-digits.webp) center / 100% 100% no-repeat; }

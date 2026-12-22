@@ -11,7 +11,7 @@ if (!from) throw new Error('set PLAYWRIGHT_CORE to a folder whose node_modules h
 const { chromium } = createRequire(join(from, 'node_modules/'))('playwright-core');
 const URL_OF_PAGE = process.argv[2] ?? 'http://127.0.0.1:8963/og.html';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const FPS = 30, SOURCE = 420, LOOP = 180, STEP_MS = 1000 / FPS, STILL_Q = process.env.STILL_Q ?? '2';
+const FPS = 30, SOURCE = 180, LOOP = 360, STEP_MS = 1000 / FPS, STILL_Q = process.env.STILL_Q ?? '2';
 const CLOCK = `(() => { let now = 0, id = 0; const q = [];
   window.requestAnimationFrame = (f) => { q.push([++id, f]); return id; };
   window.cancelAnimationFrame = (i) => { const k = q.findIndex((x) => x[0] === i); if (k >= 0) q.splice(k, 1); };
