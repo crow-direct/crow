@@ -150,6 +150,7 @@ export class PendingFunding extends Error {
     this.commitmentId = commitmentId;
   }
 }
+export const sentElsewhere = (commitmentId: string): PendingFunding => new PendingFunding(commitmentId, 'another run with this key store sent an agreement and funding, and no funding with a signed receipt is recorded yet');
 
 type Watched = {
   version: 1;
