@@ -121,8 +121,10 @@ definitions they restate; the table marks them.
 | `Fund` | `R:162` (stage None) and `R:190` (the seller's signature of the offer) |
 | `Deliver` | `R:540-550` (`_acceptDelivery`) |
 
-`broken/standing/` plants 26 faults: one for each guard of the two blob approvals and of the three key steps, each
-way of undoing a write, a write by someone other than the key, and a second funding. Each must fail.
+`broken/standing/` plants 26 faults: one for each guard of the two blob approvals, each of the key's four steps taken
+by someone else, each way of undoing a write, and a second funding. Each must fail. Two guards have no planted fault:
+that a delivery needs a funded deal, and that a deal takes one delivery. They are the rules contract's, and
+`Holdback.tla` covers them.
 `standing/reach/` has seven witnesses, among them a standing delivery that lands after the contract is retired and
 after its template is revoked.
 
