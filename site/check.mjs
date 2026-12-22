@@ -58,7 +58,7 @@ expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
   at('footer with the agent docs link and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
   expect(!/\.live \{[^}]*position: absolute/.test(HOME_CSS), 'the network light must sit in the header row with the other signs: a placed one lands on the logo');
   expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
-  at('last words over the footer', /<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">[^<]+<\/h2><\/section>\s*<\/main>/);
+  at('last words over the footer', /<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">[^<]+<\/h2>\n<p class="close-note"><a href="[^"]+about">[^<]+<\/a><\/p><\/section>\s*<\/main>/);
   expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
   expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
   for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
