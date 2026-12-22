@@ -28,7 +28,30 @@ async function route(request, env, ctx, url) {
   if (isBuildRead(request, '/version.json')) return buildResponse(buildInfo({ worker: 'crow-site', commit: await builtCommit(request, env), metadata: env.CF_VERSION_METADATA }), request.method);
   if (url.pathname === STATUS_PATH) return statusResponse(request, { cache: globalThis.caches?.default, waitUntil: (p) => ctx?.waitUntil(p) });
   if (url.pathname === SECURITY_TXT) return withCharset(await env.ASSETS.fetch(new Request(new URL('/security.txt', url).href, request)));
-  return withCharset(await env.ASSETS.fetch(request));
+  return ranged(request, withCharset(await env.ASSETS.fetch(request)));
+}
+
+export async function ranged(request, response) {
+  if (response.status !== 200 || !(response.headers.get('content-type') ?? '').startsWith('video/')) return response;
+  const asked = request.headers.get('range');
+  const whole = new Response(response.body, response);
+  whole.headers.set('accept-ranges', 'bytes');
+  if (request.method !== 'GET' || asked === null) return whole;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(asked.trim());
+  if (!m || (m[1] === '' && m[2] === '') || (m[1] !== '' && m[2] !== '' && Number(m[1]) > Number(m[2]))) return whole;
+  const all = await whole.arrayBuffer(), size = all.byteLength;
+  const from = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1]);
+  const to = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  const headers = new Headers(whole.headers);
+  headers.delete('content-encoding');
+  if (from >= size || (m[1] === '' && Number(m[2]) === 0)) {
+    headers.set('content-range', `bytes */${size}`);
+    headers.delete('content-length');
+    return new Response(null, { status: 416, headers });
+  }
+  headers.set('content-range', `bytes ${from}-${to}/${size}`);
+  headers.set('content-length', String(to - from + 1));
+  return new Response(all.slice(from, to + 1), { status: 206, headers });
 }
 
 async function builtCommit(request, env) {
