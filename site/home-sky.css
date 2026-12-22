@@ -46,7 +46,7 @@ html:has(.home) { background: var(--night); }
   .ghost { --up: 200px; height: calc(70vw + var(--up)); } .ghost i { top: calc(var(--up) + 41vw); } .ghost .digits, .ghost .ember { left: -30vw; top: calc(var(--up) - 37vw); width: 158vw; }
   .ghost .ember { -webkit-mask-image: url(/img/crow-digits-small.webp); mask-image: url(/img/crow-digits-small.webp); }
 }
-/* the light in the network label: blue marks the test network. It breathes while both operators answer, is grey until then, and turns to the warning colour when one says it is down */
+/* the light in the demo label: blue marks a demo, not a live service. It breathes while both operators answer, is grey until then, and turns to the warning colour when one says it is down */
 .light { position: relative; width: 7px; height: 7px; flex: none; margin: 0 6px; border-radius: 50%; background: var(--ink-3); transition: background-color 400ms ease; } .home.dusk .light { background: color-mix(in srgb, var(--on-photo) 60%, transparent); }
 .lit .light { background: var(--live); } .home.dusk .lit .light { background: var(--live-night); }
 .down .light { background: var(--warn); } .home.dusk .down .light { background: color-mix(in srgb, var(--warn) 55%, var(--on-photo)); }

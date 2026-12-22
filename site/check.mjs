@@ -53,7 +53,7 @@ expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-dire
 expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
 {
   const at = (what, re) => expect(re.test(html), `index.html has no ${what} (site/home.mjs, site/build.mjs)`);
-  at('header with the mark, the name, the network label, the agent docs link and Get in touch', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live ck-fold" href="\/legal"><i class="light" aria-hidden="true"><\/i><span class="ck-fold-text">[^<]+<\/span><\/a>[\s\S]*?<a class="ck-nav ck-fold" href="\/llms\.txt"><svg class="ck-icon"[\s\S]*?<\/svg><span class="ck-fold-text">Agent docs<\/span><\/a>\s*<a class="ck-btn ck-btn-s ck-fold" href="#get-in-touch" data-join><svg class="ck-icon" viewBox="0 0 24 24" aria-hidden="true">[\s\S]*?<\/svg><span class="ck-fold-text">Get in touch<\/span><\/a>/);
+  at('header with the mark, the name, the demo label linking the status page, the agent docs link and Get in touch', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live ck-fold" href="\/status"><i class="light" aria-hidden="true"><\/i><span class="ck-fold-text">[^<]+<\/span><\/a>[\s\S]*?<a class="ck-nav ck-fold" href="\/llms\.txt"><svg class="ck-icon"[\s\S]*?<\/svg><span class="ck-fold-text">Agent docs<\/span><\/a>\s*<a class="ck-btn ck-btn-s ck-fold" href="#get-in-touch" data-join><svg class="ck-icon" viewBox="0 0 24 24" aria-hidden="true">[\s\S]*?<\/svg><span class="ck-fold-text">Get in touch<\/span><\/a>/);
   at('hero: one headline, one sentence and the question to copy', /<section class="hero">\s*<h1><span>[^<]+<\/span><\/h1>\s*<p class="lede">[^<]+<\/p>\s*<div class="ask">\s*<button class="ask-line" id="ask-copy" type="button"[^>]*aria-label="Copy the question: [^"]+"><span class="ask-text"[^>]*id="ask-text">[^<]+<\/span><svg[\s\S]*?<\/svg><\/button>\s*<p class="ask-with" id="ask-with" role="status">[^<]+<\/p>\s*<\/div>\s*<\/section>/);
   at('footer with the agent docs link and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
   expect(!/\.live \{[^}]*position: absolute/.test(HOME_CSS), 'the network light must sit in the header row with the other signs: a placed one lands on the logo');
@@ -487,7 +487,8 @@ if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   expect(Buffer.byteLength(lt) <= 1200, `site/legal.txt is ${Buffer.byteLength(lt)} bytes, over 1,200: the notice stays short`);
   expect(lh.includes(`href="${BASE}legal.txt"`), 'site/legal.html does not link its plain-text copy');
   expect(existsSync(here('trust.html')) && read('trust.html').includes(`href="${BASE}legal"`) && read('trust.txt').includes(`${SITE_URL}legal`), 'the trust page or trust.txt does not link the legal notice');
-  expect(html.includes(`<a class="ck-pill live ck-fold" href="${BASE}legal">`), 'the home page has no demo line linking the legal notice (site/build.mjs, LIVE_LINE)');
+  expect(html.includes(`<a class="ck-pill live ck-fold" href="${BASE}status">`), 'the home page has no demo line linking the status page (site/build.mjs, LIVE_LINE)');
+  expect(html.includes(`href="${BASE}legal"`), 'the home page does not link the legal notice (site/footer.ts)');
 }
 if (existsSync(here('status.html'))) {
   const st = read('status.html'), script = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/i.exec(st)?.[1] ?? '';
