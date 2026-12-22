@@ -33,7 +33,7 @@ Findings that are fixed have their tests in the fix's own pull request, written 
 | VJ-4, VJ-5, VJ-6 | crow#1443 | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 4 of 6 fail | 6 pass [measured] |
 | VJ-17 | crow#1447 | `tools/verdict/retry-after.test.ts` | 6 of 10 fail | 10 pass [measured] |
 
-**The files in numbers** [measured on 2026-12-22, one file per run]: 26 files, 585 tests by default, 0 failures; 70 of the 585 are `open VJ-n` tests.
+**The files in numbers** [measured on 2026-12-22, `pnpm vitest run` on the 26 files]: 585 tests, 0 failures. 514 pass, 68 are `open VJ-n` tests that fail as `it.fails` expects, and 3 are the opt-in measurements below, skipped by default.
 
 **Costly tests.** Two files do less unless `AUDIT_FULL=1` is set:
 
