@@ -242,7 +242,7 @@ contract ReviewStandingSellerTest is StandingSellerBase {
         assertEq(ss.isValidSignature(digest, blob), YES, "the clean blob is the take");
 
         uint256 offerAt;
-        assembly {
+        assembly ("memory-safe") {
             offerAt := mload(add(blob, 0x40))
         }
         uint256[7] memory at = [uint256(0), 30, 3 * 32 + 11, 4 * 32 + 11, 7 * 32 + 23, offerAt + 11, offerAt + 32 + 23];
@@ -273,11 +273,11 @@ contract ReviewStandingSellerTest is StandingSellerBase {
         uint256 offerAt;
         uint256 sigAt;
         uint256 deliveryRel;
-        assembly {
+        assembly ("memory-safe") {
             offerAt := mload(add(blob, 0x40))
             sigAt := mload(add(blob, 0x60))
         }
-        assembly {
+        assembly ("memory-safe") {
             deliveryRel := mload(add(add(blob, 0x20), add(offerAt, mul(30, 32))))
         }
         uint256[2] memory lengthWordAt = [offerAt + deliveryRel, sigAt];
@@ -285,7 +285,7 @@ contract ReviewStandingSellerTest is StandingSellerBase {
             bytes memory huge = bytes.concat(blob);
             uint256 at = lengthWordAt[i];
             uint256 declared;
-            assembly {
+            assembly ("memory-safe") {
                 declared := mload(add(add(huge, 0x20), at))
                 mstore(add(add(huge, 0x20), at), shl(40, 1))
             }
@@ -465,26 +465,34 @@ contract ReviewStandingSellerTest is StandingSellerBase {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held), "the second contract still takes the template");
     }
 
-    function test_review_revokeAndRetire_replayedSignaturesChangeNothing() public {
-        IS.StandingOffer memory o = _offer();
-        IS.StandingOffer memory second = _workOffer();
-        bytes memory sig = _offerSig(o, KEY_PK);
-        bytes memory sigSecond = _offerSig(second, KEY_PK);
-        IS.Fill memory f = _fill(1);
-        (H.Terms memory funded,) = _take(o, sig, f);
-        bytes32 th = ss.templateHash(o);
-        bytes32 thSecond = ss.templateHash(second);
-        bytes memory rv = _revokeSig(th, KEY_PK);
-        bytes memory rt = _retireSig(KEY_PK);
-
-        vm.recordLogs();
-        vm.prank(makeAddr("relayer of the revoke"));
-        ss.revoke(th, rv);
+    function _replayRevoke(bytes32 th, bytes memory rv) internal {
         bytes[4] memory replays = [rv, _compactForm(rv), _highSForm(rv), bytes("")];
         for (uint256 i; i < replays.length; ++i) {
             vm.prank(i == 3 ? key : makeAddr("someone replaying it"));
             ss.revoke(th, replays[i]);
         }
+    }
+
+    function _replayRetire(bytes memory rt) internal {
+        bytes[4] memory replays = [rt, _compactForm(rt), _highSForm(rt), bytes("")];
+        for (uint256 i; i < replays.length; ++i) {
+            vm.prank(i == 3 ? key : makeAddr("someone replaying it"));
+            ss.retire(replays[i]);
+        }
+    }
+
+    function test_review_revoke_replayedSignaturesChangeNothing() public {
+        IS.StandingOffer memory o = _offer();
+        IS.StandingOffer memory second = _workOffer();
+        bytes memory sig = _offerSig(o, KEY_PK);
+        bytes32 th = ss.templateHash(o);
+        bytes32 thSecond = ss.templateHash(second);
+        bytes memory rv = _revokeSig(th, KEY_PK);
+
+        vm.recordLogs();
+        vm.prank(makeAddr("relayer of the revoke"));
+        ss.revoke(th, rv);
+        _replayRevoke(th, rv);
         assertEq(_eventsOf(REVOKED_TOPIC), 1, "Revoked is emitted once per template");
         assertTrue(ss.revoked(th), "the template stays revoked");
         assertFalse(ss.revoked(thSecond), "a revoke names one template");
@@ -494,36 +502,44 @@ contract ReviewStandingSellerTest is StandingSellerBase {
 
         IS.Fill memory f2 = _fill(2);
         bytes32 secondDigest = rules.typedDataHash(hx.id(ss.termsOf(second, f2)));
-        assertEq(ss.isValidSignature(secondDigest, _blob(TAKE, second, sigSecond, f2)), YES, "the other template takes");
+        assertEq(
+            ss.isValidSignature(secondDigest, _blob(TAKE, second, _offerSig(second, KEY_PK), f2)),
+            YES,
+            "the other template still takes"
+        );
         _expectTakeRefused(
             ss.termsOf(o, f2), _blob(TAKE, o, sig, f2), abi.encodeWithSelector(IHoldbackRules.BadSignature.selector)
         );
+    }
+
+    function test_review_retire_replayedSignaturesChangeNothing_andAFundedTakeStillDelivers() public {
+        IS.StandingOffer memory o = _offer();
+        bytes memory sig = _offerSig(o, KEY_PK);
+        IS.Fill memory f = _fill(1);
+        (H.Terms memory funded, bytes32 id) = _take(o, sig, f);
+        bytes32 th = ss.templateHash(o);
+        bytes memory rt = _retireSig(KEY_PK);
+        IS.Fill memory f2 = _fill(2);
+        bytes32 nextDigest = rules.typedDataHash(hx.id(ss.termsOf(o, f2)));
+        assertEq(ss.isValidSignature(nextDigest, _blob(TAKE, o, sig, f2)), YES, "the template takes before the retire");
 
         vm.recordLogs();
         vm.prank(makeAddr("relayer of the retire"));
         ss.retire(rt);
-        bytes[4] memory retireReplays = [rt, _compactForm(rt), _highSForm(rt), bytes("")];
-        for (uint256 i; i < retireReplays.length; ++i) {
-            vm.prank(i == 3 ? key : makeAddr("someone replaying it"));
-            ss.retire(retireReplays[i]);
-        }
+        _replayRetire(rt);
         assertEq(_eventsOf(RETIRED_TOPIC), 1, "Retired is emitted once");
         assertTrue(ss.retired(), "the contract stays retired");
-        assertFalse(ss.revoked(thSecond), "a retire revokes no template by name");
-        assertEq(ss.isValidSignature(secondDigest, _blob(TAKE, second, sigSecond, f2)), NO, "no take after the retire");
+        assertFalse(ss.revoked(th), "a retire revokes no template by name");
+        assertEq(ss.isValidSignature(nextDigest, _blob(TAKE, o, sig, f2)), NO, "no take after the retire");
 
         vm.recordLogs();
         vm.prank(makeAddr("relayer of a late revoke"));
-        ss.revoke(thSecond, _revokeSig(thSecond, KEY_PK));
+        ss.revoke(th, _revokeSig(th, KEY_PK));
         assertEq(_eventsOf(REVOKED_TOPIC), 1, "a retired contract still records a revoke");
-        assertTrue(ss.revoked(thSecond), "the second template is revoked after the retire");
+        assertTrue(ss.revoked(th), "the template is revoked after the retire");
 
         rules.deliver(funded, _standingDelivery(o), _blob(STANDING_DELIVERY, o, sig, f));
-        assertEq(
-            uint8(_stage(hx.id(funded))),
-            uint8(IHoldbackRules.Stage.Delivered),
-            "the funded take still gets its delivery"
-        );
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Delivered), "the funded take still gets its delivery");
     }
 
     function test_review_bytecode_noCall_noCreate_atMostTwoStorageWrites() public {
