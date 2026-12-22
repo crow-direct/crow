@@ -3,7 +3,7 @@ import { FACES, SHEETS, fontFaceCss } from './fonts.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OG_IMAGE } from './footer.ts';
+import { OG_IMAGE, OG_VIDEO } from './footer.ts';
 import { trustFacts } from './trust.mjs';
 import { ICON_FILES } from './brand/kit.mjs';
 import { CERTIFIED_FILE, CERTIFIED_URL, RELEASES_FILE } from './certified.mjs';
@@ -150,7 +150,15 @@ expect(!/prefers-color-scheme/.test(HOME_CSS), 'home.css follows the system dark
 for (const [path, h] of built) expect(!/href="(?:https:\/\/crow\.direct)?\/(?:visual)?demo(?:\/|\.html)?["#?]/.test(h), `${path} links a retired page (/demo/ or /visualdemo/): link the homepage instead`);
 for (const p of ['demo', 'visualdemo']) expect(!existsSync(here(p)), `site/${p}/ is back: the page is retired (T-586); its last copy is docs/archive/site/${p}/`);
 const og = readFileSync(here(OG_IMAGE.path));
-expect(og.subarray(1, 4).toString() === 'PNG' && og.readUInt32BE(16) === OG_IMAGE.width && og.readUInt32BE(20) === OG_IMAGE.height, `site/${OG_IMAGE.path} must be a ${OG_IMAGE.width} by ${OG_IMAGE.height} px PNG`);
+const jpegSize = (b) => {
+  if (b.readUInt16BE(0) !== 0xffd8) return null;
+  for (let at = 2; at + 9 < b.length && b[at] === 0xff; at += 2 + b.readUInt16BE(at + 2)) if (b[at + 1] >= 0xc0 && b[at + 1] <= 0xc2) return { width: b.readUInt16BE(at + 7), height: b.readUInt16BE(at + 5) };
+  return null;
+};
+const ogSize = jpegSize(og);
+expect(ogSize?.width === OG_IMAGE.width && ogSize.height === OG_IMAGE.height && og.length < 600_000, `site/${OG_IMAGE.path} must be a ${OG_IMAGE.width} by ${OG_IMAGE.height} px JPEG under 600 kB`);
+const clip = readFileSync(here(OG_VIDEO.path));
+expect(clip.subarray(4, 8).toString() === 'ftyp' && clip.length < 2_000_000, `site/${OG_VIDEO.path} must be an MP4 under 2 MB`);
 expect(PROBLEM_BASE === `${SITE_URL}problems/`, `problem pages live at ${SITE_URL}problems/, the operator links ${PROBLEM_BASE}`);
 expect(problems.has('problems/index.html'), 'no problems/index.html');
 for (const [type, p] of Object.entries(PROBLEMS)) {

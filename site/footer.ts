@@ -23,11 +23,13 @@ export const footerHtml = (o: { base: string; current?: 'about' | 'demo' | 'trus
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const OG_IMAGE = { path: 'og.png', width: 1680, height: 882, alt: `Payment on proof. Crow's mark and name on a cloudy sky, over the line: ${TAGLINE}. Test network only.` };
+export const OG_VIDEO = { path: 'og.mp4', width: 1200, height: 630, type: 'video/mp4' };
+export const OG_IMAGE = { path: 'og.jpg', width: 1680, height: 882, alt: "Contracts for machines. In white on a sky towards dusk, over a crow drawn in digits. Crow's mark and name, and crow.direct, at the foot." };
 
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;
   const image = new URL(OG_IMAGE.path, o.site).href;
+  const video = new URL(OG_VIDEO.path, o.site).href;
   return [
     `<meta name="description" content="${attr(o.description)}">`,
     `<meta property="og:type" content="website">`,
@@ -39,6 +41,11 @@ export const cardTags = (o: { site: string; path: string; title: string; descrip
     `<meta property="og:image:width" content="${OG_IMAGE.width}">`,
     `<meta property="og:image:height" content="${OG_IMAGE.height}">`,
     `<meta property="og:image:alt" content="${attr(OG_IMAGE.alt)}">`,
+    `<meta property="og:video" content="${attr(video)}">`,
+    `<meta property="og:video:secure_url" content="${attr(video)}">`,
+    `<meta property="og:video:type" content="${OG_VIDEO.type}">`,
+    `<meta property="og:video:width" content="${OG_VIDEO.width}">`,
+    `<meta property="og:video:height" content="${OG_VIDEO.height}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
   ].join('\n');
 };
