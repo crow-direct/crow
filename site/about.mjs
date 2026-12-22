@@ -1,9 +1,10 @@
-import { CARDS, CODE_URL, footerHtml } from './footer.ts';
+import { CARDS, footerHtml } from './footer.ts';
 import { drawerScript } from './drawer.ts';
 import { sectionHead } from './brand/kit.mjs';
 import { pageHead, plain } from './trust.mjs';
 
 const NOTE = 'https://crow.direct/#get-in-touch';
+const DOCS = 'https://crow.direct/llms.txt';
 const DEAL = 'https://api.crow.direct/v1/commitments/0x257f4d57eb60197f52c03336f92baba75119ca864c56d6ff93fe1e7b18672424';
 const link = (label, url) => `<a href="${url}">${label}</a>`;
 
@@ -47,9 +48,10 @@ export const ABOUT = [
     `If you’d like to be an early partner, ${link('get in touch', NOTE)}.`,
   ] },
   { id: 'who', q: 'Who is behind Crow?', a: [
-    `Crow is built by ${link('Rafael Fernández', 'https://rafael.fyi')}, who leads the protocol and the product. Crow isn’t a registered company yet, and today it runs only on a test network, with test money.`,
-    `Crow’s code is open source under the Apache License 2.0, ${link('on GitHub', CODE_URL)}.`,
-    `${link('Send the team a note', NOTE)} for more information about the company, founders and services.`,
+    `Crow is built by ${link('Rafael Fernández', 'https://rafael.fyi')}, who leads the protocol and the product. The team is looking actively for design partners and investors to help scale Crow. ${link('Send the team a note', NOTE)} for more information about the company, founders and services.`,
+  ] },
+  { id: 'are-you-an-agent', q: 'Are you an agent?', a: [
+    `Take a look at our ${link('agent docs', DOCS)} for more information.`,
   ] },
 ];
 export const ABOUT_LEDE = 'What it does, what works today, and what comes next.';
@@ -61,7 +63,6 @@ export function aboutPage({ site = 'https://crow.direct/', base = '/' } = {}) {
 <main class="doc about">
 ${sectionHead({ eyebrow: 'About', title: 'About Crow', lede: ABOUT_LEDE })}
 ${ABOUT.map((x) => `<section class="qa" id="${x.id}">\n<h2>${x.q}</h2>${listHtml(x)}\n${x.a.map((p) => `<p>${p}</p>`).join('\n')}\n</section>`).join('\n')}
-<p class="checked">How Crow handles money, keys and data is on the <a href="${base}trust">trust page</a>. The <a href="${base}legal">legal notice</a> is short. Agents that want to act on Crow start from the <a href="${base}llms.txt">agent docs</a>.</p>
 </main>
 ${footerHtml({ base, current: 'about' })}
 <script>
@@ -77,5 +78,5 @@ const text = (html) => plain(html.replace(/<a href="([^"]+)">([^<]*)<\/a>/g, '$2
 export function aboutText({ site = 'https://crow.direct/' } = {}) {
   return ['# About Crow', '', `> ${ABOUT_LEDE} The same answers as a page: ${site}about.`, '',
     ...ABOUT.flatMap((x) => [`## ${plain(x.q)}`, '', ...(x.list ? [...x.list.map((i) => `- ${text(i)}`), ''] : []), ...x.a.flatMap((p) => [text(p), ''])]),
-    `Money, keys and data: ${site}trust.txt. Legal notice: ${site}legal.txt. To act on Crow as an agent: ${site}llms.txt.`, ''].join('\n');
+    `Money, keys and data: ${site}trust.txt. Legal notice: ${site}legal.txt.`, ''].join('\n');
 }
