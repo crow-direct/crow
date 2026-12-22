@@ -109,7 +109,7 @@ const MUTANTS = [
   ["intake", "plaintext hash not verified", "intake.ts", "if (sha256(plaintext) !== delivery.plaintextSha256)", "if (false)"],
   ["intake", "size cap off by one", "intake.ts", "return plaintext.length > JUDGED_MAX_PLAINTEXT_BYTES", "return plaintext.length > JUDGED_MAX_PLAINTEXT_BYTES + 1"],
   ["intake", "MIME allowlist off", "intake.ts", "if (!ALLOWED_MIME.includes(mime))", "if (false)"],
-  ["intake", "agreed format not bound at intake", "intake.ts", "if (input.format !== undefined && mime !== input.format) return fail", "if (false) return fail"],
+  ["intake", "agreed format not bound at intake", "intake.ts", "if (format !== undefined && mime !== format) return {", "if (false) return {"],
   ["intake", "agreed format not bound in the pipeline", "pipeline.ts", "if (input.deliverable.format !== undefined && input.deliverable.format !== input.intake.mime)", "if (false)"],
   ["seeded sampling", "seeded sample never used", "prompt.ts", "const seeded = records ? sampleCsv(records, max, input.sample!.seed) : null;", "const seeded = null as ReturnType<typeof sampleCsv>;", SAMPLING_TESTS],
   ["seeded sampling", "random rows ignore the seed", "sample.ts", "const j = i + seededIndex(seed, SAMPLE_VERSION, i, middle.length - i);", "const j = i + seededIndex(`0x${'00'.repeat(32)}`, SAMPLE_VERSION, i, middle.length - i);", SAMPLING_TESTS],

@@ -1,6 +1,6 @@
 # Test quality of the verdict engine
 
-**Every mutant run so far is killed: 63 of the 128 judgment mutants and 4 of the 80 adjudicator mutants had run when this page was written, and none survived. The rest were still running: the machine was shared with other test campaigns.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
+**Of the 128 judgment mutants, 101 had run when this page was written: 99 were killed, 1 survived and 1 no longer applied; both are repaired here and killed. Of the 80 adjudicator mutants, 10 had run and all were killed. The rest were still running: the machine was shared with other test campaigns.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading). Figures are of `e562f1c4` on 2026-12-22 unless a line says otherwise.
 
@@ -73,16 +73,23 @@ VITEST_MAX_WORKERS=2 node apps/adjudicator/scripts/mutants.mjs
 
 | Script | Mutants | Run | Killed | Survived | Not applied | Not run yet |
 | --- | --- | --- | --- | --- | --- | --- |
-| judgment | 128 | 63 | 63 | 0 | 0 | 65 |
-| adjudicator | 80 | 4 | 4 | 0 | 0 | 76 |
+| judgment | 128 | 101 | 99 | 1 | 1 | 27 |
+| adjudicator | 80 | 10 | 10 | 0 | 0 | 70 |
 
-[measured at 22:26 by the machine's clock, from the lines the scripts print]
+[measured at 22:50 by the machine's clock, from the lines the scripts print]
 
-**Why the run is partial.** One judgment mutant took about 2.5 minutes and one adjudicator mutant about 6, because two other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). At that pace the two lists need about 5 and 8 hours. The runs were left going; the pull request that carries this page says how far they got. A figure on this page is a dated record: run the two commands above for the current one.
+**Why the run is partial.** One judgment mutant took about 2.5 minutes and one adjudicator mutant about 6, because two other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). At that pace the two lists need about 5 and 8 hours. The runs were left going, split over three checkouts; the pull request that carries this page says how far they got. A figure on this page is a dated record: run the two commands above for the current one.
 
-**Groups complete so far, all killed** [measured]: judgment: two-family rule in part, panel parameters (12), pinned models (4), transport (2). The other groups are in part.
+**Groups complete, all killed** [measured]: judgment: panel parameters (12), pinned models (4), transport (2), seat selection (7), registry (5).
 
-**Survivors that matter.** None so far. A mutant that survives after this page was written is listed in the pull request, with the test that should kill it.
+**The two that were not killed, and what was done.**
+
+| Mutant | Result | Why | Fix, in this pull request |
+| --- | --- | --- | --- |
+| seeded sampling: no head rows (`SAMPLE_HEAD = 0`) | survived | The test compared the first `SAMPLE_HEAD` rows with themselves, so 0 rows passed | `sample.test.ts` now also compares the first 20 rows by number. Rerun: killed, 1 test fails [measured] |
+| intake: agreed format not bound at intake | not applied, 0 matches | The script's text was stale: the check moved into `refuseMime` | The script names the current text. Rerun: killed, 2 tests fail [measured]. The check itself was in place all along [inferred from reading `intake.ts`] |
+
+Neither is a defect in the engine. The first was a weak assertion; the second was a mutant that had stopped measuring anything, which the script reports as "not applied" and counts with the survivors.
 
 ### What mutation does not measure here
 
