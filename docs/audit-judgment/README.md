@@ -18,7 +18,17 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit to read
 
-Read `main` at the merge of this package's six pull requests. The first fix, crow#1441 (VJ-1), merged on 2026-12-22 as `c3e2f64f`. Three more source fixes are open: crow#1443 (VJ-4 to VJ-6), crow#1444 (VJ-2) and crow#1448 (VJ-3). crow#1447 (VJ-17) changes the certified download `verdict.mjs` and reaches users only with a release Rafa signs. The review itself read `e562f1c4`.
+Read `main` at the merge of this package's six pull requests. The first fix, crow#1441 (VJ-1), merged on 2026-12-22 as `c3e2f64f`. Three more source fixes are open: crow#1443 (VJ-4 to VJ-6), crow#1444 (VJ-2) and crow#1448 (VJ-3). crow#1447 (VJ-17) is the checker's fix. The review itself read `e562f1c4`.
+
+**Which of them change a signed download** [measured on 2026-12-22: `pnpm tsc -b && node site/build.mjs --generated` at `e562f1c4` and at each branch's head, comparing the SHA-256 of the 12 bundles in the certified set]:
+
+| Pull request | Bundles whose bytes change |
+| --- | --- |
+| crow#1441, crow#1443, and this package | none |
+| crow#1444, crow#1448 | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
+| crow#1447 | `verdict.mjs` |
+
+So crow#1444, crow#1448 and crow#1447 reach users only with a release Rafa signs, and one release can carry all three. The open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) belong in that same release if Rafa decides them in time.
 
 On 2026-12-22 a local merge of `c3e2f64f`, the four open fixes and this package was clean, and the review's tests and each fix's tests passed on it: 594 pass, 68 fail as `it.fails` expects, 3 opt-in measurements skipped [measured].
 
