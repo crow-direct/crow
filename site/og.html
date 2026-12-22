@@ -1,11 +1,13 @@
 <!doctype html>
 <!--
-  The source of site/og.png, the site's share image (T-400): 1680 by 882 px (1200 by 630 at 1.4 times the density, so the file stays under the 600 kB some chat apps stop at), in the home page's look: its sky, the mark
-  (crow-mark.svg), the wordmark (crow-word.svg) and the kit's tokens. Not published. The type is ABC Areal, kept in the private repository: to redraw, put its
-  two files in site/fonts/ (ignored by git), then serve the folder (python3 -m http.server 8963 --bind 127.0.0.1 --directory site) and run:
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=1.4 \
-    --window-size=1200,630 --screenshot=site/og.png http://127.0.0.1:8963/og.html
-  Keep OG_IMAGE.alt in site/footer.ts true to what this shows.
+  The source of the site's share card (T-400): site/og.jpg, the still every app shows (2400 by 1260 px, 1200 by 630 at twice the density), and
+  site/og.mp4, a twelve-second loop that Messages and some other apps play in its place (1600 by 840 px). In the look of the home page: its sky towards
+  dusk, the crow of digits moving as home-crow.js moves it, the mark (crow-mark.svg), the wordmark (crow-word.svg) and the kit's tokens. The still is
+  a JPEG because the sky and the digits make a PNG pass the 600 kB some chat apps stop at. In the loop the crow swells and the sky drifts with --u,
+  from 0 to 1 and back. Not published. The type is ABC Areal, kept in the private repository: to redraw, put its two files in site/fonts/ (ignored
+  by git), serve the folder (python3 -m http.server 8963 --bind 127.0.0.1 --directory site) and run, with Chrome and ffmpeg installed:
+    PLAYWRIGHT_CORE=<a folder whose node_modules holds playwright-core> node site/og-record.mjs
+  Keep OG_IMAGE.alt in site/footer.ts true to what this shows. site/og.png is the card before this one, kept for links shared earlier.
 -->
 <html lang="en">
 <head>
@@ -16,27 +18,33 @@
 @font-face { font-family: "ABC Areal"; src: url(fonts/ABCAreal-Medium.woff2) format("woff2"); font-weight: 500; }
 @font-face { font-family: "ABC Areal"; src: url(fonts/ABCAreal-Regular.woff2) format("woff2"); font-weight: 400; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--sky-mid); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
-.card { position: relative; display: grid; justify-items: center; align-content: center; width: 1200px; height: 630px; padding: 40px 64px 20px; text-align: center; background: url(img/sky-desk.webp) 50% 0 / 1200px auto no-repeat; }
-.brand { position: absolute; left: 56px; top: 44px; display: flex; align-items: center; gap: 14px; }
-.mark { display: block; width: 92px; height: 55px; background: var(--ink); -webkit-mask: url(crow-mark.svg) center / contain no-repeat; mask: url(crow-mark.svg) center / contain no-repeat; }
-.word { display: block; height: 31px; }
-.net { position: absolute; right: 56px; top: 54px; display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 18px; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--on-photo) 55%, transparent); font-size: 18px; font-weight: 500; }
-.net i { width: 11px; height: 11px; border-radius: 50%; background: var(--live); }
-.rule { width: 40px; height: 3px; background: var(--afterglow-line); }
-.tag { margin-top: 20px; font-size: 19px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
-h1 { margin-top: 18px; font-size: 136px; line-height: 1.02; letter-spacing: var(--track-hero); font-weight: 500; white-space: nowrap; }
-.site { margin-top: 34px; font-size: 32px; letter-spacing: var(--track-lede); }
+html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--night); color: var(--on-photo); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+.card { position: relative; width: 1200px; height: 630px; overflow: hidden; background: var(--night); }
+.card::before { content: ""; position: absolute; inset: 0; transform-origin: 50% 60%; transform: scale(calc(1.02 + .012 * var(--u, 0))) translate(calc(-.3% * var(--u, 0)), 0); background: linear-gradient(color-mix(in srgb, var(--night) 46%, transparent), color-mix(in srgb, var(--night) 22%, transparent) 52%, color-mix(in srgb, var(--night) 30%, transparent) 80%, color-mix(in srgb, var(--night) 62%, transparent)), url(img/sky-desk.webp) 50% -40px / 1200px 900px no-repeat, var(--night); }
+.ghost { position: absolute; left: 330px; top: -70px; width: 960px; aspect-ratio: 2400 / 1739; transform-origin: 52% 46%; scale: calc(1 + .018 * var(--u, 0)); }
+.ghost .digits, .ghost .ember { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ghost img.digits { opacity: .95; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--on-photo) 42%, transparent)) drop-shadow(0 0 44px color-mix(in srgb, var(--on-photo) 26%, transparent)); }
+.ghost .ember { -webkit-mask: url(img/crow-digits.webp) center / 100% 100% no-repeat; mask: url(img/crow-digits.webp) center / 100% 100% no-repeat; }
+.alive img.digits { visibility: hidden; } .alive .ember { display: none; }
+.ghost canvas.digits { filter: brightness(1.2) drop-shadow(0 0 6px color-mix(in srgb, var(--on-photo) 55%, transparent)) drop-shadow(0 0 30px color-mix(in srgb, var(--on-photo) 30%, transparent)); }
+.ghost::before { content: ""; position: absolute; inset: -6% -4%; background: radial-gradient(closest-side, color-mix(in srgb, var(--night) 58%, transparent), color-mix(in srgb, var(--night) 34%, transparent) 55%, transparent); }
+.ember::before { content: ""; position: absolute; left: 37%; top: 23%; width: 33%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--first-light), color-mix(in srgb, var(--first-light) 62%, transparent) 48%, transparent); }
+.shade { position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--night) 34%, transparent), transparent 58%); }
+h1 { position: absolute; left: 52px; top: 92px; font-size: 178px; line-height: .98; letter-spacing: -.045em; font-weight: 500; white-space: nowrap; text-shadow: 0 0 26px color-mix(in srgb, var(--night) 8%, transparent), 0 0 70px color-mix(in srgb, var(--night) 6%, transparent); }
+.foot { position: absolute; left: 56px; right: 56px; bottom: 40px; display: flex; align-items: center; gap: 14px; }
+.foot::before { content: ""; position: absolute; left: 0; right: 0; top: -26px; height: 1px; background: color-mix(in srgb, var(--on-photo) 16%, transparent); }
+.mark, .word { display: block; background: var(--on-photo); }
+.mark { width: 74px; height: 44px; -webkit-mask: url(crow-mark.svg) center / contain no-repeat; mask: url(crow-mark.svg) center / contain no-repeat; }
+.word { width: 72px; height: 25px; -webkit-mask: url(crow-word.svg) center / contain no-repeat; mask: url(crow-word.svg) center / contain no-repeat; }
+.site { margin-left: auto; font-size: 22px; letter-spacing: var(--track-lede); color: color-mix(in srgb, var(--on-photo) 88%, transparent); }
 </style>
 </head>
-<body>
+<body class="home">
 <div class="card">
-  <div class="brand"><span class="mark" role="img" aria-label="Crow’s mark"></span><img class="word" src="crow-word.svg" alt="Crow"></div>
-  <p class="net"><i></i>Test network only</p>
-  <span class="rule"></span>
-  <p class="tag">Verifiable infrastructure for the machine economy</p>
-  <h1>Payment on proof.</h1>
-  <p class="site">crow.direct</p>
+  <div class="ghost near"><img class="digits" src="img/crow-digits.webp" alt=""><div class="ember"></div></div>
+  <div class="shade"></div>
+  <h1>Contracts<br>for machines.</h1>
+  <div class="foot"><span class="mark" role="img" aria-label="Crow’s mark"></span><span class="word" role="img" aria-label="Crow"></span><p class="site">crow.direct</p></div>
 </div>
 </body>
 </html>
