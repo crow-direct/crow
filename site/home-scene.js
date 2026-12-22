@@ -35,6 +35,11 @@
     if (at !== glint) { glint = at; bar.style.setProperty('--glint', `${at}deg`); }
   });
 
+  const DEPTH = 0.32;
+  let far = 0;
+  onMeasure.push(() => { far = Math.max(0, root.scrollHeight - innerHeight); body.style.setProperty('--sky-cut', calm ? '0px' : `${Math.round(far * DEPTH)}px`); });
+  if (!calm) onScroll.push(() => body.style.setProperty('--sky-y', `${(Math.min(Math.max(y, 0), far) * DEPTH).toFixed(1)}px`));
+
   const ask = $('.ask'), said = $('#ask-with'), works = said.textContent;
   let back = 0;
   $('#ask-copy').addEventListener('click', async () => {

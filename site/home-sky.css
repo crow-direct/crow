@@ -1,8 +1,8 @@
-/* the home page's sky (site/home-scene.js): one picture runs behind the whole page. The horizon falls between the first
+/* the home page's sky (site/home-scene.js): one picture runs behind the whole page. It scrolls at two thirds of the page's speed, so the words pass over it; it is cut short by the distance it falls behind, so the night still meets the last words at the end. The horizon falls between the first
    screen and the last words, so those stand in the night. Code drifts behind the clouds */
 .home { --hero: clamp(540px, 100svh - 82px, 920px); overflow-x: clip; background: var(--night); }
 html:has(.home) { background: var(--night); }
-.home::before { content: ""; position: absolute; inset: 0; transform-origin: 46% 100%; will-change: transform; animation: sky 34s ease-in-out infinite alternate; z-index: 0; pointer-events: none; background: linear-gradient(transparent 42%, color-mix(in srgb, var(--night) 52%, transparent) 56%, color-mix(in srgb, var(--night) 68%, transparent) 64%, var(--night) 82%), url(/img/sky-desk.webp) 0 0 / 100% 80% no-repeat, linear-gradient(var(--sky-high), var(--sky-mid) 40%, var(--sky-low) 58%, var(--night) 80%); }
+.home::before { content: ""; position: absolute; inset: 0 0 var(--sky-cut, 0px); translate: 0 var(--sky-y, 0px); transform-origin: 46% 100%; will-change: transform; scale: 1.04; animation: breath 23s ease-in-out infinite alternate, drift 71s ease-in-out infinite alternate; z-index: 0; pointer-events: none; background: linear-gradient(transparent 42%, color-mix(in srgb, var(--night) 52%, transparent) 56%, color-mix(in srgb, var(--night) 68%, transparent) 64%, var(--night) 82%), url(/img/sky-desk.webp) 0 0 / 100% 80% no-repeat, linear-gradient(var(--sky-high), var(--sky-mid) 40%, var(--sky-low) 58%, var(--night) 80%); }
 .codes { position: fixed; left: 0; top: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .9s ease; } .codes.ready { opacity: 1; }
 .codes-type { position: absolute; visibility: hidden; font: 400 calc(var(--size-small) * 2 / 3)/16px var(--mono); }
 .lens { position: absolute; }
@@ -22,7 +22,7 @@ html:has(.home) { background: var(--night); }
 
 /* the first screen */
 .home .hero-line { color: var(--ink); } .hero-line::before { content: ""; display: block; width: 28px; height: 2px; margin: 0 auto 16px; border-radius: 2px; background: var(--afterglow-line); }
-.home .hero h1 { margin-top: var(--space-3); font-size: min(var(--size-hero), calc((100vw - 40px) / 7.9)); line-height: 1.04; } .home .hero .lede { color: var(--ink); }
+.home .hero h1 { margin-top: var(--space-3); font-size: min(var(--size-hero), calc((100vw - 40px) / 10.2)); line-height: 1.04; } .home .hero .lede { color: var(--ink); }
 .home .hero .ck-field { border-color: transparent; background: var(--page); box-shadow: 0 10px 34px -12px color-mix(in srgb, var(--ink) 35%, transparent); } .home .hero .ck-field:focus { border-color: var(--ink); box-shadow: 0 0 0 3px var(--focus-glow), 0 10px 34px -12px color-mix(in srgb, var(--ink) 35%, transparent); } .home .hero .ck-field[aria-invalid=true] { border-color: var(--warn); }
 
 
@@ -64,6 +64,7 @@ html:has(.home) { background: var(--night); }
 @media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } }
 @media (max-width: 480px) { .home .ck-foot-nav { column-gap: 13px; } .home .ck-foot-nav > a { font-size: 13.5px; } }
 @media (max-width: 367px) { .home .ck-foot-nav { max-width: 230px; } }
-/* the clouds breathe: the sky swells by a twenty-fifth and settles again, about a minute each time. It grows from the foot, so the night stays under the last words */
-@keyframes sky { from { transform: scale(1); } to { transform: scale(1.045, 1.04) translate3d(-.5%, 0, 0); } }
+/* the clouds breathe and drift, like a sky watched from the ground: they swell by a twentieth and settle in 23 seconds each way, and wander sideways and back over 71. The two never line up, so the sky does not repeat. It grows from the foot, so the night stays under the last words; it starts a little large, so its edges never show */
+@keyframes breath { from { scale: 1.04; } 45% { scale: 1.07 1.065; } to { scale: 1.09 1.08; } }
+@keyframes drift { from { transform: translate3d(-1.4%, 0, 0); } 50% { transform: translate3d(.4%, -.6%, 0); } to { transform: translate3d(1.4%, 0, 0); } }
 @media (prefers-reduced-motion: reduce) { .home::before { animation: none; will-change: auto; } .ember::before { animation: none; } .lit .light::after { display: none; } }

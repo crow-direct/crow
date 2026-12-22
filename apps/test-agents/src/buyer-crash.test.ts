@@ -13,6 +13,7 @@ beforeAll(async () => {
 afterAll(() => r?.close());
 
 const AGREE = '^POST /v1/commitments/0x[0-9a-f]{64}/agree$';
+const STATE_READ = /^GET \/v1\/commitments\/0x[0-9a-f]{64}(?= |$)/;
 type Row = { name: string; at: string; mode?: 'kill' | 'drop' | 'before' | 'slow'; delayMs?: number; form: string; noGrant?: true; wallet?: 'apart'; old?: true; twice?: true; stale?: true; finishing?: true };
 const REGRESSIONS: Row[] = [
   { name: 'killed once the agree and funding is accepted, then approved again', at: AGREE, form: 'approve again' },
@@ -167,6 +168,62 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
       expect(await r.settled(dir, id)).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  }, 240_000);
+
+  it.each([
+    ['nothing was sent yet, resumed', '^POST /v1/faucet$', 'kill', 'resume deal-1'],
+    ['the agreement and funding was saved and not sent, resumed', AGREE, 'before', 'resume deal-1'],
+    ['nothing was sent yet, approved again', '^POST /v1/faucet$', 'kill', 'approve again'],
+    ['the offer was approved and not yet checked, resumed by its deal', STATE_READ.source, 'before', 'resume deal-1 <id>'],
+    ['the offer was only quoted, approved', null, 'kill', 'approve again'],
+  ] as const)('two runs at once, when %s: a run held at any read of the deal while the other funds it finds that funding, and sends nothing', async (_when, at, mode, form) => {
+    const args = FORMS.find(([f]) => f === form)![1];
+    const start = async (): Promise<{ dir: string; id: string }> => {
+      const dir = crowBuy();
+      const id = await r.offer(dir);
+      if (at) await r.buy(dir, ['approve', 'deal-1', id, BUDGET], { at, mode });
+      return { dir, id };
+    };
+    const probe = await start();
+    const dirs = [probe.dir];
+    try {
+      const alone = await r.buy(probe.dir, args(probe.id), { at: '^POST /v1/prepare/agree-and-fund$', mode: 'before' });
+      expect(alone.log.at(-1)).toMatch(/^killed before POST /);
+      const reads = alone.log.filter((l) => STATE_READ.test(l)).length, each = r.world.urls.length;
+      expect(reads).toBeGreaterThanOrEqual(each);
+      expect(reads % each).toBe(0);
+      const ends = await Promise.allSettled(Array.from({ length: reads / each }, async (_, k) => {
+        const { dir, id } = await start();
+        dirs.push(dir);
+        const said = `read ${k + 1} of ${reads / each}`, go = join(dir, 'go');
+        let ended = false;
+        const held = r.buy(dir, args(id), { at: STATE_READ.source, mode: 'slow', nth: k * each + 1, delayMs: 120_000, until: go }).finally(() => (ended = true));
+        try {
+          const waiting = (): boolean => readdirSync(dir).filter((f) => /^requests-\d+\.log$/.test(f)).some((f) => readFileSync(join(dir, f), 'utf8').includes('held GET '));
+          for (let i = 0; !waiting(); i++) {
+            if (ended || i > 600) throw new Error(`${said}: the run never reached it`);
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          expect(await r.fundings(id), said).toHaveLength(0);
+          const first = await r.buy(dir, args(id));
+          expect(first.code, `${said}: ${first.stderr}`).toBe(0);
+          expect(await r.fundings(id), said).toHaveLength(1);
+        } finally {
+          writeFileSync(go, '');
+        }
+        const second = await held;
+        expect(second.code, `${said}: ${second.stderr}`).toBe(0);
+        expect(second.log.filter((l) => /^POST /.test(l) && !l.startsWith('POST /v1/faucet ')), said).toEqual([]);
+        expect(second.stderr, said).toContain(`"funded":"${id}"`);
+        expect(second.stderr, said).not.toContain('"funded":false');
+        expect(await r.fundings(id), said).toHaveLength(1);
+        expect(await r.settled(dir, id), said).toBeNull();
+      }));
+      for (const end of ends) if (end.status === 'rejected') throw end.reason;
+    } finally {
+      await new Promise((done) => setTimeout(done, 200));
+      for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
     }
   }, 240_000);
 
