@@ -13,6 +13,7 @@ beforeAll(async () => {
 afterAll(() => r?.close());
 
 const AGREE = '^POST /v1/commitments/0x[0-9a-f]{64}/agree$';
+const STATE_READ = /^GET \/v1\/commitments\/0x[0-9a-f]{64}(?= |$)/;
 type Row = { name: string; at: string; mode?: 'kill' | 'drop' | 'before' | 'slow'; delayMs?: number; form: string; noGrant?: true; wallet?: 'apart'; old?: true; twice?: true; stale?: true; finishing?: true };
 const REGRESSIONS: Row[] = [
   { name: 'killed once the agree and funding is accepted, then approved again', at: AGREE, form: 'approve again' },
@@ -164,6 +165,30 @@ describe('buy.mjs, killed or cut off at a step, then run again: the deal ends wi
       expect(split.log.filter((l) => /^POST /.test(l))).toEqual([]);
       const honest = await r.buy(dir, ['resume', 'deal-1']);
       expect(honest.code, honest.stderr).toBe(0);
+      expect(await r.settled(dir, id)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 240_000);
+
+  it.each([
+    ['nothing was sent yet', '^POST /v1/faucet$', 'kill'],
+    ['the agreement and funding was saved and not sent', AGREE, 'before'],
+  ] as const)('two resumes at once, when %s: the one that reads the deal after the other has funded it finds that funding, and sends nothing', async (_when, at, mode) => {
+    const dir = crowBuy();
+    try {
+      const id = await r.offer(dir);
+      await r.buy(dir, ['approve', 'deal-1', id, BUDGET], { at, mode });
+      const alone = await r.buy(dir, ['resume', 'deal-1'], { at: '^POST /v1/prepare/agree-and-fund$', mode: 'before' });
+      expect(alone.log.at(-1)).toMatch(/^killed before POST /);
+      const reads = alone.log.filter((l) => STATE_READ.test(l)).length;
+      expect(reads).toBeGreaterThan(1);
+      const [first, second] = await Promise.all([r.buy(dir, ['resume', 'deal-1']), r.buy(dir, ['resume', 'deal-1'], { at: STATE_READ.source, mode: 'slow', nth: reads - 1, delayMs: 2500 })]);
+      expect(first.code, first.stderr).toBe(0);
+      expect(second.code, second.stderr).toBe(0);
+      expect(second.log.some((l) => l.startsWith('held GET '))).toBe(true);
+      expect(second.log.filter((l) => /^POST /.test(l))).toEqual([]);
+      expect(await r.fundings(id)).toHaveLength(1);
       expect(await r.settled(dir, id)).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });

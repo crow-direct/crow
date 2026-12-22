@@ -210,6 +210,7 @@ export class FaucetLimited extends Error {
 }
 
 export const AGREE_PAUSES_MS: readonly number[] = [1000, 2000, 4000, 8000];
+export const FUNDED_MEANWHILE_PAUSES_MS: readonly number[] = [500, 1000, 2000, 4000];
 export async function agreeing<T>(read: (attempt: number) => Promise<T>, pauses: readonly number[] = AGREE_PAUSES_MS): Promise<T> {
   for (let i = 0; ; i++) {
     try {
@@ -795,7 +796,9 @@ export class BuyerSigner {
     const approval = this.#saved.approval?.commitmentId === id ? this.#saved.approval : undefined;
     const state = (await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState))) as string;
     if (state !== 'AcceptedByAdjudicator') {
-      if (pending) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
+      const meanwhile = await this.#fundedMeanwhile(id, pending);
+      if (meanwhile) return meanwhile;
+      if (this.fundingSent) throw new PendingFunding(id, `an agreement and funding was sent, the deal is ${stateName(state)}, and no funding from ${this.paymentAddress} with a signed receipt is recorded yet`);
       throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
     }
     const stage = (nonces: Nonces, body: J): Pending => {
@@ -830,6 +833,24 @@ export class BuyerSigner {
     this.#saved.paid = paid;
     save(this.store, this.#saved);
     return paid;
+  }
+
+  async #fundedMeanwhile(id: Hex, mine: Pending | undefined): Promise<Paid | null> {
+    const other = onDisk(this.store, this.address);
+    const theirs = other.commitmentId === id && other.pending?.commitmentId === id ? other.pending : undefined;
+    if (!mine && theirs) this.#saved.pending = theirs;
+    const pauses = mine || theirs || (other.commitmentId === id && other.paid) ? FUNDED_MEANWHILE_PAUSES_MS : [];
+    for (let i = 0, none = 0; ; i++) {
+      try {
+        const found = await this.recover(id);
+        if (found) return found;
+        if (++none > 1) return null;
+      } catch (e) {
+        if (!(e instanceof PendingFunding) || i >= pauses.length) throw e;
+      }
+      if (i >= pauses.length) return null;
+      await sleep(pauses[i]!);
+    }
   }
 
   approve(commitmentId: string, budget: string): void {
