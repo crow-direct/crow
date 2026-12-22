@@ -49,14 +49,14 @@
     question.classList.add('typed');
   };
   if (!calm) {
-    const shown = document.createTextNode(''), pending = document.createElement('span');
+    const shown = document.createElement('span'), pending = document.createElement('span');
     pending.className = 'pending';
     pending.textContent = line;
     question.replaceChildren(shown, pending);
     let count = 0;
     const next = () => {
       if (++count === line.length) return finish();
-      shown.data = line.slice(0, count);
+      shown.textContent = line.slice(0, count);
       pending.textContent = line.slice(count);
       typing = setTimeout(next, 54 + (count * 17) % 12);
     };
