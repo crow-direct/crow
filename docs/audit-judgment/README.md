@@ -18,7 +18,9 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit to read
 
-Read `main` at the merge of this package's pull requests: the four source fixes (VJ-1 to VJ-6 in [`known-issues.md`](known-issues.md)), then the tests and these pages. Until they merge, the base is `e562f1c4`, and each fix is a branch on top of it. The checker's fix is separate: it changes a certified download and reaches users only with a release Rafa signs.
+Read `main` at the merge of this package's six pull requests. The first fix, crow#1441 (VJ-1), merged on 2026-12-22 as `c3e2f64f`. Three more source fixes are open: crow#1443 (VJ-4 to VJ-6), crow#1444 (VJ-2) and crow#1448 (VJ-3). crow#1447 (VJ-17) changes the certified download `verdict.mjs` and reaches users only with a release Rafa signs. The review itself read `e562f1c4`.
+
+On 2026-12-22 a local merge of `c3e2f64f`, the four open fixes and this package was clean, and the review's tests and each fix's tests passed on it: 594 pass, 68 fail as `it.fails` expects, 3 opt-in measurements skipped [measured].
 
 ## The engine on one page
 
