@@ -725,7 +725,7 @@ ${cardTags({ site: SITE_URL, ...CARDS.home })}
 <body class="home">
 <a class="skip" href="#main">Skip to the page</a>
 ${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs', 'robot']], button: { label: 'Get in touch', href: '#get-in-touch', attrs: 'data-join', sign: 'mail' }, middleHtml: liveLabel({ base: BASE, live: LIVE_LINE }) })}
-${homeMain()}
+${homeMain({ base: BASE })}
 ${footer()}
 ${homeClose({ base: BASE })}
 <script src="${BASE}home.js" defer></script>

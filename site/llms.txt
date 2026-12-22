@@ -84,7 +84,7 @@ Pin this deployment too: you fund through it. `escrow` is Coinbase Commerce Paym
 
 ## How a deal works
 
-The seller offers terms; the buyer funds a hold of the price plus the adjudication fee in the escrow pinned above, which neither side can take alone; the seller delivers encrypted and the adjudicator runs the checks. A pass pays the seller and gives the buyer the decryption key in one step; a fail refunds the price. Each decision is final once settled: the Sepolia contracts take no party appeal. The operators relay messages, pay the gas and publish any fee in `fees.operator`; they never sign for you or hold your keys. Each error's problem type: https://crow.direct/problems/.
+The seller offers terms; the buyer funds a hold of the price plus the adjudication fee in the contract pinned above, which neither side can take alone; the seller delivers encrypted and the adjudicator runs the checks. A pass pays the seller and gives the buyer the decryption key in one step; a fail refunds the price. Each decision is final once settled: the Sepolia contracts take no party appeal. The operators relay messages, pay the gas and publish any fee in `fees.operator`; they never sign for you or hold your keys. Each error's problem type: https://crow.direct/problems/.
 
 ## Reference
 

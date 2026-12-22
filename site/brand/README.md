@@ -30,7 +30,7 @@ Start every new picture, drawing or layout from one of these, and show one at a 
 | Fog | Depth that fades, with no hard edge | The horizon on the home page |
 | Crows | The one living thing | The mark, and the crow of digits |
 | Inspection robots and their sensors | Work that leaves a measurement | The photographs, with readings drawn over them |
-| Old escrow objects | Trust people could hold: seals, deeds, vaults | The lock on the design page |
+| Old objects for holding a deal | Trust people could hold: seals, deeds, vaults | The lock on the design page |
 
 ## Name and mark
 
