@@ -30,7 +30,8 @@ CONSTANTS Bug
 Bugs == {"none", "take_after_revoke", "take_after_retire", "take_after_expiry", "future_take", "unsigned_template",
          "any_rules", "any_chain", "blob_signs_other", "standing_without_delivery", "cross_take_delivery",
          "retire_stops_delivery", "revoke_stops_delivery", "revoke_by_anyone", "retire_by_anyone", "unrevoke",
-         "fund_twice"}
+         "fund_twice", "standing_funds", "standing_unsigned", "standing_any_rules", "standing_other_delivery",
+         "standing_cross_template", "take_cross", "unretire", "unsign", "sign_by_anyone", "digest_by_anyone"}
 ASSUME Bug \in Bugs
 
 Templates == {"work", "file"}
@@ -90,7 +91,7 @@ TakeApproves(b, a) ==
   /\ b.t \notin expired \/ Bug = "take_after_expiry"
   /\ b.f \notin future \/ Bug = "future_take"
   /\ a.kind = "offer" \/ (Bug = "blob_signs_other" /\ a.kind = "other")
-  /\ a.t = b.t /\ a.f = b.f
+  /\ (a.t = b.t /\ a.f = b.f) \/ Bug = "take_cross"
   /\ a.rules = "named" \/ Bug = "any_rules"
   /\ a.chain = "this" \/ Bug = "any_chain"
 
@@ -98,14 +99,15 @@ TakeApproves(b, a) ==
 \* on this very take. Revocation, retirement and expiry do not end it.
 StandingApproves(b, a) ==
   /\ b.kind = "standing"
-  /\ b.t \in signed
+  /\ b.t \in signed \/ Bug = "standing_unsigned"
   /\ HasDelivery(b.t) \/ Bug = "standing_without_delivery"
   /\ ~retired \/ Bug # "retire_stops_delivery"
   /\ b.t \notin revoked \/ Bug # "revoke_stops_delivery"
-  /\ a.kind = "delivery" /\ a.dlv = "standing"
-  /\ a.t = b.t
+  /\ \/ a.kind = "delivery" /\ (a.dlv = "standing" \/ Bug = "standing_other_delivery")
+     \/ Bug = "standing_funds" /\ a.kind = "offer"
+  /\ a.t = b.t \/ Bug = "standing_cross_template"
   /\ a.f = b.f \/ Bug = "cross_take_delivery"
-  /\ Here(a)
+  /\ Here(a) \/ Bug = "standing_any_rules"
 
 Approves(sig, a) == IF sig.kind = "key" THEN KeyApproves(a) ELSE TakeApproves(sig, a) \/ StandingApproves(sig, a)
 
@@ -115,19 +117,21 @@ How(sig) == sig.kind
 -----------------------------------------------------------------------------
 (* The key's steps. A relayed revoke or retire carries the key's signature, so it is the key's step. *)
 
-SignTemplate(t) ==
+SignTemplate(t, who) ==
+  /\ who = "key" \/ Bug = "sign_by_anyone"
   /\ t \notin signed
   /\ signed' = signed \cup {t}
-  /\ act' = [name |-> "sign_template", by |-> "key", how |-> "none"]
+  /\ act' = [name |-> "sign_template", by |-> who, how |-> "none"]
   /\ UNCHANGED <<revoked, retired, expired, future, keySigned, funded, funds, delivered>>
 
 \* The key signs one digest directly: a per-buyer offer, a per-buyer delivery, a settlement. One digest at a time, and
 \* for one fill on the named deployment, is enough to show the key path beside the blobs and keeps the check small.
 KeyAsks == {a \in Asks : a.f = "a" /\ Here(a)}
-SignDigest(a) ==
+SignDigest(a, who) ==
+  /\ who = "key" \/ Bug = "digest_by_anyone"
   /\ keySigned # a
   /\ keySigned' = a
-  /\ act' = [name |-> "sign_digest", by |-> "key", how |-> "none"]
+  /\ act' = [name |-> "sign_digest", by |-> who, how |-> "none"]
   /\ UNCHANGED <<signed, revoked, retired, expired, future, funded, funds, delivered>>
 
 Revoke(t, who) ==
@@ -142,6 +146,18 @@ Unrevoke(t) ==
   /\ revoked' = revoked \ {t}
   /\ act' = [name |-> "unrevoke", by |-> "key", how |-> "none"]
   /\ UNCHANGED <<signed, retired, expired, future, keySigned, funded, funds, delivered>>
+
+Unsign(t) ==
+  /\ Bug = "unsign" /\ t \in signed
+  /\ signed' = signed \ {t}
+  /\ act' = [name |-> "unsign", by |-> "key", how |-> "none"]
+  /\ UNCHANGED <<revoked, retired, expired, future, keySigned, funded, funds, delivered>>
+
+Unretire ==
+  /\ Bug = "unretire" /\ retired
+  /\ retired' = FALSE
+  /\ act' = [name |-> "unretire", by |-> "key", how |-> "none"]
+  /\ UNCHANGED <<signed, revoked, expired, future, keySigned, funded, funds, delivered>>
 
 Retire(who) ==
   /\ who = "key" \/ Bug = "retire_by_anyone"
@@ -186,9 +202,12 @@ Deliver(x, d, sig) ==
   /\ UNCHANGED <<signed, revoked, retired, expired, future, keySigned, funded, funds>>
 
 Next ==
-  \/ \E t \in Templates : SignTemplate(t) \/ Unrevoke(t) \/ Expire(t) \/ \E who \in {"key", "anyone"} : Revoke(t, who)
+  \/ \E t \in Templates :
+       \/ Unrevoke(t) \/ Unsign(t) \/ Expire(t)
+       \/ \E who \in {"key", "anyone"} : SignTemplate(t, who) \/ Revoke(t, who)
+  \/ Unretire
   \/ \E who \in {"key", "anyone"} : Retire(who)
-  \/ \E a \in KeyAsks : SignDigest(a)
+  \/ \E a \in KeyAsks, who \in {"key", "anyone"} : SignDigest(a, who)
   \/ \E f \in Fills : Arrive(f)
   \/ \E x \in Takes, sig \in Sigs : Fund(x, sig) \/ \E d \in {"standing", "another"} : Deliver(x, d, sig)
 
@@ -214,11 +233,13 @@ BlobSignsOnlyItsOwn ==
          /\ \/ b.kind = "take" /\ a.kind = "offer"
             \/ b.kind = "standing" /\ a.kind = "delivery" /\ a.dlv = "standing" /\ HasDelivery(b.t)
 
-\* A take funds only while its template is open: signed by the key, not revoked, the contract not retired, the
-\* template not expired, and the fill's createdAt not ahead. Judged on the state before the step.
+\* A deal funds without the key's own signature of its offer only while its template is open: signed by the key, not
+\* revoked, the contract not retired, the template not expired, and the fill's createdAt not ahead. Judged on the
+\* state before the step, and for every way of funding but the key path, so a blob of another kind that funded would
+\* be caught here too.
 TakeNeedsAnOpenTemplate ==
   [][\A x \in Takes :
-       (funded[x] = "no" /\ funded'[x] = "take")
+       (funded[x] = "no" /\ funded'[x] \notin {"no", "key"})
          => /\ x[1] \in signed /\ x[1] \notin revoked /\ ~retired /\ x[1] \notin expired /\ x[2] \notin future]_vars
 
 \* Anything the seller is taken to have signed outside a template came from the key itself: a deal funded on the key
@@ -231,8 +252,9 @@ OnlyTheKeyGoesBeyondTheTemplate ==
           => \/ keySigned = DeliveryAsk(x[1], x[2], "standing")
              \/ x[1] \in signed /\ HasDelivery(x[1])]_vars
 
-\* A funded take of a file template always gets its delivery: once it has funded from the template, the standing
-\* delivery stays approved, through revocation, retirement and expiry.
+\* A funded take of a file template keeps the approval of its standing delivery, through revocation, retirement and
+\* expiry. The property is about the seller contract's answer. Whether the delivery then lands is the rules
+\* contract's matter: it lands only before deliverBy, and only if no other delivery landed first.
 FundedTakeKeepsItsDelivery ==
   \A x \in Takes :
     (funded[x] = "take" /\ HasDelivery(x[1]))
