@@ -166,7 +166,7 @@ node verdict.mjs check <verdict file> --work <file> --judge <address>
 | THE SIGNATURES IN THIS FILE MATCH. NOT CHECKED: WHICH FILE WAS JUDGED | 2 | You left out `--work`. The verdict may be about another file |
 | THIS VERDICT DOES NOT CHECK OUT | 1 | Do not rely on it |
 
-After NOT CHECKED, the line can also name WHETHER ONE PERSON HELD BOTH KEYS, when the file holds no readable terms, and WHETHER THESE ARE THE RIGHT JUDGES, when your copy of the tool does not know the judges' list.
+After NOT CHECKED, the line can also name WHETHER ONE PERSON HELD BOTH KEYS, when the file holds no readable terms, and WHETHER THESE ARE THE RIGHT JUDGES, when your copy of the tool does not know the judges' list. Then download `verdict.mjs` again, as in "Try it alone", and run the same `check`: a new copy carries the current lists.
 
 **Give both `--judge` and `--work`.** Exit 0 says that the verdict is genuine and settled: a REJECTED verdict exits 0 too. The check needs no network and no account. It prints seven checks apart, so that one failure never hides another: `Signature` (the judge signed it), `Judge` (the one you named), `Terms` (both sides signed these exact terms), `File` (its SHA-256 is the judged one's), `Decision` (the outcome follows from the signed record), `Judges` (the seed gives these judges) and `People` (whether the signed terms say one person held both keys). Any of them not checked gives exit 2. For a script, add `--json`: `result` is `verified` or not, and `verdict.accepted` says whether the work was accepted. Take the judge's address from Crow, not from the person who sent you the verdict:
 

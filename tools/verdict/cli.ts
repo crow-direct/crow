@@ -674,7 +674,7 @@ export async function main(argv: readonly string[], io: Io = ioFrom(process.env)
   const send: Send = async (path, init) => {
     const r = await io.send(path, init);
     const after = Number(r.headers.get('retry-after') ?? Number.NaN);
-    if (!r.ok && Number.isFinite(after) && after >= 0) trace.retryAfterSec = after;
+    if (!r.ok && after > 0 && after <= MAX_RETRY_AFTER_SEC) trace.retryAfterSec = Math.ceil(after);
     if (!r.ok) trace.detail = String(((await r.clone().json().catch(() => ({}))) as { detail?: unknown }).detail ?? '');
     return r;
   };
@@ -687,13 +687,14 @@ export async function main(argv: readonly string[], io: Io = ioFrom(process.env)
 }
 
 const BUSY = /is judging as much work as it takes at once/;
+const MAX_RETRY_AFTER_SEC = 7 * 86_400;
 const utc = (ms: number) => `${new Date(ms).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
 function stopped(e: unknown): number {
   const say = (line: string) => console.error(line);
   const attempt = trace.attempt === undefined ? 'Nothing was judged, and no attempt was used' : `No attempt was used: the file is still attempt ${trace.attempt} of ${trace.attempts}`;
   if (e instanceof Refused) {
-    const busy = e.status === 429 || e.status >= 500 || trace.retryAfterSec !== undefined || (e.type === 'adjudicator_unavailable' && trace.posting === 'work' && BUSY.test(trace.detail ?? ''));
+    const busy = e.status === 429 || e.status >= 500 || (e.type === 'adjudicator_unavailable' && trace.posting === 'work' && BUSY.test(trace.detail ?? ''));
     say(`verdict.mjs: the service refused (${e.status} ${plain(e.type, 40)}): ${plain(e.message, 600)}.`);
     if (!busy) {
       say('Running the same command again will not change this: read the reason above. Nothing more was sent.');
