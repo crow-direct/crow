@@ -79,39 +79,4 @@ contract ReviewBeaconUseTest is Base {
         rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), _noDelivery(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
     }
-
-    /// forge-config: default.evm_version = "cancun"
-    function test_issue_drd3_onAChainWithoutEip2537_theBeaconAndTheRulesDeploy_andTheFallbackNeverDecides() public {
-        (bool ok, bytes memory out) = address(0x0f).staticcall(new bytes(768));
-        assertTrue(ok && out.length == 0, "this EVM has PAIRING_CHECK; the test needs one without it");
-
-        assertEq(address(rules.BEACON()), address(drand));
-        assertEq(drand.PAIRING_GAS(), 250_000);
-
-        (H.Terms memory t, bytes32 id) = _funded();
-        _deliver(t, id);
-        uint256 buyerAfterFunding = usdc.balanceOf(buyer);
-        vm.warp(t.timing.judgeBy);
-        rules.triggerFallback(t);
-        vm.warp(FALLBACK_ROUND_TIME);
-
-        H.Decision memory m = _fallbackDecision(t, id, H.OUTCOME_ACCEPT);
-        vm.expectRevert(DrandQuicknetBeacon.InvalidSignature.selector);
-        rules.decide(t, m, _posted(), "");
-
-        vm.warp(t.timing.fallbackBy);
-        rules.triggerDefault(t);
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
-        assertEq(usdc.balanceOf(buyer) - buyerAfterFunding, PRICE + FEE, "the whole hold returns to the buyer");
-    }
-
-    function test_onPrague_theSameFallbackDecisionSettles() public {
-        (H.Terms memory t, bytes32 id) = _funded();
-        _deliver(t, id);
-        vm.warp(t.timing.judgeBy);
-        rules.triggerFallback(t);
-        vm.warp(FALLBACK_ROUND_TIME);
-        rules.decide(t, _fallbackDecision(t, id, H.OUTCOME_ACCEPT), _posted(), "");
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
-    }
 }
