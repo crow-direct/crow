@@ -34,7 +34,7 @@ export const POINTS: Array<[string, string]> = [
 export const FORMS: Array<[string, (id: string) => string[]]> = [['approve again', (id) => ['approve', 'deal-1', id, BUDGET]], ['resume deal-1', () => ['resume', 'deal-1']], ['resume deal-1 <id>', (id) => ['resume', 'deal-1', id]]];
 
 export type Run = { code: number | null; signal: string | null; stdout: string; stderr: string; log: string[] };
-export type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before' | 'slow'; delayMs?: number; nth?: number; forge?: string; swap?: [string, string]; host?: string };
+export type Crash = { at?: string; mode?: 'kill' | 'drop' | 'before' | 'slow'; delayMs?: number; nth?: number; forge?: string; swap?: [string, string]; host?: string; until?: string };
 
 async function serveSeller(operators: readonly string[], pin: Pin): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer(async (req, res) => {
@@ -104,6 +104,7 @@ export async function rig(chain?: Chain): Promise<Rig> {
       if (crash.forge) env['CRASH_FORGE'] = crash.forge;
       if (crash.swap) env['CRASH_SWAP'] = JSON.stringify(crash.swap);
       if (crash.host) env['CRASH_HOST'] = crash.host;
+      if (crash.until) env['CRASH_UNTIL'] = crash.until;
       const child = spawn(process.execPath, ['--import', PRELOAD, 'buy.mjs', ...args], { cwd: dir, env });
       let stdout = '';
       let stderr = '';
