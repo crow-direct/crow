@@ -181,7 +181,7 @@ Lines are `wc -l`; nSLOC is Aderyn's count.
 | Run | Result | Where it is recorded |
 | --- | --- | --- |
 | Five independent review passes, each with Foundry tests for its claims | no way found to move held funds outside a deal's signed terms; findings low or informational | [`known-issues.md`](known-issues.md), section 1a; `contracts/test/attack/Review*.t.sol` |
-| `formal/check.sh`, every config of both models | 137 of 137 meet expectations: 9 safety configs pass, 46 witnesses are reached, 66 broken variants fail as written, 16 liveness configs pass | [`formal.md`](formal.md), section 2 |
+| `formal/check.sh`, every config of both models | 147 of 147 meet expectations: 9 safety configs pass, 46 witnesses are reached, 76 broken variants fail as written, 16 liveness configs pass (137 on 2026-12-22, and the seller model's 34 again on 2026-12-23 with ten more broken variants) | [`formal.md`](formal.md), section 2 |
 | Halmos 0.3.3 on `contracts/symbolic/` | 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks did not finish in the time the review had | [`formal.md`](formal.md), section 3 |
 | Slither 0.11.6, `slither contracts --filter-paths "lib/\|test/\|script/"` | 66 results: 0 High, 11 Medium, 23 Low, 32 Informational; none is a defect | [`functions.md`](functions.md) |
 | Aderyn 0.6.8, `aderyn contracts --src src` | 1 High class (`abi.encodePacked` of compile-time type strings, a false positive) and 6 Low classes over 7 files and 1,261 nSLOC; none is a defect | [`functions.md`](functions.md) |
