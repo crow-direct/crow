@@ -4592,7 +4592,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4664,6 +4664,18 @@ var init_buyer_signer = __esmMin((() => {
 		4e3
 	];
 	FUNDED_MEANWHILE_MS = 1e4;
+	PAST_FUNDING = [
+		"Held",
+		"Delivered",
+		"Disputed",
+		"FallbackJudging",
+		"Escalated",
+		"Released",
+		"Refunded",
+		"Settled",
+		"Defaulted",
+		"Expired"
+	];
 	isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 	PLACEHOLDER = /(\\?)\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}/g;
 	WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
@@ -4851,7 +4863,7 @@ var init_buyer_signer = __esmMin((() => {
 			for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(400)) {
 				seen = await Promise.all(agent.sources().map((api) => agent.call("GET", `/v1/commitments/${id}`, void 0, api)));
 				if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
-				if (seen.every((s) => typeof s?.escrowState === "string" && s.escrowState !== "Offered" && !states.includes(s.escrowState))) throw new Error(`${id} is ${seen.map((s) => stateName(s.escrowState)).join(" / ")}, which comes after ${states.join(" or ")}: waiting does not bring it back`);
+				if (seen.every((s) => PAST_FUNDING.includes(s?.escrowState) && !states.includes(s.escrowState))) throw new Error(`${id} is ${seen.map((s) => stateName(s.escrowState)).join(" / ")}: it can no longer become ${states.join(" or ")}`);
 			}
 			throw new Error(`${id} is still ${seen.map((s) => stateName(s.escrowState)).join(" / ")} after ${timeoutMs / 1e3} s, waiting for ${states.join(" or ")}`);
 		}
@@ -5424,18 +5436,23 @@ var init_buyer_signer = __esmMin((() => {
 			}
 			const theirs = other?.commitmentId === id && other.pending?.commitmentId === id ? other.pending : void 0;
 			if (!mine && theirs) this.#saved.pending = theirs;
+			const theirCheck = !this.#saved.checked && other?.commitmentId === id ? other.checked : void 0;
+			if (theirCheck) this.#saved.checked = theirCheck;
 			const pauses = mine || theirs || other?.commitmentId === id && other.paid ? FUNDED_MEANWHILE_PAUSES_MS : [];
 			const until = Date.now() + FUNDED_MEANWHILE_MS;
-			for (let i = 0, none = 0;; i++) {
-				try {
-					const found = await this.recover(id);
-					if (found) return found;
-					if (++none > 1) return null;
-				} catch (e) {
-					if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
+			try {
+				for (let i = 0;; i++) {
+					try {
+						const found = await this.recover(id);
+						if (found) return found;
+					} catch (e) {
+						if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
+					}
+					if (i >= pauses.length || Date.now() > until) return null;
+					await sleep(pauses[i]);
 				}
-				if (i >= pauses.length || Date.now() > until) return null;
-				await sleep(pauses[i]);
+			} finally {
+				if (theirCheck && !this.#saved.paid) delete this.#saved.checked;
 			}
 		}
 		approve(commitmentId, budget) {
@@ -6131,7 +6148,7 @@ async function tellRelease(ended) {
 	const line = await releaseNotice(list ?? readList(), async () => ended && !process.exitCode && (await openDeals(store, expect())).length === 0);
 	if (line) console.error(printable(line));
 }
-var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, unsaved, records, expect, sh, approveOf, finish, pending, finished, follow, releaseTold, readList, list, testFunds, pay;
+var args, stop, at, termsFile, dl, deliveryFile, first, store, third, fourth, defaults, options, usage, asked, say, unsaved, records, expect, sh, approveOf, finish, pending, finished, SENT_ELSEWHERE, follow, releaseTold, readList, list, testFunds, pay;
 var init_buy_with_signer = __esmMin((async () => {
 	init_voice();
 	init_help();
@@ -6227,6 +6244,7 @@ var init_buy_with_signer = __esmMin((async () => {
 		const k = kept(store, id);
 		return k.record && (k.work || o.outcome !== "Released");
 	};
+	SENT_ELSEWHERE = "another run with this key store sent an agreement and funding, and no funding with a signed receipt is recorded yet";
 	follow = async (s) => {
 		const id = s.commitmentId;
 		if (!s.paid && !await s.recover(id)) {
@@ -6245,6 +6263,7 @@ var init_buy_with_signer = __esmMin((async () => {
 					});
 					return finish(s);
 				}
+				if (why && s.fundingSent) throw new PendingFunding(id, SENT_ELSEWHERE);
 				if (why) return say({
 					commitmentId: id,
 					funded: false,
@@ -6295,7 +6314,7 @@ var init_buy_with_signer = __esmMin((async () => {
 			return;
 		}
 		if (!s.paid) {
-			const late = await s.checkOffer(offer.commitmentId, offer).then(() => null, async (e) => await s.fundedMeanwhile(offer.commitmentId) ?? Promise.reject(e));
+			const late = await s.checkOffer(offer.commitmentId, offer).then(() => null, async (e) => await s.fundedMeanwhile(offer.commitmentId) ?? Promise.reject(s.fundingSent ? new PendingFunding(offer.commitmentId, SENT_ELSEWHERE) : e));
 			if (!late && !await testFunds(s, offer.fees.total.amount)) return;
 			say({
 				funded: offer.commitmentId,
