@@ -1,10 +1,11 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 
 const at = process.env['CRASH_AT'] ? new RegExp(process.env['CRASH_AT']) : null;
 const mode = process.env['CRASH_MODE'] ?? 'kill';
 const nth = Number(process.env['CRASH_NTH'] ?? 1);
 const delayMs = Number(process.env['CRASH_DELAY_MS'] ?? 0);
 const host = process.env['CRASH_HOST'];
+const until = process.env['CRASH_UNTIL'];
 const log = process.env['CRASH_LOG'];
 const forge = process.env['CRASH_FORGE'] ? new RegExp(process.env['CRASH_FORGE']) : null;
 const swap = process.env['CRASH_SWAP'] ? (JSON.parse(process.env['CRASH_SWAP']) as [string, string]) : null;
@@ -22,7 +23,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }
   if (mode === 'slow' && at && at.test(key) && ++seen === nth) {
     note(`held ${key} for ${delayMs} ms`);
-    await new Promise((r) => setTimeout(r, delayMs));
+    if (until) for (const end = Date.now() + delayMs; Date.now() < end && !existsSync(until); ) await new Promise((r) => setTimeout(r, 50));
+    else await new Promise((r) => setTimeout(r, delayMs));
   }
   let res = await real(input, init);
   const idem = new Headers(init?.headers).get('idempotency-key');
