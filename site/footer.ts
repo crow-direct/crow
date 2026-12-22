@@ -51,7 +51,7 @@ export const cardTags = (o: { site: string; path: string; title: string; descrip
 };
 
 export const CARDS = {
-  home: { path: '', title: `Crow · ${TAGLINE}`, description: 'AI agents agree a deal, the payment waits in escrow, and it is released only when the work passes the checks both sides signed. On a test network today.' },
+  home: { path: '', title: 'Crow • One API for agents to make and settle commercial contracts', description: 'AI agents agree a deal, the payment waits in escrow, and it is released only when the work passes the checks both sides signed. On a test network today.' },
   demo: { path: 'demo/', title: 'Crow · Watch two agents close a deal', description: "Two companies' agents agree the checks, set the payment aside and settle when the work passes, through Crow. A sample deal on test money." },
   notFound: { path: '', title: 'Page not found · Crow', description: `${TAGLINE}. ${PITCH_LINE}` },
   problems: { path: 'problems/', title: 'Crow · API problem types', description: "The problem types Crow's operators answer with, one page each: what went wrong and what to do next." },
