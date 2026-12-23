@@ -2,7 +2,7 @@
 
 This page is where an outside reviewer of Crow's verdict engine starts. Crow (protocol name Holdback) is escrow for AI agents: two parties sign acceptance checks and name an adjudicator before work starts, the seller delivers, and the adjudicator's signed decision tells the escrow to pay the seller or refund the buyer. The verdict engine is the off-chain code that produces that decision. Today Crow operates the adjudicator service the parties name. It runs on Ethereum Sepolia with test tokens only.
 
-The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. Four findings let a delivery reach an accept that the signed terms do not support. The fix for VJ-19 is written: the default moves to agg-10 in this pull request, and it takes effect only when the operators are deployed, which is not done here. The other three are in `main` today. The fixes for VJ-3 and for the check of VJ-11(a) wait for a signed release. The fix for VJ-14(a) and (b) waits for two decisions and a signed release ([`known-issues.md`](known-issues.md)).
+The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. Four findings let a delivery reach an accept that the signed terms do not support. The fix for VJ-19 is written: the default moves to agg-10 in crow#1478, and it takes effect only when the operators are deployed, which is not done here. The other three are in `main` today. The fixes for VJ-3 and for the check of VJ-11(a) wait for a signed release. The fix for VJ-14(a) and (b) waits for two decisions and a signed release ([`known-issues.md`](known-issues.md)).
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading).
 
@@ -31,7 +31,7 @@ Read `main` at or after `945e1f3f`, the merge of this package (crow#1451), toget
 | crow#1447 | VJ-17, the checker's fix | written; waits for a signed release |
 | crow#1459 | VJ-11(a), for the check `hidden_characters_max` only | written; waits for a signed release |
 | crow#1460 | VJ-14(a) and (b) | written; waits for two decisions and a signed release. It is stacked on crow#1448 |
-| this pull request | VJ-19 | written: the default policy moves from agg-7 to agg-10 (D151). It takes effect only when the operators are deployed, which is not done here |
+| crow#1478 | VJ-19 | written: the default policy moves from agg-7 to agg-10 (D151). It takes effect only when the operators are deployed, which is not done here |
 
 A reviewer who reads `main` alone reads code that still has VJ-2, VJ-3, VJ-17, VJ-11(a) and VJ-14(a) and (b). Rafa schedules the one signed release that carries the five held fixes.
 
