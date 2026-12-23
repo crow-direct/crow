@@ -33,7 +33,7 @@ cd contracts
 forge build
 ```
 
-Settings are in `foundry.toml`: solc 0.8.28, EVM version prague, the optimizer with 200 runs, and the IR pipeline. The drand verifier needs prague for the EIP-2537 precompiles. The IR pipeline keeps `HoldbackRules` under the EIP-170 size limit.
+Settings are in `foundry.toml`: solc 0.8.28, EVM version prague, the optimizer with 200 runs, and the IR pipeline. The drand verifier needs prague for the EIP-2537 precompiles. The IR pipeline keeps `HoldbackRules` under the EIP-170 size limit. On this branch it has 23,719 bytes of runtime code, 857 under the limit; [`byte-budget.md`](byte-budget.md) lists where the next features' bytes can come from, each option measured (crow#1348).
 
 ## Test
 
