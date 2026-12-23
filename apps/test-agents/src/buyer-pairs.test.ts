@@ -42,10 +42,6 @@ const ROWS: Row[] = STARTS.flatMap((start) =>
 );
 
 const TABLE = ROWS.map((row) => [row.name, row] as const);
-const OPEN = 'open until resume <dir> lists an approval saved with no offer check';
-const unlisted = (row: Row): boolean => row.x === 'resume <dir>' && row.start === STARTS[1];
-const HELD = TABLE.filter(([, row]) => !unlisted(row)), NOT_HELD = TABLE.filter(([, row]) => unlisted(row));
-const AGREEING = TABLE.filter(([, row]) => !(unlisted(row) && row.y === 'resume <dir>')), DISAGREEING = TABLE.filter(([, row]) => unlisted(row) && row.y === 'resume <dir>');
 
 type Effect = { paid: boolean; work: number; record: boolean };
 type Result = { held: boolean; funded: number; agreed: string[]; abandoned: boolean; afterFolder: Effect; afterId: Effect; said: string };
@@ -125,17 +121,13 @@ describe.concurrent('buy.mjs, two runs of one key store: one held at a save, the
     if (got.abandoned) expect(got.funded, got.said).toBe(0);
   }, TIMEOUT);
 
-  const agree = async (_name: string, row: Row): Promise<void> => {
+  it.each(TABLE)('(c) resume <dir> and resume <dir> <id> agree afterwards: %s', async (_name, row) => {
     const got = await result(row);
     expect(got.afterId, got.said).toEqual(got.afterFolder);
-  };
-  it.each(AGREEING)('(c) resume <dir> and resume <dir> <id> agree afterwards: %s', agree, TIMEOUT);
-  it.fails.each(DISAGREEING)(`${OPEN}: (c) resume <dir> and resume <dir> <id> agree afterwards: %s`, agree, TIMEOUT);
+  }, TIMEOUT);
 
-  const held = async (_name: string, row: Row): Promise<void> => {
+  it.each(TABLE)('the first run was held at its point: %s', async (_name, row) => {
     const got = await result(row);
     expect(got.held, got.said).toBe(true);
-  };
-  it.each(HELD)('the first run was held at its point: %s', held, TIMEOUT);
-  it.fails.each(NOT_HELD)(`${OPEN}: the first run was held at its point: %s`, held, TIMEOUT);
+  }, TIMEOUT);
 });
