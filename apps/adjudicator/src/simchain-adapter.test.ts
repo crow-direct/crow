@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeRelays, RELAYS_AT } from './_sim.js';
 import { drandQuicknet } from './drand.js';
 import { defaultPolicy, policyHashOf } from './policy.js';
-import type { RandomnessSource } from './randomness.js';
+import { roundFor, type RandomnessSource } from './randomness.js';
 import { Adjudicator } from './service.js';
 import { SettlementAdapter, type SettlementReads } from './simchain-adapter.js';
 
@@ -385,6 +385,17 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
       expect(over(reads({ kind: 'FallbackJudging', beaconSource: 'drand-quicknet' })).randomness(c)).toBeNull();
       expect(over(reads({ kind: 'FallbackJudging', beaconSource: 'prevrandao' }), drand).randomness(c)).toBeNull();
       expect(over(reads(null), drand).randomness(c)).toBeNull();
+    });
+
+    it("hands each source on with the chain's beacon margin, so a fallback's panel round is counted with it (ADR-0032)", async () => {
+      const MARGIN = 30;
+      const judgeBy = '2026-11-01T10:02:00Z';
+      const margined = (beaconSource: string) => ({ ...reads({ kind: 'FallbackJudging', beaconSource }), beaconMarginSec: MARGIN }) as SettlementReads;
+      const sim = over(margined('sim'), drand).randomness(c)!;
+      expect(sim.marginSec).toBe(MARGIN);
+      expect(roundFor('fallback', judgeBy, sim.clock, sim.marginSec)).toBe(Date.parse(judgeBy) / 1000 + MARGIN);
+      expect(await sim.value(5)).toEqual({ value: published });
+      expect(over(margined('drand-quicknet'), drand).randomness(c)).toMatchObject({ kind: 'drand-quicknet', clock: drand.clock, marginSec: MARGIN });
     });
 
     it('refuses a drand option that is another source', () => {
