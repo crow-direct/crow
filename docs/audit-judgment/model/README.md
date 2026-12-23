@@ -112,7 +112,7 @@ A property that passes the safety run, and that no broken config fails, is check
 
 ## The run of record
 
-Measured on 2026-12-22 at `e562f1c4`, with `docs/audit-judgment/model/check.sh`: 20 configs, 0 not as expected. The specs have not changed since; crow#1441 and crow#1443 changed the code they model, and the mapping below says how.
+Measured on 2026-12-22 at `e562f1c4`, with `docs/audit-judgment/model/check.sh`: 20 configs, 0 not as expected. The specs have not changed since; crow#1441, crow#1443 and crow#1454 changed the code they model, and the mapping below says how.
 
 | Config | Result | Distinct states | Depth | Wall time |
 | --- | --- | --- | --- | --- |
@@ -142,12 +142,12 @@ The search is exhaustive within the constants each config names: every reachable
 | `Keep`, `Publish`, `Sign` | `#keep`, `publishRecord`, `#sign`, in the order `#decide` calls them. Since crow#1441 `decideTask` queues the calls for one stage in `#turns` and `#decide` does the work |
 | `HoldEnds` | `holdUntil` (`packages/judgment/src/hold.ts`) |
 
-**What the desk's code has that the model does not** [inferred from `verdict-desk.ts` at `a946ce0b`, and from crow#1454 for the last row].
+**What the desk's code has that the model does not** [inferred from `verdict-desk.ts` at `a946ce0b`, and at `00d4ae77` for the last row].
 
 | In the code | Since | What it does | In the model |
 | --- | --- | --- | --- |
 | The `judging` mark in the stored row (`VerdictRow.judging`) | crow#1443, merged | `#start` writes the work's hash to the row before the judges are asked. `#keep` removes it. `read` reports a mark with no judging in flight as a judging that did not finish | Not modelled. `stored` holds the decided work only, and no property depends on the mark. A failed write of the mark changes nothing: the judging goes on from the row without it |
-| `#answered` | crow#1443, merged | The desk holds a judging's answers in memory, for one piece of work per set of terms. When the same work returns for the same attempt, `#judge` signs from them and asks no judge | Not modelled. The model's judges answer anew, and may answer otherwise, each time they are asked. That is more behaviour than the code has, so the safety properties cover the code's case. The witness `NeverTwoSigned` still applies in part: a second signing from held answers has the same outcome, and its time and its sealed notes can differ |
-| `alive` and `MAX_ANSWERS_HELD` | crow#1454, open | `#keep` writes nothing once `alive()` says the desk's world was dropped. `#answered` holds answers for up to 4 pieces of work per attempt | Not modelled. The model has one desk, so a dropped world's desk beside a new one is outside it (finding VJ-21, known issue KJ-3) |
+| `#answered` | crow#1443, merged | The desk holds a judging's answers in memory. crow#1443 held them for one piece of work per set of terms, and the next row says what crow#1454 changed. When the same work returns for the same attempt, `#judge` signs from them and asks no judge | Not modelled. The model's judges answer anew, and may answer otherwise, each time they are asked. That is more behaviour than the code has, so the safety properties cover the code's case. The witness `NeverTwoSigned` still applies in part: a second signing from held answers has the same outcome, and its time and its sealed notes can differ |
+| `alive` and `MAX_ANSWERS_HELD` | crow#1454, merged | `#keep` writes nothing once `alive()` says the desk's world was dropped. `#answered` holds answers for up to 4 pieces of work per attempt | Not modelled. The model has one desk, so a dropped world's desk beside a new one is outside it (finding VJ-21, known issue KJ-3) |
 
 **Where the models are simpler than the code [inferred].** A request that reads the row and then fails is modelled as the read alone. The desk's lock per terms is modelled by making each action one step. `DecideOnce` has one caller at a time; the service queues callers for one stage since finding VJ-1 was fixed. `DecideOnce` has no cure path (finding VJ-22).
