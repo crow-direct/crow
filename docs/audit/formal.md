@@ -1,6 +1,6 @@
 # Formal results on the next contracts: what is proved, what is bounded, what is open
 
-**State:** on `contracts-next` at `667f3bab` (signing domain 0.9, not deployed), the model checks and the symbolic tests of 2026-12-22 found no way to move held funds outside a deal's signed terms. One symbolic check, of the settlement, did not finish and is open. This page lists each property, how far its result reaches and the command. The models are described in [`formal/README.md`](../../formal/README.md); [`invariants.md`](invariants.md) maps every property to its tests.
+**State:** on `contracts-next` at `667f3bab` (signing domain 0.9, not deployed), the model checks and the symbolic tests of 2026-12-22 found no way to move held funds outside a deal's signed terms. One symbolic check, of the settlement, timed out in the solver with no counterexample found, and is open. This page lists each property, how far its result reaches and the command. The models are described in [`formal/README.md`](../../formal/README.md); [`invariants.md`](invariants.md) maps every property to its tests.
 
 Three words, used strictly:
 
@@ -14,7 +14,7 @@ Labels: **measured** (produced by the named command on 2026-12-22 or 23), **infe
 
 | Property | Result | By what | What the result assumes |
 | --- | --- | --- | --- |
-| Each escrow pays out at most once, or twice in one fixed order: the fee at a reject that holds the price, then the price once | **Bounded** by Halmos for every function but the settlement, whose check is open; **proved for the model** by TLC (`SettleOnce`) | Halmos: `check_closed_*` and one check per function | One deal from any stored state, one call. The escrow is a recorder, not Commerce Payments' code |
+| Each escrow pays out at most once, or twice in one fixed order: the fee at a reject that holds the price, then the price once | **Bounded** by Halmos for every function but the settlement, whose check timed out; **proved for the model** by TLC (`SettleOnce`) | Halmos: `check_closed_*` and one check per function | One deal from any stored state, one call. The escrow is a recorder, not Commerce Payments' code |
 | Money lands only on the two addresses the terms name, plus the fee to the adjudicator whose turn it is | the same | Halmos: `_paymentOfTerms` and `_feeOnlyTo` in every check; TLC: `PaidAsClosed`, `SignersHoldNothing` | The rules contract names the payer, the receiver and the fee receiver; the escrow then pays them |
 | No two valid calls give opposite payouts for one deal (crow#1414) | **False by design, and listed:** 49 pairs, each reached with a trace; the pairs the design means to exclude are not reached | TLC: `OnlyKnownOverlaps`, `BlocksAsListed`, the `W_Overlap_` witnesses (crow-direct/crow#1446) | A property of the model. [`known-issues.md`](known-issues.md) records each pair |
 | A timeout and the step it ends never land at one block time | **Proved** for the four timeouts, **bounded** for the steps they end | Halmos: the time assertions of each check | As the first row |
@@ -45,7 +45,7 @@ The tests are in `contracts/symbolic/` (crow-direct/crow#1453), and `contracts/s
 | `check_agreeAndFund`, `check_deliver`, `check_cancel` | pass |
 | `check_decide`: every outcome, the return for cure and the reject that holds the price included | pass, after 65 minutes of search |
 | `check_earlyAccept`: before a decision and during the grace period after a reject | pass |
-| `check_mutualSettle` | **open**: the search did not finish in 80 minutes |
+| `check_mutualSettle` | **timed out**: the search of every path finished after 110 minutes and found no counterexample, but the solver did not settle every query within its limit of 120 s each. Not proved and not refuted |
 | `check_reclaim`, `check_triggerFallback`, `check_triggerDefault`, `check_triggerRefund` | 4 of 4 pass |
 | `check_paymentInfo_isExact`, `check_paymentInfo_fundByFits` | pass |
 | The 12 digest checks | 12 of 12 pass |
@@ -60,7 +60,7 @@ FOUNDRY_PROFILE=symbolic halmos --forge-build-out out-symbolic --solver-timeout-
 
 ## 4. What no tool settled
 
-- **The settlement path, symbolically.** Unit, fuzz and invariant tests cover it.
+- **The settlement path, symbolically.** The check timed out. Unit, fuzz and invariant tests cover it.
 - **The bytecode of the escrow**, relied on unchanged; the invariant campaigns run the real one.
 - **The drand verifier**, by a solver. The review re-derived its constants, and the tests run nine real rounds.
 - **Messages signed and held back.** The model signs an accept, a settlement or a cancel ahead, never a decision, so it does not find a held-back return for cure ahead of a later decision ([`known-issues.md`](known-issues.md), CX-3). A test shows that one.
