@@ -2,6 +2,27 @@
 
 How Crow measures whether the contract tests reach every line of `contracts/src/` (gate VG-8 of the contract refinement plan) and whether they catch small wrong changes to it (gate VG-7). Task T-352 built the two tools on 2026-11-11 and ran them first on `main`. Package R10 ran them on the phase-one lane, `contracts-audit-ready`, at `c629d06` on 2026-11-12, before the freeze.
 
+## Summary: the review of 2026-12-22, on the next contracts
+
+This section is a dated record. It measures `contracts-next` (signing domain 0.9, not deployed) at `667f3bab`, with the tests of crow-direct/crow#1453. Numbers are measured unless a label says otherwise. The machine ran several other jobs, so wall times are long and are not a benchmark.
+
+- **Mutation, what 0.9 adds: the quick subset passes, 16 of 16 killed.**
+  - The list is `contracts/scripts/mutants-next.json`: 48 mutants for the seller's cancel, the return for cure, the grace period after a reject and the committed key. Each applies exactly once [measured: `--check`]. No earlier list covered these lines.
+  - The quick subset is 16 of them, one for each guard that moves money. All 16 were killed, none timed out, none was stale. The baseline was 738 tests on the tool's fast build. The run had no second pass on the full build. Wall time: 5 h on a loaded machine.
+  - **The other 32 did not run.** Their result is open.
+  - Each of the 16 was killed by a test that existed before the review or by one the review added; `test_issue_cx2_...` (`ReviewSecondReturn.t.sol`) is the one that killed "a returned delivery lands again".
+- **The lane list is stale on this branch.** Of the 158 mutants of `mutants-lane.json`, 124 still apply exactly once, 32 no longer find their text, and 2 find it twice [measured: `--check` at `667f3bab`]. It was written for the 0.8 source. Repairing it is not done.
+- **The tool stopped at its baseline before this review:** two tests assert a gas cap that the fast build exceeds with no mutant applied (`test_aListOfProofsOfAnyLength_costsTheAcceptNothing` and `test_gas_deployment`). `contracts/scripts/scratch.mjs` now leaves them out of the fast build.
+- **Campaigns and symbolic tests:** [`invariants.md`](invariants.md), "Recorded runs on the next contracts", and [`formal.md`](formal.md).
+
+```bash
+node contracts/scripts/mutate.mjs --list contracts/scripts/mutants-next.json --check
+```
+
+```bash
+node contracts/scripts/mutate.mjs --list contracts/scripts/mutants-next.json --quick --no-full
+```
+
 ## Summary: the pre-freeze run (R10)
 
 The R10 run measured the lane at `c629d06cf1edbec91bb89de891210dd26035a93d`: `contracts/src/` as at that commit, the tests as at that commit plus this task's gap tests. The freeze commit `0180a39` has the same runtime code (below), so every figure here holds for it. Its `contracts/src` equals that of the tag `contracts-phase-one-1` and of the deployment record's `commit` [measured: `git diff --stat` between each pair prints nothing, 2026-11-13]. Numbers are measured unless a label says otherwise.
