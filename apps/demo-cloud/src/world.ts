@@ -922,7 +922,7 @@ export class PublicWorld {
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
     const tags = new DealTags({
       labels: DEAL_TAG_LABELS,
-      checksOnly: true,
+      seatsPanel: needsPanel,
       rows: Array.from(await storage.list<{ tag: string }>({ prefix: 'tg:' }), ([k, v]) => [k.slice(3) as Hex32, v.tag] as const),
       save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
     });
