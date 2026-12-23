@@ -39,7 +39,7 @@ const ended = (c: ChildProcess): Promise<{ code: number | null; err: string }> =
   new Promise((resolve) => {
     let err = '';
     c.stderr!.on('data', (d: Buffer) => (err += d.toString()));
-    c.on('exit', (code) => resolve({ code, err }));
+    c.on('close', (code) => resolve({ code, err }));
   });
 const appears = async (file: string): Promise<void> => {
   for (const end = Date.now() + 60_000; !existsSync(file); await new Promise((tick) => setTimeout(tick, 2))) if (Date.now() > end) throw new Error(`${file} never appeared`);
