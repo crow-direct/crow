@@ -74,7 +74,7 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     /// @notice Fixes the deployment's parameters; nothing can change them later.
     /// @dev Refuses with `ZeroAddress` when the escrow, the collector, the beacon or the token is the zero address,
     ///      with `NoBeaconMargin` when the beacon margin is 0 on a chain other than the local one (chain ID 31337), and
-    ///      with `BadBeacon` when the beacon does not answer `roundAt` (no code, or the call reverts). It checks no code
+    ///      with `BadBeacon` when the beacon has no code or does not answer `roundAt` with one round. It checks no code
     ///      at the escrow, the collector or the token: the deploy script does (T-380). It takes any expiry margin, and
     ///      any nonzero beacon margin on any chain: a contract cannot know its chain's slot time (ADR-0032 §3.4, RT-6),
     ///      so the deploy script sets the margin for the chain it deploys to.
@@ -101,7 +101,10 @@ contract HoldbackRules is EIP712, IHoldbackRules {
         // would block that exit for the deployment's life, so the constructor asks once.
         (bool answered, bytes memory round) =
             address(beacon).staticcall(abi.encodeCall(IHoldbackBeacon.roundAt, (block.timestamp)));
-        if (!answered || round.length < 32) revert BadBeacon();
+        if (
+            !answered || address(beacon).code.length == 0 || round.length != 32
+                || abi.decode(round, (uint256)) > type(uint64).max - 1
+        ) revert BadBeacon();
         ESCROW = escrow;
         ERC3009_COLLECTOR = erc3009Collector;
         EXPIRY_MARGIN = expiryMargin;
