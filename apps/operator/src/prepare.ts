@@ -698,6 +698,16 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
           ]
     ).filter((p) => p.amount.amount !== '0');
   }
+  if (payouts.length === 0) {
+    bad(
+      `a settlement with no payout cannot be sent through an operator: a MutualSettlement carries one to eight payouts, each above 0 (common.schema.json, Payouts), and POST /v1/commitments/${c.id}/settlements refuses a list without one. ${
+        BigInt(c.price.amount) === 0n
+          ? `This deal is priced at 0, so every payout would be 0 and no operator can relay a settlement of it. The limit is this API's message schema: a message both parties sign is equally valid sent straight to the settlement layer (docs/neutrality.md, Escape hatch requirements)`
+          : `Give payouts that sum to the price ${amountText(c.price)}, or toSellerBps`
+      }. Nothing was prepared and nothing was signed`,
+      'payouts',
+    );
+  }
   if (ctx.phaseOne) {
     const i = payouts.findIndex((p) => lc(p.to) !== lc(c.sellerPayoutAddress) && lc(p.to) !== lc(c.buyerPaymentAddress));
     if (i >= 0) bad(`payouts[${i}].to ${payouts[i]!.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`, `payouts.${i}.to`);
