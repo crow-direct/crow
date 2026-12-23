@@ -63,7 +63,7 @@ describe('VJ-14: a JSON number beyond the safe integer range is not read', () =>
     const [large, withLarge] = referenceCheck('[{"id":"1","v":"x","meta":{"ns":1734825600000000000}}]', 'id');
     expect(one(large, delivered, 'application/json', withLarge)).toEqual({ checkId: 'c', required: true, passed: false, detail: 'reference: the reference file holds a number too large to read exactly' });
     const [both, withBoth] = referenceCheck('[{"id":1234567890123456789,"v":"y","v":"x"}]', 'id');
-    expect(one(both, delivered, 'application/json', withBoth)).toMatchObject({ passed: false, detail: expect.stringMatching(/^reference: the .+ repeats a key/) as unknown });
+    expect(one(both, delivered, 'application/json', withBoth)).toMatchObject({ passed: false, detail: 'reference: the reference file repeats a key, so it has more than one reading' });
     const [sound, withSound] = referenceCheck(delivered, 'id');
     expect(one(sound, '[{"id":"1","v":"x","n":1234567890123456789}]', 'application/json', withSound).detail).toBe(NUMBER_TOO_LARGE);
     expect(one(sound, '[{"id":"1","v":"y","v":"x"}]', 'application/json', withSound).detail).toBe(REPEATED_KEY);
@@ -166,6 +166,7 @@ describe('VJ-14: signature_valid with jsonEquals compares no rounded number', ()
   it('names a repeated key first, then the number, then the steps of the signature', () => {
     expect(one(signature('/manifest'), signedDelivery('{"order":1}', '"manifest":{"order":1},"a":9007199254740993,"a":1')).detail).toBe(REPEATED_KEY);
     expect(one(signature('/absent'), ROUNDED).detail).toBe(NUMBER_TOO_LARGE);
+    expect(one(signature('/manifest'), signedDelivery('{"a":9007199254740993,"a":1}', '"manifest":{"a":1}')).detail).toBe('message: the signed message repeats a key, so it has more than one reading');
     expect(one({ ...signature('/manifest'), publicKey: { pointer: '/absent', format: 'spki-base64', spkiSha256: sha256(spki) } }, ROUNDED).detail).toBe(NUMBER_TOO_LARGE);
   });
 });

@@ -139,6 +139,9 @@ describe('site/ref/checks.txt and the check code', () => {
     told(detail(check({ type: 'passes_through', series: [{ column: 'id' }], waypoints: [[1]], tolerance: 0 }), 'id,id\n1,2\n', 'text/csv'), ['series 1:', 'series N:']);
 
     told(detail(schema({}), '{"id":1,"id":2}'));
+    told(against('[{"id":"1","id":"1"}]', '[{"id":"1"}]'));
+    const twice = '{"id":1,"id":2}';
+    told(detail(bound, JSON.stringify({ ...signed, msg: twice, sig: Buffer.from(ed25519.sign(new TextEncoder().encode(twice), key)).toString('base64') })));
   });
 
   it('is right that a pattern that meets a longer string fails the check, and what lets a branch take one', () => {
