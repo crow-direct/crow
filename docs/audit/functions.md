@@ -8,7 +8,7 @@ This page is a dated record: the audit-readiness review (T-499) read the code on
 
 On the lane `contracts-audit-ready` the contracts carry an outside scan's fixes (T-527, T-528 and T-529). The tables below stay the record of the tag; on the fixed build these rows differ [measured: `git diff contracts-phase-one-1 contracts-audit-ready -- contracts/src`]:
 
-- **`HoldbackRules` constructor:** it also refuses a beacon that does not answer `roundAt` (no code, or the call reverts or returns no round) with `BadBeacon` (T-527).
+- **`HoldbackRules` constructor:** it also refuses a beacon that does not answer `roundAt` (no code, or the call reverts or returns no round) with `BadBeacon` (T-527). On the next contract version the probe also refuses an address with no code that answers anyway (the precompiles 0x02 to 0x04), an answer that is not exactly one word, and a round above the largest `uint64` less 1 (known issue OS-6, D152).
 - **`agreeAndFund`:** it also refuses terms whose `disputeBy`, `disputeJudgeSec` or `disputeFallbackSec` is not 0 (`InvalidMessage`; T-529).
 - **`decide`:** it also refuses a primary's decision with any beacon field set (`beaconSourceHash` not `keccak256("")`, a round, a value or a signature), and the appeal adjudicator's decision on an escalation with an appeal ground (`InvalidMessage`; T-529).
 - **`DrandQuicknetBeacon` constructor:** it takes `pairingGas`, the gas forwarded to the pairing precompile, and refuses a value below `MIN_PAIRING_GAS` = 102,900 with `PairingGasBelowFloor`. It sets two immutables, `PAIRING_GAS` and `P_LO` (T-528). The deploy script passes 250,000, reads it back and records it (`contracts.DrandQuicknetBeacon.args`).

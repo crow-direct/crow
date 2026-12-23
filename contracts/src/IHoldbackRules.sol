@@ -352,9 +352,10 @@ interface IHoldbackRules {
     ///         deploy-time check on the deployer.
     error NoBeaconMargin();
 
-    /// @notice The beacon does not answer `roundAt`: the address has no code, or the call reverts or returns no
-    ///         round. A deploy-time check on the deployer: `triggerFallback`, the only timeout exit from Delivered,
-    ///         asks it.
+    /// @notice The beacon does not answer `roundAt` with a round: the address has no code, the call reverts, the
+    ///         answer is not exactly one word, or the word is above the largest `uint64` less 1 (the contract adds 1
+    ///         to a round). A deploy-time check on the deployer: `triggerFallback`, the only timeout exit from
+    ///         Delivered, asks it. A contract that answers one such word and is no beacon still passes.
     error BadBeacon();
 
     /// @notice A constructor address of zero: the escrow, the collector, the beacon or the token. A deploy-time
