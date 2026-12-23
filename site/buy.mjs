@@ -4402,9 +4402,10 @@ function readWatched(store, address, id) {
 }
 function sweep(dir) {
 	for (const f of readdirSync(dir)) {
-		if (!/^0x[0-9a-f]{40}(\.watch)?\.json(\.lock)?\.[0-9]+\.tmp$/.test(f)) continue;
+		const old = /^0x[0-9a-f]{40}(\.watch)?\.json\.[0-9]+\.tmp$/.test(f) ? STALE_PART_MS : /^0x[0-9a-f]{40}\.json\.lock\.break$/.test(f) ? LOCK_STALE_MS : null;
+		if (old === null) continue;
 		try {
-			if (Date.now() - statSync(join(dir, f)).mtimeMs > STALE_PART_MS) rmSync(join(dir, f), { force: true });
+			if (Date.now() - statSync(join(dir, f)).mtimeMs > old) rmSync(join(dir, f), { force: true });
 		} catch {}
 	}
 }
@@ -4579,16 +4580,24 @@ function lock(file) {
 			nap(LOCK_PAUSE_MS);
 			continue;
 		}
-		const moved = `${path}.${process.pid}.tmp`;
+		const breaking = `${path}.break`;
 		try {
-			renameSync(path, moved);
+			writeFileSync(breaking, String(process.pid), {
+				flag: "wx",
+				mode: 384
+			});
 		} catch {
+			try {
+				if (Date.now() - statSync(breaking).mtimeMs > LOCK_STALE_MS) rmSync(breaking, { force: true });
+			} catch {}
 			nap(LOCK_PAUSE_MS);
 			continue;
 		}
-		const stale = lockAt(moved)?.raw === found.raw;
-		rmSync(moved, { force: true });
-		if (!stale) nap(LOCK_BACK_OFF_MS);
+		try {
+			if (lockAt(path)?.raw === found.raw) rmSync(path, { force: true });
+		} finally {
+			rmSync(breaking, { force: true });
+		}
 	}
 }
 function updateKeys(store, address, change, made) {
@@ -4662,7 +4671,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_BACK_OFF_MS, LOCK_GIVE_UP_MS, nap, runs, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_GIVE_UP_MS, nap, runs, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4804,7 +4813,6 @@ var init_buyer_signer = __esmMin((() => {
 	];
 	LOCK_STALE_MS = 3e4;
 	LOCK_PAUSE_MS = 5;
-	LOCK_BACK_OFF_MS = 250;
 	LOCK_GIVE_UP_MS = 9e4;
 	nap = (ms) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 	runs = (pid) => {
