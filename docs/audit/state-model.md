@@ -4,6 +4,7 @@
 
 This page lists every state a deal can be in on chain under the phase-one contracts: the rules contract and the Commerce Payments escrow, at the frozen commit (the tag `contracts-phase-one-1`; [`scope.md`](scope.md)). Phase one has no party appeals and no bonds (D57). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133); this page does not describe it. The model of the contracts the live demo settled on until 2026-11-13 (EIP-712 domain 0.7, with party appeals and the bond vault) is `main`'s version of this page at commit `e29d387`; this page calls it the 0.7 model. This page changes no code.
 
+- **`main` at `e562f1c4` adds the standing seller and changes no row.** `HoldbackRules.sol`, `HoldbackTypes.sol` and `IHoldbackRules.sol` on `main` are the fixed build's, the tag `contracts-phase-one-2`, byte for byte [measured: `git diff --stat contracts-phase-one-2 e562f1c4 -- contracts/src` lists only `HoldbackStandingSeller.sol` and its interface, 2026-12-22]. A seller contract stores nothing per deal. Section 13 states when it signs for the seller.
 - **Each legal word is one row of section 9.3** (P01 to P17), and each row names the function that writes it [measured: read in `HoldbackRules.sol`].
 - **Every other combination is illegal** (section 4), each with the code that makes it unreachable [inferred from reading every write to the word]. `invariant_legalDealStates` checks every deal against section 9.3's rows after every step of the fuzzing campaign [documented: its NatSpec in `contracts/test/invariant/RulesInvariants.t.sol`]. One state is reachable that the word does not show: a funded deal whose escrow the buyer's payment address has already emptied (section 5.2).
 - **On 2026-11-11 an independent red-team check of the 0.7 model found no break.** The phase-one rows have had no such read of this page. `contracts/test/attack/PhaseOneRedTeam.t.sol` (T-346) tests three of its questions in code: whether a funded deal can get stuck, whether funds or the key can move outside the terms, and whether a state outside section 9.3 is reachable.
@@ -272,7 +273,7 @@ Verdicts: **enforce** (the contract refuses a value it cannot honour), **remove*
 | 2 | `timing.disputeBy` | **Enforced:** the contract refuses terms where it is not 0 (`agreeAndFund`; T-529) | An optimistic-mode field. The schema forbids it in `guaranteed_on_decision` (`spec/schemas/commitment.schema.json`), the only mode the contract settles; core encodes its absence as zero (`packages/core/src/eip712.ts`) |
 | 3 | `timing.disputeJudgeSec` | **Enforced:** must be 0 (T-529) | The same |
 | 4 | `timing.disputeFallbackSec` | **Enforced:** must be 0 (T-529) | The same |
-| 5 | `createdAt` | **Assumption** | The seller's claim of when it wrote the terms. No deadline derives from it, and any value settles the same way. Refusing a future value would restrict a parameter the parties manage (D31) |
+| 5 | `createdAt` | **Assumption** | The seller's claim of when it wrote the terms. The rules contract derives no deadline from it, and any value settles the same way there. Refusing a future value would restrict a parameter the parties manage (D31). On `main`, a take of a standing offer is the exception: the buyer fills `createdAt`, the seller contract refuses a value after the block's time, and it derives the terms' five deadlines from it before the rules contract sees them (section 13.2) |
 | 6 | Delivery `submittedAt` | **Assumption** | The seller's claim. The delivery's time for every deadline is the block time of the call that lands it (`_acceptDelivery`) |
 | 7 | Appeal `filedAt` | Not in phase one: the contract takes no appeal, nor does SimChain | — |
 | 8 | Decision `appealGround` | **Enforced empty** at every role: the primary and the fallback (`_firstInstance`), and the appeal adjudicator's decision after an escalation (`_escalationDecision`; T-529) | Phase one has no party appeal, so the field has no meaning on chain [measured: `contracts/test/unit/SignedFieldsRefused.t.sol`] |
@@ -477,6 +478,57 @@ What the tests show [measured by the tests]:
 
 **Price 0 with fee 0 cannot be funded.** The hold is 0, and the escrow refuses to authorize 0 with `ZeroAmount()` (`E:179`). The revert undoes the whole call: the word stays P01, the escrow records nothing and no token moves (`test_zeroPriceZeroFee_cannotFund_escrowRefusesZeroAmount`). Core's phase-one profile refuses such terms at the offer, before anyone signs (`ZERO_HOLD_PROBLEM`). This is a stated phase-one limit: a deal holds at least one base unit, as price or as fee (ADR-0031 §6).
 
+## 13. The standing seller: no new state
+
+**The deal's state machine is unchanged on `main`.** A take of a standing offer is a deal like any other: `agreeAndFund` moves it from P01 to P02, and it follows section 3's table from there. The seller contract (`HoldbackStandingSeller.sol`, new since the tag; ADR-0040) stores one immutable key, the mapping `revoked[templateHash]` and the one-way flag `retired`, and nothing per deal (`S:18-22`). Its two writes, `revoke` and `retire`, touch no deal's word, no `dh` and no escrow record [measured: read on `main` at `e562f1c4`, 2026-12-22]. In this section `S:` is a line of `HoldbackStandingSeller.sol` and `R:` a line of `HoldbackRules.sol`, both at `e562f1c4`.
+
+What changes is who answers for the seller. `_requireSigned` asks a signer that has code through ERC-1271 (`R:583-587`). For a deal whose `seller` is a seller contract, that contract's `isValidSignature` stands where the seller's signature stands in sections 3 and 8: at funding (the commitment ID, `R:190`), at a delivery by any path (`_acceptDelivery`, `R:547`) and at a settlement (`R:394`).
+
+### 13.1 When `isValidSignature(hash, signature)` answers yes
+
+It answers yes in exactly three cases [measured: `S:77-95`]. `hash` is the EIP-712 digest the rules contract asks about.
+
+| Case | `signature` | Yes when all of these hold | Lines |
+| --- | --- | --- | --- |
+| 1. The key path | 64 or 65 bytes | `KEY` signed `hash` (ECDSA). Nothing else is read: no template, not `revoked`, not `retired`, not the time | `S:78-80` |
+| 2. A take | any other length, decoded as `(uint8 kind, StandingOffer offer, bytes keySignature, Fill fill)` with kind 1 | the contract is not retired; the template is not revoked; `now < offer.expiresAt`; `fill.createdAt ≤ now` (`S:85`); `KEY` signed `templateHash(offer)` under the seller contract's own domain (`S:91`); and `hash` is the digest of the commitment ID of `termsOf(offer, fill)` under the rules contract's domain at `offer.rules` (`S:92`, `S:94`) | `S:81-94` |
+| 3. A standing delivery | the same encoding with kind 2 | the template holds one standing delivery (`S:88`); `KEY` signed the template (`S:91`); and `hash` is the digest of the delivery's hash for that take's commitment ID, with attempt 1 and the template's delivery fields (`_delivery`, `S:245-254`), under the rules contract's domain at `offer.rules` (`S:93-94`). It reads neither `revoked` nor `retired`, and it compares neither `offer.expiresAt` nor `fill.createdAt` with the time | `S:81-94` |
+
+Any other input answers `0xffffffff` or reverts: another kind, a blob that does not decode, a template with more than one standing delivery (`TooManyDeliveries`, `S:121`). The rules contract reads both as `BadSignature` [measured: `contracts/test/attack/StandingSeller.t.sol`, `test_attack_standingBlobMalformed_atFunding`; read, not run].
+
+Three points a reader needs:
+
+- **The digest is rebuilt, never taken from the caller.** The seller contract computes the commitment ID and the delivery's hash with the rules contract's own library (`H.commitmentId`, `H.deliveryHash`), and the digest from the rules contract's domain: the name "Holdback", the version "0.8", this chain's ID and `offer.rules` (`_rulesDigest`, `S:257-261`; the constants at `S:62-63`). It calls no code at `offer.rules`.
+- **Case 3 outlives a revocation, the retirement and the template's expiry,** so a funded take can still get its standing delivery. The rules contract still refuses any delivery from `deliverBy` (`_acceptDelivery`), and a change of chain ID ends case 3 until the key signs the template again ([`known-issues.md`](known-issues.md), SIG-2 and STD-5).
+- **Case 1 approves every digest the key signs.** It serves a per-buyer offer from the seller contract's address, a per-buyer delivery and a settlement. [`threat-model.md`](threat-model.md), TA-17, states what else it reaches.
+
+### 13.2 The take's terms (`termsOf`)
+
+`termsOf(offer, fill)` builds the terms that the rules contract receives (`S:176-178`; `_termsOf`, `S:193-235`). Every field comes from the template, except these:
+
+| Terms field | Value | Line |
+| --- | --- | --- |
+| `seller` | the seller contract itself | `S:202` |
+| `buyer`, `buyerPaymentAddress`, `buyerKeyHash`, `createdAt` | the buyer's fill. The key signs none of them | `S:201`, `S:203`, `S:231`, `S:233` |
+| `nonce` | `keccak256(abi.encode(templateHash(offer), fill.nonceSeed))`. So a take's commitment ID binds the template it came from, and one template's standing delivery cannot land on another template's take | `S:232` |
+| `disclosureHash` | the struct hash of `Disclosure("public")`: a standing offer is a public deal | `S:230`, `S:66-67` |
+| `offerExpiresAt`, `fundBy`, `deliverBy`, `judgeBy`, `fallbackBy` | `createdAt` plus the template's offset for each. A sum above 64 bits reverts `Unrepresentable` (`_after`, `S:238-242`) | `S:217-221` |
+| `disputeBy` | 0 when its offset is 0; otherwise `createdAt` plus the offset | `S:225` |
+
+The windows (`appealWindowSec`, `appealDecideSec`, `disputeJudgeSec`, `disputeFallbackSec`) and `maxSubmissions` are copied as they are (`S:222-227`). A template whose payout address is the seller contract reverts `PaysThisContract` (`S:194`). Four template fields reach no terms field: `rules` sets the digest's domain, `expiresAt` ends case 2, `offerIdHash` changes only the template's hash and so each take's nonce, and `delivery` is case 3's delivery [measured: `_termsOf`; `templateHash`, `S:120-173`; `contracts/test/unit/StandingSeller.t.sol`, `test_termsOf_fillsTheTemplate`, read and not run].
+
+### 13.3 What the rules contract adds
+
+The seller contract stores no take and checks no deadline's order. The rules contract's own guards do that work, unchanged:
+
+| Guard | Where | Effect on a take |
+| --- | --- | --- |
+| **One commitment ID funds once** | `agreeAndFund`: the stage must be None (`R:162`, `WrongStage`) | A take that is sent again reverts. This is the only replay check: the seller contract would answer yes again [measured: `contracts/test/attack/StandingSeller.t.sol`, `test_attack_takeReplayed`; read, not run] |
+| **The offer expiry bounds backdating** | `agreeAndFund`: `now < offerExpiresAt` (`R:163`, `DeadlinePassed`), where `offerExpiresAt` is `createdAt` plus the template's offer window (`S:217`); with `fill.createdAt ≤ now` (`S:85`) | A buyer can date a take at most the offer window minus 1 s before the block that funds it. The seller then keeps at least the `deliverBy` offset minus the offer window plus 1 s to deliver [measured: `test_attack_takeBackdated`, `test_attack_takeDatedAhead`; read, not run] |
+| **Terms that settlement cannot process** | `agreeAndFund` (`R:174-180`, `InvalidMessage`; `R:189`, `Unrepresentable`), before any signature is checked (`R:190`) | A template whose offsets are out of order, whose `maxSubmissions` is not 1 or whose dispute offset is not 0 never funds (section 6.3) [inferred from the two contracts; no test names this case] |
+
+Every later step of a take runs under sections 3 to 7 as for any deal.
+
 ## Appendix A. What is not in phase one
 
 Each cut is deliberate. Nothing in this table is in phase one.
@@ -496,4 +548,5 @@ What a cut costs: a wrong final decision has no remedy on chain in phase one. Th
 - **Run for this pass (T-385, 2026-11-12):** `forge test --match-path 'test/unit/*'` in `contracts/` at `ba941e0`: every unit test passed [measured]. No TLC run and no invariant campaign ran for this pass; both passed later at the tag ([`invariants.md`](invariants.md), "Recorded runs at the tag"). Every "unreachable" is from reading each write to the word.
 - **Not checked by a red team on the phase-one rows:** this page's sections 3 to 12. The 0.7 model's sections 1 to 6 had that read on 2026-11-11.
 - **Not read in full:** the ERC-3009 collector, `TokenStore.sol`, Solady's signature library beyond the plan's note that a zero signer fails, and the test handler.
+- **Section 13 (2026-12-22):** `HoldbackStandingSeller.sol` and its interface were read in full on `main` at `e562f1c4`, and the standing seller's tests were read, not run. Solady's `ECDSA` and `EIP712` were not read in full.
 - **Assumed:** a token that moves exactly the amount asked and lets every transfer through; block time between 1 and 2^40 − 1; no delivery or seed that hashes to zero.

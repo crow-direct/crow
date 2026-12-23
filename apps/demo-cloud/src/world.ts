@@ -864,6 +864,7 @@ export class PublicWorld {
     const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
     let reservedJudgeCalls: () => number = () => 0;
     let chainLagOf: () => number | null = () => null;
+    let deskAlive = (): boolean => true;
     const opensPanel = new Map<Hex32, boolean>();
     const declined = new Map<Hex32, string>();
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
@@ -1010,6 +1011,7 @@ export class PublicWorld {
       reserve: forVerdicts.reserve,
       store: storageVerdicts(storage),
       now,
+      alive: () => deskAlive(),
       ...(o.kept ? { kept: o.kept } : {}),
     });
     const verdictService = {
@@ -1186,6 +1188,7 @@ export class PublicWorld {
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
     chainLagOf = () => world.chainLagSec();
+    deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
     await world.look();

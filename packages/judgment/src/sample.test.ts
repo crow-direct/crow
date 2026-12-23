@@ -40,6 +40,7 @@ describe('seeded sampling of a large CSV', () => {
     const rows = csv.split('\n');
     expect(lines[0]).toBe(HEADER);
     expect(lines.slice(1, 1 + SAMPLE_HEAD)).toEqual(rows.slice(1, 1 + SAMPLE_HEAD));
+    expect(lines.slice(1, 21)).toEqual(rows.slice(1, 21));
     expect(lines.slice(-SAMPLE_TAIL)).toEqual(rows.slice(-SAMPLE_TAIL));
     expect(lines.join('\n').length).toBeLessThanOrEqual(100_000);
     expect(lines.length).toBeGreaterThan(1000);

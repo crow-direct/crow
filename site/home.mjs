@@ -9,6 +9,7 @@ export const HEADLINE = 'Contracts for machines.';
 export const LEDE = 'One API for agents to agree on terms, verify delivery, and pay on proof.';
 
 export const CLOSE = 'Let the machines finish the deal.';
+export const CLOSE_MORE = 'Visit our About page to learn more about Crow.';
 
 export const ASK = 'How could our business use crow.direct?';
 export const ASK_WHOM = 'Ask Claude, Codex, or your preferred AI assistant.';
@@ -17,7 +18,7 @@ const COPY = '<svg class="ck-icon" viewBox="0 0 20 20" aria-hidden="true"><g cla
 
 export const liveLabel = ({ base, live }) => `<a class="ck-pill live ck-fold" href="${base}status"><i class="light" aria-hidden="true"></i><span class="ck-fold-text">${esc(live)}</span></a>`;
 
-export const homeMain = () => `<main class="page" id="main">
+export const homeMain = ({ base = '/' } = {}) => `<main class="page" id="main">
 <section class="hero">
 <h1><span>${esc(HEADLINE)}</span></h1>
 <p class="lede">${esc(LEDE)}</p>
@@ -26,7 +27,8 @@ export const homeMain = () => `<main class="page" id="main">
 <p class="ask-with" id="ask-with" role="status">${esc(ASK_WHOM)}</p>
 </div>
 </section>
-<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">${esc(CLOSE)}</h2></section>
+<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">${esc(CLOSE)}</h2>
+<p class="close-note"><a href="${base}about">${esc(CLOSE_MORE)}</a></p></section>
 </main>`;
 
 export const homeClose = ({ base }) => `<div class="ghost" aria-hidden="true"><i></i><img class="digits" src="${base}img/crow-digits.webp" srcset="${base}img/crow-digits-small.webp 1200w, ${base}img/crow-digits.webp 2400w" sizes="(max-width: 700px) 60vw, 104vw" width="2800" height="2028" alt="" loading="lazy" decoding="async"><b class="ember"></b></div>`;

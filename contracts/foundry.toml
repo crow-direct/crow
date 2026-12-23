@@ -19,3 +19,11 @@ fs_permissions = [{ access = "read", path = "./out" }, { access = "read", path =
 
 [fmt]
 line_length = 120
+
+# Symbolic tests (Halmos; contracts/symbolic/README.md): src/ and symbolic/ only, in their own output folders. The
+# default profile never compiles symbolic/, and a symbolic run never recompiles the test suites.
+[profile.symbolic]
+test = "symbolic"
+script = "symbolic"
+out = "out-symbolic"
+cache_path = "cache-symbolic"

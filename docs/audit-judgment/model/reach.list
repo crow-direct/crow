@@ -1,0 +1,8 @@
+# module witness: an invariant that says "this never happens"; TLC must refute it.
+VerdictDesk NeverAskedTwice
+VerdictDesk NeverTwoSigned
+VerdictDesk NeverAcceptShown
+VerdictDesk NeverAllAttemptsShown
+DecideOnce NeverAskedTwice
+DecideOnce NeverSigned
+DecideOnce NeverHeld
