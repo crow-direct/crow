@@ -86,9 +86,10 @@ full apart ahead W_LandedInGraceAfterSignerHalted
 full apart none W_Cancelled
 full apart ahead W_CancelledAfterSellerHalted
 
-# One outcome at a time (crow#1414): every pair of calls KnownOverlaps names is reached, so TLC prints a trace to a
-# state where both are valid. Each is recorded in docs/audit/known-issues.md. "ahead-nograce" is "ahead" on terms with
-# no grace period after a reject.
+# Overlapping calls (crow#1414): every pair of calls KnownOverlaps names is reached, so TLC prints a trace to a state
+# where both are valid. Each is recorded in docs/audit/known-issues.md or, for the pairs that are by design (a
+# settlement beside a decision, the fee an early close returns), in docs/audit/threat-model.md. "ahead-nograce" is
+# "ahead" on terms with no grace period after a reject.
 phase-one apart ahead         W_Overlap_Key_Accept_Vs_Fallback
 phase-one apart ahead-nograce W_Overlap_Payout_Accept_Vs_JudgeReject
 phase-one apart ahead         W_Overlap_Key_Accept_Vs_JudgeReject
@@ -121,6 +122,13 @@ phase-one apart ahead         W_Overlap_Payout_SettlePaying_Vs_Reclaim
 phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_Reclaim
 phase-one apart ahead         W_Overlap_Payout_SettlePaying_Vs_Default
 phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_Default
+phase-one apart ahead         W_Overlap_Payout_SettlePaying_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Payout_AcceptCarrying_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_SettlePaying
+phase-one apart ahead         W_Overlap_Key_SettleWithKey_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Key_AcceptCarrying_Vs_SettlePaying
+phase-one apart ahead         W_Overlap_Key_AcceptCarrying_Vs_SettleRefunding
+phase-one apart ahead         W_Overlap_Fee_Cancel_Vs_JudgeAcceptCarrying
 phase-one apart ahead         W_Overlap_Fee_Accept_Vs_JudgeAccept
 phase-one apart ahead         W_Overlap_Fee_Accept_Vs_JudgeReject
 phase-one apart ahead         W_Overlap_Fee_AcceptCarrying_Vs_JudgeAcceptCarrying

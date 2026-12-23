@@ -107,24 +107,33 @@ a step from the base's `Next`.
 
 `broken/key/` plants five faults, one for each guard: each must fail. `key/reach/` shows the cases the rule does not cover are in the model: a buyer that accepts early can still pay for a wrong key, and so can a deal whose adjudicator skips the check.
 
-## One outcome at a time (crow#1414)
+## Overlapping calls: the known list (crow#1414)
 
-**State:** the model reaches 42 pairs of calls that are valid in one state, come from different signers and decide
-something differently, and TLC prints a trace to each. Forty are variants of rows `docs/audit/known-issues.md` and
-`docs/audit/threat-model.md` already record; two are new (CX-2). No pair the design means to exclude is reached
-[measured: the commands below, 2026-12-22].
+**State:** the model reaches 49 pairs of calls that are valid in one state and decide something differently, and TLC
+prints a trace to each. The property is an allow-list of those pairs. It does not show that the contract has one
+outcome at a time: it shows which pairs exist in the model, and that no other pair does. No pair the design means to
+exclude is reached [measured: the commands below, 2026-12-23].
 
-Two calls **overlap** when both are valid in the same state, different sets of signers send them, and the one that
-lands first decides something the other would have decided differently. The model tells three kinds apart:
+Two calls **overlap** when both are valid in the same state and the one that lands first decides something the other
+would have decided differently. The model tells three kinds apart:
 
 - **payout:** one call pays the price to the seller's payout address and the other returns it to the buyer's payment
   address.
 - **key:** one call carries the buyer's key in its calldata, and the other, landed first, leaves it unable to land. The
   key is then public and that call pays nobody.
 - **fee:** both calls close the deal; one returns the fee to the buyer's payment address and the other pays it to an
-  adjudicator.
+  adjudicator. The calls that return the fee are the buyer's accept, a settlement, the seller's cancel, the reclaim,
+  the default and the payment address's own reclaim on the escrow.
 
-Two calls with the same signers never count: an adjudicator that may accept or reject has a choice, not a race.
+**Which pairs count.**
+
+- **Two calls that need the same single signer do not count.** An adjudicator that may accept or reject, or a seller
+  that may deliver or cancel, has a choice, and no one else can land either call unless that signer signs again. With
+  the rule lifted TLC reaches two such pairs, an adjudicator's own accept against its own reject, as a payout pair and
+  as a key pair [measured by the review of crow-direct/crow#1446]; they are left out on purpose.
+- **Two calls that need the same two signers count.** Once the buyer and the seller have both signed two messages,
+  either of them, or anyone who holds both, picks which one lands. Six pairs are of this kind.
+- **Two calls with different signers count.**
 
 How it is checked:
 
@@ -134,12 +143,15 @@ How it is checked:
 - **`formal/reach.list`** has one witness per named pair, `W_Overlap_...`. TLC must reach each, so a pair that a later
   contract closes fails its witness and leaves both lists.
 - **`BlocksAsListed`** (an action property) checks the table of calls that change the stage without closing the deal
-  (`StageBlocks`): if a step by someone else leaves a signed message with the key unable to land, the step closed the
-  deal or the table lists it. It found the two CX-2 pairs.
-- **Eight broken variants** (`broken/*/overlap-*.cfg`) each drop one guard that keeps a pair apart, and TLC reports the
-  pair: the buyer's accept of returned work against the reclaim (D142), an accept or the refund on the wrong side of the
-  grace period's end, the fallback's takeover before `judgeBy`, a carried accept from `deliverBy`, and a capture after
-  the escrow's expiry.
+  (`StageBlocks`): if a step by someone else leaves a signed accept or settlement with the key unable to land, the step
+  closed the deal or the table lists it. It found the two CX-2 pairs. Two rows of the table are about an adjudicator's
+  own call and are asserted by hand, because the model never signs a decision ahead.
+- **Nine broken variants** (`broken/*/overlap-*.cfg`). Eight drop one guard that keeps a pair apart; TLC then reports
+  a violation of `OnlyKnownOverlaps` with a trace. Each config's `expect:` line pins the property, not the pair, so the
+  pair is read from the trace: the buyer's accept of returned work against the reclaim (D142), an accept or the refund
+  on the wrong side of the grace period's end, the fallback's takeover before `judgeBy`, a carried accept from
+  `deliverBy`, and a capture after the escrow's expiry. The ninth removes a row from `StageBlocks`, and
+  `BlocksAsListed` fails.
 
 Pairs that are **not** reached, in either profile: the buyer's accept against the reclaim; an accept or a settlement
 against the refund after the grace period; a decision against its own timeout (the fallback's takeover or the default);
@@ -157,11 +169,13 @@ any paying call against the payment address's reclaim on the escrow.
 | payout | the buyer's accept of the posted delivery (pays) | an adjudicator's reject (refunds) | both | the "H-2 limit" row |
 | payout | a settlement that pays the seller (pays) | the default (anyone, once due) (refunds) | both | the "H-2 limit" row; late work (NV-2) |
 | payout | a settlement that pays the seller (pays) | the reclaim (anyone, from `deliverBy`) (refunds) | both | the "H-2 limit" row; late work (NV-2) |
+| payout | the buyer's accept that carries the delivery (pays) | a settlement that only refunds (refunds) | phase one | two messages both parties signed (the review of crow#1446); `docs/audit/known-issues.md`, TP-1 |
+| payout | a settlement that pays the seller (pays) | a settlement that only refunds (refunds) | both | two messages both parties signed (the review of crow#1446); `docs/audit/known-issues.md`, TP-1 |
 | key | the buyer's accept that carries the delivery | the seller's cancel | phase one | CX-1 |
 | key | the primary's accept that carries the delivery | the seller's cancel | phase one | CX-1 |
 | key | a settlement with the key | the seller's cancel | both | CX-1, the settlement variant (crow#1356) |
-| key | the buyer's accept of the posted delivery | the primary's return for cure that carries another delivery | phase one | CX-2, new |
-| key | a settlement with the key | the primary's return for cure that carries another delivery | phase one | CX-2, new |
+| key | the buyer's accept of the posted delivery | the primary's return for cure that carries another delivery | phase one | CX-2 |
+| key | a settlement with the key | the primary's return for cure that carries another delivery | phase one | CX-2 |
 | key | the buyer's accept of the posted delivery | the seller's (other) delivery | both | OS-1's rest and NV-10 |
 | key | the buyer's accept that carries the delivery | the seller's (other) delivery | phase one | OS-1's rest and NV-10 |
 | key | the primary's accept that carries the delivery | the seller's (other) delivery | phase one | OS-1's rest and NV-10 |
@@ -179,6 +193,11 @@ any paying call against the payment address's reclaim on the escrow.
 | key | a settlement with the key | the default (anyone, once due) | both | the "H-2 limit" row; late work (NV-2) |
 | key | a settlement with the key | the reclaim (anyone, from `deliverBy`) | both | the "H-2 limit" row; late work (NV-2) |
 | key | the buyer's accept of the posted delivery | the fallback's takeover (anyone, from `judgeBy`) | both | the late accept, crow#1251; known issue "H-2 limit" |
+| key | the buyer's accept that carries the delivery | a settlement that pays the seller | phase one | two messages both parties signed (the review of crow#1446); `docs/audit/known-issues.md`, TP-1 |
+| key | the buyer's accept that carries the delivery | a settlement that only refunds | phase one | two messages both parties signed (the review of crow#1446); `docs/audit/known-issues.md`, TP-1 |
+| key | a settlement with the key | a settlement that pays the seller | both | two messages both parties signed (the review of crow#1446); `docs/audit/known-issues.md`, TP-1 |
+| key | a settlement with the key | a settlement that only refunds | both | two messages both parties signed (the review of crow#1446); `docs/audit/known-issues.md`, TP-1 |
+| fee | the primary's accept that carries the delivery (fee to the adjudicator) | the seller's cancel (fee back to the buyer) | phase one | CX-1, seen from the fee |
 | fee | an adjudicator's accept (fee to the adjudicator) | the buyer's accept of the posted delivery (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
 | fee | the primary's accept that carries the delivery (fee to the adjudicator) | the buyer's accept of the posted delivery (fee back to the buyer) | phase one | by design: `docs/audit/threat-model.md`, the buyer's row |
 | fee | an adjudicator's reject (fee to the adjudicator) | the buyer's accept of the posted delivery (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
@@ -190,14 +209,23 @@ any paying call against the payment address's reclaim on the escrow.
 | fee | the primary's accept that carries the delivery (fee to the adjudicator) | a settlement that only refunds (fee back to the buyer) | phase one | by design: `docs/audit/threat-model.md`, the buyer's row |
 | fee | an adjudicator's reject (fee to the adjudicator) | a settlement that only refunds (fee back to the buyer) | both | by design: `docs/audit/threat-model.md`, the buyer's row |
 
-Limits of this check [inferred]: it is a property of the model, not of the bytecode. "Valid" means some actor that has
-not halted can sign the call now, or signed it ahead; a decision is never signed ahead in the model. The fee pairs
-after a reject are out, because the fee is paid by then. The design half of crow#1414, a rule that separates paying
-from revealing the key, is not in the model.
+Limits of this check [inferred]:
+
+- **It is a property of the model, not of the bytecode.**
+- **Only pairs valid in the same state are found.** A call that becomes valid in the tick another stops being valid is
+  a deadline split, not an overlap; `AuthorizedMoves` and the boundary tests cover those.
+- **"Valid" means some actor that has not halted can sign the call now, or signed it ahead.** A decision is never
+  signed ahead in the model. So it does not find a pair between two decisions of one adjudicator that a relayer holds,
+  nor a return for cure that was signed and held back ahead of a later decision (`docs/audit/known-issues.md`, CX-3).
+- **A delivery needs its seller live in the model.** On the contract anyone who holds a seller-signed delivery can
+  land it, so the pairs with a delivery or a carried call are open to more actors than a trace shows.
+- **The buyer's accept has no committed-key condition here.** `KeyRelease.tla` has it.
+- **The fee pairs after a reject are out,** because the fee is paid by then.
+- **The design half of crow#1414,** a rule that separates paying from revealing the key, is not in the model.
 
 ```
-formal/check.sh overlap      # the four overlaps configs and the eight broken variants (about 1.5 minutes)
-formal/check.sh Overlap      # the 42 reach witnesses (about 2 minutes)
+formal/check.sh overlap      # the four overlaps configs and the nine broken variants (about 2 minutes)
+formal/check.sh Overlap      # the 49 reach witnesses (about 3 minutes)
 ```
 
 ## Not modelled
