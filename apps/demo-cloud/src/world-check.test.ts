@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inRanges, lostFundings, nextDeadline, printed, type CheckedDeal } from '../scripts/world-check.ts';
+import { inRanges, lostFundings, nextDeadline, printed, serviceFunded, type CheckedDeal } from '../scripts/world-check.ts';
 
 describe('world-check.ts', () => {
   it('reads every block once when a node limits the range, and gives up when it refuses any range', async () => {
@@ -54,5 +54,23 @@ describe('world-check.ts', () => {
   it('takes the deadline a stop meets first: the primary\'s judgeBy for a delivered deal, then fallbackBy', () => {
     const at = (n: string) => ({ deliverBy: 100, judgeBy: 200, fallbackBy: 300 })[n]!;
     expect([nextDeadline('Held', at as never, 50), nextDeadline('Delivered', at as never, 150), nextDeadline('Delivered', at as never, 250), nextDeadline('FallbackJudging', at as never, 150), nextDeadline('Delivered', at as never, 400)]).toEqual(['deliverBy', 'judgeBy', 'fallbackBy', 'fallbackBy', 'fallbackBy']);
+  });
+
+  it('reads the funded deals the service lists, the tagged ones too, each once, also from a node that keeps no tags or ignores the question', async () => {
+    const row = (n: number) => ({ commitmentId: `0x${String(n).repeat(64)}`, escrowState: 'Held' });
+    const node = (answer: (url: URL) => Response): { fetch: typeof fetch; asked: string[] } => {
+      const asked: string[] = [];
+      return { asked, fetch: (async (url: URL) => (asked.push(url.search), answer(url))) as unknown as typeof fetch };
+    };
+    const page = (items: unknown[], nextCursor: string | null = null) => new Response(JSON.stringify({ items, nextCursor }));
+    const tags = node((u) => (u.searchParams.get('tag') === '*' ? (u.searchParams.has('cursor') ? page([row(3)]) : page([row(2)], 'next')) : page([row(1)])));
+    expect((await serviceFunded('https://node.test', tags.fetch)).map((d) => d.commitmentId)).toEqual([row(1), row(2), row(3)].map((d) => d.commitmentId));
+    expect(tags.asked.map((q) => new URLSearchParams(q).get('tag'))).toEqual([null, '*', '*']);
+    const none = node((u) => (u.searchParams.has('tag') ? new Response('{}', { status: 400 }) : page([row(1)])));
+    expect(await serviceFunded('https://node.test', none.fetch)).toEqual([row(1)]);
+    const old = node(() => page([row(1), row(2)]));
+    expect(await serviceFunded('https://node.test', old.fetch)).toEqual([row(1), row(2)]);
+    const down = node((u) => (u.searchParams.has('tag') ? new Response('{}', { status: 503 }) : page([row(1)])));
+    await expect(serviceFunded('https://node.test', down.fetch)).rejects.toThrow(/503 to its list of tagged funded deals/);
   });
 });
