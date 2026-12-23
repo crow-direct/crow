@@ -25,7 +25,11 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         delivery for cure (ADR-0062): the deal goes back to Held with the same attempt, and the seller may deliver
 ///         again until `deliverBy`. Only the primary may cure, and only in Delivered: an escalation publishes the
 ///         primary's seed and fixes the appeal adjudicator's beacon round, so a delivery returned from Escalated
-///         would be redelivered against a panel the seller can already compute (crow#982 red team). Every open stage closes into Released,
+///         would be redelivered against a panel the seller can already compute (crow#982 red team). And only on a
+///         deal whose terms release on the decision and the key (`on_decision_and_key`): where they release on the
+///         decision alone (`on_decision`) a cure is refused for every seller, because a standing delivery has that
+///         rule and one hash per take, so once returned it could never land again. Every open stage closes into
+///         Released,
 ///         Refunded or Settled. Held closes directly by an early accept, a mutual settlement, a reclaim or,
 ///         before any delivery was posted, the seller's cancel (ADR-0073), and an
 ///         accept or a cure that carries the delivery moves a Held deal through Delivered in the same call. A reject or
@@ -35,7 +39,9 @@ import {HoldbackTypes as H} from "./HoldbackTypes.sol";
 ///         **The deciders.** The primary adjudicator decides in Delivered; the fallback adjudicator in FallbackJudging;
 ///         the appeal adjudicator, which in phase one hears escalations only, in Escalated. The first decision that
 ///         accepts or rejects is final. A cure is not a decision on the work: no judge was called, no seed is
-///         revealed and no fee is paid. The cap on returns lives in the acceptance body, which the terms bind by
+///         revealed and no fee is paid. Where a cure is refused (`on_decision`), a defect found before `deliverBy`
+///         ends in a reject, which pays the primary its fee. The cap on returns lives in the acceptance body, which
+///         the terms bind by
 ///         `acceptanceHash` and settlement cannot read, so the deciding adjudicator applies it (ADR-0062 §6); the
 ///         contract counts the returns (`curesOf`). There is no party appeal and no bond.
 ///
