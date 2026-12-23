@@ -68,6 +68,77 @@ describe('a judging that stops after the judges answered', () => {
   });
 });
 
+describe('answers held for more than one piece of work', () => {
+  it('asks no judge again for the first work after a second one stopped too', async () => {
+    let broken = false;
+    const random: RandomSource = (n) => {
+      if (broken) throw new Error('entropy');
+      return systemRandom(n);
+    };
+    const c = counted();
+    const desk = deskOf({ provider: c.provider, random });
+    const a = await accepted(desk);
+    const good = await withWork(a.post, a.terms, a.acceptance, GOOD);
+    const bad = await withWork(a.post, a.terms, a.acceptance, BAD);
+    broken = true;
+    await desk.post(good);
+    await desk.idle();
+    await desk.post(bad);
+    await desk.idle();
+    expect(c.calls()).toBe(6);
+    broken = false;
+    await desk.post(good);
+    await desk.idle();
+    const v = await viewOf(desk, a.id);
+    expect([v.verdicts.map((d) => [d.verdict.attempt, d.verdict.outcome]), c.calls()]).toEqual([[[1, 'accept']], 6]);
+  });
+});
+
+describe('a desk whose world was dropped while it judged', () => {
+  const twoDesks = async (staleRead: boolean) => {
+    const store = memoryVerdictStore();
+    let answer = (): void => undefined;
+    const answered = new Promise<void>((r) => (answer = r));
+    let release = (): void => undefined;
+    const released = new Promise<void>((r) => (release = r));
+    let holdReads = false;
+    let alive = true;
+    const inner = counted();
+    const slow: JudgeProvider = { complete: async (r) => (await answered, inner.provider.complete(r)) };
+    const held = { ...store, get: async (id: `0x${string}`) => {
+      const row = await store.get(id);
+      if (holdReads) await released;
+      return row;
+    } };
+    const old = deskOf({ store: held, provider: slow, alive: () => alive });
+    const a = await accepted(old);
+    const work = await withWork(a.post, a.terms, a.acceptance, GOOD);
+    expect((await old.post(work)).ok).toBe(true);
+    const fresh = deskOf({ store });
+    if (staleRead) holdReads = true;
+    else alive = false;
+    answer();
+    await pause(40);
+    alive = false;
+    expect((await fresh.post(work)).ok).toBe(true);
+    await fresh.idle();
+    const first = (await viewOf(fresh, a.id)).verdicts;
+    release();
+    await old.idle();
+    const second = (await viewOf(fresh, a.id)).verdicts;
+    return { first, second };
+  };
+
+  it.each([
+    ['dropped before its judges answered', false],
+    ['dropped while it read the row again, with a newer verdict already shown', true],
+  ])('%s: it writes nothing, and the verdict a reader saw stays', async (_name, staleRead) => {
+    const { first, second } = await twoDesks(staleRead);
+    expect(first).toHaveLength(1);
+    expect(second.map((d) => [d.verdict.attempt, d.verdict.signature, d.verdict.recordHash])).toEqual(first.map((d) => [d.verdict.attempt, d.verdict.signature, d.verdict.recordHash]));
+  });
+});
+
 describe('a limit check that throws', () => {
   it('refuses the work, gives the count back and uses no attempt', async () => {
     const t = tally();
