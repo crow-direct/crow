@@ -46,6 +46,7 @@ These rules are for the seller as much as for the buyer. A file that breaks one 
   - In the terms, type such a field as a string. Terms that require a number there, such as `"type": "integer"`, cannot be met by a value beyond the bound: the number is refused, and the string fails the type (`schema: /id: expected integer`).
 - **A CSV header that names a column twice.** A check that reads a column whose name appears more than once in the header fails. `unique_key`, `null_rate_max`, `regex_match_rate_min`, `iso8601_date_column` and `reference_row_match_min` print `column <name> appears more than once`. The series checks print `series: the column name appears twice` (`monotonic_column`) or `series N: the column name appears twice` (`passes_through`, N from 1). `reference_row_match_min` also fails when a column of the reference file is named twice there (`reference: column <name> appears more than once`) or in the delivery. Give every column its own name.
 - **A JSON key written twice in one object.** Every check that reads the file as JSON fails: `the delivery repeats a key, so it has more than one reading`.
+- **Inside the bound, a number is read as its nearest 64-bit double,** so about 15 to 17 significant digits are checked. `0.1` and `0.10000000000000001` are one value, `5.0000000000000001` is the integer 5, and `4503599627370497.5` is 4503599627370498. No check refuses such a number. A field whose exact digits matter is a string, with a pattern in the terms.
 
 ## Pattern and work limits
 
