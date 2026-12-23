@@ -27,6 +27,8 @@ html:has(.home) { background: var(--night); }
 /* the last words, the footer under them, and the crow of digits flying behind the name, which the page cuts off */
 .sky { padding: 170px 0 84px; text-align: center; }
 .close-title { color: var(--on-photo); font-size: clamp(36px, 4.4vw, 60px); line-height: 1.06; letter-spacing: var(--track-display); text-wrap: balance; }
+.close-note { margin-top: var(--space-5); font-size: var(--size-small); line-height: 1.5; letter-spacing: var(--track-small); }
+.close-note a { display: inline-flex; align-items: center; min-height: 32px; color: color-mix(in srgb, var(--on-photo) 94%, transparent); text-decoration: none; } .close-note a:hover { color: var(--on-photo); } .close-note a:active { opacity: .6; } .close-note a:focus-visible { outline-color: var(--on-photo); }
 .home .ck-foot { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; margin-top: 0; padding-top: 0; padding-bottom: 0; } .home .ck-foot::before { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); top: 0; height: 1px; background: color-mix(in srgb, var(--on-photo) 16%, transparent); }
 .home .ck-foot-row, .home .ck-foot-bar { justify-content: center; width: 100%; margin: 0; text-align: center; } .home .ck-foot-row { padding-top: 24px; border-top: 0; } .home .ck-foot-bar { padding-top: 10px; } .home .ck-foot-row > .ck-brand { display: none; } .home .ck-foot-nav { justify-content: center; margin-left: 0; }
 .home .ck-foot, .home .ck-foot-nav > a, .home .ck-foot-bar { color: color-mix(in srgb, var(--on-photo) 94%, transparent); text-shadow: 0 0 3px color-mix(in srgb, var(--night) 90%, transparent), 0 0 10px color-mix(in srgb, var(--night) 85%, transparent), 0 0 20px color-mix(in srgb, var(--night) 70%, transparent); } .home .ck-foot-bar span { text-shadow: 0 0 2px var(--night), 0 0 4px var(--night), 0 0 7px var(--night), 0 0 14px color-mix(in srgb, var(--night) 90%, transparent); }
@@ -42,7 +44,7 @@ html:has(.home) { background: var(--night); }
 
 @media (max-width: 700px) {
   .home::before { background: linear-gradient(transparent 42%, color-mix(in srgb, var(--night) 52%, transparent) 56%, color-mix(in srgb, var(--night) 68%, transparent) 64%, var(--night) 82%), url(/img/sky-phone.webp) 0 0 / 100% 80% no-repeat, linear-gradient(var(--sky-high), var(--sky-mid) 40%, var(--sky-low) 58%, var(--night) 80%); } .home .ck-bar-in { padding: 8px 10px; }
-  .sky { padding: 200px 0 72px; } .home .ck-foot-row { padding-top: 18px; }
+  .sky { padding: 200px 0 72px; } .home .ck-foot-row { padding-top: 18px; } .close-note a { min-height: 44px; }
   .ghost { --up: 200px; height: calc(70vw + var(--up)); } .ghost i { top: calc(var(--up) + 41vw); } .ghost .digits, .ghost .ember { left: -30vw; top: calc(var(--up) - 37vw); width: 158vw; }
   .ghost .ember { -webkit-mask-image: url(/img/crow-digits-small.webp); mask-image: url(/img/crow-digits-small.webp); }
 }

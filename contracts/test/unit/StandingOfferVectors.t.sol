@@ -29,6 +29,8 @@ contract StandingOfferVectorsTest is Test {
     bytes32 internal constant TAKE_ID = 0x4524262835512bdbda5594f8533a7245d6ccddfc547bded422d94d28e9c39607;
     bytes32 internal constant TAKE_TERMS_DIGEST = 0xe657a52acfbfe4752c32c4e61aac46962413158de288eb2ebc5166e66083c4eb;
     bytes32 internal constant TAKE_DELIVERY_HASH = 0x74c4715dad3e71dc0e23328e80046d860417a2e6cb339d5c7fea228096769e4a;
+    bytes32 internal constant WORK_TEMPLATE_HASH = 0x7c4fa2568596a1542c6a0af7536e282cf78157ff9c5e13e158e22aa66ec44a8a;
+    bytes32 internal constant WORK_TEMPLATE_DIGEST = 0x6deac5c9687b574f01ac7a157c5e28327bdfd1bf9cf1351710a5b04f08f5fb48;
 
     HoldbackStandingSeller internal ss;
 
@@ -172,5 +174,88 @@ contract StandingOfferVectorsTest is Test {
         vm.prank(address(0xCAFE));
         ss.retire(_signRaw(KEY_PK, RETIRE_DIGEST));
         assertTrue(ss.retired());
+    }
+
+    function _eip712TemplateHash(IS.StandingOffer memory o) internal pure returns (bytes32) {
+        bytes memory timingT =
+            "TimingOffsets(uint64 offerExpiresAt,uint64 fundBy,uint64 deliverBy,uint64 judgeBy,uint64 fallbackBy,uint64 appealWindowSec,uint64 appealDecideSec,uint8 maxSubmissions,uint64 disputeBy,uint64 disputeJudgeSec,uint64 disputeFallbackSec)";
+        bytes memory tokenAmountT = "TokenAmount(string token,uint256 amount)";
+        bytes memory keyTypes =
+            "EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)KeyUnlock(string kind,uint64 round)";
+        bytes memory adjudicationT =
+            "Adjudication(address adjudicator,address fallbackAdjudicator,address appealAdjudicator,string policyId,TokenAmount fee,bytes32 registryHash,bytes32 policyHash)";
+        bytes memory ciphertextT = "Ciphertext(string uri,string sha256,uint64 bytes,string cipher)";
+        bytes memory deliveryT =
+            "StandingDelivery(Ciphertext ciphertext,string plaintextSha256,string plaintextMime,EncryptedKey[] encryptedKeys,uint64 submittedAt)";
+        bytes memory offerT =
+            "StandingOffer(address rules,uint64 expiresAt,string offerId,string schemaVersion,string clubId,bytes32 rulebookHash,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,TimingOffsets timing,Remedy remedy,StandingDelivery[] delivery)";
+        bytes32 tokenHash = keccak256(bytes(vm.toLowercase(vm.toString(o.token))));
+        bytes32 deliveryTypeHash = keccak256(bytes.concat(deliveryT, ciphertextT, keyTypes));
+        bytes32[] memory deliveries = new bytes32[](o.delivery.length);
+        for (uint256 i; i < deliveries.length; ++i) {
+            IS.StandingDelivery memory d = o.delivery[i];
+            deliveries[i] = keccak256(
+                abi.encode(
+                    deliveryTypeHash,
+                    d.ciphertextHash,
+                    d.plaintextSha256Hash,
+                    d.plaintextMimeHash,
+                    d.encryptedKeysHash,
+                    d.submittedAt
+                )
+            );
+        }
+        bytes32 adjudication = keccak256(
+            abi.encode(
+                keccak256(bytes.concat(adjudicationT, tokenAmountT)),
+                o.adjudicator,
+                o.fallbackAdjudicator,
+                o.appealAdjudicator,
+                o.policyIdHash,
+                keccak256(abi.encode(keccak256(tokenAmountT), tokenHash, o.fee)),
+                o.registryHash,
+                o.policyHash
+            )
+        );
+        bytes memory head = abi.encode(
+            keccak256(
+                bytes.concat(
+                    offerT,
+                    adjudicationT,
+                    ciphertextT,
+                    keyTypes,
+                    "Remedy(string onReject)",
+                    deliveryT,
+                    timingT,
+                    tokenAmountT
+                )
+            ),
+            o.rules,
+            o.expiresAt,
+            o.offerIdHash,
+            o.schemaVersionHash,
+            o.clubIdHash,
+            o.rulebookHash,
+            o.sellerPayoutAddress
+        );
+        bytes memory tail = abi.encode(
+            o.deliverableHash,
+            o.acceptanceHash,
+            keccak256(abi.encode(keccak256(tokenAmountT), tokenHash, o.price)),
+            adjudication,
+            keccak256(abi.encode(keccak256(timingT), o.timing)),
+            o.remedyHash,
+            keccak256(abi.encodePacked(deliveries))
+        );
+        return keccak256(bytes.concat(head, tail));
+    }
+
+    function test_templateHash_withNoStandingDelivery_isTheEip712HashOfAnEmptyList() public view {
+        IS.StandingOffer memory o = _offer();
+        assertEq(_eip712TemplateHash(o), TEMPLATE_HASH, "the test's own EIP-712 hash is core's for the pinned template");
+        o.delivery = new IS.StandingDelivery[](0);
+        assertEq(_eip712TemplateHash(o), WORK_TEMPLATE_HASH, "and viem's for the same template with no delivery");
+        assertEq(ss.templateHash(o), WORK_TEMPLATE_HASH, "the contract hashes an empty delivery list as EIP-712 does");
+        assertEq(_sellerDigest(WORK_TEMPLATE_HASH), WORK_TEMPLATE_DIGEST, "the digest the key signs for it");
     }
 }

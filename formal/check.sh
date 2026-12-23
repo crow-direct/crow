@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Model-check the commitment state machine (docs/neutrality.md "How neutrality is tested"), in both profiles of
-# formal/Holdback.tla: full (what SimChain runs) and phase one (what the contracts run).
+# formal/Holdback.tla: full (what SimChain runs) and phase one (what the contracts run). And what a seller's
+# standing-offer contract takes its key to have signed, formal/StandingSeller.tla (the standing/ configs).
 #
 # Exits 0 iff
-#   - every formal/full/*.cfg and formal/phase-one/*.cfg passes (TLC finds no violation),
+#   - every formal/full/*.cfg, formal/phase-one/*.cfg and formal/standing/*.cfg passes (TLC finds no violation),
 #   - every formal/broken/<profile>/*.cfg fails, with TLC output matching the "\* expect:" line in that config,
 #     so each property is shown to bite, and
-#   - every witness in formal/reach.list is reached (TLC violates "this state is never reached"), so no config
+#   - every witness in formal/reach.list and formal/standing/reach/ is reached (TLC violates "this state is never reached"), so no config
 #     passes for want of behaviour.
 # Prints distinct states, depth and wall time per config. Logs go to reports/formal/ (gitignored).
 #
@@ -21,6 +22,7 @@
 #   formal/check.sh live-        the liveness configs of both profiles (tens of minutes: run it in the background)
 #   formal/check.sh phase-one/   everything of the phase-one profile; full/ likewise
 #   formal/check.sh reach/       the reach witnesses alone
+#   formal/check.sh standing     the seller's standing-offer contract, formal/StandingSeller.tla (the standing/ configs)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -106,13 +108,15 @@ run() { # name cfg mode(pass|bites|reached) [expect]
   selected "$name" || return 0
   ran=$((ran + 1))
   local log="$logs/${name//\//-}.log"
+  local spec=Holdback.tla
+  case "$name" in standing/*|broken/standing/*) spec=StandingSeller.tla ;; esac
   local meta="$logs/states/${name//\//-}"
   rm -rf "$meta"
   local start end rc
   start="$(date +%s)"
   set +e
   "$JAVA" -XX:+UseParallelGC -Xss16m -cp "$jar" tlc2.TLC -deadlock -workers auto -cleanup \
-    -metadir "$meta" -config "$cfg" "$here/Holdback.tla" >"$log" 2>&1
+    -metadir "$meta" -config "$cfg" "$here/$spec" >"$log" 2>&1
   rc=$?
   set -e
   end="$(date +%s)"
@@ -146,8 +150,9 @@ named() { # cfg -> its name: the path under formal/, without .cfg
   printf '%s' "${name%.cfg}"
 }
 
-for cfg in "$here"/full/*.cfg "$here"/phase-one/*.cfg; do run "$(named "$cfg")" "$cfg" pass; done
-for cfg in "$here"/broken/full/*.cfg "$here"/broken/phase-one/*.cfg; do run "$(named "$cfg")" "$cfg" bites; done
+for cfg in "$here"/full/*.cfg "$here"/phase-one/*.cfg "$here"/standing/*.cfg; do run "$(named "$cfg")" "$cfg" pass; done
+for cfg in "$here"/broken/full/*.cfg "$here"/broken/phase-one/*.cfg "$here"/broken/standing/*.cfg; do run "$(named "$cfg")" "$cfg" bites; done
+for cfg in "$here"/standing/reach/*.cfg; do run "$(named "$cfg")" "$cfg" reached "Invariant $(basename "$cfg" .cfg) is violated"; done
 
 # Reach witnesses: one generated config each, in formal/.reach/.
 while read -r profile addresses halted witness _; do

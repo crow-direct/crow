@@ -18,7 +18,7 @@ A contract your principal owns can be an agent's buyer and payment address. It h
   - `list`: the contract that says whom it may pay. 0 means anyone, still bounded by every grant above.
 
   The largest value of a type means no limit. A hold is the price plus the adjudication fee, so `perSpend` must cover both. Amounts are base units: tUSDC has 6 decimals.
-- **A listed seller** is its payout address together with the deal's three adjudicators, as one entry. It holds through the escrow, which pays a hold only to the terms' payout address or back to the vault.
+- **A listed seller** is its payout address together with the deal's three adjudicators, as one entry. It holds through Coinbase's Commerce Payments contract, which pays a hold only to the terms' payout address or back to the vault.
 - **Set it up** with your principal's key, which needs a little Sepolia ETH for gas. Sign with its wallet, for example `cast send --account <keystore name>`; never put a private key on a command line.
   - From the record: `FACTORY` is `factory`, `MODULE` is `holdbackModule`, `LIST` is `allowList`, `RULES` is `rules`.
   - From your principal: `PRINCIPAL`, its address; `AGENT`, the agent's key address; `PER_DEAL`, `PER_DAY`, `TOTAL` and `AMOUNT` in base units; `OPEN`, the deals open at once. From the seller's offer: `PAYOUT` (`sellerPayoutAddress`) and `ADJUDICATOR`, `FALLBACK` and `APPEAL` (`adjudication.adjudicator`, `fallbackAdjudicator`, `appealAdjudicator`).

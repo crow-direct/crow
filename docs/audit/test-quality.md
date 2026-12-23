@@ -2,6 +2,32 @@
 
 How Crow measures whether the contract tests reach every line of `contracts/src/` (gate VG-8 of the contract refinement plan) and whether they catch small wrong changes to it (gate VG-7). Task T-352 built the two tools on 2026-11-11 and ran them first on `main`. Package R10 ran them on the phase-one lane, `contracts-audit-ready`, at `c629d06` on 2026-11-12, before the freeze.
 
+## Summary: the review of 2026-12-22, on `main`
+
+This section is a dated record. It measures `main` at `e562f1c4`: the tag's five files, unchanged, and the seller's standing-offer contract, which no earlier run covered. Numbers are measured unless a label says otherwise. The machine ran several other jobs at the time, so wall times are long and are not a benchmark.
+
+- **Mutation, the seller contract: 48 mutants, 47 killed, 1 survivor closed by a new test.****
+  - The list is `contracts/scripts/mutants-standing-seller.json`: every condition of `isValidSignature`, both writes, every field of the template hash, the take's terms, the deadline sums, the standing delivery, the rebuilt rules digest and the two domain strings. Each mutant applies exactly once [measured: `--check`].
+  - The survivor, S034, replaced the hash of an empty delivery list with zero (`HoldbackStandingSeller.sol:135`). It was a test gap, not an equivalent mutant: every test signed the hash the contract itself computed, so none noticed a template that a wallet would hash differently. `test_templateHash_withNoStandingDelivery_isTheEip712HashOfAnEmptyList` (`contracts/test/unit/StandingOfferVectors.t.sol`) now kills it [measured: rerun with `--only S034`].
+  - The run used the tool's fast build and the seller contract's own suites (93 tests at the baseline), chosen through `FOUNDRY_MATCH_PATH`. It had no second pass on the full build, so the tool report's sentence about that pass does not apply to it. Wall time: 1 h 48 min, with another mutation run on the machine.
+  - The tool's unfiltered fast build stopped at its baseline on `main` before this review: `test_gas_deployment` (`StandingSellerGas.t.sol`) asserts a gas cap the fast build exceeds [measured on the next contracts' branch; inferred for `main`, where the filtered run left that file out]. `contracts/scripts/scratch.mjs` now leaves that test out of the fast build.
+- **Mutation, the other files: not run again.** `HoldbackRules.sol`, `HoldbackTypes.sol` and `DrandQuicknetBeacon.sol` are byte-identical to the tag `contracts-phase-one-2`. The R10 run below stands for the first two files at the freeze; the lane's fixes after it (T-527, T-528, T-529) have unit tests and no mutants of their own [inferred from the list: `mutants-lane.json` has no entry for the beacon probe, the pairing gas or the refused dispute fields]. That is a gap for the next run, not a finding.
+- **Coverage: not run again.** The seller contract's line and branch coverage is not measured [not measured]. Its mutation result is the stronger evidence that its guards are tested.
+- **Static analysis: nothing new.** Slither 0.11.6 gives 66 results and Aderyn 0.6.8 gives 1 High class and 6 Low classes on the seven files; every instance in the two new files is triaged in [`functions.md`](functions.md), and none is a defect.
+- **Campaigns:** four seeds of `RulesInvariants` (102,400 calls per invariant) and the fuzz suites at 10,000 runs pass ([`invariants.md`](invariants.md)).
+- **Symbolic tests:** 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks did not finish in the time the review had ([`formal.md`](formal.md)).
+- **The review's tests:** 24 tests in `contracts/test/attack/Review*.t.sol`, all passing: 16 on the seller contract (four of them `test_issue_...`, open limits) and 8 on the beacon's use and on signatures [measured: `forge test --match-path 'test/attack/Review*.t.sol'`].
+
+Commands, from the repository root unless a line says otherwise:
+
+```bash
+node contracts/scripts/mutate.mjs --list contracts/scripts/mutants-standing-seller.json --check
+```
+
+```bash
+FOUNDRY_THREADS=2 FOUNDRY_MATCH_PATH='test/{unit/StandingSeller,unit/StandingOfferVectors,attack/StandingSeller,attack/ReviewStandingSeller*,fuzz/StandingSellerNoAdmin.fuzz,crosscheck/Erc1271*}.t.sol' node contracts/scripts/mutate.mjs --list contracts/scripts/mutants-standing-seller.json --no-full --timeout-min 45
+```
+
 ## Summary: the pre-freeze run (R10)
 
 The R10 run measured the lane at `c629d06cf1edbec91bb89de891210dd26035a93d`: `contracts/src/` as at that commit, the tests as at that commit plus this task's gap tests. The freeze commit `0180a39` has the same runtime code (below), so every figure here holds for it. Its `contracts/src` equals that of the tag `contracts-phase-one-1` and of the deployment record's `commit` [measured: `git diff --stat` between each pair prints nothing, 2026-11-13]. Numbers are measured unless a label says otherwise.
