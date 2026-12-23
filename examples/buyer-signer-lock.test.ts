@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,7 +44,7 @@ const ended = (c: ChildProcess): Promise<{ code: number | null; err: string }> =
 const appears = async (file: string): Promise<void> => {
   for (const end = Date.now() + 60_000; !existsSync(file); await new Promise((tick) => setTimeout(tick, 2))) if (Date.now() > end) throw new Error(`${file} never appeared`);
 };
-const gone = (): number => spawnSync(process.execPath, ['-e', '']).pid!;
+const OLD_MS = 31_000;
 const left = (store: string): string[] => readdirSync(store).filter((f) => f.includes('.lock') || f.endsWith('.tmp'));
 const set = (k: { store: string; address: string }, key: string): void => void updateKeys(k.store, k.address, (s: J) => void (s.scope = { ...s.scope, [key]: 1 }));
 
@@ -57,36 +57,42 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
     expect(left(k.store)).toEqual([]);
   });
 
-  it('a lock whose process no longer runs is taken over: one written by hand, and one a run killed inside its update left', async () => {
+  it('a lock a run killed inside its update left keeps a second run out while it is young, and is taken over once it is 30 s old', async () => {
     const k = await keys();
-    writeFileSync(k.lock, JSON.stringify({ pid: gone(), at: Date.now(), token: 'theirs' }));
-    set(k, 'after-dead');
-    expect(k.record().scope).toEqual({ 'after-dead': 1 });
-    expect(left(k.store)).toEqual([]);
-
     const holder = child('hold', k, 'killed');
     const exit = ended(holder);
     await appears(join(k.store, 'in-killed'));
     holder.kill('SIGKILL');
     await exit;
-    expect(JSON.parse(readFileSync(k.lock, 'utf8')).pid).toBe(holder.pid);
-    set(k, 'after-kill');
-    expect(k.record().scope).toEqual({ 'after-dead': 1, 'after-kill': 1 });
+    const lock = JSON.parse(readFileSync(k.lock, 'utf8'));
+    expect(lock.pid).toBe(holder.pid);
+    const second = ended(child('once', k, 'second'));
+    await new Promise((tick) => setTimeout(tick, 1_500));
+    expect(existsSync(join(k.store, 'done-second')), 'the second run waits while the lock is young').toBe(false);
+    expect(k.record().scope).toBeUndefined();
+    writeFileSync(k.lock, JSON.stringify({ ...lock, at: lock.at - OLD_MS }));
+    expect(await second).toEqual({ code: 0, err: '' });
+    expect(k.record().scope).toEqual({ second: 1 });
     expect(left(k.store)).toEqual([]);
   }, 60_000);
 
-  it('a lock older than 30 s is taken over though its process runs; one a second younger is not', async () => {
+  it('a lock older than 30 s is taken over, with readable content or none; one a second younger is not', async () => {
     const k = await keys();
-    writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - 31_000, token: 'old' }));
+    writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - OLD_MS, token: 'old' }));
     set(k, 'after-old');
     expect(k.record().scope).toEqual({ 'after-old': 1 });
+    expect(left(k.store)).toEqual([]);
+
+    writeFileSync(k.lock, '');
+    utimesSync(k.lock, new Date(Date.now() - OLD_MS), new Date(Date.now() - OLD_MS));
+    set(k, 'after-empty');
     expect(left(k.store)).toEqual([]);
 
     writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - 28_500, token: 'nearly' }));
     const started = Date.now();
     set(k, 'after-nearly');
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
-    expect(k.record().scope).toEqual({ 'after-old': 1, 'after-nearly': 1 });
+    expect(k.record().scope).toEqual({ 'after-old': 1, 'after-empty': 1, 'after-nearly': 1 });
     expect(left(k.store)).toEqual([]);
   }, 60_000);
 
@@ -109,11 +115,10 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
 
   it.each([[2, 200], [4, 300]])('%i processes meet one stale lock, %i times: every time every update lands and no lock is left', async (processes, rounds) => {
     const k = await keys();
-    const dead = gone();
     const tags = ['a', 'b', 'c', 'd'].slice(0, processes);
     const runs = tags.map((tag) => ended(child('rounds', k, tag, rounds)));
     for (let r = 0; r < rounds; r++) {
-      writeFileSync(k.lock, JSON.stringify({ pid: dead, at: Date.now(), token: `stale-${r}` }));
+      writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - OLD_MS, token: `stale-${r}` }));
       writeFileSync(join(k.store, `go-${r}`), '');
       await Promise.all(tags.map((tag) => appears(join(k.store, `done-${tag}-${r}`))));
       const scope = k.record().scope;
@@ -134,12 +139,12 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
     set(k, 'no-lock');
     expect(left(k.store)).toEqual([]);
 
-    writeFileSync(k.lock, JSON.stringify({ pid: gone(), at: Date.now(), token: 'stale' }));
+    writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - OLD_MS, token: 'stale' }));
     aged(31_000);
     set(k, 'old-break');
     expect(left(k.store)).toEqual([]);
 
-    writeFileSync(k.lock, JSON.stringify({ pid: gone(), at: Date.now(), token: 'stale' }));
+    writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - OLD_MS, token: 'stale' }));
     aged(28_500);
     const started = Date.now();
     set(k, 'fresh-break');
