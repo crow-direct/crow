@@ -35,22 +35,22 @@ describe('audit-b json: numbers a double cannot hold', () => {
     expect(one({ type: 'json_schema', schema: { uniqueItems: true } }, '[1,1.0,1e0]').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: const does not accept a different integer (9007199254740992 for 9007199254740993)', () => {
+  it('const does not accept a different integer (9007199254740992 for 9007199254740993)', () => {
     const schema = JSON.parse('{"const":9007199254740993}') as unknown;
     expect(one({ type: 'json_schema', schema }, '9007199254740992').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: enum does not accept a different 19-digit id', () => {
+  it('enum does not accept a different 19-digit id', () => {
     const schema = JSON.parse('{"properties":{"id":{"enum":[1234567890123456789]}}}') as unknown;
     expect(one({ type: 'json_schema', schema }, '{"id":1234567890123456700}').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: maximum does not accept a number one above it', () => {
+  it('maximum does not accept a number one above it', () => {
     const schema = JSON.parse('{"maximum":9007199254740992}') as unknown;
     expect(one({ type: 'json_schema', schema }, '9007199254740993').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: unique_key does not call two different 19-digit ids a duplicate', () => {
+  it('unique_key does not call two different 19-digit ids a duplicate', () => {
     const out = one({ type: 'unique_key', columns: ['id'] }, '[{"id":1234567890123456789},{"id":1234567890123456790}]');
     expect(out.detail ?? '').not.toMatch(/duplicate/);
   });
@@ -60,7 +60,7 @@ describe('audit-b json: numbers a double cannot hold', () => {
     expect(out.detail ?? '').not.toMatch(/not unique/);
   });
 
-  it.fails('open VJ-14: reference_row_match_min does not match a row whose 19-digit key differs from the reference', () => {
+  it('reference_row_match_min does not match a row whose 19-digit key differs from the reference', () => {
     const [check, references] = referenceCheck('[{"id":1234567890123456789,"v":"x"}]', 'id');
     expect(one(check, '[{"id":1234567890123456700,"v":"x"}]', 'application/json', references).passed).toBe(false);
   });
@@ -84,20 +84,20 @@ describe('audit-b csv: a column name that appears twice', () => {
     expect(one({ type: 'passes_through', series: [{ column: 'id' }], waypoints: [[1]], tolerance: 0 }, 'id,id\n1,9\n', 'text/csv')).toMatchObject({ passed: false, detail: 'series 1: the column name appears twice' });
   });
 
-  it.fails('open VJ-14: regex_match_rate_min does not pass on the first of two columns with one name', () => {
+  it('regex_match_rate_min does not pass on the first of two columns with one name', () => {
     expect(one({ type: 'regex_match_rate_min', column: 'email', pattern: '[a-z]+@[a-z]+\\.com', minBps: 10_000 }, TWICE, 'text/csv').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: unique_key does not pass on the first of two columns with one name', () => {
+  it('unique_key does not pass on the first of two columns with one name', () => {
     expect(one({ type: 'unique_key', columns: ['id'] }, 'id,id\n1,7\n2,7\n', 'text/csv').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: null_rate_max and iso8601_date_column do not pass on the first of two columns with one name', () => {
+  it('null_rate_max and iso8601_date_column do not pass on the first of two columns with one name', () => {
     expect(one({ type: 'null_rate_max', column: 'd', maxBps: 0 }, 'd,d\n2024-01-02,\n', 'text/csv').passed).toBe(false);
     expect(one({ type: 'iso8601_date_column', column: 'd' }, 'd,d\n2024-01-02,tomorrow\n', 'text/csv').passed).toBe(false);
   });
 
-  it.fails('open VJ-14: reference_row_match_min does not pass on the first of two key columns with one name', () => {
+  it('reference_row_match_min does not pass on the first of two key columns with one name', () => {
     const [check, references] = referenceCheck('k,v\n1,x\n', 'k');
     expect(one(check, 'k,v,k,v\n1,x,2,y\n', 'text/csv', references).passed).toBe(false);
   });
