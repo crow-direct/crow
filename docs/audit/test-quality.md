@@ -15,7 +15,7 @@ This section is a dated record. It measures `main` at `e562f1c4`: the tag's five
 - **Coverage: not run again.** The seller contract's line and branch coverage is not measured [not measured]. Its mutation result is the stronger evidence that its guards are tested.
 - **Static analysis: nothing new.** Slither 0.11.6 gives 66 results and Aderyn 0.6.8 gives 1 High class and 6 Low classes on the seven files; every instance in the two new files is triaged in [`functions.md`](functions.md), and none is a defect.
 - **Campaigns:** four seeds of `RulesInvariants` (102,400 calls per invariant) and the fuzz suites at 10,000 runs pass ([`invariants.md`](invariants.md)).
-- **Symbolic tests:** 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks did not finish in the time the review had ([`formal.md`](formal.md)).
+- **Symbolic tests:** 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks timed out: the search of every path finished with no counterexample, and the solver did not settle every query within 120 s each ([`formal.md`](formal.md)).
 - **The review's tests:** 24 tests in `contracts/test/attack/Review*.t.sol`, all passing: 16 on the seller contract (four of them `test_issue_...`, open limits) and 8 on the beacon's use and on signatures [measured: `forge test --match-path 'test/attack/Review*.t.sol'`].
 
 Commands, from the repository root unless a line says otherwise:
