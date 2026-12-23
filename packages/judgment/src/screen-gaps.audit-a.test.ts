@@ -12,7 +12,7 @@ import { fakeProvider } from './providers/fake.js';
 import { screen } from './screen.js';
 import type { JudgmentCheck } from './terms.js';
 
-const DEFAULT: PolicyVersions = { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR_3.appealHash, aggregationVersion: 'agg-7' };
+const DEFAULT: PolicyVersions = { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR_3.appealHash, aggregationVersion: 'agg-10' };
 const SEATS: PanelSeat[] = [
   { judgeId: 'claude-a', provider: 'anthropic', family: 'claude', model: 'claude-opus-5-5-20260601' },
   { judgeId: 'gpt-a', provider: 'openai-compatible', family: 'gpt', model: 'gpt-7-2026-05-01' },

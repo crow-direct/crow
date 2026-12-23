@@ -11,11 +11,11 @@ T-357, ADR-0031 SC-5b (Rafa, 2026-11-11: "Yes, keep it"). Tidewater misses deliv
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=357 |
 | Prefix | error. (the system must refuse a step; invariants hold) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x668e…df00 |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xdA8a…b934 |
 | Seller | tidewater-seller 0x76bD…5d77 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x7c3b…998d · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xdc86…ebfb · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xa4a9…Dd70 · fallback bench-b 0x3EE6…724c · appeal bench-c 0x8560…7A78 |
 | Operators | op-1 · op-2 |
 
@@ -33,7 +33,7 @@ T-357, ADR-0031 SC-5b (Rafa, 2026-11-11: "Yes, keep it"). Tidewater misses deliv
 
 Refusals:
 
-- Step 5 mutual_settle (carries the unposted delivery of fixtures/data/dataset-cleaning/customers.clean.csv, names fixtures/data/dataset-cleaning/customers.clean.row-drop.csv): invalid_terms: the carried delivery does not hash to the signed deliveryHash 0xa38a6eac05b1689d4d84af9479a5242a96b9065cacc2979308055b669ea9404b; it hashes to 0x7eaa3002c7c21332f20586dca08781f27102b655a723cab3ecfb5c16e8623b09
+- Step 5 mutual_settle (carries the unposted delivery of fixtures/data/dataset-cleaning/customers.clean.csv, names fixtures/data/dataset-cleaning/customers.clean.row-drop.csv): invalid_terms: the carried delivery does not hash to the signed deliveryHash 0x864a4c879a74129008674f7c8706533c71e180b2794a7a5bdc8c3f0a26c6db8b; it hashes to 0xcd9068728fbd42c0a307a2a521c7a5b109a14d440af38bc1aec7558f5e187a8f
 
 ## Balances (tUSD)
 
@@ -49,7 +49,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–5. Chain head 0x033f…53fa. Replay of 5 SimChain submissions from genesis matches the settlement state.
+- Events 0–5. Chain head 0x4d71…bc94. Replay of 5 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 4 (rcpt-0001–rcpt-0004). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 2 (rcpt-0005–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 

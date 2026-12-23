@@ -1,8 +1,9 @@
 # @settlement sim @judges recorded @mode guaranteed_on_decision @seed 61
 name: panel-disagreement-escalates
 description: >-
-  Bench A's panel splits: gpt-b passes, gpt-a fails and qwen-a abstains (authored recordings for gpt-a and
-  qwen-a, re-seated under agg-3 and again for schemaVersion 0.7, when the panel moved to two GPT seats), so there
+  Bench A's panel splits: gpt-b passes, qwen-a fails and claude-b abstains (authored recordings for qwen-a and
+  claude-b, re-seated under agg-3, for schemaVersion 0.7 and for each later policy hash; when the default moved
+  to agg-10 the panel drew three families and qwen-a took gpt-a's fail), so there
   is no supermajority and Bench A escalates to Bench C. Bench C draws its own panel of five judges
   from three families under the appeal template, seeded from the beacon round after the escalation, and
   its judges, recorded under appeal/, all pass: Bench C accepts and Tidewater is paid. Promoted from

@@ -54,7 +54,7 @@ Each is a place where a defect would give a signed decision the terms do not sup
 1. **The order of keep, publish and sign** in `decideTask` and in the desk's `#keep`, under crashes and store failures ([`model/`](model/README.md)). The cure path, `#cure` in `service.ts`, does not keep that order, and the models leave it out (VJ-22).
 2. **The coded checks as parsers:** `checks/csv.ts`, `checks/json-schema.ts`, `checks/table.ts`, `checks/safe-regex.ts`. A reading the buyer's own parser would not share is a wrong accept. Two findings are of this kind: VJ-3 and VJ-14.
 3. **The prompt's data position** and the two files every screen shares, `hidden.ts` and `normalize.ts`. The hidden list has gaps that pass a required check (VJ-11).
-4. **Aggregation,** current and kept: a deal can bind any kept version. The default policy binds agg-7, where a seat that goes silent can turn an escalation into an accept (VJ-19).
+4. **Aggregation,** current and kept: a deal can bind any kept version. The default policy binds agg-10 since the change that fixes VJ-19; the review read it when it bound agg-7, where a seat that goes silent can turn an escalation into an accept.
 5. **What `verifySignedVerdict` and the checker do not check** (VJ-16).
 6. **Policy binding:** `policy.ts`, `kept-policies.json`, and that a deal bound to one version is never judged under another.
 

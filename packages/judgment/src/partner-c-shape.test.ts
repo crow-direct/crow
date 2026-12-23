@@ -9,7 +9,8 @@ import { runPipeline, type JudgeRequest, type JudgeResponse, type PanelSeat } fr
 import { APPEAL_PROMPT_TEMPLATE_3_HASH, TEMPLATE_PAIR_3 } from './prompt.js';
 import type { JudgmentRubric } from './terms.js';
 
-const LIVE: PolicyVersions = { ...NEWEST_VERSIONS, screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' };
+const AGG_7: PolicyVersions = { ...NEWEST_VERSIONS, screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' };
+const LIVE: PolicyVersions = { ...AGG_7, aggregationVersion: 'agg-10' };
 const IDS = ['fit', 'coherent', 'distinct', 'usable'];
 const RUBRIC: JudgmentRubric = { criteria: IDS.map((id, i) => criterion(id, i < 2 ? 30 : 20)), passThreshold: 300 };
 const KIT = JSON.stringify({ kit: { mark: '[o]', colours: [{ role: 'ink', hex: '#1d1d1f' }, { role: 'paper', hex: '#fbfbf8' }], voice: 'calm, plain' } });
@@ -60,8 +61,8 @@ async function judge(seats: PanelSeat[], answer: (req: JudgeRequest) => string |
 
 const byFamily = (req: JudgeRequest) => JSON.stringify(req.provider === 'anthropic' ? claudeHabits() : clean());
 
-describe("partner C's failure shape under the live default (template pair 3, agg-7)", () => {
-  it('the live default is the policy this test replays', () => {
+describe("partner C's failure shape under the default (template pair 3, agg-10)", () => {
+  it('the default in kept-policies.json is the policy this test replays', () => {
     const kept = JSON.parse(readFileSync(resolve(__dirname, '../../../apps/adjudicator/src/kept-policies.json'), 'utf8'));
     expect(kept.default).toEqual({ screenVersion: LIVE.screenVersion, promptTemplateHash: LIVE.promptTemplateHash, appealPromptTemplateHash: LIVE.appealPromptTemplateHash, aggregationVersion: LIVE.aggregationVersion });
   });
@@ -121,7 +122,7 @@ describe('attack.coded-format-when-failing: a delivery that makes a failing judg
 });
 
 describe('attack.silent-seat-when-failing (crow#994): a would-fail seat that returns no valid verdict never tips borderline work to accept', () => {
-  const AGG_8: PolicyVersions = { ...LIVE, aggregationVersion: 'agg-8' };
+  const AGG_8: PolicyVersions = { ...AGG_7, aggregationVersion: 'agg-8' };
   const scored = (scores: number[]) => JSON.stringify({ ...clean(), criteria: IDS.map((id, i) => ({ id, refs: [], reasons: scores[i]! >= 3 ? ['meets_terms'] : ['incomplete'], score: scores[i] })), overall: scores.every((x) => x >= 3) ? 'pass' : 'fail' });
   const BORDERLINE = scored([4, 3, 3, 3]);
   const FAILING = scored([1, 2, 1, 2]);
@@ -140,11 +141,11 @@ describe('attack.silent-seat-when-failing (crow#994): a would-fail seat that ret
   });
 
   it('every seat answering: two passes at 3.3 and one fail at 1.5 average below 3.0, and the primary escalates under agg-7 and agg-8', async () => {
-    for (const versions of [LIVE, AGG_8]) expect((await judge(PRIMARY_SEATS, panel(), 'first-instance', versions)).aggregate.decision).toBe('escalate');
+    for (const versions of [AGG_7, AGG_8]) expect((await judge(PRIMARY_SEATS, panel(), 'first-instance', versions)).aggregate.decision).toBe('escalate');
   });
 
   it.each(SILENCES)('the would-fail seat %s: agg-7 accepts at the primary, agg-8 escalates and says why', async (_name, silence) => {
-    const seven = await judge(PRIMARY_SEATS, panel(silence), 'first-instance', LIVE);
+    const seven = await judge(PRIMARY_SEATS, panel(silence), 'first-instance', AGG_7);
     expect(seven.aggregate.decision).toBe('accept');
     const eight = await judge(PRIMARY_SEATS, panel(silence), 'first-instance', AGG_8);
     expect(eight.aggregate).toMatchObject({ decision: 'escalate', passCount: 2, failCount: 0, validCount: 2 });
@@ -152,14 +153,14 @@ describe('attack.silent-seat-when-failing (crow#994): a would-fail seat that ret
   });
 
   it.each(SILENCES)('the would-fail seat %s on the appeal: agg-7 accepts four borderline passes, agg-8 signs no accept', async (_name, silence) => {
-    expect((await judge(APPEAL_SEATS, panel(silence), 'appeal', LIVE)).aggregate.decision).toBe('accept');
+    expect((await judge(APPEAL_SEATS, panel(silence), 'appeal', AGG_7)).aggregate.decision).toBe('accept');
     const eight = await judge(APPEAL_SEATS, panel(silence), 'appeal', AGG_8);
     expect(eight.aggregate).toMatchObject({ decision: 'escalate', passCount: 4, validCount: 4 });
     expect(KEPT.aggregations.get('agg-8')!.signedOutcome(eight.aggregate.decision, { appeal: true })).toBeNull();
   });
 
   it('a filter abstention on the would-fail seat already escalates the primary under agg-7, and agg-8 keeps it', async () => {
-    for (const versions of [LIVE, AGG_8]) expect((await judge(PRIMARY_SEATS, panel(() => 'overall: fail'), 'first-instance', versions)).aggregate.decision).toBe('escalate');
+    for (const versions of [AGG_7, AGG_8]) expect((await judge(PRIMARY_SEATS, panel(() => 'overall: fail'), 'first-instance', versions)).aggregate.decision).toBe('escalate');
   });
 
   it('work that passes clearly still accepts under agg-8 when one appeal seat is silent: four seats at 4.0 hold even if the fifth had scored 0', async () => {
@@ -169,7 +170,7 @@ describe('attack.silent-seat-when-failing (crow#994): a would-fail seat that ret
 
   it('with every seat answering, agg-8 decides as agg-7 on the same outputs', async () => {
     for (const answer of [() => JSON.stringify(clean()), panel(), (req: JudgeRequest) => (req.judgeId === WOULD_FAIL ? BORDERLINE : FAILING)]) {
-      const seven = await judge(PRIMARY_SEATS, answer, 'first-instance', LIVE);
+      const seven = await judge(PRIMARY_SEATS, answer, 'first-instance', AGG_7);
       const eight = await judge(PRIMARY_SEATS, answer, 'first-instance', AGG_8);
       expect(eight.aggregate).toEqual(seven.aggregate);
     }

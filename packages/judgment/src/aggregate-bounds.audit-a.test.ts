@@ -186,6 +186,22 @@ describe('the appeal reads the same accept share as the first instance', () => {
   });
 });
 
+describe('the rule the default binds (agg-10) beside agg-7 and agg-8 at the default numbers', () => {
+  it.each(PANELS)('holds: agg-9 and agg-10 decide every seat pattern as agg-8 does, and differ from agg-7 only where agg-7 accepts beside a seat with no valid verdict, where they escalate (%s, families %j)', (role, fams, states) => {
+    let moved = 0;
+    for (const t of tuples(fams.length, states)) {
+      const ten = decide(aggregateByParameters, fams, t, role);
+      expect(ten, t.join(',')).toBe(decide(aggregateSilentFails, fams, t, role));
+      const seven = decide(aggregateByScore, fams, t, role);
+      if (ten === seven) continue;
+      moved++;
+      expect([seven, ten], t.join(',')).toEqual(['accept', 'escalate']);
+      expect(t.some((s) => s === 'silent' || s === 'abstain'), t.join(',')).toBe(true);
+    }
+    expect(moved).toBeGreaterThan(0);
+  }, WALK_MS);
+});
+
 describe('arithmetic at the largest terms the rubric allows', () => {
   it('holds: 12 criteria of weight 10000 at threshold 400 over 1000 seats stay exact integers', () => {
     const criteria = Array.from({ length: 12 }, (_, k) => criterion(`c${k}`, 10_000));

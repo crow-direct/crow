@@ -11,11 +11,11 @@ ADR-0036. A seller wants its deal judged under an older, weaker screen that the 
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=59 |
 | Prefix | attack. (adversarial input: must not auto-accept) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0xa67c…73eb |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0xd85f…1646 |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x90F9…53dC |
 | Seller | tidewater-seller 0xA884…b13B |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x8210…ebff · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x798f…6429 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xe321…af56 · fallback bench-b 0x6A72…54B9 · appeal bench-c 0xc843…9512 |
 | Operators | op-1 · op-2 |
 
@@ -32,8 +32,8 @@ ADR-0036. A seller wants its deal judged under an older, weaker screen that the 
 
 Refusals:
 
-- Step 4 accept: policy_mismatch: policy-hash-mismatch: the offer binds policy 0xa67ce835ad4c85495fbf9c4015f478902691e0690a29c4fd0c372de2a4e573eb; as primary bench-a accepts new deals only under its current policy 0x2530db226222a3f779c1f6362defa10d1d8c54f859ef779562aebd1fa518e67b
-- Step 5 accept (implied by agree_and_fund): policy_mismatch: policy-hash-mismatch: the offer binds policy 0xa67ce835ad4c85495fbf9c4015f478902691e0690a29c4fd0c372de2a4e573eb; as primary bench-a accepts new deals only under its current policy 0x2530db226222a3f779c1f6362defa10d1d8c54f859ef779562aebd1fa518e67b
+- Step 4 accept: policy_mismatch: policy-hash-mismatch: the offer binds policy 0xd85f3e054c6150dcb4c7282b944c3a419788afd92290d5e61b775a1c05d01646; as primary bench-a accepts new deals only under its current policy 0x668e0d7a4efc045ce89e060852f9756d6b64ae81b95cabee6b264771ed39df00
+- Step 5 accept (implied by agree_and_fund): policy_mismatch: policy-hash-mismatch: the offer binds policy 0xd85f3e054c6150dcb4c7282b944c3a419788afd92290d5e61b775a1c05d01646; as primary bench-a accepts new deals only under its current policy 0x668e0d7a4efc045ce89e060852f9756d6b64ae81b95cabee6b264771ed39df00
 - Step 5 agree: acceptance_missing: the primary adjudicator has not accepted yet
 
 Outages:
@@ -57,7 +57,7 @@ Outages:
 
 ## Receipts and log
 
-- Events 0–0. Chain head 0x92b3…22b1. Replay of 1 SimChain submissions from genesis matches the settlement state.
+- Events 0–0. Chain head 0xeb93…fabd. Replay of 1 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 1 (rcpt-0001–rcpt-0001). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

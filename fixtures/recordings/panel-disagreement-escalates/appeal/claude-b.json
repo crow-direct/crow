@@ -7,7 +7,7 @@
   "family": "claude",
   "model": "placeholder-claude-b-20260601",
   "promptTemplateHash": "0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc",
-  "inputHash": "0x1d25e1c659bd4aa2ad883c484813dc683e2167998ba39b6b4b2b1dc14c7cfcb2",
+  "inputHash": "0x8e4c5240222d5ab05d46c90756818158fa213a4027ba1eaf3490af54cb284610",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {
