@@ -4636,8 +4636,7 @@ async function openDeals(store, options = {}, finished = () => true) {
 	sweep(store);
 	for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f)).sort()) {
 		const saved = JSON.parse(readFileSync(join(store, name), "utf8"));
-		const approved = saved.approval?.commitmentId === saved.commitmentId && Date.now() < Date.parse(saved.approval?.expiresAt ?? "");
-		if (!saved.commitmentId || saved.closed || !(saved.paid || saved.pending || saved.checked && approved)) continue;
+		if (!saved.commitmentId || !canFinish(saved)) continue;
 		const outcome = readWatched(store, saved.address, saved.commitmentId).outcome;
 		if (!outcome || !finished(saved.commitmentId, outcome)) open.push(new BuyerSigner(store, saved, options));
 	}
@@ -4671,7 +4670,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_GIVE_UP_MS, nap, runs, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_GIVE_UP_MS, nap, runs, canFinish, ended, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4823,6 +4822,8 @@ var init_buyer_signer = __esmMin((() => {
 			return e.code === "EPERM";
 		}
 	};
+	canFinish = (s, id = s.commitmentId) => id !== void 0 && !s.closed && (s.paid !== void 0 || s.pending !== void 0 || s.approval?.commitmentId === id && Date.now() < Date.parse(s.approval.expiresAt));
+	ended = (a) => `the approval ended at ${a.expiresAt}, the earlier of fundBy and one hour after you approved`;
 	onDisk = (store, address) => JSON.parse(readFileSync(join(store, `${address}.json`), "utf8"));
 	sellerDiffers = (got, want) => `seller is ${shown(got)}, not the expected ${shown(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
 	BuyerSigner = class {
@@ -5585,9 +5586,8 @@ var init_buyer_signer = __esmMin((() => {
 		async finishable(commitmentId) {
 			const id = commitmentId.toLowerCase();
 			const abandoned = "you abandoned it with this key. To buy this work, ask the seller for a new offer";
-			if (this.#saved.closed) return abandoned;
 			const a = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
-			if (!a) return "no approval of it is saved: run its approve line to approve it";
+			if (!a || !canFinish(this.#saved, id)) return this.#saved.closed ? abandoned : a ? ended(a) : "no approval of it is saved: run its approve line to approve it";
 			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
 			if (!shownOffer || jcsHash(shownOffer) !== a.offerHash) return "the saved approval names another offer than the one shown";
 			if (a.feeCap !== shownOffer.fees.total.amount || BigInt(a.feeCap) > BigInt(a.budget)) return `the offer costs ${shownOffer.fees.total.amount} base units, and the approval allows ${a.feeCap} within ${a.budget}`;
@@ -5595,7 +5595,7 @@ var init_buyer_signer = __esmMin((() => {
 			const { agent } = await this.#connect();
 			const now = await agent.settlementNow();
 			const fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
-			if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return `the approval ended at ${a.expiresAt}, the earlier of fundBy and one hour after you approved`;
+			if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return ended(a);
 			const state = await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState));
 			if (state !== "AcceptedByAdjudicator") return `the deal is ${stateName(state)}, not open for funding`;
 			try {
