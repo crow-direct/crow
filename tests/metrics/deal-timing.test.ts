@@ -176,7 +176,7 @@ describe('deal-timing with tagged deals', () => {
   });
 
   it('says so when the tagged list could not be read', () => {
-    expect(build(new Set(), false).gaps).toContain('The node lists tagged deals and that list could not be read, so a tagged deal in the window is counted here with the others.');
+    expect(build(new Set(), false).gaps).toContain('The tagged deals could not be read (discovery, or the list of tagged deals, did not answer), so a tagged deal in the window is counted here with the others.');
   });
 
   it('reads the tagged deals page by page, only from a node that lists tags, and refuses a row with no tag', async () => {
@@ -193,5 +193,20 @@ describe('deal-timing with tagged deals', () => {
     expect(await readTaggedDeals(sources, 'https://one.test', { tags })).toEqual({ ids: new Set([id(2), id(3)]), read: true });
     expect(await readTaggedDeals(sources, 'https://old.test', { tags })).toEqual({ ids: new Set(), read: false });
     expect(await readTaggedDeals(sources, 'https://down.test', { tags })).toEqual({ ids: new Set(), read: false });
+  });
+
+  it('when discovery could not be read, asks the node anyway: tagged rows are left out, and rows with no tag mean the tags are unknown', async () => {
+    const pages: Record<string, unknown> = {
+      'https://new.test/v1/commitments?tag=*&limit=200': { items: [{ commitmentId: id(2), tag: 'gameplay' }], nextCursor: null },
+      'https://none.test/v1/commitments?tag=*&limit=200': { items: [], nextCursor: null },
+      'https://old.test/v1/commitments?tag=*&limit=200': { items: [{ commitmentId: id(1) }, { commitmentId: id(2) }], nextCursor: null },
+    };
+    const sources = new Sources({ fetchImpl: async (url: string) => new Response(JSON.stringify(pages[String(url)] ?? {})) });
+    expect(await readTaggedDeals(sources, 'https://new.test', null)).toEqual({ ids: new Set([id(2)]), read: true });
+    expect(await readTaggedDeals(sources, 'https://none.test', null)).toEqual({ ids: new Set(), read: true });
+    const unknown = await readTaggedDeals(sources, 'https://old.test', null);
+    expect(unknown).toEqual({ ids: new Set(), read: false });
+    expect(build(unknown.ids, unknown.read).gaps).toContain('The tagged deals could not be read (discovery, or the list of tagged deals, did not answer), so a tagged deal in the window is counted here with the others.');
+    expect((await readTaggedDeals(sources, 'https://down.test', null)).read).toBe(false);
   });
 });
