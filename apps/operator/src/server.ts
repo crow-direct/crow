@@ -62,6 +62,7 @@ import { tokenRefusal, type AcceptedToken } from './token.js';
 import { amountText, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
 import { firstStored, MAX_REGISTRATION_BYTES, register, RegistrationError, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
+import { parseTag, TAG_HEADER, type DealTags } from './tags.js';
 import { readerOf, type Reader } from './read-auth.js';
 import { deliveryIn } from './delivery-reader.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
@@ -165,6 +166,7 @@ export interface OperatorOptions {
   chainLagSec?: () => number | null;
   feedback?: FeedbackOptions;
   dealKeys?: (commitmentId: Hex32) => Promise<readonly DealKey[]>;
+  tags?: DealTags;
   dropResponses?: boolean;
   now?: () => number;
 }
@@ -572,6 +574,55 @@ export class Operator {
     return ctx.req.socket.remoteAddress ?? 'unknown';
   }
 
+  private sentTag(ctx: Ctx): string | undefined {
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    if (sent === undefined) return undefined;
+    const tags = this.o.tags ?? fail('invalid_terms', `this node keeps no deal tags, so it takes no ${TAG_HEADER} header; a node that does lists "tags" in /.well-known/holdback.json`, { field: TAG_HEADER });
+    if (typeof sent !== 'string') return fail('invalid_terms', `send one ${TAG_HEADER} header`, { field: TAG_HEADER });
+    const tag = parseTag(sent, tags!.labels);
+    if (typeof tag === 'string') fail('invalid_terms', tag, { field: TAG_HEADER });
+    return sent;
+  }
+
+  private tagOf(id: string | undefined): { tag?: string } {
+    const tag = isHex32(id) ? this.o.tags?.of(id) : undefined;
+    return tag ? { tag } : {};
+  }
+
+  private tagHeader(id: string | undefined): Record<string, string> {
+    const { tag } = this.tagOf(id);
+    return tag ? { [TAG_HEADER.toLowerCase()]: tag } : {};
+  }
+
+  private async tagRefusal(id: Hex32, tag: string | undefined): Promise<'posted' | null> {
+    const tags = this.o.tags;
+    if (!tags) return null;
+    if ((await this.o.settlement.state(id, { balances: false })) !== null) {
+      const has = tags.of(id);
+      if (tag !== undefined && tag !== has) fail('invalid_terms', `commitment ${id} was first posted ${has ? `with the tag ${has}` : 'with no tag'}; the first post of a deal sets its tag, and nothing changes it later`, { field: TAG_HEADER });
+      return 'posted';
+    }
+    const other = tag === undefined ? undefined : tags.dealOf(tag);
+    if (other && other !== id) fail('invalid_terms', `${tag} already names commitment ${other}; one tag reference names one deal, so choose a new reference`, { field: TAG_HEADER });
+    return null;
+  }
+
+  private async firstPost(op: Operation, tag: string | undefined, run: () => Promise<StoredResponse>): Promise<StoredResponse> {
+    const tags = this.o.tags;
+    if (!tags || (op.kind !== 'offer' && op.kind !== 'hold')) return run();
+    const id = op.commitment.id;
+    return tags.firstPost(id, async () => {
+      if ((await this.tagRefusal(id, tag)) === 'posted') return run();
+      if (tag === undefined) await tags.unset(id);
+      else await tags.set(id, tag);
+      try {
+        return await run();
+      } finally {
+        if (tag !== undefined && (await this.o.settlement.state(id, { balances: false }).catch(() => undefined)) === null) await tags.unset(id).catch(() => undefined);
+      }
+    });
+  }
+
   private async noticesFor(about: NoticeSubject): Promise<{ notices?: string[] }> {
     const n = this.o.notices ? await this.o.notices(about) : [];
     return n.length ? { notices: [...n] } : {};
@@ -651,9 +702,10 @@ export class Operator {
     if (method !== 'GET') fail('not_found', `no route ${method} ${path}`);
     this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
     if (s.length === 2 && s[1] === 'events') return this.stream(ctx);
+    if (s[1] === 'commitments') this.sentTag(ctx);
     const body = await this.read(ctx);
     const link = s[1] === 'commitments' && s.length === 3 ? { link: `</v1/commitments/${s[2]}/terms>; rel="terms"` } : {};
-    return this.send(ctx, this.ok(body, link));
+    return this.send(ctx, this.ok(body, { ...link, ...(s[1] === 'commitments' ? this.tagHeader(s[2]) : {}) }));
   }
 
   private async write(ctx: Ctx): Promise<void> {
@@ -663,8 +715,11 @@ export class Operator {
     if (!known) this.throttle(client, budget);
     const s = ctx.segments;
     const raw = await this.countedIfRefused(known, client, budget, () => this.body(ctx, s.join('/') === 'v1/adjudicators' ? MAX_REGISTRATION_BYTES : MAX_BODY_BYTES));
-    if (known && this.replayed(ctx, raw)) return;
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const posted = sent !== undefined && (s.join('/') === 'v1/commitments' || s.join('/') === 'v1/holds') ? { tag: sent, body: raw } : raw;
+    if (known && this.replayed(ctx, posted)) return;
     if (known) this.throttle(client, budget);
+    const tag = this.sentTag(ctx);
     const dryRun = validateOnly(ctx.url.searchParams);
     if (s.join('/') === 'v1/faucet') {
       if (dryRun) fail('invalid_terms', 'the faucet has no dry run', { field: 'validateOnly' });
@@ -695,14 +750,15 @@ export class Operator {
     if (refused) fail(refused.type, refused.detail);
     if (dryRun) {
       await this.refuseUnstoredDelivery(op);
+      if (op.kind === 'offer' || op.kind === 'hold') await this.tagRefusal(op.commitment.id, tag);
       return this.send(ctx, await this.dryRun(op));
     }
-    return this.idempotent(ctx, raw, async (idempotencyKey) => {
+    return this.idempotent(ctx, posted, async (idempotencyKey) => {
       await this.refuseUnstoredDelivery(op);
       await this.chargeFee(op);
       const notices = await this.turnNoticesFor(op);
       const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op };
-      const r = await this.withinQuota(subject, () => this.relay(ctx, op, notices));
+      const r = await this.withinQuota(subject, () => this.firstPost(op, tag, () => this.relay(ctx, op, notices)));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
     }, undefined, commitmentIdOf(op));
@@ -973,7 +1029,8 @@ export class Operator {
     const event = last!.events.at(-1);
     const receipt = event ? await this.receiptFor(event) : undefined;
     const notices = [...before, ...((await this.noticesFor({ kind: 'write', op })).notices ?? [])];
-    return this.ok({ ...wholeSeconds(last!.state), ...(receipt ? { receipt } : {}), ...(notices.length ? { notices } : {}) });
+    const id = commitmentIdOf(op);
+    return this.ok({ ...wholeSeconds(last!.state), ...this.tagOf(id), ...(receipt ? { receipt } : {}), ...(notices.length ? { notices } : {}) }, this.tagHeader(id));
   }
 
   private async dryRun(op: Operation): Promise<StoredResponse> {
@@ -1357,7 +1414,7 @@ export class Operator {
       if (!entry) fail('not_found', `no commitment ${id}`);
       if (s.length === 3) {
         const state = (await this.o.settlement.state(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
-        return { ...wholeSeconds(state), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
+        return { ...wholeSeconds(state), ...this.tagOf(id), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
       }
       const terms = (await this.prepareContext().commitment(id as Hex32))!;
       const reader = hidesBodies(terms) ? await this.readerFor(ctx, terms) : ({ kind: 'party' } as const);
@@ -1441,7 +1498,7 @@ export class Operator {
       if (rows.length > limit) break;
     }
     const page = rows.slice(0, limit);
-    return { items: page.map((r) => wholeSeconds(r.view)), nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.seq) : null };
+    return { items: page.map((r) => ({ ...wholeSeconds(r.view), ...this.tagOf(r.view.commitmentId) })), nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.seq) : null };
   }
 
   private async discovery(): Promise<Record<string, unknown>> {
@@ -1464,6 +1521,7 @@ export class Operator {
       ...(this.desk ? { feedback: this.desk.discovery() } : {}),
       ...(this.o.registry.defaultAdjudicators ? { defaultAdjudicators: { ...this.o.registry.defaultAdjudicators } } : {}),
       ...(this.o.token ? { token: { ...this.o.token } } : {}),
+      ...(this.o.tags ? { tags: { header: TAG_HEADER, labels: [...this.o.tags.labels] } } : {}),
       ...(this.o.demo ? { demo: await this.o.demo() } : {}),
       ...(this.o.verdicts ? { signedVerdicts: await this.o.verdicts.discovery() } : {}),
       ...(this.o.notes ? { notes: [...this.o.notes] } : {}),
