@@ -1,3 +1,4 @@
+import { ed25519 } from '@noble/curves/ed25519';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { sha256, utf8 } from '../_helpers.js';
@@ -16,6 +17,18 @@ const referenceCheck = (reference: string, keyColumn: string): [Record<string, u
 };
 const unread = { passed: false, detail: NUMBER_TOO_LARGE };
 const MAX = Number.MAX_SAFE_INTEGER;
+
+const key = ed25519.utils.randomPrivateKey();
+const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(ed25519.getPublicKey(key))]);
+const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+const signature = (jsonEquals?: string) => ({
+  type: 'signature_valid',
+  alg: 'ed25519',
+  publicKey: { pointer: '/key', format: 'spki-base64', spkiSha256: sha256(spki) },
+  message: { pointer: '/msg', encoding: 'utf8', ...(jsonEquals === undefined ? {} : { jsonEquals }) },
+  signature: { pointer: '/sig', encoding: 'base64', format: 'raw' },
+});
+const signedDelivery = (text: string, rest: string) => `{"key":"${b64(spki)}","msg":${JSON.stringify(text)},"sig":"${b64(ed25519.sign(utf8(text), key))}",${rest}}`;
 
 describe('VJ-14: a JSON number beyond the safe integer range is not read', () => {
   it('const does not accept a different integer (9007199254740992 for 9007199254740993)', () => {
@@ -42,7 +55,19 @@ describe('VJ-14: a JSON number beyond the safe integer range is not read', () =>
   it('reference_row_match_min does not match a row whose 19-digit key differs from the reference', () => {
     const [check, references] = referenceCheck('[{"id":1234567890123456789,"v":"x"}]', 'id');
     expect(one(check, '[{"id":1234567890123456700,"v":"x"}]', 'application/json', references)).toMatchObject(unread);
-    expect(one(check, '[{"id":"1234567890123456700","v":"x"}]', 'application/json', references)).toMatchObject({ passed: false, detail: `reference: ${NUMBER_TOO_LARGE}` });
+    expect(one(check, '[{"id":"1234567890123456700","v":"x"}]', 'application/json', references)).toMatchObject({ passed: false, detail: 'reference: the reference file holds a number too large to read exactly' });
+  });
+
+  it('names the reference file when the reference file holds the number, and the delivery when the delivery does', () => {
+    const delivered = '[{"id":"1","v":"x"}]';
+    const [large, withLarge] = referenceCheck('[{"id":"1","v":"x","meta":{"ns":1734825600000000000}}]', 'id');
+    expect(one(large, delivered, 'application/json', withLarge)).toEqual({ checkId: 'c', required: true, passed: false, detail: 'reference: the reference file holds a number too large to read exactly' });
+    const [both, withBoth] = referenceCheck('[{"id":1234567890123456789,"v":"y","v":"x"}]', 'id');
+    expect(one(both, delivered, 'application/json', withBoth)).toMatchObject({ passed: false, detail: expect.stringMatching(/^reference: the .+ repeats a key/) as unknown });
+    const [sound, withSound] = referenceCheck(delivered, 'id');
+    expect(one(sound, '[{"id":"1","v":"x","n":1234567890123456789}]', 'application/json', withSound).detail).toBe(NUMBER_TOO_LARGE);
+    expect(one(sound, '[{"id":"1","v":"y","v":"x"}]', 'application/json', withSound).detail).toBe(REPEATED_KEY);
+    expect(one(sound, delivered, 'application/json', withSound)).toMatchObject({ passed: true, detail: 'reference match 1/1' });
   });
 
   it.each([
@@ -54,6 +79,14 @@ describe('VJ-14: a JSON number beyond the safe integer range is not read', () =>
     ['an exponent beyond every double', '1e999', '{"type":"number"}'],
   ])('a schema does not accept such a number written with %s', (_name, text, schema) => {
     expect(one({ type: 'json_schema', schema: JSON.parse(schema) as unknown }, text)).toMatchObject(unread);
+  });
+
+  it('cannot meet terms that type a 64-bit id as a number: the number is refused and the string fails the type', () => {
+    const typed = (type: string) => ({ type: 'json_schema', schema: { type: 'object', required: ['id'], properties: { id: { type } } } });
+    expect(one(typed('integer'), '{"id":1234567890123456789}')).toMatchObject(unread);
+    expect(one(typed('integer'), '{"id":"1234567890123456789"}')).toMatchObject({ passed: false, detail: 'schema: /id: expected integer' });
+    expect(one(typed('number'), '{"id":"1234567890123456789"}')).toMatchObject({ passed: false, detail: 'schema: /id: expected number' });
+    expect(one(typed('string'), '{"id":"1234567890123456789"}')).toEqual({ checkId: 'c', required: true, passed: true });
   });
 
   it('regex_match_rate_min does not match the rounded digits of a different number', () => {
@@ -94,6 +127,46 @@ describe('VJ-14: a JSON number beyond the safe integer range is not read', () =>
   it('names a repeated key first when a delivery has both faults', () => {
     expect(one({ type: 'unique_key', columns: ['a'] }, '[{"a":9007199254740993,"a":1}]').detail).toBe(REPEATED_KEY);
     expect(one({ type: 'json_schema', schema: {} }, '{"a":1,"a":9007199254740993}').detail).toBe(REPEATED_KEY);
+  });
+});
+
+describe('VJ-14: signature_valid with jsonEquals compares no rounded number', () => {
+  const ROUNDED = signedDelivery('{"order":9007199254740993}', '"manifest":{"order":9007199254740992}');
+
+  it('does not accept a signed 9007199254740993 for the 9007199254740992 the delivery holds', () => {
+    expect(one(signature('/manifest'), ROUNDED)).toMatchObject(unread);
+  });
+
+  it('refuses the number wherever the delivery holds it', () => {
+    expect(one(signature('/manifest'), signedDelivery('{"order":1}', '"manifest":{"order":1},"trace":[{"ns":1734825600000000000}]'))).toMatchObject(unread);
+  });
+
+  it('names the signed text when only the signed text holds the number', () => {
+    const asString = signedDelivery('{"order":9007199254740993}', '"manifest":{"order":"9007199254740993"}');
+    expect(one(signature('/manifest'), asString)).toMatchObject({ passed: false, detail: 'message: holds a number too large to read exactly' });
+    expect(one(signature('/manifest'), signedDelivery('[1e999]', '"manifest":[1]'))).toMatchObject({ passed: false, detail: 'message: holds a number too large to read exactly' });
+  });
+
+  it('passes the same number sent as a string on both sides', () => {
+    expect(one(signature('/manifest'), signedDelivery('{"order":"9007199254740993"}', '"manifest":{"order":"9007199254740993"}'))).toEqual({ checkId: 'c', required: true, passed: true });
+    expect(one(signature('/manifest'), signedDelivery('{"order":"9007199254740993"}', '"manifest":{"order":"9007199254740992"}'))).toMatchObject({ passed: false, detail: 'message: differs from the value at jsonEquals' });
+  });
+
+  it('reads numbers inside the range as before, the largest safe integer and a respelled decimal included', () => {
+    const inside = signedDelivery('{"order":9007199254740991,"lat":52.50,"low":-9007199254740991}', '"manifest":{"low":-9007199254740991.0,"lat":5.25e1,"order":9007199254740991}');
+    expect(one(signature('/manifest'), inside)).toEqual({ checkId: 'c', required: true, passed: true });
+    expect(one(signature('/manifest'), signedDelivery('{"order":2}', '"manifest":{"order":3}'))).toMatchObject({ passed: false, detail: 'message: differs from the value at jsonEquals' });
+  });
+
+  it('reads signature_valid without jsonEquals as before: it parses no signed text and compares no number', () => {
+    expect(one(signature(), ROUNDED)).toEqual({ checkId: 'c', required: true, passed: true });
+    expect(one(signature(), signedDelivery('[1e999]', '"trace":[{"ns":1734825600000000000}]'))).toEqual({ checkId: 'c', required: true, passed: true });
+  });
+
+  it('names a repeated key first, then the number, then the steps of the signature', () => {
+    expect(one(signature('/manifest'), signedDelivery('{"order":1}', '"manifest":{"order":1},"a":9007199254740993,"a":1')).detail).toBe(REPEATED_KEY);
+    expect(one(signature('/absent'), ROUNDED).detail).toBe(NUMBER_TOO_LARGE);
+    expect(one({ ...signature('/manifest'), publicKey: { pointer: '/absent', format: 'spki-base64', spkiSha256: sha256(spki) } }, ROUNDED).detail).toBe(NUMBER_TOO_LARGE);
   });
 });
 
@@ -154,6 +227,28 @@ describe('VJ-14: a JSON delivery inside the safe range reads exactly as before',
         expect(one({ type: 'json_schema', schema: { const: parsed } }, text)).toEqual({ checkId: 'c', required: true, passed: true });
       }),
       { seed: 14, numRuns: 1000 },
+    );
+  });
+
+  it('signature_valid with jsonEquals passes every signed value inside the range, as before (property)', () => {
+    fc.assert(
+      fc.property(inside, (value) => {
+        const text = JSON.stringify(value);
+        expect(one(signature('/manifest'), signedDelivery(text, `"manifest":${text}`))).toEqual({ checkId: 'c', required: true, passed: true });
+      }),
+      { seed: 14, numRuns: 200 },
+    );
+  });
+
+  it('signature_valid with jsonEquals refuses every signed value once it holds one number outside the range (property)', () => {
+    fc.assert(
+      fc.property(inside, outside, (value, literal) => {
+        const text = `[${literal},${JSON.stringify(value)}]`;
+        expect(one(signature('/manifest'), signedDelivery(text, `"manifest":${text}`))).toMatchObject(unread);
+        expect(one(signature('/manifest'), signedDelivery(text, '"manifest":"as a string"'))).toMatchObject({ passed: false, detail: 'message: holds a number too large to read exactly' });
+        expect(one(signature(), signedDelivery(text, `"manifest":${text}`))).toEqual({ checkId: 'c', required: true, passed: true });
+      }),
+      { seed: 14, numRuns: 200 },
     );
   });
 

@@ -16,9 +16,16 @@ type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
 export type ParsedDelivery = { ok: true; value: unknown } | { ok: false; repeated?: true; tooLarge?: true };
 
+export type JsonFile = 'delivery' | 'reference file';
+export interface Readings {
+  json: () => ParsedDelivery;
+  exact: () => ParsedDelivery;
+}
+
 export const REPEATED_KEY = 'the delivery repeats a key, so it has more than one reading';
-export const NUMBER_TOO_LARGE = 'the delivery holds a number too large to read exactly';
-export const unread = (parsed: { repeated?: true; tooLarge?: true }, otherwise: string): string => (parsed.repeated ? REPEATED_KEY : parsed.tooLarge ? NUMBER_TOO_LARGE : otherwise);
+const numberTooLarge = (file: JsonFile) => `the ${file} holds a number too large to read exactly`;
+export const NUMBER_TOO_LARGE = numberTooLarge('delivery');
+export const unread = (parsed: { repeated?: true; tooLarge?: true }, otherwise: string, file: JsonFile = 'delivery'): string => (parsed.repeated ? REPEATED_KEY : parsed.tooLarge ? numberTooLarge(file) : otherwise);
 
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
@@ -124,10 +131,23 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 const fail = (detail: string): SignatureOutcome => ({ passed: false, detail });
 
-export function evaluateSignatureValid(check: SignatureCheck, delivered: string | (() => ParsedDelivery), budget: StepBudget): SignatureOutcome {
+const readingsOf = (text: string): Readings => ({ json: () => jsonDelivery(text), exact: () => exactNumbers(jsonDelivery(text)) });
+
+function signedJson(message: Uint8Array): ParsedDelivery {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
+  } catch {
+    return { ok: false };
+  }
+  return exactNumbers({ ok: true, value });
+}
+
+export function evaluateSignatureValid(check: SignatureCheck, delivered: string | Readings, budget: StepBudget): SignatureOutcome {
   const invalid = validateSignatureCheck(check);
   if (invalid) return fail(`check invalid: ${invalid}`);
-  const parsed = typeof delivered === 'string' ? jsonDelivery(delivered) : delivered();
+  const readings = typeof delivered === 'string' ? readingsOf(delivered) : delivered;
+  const parsed = check.message.jsonEquals === undefined ? readings.json() : readings.exact();
   if (!parsed.ok) return fail(unread(parsed, 'not a JSON document'));
   const document = parsed.value;
 
@@ -170,14 +190,10 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
   if (!verifySignature(check.alg, spki, message, signature, format)) return fail('signature does not verify');
 
   if (check.message.jsonEquals !== undefined) {
-    let signed: unknown;
-    try {
-      signed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
-    } catch {
-      return fail('message: not JSON');
-    }
+    const signed = signedJson(message);
+    if (!signed.ok) return fail(signed.tooLarge ? 'message: holds a number too large to read exactly' : 'message: not JSON');
     const named = resolve(document, check.message.jsonEquals);
-    if (!named || !jsonEqual(signed, named.value, budget)) return fail('message: differs from the value at jsonEquals');
+    if (!named || !jsonEqual(signed.value, named.value, budget)) return fail('message: differs from the value at jsonEquals');
   }
   return { passed: true };
 }

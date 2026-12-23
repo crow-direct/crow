@@ -270,7 +270,7 @@ function readReference(sha: string, bytes: Uint8Array, mime: MimeType, budget: S
     return err('reference is not valid UTF-8');
   }
   if (hasUnexplainedTagChars(text)) return err('reference contains Unicode tag characters');
-  const rr = toTable(text, mime, budget);
+  const rr = toTable(text, mime, budget, 'reference file');
   return rr.ok ? ok(indexed(rr.value, budget)) : err(`reference: ${rr.error}`);
 }
 
@@ -290,7 +290,7 @@ function evaluate(check: JudgmentCheck, prepared: Prepared, run: Run): Outcome {
     const e = prepared.schema!(doc.value, budget);
     return e === undefined ? pass() : fail(`schema: ${e}`);
   }
-  if (check.type === 'signature_valid') return evaluateSignatureValid(check, run.json, budget);
+  if (check.type === 'signature_valid') return evaluateSignatureValid(check, run, budget);
   if (check.type === 'passes_through') return evaluatePassesThrough(check, run, budget);
   if (check.type === 'monotonic_column') return evaluateMonotonicColumn(check, run, budget);
   if (check.type === 'equal_lengths') return evaluateEqualLengths(check, run, budget);
