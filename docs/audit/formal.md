@@ -64,5 +64,6 @@ FOUNDRY_PROFILE=symbolic halmos --forge-build-out out-symbolic --solver-timeout-
 - **The bytecode of the escrow**, relied on unchanged; the invariant campaigns run the real one.
 - **The drand verifier**, by a solver. The review re-derived its constants, and the tests run nine real rounds.
 - **Messages signed and held back.** The model signs an accept, a settlement or a cancel ahead, never a decision, so it does not find a held-back return for cure ahead of a later decision ([`known-issues.md`](known-issues.md), CX-3). A test shows that one.
+- **The release rule.** The model has no variable for `on_decision` against `on_decision_and_key`, so it returns any posted delivery for cure. The contract refuses a cure where the terms name `on_decision` (STD-1); every behaviour of the contract is still a behaviour of the model, and tests show the refusal.
 - **Sequences of two or more calls, symbolically.** The single-call checks start from any stored state; the invariant campaigns run random sequences.
 - **Liveness of the bytecode.** That every funded deal ends is a property of the model.

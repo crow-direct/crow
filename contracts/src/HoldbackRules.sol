@@ -303,7 +303,8 @@ contract HoldbackRules is EIP712, IHoldbackRules {
     function _requireCure(H.Terms calldata t, H.Decision calldata m) internal view {
         if (block.timestamp >= t.timing.deliverBy) revert DeadlinePassed();
         if (
-            m.expiresAt > t.timing.deliverBy || m.seed != bytes32(0) || m.appealGroundHash != H.EMPTY_HASH
+            t.releaseHash == H.RELEASE_ON_DECISION || m.expiresAt > t.timing.deliverBy || m.seed != bytes32(0)
+                || m.appealGroundHash != H.EMPTY_HASH
                 || m.beaconSourceHash != H.EMPTY_HASH || m.beaconRound != 0 || m.beaconValue != bytes32(0)
                 || m.beaconSignature.length != 0 || m.encryptedKeysHash != H.EMPTY_HASH || bytes(m.keyScheme).length != 0
         ) revert InvalidMessage();

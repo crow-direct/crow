@@ -72,54 +72,28 @@ contract ReviewStandingSellerTest is StandingSellerBase {
         return false;
     }
 
-    function test_issue_std1_aCureOfAStandingDelivery_leavesTheTakeToTheKeyOrTheReclaim() public {
+    function test_std1_aCureOfAStandingDelivery_isRefused_andTheTakeGoesOn() public {
         IS.StandingOffer memory o = _offer();
         bytes memory sig = _offerSig(o, KEY_PK);
         IS.Fill memory f = _fill(1);
         (H.Terms memory t, bytes32 id) = _take(o, sig, f);
         H.Delivery memory d = _standingDelivery(o);
         bytes memory blob = _blob(STANDING_DELIVERY, o, sig, f);
-        uint256 buyerBefore = usdc.balanceOf(buyer);
+        bytes32 dh = hx.delivery(id, d);
 
         rules.deliver(t, d, blob);
-        rules.decide(t, _cure(t, id), _noDelivery(), "");
-        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held), "returned for cure");
-        assertEq(
-            ss.isValidSignature(rules.typedDataHash(hx.delivery(id, d)), blob),
-            YES,
-            "the seller contract still says yes"
-        );
+        H.Decision memory cure = _cure(t, id);
+        vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
+        rules.decide(t, cure, _noDelivery(), "");
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Delivered), "the take stays Delivered");
+        assertFalse(rules.returnedOf(id, dh), "the standing delivery is not marked returned");
+        assertEq(rules.curesOf(id), 0, "no cure is counted");
+        assertEq(ss.isValidSignature(rules.typedDataHash(dh), blob), YES, "the seller contract still says yes");
 
-        vm.expectRevert(IHoldbackRules.DeliveryReturned.selector);
-        rules.deliver(t, d, blob);
-
-        H.Decision memory acc = _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT);
-        acc.deliveryHash = hx.delivery(id, d);
-        acc = _signDecision(t, id, acc, adjudicator, ADJ_PK);
-        vm.expectRevert(IHoldbackRules.DeliveryReturned.selector);
-        rules.decide(t, acc, d, blob);
-
-        H.Cancel memory c = H.Cancel({
-            reasonCode: keccak256("cannot cure"),
-            nonce: keccak256("cancel"),
-            expiresAt: uint64(block.timestamp) + 10 minutes,
-            signature: ""
-        });
-        c.signature = _sign(KEY_PK, hx.cancel(id, t.seller, c));
-        vm.expectRevert(IHoldbackRules.DeliveryPosted.selector);
-        rules.cancel(t, c);
-
-        H.EarlyAccept memory e = _early(t, id, BUYER_PK);
-        vm.expectRevert(IHoldbackRules.BadKeyProof.selector);
-        rules.earlyAccept(t, e, d, "", _buyerKey());
-
-        vm.expectRevert(IHoldbackRules.TooEarly.selector);
-        rules.reclaim(t);
-        vm.warp(t.timing.deliverBy);
-        rules.reclaim(t);
-        assertEq(usdc.balanceOf(buyer), buyerBefore + PRICE + FEE, "the buyer has the whole hold back");
-        assertEq(usdc.balanceOf(payout), 0, "the seller is not paid");
-        assertEq(usdc.balanceOf(adjudicator), 0, "the primary earned nothing");
+        rules.decide(t, _primary(t, id, H.OUTCOME_ACCEPT), d, "");
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released), "the accept lands");
+        assertEq(usdc.balanceOf(payout), PRICE, "the seller is paid the price");
+        assertEq(usdc.balanceOf(adjudicator), FEE, "the primary is paid its fee");
     }
 
     function test_issue_std2_inABundleWithTheAccept_theBuyerFailsTheFundingLeg_theKeyIsPublic_andNobodyIsPaid()

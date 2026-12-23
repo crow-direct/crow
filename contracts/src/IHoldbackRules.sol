@@ -524,7 +524,9 @@ interface IHoldbackRules {
     ///        the primary may cure), a
     ///        key travels with an outcome other than accept, an accept carries no key, any decision names an appeal
     ///        ground, or a primary's decision carries a beacon field (source, round, value or proof); or a cure carries
-    ///        a seed, a beacon field, escalation keys, a key scheme, or an `expiresAt` after `deliverBy`;
+    ///        a seed, a beacon field, escalation keys, a key scheme, or an `expiresAt` after `deliverBy`; or a cure
+    ///        comes on a deal whose terms release on the decision alone (`on_decision`): a standing delivery has that
+    ///        rule and one hash per take, so once returned it could never land again;
     ///      - `DeadlinePassed` at or after the role's deadline, and for a cure at or after `deliverBy`;
     ///      - `BadSeed` when the seed is wrong (see the error), and the beacon's own error when its proof fails;
     ///      - `BadSignature` when the adjudicator's signature fails;
