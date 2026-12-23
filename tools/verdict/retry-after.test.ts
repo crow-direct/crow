@@ -17,8 +17,10 @@ afterAll(async () => {
   drop();
 });
 
-async function answered(status: number, type: string, retryAfter: string | null): Promise<{ code: number; said: string }> {
-  const p = new Person(root, `r${++k}`, { 'request.json': request(), 'work.md': WORK });
+const SEVEN_DAYS = 7 * 86_400;
+
+async function answered(status: number, type: string, retryAfter: string | null, hours = 72): Promise<{ code: number; said: string }> {
+  const p = new Person(root, `r${++k}`, { 'request.json': request({ hours }), 'work.md': WORK });
   const real = sendTo(service.url);
   const send: Send = async (path, init) => {
     const work = path === '/v1/verdicts' && typeof init?.body === 'string' && 'work' in (JSON.parse(init.body) as object);
@@ -54,17 +56,24 @@ describe('Retry-After on a refusal of the work (crow#1407)', () => {
     ['a 503 with Retry-After 90', 503, '90', 'in 90 seconds'],
     ['a 429 with no header', 429, null, 'in 60 seconds'],
     ['a 429 with Retry-After 0', 429, '0', 'in 60 seconds'],
-    ['a 429 with a Retry-After too large to be a date', 429, '1e300', 'in 60 seconds'],
+    ['a 429 with a negative Retry-After', 429, '-5', 'in 60 seconds'],
     ['a 429 with a Retry-After that is no number', 429, 'soon', 'in 60 seconds'],
+    ['a 429 with a Retry-After of seven days', 429, String(SEVEN_DAYS), `in ${SEVEN_DAYS} seconds`],
+    ['a 429 with a Retry-After of eight days, cut to seven', 429, String(8 * 86_400), `in ${SEVEN_DAYS} seconds`],
+    ['a 429 with a Retry-After too large to be a date, cut to seven days', 429, '1e300', `in ${SEVEN_DAYS} seconds`],
   ])('%s: exit 2, and the same command to run', async (_name, status, header, wait) => {
-    const r = await answered(status, 'rate_limited', header);
+    const r = await answered(status, 'rate_limited', header, 30 * 24);
     expect(r.code).toBe(EXIT.again);
-    expect(r.said).toContain(wait);
+    expect(r.said).toContain(`(${wait})`);
   }, 60_000);
 
-  it('a 429 that names a wait of more than seven days is read as the default wait, not as a date past the terms', async () => {
-    const r = await answered(429, 'rate_limited', String(8 * 86_400));
-    expect(r.code).toBe(EXIT.again);
-    expect(r.said).toContain('in 60 seconds');
+  it.each([
+    ['a 429 with a Retry-After of eight days', String(8 * 86_400)],
+    ['a 429 with a Retry-After too large to be a date', '1e300'],
+  ])('%s, under terms that end in three days: exit 4, since the seven-day wait passes the end of the terms', async (_name, header) => {
+    const r = await answered(429, 'rate_limited', header);
+    expect(r.code).toBe(EXIT.refused);
+    expect(r.said).toMatch(/The service takes more only after \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC, and these terms end at \S+: new work needs new terms\./);
+    expect(r.said).not.toContain('Run it after');
   }, 60_000);
 });

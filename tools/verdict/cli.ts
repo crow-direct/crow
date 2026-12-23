@@ -674,7 +674,7 @@ export async function main(argv: readonly string[], io: Io = ioFrom(process.env)
   const send: Send = async (path, init) => {
     const r = await io.send(path, init);
     const after = Number(r.headers.get('retry-after') ?? Number.NaN);
-    if (!r.ok && after > 0 && after <= MAX_RETRY_AFTER_SEC) trace.retryAfterSec = Math.ceil(after);
+    if (!r.ok && Number.isFinite(after) && after > 0) trace.retryAfterSec = Math.min(Math.ceil(after), MAX_RETRY_AFTER_SEC);
     if (!r.ok) trace.detail = String(((await r.clone().json().catch(() => ({}))) as { detail?: unknown }).detail ?? '');
     return r;
   };
