@@ -6,7 +6,7 @@ export const FLOOD_CEILING = { limit: 500, periodSec: 10 } as const;
 
 export const DEFAULT_DAILY_CAPS = { fundedDeals: 100, ciphertextBytes: 268_435_456, fundedDealsAll: 200, requests: 100, requestsAll: 2000, verdicts: 12, verdictsAll: 200, verdictWork: 4 } as const;
 
-export const DEFAULT_TAGGED = { readsPerMin: 300, writesPerMin: 30, deals: 100, fundedDeals: 40, faucetGrants: 10 } as const;
+export const DEFAULT_TAGGED = { readsPerMin: 600, writesPerMin: 60, deals: 120, fundedDeals: 40, faucetGrants: 20 } as const;
 
 export const DEFAULT_JUDGED_DEALS_PER_PAIR = 3;
 

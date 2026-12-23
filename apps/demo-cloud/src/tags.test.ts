@@ -109,7 +109,7 @@ describe('the allowance for tagged deals in the demo world', () => {
 
   it('states the allowance in discovery, from the Worker variables or the defaults', async () => {
     const plain = await serve(new MemoryStorage());
-    expect((await json(`${plain.urls[0]}/.well-known/holdback.json`)).tags.limits).toEqual({ reads: { limit: 300, windowSec: 60 }, writes: { limit: 30, windowSec: 60 }, dealsPerDay: 100, fundedDealsPerDay: 40, faucetGrantsPerDay: 10, day: 'UTC', checksOnly: true });
+    expect((await json(`${plain.urls[0]}/.well-known/holdback.json`)).tags.limits).toEqual({ reads: { limit: 600, windowSec: 60 }, writes: { limit: 60, windowSec: 60 }, dealsPerDay: 120, fundedDealsPerDay: 40, faucetGrantsPerDay: 20, day: 'UTC', checksOnly: true });
     const set = await serve(new MemoryStorage(), { TAGGED_READS_PER_MIN: '30', TAGGED_WRITES_PER_MIN: '6', TAGGED_DEALS_PER_DAY: '5', TAGGED_FUNDED_DEALS_PER_DAY: '4', TAGGED_FAUCET_GRANTS_PER_DAY: '3' });
     expect((await json(`${set.urls[1]}/.well-known/holdback.json`)).tags.limits).toEqual({ reads: { limit: 30, windowSec: 60 }, writes: { limit: 6, windowSec: 60 }, dealsPerDay: 5, fundedDealsPerDay: 4, faucetGrantsPerDay: 3, day: 'UTC', checksOnly: true });
     await expect(PublicWorld.open({ storage: new MemoryStorage(), env: { TAGGED_DEALS_PER_DAY: 'many' }, minWindowSec: 2 })).rejects.toThrow(/must be a whole number/);

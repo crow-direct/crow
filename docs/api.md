@@ -464,7 +464,7 @@ A node may keep one tag beside a deal: a label that marks the deal as one of a k
   - `dealsPerDay`: new tagged deals a UTC day, across both nodes;
   - `fundedDealsPerDay`: tagged deals the relayer funds a UTC day, counted apart from the untagged figure;
   - `faucetGrantsPerDay`: faucet grants a UTC day to requests that name a tag, counted apart from the faucet's mints. One grant can be as large as `demo.faucet.maxGrant`, so fund a few addresses and reuse them;
-  - `checksOnly: true`: the node relays a tagged deal only when no judge panel can sit on it, which is public terms with an empty rubric. A tagged offer with a rubric or sealed terms is 403 `relay_refused`; the same terms post untagged.
+  - `checksOnly: true`: a current limit of this node, not a rule of tags. It relays a tagged deal only when no judge panel can sit on it, which is public terms with an empty rubric. A tagged offer with a rubric or sealed terms is 403 `relay_refused`, and the detail says which of the two it is; the same terms post untagged.
 
   Past any of these the answer is 429 `rate_limited` with `retryAfterSec`, and nothing changed. The per-client limits in "Conventions" apply to tagged requests as to any other. The operators' own timeouts are one daily count for all deals, so end a tagged deal yourself (a delivery and its decision, or a co-signed settlement) instead of leaving it to time out.
 - **What a tag is not.** It is not a secret, not a signature and not proof of who posted the deal: any client may use a listed label. Keep the commitment ID from your own offer's answer. Any client can also use up the tagged allowance; the untagged allowance is untouched by that.
