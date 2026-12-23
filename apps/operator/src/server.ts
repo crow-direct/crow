@@ -818,6 +818,9 @@ export class Operator {
       const otherToken = tokenRefusal(this.o.token, op.commitment, op.kind === 'hold' ? 'commitment.' : '');
       if (otherToken) fail(otherToken.type, otherToken.detail, { field: otherToken.field! });
     }
+    if ((op.kind === 'offer' || op.kind === 'hold') && tag !== undefined && isTake(op.commitment)) {
+      fail('invalid_terms', `a take of a standing offer carries no tag: its buyer posts it, and the seller, who signed the offer for any buyer, did not choose one. Post the take without ${TAG_HEADER}`, { field: TAG_HEADER });
+    }
     if ((op.kind === 'offer' || op.kind === 'hold') && isTake(op.commitment)) await this.takeRule(op.commitment, op.kind === 'offer', dryRun);
     const signer = signerOf(op);
     const signerBucket = signer ? `w:${lc(signer)}` : undefined;
@@ -1100,7 +1103,7 @@ export class Operator {
     for (const [i, sub] of subs.entries()) {
       ctx.unsent = false;
       const r = await this.o.settlement.submit(sub, { idempotencyKey: keys[i]!, via: this.o.operatorId });
-      if (!r.ok) return this.problemResponse(ctx, await this.refusalOf(op, r.problem));
+      if (!r.ok) return this.problemResponse(ctx, await this.refusalOf(op, r.problem), this.tagHeader(commitmentIdOf(op)));
       last = r;
     }
     const event = last!.events.at(-1);
