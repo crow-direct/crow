@@ -32,16 +32,18 @@ Read `main` at or after `7c5ef7a8`. It holds this package and every fix in the t
 | crow#1460 | VJ-14(a) and (b), decision D150 | merged as `7b2a2a80`; released |
 | crow#1459 | VJ-11(a), for the check `hidden_characters_max` only | merged as `7c5ef7a8`; released |
 | crow#1480 | none: a test helper that failed by chance ([`test-quality.md`](test-quality.md)) | merged as `75346a22` |
+| crow#1483 | none: `heap.test.ts` runs its child processes one at a time (VJ-29) | merged as `e179b95b` |
 | crow#1478 | VJ-19: the default policy moves from agg-7 to agg-10 (D151) | open; not merged, not deployed |
+| crow#1482 | VJ-29: the repeated-key scan holds less memory on deeply nested JSON | open; not merged. It changes five signed downloads, so it waits for a signed release |
 
-A reviewer who reads `main` reads code that still has VJ-19, because crow#1478 is not merged.
+A reviewer who reads `main` reads code that still has VJ-19 and VJ-29, because crow#1478 and crow#1482 are not merged.
 
 **Which of them change a signed download** [measured: `pnpm tsc -b && node site/build.mjs --generated` at each pull request's base and at its head, comparing the SHA-256 of the 12 bundles in the certified set]:
 
 | Pull request | Bundles whose bytes change |
 | --- | --- |
-| crow#1441, crow#1443, crow#1454, crow#1480, crow#1478 and crow#1451, this package | none |
-| crow#1444, crow#1448, crow#1459, crow#1460 | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
+| crow#1441, crow#1443, crow#1454, crow#1480, crow#1483, crow#1478 and crow#1451, this package | none |
+| crow#1444, crow#1448, crow#1459, crow#1460, and crow#1482, which is open | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
 | crow#1447 | `verdict.mjs` |
 
 **The release.** The five fixes that change a signed download reached users with one signed release, `certified-2026-12-23-7c5ef7a`, published on 2026-12-23 at 10:53 UTC. The 12 bundles built from `7c5ef7a8` have the hashes its list names, and each of the 13 files it lists is the file `https://crow.direct/` serves [measured on 2026-12-23; [`known-issues.md`](known-issues.md), "The release", has the commands]. The release also carries crow#1474, a change to the seller's tools that is outside this package. The two open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) are not in it.
@@ -118,7 +120,7 @@ Measured on 2026-12-22 at `e562f1c4` unless a row says otherwise.
 | --- | --- |
 | Code in scope | about 11,700 lines in 71 whole files, and parts of 3 more ([`scope.md`](scope.md)) |
 | Review passes | 4, independent, each confirming its claims with tests |
-| Findings | 28 rows (VJ-1 to VJ-28): 6 fixed and merged; 3 fixed and released; 2 fixed and released for part, with the rest open (VJ-11 and VJ-14); 17 open, 4 of them recorded on 2026-12-23 from the reviews of the fixes. By severity: 1 high, 5 medium, 19 low and 3 info. Counted on 2026-12-23 from [`known-issues.md`](known-issues.md) |
+| Findings | 29 rows (VJ-1 to VJ-29): 6 fixed and merged; 3 fixed and released; 2 fixed and released for part, with the rest open (VJ-11 and VJ-14); 18 open, 5 of them recorded on 2026-12-23 after the release. By severity: 1 high, 5 medium, 20 low and 3 info. Counted on 2026-12-23 from [`known-issues.md`](known-issues.md) |
 | Limits of how the service is run | 10 rows (KJ-1 to KJ-10) |
 | TLA+ configs | 20, 0 not as expected; the desk's safety config visited 2,508,762 states |
 | Mutation | see [`test-quality.md`](test-quality.md) |

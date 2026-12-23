@@ -57,6 +57,14 @@ On 2026-12-23 the merge queue dropped crow#1459 because `examples/marker-files.t
 - **Not reproduced.** Six runs of `examples/marker-files.test.ts` before the fix all passed, three on `main` and three on `main` merged with crow#1459 [measured]. That fits a failure of this rate; the failed run itself was not seen again.
 
 
+## A test that failed under load, and what was done (crow#1483, crow#1482)
+
+After the release `packages/judgment/src/heap.test.ts` failed in 2 of the 12 CI runs whose tree held the repeated-key scan of crow#1448, and in 1 of 10 local runs at `7c5ef7a8`; it passed 10 of 10 at `2efd2202`, before the release [measured on 2026-12-23]. This one was a real change in the engine, not chance: [`known-issues.md`](known-issues.md), VJ-29, has the measurements.
+
+- **The cause.** The test judges 17 deliveries at a 64 MB, a 128 MB and a 512 MB heap, each in a child process, and ran the 17 of one heap size at once. Since crow#1448 the deepest JSON case needs 61 MB of the 64 MB. Alone, one process at a time, that case passed 40 of 40 at 64 MB, so the failure needed the other children running beside it [the 40 runs are measured; the link to load is inferred].
+- **The test.** crow#1483, merged as `e179b95b`: the children run one after another. What the test asserts, its cases and its three heap sizes are unchanged. At `7c5ef7a8` plus that change, 24 of 24 runs passed, and 7 of 7 more passed while 8 busy processes ran on an 8-core machine [measured]. One further run is left out of the 24: the machine went to sleep during it. The file takes 31 to 56 s that way, against 11 to 13 s before [measured locally]. It changes no signed download [measured].
+- **The engine.** crow#1482, open: the fix for the memory itself, with a test that runs the scan at a 24 MB heap. It waits for a signed release. Until it merges the case keeps a margin of 3 MB at 64 MB.
+
 ## Property-based and exhaustive tests
 
 | Subject | File | Kind | Size |
