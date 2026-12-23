@@ -1,12 +1,24 @@
 # The audit engagement
 
-This page is the note an outside audit's terms point to: what the auditor reads, what is excluded, and what comes back. Rafa decided the plan on 2026-11-17 (D77 in crow-spec's [`decisions/decisions-today.md`](https://github.com/crow-direct/crow-spec/blob/main/decisions/decisions-today.md)). Start the reading itself at [`README.md`](README.md).
+This page is the note an outside audit's terms point to: what the auditor reads, what is excluded, and what comes back. Start the reading itself at [`README.md`](README.md).
+
+**State, 2026-12-23: no audit is under way, and no code is tagged for one.** The outside audit reads the next contract version once it is frozen, and not the deployed phase-one contracts. Rafa decided that on 2026-12-23 (D152 in crow-spec's [`decisions/decisions-today.md`](https://github.com/crow-direct/crow-spec/blob/main/decisions/decisions-today.md)). D152 amends D77 and D80, which had the audit read the phase-one contracts.
 
 ## What to audit
 
-- **The code:** `contracts/src/` at the git tag `contracts-phase-one-1`. These five files are deployed on Sepolia and verified on Sourcify. [`README.md`](README.md) lists them with their line counts, the commit and the addresses; [`scope.md`](scope.md) lists what is out of scope and why.
-- **The docs:** `docs/audit/` on `main`, from the merge of holdback PR 613 (`418b111`) onwards. They correct the copies at the code tag; the code on `main` equals the tag's.
-- **The code does not change during the audit.** Fixes land in the next build, not in the code under review (D77).
+- **The code, once it is frozen:** the next contract version, on the branch `contracts-next`, whose signing domain has the version `0.9`. Three parts are read together:
+  - `HoldbackRules.sol`, with `HoldbackTypes.sol` and their interfaces;
+  - `HoldbackStandingSeller.sol` and its interface, the seller's standing-offer contract;
+  - `DrandQuicknetBeacon.sol`, the drand verifier.
+- **The freeze ends with a git tag, and this page will name it.** Until then the branch changes, and nothing on it is the engagement's code. No audit tag is made on `main`.
+- **What the freeze still needs** [documented: D152]:
+  - a decision on the design review crow#1414;
+  - the merge of `main` into `contracts-next`;
+  - the fuzz, invariant, mutation and formal runs on the merged result;
+  - the tag.
+- **The deployed phase-one contracts are not the target.** `contracts/src/` at the tag `contracts-phase-one-2` runs on Sepolia with test tokens. The pages of `docs/audit/` on `main` are the record of that version: what it does, how it was tested and what is known about it. An auditor may read them for background.
+- **The docs:** `docs/audit/` at the tag, when it is made.
+- **The code does not change during the audit.** Fixes land in the build after it, not in the code under review (D77; D152 keeps this).
 
 ## What is excluded
 
@@ -24,6 +36,7 @@ Each is a place where a defect would move held funds outside the signed terms:
 3. **Deadlines and stages.** Each timeout opens exactly at its deadline, and nothing settles twice.
 4. **The drand verifier.** `DrandQuicknetBeacon.sol` and the rounds the rules contract asks it for.
 5. **The phase-one cuts.** Party appeals, bonds, Permit2 and third-party payouts were removed (ADR-0031). Check that no removal left a path open.
+6. **What the next version adds.** The seller's cancel, the return for cure, the grace period after a reject, the key a delivery commits to, and the seller's standing-offer contract.
 
 ## What comes back
 
