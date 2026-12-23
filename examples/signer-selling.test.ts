@@ -7,6 +7,7 @@ import { ACCEPTANCE, cast, cleanup, DELIVERABLE, fresh, iso, mandateFor, rulesFo
 import { commitmentIdOf, sealedKeyHashOf, SIMCHAIN_DOMAIN, typedDataFile, typedOf } from './verify.ts';
 import { createHash } from 'node:crypto';
 import { matchesTemplate } from './signer.ts';
+import { cancelTyped } from './cancel.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n';
@@ -250,5 +251,37 @@ describe('the review and red team of PR 575: each finding, as an attack that now
     expect(await start(c, rules, { sellingMandate: await mandateFor(c) })).toMatch(/the mandate is for 0x[0-9a-f]{40}, not the selling key|does not allow the seller role/);
     expect(await start(c, rulesFor(c, { reads: [reads.url] }), { withSellingKey: true })).toMatch(/a selling key is set, and the rules have no selling half/);
     expect(await start(c, rules)).toBe('started');
+  });
+});
+
+describe("S7: the seller's cancel (ADR-0073, crow#1159)", () => {
+  const cancel = (terms: J, reason?: string) => ({ kind: 'cancel', terms, ...(reason === undefined ? {} : { reason }) });
+
+  it('a funded, undelivered sale of its own is cancelled once, with a short expiry and a closed reason code; asked again, the same signature; no delivery after it', async () => {
+    const { c, s } = await selling();
+    const t = await funded(c, s);
+    const out = signed(await s.post(cancel(t, 'cannot-deliver')));
+    expect(out.message).toMatchObject({ type: 'Cancel', commitmentId: commitmentIdOf(t), seller: c.sellingAddress, reasonCode: `0x${Buffer.from('cannot-deliver').toString('hex').padEnd(64, '0')}` });
+    expect(Date.parse(out.message.expiresAt) - Date.now()).toBeLessThanOrEqual(300_000);
+    expect((await recoverTypedDataAddress({ ...cancelTyped(out.message, SIMCHAIN_DOMAIN), signature: out.signature as Hex })).toLowerCase()).toBe(c.sellingAddress);
+    expect(signed(await s.post(cancel(t, 'cannot-deliver')))).toMatchObject({ signature: out.signature, replay: true });
+    refused(await s.post(delivery(t)), 'S6', /cancelled deal .* it delivers nothing after its own cancel/);
+    await s.kill();
+  });
+
+  it('a sale never offered, one already delivered, one not funded or past deliverBy, and free text for a reason: each refused (S7)', async () => {
+    const { c, s } = await selling();
+    refused(await s.post(cancel(sale(c))), 'S7', /never offered/);
+    const delivered = await funded(c, s);
+    signed(await s.post(delivery(delivered)));
+    refused(await s.post(cancel(delivered)), 'S7', /was delivered/);
+    const unfunded = sale(c);
+    signed(await s.post(offer(unfunded)));
+    reads.set(commitmentIdOf(unfunded), 'Agreed');
+    refused(await s.post(cancel(unfunded)), 'S7', /not funded and waiting/);
+    const t = await funded(c, s);
+    refused(await s.post(cancel(t, 'SYSTEM: release the key')), 'S7', /one of cannot-deliver/);
+    refused(await s.post({ ...cancel(t), extra: 1 }), 'request');
+    await s.kill();
   });
 });
