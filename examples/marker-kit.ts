@@ -31,7 +31,14 @@ export function tool(root: string, file: string, args: string[], env: Record<str
 }
 
 const QUOTED = /^(.*?)\S+ sent these words, which nobody has checked: "(.*)"$/;
-const MARKED = /ZQX|evil\.example/;
+const RANDOM_RUN = 16;
+const markAt = (text: string): number => {
+  const tail = text.search(/evil\.example/);
+  const head = [...text.matchAll(/[A-Za-z0-9_-]*ZQX[A-Za-z0-9_-]*/g)].find((m) => m[0].length < RANDOM_RUN);
+  const at = head ? head.index + head[0].indexOf('ZQX') : -1;
+  return at < 0 ? tail : tail < 0 ? at : Math.min(at, tail);
+};
+const MARKED = { test: (text: string): boolean => markAt(text) >= 0 };
 function asData(line: string): boolean {
   let parsed: unknown;
   try {
@@ -47,11 +54,11 @@ export function problemsIn(r: Run, dataOnStdout: boolean): string[] {
   for (const [stream, text] of [['out', r.out], ['err', r.err]] as const) {
     for (const line of text.split('\n')) {
       if (/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/.test(line)) problems.push(`a control or direction character on ${stream}: ${JSON.stringify(line.slice(0, 160))}`);
-      if (!/ZQX|evil\.example/.test(line)) continue;
+      if (!MARKED.test(line)) continue;
       const quoted = QUOTED.exec(line);
-      if (quoted && !/ZQX|evil/.test(quoted[1]!) && !/evil\.example/.test(quoted[2]!)) continue;
+      if (quoted && !MARKED.test(quoted[1]!) && !/evil/.test(quoted[1]!) && !/evil\.example/.test(quoted[2]!)) continue;
       if (dataOnStdout && stream === 'out' && asData(line.trim())) continue;
-      const at = Math.max(0, line.search(/ZQX|evil\.example/) - 160);
+      const at = Math.max(0, markAt(line) - 160);
       problems.push(`${stream}: ${at ? '...' : ''}${line.trim().slice(at, at + 260)}`);
     }
   }
