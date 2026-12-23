@@ -342,14 +342,6 @@ function signedFileDiffers(name: string, got: J, mine: J): string | null {
 
 const LOCK_STALE_MS = 30_000, LOCK_PAUSE_MS = 5, LOCK_GIVE_UP_MS = 90_000;
 const nap = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const runs = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
 function lockAt(path: string): { raw: string; pid: number | null; at: number; token: string | null } | null {
   try {
     const raw = readFileSync(path, 'utf8'), since = statSync(path).mtimeMs;
@@ -379,7 +371,7 @@ function lock(file: string): () => void {
     const found = lockAt(path);
     if (!found) continue;
     seen = found;
-    if (Date.now() - found.at <= LOCK_STALE_MS && (found.pid === null || runs(found.pid))) {
+    if (Date.now() - found.at <= LOCK_STALE_MS) {
       nap(LOCK_PAUSE_MS);
       continue;
     }
