@@ -245,6 +245,7 @@ export class Adjudicator {
   readonly #judged = new Map<string, Judged>();
   readonly #drafts = new Map<string, Draft>();
   readonly #cured = new Map<string, Judgment>();
+  readonly #turns = new Map<string, Promise<unknown>>();
   readonly #port: AdjudicatorSettlement;
   readonly #limitMs: number;
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
@@ -857,8 +858,19 @@ export class Adjudicator {
     return problem('adjudicator_unavailable', `${this.#cfg.name} serves a deal only when its store holds every reference the terms name, and the reference ${hidesBodies(c) ? 'a check in the sealed terms names is not one it can read' : describeUnavailable(unavailable)}: upload it with POST /v1/ciphertext to the store this adjudicator reads; it reconsiders the deal on each pass (an offer until it expires, a takeover until fallbackBy)`);
   }
 
-  async decideTask(given: DecisionTask): Promise<Result<Outcome, Problem>> {
+  decideTask(given: DecisionTask): Promise<Result<Outcome, Problem>> {
     const key = judgedKey(given);
+    const turn = (this.#turns.get(key) ?? Promise.resolve()).then(() => this.#decide(given, key));
+    const settled = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#turns.set(key, settled);
+    void settled.then(() => this.#turns.get(key) === settled && this.#turns.delete(key));
+    return turn;
+  }
+
+  async #decide(given: DecisionTask, key: string): Promise<Result<Outcome, Problem>> {
     const early = this.#judged.get(key);
     if (this.#cfg.judgedStore && early?.published && early.outcome === 'reject' && early.record.deliveryHash === deliveryHash(given.delivery)) {
       const until = holdUntil(given, 'reject', early.record.decidedAt);
@@ -881,9 +893,16 @@ export class Adjudicator {
       if ('defect' in r.value) return this.#cure(task, pre.value, r.value);
       judged = { ...r.value, kept: !this.#cfg.judgedStore };
       this.#judged.set(key, judged);
-    } else if (judged.record.deliveryHash !== deliveryHash(task.delivery)) {
+    }
+    if (!judged.kept && !judged.published) {
+      const first = await this.#restore(key, pre.value, task.commitment.id);
+      if (!first.ok) return first;
+      if (first.value && first.value.record.recordHash !== judged.record.recordHash) this.#judged.set(key, (judged = first.value));
+    }
+    if (judged.record.deliveryHash !== deliveryHash(task.delivery)) {
       return err(problem('invalid_state', `this adjudicator judged delivery ${judged.record.deliveryHash} for this commitment, role and attempt; the task now carries ${deliveryHash(task.delivery)}, and it never judges an attempt twice`));
-    } else if (judged.record.panel.ran && judged.record.panel.seed !== pre.value.seed) {
+    }
+    if (judged.record.panel.ran && judged.record.panel.seed !== pre.value.seed) {
       return err(problem('invalid_state', `this adjudicator's panel judged this commitment, role and attempt under another panel seed than this turn names, and it never judges an attempt twice; nothing signed`));
     }
     const keptFirst = await this.#keep(key, judged);
