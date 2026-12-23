@@ -1154,7 +1154,7 @@
           "commitments"
         ],
         "summary": "List commitments",
-        "description": "A page of commitment states, newest offer first. Filter by a party's address, optionally in one role, and by escrow state (repeatable). Without `tag` it lists untagged deals only; `tag` lists tagged ones.",
+        "description": "A page of commitment states, newest offer first. Filter by a party's address, optionally in one role, and by escrow state (repeatable). With neither `party` nor `tag` it leaves tagged deals out.",
         "parameters": [
           {
             "name": "party",
@@ -1196,7 +1196,7 @@
             "name": "tag",
             "in": "query",
             "required": false,
-            "description": "Which tagged deals to list, on a node that lists `tags` in discovery. Without it: untagged deals only. A label (`gameplay`): every deal whose tag has that label. A label with a reference (`gameplay:m-7k2q9x4d1c`): the one deal that tag names, or none. `*`: every tagged deal. Anything else, a commitment ID included, is 400 `invalid_terms` with `field: \"tag\"`",
+            "description": "Which tagged deals to list, on a node that lists `tags` in discovery. Without it: untagged deals only, or with `party` every deal of that party, a tagged one carrying `tag`. A label (`gameplay`): every deal whose tag has that label. A label with a reference (`gameplay:m-7k2q9x4d1c`): the one deal that tag names, or none. `*`: every tagged deal. Anything else, a commitment ID included, is 400 `invalid_terms` with `field: \"tag\"`",
             "schema": {
               "type": "string",
               "maxLength": 73,

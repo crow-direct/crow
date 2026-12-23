@@ -81,20 +81,24 @@ export async function lostFundings(onChain: ReadonlySet<string>, service: Readon
   return lost;
 }
 
-async function serviceFunded(api: string): Promise<Array<{ commitmentId: string; escrowState: string }>> {
-  const out: Array<{ commitmentId: string; escrowState: string }> = [];
-  for (let cursor: string | null = '', pages = 0; cursor !== null && pages < 200; pages++) {
-    const url = new URL('/v1/commitments', api);
-    for (const s of FUNDED_STATES) url.searchParams.append('escrowState', s);
-    url.searchParams.set('limit', '100');
-    if (cursor) url.searchParams.set('cursor', cursor);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`the service answered ${res.status} to its list of funded deals`);
-    const page = (await res.json()) as { items: Array<{ commitmentId: string; escrowState: string }>; nextCursor: string | null };
-    out.push(...page.items);
-    cursor = page.nextCursor;
+export async function serviceFunded(api: string, fetcher: typeof fetch = fetch): Promise<Array<{ commitmentId: string; escrowState: string }>> {
+  const out = new Map<string, { commitmentId: string; escrowState: string }>();
+  for (const tagged of [false, true]) {
+    for (let cursor: string | null = '', pages = 0; cursor !== null && pages < 200; pages++) {
+      const url = new URL('/v1/commitments', api);
+      for (const s of FUNDED_STATES) url.searchParams.append('escrowState', s);
+      url.searchParams.set('limit', '100');
+      if (tagged) url.searchParams.set('tag', '*');
+      if (cursor) url.searchParams.set('cursor', cursor);
+      const res = await fetcher(url);
+      if (tagged && res.status === 400) break;
+      if (!res.ok) throw new Error(`the service answered ${res.status} to its list of ${tagged ? 'tagged ' : ''}funded deals`);
+      const page = (await res.json()) as { items: Array<{ commitmentId: string; escrowState: string }>; nextCursor: string | null };
+      for (const d of page.items) out.set(d.commitmentId.toLowerCase(), d);
+      cursor = page.nextCursor;
+    }
   }
-  return out;
+  return [...out.values()];
 }
 
 export async function worldCheck(o: { deployment: DeploymentFile; rpcUrls: readonly string[]; api: string; since: Date; recheckMs?: number }): Promise<WorldCheck> {

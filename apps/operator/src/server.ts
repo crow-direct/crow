@@ -618,7 +618,7 @@ export class Operator {
   private tagFilter(q: URLSearchParams): (id: Hex32) => boolean {
     const tags = this.o.tags;
     const asked = q.getAll('tag');
-    if (asked.length === 0) return (id) => tags?.of(id) === undefined;
+    if (asked.length === 0) return q.get('party') === null ? (id) => tags?.of(id) === undefined : () => true;
     if (!tags) return fail('invalid_terms', 'this node keeps no deal tags, so its list takes no tag; a node that does lists "tags" in /.well-known/holdback.json', { field: 'tag' });
     if (asked.length > 1) fail('invalid_terms', 'tag is given once: a label, a label with a reference, or * for every tagged deal', { field: 'tag' });
     const want = asked[0]!;

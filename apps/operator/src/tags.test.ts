@@ -283,10 +283,10 @@ describe('telling a tagged deal from an untagged one', () => {
     return { real, game, bare };
   }
 
-  it('lists untagged deals only by default, and tagged deals by label, by reference or all', async () => {
+  it('leaves tagged deals out of the list nobody filtered, and lists them by label, by reference or all', async () => {
     const { real, game, bare } = await three();
     expect(await ids(await get(node, '/v1/commitments'))).toEqual([real.id]);
-    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller`))).toEqual([real.id]);
+    expect(await ids(await get(node, '/v1/commitments?escrowState=Offered&limit=200'))).toEqual([real.id]);
     expect(await ids(await get(node, '/v1/commitments?tag=gameplay'))).toEqual([bare.id, game.id]);
     expect(await ids(await get(node, '/v1/commitments?tag=*'))).toEqual([bare.id, game.id]);
     expect(await ids(await get(node, `/v1/commitments?tag=gameplay&party=${w.cast.buyer.address}&role=buyer&escrowState=Offered`))).toEqual([bare.id, game.id]);
@@ -294,6 +294,21 @@ describe('telling a tagged deal from an untagged one', () => {
     const first = (await (await get(node, '/v1/commitments?tag=gameplay&limit=1')).json()) as J;
     expect(first.items.map((x: J) => [x.commitmentId, x.tag])).toEqual([[bare.id, 'gameplay']]);
     expect(await ids(await get(node, `/v1/commitments?tag=gameplay&limit=1&cursor=${first.nextCursor}`))).toEqual([game.id]);
+  });
+
+  it('a party that lists its own deals sees every one of them, the tagged ones carrying their tag', async () => {
+    const { real, game, bare } = await three();
+    const mine = [[bare.id, 'gameplay'], [game.id, GAME], [real.id, undefined]];
+    for (const q of [`party=${w.cast.seller.address}&role=seller`, `party=${w.cast.buyer.address}&role=buyer`, `party=${w.cast.primary.address}&role=adjudicator`, `party=${w.cast.seller.address}`, `party=${w.cast.seller.address}&role=seller&escrowState=Offered`]) {
+      const rows = ((await (await get(node, `/v1/commitments?${q}`)).json()) as J).items;
+      expect([q, rows.map((x: J) => [x.commitmentId, x.tag])]).toEqual([q, mine]);
+    }
+    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller&tag=gameplay`))).toEqual([bare.id, game.id]);
+    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=buyer`))).toEqual([]);
+    expect(await (await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller`)).text()).not.toBe(await (await get(plain, `/v1/commitments?party=${w.cast.seller.address}&role=seller`)).text());
+    const first = (await (await get(node, `/v1/commitments?party=${w.cast.seller.address}&limit=2`)).json()) as J;
+    expect(first.items.map((x: J) => x.commitmentId)).toEqual([bare.id, game.id]);
+    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&limit=2&cursor=${first.nextCursor}`))).toEqual([real.id]);
   });
 
   it('finds the one deal a reference names, and none for a reference nobody used', async () => {
