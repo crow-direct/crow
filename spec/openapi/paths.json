@@ -318,12 +318,13 @@
         "operationId": "listCommitments",
         "tags": ["commitments"],
         "summary": "List commitments",
-        "description": "A page of commitment states, newest offer first. Filter by a party's address, optionally in one role, and by escrow state (repeatable).",
+        "description": "A page of commitment states, newest offer first. Filter by a party's address, optionally in one role, and by escrow state (repeatable). Without `tag` it lists untagged deals only; `tag` lists tagged ones.",
         "x-holdback-errors": [400, 429],
         "parameters": [
           { "name": "party", "in": "query", "required": false, "description": "Only commitments this address is a party to", "schema": { "$ref": "#/components/schemas/Address" } },
           { "name": "role", "in": "query", "required": false, "description": "With `party`: only where it has this role", "schema": { "enum": ["buyer", "seller", "adjudicator"] } },
           { "name": "escrowState", "in": "query", "required": false, "description": "Only these escrow states; repeat the parameter for several", "style": "form", "explode": true, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/CommitmentState/properties/escrowState" } } },
+          { "name": "tag", "in": "query", "required": false, "description": "Which tagged deals to list, on a node that lists `tags` in discovery. Without it: untagged deals only. A label (`gameplay`): every deal whose tag has that label. A label with a reference (`gameplay:m-7k2q9x4d1c`): the one deal that tag names, or none. `*`: every tagged deal. Anything else, a commitment ID included, is 400 `invalid_terms` with `field: \"tag\"`", "schema": { "type": "string", "maxLength": 73, "pattern": "^(\\*|[a-z][a-z0-9-]{1,23}(:[a-z0-9][a-z0-9_-]{5,47})?)$" } },
           { "$ref": "#/components/parameters/Cursor" },
           { "$ref": "#/components/parameters/Limit" }
         ],
@@ -691,7 +692,7 @@
   },
   "components": {
     "parameters": {
-      "CommitmentId": { "name": "commitmentId", "in": "path", "required": true, "description": "The commitment ID: the EIP-712 struct hash of its terms", "schema": { "$ref": "#/components/schemas/Hex32" } },
+      "CommitmentId": { "name": "commitmentId", "in": "path", "required": true, "description": "The commitment ID: the EIP-712 struct hash of its terms. A deal's tag sent here is 400 `invalid_terms` with `field: \"commitmentId\"`: find the deal with `GET /v1/commitments?tag=`", "schema": { "$ref": "#/components/schemas/Hex32" } },
       "Address": { "name": "address", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Address" } },
       "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "description": "Any unique string per intended call (a UUID). The same key and body replays the stored response; the same key with another body is 409 idempotency_conflict. A dry run (`validateOnly=true`) ignores the key: it records nothing and needs none.", "schema": { "type": "string", "minLength": 1, "maxLength": 255 } },
       "ValidateOnly": { "name": "validateOnly", "in": "query", "required": false, "description": "`true` runs the settlement layer's checks and changes nothing: no idempotency record, no nonce use, no reservation, no event, no submission. Party messages are sent unsigned: leave the signature fields out or send them as `null`, as prepare returns them, so a prepared `submit.body` previews as is; and the response says the signature check was skipped (`Holdback-Signature-Check: skipped`); adjudicator messages and triggers are previewed only when signed. A valid request returns the live response's shape without `receipt`, plus `Holdback-Dry-Run: true`.", "schema": { "enum": ["true", "false"] } },

@@ -47,7 +47,7 @@ const postOffer = (url: string, body: J, key: string, tag?: string) =>
   fetch(`${url}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key, ...(tag ? { [TAG_HEADER]: tag } : {}) }, body: JSON.stringify(body) });
 
 describe('deal tags in the demo world', () => {
-  it('both nodes show one tag for a deal, a reopened world keeps it, and an untagged deal has no row', async () => {
+  it('both nodes show one tag for a deal and find it by that tag, a reopened world keeps it, and an untagged deal has no row', async () => {
     const storage = new MemoryStorage();
     const first = await serve(storage);
     expect((await json(`${first.urls[1]}/.well-known/holdback.json`)).tags).toEqual({ header: TAG_HEADER, labels: ['gameplay'] });
@@ -67,6 +67,11 @@ describe('deal tags in the demo world', () => {
       expect((await json(`${url}/v1/commitments/${game.id}`)).tag).toBe(GAME);
       expect((await fetch(`${url}/v1/commitments/${game.id}/terms`)).headers.get(TAG_HEADER)).toBe(GAME);
       expect('tag' in (await json(`${url}/v1/commitments/${real.id}`))).toBe(false);
+    }
+    for (const url of second.urls) {
+      expect((await json(`${url}/v1/commitments`)).items.map((x: J) => x.commitmentId)).toEqual([real.id]);
+      expect((await json(`${url}/v1/commitments?tag=${GAME}`)).items.map((x: J) => [x.commitmentId, x.tag])).toEqual([[game.id, GAME]]);
+      expect((await json(`${url}/v1/commitments?tag=*`)).items.map((x: J) => x.commitmentId)).toEqual([game.id]);
     }
     const again = await signedOffer(second.urls);
     const taken = await postOffer(second.urls[1], again.body, 'k-again', GAME);

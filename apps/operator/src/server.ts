@@ -594,6 +594,42 @@ export class Operator {
     return tag ? { [TAG_HEADER.toLowerCase()]: tag } : {};
   }
 
+  private refuseTagAsId(id: string | undefined): void {
+    const tags = this.o.tags;
+    if (!tags || id === undefined) return;
+    let named = id;
+    try {
+      named = decodeURIComponent(id);
+    } catch {
+      return;
+    }
+    if (typeof parseTag(named, tags.labels) === 'string') return;
+    fail('invalid_terms', `${named} is a tag, not a commitment ID (0x and 64 hex characters); find the deal it names with GET /v1/commitments?tag=${named}`, { field: 'commitmentId' });
+  }
+
+  private tagFilter(q: URLSearchParams): (id: Hex32) => boolean {
+    const tags = this.o.tags;
+    const asked = q.getAll('tag');
+    if (asked.length === 0) return (id) => tags?.of(id) === undefined;
+    if (!tags) return fail('invalid_terms', 'this node keeps no deal tags, so its list takes no tag; a node that does lists "tags" in /.well-known/holdback.json', { field: 'tag' });
+    if (asked.length > 1) fail('invalid_terms', 'tag is given once: a label, a label with a reference, or * for every tagged deal', { field: 'tag' });
+    const want = asked[0]!;
+    if (want === '*') return (id) => tags.of(id) !== undefined;
+    const tag = parseTag(want, tags.labels);
+    if (typeof tag === 'string') return fail('invalid_terms', `${tag}; or * for every tagged deal`, { field: 'tag' });
+    if (tag.ref !== undefined) return (id) => tags.dealOf(want) === id;
+    return (id) => tags.of(id) === want || tags.of(id)?.startsWith(`${want}:`) === true;
+  }
+
+  private refuseOtherTag(ctx: Ctx, id: Hex32): void {
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const tags = this.o.tags;
+    if (typeof sent !== 'string' || !tags) return;
+    const has = tags.of(id);
+    if (has === sent || (has !== undefined && !sent.includes(':') && has.startsWith(`${sent}:`))) return;
+    fail('invalid_terms', `commitment ${id} ${has ? `carries the tag ${has}` : 'has no tag'}, and this request names ${sent}; send the deal's own tag, its label alone, or no ${TAG_HEADER} header`, { field: TAG_HEADER });
+  }
+
   private async tagRefusal(id: Hex32, tag: string | undefined): Promise<'posted' | null> {
     const tags = this.o.tags;
     if (!tags) return null;
@@ -730,6 +766,7 @@ export class Operator {
       if (dryRun) fail('invalid_terms', 'disclosure has no dry run', { field: 'validateOnly' });
       return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw), isHex32(s[2]) ? s[2] : undefined);
     }
+    if (s[1] === 'commitments' && s.length >= 4 && !isHex32(s[2])) this.refuseTagAsId(s[2]);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'appeals') return this.refusePartyAppeal(ctx, s[2] as Hex32, raw, dryRun, budget);
     const parsedOp = operationOf(s, raw);
     if (!parsedOp.ok) refusal(parsedOp.error);
@@ -737,6 +774,7 @@ export class Operator {
     ctx.unsent = true;
     if ((op.kind === 'offer' || op.kind === 'hold') && (op.commitment as { id?: unknown }).id === undefined) fail('invalid_terms', MISSING_ID, { field: 'id' });
     checkShape(dryRun ? placeholderSigned(op) : op);
+    if (op.kind !== 'offer' && op.kind !== 'hold' && tag !== undefined && (await this.o.settlement.state(commitmentIdOf(op), { balances: false })) !== null) this.refuseOtherTag(ctx, commitmentIdOf(op));
     if (op.kind === 'settle' && op.delivery) await this.lateDeliveryRule(op.message, op.delivery);
     if (op.kind === 'offer' || op.kind === 'hold') {
       const otherToken = tokenRefusal(this.o.token, op.commitment, op.kind === 'hold' ? 'commitment.' : '');
@@ -1408,10 +1446,12 @@ export class Operator {
     if (s[1] === 'commitments' && s.length === 2) return this.commitments(q);
     if (s[1] === 'commitments' && s.length >= 3) {
       const id = s[2];
+      if (!isHex32(id)) this.refuseTagAsId(id);
       if (!isHex32(id)) fail('not_found', `no commitment ${id}`);
       await this.sync();
       const entry = this.index.get(id as Hex32);
       if (!entry) fail('not_found', `no commitment ${id}`);
+      this.refuseOtherTag(ctx, id as Hex32);
       if (s.length === 3) {
         const state = (await this.o.settlement.state(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
         return { ...wholeSeconds(state), ...this.tagOf(id), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
@@ -1489,8 +1529,9 @@ export class Operator {
       if (role === 'adjudicator') return e.adjudicators.includes(p);
       return e.buyer === p || e.seller === p || e.adjudicators.includes(p);
     };
+    const shown = this.tagFilter(q);
     const { limit, below } = pageWindow(q);
-    const candidates = [...this.index].filter(([, e]) => e.offeredSeq < below && matches(e)).sort(([, a], [, b]) => b.offeredSeq - a.offeredSeq);
+    const candidates = [...this.index].filter(([id, e]) => e.offeredSeq < below && matches(e) && shown(id)).sort(([, a], [, b]) => b.offeredSeq - a.offeredSeq);
     const rows: Array<{ seq: number; view: CommitmentStateView }> = [];
     for (const [id, e] of candidates) {
       const view = await this.o.settlement.state(id, { balances: false });
