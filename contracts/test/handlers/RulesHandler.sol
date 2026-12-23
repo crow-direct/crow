@@ -9,6 +9,7 @@ import {HoldbackRules} from "../../src/HoldbackRules.sol";
 import {IHoldbackRules} from "../../src/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "../../src/HoldbackTypes.sol";
 import {Base} from "../unit/Base.sol";
+import {SwitchWallet} from "../crosscheck/ContractSigners.sol";
 
 /// @notice The party appeal of the deployed contracts (commit 64be1f1), which phase one cuts (ADR-0031 §8, SC-7).
 ///         Not part of the phase-one ABI: the handler calls it by selector so the side-by-side harness can drive
@@ -85,6 +86,7 @@ contract RulesHandler is Base {
     uint8 public constant R_SETTLED = 3;
     uint8 public constant R_RECLAIMED = 4;
     uint8 public constant R_DEFAULTED = 5;
+    uint8 public constant R_CANCELLED = 7;
     uint8 public constant D_NONE = 0;
     uint8 public constant D_PRIMARY = 1;
     uint8 public constant D_FALLBACK = 2;
@@ -125,6 +127,15 @@ contract RulesHandler is Base {
     // the stored delivery hash alone passed every invariant before it (T-336's Handoff).
     uint256 public decisions; // decisions that landed after a delivery (posted, or carried by the decision itself)
     uint256 public decideRefused; // a decision's outcome disagreed with `_timelyDecision` (refused, or landed untimely)
+    uint256 public cancelCalls;
+    uint256 public cancelsLanded;
+    uint256 public cancelsRefused;
+    mapping(bytes4 => uint256) public cancelsRefusedBy;
+    uint256 public cancelMismatch;
+    mapping(bytes32 => bool) public cancelled;
+    mapping(bytes32 => uint64) public cancelledAt;
+    mapping(bytes32 => uint64) public cancelExpiresAt;
+    address public sellerWallet;
     string public lastViolation;
 
     // ------------------------------------------------------------ the trace (T-341)
@@ -311,7 +322,8 @@ contract RulesHandler is Base {
 
     function _violations() internal view returns (uint256) {
         return reopened + unauthorisedSuccess + unexpectedMovement + strangerSuccess + timeoutMismatch
-            + keyWithoutPayment + keyNotCommitted + deliveryHashLost + deliverRefused + signerMoved + decideRefused;
+            + keyWithoutPayment + keyNotCommitted + deliveryHashLost + deliverRefused + signerMoved + decideRefused
+            + cancelMismatch;
     }
 
     /// Re-reverts a refused call so the metrics count it, unless the refusal itself was a violation. In trace mode
@@ -529,6 +541,10 @@ contract RulesHandler is Base {
         if (uint256(keccak256(abi.encode("apart", seed))) % 4 == 0) {
             (t.buyerPaymentAddress, t.sellerPayoutAddress) = (payAddr, payoutAddr);
         }
+        if (!traceMode && uint256(keccak256(abi.encode("contract seller", seed))) % 8 == 0) {
+            if (sellerWallet == address(0)) sellerWallet = address(new SwitchWallet(seller));
+            t.seller = sellerWallet;
+        }
         bytes32 id = hx.id(t);
         _terms_.push(t);
         _ids.push(id);
@@ -629,6 +645,146 @@ contract RulesHandler is Base {
         _noMove("deliver", i, c0);
         _track(id, before);
         _end(ok, v0);
+    }
+
+    function cancel(uint256 dealSeed, uint256 callerSeed, uint256 signerSeed, uint256 shape) external {
+        uint256 i = _pickFor(dealSeed, M_HELD);
+        H.Terms memory t = _terms_[i];
+        bytes32 id = _ids[i];
+        if ((shape >> 16) % 16 == 15) _warpNear(t.timing.deliverBy, shape);
+        uint64 now_ = uint64(block.timestamp);
+        uint64 expiresAt = now_ + 1 + uint64((shape >> 32) % 3 days);
+        if ((shape >> 24) % 8 == 7) expiresAt = now_ - uint64((shape >> 27) & 1);
+        H.Cancel memory m =
+            H.Cancel({reasonCode: bytes32(shape), nonce: bytes32(callerSeed), expiresAt: expiresAt, signature: ""});
+        uint256 k = _signer(signerSeed, SELLER_PK);
+        bytes32 structHash = hx.cancel(id, t.seller, m);
+        m.signature = _sign(k, structHash);
+        IHoldbackRules.Stage before = _dealOf(id).stage;
+        bytes memory refusal = _cancelRefusal(t, id, before, m, k == SELLER_PK);
+        uint256[5] memory b0 = _cancelBalances(t);
+        uint256 c0 = capturable(i);
+        cancelCalls++;
+        _recordLogs();
+        _closingAs(R_CANCELLED, D_NONE);
+        vm.prank(_caller(callerSeed));
+        (bool ok, bytes memory ret) = address(rules).call(abi.encodeCall(HoldbackRules.cancel, (t, m)));
+        _note(ok, ret);
+        Vm.Log[] memory logs = _drainLogs();
+        if (ok) {
+            cancelsLanded++;
+            (cancelled[id], cancelledAt[id], cancelExpiresAt[id]) = (true, now_, m.expiresAt);
+            _authorised("cancel", k == SELLER_PK);
+            if (refusal.length != 0) _cancelViolation("cancel: landed outside its window");
+            _cancelLanded(t, i, structHash, b0, logs);
+            _nothingLandsAfterACancel(t, id);
+        } else {
+            cancelsRefused++;
+            cancelsRefusedBy[bytes4(ret)]++;
+            if (keccak256(ret) != keccak256(refusal)) {
+                _cancelViolation(
+                    refusal.length == 0
+                        ? "cancel: the seller's cancel in its window was refused"
+                        : "cancel: refused with another error than the rules name"
+                );
+            }
+            _noMove("cancel", i, c0);
+        }
+        _track(id, before);
+    }
+
+    function _cancelViolation(string memory what) internal {
+        cancelMismatch++;
+        lastViolation = what;
+    }
+
+    function _cancelRefusal(H.Terms memory t, bytes32 id, IHoldbackRules.Stage s, H.Cancel memory m, bool sellerSigned)
+        internal
+        view
+        returns (bytes memory)
+    {
+        if (s != IHoldbackRules.Stage.Held) return abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, s);
+        if (block.timestamp >= m.expiresAt) return abi.encodeWithSelector(IHoldbackRules.MessageExpired.selector);
+        if (block.timestamp >= t.timing.deliverBy) {
+            return abi.encodeWithSelector(IHoldbackRules.DeadlinePassed.selector);
+        }
+        if (postedHash[id] != bytes32(0)) return abi.encodeWithSelector(IHoldbackRules.DeliveryPosted.selector);
+        if (!sellerSigned) return abi.encodeWithSelector(IHoldbackRules.BadSignature.selector);
+        return "";
+    }
+
+    function _cancelBalances(H.Terms memory t) internal view returns (uint256[5] memory b) {
+        MockERC3009Token token = MockERC3009Token(t.token);
+        b = [
+            token.balanceOf(t.buyerPaymentAddress),
+            token.balanceOf(t.sellerPayoutAddress),
+            token.balanceOf(t.adjudicator),
+            token.balanceOf(t.fallbackAdjudicator),
+            token.balanceOf(t.appealAdjudicator)
+        ];
+    }
+
+    function _cancelLanded(H.Terms memory t, uint256 i, bytes32 structHash, uint256[5] memory b0, Vm.Log[] memory logs)
+        internal
+    {
+        bytes32 id = _ids[i];
+        uint256[5] memory b1 = _cancelBalances(t);
+        if (b1[0] != b0[0] + t.price + t.fee || capturable(i) != 0) {
+            _cancelViolation("cancel: did not return the whole hold to the payment address");
+        }
+        if (b1[1] != b0[1] || b1[2] != b0[2] || b1[3] != b0[3] || b1[4] != b0[4]) {
+            _cancelViolation("cancel: paid the payout address or an adjudicator");
+        }
+        IHoldbackRules.Deal memory d = _dealOf(id);
+        if (
+            d.stage != IHoldbackRules.Stage.Refunded || d.reason != IHoldbackRules.Reason.Cancelled || d.attempt != 0
+                || d.decider != IHoldbackRules.Decider.None
+        ) _cancelViolation("cancel: did not close the deal as cancelled");
+        uint256 n;
+        bool exact = true;
+        for (uint256 j; j < logs.length; j++) {
+            if (logs[j].emitter != address(rules)) continue;
+            bytes32[] memory topics = logs[j].topics;
+            if (n == 0) {
+                exact = exact && topics[0] == IHoldbackRules.Cancelled.selector && topics[1] == id
+                    && keccak256(logs[j].data) == keccak256(abi.encode(structHash));
+            } else if (n == 1) {
+                exact = exact && topics[0] == IHoldbackRules.Refunded.selector && topics[1] == id
+                    && topics[2] == bytes32(uint256(uint160(t.buyer)))
+                    && keccak256(logs[j].data) == keccak256(abi.encode(t.price + t.fee));
+            }
+            n++;
+        }
+        if (!exact || n != 2) _cancelViolation("cancel: the rules contract emitted more than Cancelled and Refunded");
+    }
+
+    function _nothingLandsAfterACancel(H.Terms memory t, bytes32 id) internal {
+        (H.Delivery memory dv, H.SealedKey memory kp) = _delivery();
+        bytes memory dsig = _deliverySig(id, dv, SELLER_PK);
+        uint256 pk = _rolePk[id][0];
+        H.Decision memory accept = _signDecision(t, id, _decision(H.ROLE_PRIMARY, H.OUTCOME_ACCEPT), vm.addr(pk), pk);
+        H.EarlyAccept memory early = H.EarlyAccept({
+            attempt: 1,
+            deliveryHash: hx.delivery(id, dv),
+            afterReject: false,
+            nonce: 0,
+            expiresAt: type(uint64).max,
+            signature: ""
+        });
+        early.signature = _sign(BUYER_PK, hx.early(id, buyer, early));
+        bytes[3] memory late = [
+            abi.encodeCall(HoldbackRules.decide, (t, accept, dv, dsig)),
+            abi.encodeCall(HoldbackRules.earlyAccept, (t, early, dv, dsig, kp)),
+            abi.encodeCall(HoldbackRules.deliver, (t, dv, dsig))
+        ];
+        bytes32 refunded =
+            keccak256(abi.encodeWithSelector(IHoldbackRules.WrongStage.selector, IHoldbackRules.Stage.Refunded));
+        for (uint256 j; j < late.length; j++) {
+            (bool ok, bytes memory ret) = address(rules).call(late[j]);
+            if (ok || keccak256(ret) != refunded) {
+                _cancelViolation("cancel: an accept or a delivery after it was not refused as WrongStage(Refunded)");
+            }
+        }
     }
 
     /// Relays a decision from whichever adjudicator's turn the stage says it is (sometimes with the wrong role, an
