@@ -257,7 +257,7 @@ contract ReviewSignaturesStandingTest is StandingSellerBase {
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Held));
     }
 
-    function test_aChainIdChange_rebuildsBothDomains_andEndsOldTemplateSignatures() public {
+    function test_issue_sig2_aChainIdChange_rebuildsBothDomains_andEndsOldTemplateSignatures() public {
         IS.StandingOffer memory o = _offer();
         bytes memory ks = _offerSig(o, KEY_PK);
         IS.Fill memory f = _fill(1);
