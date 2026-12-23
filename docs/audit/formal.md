@@ -16,7 +16,7 @@ Labels: **measured** (produced by the named command on 2026-12-22 or 23), **infe
 | --- | --- | --- | --- |
 | Each escrow pays out at most once, or twice in one fixed order: the fee at a reject that holds the price, then the price once | **Bounded** by Halmos for every function but the settlement, whose check is open; **proved for the model** by TLC (`SettleOnce`) | Halmos: `check_closed_*` and one check per function | One deal from any stored state, one call. The escrow is a recorder, not Commerce Payments' code |
 | Money lands only on the two addresses the terms name, plus the fee to the adjudicator whose turn it is | the same | Halmos: `_paymentOfTerms` and `_feeOnlyTo` in every check; TLC: `PaidAsClosed`, `SignersHoldNothing` | The rules contract names the payer, the receiver and the fee receiver; the escrow then pays them |
-| No two valid calls give opposite payouts for one deal (crow#1414) | **False by design, and listed:** 42 pairs, each reached with a trace; the pairs the design means to exclude are not reached | TLC: `OnlyKnownOverlaps`, `BlocksAsListed`, the `W_Overlap_` witnesses (crow-direct/crow#1446) | A property of the model. [`known-issues.md`](known-issues.md) records each pair |
+| No two valid calls give opposite payouts for one deal (crow#1414) | **False by design, and listed:** 49 pairs, each reached with a trace; the pairs the design means to exclude are not reached | TLC: `OnlyKnownOverlaps`, `BlocksAsListed`, the `W_Overlap_` witnesses (crow-direct/crow#1446) | A property of the model. [`known-issues.md`](known-issues.md) records each pair |
 | A timeout and the step it ends never land at one block time | **Proved** for the four timeouts, **bounded** for the steps they end | Halmos: the time assertions of each check | As the first row |
 | Each signed digest binds the chain, the contract, the deal and the signer's role | **Proved**, given that keccak256 has no collisions, for the offer, the agree, the early accept, the cancel, the delivery and the acceptance | Halmos: `Digests.sym.t.sol`, 12 checks | The token is fixed. The two-chains check leaves out the chain of deployment. The decision and the settlement are pinned by the test vectors, not by these checks |
 | Arithmetic on price, fee and deadlines cannot wrap | **Proved** | Halmos: `check_paymentInfo_isExact`, `check_paymentInfo_fundByFits` | None beyond the harness |
@@ -29,8 +29,8 @@ Labels: **measured** (produced by the named command on 2026-12-22 or 23), **infe
 | `Holdback.tla`, both profiles: the safety configs and the reach witnesses | 122 of 122 configs meet expectations | `formal/check.sh safety` |
 | The broken variants | 99 of 99 fail as written | `formal/check.sh broken/` |
 | `KeyRelease.tla` | 11 of 11 | `formal/check.sh key/` |
-| The overlap property (crow#1446): four configs and eight broken variants | 12 of 12 | `formal/check.sh overlap` |
-| Its 42 reach witnesses | 42 of 42 reached | `formal/check.sh Overlap` |
+| The overlap property (crow#1446): four configs and nine broken variants | 13 of 13 | `formal/check.sh overlap` |
+| Its 49 reach witnesses | 49 of 49 reached | `formal/check.sh Overlap` |
 | The liveness configs | **not run** on this branch for this record | `formal/check.sh live-` |
 
 The first three ran with the overlap property's definitions in the model, on the branch of crow#1446.
@@ -50,7 +50,7 @@ The tests are in `contracts/symbolic/` (crow-direct/crow#1453), and `contracts/s
 | `check_paymentInfo_isExact`, `check_paymentInfo_fundByFits` | pass |
 | The 12 digest checks | 12 of 12 pass |
 
-Three results needed a change to a check before they passed, and none was a fault in the contract: the later-step checks assume terms that could have funded (the first run found terms with a `fundBy` above 48 bits, which never fund), and the two-chains check leaves out the chain of deployment, where Halmos reports a false equality.
+Two results needed a change to a check before they passed, and neither was a fault in the contract: the later-step checks assume terms that could have funded (the first run found terms with a `fundBy` above 48 bits, which never fund), and the two-chains check leaves out the chain of deployment, where Halmos reports a false equality.
 
 Tool [measured]: Halmos 0.3.3 with z3-solver 4.12.6.0. From `contracts/`:
 
@@ -63,5 +63,6 @@ FOUNDRY_PROFILE=symbolic halmos --forge-build-out out-symbolic --solver-timeout-
 - **The settlement path, symbolically.** Unit, fuzz and invariant tests cover it.
 - **The bytecode of the escrow**, relied on unchanged; the invariant campaigns run the real one.
 - **The drand verifier**, by a solver. The review re-derived its constants, and the tests run nine real rounds.
+- **Messages signed and held back.** The model signs an accept, a settlement or a cancel ahead, never a decision, so it does not find a held-back return for cure ahead of a later decision ([`known-issues.md`](known-issues.md), CX-3). A test shows that one.
 - **Sequences of two or more calls, symbolically.** The single-call checks start from any stored state; the invariant campaigns run random sequences.
 - **Liveness of the bytecode.** That every funded deal ends is a property of the model.
