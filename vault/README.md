@@ -18,7 +18,7 @@ Crow Vault knows how to pay; it knows nothing of what it pays for. A module per 
 - **Create new vaults only from this factory.** Its address is the `factory` field of `deployments/11155111.json`. `deployments/README.md` keeps the record of every deployment, the retired ones included. A retired factory is history, not a choice for a new vault.
 
 - `docs/design.md`: the design record and the decisions still open.
-- `docs/audit/readiness.md`: the scope, trust model and invariants for an outside scan, each invariant mapped to its tests, with the recorded runs, the static analysis and the known limits.
+- `docs/audit/README.md`: the package for an outside audit, starting there: scope, threat model, state model, invariants mapped to tests and symbolic properties, every finding and known limit, and the recorded runs. `docs/audit/readiness.md` is the dated record of 2026-11-25 that came before it.
 - `docs/research/`: the research behind it.
 - `src/`: the vault, its factory and the Holdback module, with descriptions in their interface files.
 - `test/`: the tests, attack tests included: each limit is proven by an attempt to break it that fails.
