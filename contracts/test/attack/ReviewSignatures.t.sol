@@ -64,16 +64,16 @@ contract ReviewSignaturesRulesTest is Base {
         rules.decide(t, m, _posted(), "");
     }
 
-    function test_issue_sig1_unknownRolesAndOutcomesShareASignedDigest_andNoneLands() public {
+    function test_sig1_unknownRolesAndOutcomesHaveNoDigest_andNoneLands() public {
         (H.Terms memory t, bytes32 id) = _funded();
         _deliver(t, id);
 
         H.Decision memory esc = _primary(t, id, H.OUTCOME_ESCALATE);
-        bytes32 escDigest = hx.decision(id, adjudicator, t, esc);
         for (uint256 o = 4; o < 256; o += 21) {
             H.Decision memory a = _copy(esc);
             a.outcome = uint8(o);
-            assertEq(hx.decision(id, adjudicator, t, a), escDigest, "outcome alias: same digest");
+            vm.expectRevert(bytes(""));
+            hx.decision(id, adjudicator, t, a);
             vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
             rules.decide(t, a, _noDelivery(), "");
         }
@@ -84,11 +84,11 @@ contract ReviewSignaturesRulesTest is Base {
         vm.warp(round);
         H.Decision memory rej = _beaconDecision(id, H.ROLE_APPEAL, H.OUTCOME_REJECT, round);
         rej = _signDecision(t, id, rej, appealAdj, AP_PK);
-        bytes32 rejDigest = hx.decision(id, appealAdj, t, rej);
         for (uint256 r = 3; r < 256; r += 21) {
             H.Decision memory a = _copy(rej);
             a.role = uint8(r);
-            assertEq(hx.decision(id, appealAdj, t, a), rejDigest, "role alias: same digest");
+            vm.expectRevert(bytes(""));
+            hx.decision(id, appealAdj, t, a);
             vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
             rules.decide(t, a, _noDelivery(), "");
         }

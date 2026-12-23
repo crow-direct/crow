@@ -167,8 +167,10 @@ contract R11ReviewTest is Base {
         uint64 at = uint64(block.timestamp);
         vm.warp(at + 1);
         for (uint8 outcome = 2; outcome < 5; ++outcome) {
-            H.Decision memory m = _beaconDecision(id, H.ROLE_APPEAL, outcome, at + 1);
+            uint8 signedAs = outcome > H.OUTCOME_CURE ? H.OUTCOME_ESCALATE : outcome;
+            H.Decision memory m = _beaconDecision(id, H.ROLE_APPEAL, signedAs, at + 1);
             m = _signDecision(t, id, m, appealAdj, AP_PK);
+            m.outcome = outcome;
             vm.expectRevert(IHoldbackRules.InvalidMessage.selector);
             rules.decide(t, m, _noDelivery(), "");
         }
