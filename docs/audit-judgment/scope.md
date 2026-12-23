@@ -6,7 +6,7 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit
 
-- **Read this code at `e562f1c4`** on `main` (merge of pull request 1439, 2026-12-22), with the fix pull requests [`known-issues.md`](known-issues.md) names once they merge. Three have merged since: crow#1441 as `c3e2f64f`, crow#1443 as `a946ce0b` and crow#1454 as `00d4ae77`. This package merged as `945e1f3f` (crow#1451). [`README.md`](README.md) names the commit to hand an outside reviewer.
+- **Read this code at `e562f1c4`** on `main` (merge of pull request 1439, 2026-12-22), with the fix pull requests [`known-issues.md`](known-issues.md) names. Eight have merged since: crow#1441 as `c3e2f64f`, crow#1443 as `a946ce0b`, crow#1454 as `00d4ae77`, crow#1444 as `e7332479`, crow#1448 as `a050bbfe`, crow#1447 as `096a02cb`, crow#1460 as `7b2a2a80` and crow#1459 as `7c5ef7a8`. The last five changed files in scope: `checks/csv.ts`, `checks/index.ts`, `checks/series.ts`, `checks/signature-valid.ts`, `checks/table.ts`, `json-keys.ts` and `tools/verdict/cli.ts`, and crow#1459 added `checks/hidden-count.ts`, 9 lines, which the counts below leave out. This package merged as `945e1f3f` (crow#1451). [`README.md`](README.md) names the commit to hand an outside reviewer.
 - The line counts below are of `e562f1c4`, tests and test helpers excluded [measured: `git show e562f1c4:<file> | wc -l` over each file, recounted on 2026-12-22].
 
 ## In scope
@@ -52,8 +52,8 @@ What the counts leave out:
 Each is a place where a defect would give a signed decision the terms do not support, two decisions for one stage, or a decision bound to the wrong thing.
 
 1. **The order of keep, publish and sign** in `decideTask` and in the desk's `#keep`, under crashes and store failures ([`model/`](model/README.md)). The cure path, `#cure` in `service.ts`, does not keep that order, and the models leave it out (VJ-22).
-2. **The coded checks as parsers:** `checks/csv.ts`, `checks/json-schema.ts`, `checks/table.ts`, `checks/safe-regex.ts`. A reading the buyer's own parser would not share is a wrong accept. Two findings are of this kind: VJ-3 and VJ-14.
-3. **The prompt's data position** and the two files every screen shares, `hidden.ts` and `normalize.ts`. The hidden list has gaps that pass a required check (VJ-11).
+2. **The coded checks as parsers:** `checks/csv.ts`, `checks/json-schema.ts`, `checks/table.ts`, `checks/safe-regex.ts`. A reading the buyer's own parser would not share is a wrong accept. Two findings are of this kind: VJ-3, fixed and released, and VJ-14, fixed and released except for decimals past double precision.
+3. **The prompt's data position** and the two files every screen shares, `hidden.ts` and `normalize.ts`. The hidden list has gaps (VJ-11). Since crow#1459 the check `hidden_characters_max` counts those code points from a list of its own, `checks/hidden-count.ts`; the screen does not, and the check leaves 80 control characters uncounted (VJ-25).
 4. **Aggregation,** current and kept: a deal can bind any kept version. The default policy binds agg-7, where a seat that goes silent can turn an escalation into an accept (VJ-19).
 5. **What `verifySignedVerdict` and the checker do not check** (VJ-16).
 6. **Policy binding:** `policy.ts`, `kept-policies.json`, and that a deal bound to one version is never judged under another.
