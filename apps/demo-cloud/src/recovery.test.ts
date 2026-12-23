@@ -22,6 +22,7 @@ class HistoryStorage extends MemoryStorage {
     this.writes++;
     await super.put(entries);
   }
+  transaction = <T>(closure: (txn: HistoryStorage) => Promise<T>): Promise<T> => closure(this);
   getAlarm = async () => this.alarm;
   setAlarm = async (at: number) => void (this.alarm = at);
   async mark(): Promise<string> {
@@ -160,12 +161,13 @@ describe('stopping the service and restoring its stored data', () => {
     await s.storage.put({ 'dk:judge|0x0c': { secretKey: '0x01', publicKey: 'p' }, 'dkp:0x0c': { judge: { issuedAt: 'x' } }, 'jd:judge|0x0c|primary|1': { outcome: 'reject', bytes }, 'jrr:0x0c:primary:1': { r: 1 }, 'hr:0x0c': { until: 'y' }, 'tg:0x0c': { tag: 'gameplay:m-7k2q9x4d1c', at: 1 }, 'dl:0x0d': { signature: '0xsig' }, 'dlo:op2|0x0d': { signature: '0xsig2' }, 'jr:0x0a': { decidedAt: '2026-12-17T11:00:00Z', v: 'new' }, 'jd:0x0b': 'kept after', 'b:0x0e': { other: 'not carried' } });
     s.deploy({ RECOVERY_KEY: KEY });
     const restore = await ask({ action: 'restore', bookmark: mark });
-    expect([restore.status, restore.body.carried]).toEqual([202, 12]);
+    expect([restore.status, restore.body.carried]).toEqual([202, 13]);
     await s.restarted();
     expect(await s.storage.get('dk:judge|0x0c')).toBeUndefined();
     s.deploy({ RECOVERY_KEY: KEY });
     const back = await ask({ action: 'carry' });
-    expect(back.body.carriedBack).toBe(10);
+    expect(back.body.carriedBack).toBe(11);
+    expect(await s.storage.get('tgu:000000')).toEqual(['0x0e']);
     expect(await s.storage.get('dk:judge|0x0c')).toEqual({ secretKey: '0x01', publicKey: 'p' });
     expect(await s.storage.get('tg:0x0c')).toEqual({ tag: 'gameplay:m-7k2q9x4d1c', at: 1 });
     expect(await s.storage.get('jd:judge|0x0c|primary|1')).toEqual({ outcome: 'reject', bytes });
@@ -175,6 +177,66 @@ describe('stopping the service and restoring its stored data', () => {
     expect(await s.storage.get('b:0x0e')).toBeUndefined();
     expect((await s.carry.list({ prefix: '' })).size).toBe(0);
     expect((await ask({ action: 'carry' })).body.carriedBack).toBe(0);
+  });
+
+  it('a restore keeps each lost deal\'s tag state: a tagged deal posted again is tagged whatever the post sends, and an untagged one cannot gain a tag', async () => {
+    const s = service();
+    const [primary, fallback, appeal] = await start();
+    const [seller, buyer] = [agent(), agent()];
+    for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
+    const signed = async () => {
+      const request = {
+        nonce: `0x${Buffer.from(nacl.randomBytes(32)).toString('hex')}`,
+        disclosure: 'public',
+        template: 'checks-only',
+        clubId: 'demo-club',
+        seller: seller.address,
+        buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
+        adjudicators: { primary, fallback, appeal },
+        price: { token: 'tUSD', amount: '25000000' },
+        deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },
+        checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }],
+      };
+      const prepared = (await seller.call('POST', '/v1/prepare/offer', request)) as J;
+      const { body } = await seller.sign(prepared, { kind: 'offer', request, registration: await seller.registration(primary!), rulebookHash: await seller.rulebookHash('demo-club') });
+      return { id: prepared.commitmentId as string, body };
+    };
+    const post = async (body: J, key: string, tag?: string, url: string = URLS[0]) => {
+      const r = await fetch(`${url}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key, ...(tag ? { 'holdback-tag': tag } : {}) }, body: JSON.stringify(body) });
+      const b = (await r.json()) as J;
+      return [r.status, b.tag ?? b.field ?? null];
+    };
+    const before = await signed();
+    expect(await post(before.body, 'k-before')).toEqual([200, null]);
+    const mark = await s.storage.mark();
+    const [game, real] = [await signed(), await signed()];
+    expect(await post(game.body, 'k-game', 'gameplay:m-7k2q9x4d1c')).toEqual([200, 'gameplay:m-7k2q9x4d1c']);
+    expect(await post(real.body, 'k-real')).toEqual([200, null]);
+    expect(await s.storage.get(`tg:${game.id}`)).toMatchObject({ tag: 'gameplay:m-7k2q9x4d1c' });
+
+    s.deploy({ RECOVERY_KEY: KEY });
+    expect((await ask({ action: 'restore', bookmark: mark })).status).toBe(202);
+    await s.restarted();
+    s.deploy({ RECOVERY_KEY: KEY });
+    expect((await ask({ action: 'carry' })).status).toBe(200);
+    s.deploy({});
+    await start();
+    const state = async (id: string) => (await fetch(`${URLS[0]}/v1/commitments/${id}`)).status;
+    expect([await state(before.id), await state(game.id), await state(real.id)]).toEqual([200, 404, 404]);
+    expect(await s.storage.get(`tg:${game.id}`)).toMatchObject({ tag: 'gameplay:m-7k2q9x4d1c' });
+    expect(((await s.storage.list<string[]>({ prefix: 'tgu:' })).values().next().value as string[]).sort()).toEqual([before.id, real.id].sort());
+
+    expect(await post(real.body, 'k-real-tagged', 'gameplay:hide-this-deal')).toEqual([400, 'Holdback-Tag']);
+    expect(await post(real.body, 'k-real-again', undefined, URLS[1])).toEqual([200, null]);
+    expect(await post(game.body, 'k-game-other', 'gameplay:another-ref')).toEqual([400, 'Holdback-Tag']);
+    expect(await post(game.body, 'k-game-again', undefined, URLS[1])).toEqual([200, 'gameplay:m-7k2q9x4d1c']);
+    expect(await post(before.body, 'k-before-tagged', 'gameplay:hide-older-deal')).toEqual([400, 'Holdback-Tag']);
+    for (const url of URLS) {
+      expect(((await (await fetch(`${url}/v1/commitments/${game.id}`)).json()) as J).tag).toBe('gameplay:m-7k2q9x4d1c');
+      expect('tag' in ((await (await fetch(`${url}/v1/commitments/${real.id}`)).json()) as J)).toBe(false);
+    }
+    const fresh = await signed();
+    expect(await post(fresh.body, 'k-fresh', 'gameplay:after-restore')).toEqual([200, 'gameplay:after-restore']);
   });
 
   it('a carry never brings back a deleted deal\'s keys or verdicts, and a carry left over 30 days gives nothing back', async () => {
