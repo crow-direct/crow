@@ -109,7 +109,7 @@ All measured on 2026-12-22 and 2026-12-23 on a laptop that three sessions shared
 | Code in scope | 10 files, 1,505 lines, 948 nSLOC | [`scope.md`](scope.md) |
 | Findings of this analysis | 13: 1 Medium, 7 Low and 5 Info. One is fixed in the source (VA-11); the rest are documented or wait for the maintainer | [`known-issues.md`](known-issues.md) |
 | Review passes | 4 on this build, each with its own angle, 104 kept tests; 2 more on the 0.9 module | [`known-issues.md`](known-issues.md), [`holdback-pin.md`](holdback-pin.md) |
-| The whole suite | 688 tests: 675 of 680 passed before the fix's 8, with 5 skipped and 0 failed; the fix's branch passed 580 of 584 with 4 skipped | [`invariants.md`](invariants.md) |
+| The whole suite, at the tree to be tagged | 683 of 688 tests passed, 0 failed, 5 skipped (the fork suites, which need an RPC, and one test that needs `--isolate`) | [`invariants.md`](invariants.md) |
 | The deep campaign | 38 of 38 passed in 3,015 s; 100,000 to 200,000 calls for each invariant | [`invariants.md`](invariants.md) |
 | Symbolic properties | 23, all run at a fee of 0: 12 proved inside their bounds, 10 passed inside Halmos's loop bound, 1 shows less than its name. None finished at a rate above 0 | [`formal.md`](formal.md) |
 | Mutation | 149 mutants defined; 23 ran against a light tier of tests: 21 killed, 2 survived | [`test-quality.md`](test-quality.md) |

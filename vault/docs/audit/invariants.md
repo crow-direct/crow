@@ -162,7 +162,7 @@ The rate and the sweeper are fixed in the factory. The fee is `floor(amount × r
 
 All runs but one were on Foundry's in-process chain (chain ID 31337) with no RPC and no key, on 2026-12-22 and 2026-12-23, on a laptop that three sessions shared, so the times are several times a quiet machine's [measured]. The one exception is the fork run, which read a public Sepolia RPC and sent nothing.
 
-**The whole suite.** `forge test -j 2` passed 675 of 680 in 72 suites, with 0 failed and 5 skipped: the 4 fork tests, which need an RPC, and one test that runs only under `--isolate`. That is the 576 tests of `main` and the 104 this analysis added. With the fix for VA-11 and its 8 tests the count is 688; that branch passed 580 of its 584 on its own, with the 4 fork tests skipped.
+**The whole suite, at the tree to be tagged.** `forge test -j 3` on `main` at `4acdcf33` with this package's branch merged in, whose `vault/src` is the tree `b94ec9cb…`, passed 683 of 688 in 73 suites, with 0 failed and 5 skipped, on 2026-12-23 [measured]. The 5 skipped are the `setUp` of the 4 fork suites, which hold 7 tests and need an RPC, and one test that runs only under `--isolate`. The 688 are the 576 tests `main` had, the 104 this analysis added and the 8 that came with the fix for VA-11. Earlier runs, before the fix and the tests met on `main`: 675 of 680 on the tests' branch and 580 of 584 on the fix's branch, 0 failed in each.
 
 **The deep campaign.** `FOUNDRY_PROFILE=deep forge test -j 3 --match-path 'test/{invariant,fuzz}/*'` passed 38 of 38 in 3,015 s, 0 failed.
 
