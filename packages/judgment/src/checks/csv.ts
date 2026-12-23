@@ -26,15 +26,15 @@ export function parseCsv(text: string, budget?: StepBudget): Result<Csv, string>
   const addField = (v: string) => {
     budget?.spend(1);
     if (inHeader) header.push(v);
-    else if (field < header.length) cells.push(v === '' ? null : v);
+    else if (!ragged && field < header.length) cells.push(v === '' ? null : v);
     field++;
   };
   const endRecord = () => {
     if (inHeader) inHeader = false;
     else {
-      if (field !== header.length) {
-        ragged ??= { row: rows + 1, fields: field };
-        for (let j = field; j < header.length; j++) cells.push(null);
+      if (field !== header.length && !ragged) {
+        ragged = { row: rows + 1, fields: field };
+        cells.length = 0;
       }
       rows++;
     }
