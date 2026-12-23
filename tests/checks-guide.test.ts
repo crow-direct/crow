@@ -1,4 +1,6 @@
+import { ed25519 } from '@noble/curves/ed25519';
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { UntrustedData, validateCheck, type JudgmentCheck } from '../packages/judgment/src/index.ts';
@@ -94,6 +96,49 @@ describe('site/ref/checks.txt and the check code', () => {
     expect(run([unique], `[${nest(MAX_CANONICAL_DEPTH + 1)}]`)[0]!.detail).toBe(valueLine);
     for (const check of [constant, enumerated]) expect(run([check], nest(MAX_CANONICAL_DEPTH + 1))[0]!.detail, check.id).toBe(valueLine);
     expect(limits).toContain(`\`${valueLine}\``);
+  });
+
+  it('states what a delivered file must not hold, with the lines the code writes', () => {
+    const rules = section('What a delivered file must not hold');
+    const check = (c: object): JudgmentCheck => ({ id: 'c', required: true, ...c }) as JudgmentCheck;
+    const schema = (s: object) => check({ type: 'json_schema', schema: s });
+    const fingerprint = (bytes: Uint8Array) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+    const told = (line: string | undefined, [found, written]: [string, string] = ['', '']) => {
+      expect(line).toContain(found);
+      expect(rules, line).toContain(`\`${line!.replace(found, written)}\``);
+    };
+    const NAME: [string, string] = ['column id ', 'column <name> '];
+    const detail = (c: JudgmentCheck, delivery: string, mime: 'application/json' | 'text/csv' = 'application/json') => run([c], delivery, mime)[0]!.detail;
+    const against = (reference: string, delivery: string, mime: 'application/json' | 'text/csv' = 'application/json') => {
+      const bytes = new TextEncoder().encode(reference);
+      const sha256 = fingerprint(bytes);
+      const c = check({ type: 'reference_row_match_min', reference: { uri: `file:///${sha256}`, sha256 }, keyColumn: 'id', minBps: 10_000 });
+      return runChecks([c], { data: UntrustedData.wrap(delivery), mime, references: new Map([[sha256, bytes]]) }).outcomes[0]!.detail;
+    };
+
+    told(detail(schema({}), '{"id":9007199254740993}'));
+    told(against('[{"id":9007199254740993}]', '[{"id":"1"}]'));
+    expect(run([schema({ const: 9007199254740991 })], '9007199254740991.4')[0]!.passed).toBe(true);
+    expect(detail(schema({ const: 9007199254740992 }), '9007199254740991.5')).toBe(detail(schema({}), '{"id":9007199254740993}'));
+    expect(rules).toContain('`9007199254740991.4` is read, as 9007199254740991, and `9007199254740991.5` is refused, because it reads as 9007199254740992');
+    told(detail(schema({ properties: { id: { type: 'integer' } } }), '{"id":"9007199254740993"}'));
+    expect(run([schema({ properties: { id: { type: 'string' } } })], '{"id":"9007199254740993"}')[0]!.passed).toBe(true);
+
+    const key = ed25519.utils.randomPrivateKey();
+    const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(ed25519.getPublicKey(key))]);
+    const text = '{"id":9007199254740993}';
+    const signed = { key: spki.toString('base64'), msg: text, sig: Buffer.from(ed25519.sign(new TextEncoder().encode(text), key)).toString('base64'), manifest: { id: '9007199254740993' } };
+    const bound = check({ type: 'signature_valid', alg: 'ed25519', publicKey: { pointer: '/key', format: 'spki-base64', spkiSha256: fingerprint(spki) }, message: { pointer: '/msg', encoding: 'utf8', jsonEquals: '/manifest' }, signature: { pointer: '/sig', encoding: 'base64', format: 'raw' } });
+    told(detail(bound, JSON.stringify(signed)));
+    expect(detail(bound, JSON.stringify(signed).replace('"9007199254740993"}}', '9007199254740993}}'))).toBe(detail(schema({}), '{"id":9007199254740993}'));
+    for (const line of ['the delivery holds a number too large to read exactly', 'message: holds a number too large to read exactly']) expect(section('Checking a signature')).toContain(`\`${line}\``);
+
+    told(detail(check({ type: 'null_rate_max', column: 'id', maxBps: 0 }), 'id,id\n1,2\n', 'text/csv'), NAME);
+    told(against('id,id\n1,1\n', 'id\n1\n', 'text/csv'), NAME);
+    told(detail(check({ type: 'monotonic_column', series: { column: 'id' } }), 'id,id\n1,2\n', 'text/csv'));
+    told(detail(check({ type: 'passes_through', series: [{ column: 'id' }], waypoints: [[1]], tolerance: 0 }), 'id,id\n1,2\n', 'text/csv'), ['series 1:', 'series N:']);
+
+    told(detail(schema({}), '{"id":1,"id":2}'));
   });
 
   it('is right that a pattern that meets a longer string fails the check, and what lets a branch take one', () => {
