@@ -13,7 +13,7 @@ Labels: **measured** (read from the named file at the frozen commit, or produced
 - The suite pins its runs and depth in the test file. Neither `FOUNDRY_INVARIANT_RUNS` nor another Foundry profile changes them [measured: both were tried and the suite still reported 256 runs]. A deeper campaign is more seeds, or an edit of the file.
 - The fuzz suites (`test/fuzz/*`) with the fuzz runs set to 10,000 (`FOUNDRY_FUZZ_RUNS=10000`) and the seed `0x1414`: 17 tests passed, the 11 fuzz tests with 10,000 runs each [measured].
 - `formal/check.sh`, every config of both models, `Holdback.tla` and the new `StandingSeller.tla`: 137 of 137 met expectations on 2026-12-22, the 16 liveness configs included; the seller model gained ten broken variants the next day and its 34 configs met expectations again [measured; [`formal.md`](formal.md)].
-- Halmos on `contracts/symbolic/`: 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks did not finish in the time the review had [measured; [`formal.md`](formal.md)].
+- Halmos on `contracts/symbolic/`: 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks timed out: the search of every path finished with no counterexample, and the solver did not settle every query within 120 s each [measured; [`formal.md`](formal.md)].
 
 ## The invariant suite
 
