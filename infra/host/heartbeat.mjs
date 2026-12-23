@@ -275,10 +275,10 @@ export function step(state, problems, now, minutes) {
   if (overdue.length && !next.alerting) {
     posts.push(`down: ${lines}`);
     Object.assign(next, { alerting: true, lastPost: now });
-  } else if (overdue.length && now - next.lastPost >= REMIND_MS) {
+  } else if (overdue.length && (now - next.lastPost >= REMIND_MS || overdue.some((p) => seen[p.key] + minutes * 60_000 > next.lastPost))) {
     posts.push(`still down: ${lines}`);
     next.lastPost = now;
-  } else if (!overdue.length && next.alerting) {
+  } else if (!problems.length && next.alerting) {
     posts.push('back: every watched service runs and every socket is connected.');
     Object.assign(next, { alerting: false, lastPost: now });
   }
