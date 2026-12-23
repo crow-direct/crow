@@ -7,7 +7,7 @@ import { refusedBy, stateName, takeIn, wordsIn } from './answers.ts';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
-import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteFailed, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteFailed, QuoteRefused, sellerApiClient, startNotMade, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { UNPINNED_HINT } from './release.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
 import { refusedChecks, refusedText } from './refused-checks.ts';
@@ -235,6 +235,7 @@ export interface Deal {
   nextFetchAt?: string | undefined;
   ready?: boolean;
   startAttempts?: number;
+  lookingForJob?: boolean | undefined;
   startConfig?: string;
   times?: Partial<Record<Stage | 'jobDone', string>>;
   jobStatus?: string;
@@ -1490,18 +1491,25 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       record(deal, { stage: 'start-unknown', note: `the start's configuration changed since this deal was priced; no start was sent. Name the job with POST /deals/${id}/job before ${deliverBy}, or let the deadline pass` });
       return alert({ type: 'job.config_changed', commitmentId: id, deliverBy }, `the base URL, the start mapping or the workspace changed since this deal was priced, so the adapter sent no start; name the job with POST /deals/${id}/job before ${deliverBy}, or let the deadline pass and the buyer reclaim`);
     }
-    if (deal.stage === 'starting' && !sellerApi.startRepeatable && sellerApi.findsJob && (deal.startAttempts === undefined || deal.startAttempts > 0)) {
+    const looking = deal.stage === 'start-unknown' && deal.lookingForJob === true && sellerApi.findsJob && Date.parse(deal.terms.timing.deliverBy) > (await passNow());
+    if (looking || (deal.stage === 'starting' && !sellerApi.startRepeatable && sellerApi.findsJob && (deal.startAttempts === undefined || deal.startAttempts > 0))) {
       const found = await sellerApi.find({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
+      if (looking && deal.lookingForJob !== true) return;
       if (found.length === 1) {
         if (takenBy(deal, found[0]!)) return;
-        record(deal, { stage: 'started', jobId: found[0]!, note: `job ${found[0]}, found by the deal's ID after the start's answer was lost; no start was sent again` });
+        record(deal, { stage: 'started', jobId: found[0]!, lookingForJob: undefined, note: `job ${found[0]}, found by the deal's ID after the start's answer was lost; no start was sent again` });
       }
       else if (found.length > 1) {
         const deliverBy: string = deal.terms.timing.deliverBy;
         const said = `the start's answer was lost, and the job lookup lists ${found.length} jobs for this deal (${found.slice(0, 5).join(', ')}), so the adapter cannot tell which to deliver and starts none. The guided-pilot fallback: a person names the right one with POST /deals/${id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
-        record(deal, { stage: 'start-unknown', note: said });
+        record(deal, { stage: 'start-unknown', lookingForJob: undefined, note: said });
         return alert({ type: 'job.ambiguous', commitmentId: id, jobs: found.length, deliverBy }, said);
-      } else log(`${id} the start's answer was lost and the job lookup lists no job for this deal, so the start is sent again.`);
+      } else if (!looking) {
+        const deliverBy: string = deal.terms.timing.deliverBy;
+        const said = `the start was sent and its answer was lost, and the job lookup lists no job for this deal yet. The adapter will not send the start again, and it keeps looking for the job at every poll. The guided-pilot fallback: a person can name the job with POST /deals/${id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
+        record(deal, { stage: 'start-unknown', lookingForJob: true, note: said });
+        return alert({ type: 'job.start_unknown', commitmentId: id, deliverBy }, said);
+      }
     }
     if (deal.stage === 'starting') {
       if (!sellerApi.startRepeatable && !sellerApi.findsJob && (deal.startAttempts === undefined || deal.startAttempts > 0)) {
@@ -1514,7 +1522,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (state !== 'Held') return record(deal, { stage: 'closed', note: `the deal is ${state}; no job started` });
       if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return missed(deal, 'the delivery deadline passed before the job started');
       record(deal, { startAttempts: (deal.startAttempts ?? 0) + 1 });
-      const jobId = await sellerApi.start({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
+      let jobId: string;
+      try {
+        jobId = await sellerApi.start({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
+      } catch (e) {
+        if (!sellerApi.startRepeatable && startNotMade(e)) {
+          deal.startAttempts = deal.startAttempts! - 1;
+          save();
+        }
+        throw e;
+      }
       if (takenBy(deal, jobId)) return;
       record(deal, { stage: 'started', jobId, note: `job ${jobId}` });
     }
@@ -1722,7 +1739,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (!holder) return false;
     const deliverBy: string = deal.terms.timing.deliverBy;
     const said = `the seller API named job ${jobId} for this deal, and deal ${holder.id} already holds it, so nothing of that job is delivered for this deal. The guided-pilot fallback: find this deal's own job and name it with POST /deals/${deal.id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
-    record(deal, { stage: 'start-unknown', note: said });
+    record(deal, { stage: 'start-unknown', lookingForJob: undefined, note: said });
     alert({ type: 'job.taken', commitmentId: deal.id, jobId, holder: holder.id, deliverBy }, said);
     return true;
   }
@@ -2177,7 +2194,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (deal.stage !== 'start-unknown') return send(409, { type: 'not_waiting', detail: `the deal is ${deal.stage}, not waiting for its job's ID` });
     const holder = holderOf(jobId);
     if (holder) return send(409, { type: 'job_taken', detail: `job ${jobId} belongs to another deal in this journal, ${holder.id}` });
-    record(deal, { stage: 'started', jobId, note: `job ${jobId}, named by the seller's operator` });
+    record(deal, { stage: 'started', jobId, lookingForJob: undefined, note: `job ${jobId}, named by the seller's operator` });
     wake();
     return send(202, { commitmentId: id, stage: deal.stage, jobId });
   }
@@ -2450,7 +2467,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const source = (yes: boolean) => (yes ? 'from discovery' : 'from the configuration');
       log(`Offers name club ${plain(clubId)} and its adjudicators ${fromDiscovery.club === fromDiscovery.adjudicators ? source(fromDiscovery.club) : `${source(fromDiscovery.adjudicators)}, the club ${source(fromDiscovery.club)}`}: primary ${adjudicators.primary}, fallback ${adjudicators.fallback}, appeal ${adjudicators.appeal}. ${perDeal ? 'Each deal key takes its own mandate from the faucet with its quote' : `The mandate ends ${at(mandateUntil)}${faucet ? '; the faucet renews it' : ''}`}.`);
       log(`A refused result alerts by the log${refusal.callback ? ' and the callback' : ''}${refusal.secret ? ', signed' : ''}; the adapter fetches it again ${refusal.refetchEverySec === undefined ? 'only when you say' : `every ${refusal.refetchEverySec} s`}${refusal.ready ? ', and on POST /deals/<commitmentId>/ready' : ''}, until deliverBy.`);
-      if (!sellerApi.startRepeatable) log(`The seller API's start is sent at most once a deal: ${sellerApi.startOneShotBecause}. A start sent with no answer holds the deal at start-unknown${refusal.ready ? ', until you name the job with POST /deals/<commitmentId>/job' : '; with no ready credential set (redelivery.readyAuth) nobody can name the job, and the deal closes at deliverBy'}.`);
+      if (!sellerApi.startRepeatable) log(`The seller API's start is never sent again once it may have reached the API: ${sellerApi.startOneShotBecause}. A start sent with no answer holds the deal at start-unknown${refusal.ready ? ', until you name the job with POST /deals/<commitmentId>/job' : '; with no ready credential set (redelivery.readyAuth) nobody can name the job, and the deal closes at deliverBy'}.${sellerApi.findsJob ? ' While the deal waits there, the adapter keeps looking for its job by the deal\'s ID and takes it when the lookup lists exactly one.' : ''}`);
       const limit = c.quoteRateLimit?.overall;
       log(sellerApi.describe);
       log(`The quote route takes ${c.quoteAuth ? `a bearer credential from ${plain(c.quoteAuth.env)}` : 'no credential'}; rate limit ${limit ? `${limit.requests} per ${limit.windowSec} s` : 'none'}.`);

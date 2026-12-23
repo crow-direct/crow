@@ -260,7 +260,7 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const lines: string[] = [];
     const running = await startSellerAdapter({ ...loadConfig(file), log: (l) => lines.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(','), JOBS_API_KEY: KEY, HOLDBACK_READY_CREDENTIALS: ready });
     adapters.push(running);
-    expect(lines.join('\n')).toContain('The seller API\'s start is sent at most once a deal');
+    expect(lines.join('\n')).toContain('The seller API\'s start is never sent again once it may have reached the API');
     const buyer = agent('buyer-1');
     const { body: q } = await quote(running, buyer);
     const id = q.commitmentId as Hex;
