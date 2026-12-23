@@ -28,7 +28,9 @@ export interface Carry {
   drop(): Promise<void>;
 }
 
-export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'vd:', 'vo:', 'ehr:', 'tg:', 'eh'] as const;
+export const UNTAGGED_PREFIX = 'tgu:';
+const UNTAGGED_PER_ROW = 1000;
+export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'vd:', 'vo:', 'ehr:', 'tg:', UNTAGGED_PREFIX, 'eh'] as const;
 
 export interface EventsIssued {
   next: number;
@@ -41,13 +43,26 @@ const dealOf = (key: string): string | undefined => (key.startsWith('dk:') || ke
 
 export async function carriedRows(storage: StoredRows, now: () => number = Date.now): Promise<Row[]> {
   const rows: Row[] = [];
-  for (const prefix of CARRIED) if (prefix !== 'eh') for (const [k, v] of await storage.list({ prefix })) rows.push([k, v]);
+  for (const prefix of CARRIED) if (prefix !== 'eh' && prefix !== UNTAGGED_PREFIX) for (const [k, v] of await storage.list({ prefix })) rows.push([k, v]);
+  const tagged = new Set(rows.filter(([k]) => k.startsWith('tg:')).map(([k]) => k.slice(3)));
+  const untagged = [...(await dealsEverPosted(storage))].filter((id) => !tagged.has(id)).sort();
+  for (let i = 0; i < untagged.length; i += UNTAGGED_PER_ROW) rows.push([`${UNTAGGED_PREFIX}${String(i / UNTAGGED_PER_ROW).padStart(6, '0')}`, untagged.slice(i, i + UNTAGGED_PER_ROW)]);
   const events = [...(await storage.list<Array<{ hash?: string }>>({ prefix: 'e:' })).values()].flat();
   const before = await storage.get<EventsIssued>('eh');
   const issued: EventsIssued = { next: events.length, lastHash: events.at(-1)?.hash ?? null, at: now() };
   rows.push(['eh', before && before.next > issued.next ? before : issued]);
   rows.push(['rs', { at: now() }]);
   return rows;
+}
+
+async function dealsEverPosted(storage: StoredRows): Promise<Set<string>> {
+  const ids = new Set<string>([...(await storage.list({ prefix: 'b:' })).keys()].map((k) => k.slice(2)));
+  for (const row of (await storage.list<string[]>({ prefix: UNTAGGED_PREFIX })).values()) for (const id of Array.isArray(row) ? row : []) ids.add(id);
+  for (const entry of (await storage.list<{ op?: string; submission?: { kind?: string; commitment?: { id?: unknown } } }>({ prefix: 'j:' })).values()) {
+    const id = entry?.op === 'submit' && entry.submission?.kind === 'offer' ? entry.submission.commitment?.id : undefined;
+    if (typeof id === 'string') ids.add(id);
+  }
+  return ids;
 }
 
 const decidedAt = (v: unknown): number => Date.parse(String((v as { decidedAt?: unknown } | null)?.decidedAt ?? ''));
@@ -97,6 +112,11 @@ export async function carryBack(storage: StoredRows, rows: readonly Row[]): Prom
     const deal = dealOf(k);
     if (deal !== undefined && deleted.has(deal)) continue;
     const here = await storage.get(k);
+    if (k.startsWith(UNTAGGED_PREFIX)) {
+      const both = [...new Set([...(Array.isArray(here) ? (here as string[]) : []), ...(Array.isArray(v) ? (v as string[]) : [])])];
+      if (!Array.isArray(here) || both.length > here.length) out[k] = both;
+      continue;
+    }
     const later = k === 'eh' ? (v as EventsIssued).next > ((here as EventsIssued | undefined)?.next ?? -1) : k.startsWith('jr:') && decidedAt(v) > decidedAt(here);
     if (here === undefined || later) out[k] = v;
   }
