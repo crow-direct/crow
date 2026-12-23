@@ -1,6 +1,6 @@
 # Symbolic properties
 
-**State, 2026-12-23.** Halmos 0.3.3 checked the symbolic properties of one vault at a fee of 0. Of 23 properties, 18 finished: 12 are proved inside the bounds below, 6 passed with Halmos's warning that its loop bound cut some paths, and none failed or timed out in the final shape. The other 5 are not claimed: one is written so that every path reverts and shows nothing (`initialize`), and the rest did not finish on a laptop three sessions shared. No property finished at a fee of 1%, and none was run at 100%. Three earlier shapes of the suite timed out, and the bounds were tightened each time: the page says how. The properties sit beside the campaigns and do not replace them.
+**State, 2026-12-23.** Halmos 0.3.3 checked the 23 symbolic properties of one vault at a fee of 0, the deployed rate. 12 are proved inside the bounds below, 10 passed with Halmos's warning that its loop bound cut some paths, and none failed or timed out in the final shape. One, `initialize`, shows less than its name. No run finished at a fee above 0, so the fee's own rules have no symbolic result. Three earlier shapes of the suite timed out, and the bounds were tightened each time: the page says how. The properties sit beside the campaigns and do not replace them.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the file cited), **inferred** (concluded from reading).
 
@@ -29,6 +29,7 @@ A property that holds from every state holds after every sequence of calls, sinc
 | The results are for a fee of 0, the deployed rate. The suite is written for 100 and 10,000 basis points too, and those runs did not finish | The rate is an immutable in the bytecode, so each rate is its own run | With a fee: `testFuzz_theFeeAtItsExactBoundary` at every rate from 1 to 10,000, the campaign at 1%, `Fee.t.sol`, `redteam/FeeAttacks.t.sol`, `redteam/AuditFee.t.sol` |
 | A note is 32 bytes; a slip's signature is 65 bytes | Symbolic byte strings need a length | Unit tests |
 | keccak256 is collision-free, and S2 leaves out a preimage of the two fixed pending slots under the approval tag | The solver treats the hash as an unknown one-to-one function | Assumption A6 |
+| The top principal is the placeholder address 1 in every property | Symbolic storage keeps the slot the constructor wrote ("Results", `initialize`) | Every caller is still tried, that address included; handovers are in the campaigns |
 | The vault under test is deployed directly, not as a minimal clone | A clone only delegates every call to this code | `test_defense_aVaultIsExactlyTheMinimalProxyForTheImplementation` |
 
 ## The properties
@@ -53,39 +54,39 @@ Each is written for three rates, in the contracts `VaultSymbolicNoFee`, `VaultSy
 
 ## Results
 
-Run on 2026-12-22 and 2026-12-23 [measured]. "Proved" means Halmos explored every path inside the bounds and the solver found no input that breaks an assertion.
+One run on 2026-12-22 and 2026-12-23 [measured]. "Proved" means Halmos explored every path inside the bounds and the solver found no input that breaks an assertion.
 
-**At a fee of 0** (`VaultSymbolicNoFee`):
+**At a fee of 0** (`VaultSymbolicNoFee`): all 23 properties ran, in 11,816 s. 12 are proved inside the bounds, 10 passed inside Halmos's loop bound, and 1 shows less than its name.
 
-| ID | Property | Result | Paths |
-| --- | --- | --- | --- |
-| S0 | `chargeOne_isInsideTheGrantsLimits_andCountsOnce` | Proved inside the bounds | 107 |
-| S1 | `charge_isInsideEveryLimitOnItsPath_andCountedOnce` | Proved inside the bounds | 4,126 |
-| S2 | `charge_approvesExactlyOneDigest_forExactlyTheAmount` | Proved inside the bounds | 1,892 |
-| S3 | `withoutACharge_theTokenGetsANoForEveryHash` | Proved inside the bounds | 2 |
-| S4 | `checkPath_returnsOnlyInsideEveryGrantOnThePath` | Proved inside the bounds | 193 |
-| S5 | `withdraw_onlyThePrincipal_exactly_andNeverTheFee` | Proved inside the bounds | 8 |
-| S6 | `fundChild_onlyToARecordedChild_countedOnThePath` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 11,730 |
-| S7 | `returnToParent_onlyToTheParent_exactly` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 380 |
-| S8 | `collectFee_paysExactlyTheFeeOwed_toTheFixedSweeper` | Proved inside the bounds | 10 |
-| S9 | `initialize_movesNothingOut` | Not established: every path reverted in the property as written, so it shows nothing | 6 |
-| S9 | `proposePrincipal_movesNothingOut` | Proved inside the bounds | 5 |
-| S9 | `acceptPrincipal_movesNothingOut` | Proved inside the bounds | 8 |
-| S9 | `setModule_movesNothingOut` | Proved inside the bounds | 6 |
-| S9 | `grant_movesNothingOut` | Not finished | |
-| S9 | `grantBySig_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 3,199 |
-| S9 | `cancelSignedGrant_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 327 |
-| S9 | `createChild_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 4,303 |
-| S9 | `takeBackFromChild_movesNothingOut` | Not finished | |
-| S10 | `reclaim_onlyForThisVaultsPayment_takesNothingOut` | Proved inside the bounds | 9 |
-| S11 | `setCaps_onlyFromAbove_movesNothingOut` | Not finished | |
-| S11 | `setPaused_resumeOnlyFromAbove_movesNothingOut` | Not finished | |
-| S11 | `close_onlyByItsControllerOrAbove_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 731 |
-| S12 | `endCommitment_onlyByItsModule_freesOneSlot_keepsTheSpend` | Proved inside the bounds | 39 |
+| ID | Property | Result | Paths | Seconds |
+| --- | --- | --- | --- | --- |
+| S0 | `chargeOne_isInsideTheGrantsLimits_andCountsOnce` | Proved inside the bounds | 107 | 24 |
+| S1 | `charge_isInsideEveryLimitOnItsPath_andCountedOnce` | Proved inside the bounds | 4,126 | 1,764 |
+| S2 | `charge_approvesExactlyOneDigest_forExactlyTheAmount` | Proved inside the bounds | 1,892 | 1,356 |
+| S3 | `withoutACharge_theTokenGetsANoForEveryHash` | Proved inside the bounds | 2 | 0 |
+| S4 | `checkPath_returnsOnlyInsideEveryGrantOnThePath` | Proved inside the bounds | 193 | 15 |
+| S5 | `withdraw_onlyThePrincipal_exactly_andNeverTheFee` | Proved inside the bounds | 9 | 0 |
+| S6 | `fundChild_onlyToARecordedChild_countedOnThePath` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 11,730 | 4,846 |
+| S7 | `returnToParent_onlyToTheParent_exactly` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 341 | 58 |
+| S8 | `collectFee_paysExactlyTheFeeOwed_toTheFixedSweeper` | Proved inside the bounds | 10 | 3 |
+| S9 | `initialize_movesNothingOut` | Shows less than its name: every path reverts as already initialized (see below) | 6 | 0 |
+| S9 | `proposePrincipal_movesNothingOut` | Proved inside the bounds | 5 | 0 |
+| S9 | `acceptPrincipal_movesNothingOut` | Proved inside the bounds | 8 | 1 |
+| S9 | `setModule_movesNothingOut` | Proved inside the bounds | 6 | 0 |
+| S9 | `grant_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 20,510 | 2,280 |
+| S9 | `grantBySig_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 3,199 | 568 |
+| S9 | `cancelSignedGrant_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 327 | 27 |
+| S9 | `createChild_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 4,303 | 544 |
+| S9 | `takeBackFromChild_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 134 | 7 |
+| S10 | `reclaim_onlyForThisVaultsPayment_takesNothingOut` | Proved inside the bounds | 9 | 1 |
+| S11 | `setCaps_onlyFromAbove_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 362 | 51 |
+| S11 | `setPaused_resumeOnlyFromAbove_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 480 | 65 |
+| S11 | `close_onlyByItsControllerOrAbove_movesNothingOut` | Passed, bounded: the loop bound cut paths in a tree deeper than 4 | 731 | 199 |
+| S12 | `endCommitment_onlyByItsModule_freesOneSlot_keepsTheSpend` | Proved inside the bounds | 39 | 6 |
 
-"Not finished" is not a solver timeout: the run was stopped when the time for this analysis ran out, with the machine's load average between 200 and 500. S1 alone took 1,764 s for 4,126 paths. The command below runs them all.
+**`initialize`.** Making a contract's storage symbolic leaves the slots its constructor wrote, and the vault's constructor writes the placeholder address 1 into `principal`. So in every property the top principal is that one address, with any caller, that address included, still tried; and `initialize` always reverts as already initialized [inferred from the run's trace: each of its 6 paths ends in `AlreadyInitialized`]. The property therefore shows only that an initialized vault refuses a second initialization and moves nothing. A first initialization is the factory's, in the transaction that creates the clone (`CrestFactory.t.sol`, `test_holds_theImplementationAndEveryClone_refuseASecondInitialize`).
 
-**At a fee of 1%** (`VaultSymbolicFee`). At a fee of 1% no property finished: a first run passed `acceptPrincipal_movesNothingOut` and `cancelSignedGrant_movesNothingOut` and then made no progress for an hour, and a second run of the four properties where the fee matters had not finished when this page was written.
+**At a fee of 1%** (`VaultSymbolicFee`): not finished. A first run passed `acceptPrincipal_movesNothingOut` and `cancelSignedGrant_movesNothingOut` and then made no progress in over two hours, on a machine whose load average stayed between 200 and 500; a second run of the four properties where the fee matters gave no result in 80 minutes. Both were stopped.
 
 **At a fee of 100%** (`VaultSymbolicLargestFee`): not run.
 
@@ -97,7 +98,6 @@ Run on 2026-12-22 and 2026-12-23 [measured]. "Proved" means Halmos explored ever
 | The per-grant step alone, any time, a period assumed to be one day | Timed out: 120 s for each query |
 | The same with the period written as a constant through the harness | Timed out again, with 900 s for each query. The saved queries show why: Solidity's overflow check on `time / period * period` divides the product by the quotient, an unknown |
 | The clock fixed at one time as well | The per-grant step is proved in 24 s, and a whole `charge` on a path of three in 1,764 s |
-
 
 ## The canaries
 

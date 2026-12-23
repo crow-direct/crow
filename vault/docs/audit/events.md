@@ -1,6 +1,6 @@
 # Events
 
-Every state change emits one event. Every change a principal or a controller makes carries who made it and its `note`, as given. This page lists each event, where it is emitted, and what a reader of the log can and cannot rebuild from it.
+Every state change emits at least one event. Two emit two: a charge with a fee (`FeeOwed`, then `Charged`) and a key moved to a new grant (`Closed`, then `Granted`). A change a principal or a controller makes carries its `note`, as given, and who made it, with two exceptions: `Withdrawn` and `ModuleSet` name no caller, since only the top principal can make them. This page lists each event, where it is emitted, and what a reader of the log can and cannot rebuild from it.
 
 Labels: **measured** (produced by the named command or test), **documented** (stated in the file cited), **inferred** (concluded from reading). Where no label is given, the row is inferred from `src/` at the tree in [`scope.md`](scope.md).
 
@@ -53,8 +53,9 @@ The Holdback module emits nothing. A funding shows as the vault's `Charged` and 
 5. **A token transfer straight to a vault emits nothing here.** A deposit, a refund from a hold and a child's return all raise the balance; only the last has a vault event, in the child.
 6. **`Reclaimed.amount` is a balance difference.** It is what arrived during the escrow's call.
 7. **A take-back emits twice:** `ChildTakenBack` in the parent and `ReturnedToParent` in the child, with `by` the parent vault.
-8. **A note is public and untrusted.** It is carried byte for byte, hidden Unicode characters included (RT-O4). A tool that shows notes to a model must treat them as untrusted text.
-9. **`createChild` for an existing child emits nothing** and returns its address.
+8. **`Swept` can name a vault that is none.** `CrestFeeSweeper.sweep` takes any address as its vault and asks it for a token, so anyone can have the sweeper emit `Swept` for a contract of their own and a token of their own. Money in the sweeper still goes only to `DESTINATION`. A reader checks the vault against the factory's `isVault` before it counts a sweep.
+9. **A note is public and untrusted.** It is carried byte for byte, hidden Unicode characters included (RT-O4). A tool that shows notes to a model must treat them as untrusted text.
+10. **`createChild` for an existing child emits nothing** and returns its address.
 
 ## Gaps
 

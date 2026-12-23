@@ -6,7 +6,7 @@ This page says what an outside audit of Crow Vault is asked to read, what it may
 
 The ten files of `vault/src/` at the tree `b94ec9cb91722d8fc7867747aaaf828f7c35d18e` ([`scope.md`](scope.md)): 1,505 lines, 948 nSLOC. The properties to hold are the invariants V1 to V13 of [`invariants.md`](invariants.md). In one sentence each:
 
-1. No payment passes any limit of any grant on its path, in the paying vault or any vault above it.
+1. No payment passes any limit of any grant on its path in the vault that pays, nor the state, the per-payment limit or the merchant list of any grant above it in an ancestor vault. An ancestor vault's period, lifetime and open limits count the fill of a child vault, not the child's payments (K-5, K-19).
 2. Money leaves a vault only by a principal's withdrawal, a fill of a child vault, a child's return to its parent, the one ERC-3009 approval per charge, and the fee to the fixed sweeper.
 3. The vault approves exactly one digest per charge, for exactly the charged amount, to the payee the principal pinned.
 4. The fee never lets a limit be passed, and no withdrawal, fill or return takes the fee owed.
@@ -34,7 +34,7 @@ In the maintainers' order of concern [inferred from the analysis of 2026-12-22]:
 
 ## What the symbolic work does not cover
 
-[`formal.md`](formal.md) says which properties were proved from any state, which only inside a bound, and which were left to tests. In short: the results are for a fee of 0, one clock time and a period of one day; the per-grant step is proved for a path of any length, and a whole `charge` over three grants; grants on a charged path name no list; five properties did not finish; nothing symbolic runs through the real Holdback contracts.
+[`formal.md`](formal.md) says which properties were proved from any state, which only inside a bound, and which were left to tests. In short: the results are for a fee of 0, one clock time and a period of one day; the per-grant step is proved for a path of any length, and a whole `charge` over three grants; grants on a charged path name no list; nothing finished at a fee above 0; nothing symbolic runs through the real Holdback contracts.
 
 ## What comes back
 

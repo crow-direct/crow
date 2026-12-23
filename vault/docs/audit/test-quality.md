@@ -14,8 +14,8 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 | Stateful campaigns | `test/invariant/SystemInvariants.t.sol` (at a fee of 0 and of 1%), `HoldbackInvariants.t.sol`, `TreeInvariants.t.sol` | 25 invariants |
 | Seeded simulations | `test/invariant/SystemSimulation.t.sol`, `HoldbackSimulationTest` | 6 |
 | Test vectors | `test/Vectors.t.sol` against `test/vectors/evm.json` | The slip's hashes and digests |
-| Fork | `test/fork/` | 4, skipped without an RPC |
-| Symbolic | `test/symbolic/VaultSymbolic.t.sol` | 23 properties and 4 canaries; 18 passed at a fee of 0; not run by `forge test` |
+| Fork | `test/fork/` | 7 tests in 4 suites; each suite's `setUp` skips without an RPC, which `forge test` reports as 4 skipped |
+| Symbolic | `test/symbolic/VaultSymbolic.t.sol` | 23 properties and 4 canaries; 22 passed at a fee of 0; not run by `forge test` |
 
 A test named `test_attack_…` is an attempt that must fail. A test named `test_observe_…` records a known limit as it behaves today. The handlers of the campaigns decide beforehand, from the design record and not from the code, whether each call must be refused, and count every call that lands against the model and every allowed call that is refused.
 

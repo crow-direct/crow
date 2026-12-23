@@ -1,6 +1,6 @@
 # Audit package: start here
 
-This page is where an outside auditor of Crow Vault's contracts starts. Crow Vault (contract names `Crest*`) is a spending-limits wallet for AI agents: a principal's vault holds one token, each agent's key gets a grant with limits, and every payment is checked and counted at every level up to the principal in the transaction that commits the money. Its first venue is Holdback, the escrow behind Crow: a vault funds a hold as the deal's buyer and payer. The Vault runs on a local chain and on Ethereum Sepolia with test tokens only, and no outside audit has read it.
+This page is where an outside auditor of Crow Vault's contracts starts. Crow Vault (contract names `Crest*`) is a spending-limits wallet for AI agents: a principal's vault holds one token, each agent's key gets a grant with limits, and every payment is checked and counted at every grant on its path in the vault that pays, in the transaction that commits the money. A payment from a child vault is also checked, in every vault above it, against each grant's state, per-payment limit and merchant list; it is not counted there, since the fill that put the money in the child was (K-5, K-19). Its first venue is Holdback, the escrow behind Crow: a vault funds a hold as the deal's buyer and payer. The Vault runs on a local chain and on Ethereum Sepolia with test tokens only, and no outside audit has read it.
 
 The code to audit is the ten files of `vault/src/`, at the git tree `b94ec9cb91722d8fc7867747aaaf828f7c35d18e`. That tree is the build deployed on Sepolia since 2026-11-26 (`8decee3`) with one constant changed, the fix for finding VA-11. The commit to tag for the audit is the merge commit on `main` of the pull request that adds this package, once the fix ([crow-direct/crow#1452](https://github.com/crow-direct/crow/pull/1452)) and the tests ([crow-direct/crow#1458](https://github.com/crow-direct/crow/pull/1458)) are in. Check it with `git rev-parse <commit>:vault/src`. No tag has been made.
 
@@ -20,7 +20,7 @@ Labels: **measured** (produced by the named command or test), **documented** (st
 10. [`events.md`](events.md): every event and what a reader of the log should know.
 11. [`test-quality.md`](test-quality.md): the mutation run and what the tests do not cover.
 12. [`holdback-pin.md`](holdback-pin.md): what moving to a newer Holdback would take.
-13. [`readiness.md`](readiness.md): the dated record of 2026-11-25, written for an automated scan of the build before this one. It is kept as it was.
+13. [`readiness.md`](readiness.md): the dated record of 2026-11-25, written for an automated scan of the build before this one. It is kept as it was, so it is out of date in places: it names one test by the name it had at the tag `vault-stable-1`, `test_finding_RT2_theTokenGetsAYesForTheFeesPendingFlag`, which is `test_attack_RT2_theFeesPendingFlags_getANoFromTheToken_refused` today, and its counts are those of its day.
 
 `docs/design.md` is the design record, with the reason for each decision. `docs/spec-map.md` maps the protocol spec's rules to the code.
 
@@ -74,7 +74,7 @@ flowchart LR
 
 **Money leaves a vault only five ways:** the principal's withdrawal, a fill of a child vault, a child's return to its parent, that one approval per charge, and the fee to the fixed sweeper.
 
-**No admin.** No owner, no pause of the system, no upgrade, no `delegatecall`. Whoever deploys, creates or relays keeps no role.
+**No admin.** No owner, no pause of the system, no upgrade. A vault is a minimal clone that delegates every call to one fixed implementation; no other `delegatecall` exists. Whoever deploys, creates or relays keeps no role.
 
 ## Build and test
 
@@ -107,11 +107,11 @@ All measured on 2026-12-22 and 2026-12-23 on a laptop that three sessions shared
 | What | Figure | Where |
 | --- | --- | --- |
 | Code in scope | 10 files, 1,505 lines, 948 nSLOC | [`scope.md`](scope.md) |
-| Findings of this analysis | 13: 7 Low and 6 Info. One is fixed in the source (VA-11); the rest are documented or wait for the maintainer | [`known-issues.md`](known-issues.md) |
+| Findings of this analysis | 13: 1 Medium, 7 Low and 5 Info. One is fixed in the source (VA-11); the rest are documented or wait for the maintainer | [`known-issues.md`](known-issues.md) |
 | Review passes | 4 on this build, each with its own angle, 104 kept tests; 2 more on the 0.9 module | [`known-issues.md`](known-issues.md), [`holdback-pin.md`](holdback-pin.md) |
 | The whole suite | 688 tests: 675 of 680 passed before the fix's 8, with 5 skipped and 0 failed; the fix's branch passed 580 of 584 with 4 skipped | [`invariants.md`](invariants.md) |
 | The deep campaign | 38 of 38 passed in 3,015 s; 100,000 to 200,000 calls for each invariant | [`invariants.md`](invariants.md) |
-| Symbolic properties | 23 defined. At a fee of 0, 12 proved inside their bounds, 6 passed inside Halmos's loop bound, 5 not finished or not established. None finished at a rate above 0 | [`formal.md`](formal.md) |
+| Symbolic properties | 23, all run at a fee of 0: 12 proved inside their bounds, 10 passed inside Halmos's loop bound, 1 shows less than its name. None finished at a rate above 0 | [`formal.md`](formal.md) |
 | Mutation | 149 mutants defined; 23 ran against a light tier of tests: 21 killed, 2 survived | [`test-quality.md`](test-quality.md) |
 | Static analysis | Slither 0.11.6: 51 results, none of High impact. Aderyn 0.6.8: 1 High and 7 Low detectors. None holds on reading | [`functions.md`](functions.md) |
 | Fork suites on Sepolia | 6 of 6 passed at block 12,391,769; one test skipped | [`invariants.md`](invariants.md) |

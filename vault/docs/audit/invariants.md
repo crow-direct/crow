@@ -6,12 +6,12 @@ Labels: **measured** (produced by the named command or test), **documented** (st
 
 **How to read the tables.** "Symbolic" names properties Halmos checked from any state of the vault, inside the bounds [`formal.md`](formal.md) states. "Campaign" names stateful invariant tests: a handler makes random calls and decides beforehand, from the design record and not from the code, whether each must be refused. "Simulation" names seeded long runs through the same handlers. "Unit and attack" is a selection by file and name; a test named `test_attack_…` is an attempt that must fail.
 
-## The five the engagement names first
+## Five of the engagement's seven properties, and how far each is proved
 
 | Property | Invariants | Proved from any state | Bounded or tested only |
 | --- | --- | --- | --- |
 | No payment passes any limit on its path | V2, V3, V6 | S0, the step run for each grant, for a path of any length; S1 ties it to a whole `charge` over a path of up to three grants; S4 for the walk in an ancestor vault. All at one clock time, with a period of one day and no merchant list | Longer paths, lists and several vaults in one run: campaigns and unit tests |
-| Money leaves only by the five routes | V1 | S5 and S8: a withdrawal and the fee's collection go only where they say, exactly. S2: the one approval. Five other functions are proved to take no token out | S6 and S7, a fill and a return, passed inside Halmos's loop bound. Four functions did not finish or were not established ([`formal.md`](formal.md)). Conservation over sequences: campaigns |
+| Money leaves only by the five routes | V1 | S5 and S8: a withdrawal and the fee's collection go only where they say, exactly. S2: the one approval. `proposePrincipal`, `acceptPrincipal`, `setModule`, `reclaim` and `endCommitment` are proved to take no token out | S6 and S7, a fill and a return, and eight other functions passed inside Halmos's loop bound. `initialize` shows only that a second initialization is refused ([`formal.md`](formal.md)). Conservation over sequences: campaigns |
 | One approved digest, for exactly the charged amount | V8, V9 | S2 and S3 | The real collector and token: `fuzz/HoldbackDigest.fuzz.t.sol`, the fork suite |
 | The fee never lets a limit be passed | V13 | Nothing: no symbolic run finished at a rate above 0. At a rate of 0, S1 shows the amount counted with a fee of 0 | Fuzz at every rate from 1 to 10,000, the campaign at 1%, and the fee tests |
 | A hold only returns to the vault | V11 | S10: the vault's one call into a venue | The hold itself is Holdback's: campaign through its real contracts |
@@ -22,7 +22,7 @@ No token unit is created or lost. Money leaves a vault only in five ways: the pr
 
 | Kind | Checks |
 | --- | --- |
-| Symbolic | S5 `check_withdraw_onlyThePrincipal_exactly_andNeverTheFee`; S6 `check_fundChild_onlyToARecordedChild_countedOnThePath`; S7 `check_returnToParent_onlyToTheParent_exactly`; S8 `check_collectFee_paysExactlyTheFeeOwed_toTheFixedSweeper`; S9, the nine `check_…_movesNothingOut` properties, of which six passed; S1 (a charge moves no token) |
+| Symbolic | S5 `check_withdraw_onlyThePrincipal_exactly_andNeverTheFee`; S6 `check_fundChild_onlyToARecordedChild_countedOnThePath`; S7 `check_returnToParent_onlyToTheParent_exactly`; S8 `check_collectFee_paysExactlyTheFeeOwed_toTheFixedSweeper`; S9, the nine `check_…_movesNothingOut` properties: three proved, five passed inside the loop bound, and `initialize`, which shows only that a second initialization is refused; S1 (a charge moves no token) |
 | Campaign | `SystemInvariants*.invariant_conservation`, `invariant_moneyLeavesOnlyByItsRoutes`; `HoldbackInvariantsTest.invariant_conservation`; `TreeInvariantsTest.invariant_moneyGoesOnlyToThePinnedPayee` |
 | Simulation | `SystemSimulation*` and `HoldbackSimulationTest`, every checkpoint |
 | End to end | Every journey's `_assertConserved` after each step, and `test_journey_theWholeLifeOfABudget`'s closing ledger |
@@ -58,7 +58,7 @@ With `mayDelegate` false on any grant of a path, here or in an ancestor vault, n
 | --- | --- |
 | Symbolic | S6 (a fill lands only when every grant on the path may delegate) |
 | Campaign | `SystemInvariants*.invariant_noRefusedCallLanded` (every grant, slip, child creation and fill against the model) |
-| Unit and attack | `DelegationSwitch.t.sol` (18 tests); `crosscheck/Gaps.t.sol` `test_attack_delegationOff_*` (4 tests); `review/Observations.t.sol` `test_attack_mayDelegateOff_stopsFillingAnExistingChild`; `review/Rereview.t.sol` `test_attack_mayDelegateOffAtTheParent_stillGrantsInsideTheChild_refused`; `crosscheck/Verify.t.sol` `test_attack_delegationOff_agentMovesItsSubAgentsKey_refused`; `review/SecondFamily.t.sol` `test_observe_SF2_theTopPrincipalsSlips_landBelowAGrantWhoseDelegationIsOff` |
+| Unit and attack | `DelegationSwitch.t.sol` (18 tests); `crosscheck/Gaps.t.sol` `test_attack_delegationOff_*` (3 tests); `review/Observations.t.sol` `test_attack_mayDelegateOff_stopsFillingAnExistingChild`; `review/Rereview.t.sol` `test_attack_mayDelegateOffAtTheParent_stillGrantsInsideTheChild_refused`; `crosscheck/Verify.t.sol` `test_attack_delegationOff_agentMovesItsSubAgentsKey_refused`; `review/SecondFamily.t.sol` `test_observe_SF2_theTopPrincipalsSlips_landBelowAGrantWhoseDelegationIsOff` |
 
 ## V5. Stops: pause, close, narrowing, unlisting, module switch-off
 
@@ -66,7 +66,7 @@ A stop by authority always lands, whatever came first. A closed grant never reop
 
 | Kind | Checks |
 | --- | --- |
-| Symbolic | S11: `check_setCaps_onlyFromAbove_movesNothingOut`, `check_setPaused_resumeOnlyFromAbove_movesNothingOut`, `check_close_onlyByItsControllerOrAbove_movesNothingOut`; S1 (no charge lands on a path with a closed, paused or expired grant) |
+| Symbolic | S11: `check_setCaps_onlyFromAbove_movesNothingOut`, `check_setPaused_resumeOnlyFromAbove_movesNothingOut`, `check_close_onlyByItsControllerOrAbove_movesNothingOut`, all three passed inside Halmos's loop bound, that is for a tree up to four grants deep; S0 and S1, proved (no charge lands on a path with a closed, paused or expired grant) |
 | Campaign | `SystemInvariants*.invariant_everyAllowedCallLanded`, `invariant_closedIsForever_andThePrincipalHoldsTheRoot`, `invariant_noRefusedCallLanded`; `HoldbackInvariantsTest.invariant_onlyLiveAuthoritySignsForTheVault` |
 | End to end | `test_journey_theWholeLifeOfABudget`; `test_journey_holdsEndByTheirTerms_withoutTheAgent` |
 | Unit and attack | `redteam/FrontRun.t.sol` (17 tests); `HoldbackModule.t.sol` `test_attack_afterPause_refused_andTheAgentCannotResume`, `test_attack_afterClose_refusedForGood_andTheKeyIsFreed`; `VaultBuyer.t.sol` `test_afterAPause_theAgentIsRefused_andThePrincipalAcceptsEarlyInItsPlace`; `redteam/VaultBuyer.t.sol` `test_attack_theAgentSignsAfterAStopOnItsPath_refused`, `test_attack_aPauseOnAChildVaultsRoot_silencesItsPrincipal`; `redteam/SignedGrant.t.sol` `test_attack_subAgentReturnsAfterThePrincipalClosedItsGrant_refused`; `redteam/ReadinessRedTeam.t.sol` `test_attack_aMovedAgentKey_silencesItsChildVaultsSigners_andMoneyOnlyGoesUp_refused`, `test_attack_aKeyMovedInTheMiddleVault_silencesTheGrandchild_andOnlyAuthorityAboveSigns_refused`; `review/Findings.t.sol` (5 tests) |
@@ -88,7 +88,7 @@ A vault is exactly the library's minimal proxy for one implementation, at an add
 
 | Kind | Checks |
 | --- | --- |
-| Symbolic | S9 `check_initialize_movesNothingOut`, `check_createChild_movesNothingOut`. The factory itself has no symbolic property |
+| Symbolic | S9 `check_createChild_movesNothingOut`, passed inside the loop bound. `check_initialize_movesNothingOut` shows only that an initialized vault refuses a second initialization ([`formal.md`](formal.md), "Results"). The factory itself has no symbolic property |
 | Unit and attack | `CrestFactory.t.sol` (5 tests); `crosscheck/Coverage.t.sol` `test_defense_aVaultIsExactlyTheMinimalProxyForTheImplementation`, `test_defense_zeroPrincipalTokenOrControllerRefused`; `redteam/Tree.t.sol` `test_attack_anotherVaultTakesTheAgentsChildAddressFirst_refused`, `test_attack_aVaultTheFactoryDidNotMakeClaimsThePrincipalsRootAsItsParent`, `test_attack_createTheAgentsChildAgain_resetsNothing`; `ChildVault.t.sol` `test_attack_aChildMadeOutsideAVault_refused`; `redteam/ReadinessRedTeam.t.sol` `test_attack_aCloneOutsideTheFactory_movesNothingOfTheRealVault_refused`; `Selectors.t.sol` (4 tests); `Deploy.t.sol` (8 tests) |
 
 ## V8. Signatures and replay
@@ -101,7 +101,7 @@ A signed grant lands exactly where its signer's `grant` would. It lands once, fo
 | Campaign | `SystemInvariants*.invariant_noRefusedCallLanded` (each slip against `grant`'s rule and freshness, then replayed); `HoldbackInvariantsTest.invariant_onlyLiveAuthoritySignsForTheVault` |
 | Fuzz | `redteam/SignedGrant.t.sol` `testFuzz_attack_aSlipLandsExactlyWhereItsSignersGrantWould`; `redteam/ListRedTeam.t.sol` `testFuzz_attack_aSlipPaysOnlyWhatItsSignerCouldPayNow`; `fuzz/HoldbackDigest.fuzz.t.sol` `testFuzz_theVaultsDigestMatchesTheCollectors`; `redteam/ReadinessRedTeam.t.sol` `testFuzz_attack_afterAFeePayment_theTokenGetsANoForEveryOtherHash` |
 | Vectors | `Vectors.t.sol` checks the slip's type hashes, struct hashes and digests against `test/vectors/evm.json` |
-| Unit and attack | `SignedGrant.t.sol` (38 tests); `redteam/SignedGrant.t.sol` (37); `VaultBuyer.t.sol` (22) and `redteam/VaultBuyer.t.sol` (27); `redteam/ReadinessRedTeam.t.sol` `test_attack_RT2_theFeesPendingFlags_getANoFromTheToken_refused`, `test_attack_aSecondRulesDeployment_sharesNoSlotNoEndAndNoSignature_refused`, `test_attack_anEndedDealsTermsSignedAgainByASibling_fundNothing_refused`; `review/Coverage.t.sol` `test_attack_anApprovedDigestAskedByANonToken_answersNo`, `test_attack_theApprovalUsedTwiceOrForMore_refused` |
+| Unit and attack | `SignedGrant.t.sol` (39 tests); `redteam/SignedGrant.t.sol` (38); `VaultBuyer.t.sol` (22) and `redteam/VaultBuyer.t.sol` (27); `redteam/ReadinessRedTeam.t.sol` `test_attack_RT2_theFeesPendingFlags_getANoFromTheToken_refused`, `test_attack_aSecondRulesDeployment_sharesNoSlotNoEndAndNoSignature_refused`, `test_attack_anEndedDealsTermsSignedAgainByASibling_fundNothing_refused`; `review/Coverage.t.sol` `test_attack_anApprovedDigestAskedByANonToken_answersNo`, `test_attack_theApprovalUsedTwiceOrForMore_refused` |
 
 ## V9. External calls, reentrancy and gas
 
@@ -120,7 +120,7 @@ A token that returns false or reverts, or a sweeper or destination the token ref
 | Kind | Checks |
 | --- | --- |
 | Unit and attack | `review/Fee.t.sol` `test_aForwardTheTokenAnswersFalse_leavesPaymentsUntouched`, `test_attack_aSweeperTheTokenRefuses_blocksNoPaymentWithdrawalOrStop`; `Fee.t.sol` `test_aForwardTheTokenRefuses_leavesPaymentsUntouched`; `redteam/FeeAttacks.t.sol` `test_attack_aBalanceOfThatSaysZero_blocksNoWithdrawalWhileNothingIsOwed`, `test_observe_aBalanceOfThatSaysMore_isTheTokensRisk` |
-| Fork | `fork/UsdcFork.t.sol` runs through Circle's USDC on a fork of Sepolia and needs an RPC. This analysis touched no RPC |
+| Fork | `fork/UsdcFork.t.sol` runs through Circle's USDC on a fork of Sepolia and needs an RPC. It passed on 2026-12-22 against a public Sepolia RPC ("The recorded runs") |
 | Not tested | Tokens with a fee on transfer, rebasing or hooks: outside assumption A1 |
 
 ## V11. The hold
@@ -137,11 +137,11 @@ Nothing the vault, its principal, its agents or its fee does moves or shrinks mo
 
 ## V12. Authority
 
-Only the top principal withdraws, enables modules and hands the vault over, in two steps, and a handover takes every power from the previous key. Only authority strictly above a grant changes its limits, lifts its pause or writes its list. A grant's own controller may only pause or close it.
+Only the top principal withdraws, enables modules and hands the vault over, in two steps. A handover takes the root, and every power that came from being the top principal, from the previous key. It does not take a grant or a vault that key took below an agent's child vault before the handover (VA-1). Only authority strictly above a grant changes its limits, lifts its pause or writes its list. A grant's own controller may only pause or close it.
 
 | Kind | Checks |
 | --- | --- |
-| Symbolic | S5 (only a top vault's principal withdraws); S11 (limits and resume only from above; close only by the controller or above); S6 and S7 (a fill and a return only with authority) |
+| Symbolic | S5, proved (only a top vault's principal withdraws). S11 (limits and resume only from above; close only by the controller or above) and S6 and S7 (a fill and a return only with authority) passed inside Halmos's loop bound. The principal is one fixed address in these properties, so a handover has no symbolic result |
 | Campaign | `SystemInvariants*.invariant_noRefusedCallLanded`, `invariant_closedIsForever_andThePrincipalHoldsTheRoot` |
 | End to end | `test_journey_signedGrantsThenAHandover`; `test_journey_everyRefusedMove_countsNothing` |
 | Unit and attack | `Hierarchy.t.sol` `test_thePrincipalRoleMovesInTwoSteps_andTheOldPrincipalLosesTheRoot`; `HoldbackModule.t.sol` `test_attack_agentWithdraws_widens_listsOrEnables_refused`, `test_attack_strangerGrantsOrPauses_refused`; `review/Rereview.t.sol` `test_attack_aSelfHandoverClosesTheRoot_refused`; `redteam/Tree.t.sol` `test_attack_agentTakesTheProposedPrincipalsKeySlot_blocksTheHandover`; `List.t.sol` `test_theDefaultList_isWrittenOnlyByAuthorityAboveTheGrant` |
@@ -154,13 +154,13 @@ The rate and the sweeper are fixed in the factory. The fee is `floor(amount × r
 | --- | --- |
 | Symbolic | At the deployed rate of 0 only: S1 (nothing is owed after a charge), S5 and S8. No run finished at a rate above 0, so the fee's own rules have no symbolic result |
 | Campaign | `SystemInvariantsFeeTest.invariant_feesOwedAreCovered`, `invariant_moneyLeavesOnlyByItsRoutes` (at 1%); `SystemInvariantsNoFeeTest.invariant_feesOwedAreCovered` (at 0) |
-| Fuzz | `fuzz/Arithmetic.fuzz.t.sol` `testFuzz_theFeeAtItsExactBoundary`, `testFuzz_theLargestAmounts_areRefusedByName`; `Fee.t.sol` `testFuzz_theFeeRoundsDown_andNeverPassesTheRate`; `redteam/FeeAttacks.t.sol` (4 fuzz tests) |
+| Fuzz | `fuzz/Arithmetic.fuzz.t.sol` `testFuzz_theFeeAtItsExactBoundary`, `testFuzz_theLargestAmounts_areRefusedByName`; `Fee.t.sol` `testFuzz_theFeeRoundsDown_andNeverPassesTheRate`; `redteam/FeeAttacks.t.sol` (5 fuzz tests) |
 | End to end | `test_journey_aFactoryWithAFee` |
 | Unit and attack | `Fee.t.sol` (21 tests), `redteam/FeeAttacks.t.sol` (29), `review/Fee.t.sol` (13), `review/Pr21SecondFamily.t.sol`, `redteam/Sf4RedTeam.t.sol` |
 
 ## The recorded runs
 
-All runs were on Foundry's in-process chain (chain ID 31337) with no key, on 2026-12-22, on a laptop that three sessions shared, so the times are several times a quiet machine's [measured]. The fork run alone read a public Sepolia RPC.
+All runs but one were on Foundry's in-process chain (chain ID 31337) with no RPC and no key, on 2026-12-22 and 2026-12-23, on a laptop that three sessions shared, so the times are several times a quiet machine's [measured]. The one exception is the fork run, which read a public Sepolia RPC and sent nothing.
 
 **The whole suite.** `forge test -j 2` passed 675 of 680 in 72 suites, with 0 failed and 5 skipped: the 4 fork tests, which need an RPC, and one test that runs only under `--isolate`. That is the 576 tests of `main` and the 104 this analysis added. With the fix for VA-11 and its 8 tests the count is 688; that branch passed 580 of its 584 on its own, with the 4 fork tests skipped.
 

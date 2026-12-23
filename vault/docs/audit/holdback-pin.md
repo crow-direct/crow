@@ -1,13 +1,13 @@
 # The Holdback pin
 
-**State, 2026-12-23.** On `main` the Vault builds and tests against Holdback at `978aa38d`, its tag `contracts-phase-one-2`, the rules contract deployed on Sepolia. Two moves are possible, and nobody has made either on `main`:
+**State, 2026-12-23.** The figures below compare `main` at `e562f1c4`, the commit this analysis started from, with the lane `contracts-next` at `667f3bab`, unless a line names other commits. On `main` the Vault builds and tests against Holdback at `978aa38d`, its tag `contracts-phase-one-2`, the rules contract deployed on Sepolia. Two moves are possible, and nobody has made either on `main`:
 
 1. **To the escrow contracts on `main`.** It changes nothing the Vault compiles. `main` only adds a standing-seller contract.
-2. **To the 0.9 rules on the lane `contracts-next`.** It needs a new Holdback module. That module is already built on the lane, with its tests, and is not deployed. Two review passes of this analysis checked it; their page, `module-0-9.md`, and their tests are on the lane ([crow-direct/crow#1457](https://github.com/crow-direct/crow/pull/1457)).
+2. **To the 0.9 rules on the lane `contracts-next`.** It needs a new Holdback module. That module is already built on the lane, with its tests, and is not deployed. Two review passes of this analysis checked it. Their page, `module-0-9.md`, and their tests are in an open pull request against the lane, [crow-direct/crow#1457](https://github.com/crow-direct/crow/pull/1457), and are not on the lane until it merges.
 
-The vault, the factory, the sweeper and the default list are the same files in every case.
+The factory, the sweeper and the default list are the same files in every case. So was the vault until the fix for VA-11 merged into `main` on 2026-12-23: since then `main`'s `CrestVault.sol` has the wider gas margin and the lane's does not, until `main` is merged into the lane.
 
-Labels: **measured** (produced by the named command), **documented** (stated in the file cited), **inferred** (concluded from reading).
+Labels: **measured** (produced by the named command), **documented** (stated in the file cited), **inferred** (concluded from reading). A row or a bullet with no label is inferred from the sources named in its section.
 
 ## What the Vault takes from Holdback
 
@@ -17,13 +17,13 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 | `test/` | The same three, and `test/unit/Base.sol` | Holdback's own test world: its rules contract, the escrow, the collector and a token |
 | `script/Deploy.s.sol` | `contracts/deployments/` | The rules contract's address on Sepolia |
 
-`CrestVault`, `CrestFactory`, `CrestFeeSweeper` and `CrestAllowList` import nothing from Holdback. The vault knows a venue only through `ICrestEscrowModule` and `ICrestBuyerModule`.
+`CrestVault`, `CrestFactory`, `CrestFeeSweeper` and `CrestAllowList` import nothing from Holdback. The vault knows a venue only through `ICrestEscrowModule` and `ICrestBuyerModule`. `ICrestVault.sol` and `CrestVault.sol` import one contract type, the escrow, from Commerce Payments.
 
 [measured: `grep -rhoE 'from "holdback[^"]+"' src test script`]
 
 ## Part 1. The standing seller on `main`
 
-`main` (`e562f1c4`) differs from the pin in `contracts/src/` by two new files, `HoldbackStandingSeller.sol` and `IHoldbackStandingSeller.sol`. The rules contract, its types, its interface, the beacon, `test/unit/Base.sol`, the build configuration and the deployment records are byte for byte the pin's, and so is the Commerce Payments submodule (`6b0a5ef3`) [measured: `git diff --quiet 978aa38d origin/main` over those paths].
+`main` (`e562f1c4`) differs from the pin in `contracts/src/` by two new files, `HoldbackStandingSeller.sol` and `IHoldbackStandingSeller.sol`. The rules contract, its types, its interface, the beacon, `test/unit/Base.sol`, the build configuration and the deployment records are byte for byte the pin's, and so is the Commerce Payments submodule (`6b0a5ef3`) [measured: `git diff --quiet 978aa38d e562f1c4` over those paths].
 
 - **What moving the pin takes:** the submodule's commit, and nothing else. The module's bytecode cannot change, since no file it compiles changes [inferred].
 - **What a standing seller is to a vault.** A seller whose address in the terms is a contract. It answers ERC-1271 for its one key, and for a "take" of a standing offer it rebuilds the terms itself. The rules contract asks it, read-only, during `agreeAndFund`, after the vault's charge.
@@ -38,7 +38,7 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ### What the lane changes in the escrow contracts
 
-The lane (`667f3bab`, 2026-12-17) is the next escrow version: the seller's right to cure, the grace period after a reject, the seller's cancel, and the sealed key. It changes all three files the Vault imports [measured: `git diff --stat origin/main...origin/contracts-next -- contracts/src`: 5 files, 470 lines added, 190 removed]. It is a new rules deployment under EIP-712 domain version 0.9.
+The lane (`667f3bab`, 2026-12-17) is the next escrow version: the seller's right to cure, the grace period after a reject, the seller's cancel, and the sealed key. It changes all three files the Vault imports [measured: `git diff --stat e562f1c4...667f3bab -- contracts/src`: 5 files, 470 lines added, 190 removed]. It is a new rules deployment under EIP-712 domain version 0.9.
 
 | Change | What it means for a module |
 | --- | --- |
@@ -52,7 +52,7 @@ The 0.8 module's source compiles against the lane's contracts with no edit [meas
 
 ### What is already built
 
-An earlier piece of work moved the Vault to 0.9 on the lane [documented: the lane's `vault/docs/design.md`, sections 21 and 22, and `vault/docs/switch-to-0-9.md`; measured: `git diff --stat origin/main origin/contracts-next -- vault`: 43 files, 1,679 lines added, 272 removed].
+An earlier piece of work moved the Vault to 0.9 on the lane [documented: the lane's `vault/docs/design.md`, sections 21 and 22, and `vault/docs/switch-to-0-9.md`; measured: `git diff --stat e562f1c4 667f3bab -- vault`: 43 files, 1,679 lines added, 272 removed].
 
 | What | Where on the lane |
 | --- | --- |
@@ -67,11 +67,11 @@ An earlier piece of work moved the Vault to 0.9 on the lane [documented: the lan
 | Known limits K-28 to K-33, and the maintainer's decisions of 2026-12-16 | The lane's `docs/audit/readiness.md` and `docs/design.md`, section 21 |
 | A rehearsal on a local copy of the new network: 28 of 28 steps | `docs/switch-to-0-9.md` [documented there as measured on 2026-12-16] |
 
-`CrestVault.sol`, `ICrestVault.sol`, the factory, the sweeper and the default list are identical on the lane and on `main` [measured: `git diff --stat origin/main origin/contracts-next` over those five files is empty].
+`CrestVault.sol`, `ICrestVault.sol`, the factory, the sweeper and the default list were identical on the lane and on `main` at those two commits [measured: `git diff --stat e562f1c4 667f3bab` over those five files is empty]. Since crow-direct/crow#1452 merged, `main`'s `CrestVault.sol` differs from the lane's by the fix for VA-11: the lane still has the margin of 4,000 [measured: `git diff --stat origin/main origin/contracts-next -- vault/src` on 2026-12-23 lists `CrestVault.sol`, 5 lines].
 
 ### What is left before the lane's Vault is ready for an audit
 
-1. **The lane's own pin trails its contracts, and the move must come before any deploy.** Since `bfe9352b` the lane's `contracts/src` changed in three files, 67 lines added and 10 removed: the seller's `cancel` (crow#1159) [measured: `git diff --stat bfe9352b origin/contracts-next -- contracts/src`]. A review pass moved the pin to the lane's head in a scratch copy:
+1. **The lane's own pin trails its contracts, and the move must come before any deploy.** Since `bfe9352b` the lane's `contracts/src` changed in three files, 67 lines added and 10 removed: the seller's `cancel` (crow#1159) [measured: `git diff --stat bfe9352b 667f3bab -- contracts/src`]. A review pass moved the pin to the lane's head in a scratch copy:
    - no file of the Vault needs an edit, and all 615 existing test results are the same before and after [measured];
    - the module's source does not change, and its bytecode changes by one byte, the bound on the closing reason in the decoder of the deal record;
    - that byte matters: a module built against the older rules cannot `close` a deal the seller cancelled, so that deal's open slot is never freed (finding VB-7 of `module-0-9.md`). No money moves, and the deploy script refuses the pairing by code size;

@@ -71,7 +71,7 @@ Authority comes from four places only:
 
 ## Hard rule: no admin
 
-No contract has an owner, a role for its deployer, a pause of its own, an upgrade path, `selfdestruct` or `delegatecall`. A clone's code is fixed. The factory's only state is `isVault`. The sweeper's destination and the fee are immutable [measured: `test_defense_noSelfdestructCallcodeOrDelegatecall_inTheVaultFactoryOrModule`; `test/Selectors.t.sol` allowlists every selector of the vault, the factory and the module, so a new function fails CI until it is listed].
+No contract has an owner, a role for its deployer, a pause of its own, an upgrade path or `selfdestruct`, and no contract's own code holds a `delegatecall`. Every vault is a minimal clone: a short fixed stub that `delegatecall`s one fixed implementation and does nothing else. The test below scans the code of the implementation, the factory and the module for the three opcodes; `test_defense_aVaultIsExactlyTheMinimalProxyForTheImplementation` checks that a vault is exactly that clone. A clone's code is fixed. The factory's only state is `isVault`. The sweeper's destination and the fee are immutable [measured: `test_defense_noSelfdestructCallcodeOrDelegatecall_inTheVaultFactoryOrModule`; `test/Selectors.t.sol` allowlists every selector of the vault, the factory and the module, so a new function fails CI until it is listed].
 
 ## The order of effects and calls
 
