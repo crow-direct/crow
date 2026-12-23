@@ -99,6 +99,20 @@ describe('a tag set when a deal is first posted', () => {
     expect(tags.dealOf('gameplay:late-tag-1')).toBeUndefined();
   });
 
+  it('when someone else posts a signed offer first with a tag, the seller sees the tag on its own post and on every read, and settlement is unchanged', async () => {
+    const { path, body } = await offerOf(w.deal);
+    expect((await post(node, path, body, 'k-other', GAME)).status).toBe(200);
+    const own = await post(node, path, body, 'k-seller');
+    expect([own.status, own.headers.get(TAG_HEADER)]).toEqual([409, GAME]);
+    const told = (await own.json()) as J;
+    expect([told.type, told.state]).toEqual(['invalid_state', 'Offered']);
+    expect(((await (await get(node, `/v1/commitments/${w.deal.id}`)).json()) as J).tag).toBe(GAME);
+    const accept = requestOf(asOperation(await w.deal.accept()));
+    expect((await post(node, accept.path, accept.body, 'k-accept')).status).toBe(200);
+    const fund = requestOf(asOperation(await w.deal.agreeAndFund()));
+    expect(((await (await post(node, fund.path, fund.body, 'k-fund')).json()) as J).escrowState).toBe('Held');
+  });
+
   it('names one deal per reference, and a post that makes no deal leaves no tag behind', async () => {
     const first = await offerOf(w.deal);
     expect((await post(node, first.path, first.body, 'k-1', GAME)).status).toBe(200);
