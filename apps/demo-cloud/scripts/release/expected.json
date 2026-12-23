@@ -5,7 +5,6 @@
     {"case": "rpc.slow-2s", "ticket": "crow#1375", "owner": "buyer", "says": "buy.mjs exits 5 with a resume line when the record is unread after 30 s, by design (#1379); the case does not follow that line yet"},
     {"case": "relay.stalled-60s", "ticket": "crow#1371", "owner": "buyer", "says": "agree answers 500 while the relay refuses transactions and buy.mjs exits 1; the same approve, run again by a supervisor, completes with one debit"},
     {"case": "restore.corrupted-snapshot", "ticket": "crow#1387", "owner": "operators", "says": "by design (#1387): World sets the damaged deal aside with a named error and answers 503 for it; the deal comes back only with a restore by hand"},
-    {"case": "restore.world.offered-to-funded", "ticket": "crow#1372", "owner": "seller", "says": "held by Rafa until next week; passes 10 of 10 locally and in CI on main af3dd83f"},
-    {"case": "notice.stuck-job", "ticket": "crow#1396", "owner": "seller", "says": "held by Rafa until next week: the owner gets delivery.deadline_passed after deliverBy, no alert before it"}
+    {"case": "restore.world.offered-to-funded", "ticket": "crow#1372", "owner": "seller", "says": "held by Rafa until next week; passes 10 of 10 locally and in CI on main af3dd83f"}
   ]
 }
