@@ -168,6 +168,12 @@ World opens even when one deal's stored row is damaged (crow#1387). It checks th
 
 The heartbeat posts the deal to `#alerts` at its next check. The settlement contract still holds the money and enforces every deadline, and either party can call it directly. To bring the deal back, restore World to a moment before the damage, through steps 2 to 5.
 
+## A deal row ahead of the log
+
+World stores a deal's row and its events in one commit, so a stop cannot keep one without the other. Measured on a local chain (`apps/demo-cloud/src/interrupted-save.anvil.test.ts`); documented by Cloudflare, read on 2026-12-23: a storage transaction commits whole or not at all ([SQLite storage API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)). An earlier build wrote them one after the other, so a stop between the two could leave a row whose events the log lacks.
+
+When World opens, it compares each deal row with the log (measured). If the missing events are the log's next entries and the rows still hold them whole, it puts them back and names the deals in its log. Otherwise it changes nothing, sets no deal aside and writes `World found … ahead of the stored log`, with each deal and what is missing. To bring those events back, restore World to a moment before that save, through steps 2 to 5.
+
 ## What is lost
 
 M: measured on a local chain (`apps/demo-cloud/src/restore.anvil.test.ts`). C: read in the code. "Restored" means after a restore, for what World stored after the chosen moment.

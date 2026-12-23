@@ -242,6 +242,41 @@ export function damagedBooks(books: ReadonlyArray<readonly [Hex32, Book]>): Map<
   return out;
 }
 
+const NO_EVENT = `0x${'00'.repeat(32)}`;
+
+export function aheadOfLog(books: ReadonlyArray<readonly [Hex32, Book]>, log: readonly SettlementEvent[]): { putBack: SettlementEvent[]; from: Hex32[]; ahead: Map<Hex32, string> } {
+  const lost = (b: Book, all: readonly SettlementEvent[]): SettlementEvent[] => {
+    const out = new Map<number, SettlementEvent>();
+    for (const r of Object.values(b.replays ?? {})) for (const e of r?.result?.events ?? []) if (all[e.seq]?.hash !== e.hash) out.set(e.seq, e);
+    return [...out.values()].sort((x, y) => x.seq - y.seq);
+  };
+  const next = new Map<number, SettlementEvent>();
+  const from = new Set<Hex32>();
+  let exact = true;
+  for (const [id, b] of books) {
+    for (const e of lost(b, log)) {
+      if ((next.get(e.seq) ?? e).hash !== e.hash) exact = false;
+      next.set(e.seq, e);
+      from.add(id);
+    }
+  }
+  const tail = [...next.values()].sort((x, y) => x.seq - y.seq);
+  exact &&= tail.every((e, i) => e.seq === log.length + i && e.prevHash === (i ? tail[i - 1]!.hash : (log.at(-1)?.hash ?? NO_EVENT)));
+  const putBack = exact ? tail : [];
+  const all = putBack.length ? [...log, ...putBack] : log;
+  const offered = new Set(all.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [lc(e.commitmentId)] : [])));
+  const ahead = new Map<Hex32, string>();
+  for (const [id, b] of books) {
+    const why = [
+      ...(offered.has(lc(id)) ? [] : ['its commitment.offered event']),
+      ...lost(b, all).map((e) => `event ${e.seq} (${e.type}) of a stored answer, a number ${e.seq < all.length ? 'the log gave to another event' : "past the log's end"}`),
+      ...(typeof b.lastEventSeq !== 'number' || b.lastEventSeq < all.length ? [] : [`its last event, number ${b.lastEventSeq}`]),
+    ];
+    if (why.length) ahead.set(id, why.join('; '));
+  }
+  return { putBack, from: putBack.length ? [...from] : [], ahead };
+}
+
 async function dealOfRequest(request: Request): Promise<Hex32 | undefined> {
   const path = new URL(request.url).pathname;
   const named = /^\/v1\/commitments\/(0x[0-9a-fA-F]{64})(?:\/|$)/.exec(path)?.[1];
@@ -290,14 +325,16 @@ class PagedLog<T> {
     for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 
-  async append(items: readonly T[]): Promise<void> {
-    if (items.length === 0) return;
+  pages(items: readonly T[]): Record<string, T[]> {
     const first = Math.floor(this.entries.length / PagedLog.PAGE);
+    const tail = items.length ? [...this.entries.slice(first * PagedLog.PAGE), ...items] : [];
+    const out: Record<string, T[]> = {};
+    for (let i = 0; i < tail.length; i += PagedLog.PAGE) out[`${this.prefix}${String(first + i / PagedLog.PAGE).padStart(8, '0')}`] = tail.slice(i, i + PagedLog.PAGE);
+    return out;
+  }
+
+  add(items: readonly T[]): void {
     this.entries.push(...items);
-    const last = Math.floor((this.entries.length - 1) / PagedLog.PAGE);
-    const out: Record<string, unknown> = {};
-    for (let p = first; p <= last; p++) out[`${this.prefix}${String(p).padStart(8, '0')}`] = this.entries.slice(p * PagedLog.PAGE, (p + 1) * PagedLog.PAGE);
-    for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 }
 
@@ -774,6 +811,15 @@ export class PublicWorld {
       for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It answers 503 to every request about that deal, sends none of its timeouts, and leaves the row in storage; restore World to a moment before the damage to bring the deal back (docs/world-recovery.md)`));
       const books = await withoutDeletedTerms(storage, stored.filter(([id]) => !setAside.has(id)));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
+      const torn = aheadOfLog(books, events.all());
+      if (torn.putBack.length) {
+        await storage.batch(events.pages(torn.putBack));
+        events.add(torn.putBack);
+        o.onError?.(new Error(`World put ${torn.putBack.length === 1 ? '1 event' : `${torn.putBack.length} events`} back into the stored log, from number ${torn.putBack[0]!.seq}: an interrupted save had stored the deal ${torn.from.length === 1 ? 'row' : 'rows'} ${torn.from.map((id) => `b:${id}`).join(', ')} and not these events. They are the log's next entries, taken whole from the answers those rows keep, and nothing else changed`));
+      }
+      if (torn.ahead.size) {
+        o.onError?.(new Error(`World found ${torn.ahead.size === 1 ? 'a stored deal row' : `${torn.ahead.size} stored deal rows`} ahead of the stored log, as after an interrupted save: ${[...torn.ahead].map(([id, why]) => `b:${id} (the log lacks ${why})`).join(', ')}. It changed nothing in storage and set no deal aside: each deal goes on from its row, with its judges and timeouts, while its history and receipts lack those events. To bring them back, restore World to a moment before that save (docs/world-recovery.md)`));
+      }
       const issued = await storage.get<{ next: number; at: number }>('eh');
       if (issued && issued.next > events.all().length) {
         const r = { from: events.all().length, to: issued.next, at: new Date(issued.at).toISOString() };
@@ -1296,9 +1342,10 @@ export class PublicWorld {
     const attempt = this.persisting.then(async () => {
       if (this.live) {
         const { books, events, mandates, relayed } = this.live.evm.drain();
-        for (let i = 0; i < books.length; i += 100) await this.telemetry.storage.put(Object.fromEntries(books.slice(i, i + 100).map(([id, b]) => [`b:${id}`, b])));
-        await this.live.events.append(events);
-        await this.live.mandates.append(mandates);
+        const rows = { ...Object.fromEntries(books.map(([id, b]) => [`b:${id}`, b])), ...this.live.events.pages(events), ...this.live.mandates.pages(mandates) };
+        if (Object.keys(rows).length) await this.telemetry.storage.batch(rows);
+        this.live.events.add(events);
+        this.live.mandates.add(mandates);
         await this.live.settlement.chain.release(relayed);
         return;
       }
