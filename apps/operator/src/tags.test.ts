@@ -139,14 +139,41 @@ describe('a tag set when a deal is first posted', () => {
     expect(await problem(await post(node, path, body, 'k-1'))).toEqual([409, 'idempotency_conflict', undefined]);
   });
 
-  it('two posts of one deal at once agree on its tag', async () => {
+  it('while a tagged post of a deal is at the settlement layer, an untagged post of the same deal waits, so the first post decides', async () => {
+    let reached!: () => void;
+    let release!: () => void;
+    const atSubmit = new Promise<void>((r) => (reached = r));
+    const held = new Promise<void>((r) => (release = r));
+    let first = true;
+    const slow = new Proxy(w.chain, {
+      get(target, key) {
+        if (key === 'submit') {
+          return async (...args: Parameters<typeof target.submit>) => {
+            if (first) {
+              first = false;
+              reached();
+              await held;
+            }
+            return target.submit(...args);
+          };
+        }
+        const v = Reflect.get(target, key, target) as unknown;
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const gated = fetchHandler(new Operator({ settlement: slow, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor('op-gated', 'operator').key, operatorId: 'op-gated', env: {}, baseUrl: BASE, tags }));
     const { path, body } = await offerOf(w.deal);
-    const answers = await Promise.all([post(node, path, body, 'k-1', GAME), post(node, path, body, 'k-2'), post(node, path, body, 'k-3', 'gameplay:third-post')]);
-    const made = answers.filter((r) => r.status === 200);
-    expect(made).toHaveLength(1);
-    const tag = ((await made[0]!.json()) as J).tag;
-    expect(tags.of(w.deal.id)).toBe(tag);
-    expect(((await (await get(node, `/v1/commitments/${w.deal.id}`)).json()) as J).tag).toBe(tag);
+    const tagged = post(gated, path, body, 'k-tagged', GAME);
+    await atSubmit;
+    const untagged = post(gated, path, body, 'k-untagged');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await w.chain.state(w.deal.id)).toBeNull();
+    release();
+    const [one, two] = [await tagged, await untagged];
+    expect([one.status, ((await one.json()) as J).tag]).toEqual([200, GAME]);
+    expect([two.status, two.headers.get(TAG_HEADER)]).toEqual([409, GAME]);
+    expect(tags.of(w.deal.id)).toBe(GAME);
+    expect(saved).toEqual([[w.deal.id, GAME]]);
   });
 
   it('a dry run records no tag and refuses what the live post would', async () => {
