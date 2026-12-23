@@ -28,6 +28,7 @@ const SHORT_TIMEOUT_MS = 1_000;
 interface Gate {
   url: string;
   holdNextStart(): void;
+  redirectStarts(): void;
   holding(): boolean;
   answered(): boolean;
   release(): void;
@@ -36,6 +37,7 @@ interface Gate {
 
 async function startGate(target: string): Promise<Gate> {
   let armed = false;
+  let seeOther = false;
   let go: (() => void) | undefined;
   let answered = false;
   const to = new URL(target);
@@ -43,7 +45,8 @@ async function startGate(target: string): Promise<Gate> {
     void (async () => {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
-      const held = armed && req.method === 'POST' && new URL(req.url ?? '/', target).pathname.endsWith('/runs');
+      const start = req.method === 'POST' && new URL(req.url ?? '/', target).pathname.endsWith('/runs');
+      const held = armed && start;
       if (held) {
         armed = false;
         await new Promise<void>((resolve) => (go = resolve));
@@ -60,6 +63,7 @@ async function startGate(target: string): Promise<Gate> {
         sent.end(Buffer.concat(chunks));
       });
       if (held) answered = true;
+      if (seeOther && start) return void res.writeHead(303, { location: '/api/v2/runs/made' }).end();
       res.writeHead(out.status, { 'content-type': out.type }).end(out.body);
     })().catch(() => res.socket?.destroy());
   });
@@ -67,6 +71,7 @@ async function startGate(target: string): Promise<Gate> {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     holdNextStart: () => void (armed = true),
+    redirectStarts: () => void (seeOther = true),
     holding: () => go !== undefined,
     answered: () => answered,
     release: () => go?.(),
@@ -205,6 +210,21 @@ describe('a start that cannot repeat but can be found, whose answer the adapter 
     expect(alertsOf(r, id, 'job.start_unknown')).toEqual([]);
   });
 
+  it('a start the seller API answers 303 after it made the job is not sent again: the lookup finds the one job, which is delivered once and paid once', async () => {
+    const r = await adapter({ keyIgnored: true });
+    gate!.redirectStarts();
+    const buyer = buyerAgent();
+    const paid = await balanceOf(seller.address.toLowerCase());
+    const { id, fund } = await offered(r, buyer);
+    await fund();
+    await until('the adapter to take a job or send a second start', () => startsOf(r, id).length > 1 || r.deal(id)?.jobId !== undefined);
+    expect(startsOf(r, id).map((x) => x.status), 'the answers to the starts the adapter sent').toEqual([303]);
+    await paidOnce(buyer, id, paid);
+    expect(startsOf(r, id)).toHaveLength(1);
+    expect(jobsOf(id)).toHaveLength(1);
+    expect(r.lines.join('\n')).toContain(`job ${String(jobsOf(id)[0])}, found by the deal's ID after the start's answer was lost; no start was sent again`);
+  });
+
   it('a person names the job while the adapter still looks: that job is delivered once and paid once, with no second start', async () => {
     const r = await adapter({ keyIgnored: true });
     let lost = 0;
@@ -261,7 +281,7 @@ describe('which failed starts certainly made no job', () => {
   const unreached = (code?: string) => async () => {
     throw Object.assign(new TypeError('fetch failed'), code === undefined ? {} : { cause: Object.assign(new Error('connect'), { code }) });
   };
-  const answered = (status: number, body: string | null = '{"detail": "an answer the test injects"}') => async () => new Response(status === 204 || status === 302 ? null : body, { status, headers: status === 302 ? { location: 'http://127.0.0.1:9/elsewhere' } : { 'content-type': 'application/json' } });
+  const answered = (status: number, body: string | null = '{"detail": "an answer the test injects"}') => async () => new Response(status === 204 || (status >= 300 && status <= 399) ? null : body, { status, headers: status >= 300 && status <= 399 ? { location: 'http://127.0.0.1:9/elsewhere' } : { 'content-type': 'application/json' } });
   const cutBody = async () => new Response(new ReadableStream({ pull: (c) => c.error(new TypeError('terminated')) }), { status: 201 });
   const timedOut = async () => {
     throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
@@ -272,12 +292,13 @@ describe('which failed starts certainly made no job', () => {
     ['a name that does not resolve', unreached('ENOTFOUND'), true],
     ['a name lookup that fails for now', unreached('EAI_AGAIN'), true],
     ['a connection that timed out before it was made', unreached('UND_ERR_CONNECT_TIMEOUT'), true],
-    ['a redirect', answered(302), true],
     ['400', answered(400), true],
     ['401', answered(401), true],
     ['404', answered(404), true],
     ['422', answered(422), true],
     ['429', answered(429), true],
+    ['a 302 the adapter does not follow', answered(302), false],
+    ['a 303 the adapter does not follow', answered(303), false],
     ['a connection reset', unreached('ECONNRESET'), false],
     ['a socket closed by the other side', unreached('UND_ERR_SOCKET'), false],
     ['a failed fetch with no cause code', unreached(), false],
@@ -294,6 +315,21 @@ describe('which failed starts certainly made no job', () => {
   for (const [name, fetcher, certain] of rows) {
     it(`${name}: ${certain ? 'no job was made, so the start may be sent again' : 'a job may exist, so the start is not sent again'}`, async () => {
       expect(startNotMade(await failing(client(fetcher)))).toBe(certain);
+    });
+  }
+
+  const following = (fetcher: typeof fetch | undefined, at = 'http://127.0.0.1:9') => sellerApiClient({ quote: `${at}/quote`, start: `${at}/jobs`, result: `${at}/jobs/{jobId}/result` }, {}, FIELDS, fetcher);
+  const around = (status: number, body = '{"detail": "an answer the test injects"}') => async () => Object.defineProperty(new Response(body, { status, headers: { 'content-type': 'application/json' } }), 'redirected', { value: true });
+  const followed: Array<[string, typeof fetch, boolean]> = [
+    ['404 with no redirect before it', answered(404), true],
+    ['404 at the address a redirect named', around(404), false],
+    ['400 at the address a redirect named', around(400), false],
+    ['200 with no job ID at the address a redirect named', around(200, '{}'), false],
+    ['a refused connection, which may be the address a redirect named', unreached('ECONNREFUSED'), false],
+  ];
+  for (const [name, fetcher, certain] of followed) {
+    it(`with no base URL, where redirects are followed, ${name}: ${certain ? 'no job was made' : 'a job may exist'}`, async () => {
+      expect(startNotMade(await failing(following(fetcher)))).toBe(certain);
     });
   }
 
@@ -326,5 +362,29 @@ describe('which failed starts certainly made no job', () => {
     expect(startNotMade(cut)).toBe(false);
     expect(closed.message).toBe('the seller API did not answer the start: fetch failed');
     expect(startNotMade(closed)).toBe(true);
+  });
+
+  it('over the network, with no base URL: a 303 followed to a 404, or to a closed port, may have made a job', async () => {
+    const shut = createServer();
+    await new Promise<void>((resolve) => shut.listen(0, '127.0.0.1', resolve));
+    const nowhere = (shut.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => shut.close(() => resolve()));
+    let made = 0;
+    const server = createServer((req, res) => {
+      if (req.method !== 'POST') return void res.writeHead(404, { 'content-type': 'application/json' }).end('{}');
+      made += 1;
+      req.resume().on('end', () => res.writeHead(303, { location: req.url === '/lost/jobs' ? `http://127.0.0.1:${nowhere}/after` : '/after' }).end());
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const missing = await failing(following(undefined, at));
+    const lost = await failing(following(undefined, `${at}/lost`));
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(made).toBe(2);
+    expect(missing.message).toBe('the seller API answered 404 to the start');
+    expect(startNotMade(missing)).toBe(false);
+    expect(lost.message).toBe('the seller API did not answer the start: fetch failed');
+    expect(startNotMade(lost)).toBe(false);
   });
 });
