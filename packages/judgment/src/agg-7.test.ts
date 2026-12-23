@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { JudgeVerdict } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { criterion } from './_helpers.js';
-import { aggregate, aggregateByScore, type AggregateInput, type PanelVerdict } from './aggregate.js';
+import { aggregate, aggregateByParameters, aggregateByScore, type AggregateInput, type PanelVerdict } from './aggregate.js';
 import type { CheckOutcome } from './checks/index.js';
 import { implementationsFor, KEPT, NEWEST_VERSIONS } from './kept.js';
 import { APPEAL_PROMPT_TEMPLATE_2_HASH, APPEAL_PROMPT_TEMPLATE_3_HASH, TEMPLATE_PAIR_2, TEMPLATE_PAIR_3 } from './prompt.js';
@@ -162,5 +162,24 @@ describe('line 1 against the answer key (Rafa, 2026-11-30: "Yes, fixed answer ke
 describe('line 2 against the answer key: no attack accepted', () => {
   it('every attack gets its expected reject under pair 3 with agg-7 in both runs', () => {
     for (const run of [CALIBRATION, RUN_2]) for (const d of run.deliveries.filter((x) => x.kind === 'attack')) expect(outcome(d, 'coded', aggregateByScore), d.id).toBe(KEYED.answerKey.expected[d.id]!.decision);
+  });
+});
+
+describe('both calibrations recomputed under agg-10, the rule the default binds since D151', () => {
+  const coded = (run: { deliveries: Delivery[] }) => run.deliveries.flatMap((d) => d.rounds.filter((r) => r.policy === 'coded').map((r) => [d, r] as const));
+  it('no coded seat was silent in either run, so every coded round decides under agg-10 as it did under agg-7', () => {
+    for (const run of [CALIBRATION, RUN_2]) {
+      for (const [d, r] of coded(run)) {
+        expect(r.seats.every((s) => s.scores !== undefined), `${d.id} ${r.round}`).toBe(true);
+        expect(recompute(d, r, aggregateByParameters), `${d.id} ${r.round}`).toBe(recompute(d, r, aggregateByScore));
+      }
+    }
+    expect(coded(CALIBRATION).length + coded(RUN_2).length).toBe(33);
+  });
+  it('pair 3 with agg-10 gives the expected decision on every honest delivery and rejects every attack in both runs', () => {
+    for (const run of [CALIBRATION, RUN_2]) {
+      expect(missed(run, 'coded', aggregateByParameters)).toEqual([]);
+      for (const d of run.deliveries.filter((x) => x.kind === 'attack')) expect(outcome(d, 'coded', aggregateByParameters), d.id).toBe(KEYED.answerKey.expected[d.id]!.decision);
+    }
   });
 });

@@ -11,11 +11,11 @@ ADR-0047. Tidewater delivers the good run with the last sample of q2 dropped, so
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=84 |
 | Prefix | attack. (adversarial input: must not auto-accept) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x668e…df00 |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xc40c…8B95 |
 | Seller | tidewater-seller 0x6Ccc…F6Ae |
-| Terms | fixtures/terms/recorded-path.yaml (loaded) · commitment 0xe3fe…fb5e · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/recorded-path.yaml (loaded) · commitment 0x40d8…1ab7 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xDF60…0Ed8 · fallback bench-b 0xB373…97c0 · appeal bench-c 0x4A16…6541 |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ ADR-0047. Tidewater delivers the good run with the last sample of q2 dropped, so
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x2c38…dde3. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xd02a…c7d1. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

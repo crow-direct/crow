@@ -11,11 +11,11 @@ T-212 item 3, ADR-0029 (T-206 L-1). Tidewater signs two deliveries for attempt 1
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=211 |
 | Prefix | attack. (adversarial input: must not auto-accept) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x668e…df00 |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xb317…F371 |
 | Seller | tidewater-seller 0x0Ef5…9106 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x361c…95fc · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xb4be…4cd6 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x9a5b…106d · fallback bench-b 0xa140…DAbC · appeal bench-c 0x9cE9…A10E |
 | Operators | op-1 · op-2 |
 
@@ -34,7 +34,7 @@ T-212 item 3, ADR-0029 (T-206 L-1). Tidewater signs two deliveries for attempt 1
 
 Refusals:
 
-- Step 5 early_accept (names a second signed delivery, fixtures/data/dataset-cleaning/customers.clean.csv, not the posted one): invalid_terms: the message names delivery 0x510d5a2a5aa383269c3c8beb7a181b7b247a5473ec92f11ba49513ee39adcdaa, not the posted delivery 0x5d7f0bb9cb1e38b89065a0f32c02d4c9540f2b213d643092fb043d88db72a9d9
+- Step 5 early_accept (names a second signed delivery, fixtures/data/dataset-cleaning/customers.clean.csv, not the posted one): invalid_terms: the message names delivery 0xe6ed392dde7d985ce1b884a448ebb170881a1ec61d2e7060b33a00ce906a11d1, not the posted delivery 0xcda374739e998c53a4cd218a1f91727dfce5ad8003a4d778540c4a79cc7a86ef
 
 ## Balances (tUSD)
 
@@ -57,7 +57,7 @@ Refusals:
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x7508…434f. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xb8f1…5fe9. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants
