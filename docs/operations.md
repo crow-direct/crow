@@ -405,7 +405,7 @@ The maintainers keep the cost notes privately (`docs/private-materials.md`).
 
 ## Headline metrics (T-066)
 
-The maintainers keep the notes on the console's headline metrics privately (`docs/private-materials.md`). The scripts that compute them are in `scripts/metrics/`. `deal-timing.mjs` leaves every tagged deal out (`docs/api.md`, "Deal tags"): it reads the tagged commitment IDs from `GET /v1/commitments?tag=*` on a node whose discovery lists `tags`, and its `gaps` say how many it left out, or that the list could not be read. `throughput.mjs` and `ops-cost.mjs` read its output, so they leave them out too.
+The maintainers keep the notes on the console's headline metrics privately (`docs/private-materials.md`). The scripts that compute them are in `scripts/metrics/`. `deal-timing.mjs` leaves every tagged deal out (`docs/api.md`, "Deal tags"): it reads the tagged commitment IDs from `GET /v1/commitments?tag=*` on a node whose discovery lists `tags`, and its `gaps` say how many it left out, or that the tagged deals could not be read. When discovery does not answer, it asks the node for the list anyway and trusts it only if every row carries a `tag`. `throughput.mjs` and `ops-cost.mjs` read its output, so they leave them out too.
 
 ## Machines
 

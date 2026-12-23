@@ -68,7 +68,8 @@ export function fundedDealsIn(events, tagged = new Set()) {
 
 export async function readTaggedDeals(sources, node, discovery, { maxPages = 50 } = {}) {
   const ids = new Set();
-  if (!discovery?.tags) return { ids, read: true };
+  const known = Boolean(discovery) && typeof discovery === 'object';
+  if (known && !discovery.tags) return { ids, read: true };
   let cursor = null;
   for (let page = 0; page < maxPages; page++) {
     const body = await sources.json('tagged-deals', `${node}/v1/commitments?tag=*&limit=200${cursor === null ? '' : `&cursor=${cursor}`}`);
@@ -125,7 +126,7 @@ export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0,
     all.push({ commitmentId, evs, offeredMs });
   }
   if (taggedLeftOut) gaps.push(`${taggedLeftOut} tagged deal${taggedLeftOut === 1 ? ' is' : 's are'} left out of every figure here: a deal the node lists under GET /v1/commitments?tag=* is counted apart.`);
-  if (known && !taggedRead) gaps.push('The node lists tagged deals and that list could not be read, so a tagged deal in the window is counted here with the others.');
+  if (known && !taggedRead) gaps.push('The tagged deals could not be read (discovery, or the list of tagged deals, did not answer), so a tagged deal in the window is counted here with the others.');
   all.sort((a, b) => b.offeredMs - a.offeredMs || (a.commitmentId < b.commitmentId ? -1 : 1));
   const kept = all.slice(0, cap);
   if (all.length > cap) gaps.push(`The window holds ${all.length} deals; the newest ${cap} are kept, from ${iso(kept[kept.length - 1].offeredMs)}.`);
