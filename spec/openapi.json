@@ -3015,7 +3015,7 @@
         "name": "Holdback-Tag",
         "in": "header",
         "required": false,
-        "description": "A tag for the deal, `label` or `label:reference`, with a label this node lists in discovery under `tags.labels`. The first post of a deal (an offer or a one-shot hold) records it beside the deal; it is in no signed message and on no settlement layer, and no later call adds, changes or removes it. A reference names one deal. A value that is not a tag, a reference that names another deal, a tag for a deal already posted with another or none, or any tag at a node that lists no `tags`: 400 `invalid_terms` with `field: \"Holdback-Tag\"`. A retry under the same `Idempotency-Key` and body is answered as stored, with or without the tag; with another tag it is the same 400.",
+        "description": "A tag for the deal, `label` or `label:reference`, with a label this node lists in discovery under `tags.labels`. The first post of a deal (an offer or a one-shot hold) records it beside the deal; it is in no signed message and on no settlement layer, and no later call adds, changes or removes it. A reference names one deal. A value that is not a tag, a reference that names another deal, a tag for a deal already posted with another or none, or any tag at a node that lists no `tags`: 400 `invalid_terms` with `field: \"Holdback-Tag\"`. The same `Idempotency-Key` and body with another tag is 409 `idempotency_conflict`.",
         "schema": {
           "$ref": "#/components/schemas/Tag"
         }

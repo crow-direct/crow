@@ -40,7 +40,6 @@ import { fetchStarts, HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, typ
 import { StorageInbox } from './inbox-store.js';
 import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
-import { UNTAGGED_PREFIX } from './recovery.js';
 import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
 import { dealFacts, Telemetry, type DayFacts, type HeldRejectEvent, type TelemetryOptions } from './telemetry.js';
@@ -211,7 +210,6 @@ const onChainClock = (budget: TimeoutBudgetRows, skewMs: () => number): TimeoutB
 export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
 const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
 export const DEAL_TAG_LABELS: readonly string[] = ['gameplay'];
-type TagWrites = Map<string, { tag: string; at: number } | undefined>;
 const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
@@ -667,7 +665,6 @@ export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: 
 
 export class PublicWorld {
   verdicts?: VerdictDesk;
-  tagWrites?: TagWrites;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -921,12 +918,10 @@ export class PublicWorld {
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
-    const tagWrites: TagWrites = new Map();
     const tags = new DealTags({
       labels: DEAL_TAG_LABELS,
       rows: Array.from(await storage.list<{ tag: string }>({ prefix: 'tg:' }), ([k, v]) => [k.slice(3) as Hex32, v.tag] as const),
-      untagged: [...(await storage.list<Hex32[]>({ prefix: UNTAGGED_PREFIX })).values()].flat(),
-      save: (id, tag) => void tagWrites.set(`tg:${id}`, tag === undefined ? undefined : { tag, at: now() }),
+      save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
     });
     const operators: Operator[] = [];
     const publicUrls = String(o.env?.OPERATOR_URLS ?? '').split(',').map((u) => trimTrailingSlashes(u.trim())).filter((u) => /^https:\/\//.test(u));
@@ -1250,7 +1245,6 @@ export class PublicWorld {
     deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
-    world.tagWrites = tagWrites;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1354,20 +1348,15 @@ export class PublicWorld {
 
   private persist(): Promise<void> {
     const attempt = this.persisting.then(async () => {
-      const tagged = [...(this.tagWrites ?? [])];
-      this.tagWrites?.clear();
-      const tagRows = Object.fromEntries(tagged.filter(([, row]) => row !== undefined));
-      const tagsGone = tagged.filter(([, row]) => row === undefined).map(([k]) => k);
       if (this.live) {
         const { books, events, mandates, relayed } = this.live.evm.drain();
-        const rows = { ...Object.fromEntries(books.map(([id, b]) => [`b:${id}`, b])), ...this.live.events.pages(events), ...this.live.mandates.pages(mandates), ...tagRows };
-        if (Object.keys(rows).length || tagsGone.length) await this.telemetry.storage.batch(rows, tagsGone);
+        const rows = { ...Object.fromEntries(books.map(([id, b]) => [`b:${id}`, b])), ...this.live.events.pages(events), ...this.live.mandates.pages(mandates) };
+        if (Object.keys(rows).length) await this.telemetry.storage.batch(rows);
         this.live.events.add(events);
         this.live.mandates.add(mandates);
         await this.live.settlement.chain.release(relayed);
         return;
       }
-      if (tagged.length) await this.telemetry.storage.batch(tagRows, tagsGone);
       const chain = this.chain as SimChain;
       const pending = chain.pendingRewrites();
       const rewrites = pending.filter((r) => r.index < this.persisted);
