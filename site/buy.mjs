@@ -4402,7 +4402,7 @@ function readWatched(store, address, id) {
 }
 function sweep(dir) {
 	for (const f of readdirSync(dir)) {
-		if (!/^0x[0-9a-f]{40}(\.watch)?\.json\.[0-9]+\.tmp$/.test(f)) continue;
+		if (!/^0x[0-9a-f]{40}(\.watch)?\.json(\.lock)?\.[0-9]+\.tmp$/.test(f)) continue;
 		try {
 			if (Date.now() - statSync(join(dir, f)).mtimeMs > STALE_PART_MS) rmSync(join(dir, f), { force: true });
 		} catch {}
@@ -4534,17 +4534,87 @@ function signedFileDiffers(name, got, mine) {
 	if (DEC.test(String(g.value)) && BigInt(g.value) > BigInt(m.value)) return `the signed ${name} message pays ${g.value} base units, more than the approved ${m.value}`;
 	return `the signed ${name} message is not the one the signer wrote (its domain, types, recipient, amount or dates differ)`;
 }
-function save(store, s) {
+function lockAt(path) {
+	try {
+		const raw = readFileSync(path, "utf8"), since = statSync(path).mtimeMs;
+		let l = null;
+		try {
+			l = JSON.parse(raw);
+		} catch {}
+		return {
+			raw,
+			pid: Number.isSafeInteger(l?.pid) ? l.pid : null,
+			at: Number.isFinite(l?.at) ? l.at : since,
+			token: typeof l?.token === "string" ? l.token : null
+		};
+	} catch {
+		return null;
+	}
+}
+function lock(file) {
+	const path = `${file}.lock`, token = crypto.randomUUID();
+	let seen = null;
+	for (const end = Date.now() + LOCK_GIVE_UP_MS;;) {
+		try {
+			writeFileSync(path, JSON.stringify({
+				pid: process.pid,
+				at: Date.now(),
+				token
+			}), {
+				flag: "wx",
+				mode: 384
+			});
+			return () => {
+				if (lockAt(path)?.token === token) rmSync(path, { force: true });
+			};
+		} catch (e) {
+			const code = e.code;
+			if (code !== "EEXIST") throw new Error(`${file} cannot be locked for an update (${code ?? "no error code"}): nothing is saved`);
+		}
+		if (Date.now() > end) throw new Error(`${file} stays locked${seen ? ` by process ${seen.pid ?? "unknown"} since ${new Date(seen.at).toISOString()}` : ""}: nothing is saved. If no run of this tool is going, remove ${path}`);
+		const found = lockAt(path);
+		if (!found) continue;
+		seen = found;
+		if (Date.now() - found.at <= LOCK_STALE_MS && (found.pid === null || runs(found.pid))) {
+			nap(LOCK_PAUSE_MS);
+			continue;
+		}
+		const moved = `${path}.${process.pid}.tmp`;
+		try {
+			renameSync(path, moved);
+		} catch {
+			nap(LOCK_PAUSE_MS);
+			continue;
+		}
+		const stale = lockAt(moved)?.raw === found.raw;
+		rmSync(moved, { force: true });
+		if (!stale) nap(LOCK_BACK_OFF_MS);
+	}
+}
+function updateKeys(store, address, change, made) {
 	mkdirSync(store, {
 		recursive: true,
 		mode: 448
 	});
-	const file = join(store, `${s.address}.json`);
-	const part = `${file}.${process.pid}.tmp`;
-	writeFileSync(part, `${JSON.stringify(s, null, 2)}\n`, { mode: 384 });
-	chmodSync(part, 384);
-	renameSync(part, file);
-	sweep(dirname(file));
+	const file = join(store, `${address}.json`);
+	const unlock = lock(file);
+	try {
+		if (made && existsSync(file)) throw new Error(`${file} exists already: a new key never replaces one`);
+		const s = made ?? JSON.parse(readFileSync(file, "utf8"));
+		const { closed, pending, paid } = s;
+		change(s);
+		if (closed !== void 0) s.closed = closed;
+		if (pending) s.pending = pending;
+		if (paid && (!s.paid || paid.receipt && !s.paid.receipt)) s.paid = paid;
+		const part = `${file}.${process.pid}.tmp`;
+		writeFileSync(part, `${JSON.stringify(s, null, 2)}\n`, { mode: 384 });
+		chmodSync(part, 384);
+		renameSync(part, file);
+		sweep(dirname(file));
+		return s;
+	} finally {
+		unlock();
+	}
 }
 function sellerOf(fromEnv, fromTerms) {
 	for (const [name, a] of [["CROW_SELLER", fromEnv], ["the terms file's seller", fromTerms]]) if (a !== void 0 && !isAddressText(a)) throw new Error(`${name} is not an address: 0x and 40 hex characters, with a valid checksum if in mixed case`);
@@ -4580,7 +4650,7 @@ async function makeKeys(store, options = {}) {
 		...paying && paying !== address ? { paymentAddress: paying } : {},
 		...seller !== void 0 ? { seller: seller.toLowerCase() } : {}
 	};
-	save(store, saved);
+	updateKeys(store, address, () => {}, saved);
 	return new BuyerSigner(store, saved, rest);
 }
 async function loadKeys(store, commitmentIdOrAddress, options = {}) {
@@ -4592,7 +4662,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_BACK_OFF_MS, LOCK_GIVE_UP_MS, nap, runs, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4732,6 +4802,19 @@ var init_buyer_signer = __esmMin((() => {
 		"registryHash",
 		"disclosure"
 	];
+	LOCK_STALE_MS = 3e4;
+	LOCK_PAUSE_MS = 5;
+	LOCK_BACK_OFF_MS = 250;
+	LOCK_GIVE_UP_MS = 9e4;
+	nap = (ms) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+	runs = (pid) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch (e) {
+			return e.code === "EPERM";
+		}
+	};
 	onDisk = (store, address) => JSON.parse(readFileSync(join(store, `${address}.json`), "utf8"));
 	sellerDiffers = (got, want) => `seller is ${shown(got)}, not the expected ${shown(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
 	BuyerSigner = class {
@@ -4800,11 +4883,10 @@ var init_buyer_signer = __esmMin((() => {
 				const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(" or ")}). ${"Either these are not the operators you mean, or Crow moved to a new contract after this release (1) of its tools. Do not add the domain by hand. Compare it with \"domain\" in the signed list at https://github.com/crow-direct/crow/releases/latest/download/certified.json first. If they differ, stop; if they match, get the current tool, whose SHA-256 that list names. A deal you have agreed stays on the contract it was signed under"}`);
 				checkServedSettlement(pin, served.settlement);
 				const domain = jcs(lowerHex(pin.domain));
-				if (this.#saved.domain !== void 0 && this.#saved.domain !== domain) refuse(`the operators serve ${servedDomain(found)}, and this key agreed on ${this.#saved.domain}`);
-				if (this.#saved.domain === void 0) {
-					this.#saved.domain = domain;
-					save(this.store, this.#saved);
-				}
+				if (this.#saved.domain !== domain) this.#save((s) => {
+					if (s.domain !== void 0 && s.domain !== domain) refuse(`the operators serve ${servedDomain(found)}, and this key agreed on ${s.domain}`);
+					s.domain = domain;
+				});
 				return {
 					agent: new Agent(this.#operators, this.#saved.privateKey, secret, pin.domain, pin.chain),
 					pin
@@ -4831,10 +4913,13 @@ var init_buyer_signer = __esmMin((() => {
 			}
 			return t;
 		}
-		#bind(id) {
-			const bound = this.#saved.commitmentId;
+		#save(change) {
+			this.#saved = updateKeys(this.store, this.address, change);
+		}
+		#bind(s, id) {
+			const bound = s.commitmentId;
 			if (bound && bound !== id) throw new Error(`this key already serves ${bound}: one key, one deal. Call makeKeys for another deal`);
-			this.#saved.commitmentId = id;
+			s.commitmentId = id;
 		}
 		async #answers(sources, path) {
 			return (await Promise.all(sources.map(async (api) => {
@@ -4882,11 +4967,12 @@ var init_buyer_signer = __esmMin((() => {
 			if (name !== void 0 && !credential) throw new Error(`quoteCredentialEnv names ${name}, which is not set: set it to the seller's quote credential`);
 			if (this.#saved.paymentAddress === void 0) this.#log(`Payment address: not set. The signing address ${this.address} funds the hold, and refunds return to it.`);
 			else this.#log(`Payment address: ${this.paymentAddress} funds the hold and the operator fee, and refunds return to it. The signing address ${this.address} receives none of the deal's money.`);
-			this.#saved.quoteKey ??= crypto.randomUUID();
-			this.#saved.scope = scope;
-			if (options === void 0) delete this.#saved.options;
-			else this.#saved.options = options;
-			save(this.store, this.#saved);
+			this.#save((s) => {
+				s.quoteKey ??= crypto.randomUUID();
+				s.scope = scope;
+				if (options === void 0) delete s.options;
+				else s.options = options;
+			});
 			const ask = (disclosure) => fetch(quoteUrl, {
 				method: "POST",
 				redirect: "manual",
@@ -4908,8 +4994,7 @@ var init_buyer_signer = __esmMin((() => {
 			let res = await ask(asked);
 			if (res.status === 400 && asked !== void 0 && asked !== "public" && this.#expect.disclosure === void 0) {
 				this.#log(`The seller refused a quote that asks for ${asked} terms, so this asks again for public ones, which anyone can read through the operators until the deal ends. To refuse instead, set expect.disclosure to "private" (CROW_EXPECT).`);
-				this.#saved.quoteKey = crypto.randomUUID();
-				save(this.store, this.#saved);
+				this.#save((s) => void (s.quoteKey = crypto.randomUUID()));
 				res = await ask(void 0);
 			}
 			if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
@@ -4931,9 +5016,10 @@ var init_buyer_signer = __esmMin((() => {
 				fees: q.fees ?? null,
 				expiresAt: q.expiresAt
 			};
-			this.#bind(id);
-			this.#saved.quote = quote;
-			save(this.store, this.#saved);
+			this.#save((s) => {
+				this.#bind(s, id);
+				s.quote = quote;
+			});
 			return quote;
 		}
 		async testFunds(amount) {
@@ -5172,12 +5258,11 @@ var init_buyer_signer = __esmMin((() => {
 				timeline,
 				...defaults || clock.length ? { differences: [...found, ...clock] } : {}
 			};
-			this.#saved.shown = {
+			this.#save((s) => void (s.shown = {
 				commitmentId: id,
 				offer: showing,
 				defaults
-			};
-			save(this.store, this.#saved);
+			}));
 			return showing;
 		}
 		async checkOffer(commitmentId, approved, options = {}) {
@@ -5195,7 +5280,7 @@ var init_buyer_signer = __esmMin((() => {
 			for (const [field, of] of OFFER_FIELDS) if (!same(of(offer), of(shownBefore.offer))) refuse(`${field} is ${shown(of(offer))}, not the shown ${shown(of(shownBefore.offer))}`);
 			if (this.#saved.seller !== void 0 && offer.seller !== this.#saved.seller) refuse(sellerDiffers(offer.seller, this.#saved.seller));
 			if (this.#saved.seller === void 0 && this.#saved.quote?.commitmentId !== id) refuse(`seller: this key did not ask for ${id} with quote, so nothing shows that ${offer.seller} is the seller you mean. Give makeKeys the seller's address as the seller gave it by its own channel ({seller}): anyone can copy a public offer and sign the copy`);
-			this.#bind(id);
+			this.#bind(this.#saved, id);
 			const want = [
 				[
 					"buyer",
@@ -5285,11 +5370,13 @@ var init_buyer_signer = __esmMin((() => {
 			];
 			for (const [field, got, expected] of want) if (!same(got, expected)) refuse(`${field} is ${shown(got)}, not the approved ${shown(expected)}`);
 			await this.#until(id, ["AcceptedByAdjudicator"], options.timeoutMs ?? 6e4);
-			this.#saved.checked = {
-				terms,
-				offer
-			};
-			save(this.store, this.#saved);
+			this.#save((s) => {
+				this.#bind(s, id);
+				s.checked = {
+					terms,
+					offer
+				};
+			});
 			return offer;
 		}
 		async #prepareFunding(checked, nonces) {
@@ -5334,7 +5421,7 @@ var init_buyer_signer = __esmMin((() => {
 			});
 			const i = intent;
 			const files = out.map(({ file: _f, ...f }) => f);
-			this.#saved.funding = {
+			const mine = {
 				commitmentId: id,
 				nonces: {
 					agreeNonce: i.agreeNonce,
@@ -5343,7 +5430,12 @@ var init_buyer_signer = __esmMin((() => {
 				},
 				files
 			};
-			save(this.store, this.#saved);
+			let kept = mine;
+			this.#save((s) => {
+				if (s.funding?.commitmentId === id && !same(s.funding.nonces, mine.nonces)) kept = s.funding;
+				else s.funding = mine;
+			});
+			if (kept !== mine) return kept.files.map((f) => ({ ...f }));
 			const write = (path, v) => {
 				writeFileSync(`${path}.tmp`, `${JSON.stringify(v, null, 2)}\n`, { mode: 384 });
 				renameSync(`${path}.tmp`, path);
@@ -5385,18 +5477,19 @@ var init_buyer_signer = __esmMin((() => {
 				throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
 			}
 			const stage = (nonces, body) => {
-				if (onDisk(this.store, this.address).closed) throw new Error(`${id} was abandoned while this run was finishing it: nothing is sent or paid`);
 				const bodyHash = jcsHash(body);
-				if (pending && pending.bodyHash !== bodyHash) throw new PendingFunding(id, "the operators now prepare another agreement and funding than the one this key sent, so it is not sent again");
-				const p = pending ?? {
-					commitmentId: id,
-					nonces,
-					requestKey: approval?.requestKey ?? crypto.randomUUID(),
-					bodyHash
-				};
-				this.#saved.pending = p;
-				save(this.store, this.#saved);
-				return p;
+				this.#save((s) => {
+					if (s.closed) throw new Error(`${id} was abandoned while this run was finishing it: nothing is sent or paid`);
+					const staged = s.pending?.commitmentId === id ? s.pending : void 0;
+					if (staged && staged.bodyHash !== bodyHash) throw new PendingFunding(id, "the operators now prepare another agreement and funding than the one this key sent, so it is not sent again");
+					s.pending = staged ?? {
+						commitmentId: id,
+						nonces,
+						requestKey: approval?.requestKey ?? crypto.randomUUID(),
+						bodyHash
+					};
+				});
+				return this.#saved.pending;
 			};
 			let held;
 			if (apart) {
@@ -5420,75 +5513,71 @@ var init_buyer_signer = __esmMin((() => {
 			}
 			if (held.escrowState !== "Held" || held.hold?.amount?.amount !== paid.hold.amount) throw new Error(`expected Held with ${paid.hold.amount} base units, got ${stateName(held.escrowState)} ${shown(held.hold?.amount ?? null)}`);
 			paid.receipt = held.receipt ?? null;
-			this.#saved.paid = paid;
-			save(this.store, this.#saved);
+			this.#save((s) => void (s.paid = paid));
 			return paid;
 		}
 		async fundedMeanwhile(commitmentId) {
 			const id = commitmentId.toLowerCase();
 			if (this.#saved.commitmentId !== id) return null;
 			if (this.#saved.paid) return this.#saved.paid;
-			const mine = this.#saved.pending?.commitmentId === id;
-			let other;
+			let funded = false;
 			try {
-				other = onDisk(this.store, this.address);
-			} catch {
-				other = void 0;
-			}
-			const theirs = other?.commitmentId === id && other.pending?.commitmentId === id ? other.pending : void 0;
-			if (!mine && theirs) this.#saved.pending = theirs;
-			const theirCheck = !this.#saved.checked && other?.commitmentId === id ? other.checked : void 0;
-			if (theirCheck) this.#saved.checked = theirCheck;
-			const pauses = mine || theirs || other?.commitmentId === id && other.paid ? FUNDED_MEANWHILE_PAUSES_MS : [];
+				const fresh = onDisk(this.store, this.address);
+				funded = fresh.commitmentId === id && fresh.paid !== void 0;
+				delete fresh.paid;
+				if (fresh.commitmentId === id) this.#saved = fresh;
+			} catch {}
+			const pauses = this.fundingSent || funded ? FUNDED_MEANWHILE_PAUSES_MS : [];
 			const until = Date.now() + FUNDED_MEANWHILE_MS;
-			try {
-				for (let i = 0;; i++) {
-					try {
-						const found = await this.recover(id);
-						if (found) return found;
-					} catch (e) {
-						if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
-					}
-					if (i >= pauses.length || Date.now() > until) return null;
-					await sleep(pauses[i]);
+			for (let i = 0;; i++) {
+				try {
+					const found = await this.recover(id);
+					if (found) return found;
+				} catch (e) {
+					if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
 				}
-			} finally {
-				if (theirCheck && !this.#saved.paid) delete this.#saved.checked;
+				if (i >= pauses.length || Date.now() > until) return null;
+				await sleep(pauses[i]);
 			}
 		}
 		approve(commitmentId, budget) {
 			const id = commitmentId.toLowerCase();
 			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
 			if (!shownOffer) return refuse(`readOffer has not shown ${id} with this key: nothing is approved`);
-			if (this.#saved.closed) return refuse(`you abandoned ${id} with this key, so it is not approved again: nothing is signed or paid. To buy this work, ask the seller for a new offer`);
+			const abandoned = `you abandoned ${id} with this key, so it is not approved again: nothing is signed or paid. To buy this work, ask the seller for a new offer`;
+			if (this.#saved.closed) return refuse(abandoned);
 			if (!DEC.test(budget) || BigInt(shownOffer.fees.total.amount) > BigInt(budget)) return refuse(`the offer costs ${shownOffer.fees.total.amount} base units, above ${budget}: nothing is approved`);
 			const offerHash = jcsHash(shownOffer);
 			const at = Date.now(), fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
 			const expiresAt = new Date(Math.min(at + APPROVAL_MS, Number.isFinite(fundBy) ? fundBy : at)).toISOString();
-			const kept = this.#saved.approval;
-			if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) this.#saved.approval = {
-				...kept,
-				expiresAt,
-				at: new Date(at).toISOString()
-			};
-			else this.#saved.approval = {
-				commitmentId: id,
-				offerHash,
-				budget,
-				feeCap: shownOffer.fees.total.amount,
-				expiresAt,
-				nonces: {
-					agreeNonce: freshNonce(),
-					fundingNonce: freshNonce(),
-					operatorFeeNonce: freshNonce()
-				},
-				requestKey: crypto.randomUUID(),
-				at: new Date(at).toISOString()
-			};
-			save(this.store, this.#saved);
+			this.#save((s) => {
+				if (s.closed) refuse(abandoned);
+				const kept = s.approval;
+				if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) s.approval = {
+					...kept,
+					expiresAt,
+					at: new Date(at).toISOString()
+				};
+				else s.approval = {
+					commitmentId: id,
+					offerHash,
+					budget,
+					feeCap: shownOffer.fees.total.amount,
+					expiresAt,
+					nonces: {
+						agreeNonce: freshNonce(),
+						fundingNonce: freshNonce(),
+						operatorFeeNonce: freshNonce()
+					},
+					requestKey: crypto.randomUUID(),
+					at: new Date(at).toISOString()
+				};
+			});
 		}
 		async finishable(commitmentId) {
 			const id = commitmentId.toLowerCase();
+			const abandoned = "you abandoned it with this key. To buy this work, ask the seller for a new offer";
+			if (this.#saved.closed) return abandoned;
 			const a = this.#saved.approval?.commitmentId === id ? this.#saved.approval : void 0;
 			if (!a) return "no approval of it is saved: run its approve line to approve it";
 			const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : void 0;
@@ -5506,20 +5595,18 @@ var init_buyer_signer = __esmMin((() => {
 			} catch (e) {
 				return `the offer the operators serve is not the approved one (${e.message})`;
 			}
-			return null;
+			return this.#saved.closed ? abandoned : null;
 		}
 		async abandon(commitmentId) {
 			const id = commitmentId.toLowerCase();
 			if (this.#saved.commitmentId !== id && this.#saved.shown?.commitmentId !== id) throw new Error(`this key shows no deal ${id}`);
 			if (this.#saved.paid || await this.recover(id)) throw new Error(`${id} is funded: follow it with resume`);
 			if (this.fundingSent) throw new Error(`an agreement and funding was sent for ${id}; it may still be funded until fundBy: follow it with resume`);
-			const now = onDisk(this.store, this.address);
-			if (now.pending?.commitmentId === id || now.paid) throw new Error(`another run just sent the agreement and funding for ${id}; it may still be funded until fundBy: follow it with resume`);
-			delete now.approval;
-			now.closed = "abandoned";
-			save(this.store, now);
-			delete this.#saved.approval;
-			this.#saved.closed = "abandoned";
+			this.#save((s) => {
+				if (s.pending?.commitmentId === id || s.paid) throw new Error(`another run just sent the agreement and funding for ${id}; it may still be funded until fundBy: follow it with resume`);
+				delete s.approval;
+				s.closed = "abandoned";
+			});
 		}
 		async recover(commitmentId) {
 			const id = commitmentId.toLowerCase();
@@ -5561,8 +5648,7 @@ var init_buyer_signer = __esmMin((() => {
 				operatorFee: fees.operator,
 				receipt
 			};
-			this.#saved.paid = paid;
-			save(this.store, this.#saved);
+			this.#save((s) => void (s.paid = paid));
 			return paid;
 		}
 		#outsideSignatures(written, given, slots) {
