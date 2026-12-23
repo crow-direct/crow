@@ -36,6 +36,14 @@ The check types: `csv_columns_exact` (`columns`), `row_count_range` (`min`, `max
 
 For a report delivered as one JSON document, "Writing checks for a report" below lists the `json_schema` subset and four recipes.
 
+## What a delivered file must not hold
+
+These rules are for the seller as much as for the buyer. A file that breaks one fails every check named here that reads it, whatever else the file holds.
+
+- **A JSON number beyond +/-(2^53 - 1).** `json_schema`, `unique_key`, `regex_match_rate_min` and `reference_row_match_min` fail a JSON delivery, and a JSON reference file, that holds such a number anywhere: "the delivery holds a number too large to read exactly". Send a 64-bit ID, a nanosecond timestamp or any other large number as a string: `"id": "9007199254740993"`, not `"id": 9007199254740993`.
+- **A CSV header that names a column twice.** A check that reads a column whose name appears more than once in the header fails: "column <name> appears more than once". `reference_row_match_min` also fails when a column of the reference file is named twice there or in the delivery. Give every column its own name.
+- **A JSON key written twice in one object.** Every check that reads the file as JSON fails: "the delivery repeats a key, so it has more than one reading".
+
 ## Pattern and work limits
 
 - A pattern (`regex_match_rate_min`, or `pattern` in `json_schema`) takes no backreferences, lookarounds, named groups, flags, `\b`, `\p{...}`, `\u` or `\x`; `^` anchors only as the first character, `$` only as the last.
