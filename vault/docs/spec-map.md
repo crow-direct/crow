@@ -3,7 +3,7 @@
 This file maps each numbered rule of the Vault protocol spec to the code that enforces it in Crow's `vault/`. It also explains the EVM test vectors in `test/vectors/evm.json`, which a second implementation can run to check it matches Crow's.
 
 - **Spec:** crow-spec `vault.md`, tag `vault-v0.10003`.
-- **Code:** `src/CrestVault.sol`, `src/CrestFactory.sol`, `src/CrestAllowList.sol` and `src/modules/holdback/HoldbackModule.sol`, as of the commit that adds this file. Line numbers are for that commit.
+- **Code:** `src/CrestVault.sol`, `src/CrestFactory.sol`, `src/CrestAllowList.sol` and `src/modules/holdback/HoldbackModule.sol`, as of the commit that adds this file. Line numbers are for that commit. The fix for finding VA-11 (`docs/audit/known-issues.md`) added one line at `CrestVault.sol:601`, so the references past line 600 were moved by one on 2026-12-23.
 - **Labels:** a row is *enforced* when contract code refuses or does what the rule says. It is a *gap* when the code does less than the rule. It is *off chain* when the rule binds software outside the contracts. Every row comes from reading the code [measured]. A row also marked [inferred] has no test behind it yet.
 
 ## Summary
@@ -36,7 +36,7 @@ Each seed rule is met through the sections that follow; this table names where.
 | 3.8 Root powers belong to the principal, by transaction | `_requireTopPrincipal` (:495-498) | Enforced; no `addAsset` exists |
 | 3.9 No admin | No owner or role in `CrestVault` or `CrestFactory`; minimal clones (CrestFactory.sol:28, :41) | Enforced |
 | 3.10 Committed money is out of the vault's reach | The only call into a venue is `reclaim` (:328-335) | Enforced |
-| 3.11 Money is exact | `uint128` amounts (:619-622), integer fee (:555) | Enforced |
+| 3.11 Money is exact | `uint128` amounts (:620-623), integer fee (:555) | Enforced |
 
 ## 4. Primitives
 
@@ -61,7 +61,7 @@ Section 4 names what a platform provides; 11.1 maps them for the EVM. See the 11
 | --- | --- | --- |
 | 6.1 Caps name each asset | `Caps` has no asset field (ICrestVault.sol:84-93) | Gap: single asset |
 | 6.1 Largest value means no limit | Plain `>` comparisons against the cap (:505-513) | Enforced |
-| 6.1 Refuse only malformed caps (period 0) | `_requireValid` (:615-617) | Enforced |
+| 6.1 Refuse only malformed caps (period 0) | `_requireValid` (:616-618) | Enforced |
 | 6.1 Grant identifier unique, never reused | `keccak256(parent, controller, salt)` (:440); a closed grant keeps its controller, so the ID stays taken (:442) | Enforced |
 | 6.1 One open grant per account; only authority strictly above re-grants | `_grant` (:441-447) | Enforced |
 | 6.2.1 Authority over a parent grants | `authorityOver` (:435) | Enforced |
@@ -75,8 +75,8 @@ Section 4 names what a platform provides; 11.1 maps them for the EVM. See the 11
 | 6.4.4 Close by self or above; permanent; root close frees nothing | `close` (:203-213); the root is not freed (:208) | Enforced |
 | 6.4.5 Stops land | No state check on the target in `setPaused`, `close`, `setCaps` | Enforced |
 | 6.5.1 Every list on the path is asked | `_chargeOne` (:506) and `_walk` (:537) | Enforced |
-| 6.5.2 Read-only, fixed budget, exact yes only | `_listAllows` (:601-609) | Enforced |
-| 6.5.3 Refuse a charge that cannot give the list its budget | `ListGasTooLow` (:602) | Enforced |
+| 6.5.2 Read-only, fixed budget, exact yes only | `_listAllows` (:602-610) | Enforced |
+| 6.5.3 Refuse a charge that cannot give the list its budget | `ListGasTooLow` (:603) | Enforced |
 | 6.5.4 A slip fixes the list's identity | `list` is a caps field signed in the slip | Enforced |
 | 6.5.5 Default list entries only from strictly above | `CrestAllowList.set` (CrestAllowList.sol:14) | Enforced |
 | 6.6.1 Child creation | `createChild` (:218-230); root creates none (:219) | Enforced; also requires unpaused, which PR 23 adds to the spec |
@@ -95,7 +95,7 @@ Section 4 names what a platform provides; 11.1 maps them for the EVM. See the 11
 | 7.2 Standing | :281-282 | `NoGrant()` (also for a closed grant, whose key is freed at :208-211) | Enforced |
 | 7.2 Asset | | | Gap: single asset; nothing to check |
 | 7.2 Commitment | :283 | `CommitmentOpen()` | Enforced |
-| 7.2 Amount | :284 (`_amount` :619-622); with a fee :554-556 | `AmountTooLarge()`; with a fee, `OverPerSpend(leaf)` | Enforced; the fee overflow reuses `OverPerSpend` |
+| 7.2 Amount | :284 (`_amount` :620-623); with a fee :554-556 | `AmountTooLarge()`; with a fee, `OverPerSpend(leaf)` | Enforced; the fee overflow reuses `OverPerSpend` |
 | 7.2 State | `_requireState` (:518-522) per grant; ancestors via `_walk` (:534) | `GrantClosed(id)`, `Paused(id)`, `Expired(id)` | Enforced |
 | 7.2 Per payment | :505; ancestors :536 | `OverPerSpend(id)` | Enforced |
 | 7.2 List | :506; ancestors :537 | `CounterpartyNotAllowed(id)`, `ListGasTooLow()` | Enforced |
@@ -180,7 +180,7 @@ Section 4 names what a platform provides; 11.1 maps them for the EVM. See the 11
 | Grant identifier, root 1 | :440, `ROOT = 1` (:20) | Enforced |
 | Payment authorization | `RECEIVE_WITH_AUTHORIZATION_TYPEHASH` (:21-22), digest with `validAfter` 0 (:292-308), answer to the token only (:348) | Enforced |
 | Transaction scope | `_approvalSlot(digest)` in transient storage (:487-489, :309-312) | Enforced |
-| Read-only call with a budget | `LIST_GAS = 30_000` (:30), `_listAllows` (:601-609) | Enforced |
+| Read-only call with a budget | `LIST_GAS = 30_000` (:30), `_listAllows` (:602-610) | Enforced |
 | Clock and widths | `block.timestamp`; `Caps` widths (ICrestVault.sol:84-93) | Enforced |
 | The vault's buyer signature | :470 | Gap (8.5.1) |
 | Immutability | ERC-1167 clones (CrestFactory.sol:28, :41) | Enforced |
