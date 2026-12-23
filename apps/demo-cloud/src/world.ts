@@ -26,6 +26,7 @@ import {
   type RegistrationStore,
   type StoredRegistration,
   type TestAccount,
+  DealTags,
   PROBLEM_BASE,
   PROBLEMS,
   SCHEMA_VERSION,
@@ -208,6 +209,7 @@ const onChainClock = (budget: TimeoutBudgetRows, skewMs: () => number): TimeoutB
 });
 export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
 const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
+export const DEAL_TAG_LABELS: readonly string[] = ['gameplay'];
 const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
@@ -916,6 +918,11 @@ export class PublicWorld {
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
+    const tags = new DealTags({
+      labels: DEAL_TAG_LABELS,
+      rows: Array.from(await storage.list<{ tag: string }>({ prefix: 'tg:' }), ([k, v]) => [k.slice(3) as Hex32, v.tag] as const),
+      save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
+    });
     const operators: Operator[] = [];
     const publicUrls = String(o.env?.OPERATOR_URLS ?? '').split(',').map((u) => trimTrailingSlashes(u.trim())).filter((u) => /^https:\/\//.test(u));
     const rate = o.rateLimit ?? { writes: wholeNumberVar(o.env, 'RATE_WRITES_PER_MIN', DEFAULT_RATE.writes), reads: wholeNumberVar(o.env, 'RATE_READS_PER_MIN', DEFAULT_RATE.reads), windowMs: 60_000 };
@@ -1090,6 +1097,7 @@ export class PublicWorld {
           notices,
           ...(feedback ? { feedback } : {}),
           dealKeys: dealKeysOf,
+          tags,
           log: (e) =>
             telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
         }),

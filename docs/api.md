@@ -70,6 +70,7 @@ Given an operator's address, fetch `/.well-known/holdback.json` (the same docume
 - the world, in `settlement` from `/v1/status`: `{kind: "chain", chainId}` runs the phase-one contracts (no party appeals, no bonds). `{kind: "sim"}` is SimChain, which runs either the phase-one rules or the full profile, as the world chose when it started; discovery does not say which yet. No world takes a party appeal or holds a bond;
 - when the node takes reports, `feedback`: `{path, retentionDays, encryptionPublicKey?, scheme?, notice}` ("Feedback and issue reports");
 - on a demo or test node, `demo`: `clubId`, `token` `{id, decimals}`, `adjudicators` `[{role, address, name}]` by the role a party names them in (a convenience; the parties choose), `faucet` `{path, grant, maxGrant, perAddressEverySec, perClientPerWindow}` (`grant` is the default amount, `maxGrant` the largest one grant gives), `operators`, `minWindowSec`, `judges` and `limits` (Conventions, "Limits");
+- when the node keeps deal tags, `tags`: `{header: "Holdback-Tag", labels}` ("Deal tags");
 - `notes`, plain-language statements the operator makes about itself (untrusted).
 
 `/v1/status` keeps the schema's shape (`chainId` a decimal string) until T-033's schema bump (Phase 6 since D53; every schema version so far shipped without it) makes it the discovery document; until then read discovery.
@@ -388,10 +389,10 @@ A private deal keeps the terms bodies, the work and the judgment off every opera
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| POST | `/v1/commitments` | Offer: terms, `id` (the commitment ID, see "Reading a deal") and the seller signature | `Offered` |
+| POST | `/v1/commitments` | Offer: terms, `id` (the commitment ID, see "Reading a deal") and the seller signature. An optional `Holdback-Tag` header sets the deal's tag ("Deal tags") | `Offered` |
 | POST | `/v1/commitments/{id}/acceptance` | `AdjudicatorAcceptance`, signed by the primary adjudicator: seed commitment, policy and registry hashes, fee, and `bondReserved`: 0 in the price token in every world (422 `acceptance_mismatch` otherwise) | `AcceptedByAdjudicator` |
 | POST | `/v1/commitments/{id}/agree` | Buyer signature over the terms hash; optional `fund` authorization | `Agreed`, or `Held` if funded |
-| POST | `/v1/holds` | One-shot: terms, seller and buyer signatures, adjudicator acceptance, funding authorization | `Held` (target p95 ≤ 300 ms on SimChain) |
+| POST | `/v1/holds` | One-shot: terms, seller and buyer signatures, adjudicator acceptance, funding authorization. Takes `Holdback-Tag` as an offer does | `Held` (target p95 ≤ 300 ms on SimChain) |
 | POST | `/v1/commitments/{id}/fund` | Funding authorization: an ERC-3009 `ReceiveWithAuthorization` for price plus fee to the escrow's collector, signed by the buyer's payment address. A phase-one world takes no other scheme | `Held` |
 | POST | `/v1/commitments/{id}/deliveries` | Delivery (`delivery.schema.json`), seller-signed | `Delivered` |
 | POST | `/v1/commitments/{id}/accept` | `EarlyAccept`, buyer-signed | `Released`; the seller-supplied key for the buyer is released with the payment. Open your envelope first (see "Before an early accept, open your envelope") |
@@ -403,7 +404,7 @@ A private deal keeps the terms bodies, the work and the judgment off every opera
 | POST | `/v1/commitments/{id}/disputes` (planned: 501 today; ADR-0015) | `Dispute`, buyer-signed, with dispute bond and fee (optimistic mode, Phase 4; refused in Phase 1) | `Disputed` |
 | POST | `/v1/commitments/{id}/triggers/{kind}` | No signature needed; anyone may call once the deadline passed. `kind`: `reclaim` (buyer's hold, nothing delivered by `deliverBy`), `fallback` (primary missed `judgeBy`: the fallback adjudicator decides), `default` (fallback missed `fallbackBy`, or the appeal adjudicator missed an escalation's deadline: on a chain and on SimChain's phase-one profile the buyer's payment address gets the price and fee back in the same step; on SimChain's full profile the commitment moves to `Defaulted`), `expire-offer` (an offer not funded by its deadline; the on-chain record of the expiry is not in phase one, so a chain node records it `Expired` with no transaction), `apply-default` (SimChain's full profile: applies the default outcome to a `Defaulted` commitment, refunding the buyer and paying the seller nothing), `appeal-expiry` (not in phase one, and not on SimChain: every world answers 409 `invalid_state`), `settle` (Phase 4). On a chain the operators send each due timeout on their own a minute or two after its deadline (T-231, "Deals close on their own"), so this call only makes it sooner. Once this node has recorded the timeout, the call answers 200 with the state it left and sends nothing ("Your own trigger" names two exceptions). Too early is 409 `invalid_state` | New state |
 | GET | `/v1/commitments?party=&role=&escrowState=` | — | Page of commitment states, newest offer first; `role` is `buyer`, `seller` or `adjudicator`; `escrowState` may repeat. Listed states carry no `balances`: read them with `GET /v1/commitments/{id}` or `GET /v1/balances/{address}` (T-668) |
-| GET | `/v1/commitments/{id}` | — | Commitment state: escrow state, appeal state (always `none`), deadlines, balances, `settledAt` and `finalAt` (`commitment-state.schema.json`), with any `notices` from this node (for example why the primary adjudicator declined the offer, or, on a rubric deal, that Crow's adjudicator holds a published reject and signs it at a given time, ADR-0051); a `Settled` commitment carries `settled { payouts, keyReleased }`. `Link: </v1/commitments/{id}/terms>; rel="terms"` |
+| GET | `/v1/commitments/{id}` | — | Commitment state: escrow state, appeal state (always `none`), deadlines, balances, `settledAt` and `finalAt` (`commitment-state.schema.json`), with the deal's `tag` when it has one ("Deal tags") and any `notices` from this node (for example why the primary adjudicator declined the offer, or, on a rubric deal, that Crow's adjudicator holds a published reject and signs it at a given time, ADR-0051); a `Settled` commitment carries `settled { payouts, keyReleased }`. `Link: </v1/commitments/{id}/terms>; rel="terms"` |
 | GET | `/v1/commitments/{id}/terms` | Optional `Authorization: Holdback-ReadToken` | The commitment as the seller signed it: terms, `id`, `signatures.seller` (`commitment.schema.json`). A private or judgment deal: the sealed form to a party or involved adjudicator with a ReadToken, the settlement projection (`projection.schema.json`) to anyone else, 401 `unauthorized` for a token that fails. Once the deal is final (ADR-0058) the bodies are gone: `prunedTerms` carries `deliverableHash` and `acceptanceHash` in their place, from which the commitment ID still recomputes |
 | GET | `/v1/commitments/{id}/events` | Optional ReadToken | Page of this commitment's events, each with its sequence number and time. A private deal's `commitment.offered` payload is `{termsHash, projection}` without a token |
 | GET | `/v1/commitments/{id}/judgment` | Optional ReadToken | At level `private`, 401 `unauthorized` without a party's or involved adjudicator's token. Otherwise the latest judgment record (`judgment.schema.json`). Records from fake judges (`pnpm sim`, the recorded demo) are marked: every panel model ID starts `placeholder-`, and every rationale and evidence string starts `[fake judge, no model ran]` |
@@ -438,6 +439,35 @@ Adjudicators submit decisions as signed messages through any operator or directl
 | GET | `/v1/events?from=<seq>` | Server-sent events stream (`event.schema.json`). A `key.released` event's `payload.recipient` says whose key it is: the first one after a delivery is usually the primary adjudicator's, released so it can judge; the buyer's comes with payment. With a seller's list token it also sends `request.received` (Request inbox, below) |
 | POST | `/v1/webhooks` (planned: 501 today; ADR-0017) | Register a webhook. Payloads carry an operator signature |
 | GET | `/v1/audit/verify?from=&to=` (planned: 501 today; ADR-0017) | Hash-chain verification report |
+
+### Deal tags
+
+A node may keep one tag beside a deal: a label that marks the deal as one of a kind, such as a deal made in a game, so it is told apart from the others wherever deals are shown. An operator service, not protocol: the tag is in no terms, no signed message, no contract and no chain record, and an operator that did not take the first post does not know it. A tagged deal settles exactly as any other.
+
+- **Shape.** `label`, or `label:reference`: `gameplay`, or `gameplay:m-7k2q9x4d1c`. The label is one the node lists in discovery under `tags.labels`; the public demo lists `gameplay`. The reference is the client's own ID for the deal: 6 to 48 characters from `a-z`, `0-9`, `-` and `_`, starting with a letter or digit and never with `0x`. One reference names one deal at this node. A tag is never a commitment ID (`0x` and 64 hex), an address (`0x` and 40 hex) or a ciphertext ID (`sha256:` and 64 hex).
+- **Set once, on the first post.** Send the header `Holdback-Tag: <tag>` with `POST /v1/commitments` or `POST /v1/holds`. Whoever first posts the signed offer sets the tag; neither party signs it. No later call adds, changes or removes it: a post of a deal this node already holds, with another tag or with a tag where it has none, is 400 `invalid_terms` with `field: "Holdback-Tag"`. A post that makes no deal leaves no tag.
+- **Where it shows.** A tagged deal's state carries `tag`: in the answer to every write, in `GET /v1/commitments/{id}` and in its row of `GET /v1/commitments`. Every answer to a read under `/v1/commitments/{id}` and to a write on the deal carries the response header `Holdback-Tag`. The buyer reads the tag on the state before it agrees. An untagged deal has no `tag` and no header: its answers are byte for byte what they were before tags.
+- **Check before you send one.** Send a tag only to a node whose discovery lists `tags`, and check that the answer to your offer carries your `tag`. A node that keeps no tags refuses the header. A build from before tags ignores it and makes an untagged deal.
+- **Refusals,** all 400 `invalid_terms` with `field: "Holdback-Tag"`: a value that is not a tag (a commitment ID or an address sent as one is named as such); a label the node does not list; a reference that already names another deal; a second `Holdback-Tag` header. The same `Idempotency-Key` and body with another tag, or with none, is 409 `idempotency_conflict`. A dry run (`validateOnly=true`) checks the tag and records nothing.
+- **What a tag is not.** It is not a secret, not a signature and not proof of who posted the deal: any client may use a listed label. Keep the commitment ID from your own offer's answer.
+
+A tagged offer and its answer:
+
+```http
+POST /v1/commitments
+Idempotency-Key: 6f1c2a8e-1b9d-4c3e-9f70-2d8a7b4e5c11
+Holdback-Tag: gameplay:m-7k2q9x4d1c
+Content-Type: application/json
+```
+
+```http
+HTTP/1.1 200 OK
+Holdback-Tag: gameplay:m-7k2q9x4d1c
+```
+
+```json
+{ "commitmentId": "0x7c1e…", "escrowState": "Offered", "appealState": "none", "attempt": 0, "deadlines": { "…": "…" }, "lastEventSeq": 41, "updatedAt": "2026-11-01T09:00:10Z", "tag": "gameplay:m-7k2q9x4d1c", "receipt": { "…": "…" } }
+```
 
 ### Request inbox (ADR-0057)
 

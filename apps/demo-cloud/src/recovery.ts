@@ -28,7 +28,7 @@ export interface Carry {
   drop(): Promise<void>;
 }
 
-export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'vd:', 'vo:', 'ehr:', 'eh'] as const;
+export const CARRIED = ['dk:', 'dkp:', 'jd:', 'jr:', 'jrr:', 'hr:', 'dl:', 'dlo:', 'vd:', 'vo:', 'ehr:', 'tg:', 'eh'] as const;
 
 export interface EventsIssued {
   next: number;

@@ -337,7 +337,7 @@
         "summary": "Submit a signed offer",
         "description": "Submits signed terms (the `submit.body` of `prepareOffer`). The commitment becomes `Offered`; the primary adjudicator then accepts it (`AcceptedByAdjudicator`) or declines it, as the state read's `notices` say. `id`, the struct hash of the terms, is required.",
         "x-holdback-errors": [400, 401, 403, 404, 409, 413, 422, 429],
-        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/ValidateOnly" }],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/ValidateOnly" }, { "$ref": "#/components/parameters/Tag" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Commitment" } } } },
         "responses": { "200": { "$ref": "#/components/responses/CommitmentWritten" } }
       }
@@ -349,7 +349,7 @@
         "summary": "Submit a one-shot hold",
         "description": "Offer, adjudicator acceptance, agreement and funding in one call, for parties that already exchanged every signature. The commitment becomes `Held`.",
         "x-holdback-errors": [400, 401, 403, 404, 409, 413, 422, 429],
-        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/ValidateOnly" }],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/ValidateOnly" }, { "$ref": "#/components/parameters/Tag" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HoldRequest" } } } },
         "responses": { "200": { "$ref": "#/components/responses/CommitmentWritten" } }
       }
@@ -365,7 +365,7 @@
         "responses": {
           "200": {
             "description": "Commitment state, with any notices from this node",
-            "headers": { "Link": { "required": true, "description": "`</v1/commitments/{commitmentId}/terms>; rel=\"terms\"` (RFC 8288): where the signed terms are", "schema": { "type": "string" } } },
+            "headers": { "Link": { "required": true, "description": "`</v1/commitments/{commitmentId}/terms>; rel=\"terms\"` (RFC 8288): where the signed terms are", "schema": { "type": "string" } }, "Holdback-Tag": { "$ref": "#/components/headers/Tag" } },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommitmentStateRead" } } }
           }
         }
@@ -699,6 +699,7 @@
       "ListToken": { "name": "Authorization", "in": "header", "required": false, "description": "ADR-0057: `Holdback-ReadToken <base64url of the JSON of a signed ReadToken>` with `viewer` the address requests are sent to, `commitmentId` 32 zero bytes and `audience` this operator's `receiptSigner` (required here), unexpired. Required on `GET /v1/requests`; on the stream it adds request notices. A token that fails any check: 401 `unauthorized`.", "schema": { "type": "string", "pattern": "^Holdback-ReadToken [A-Za-z0-9_-]{1,8192}$" } },
       "VerdictRead": { "name": "Authorization", "in": "header", "required": false, "description": "`Signed-Verdict-Read <base64url of the JSON of a signed VerdictRead>`, unexpired, whose `viewer` is the buyer or the seller. Without one: 401 `unauthorized`.", "schema": { "type": "string", "pattern": "^Signed-Verdict-Read [A-Za-z0-9_-]{1,4096}$" } },
       "Cursor": { "name": "cursor", "in": "query", "required": false, "description": "`nextCursor` from the previous page", "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,512}$" } },
+      "Tag": { "name": "Holdback-Tag", "in": "header", "required": false, "description": "A tag for the deal, `label` or `label:reference`, with a label this node lists in discovery under `tags.labels`. The first post of a deal (an offer or a one-shot hold) records it beside the deal; it is in no signed message and on no settlement layer, and no later call adds, changes or removes it. A reference names one deal. A value that is not a tag, a reference that names another deal, a tag for a deal already posted with another or none, or any tag at a node that lists no `tags`: 400 `invalid_terms` with `field: \"Holdback-Tag\"`. The same `Idempotency-Key` and body with another tag is 409 `idempotency_conflict`.", "schema": { "$ref": "#/components/schemas/Tag" } },
       "Limit": { "name": "limit", "in": "query", "required": false, "description": "Items per page, 1 to 200 (default 50); another value is 400 `invalid_terms` with `field: \"limit\"`", "schema": { "type": "string", "pattern": "^[0-9]{1,3}$" } }
     },
     "headers": {
@@ -707,12 +708,13 @@
       "RetryAfter": { "required": true, "description": "Whole seconds to wait before retrying here; or fail over to another operator", "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } },
       "DryRun": { "required": false, "description": "`true` on a `validateOnly=true` answer: nothing changed", "schema": { "const": "true" } },
       "SignatureCheck": { "required": false, "description": "On a dry run: whether signatures were verified, skipped (an unsigned party message) or not applicable", "schema": { "enum": ["verified", "skipped", "none"] } },
+      "Tag": { "required": false, "description": "The deal's tag, on every answer about a tagged deal; absent for an untagged deal", "schema": { "$ref": "#/components/schemas/Tag" } },
       "ProblemLink": { "required": false, "description": "`<https://crow.direct/problems/<type>>; rel=\"type\"` (RFC 6903): the page that documents the problem type; on a planned route also `<source>; rel=\"describedby\"`", "schema": { "type": "string" } }
     },
     "responses": {
       "CommitmentWritten": {
         "description": "The commitment's new state and this operator's receipt for the event. On `validateOnly=true`: the state the call would produce, without `receipt`, with `Holdback-Dry-Run: true`.",
-        "headers": { "Holdback-Dry-Run": { "$ref": "#/components/headers/DryRun" }, "Holdback-Signature-Check": { "$ref": "#/components/headers/SignatureCheck" } },
+        "headers": { "Holdback-Dry-Run": { "$ref": "#/components/headers/DryRun" }, "Holdback-Signature-Check": { "$ref": "#/components/headers/SignatureCheck" }, "Holdback-Tag": { "$ref": "#/components/headers/Tag" } },
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommitmentStateWithReceipt" } } }
       },
       "Problem400": { "description": "Malformed request or terms: invalid_terms (with `field`, the input at fault), invalid_cursor, mime_not_allowed", "headers": { "Link": { "$ref": "#/components/headers/ProblemLink" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
@@ -774,6 +776,16 @@
             "required": ["id", "symbol", "decimals"],
             "description": "The one token this deployment settles in, fixed at deploy. Every route that takes terms refuses terms in another token with 400 `invalid_terms`, naming this one. Absent when the node states none",
             "properties": { "id": { "$ref": "#/components/schemas/TokenId" }, "symbol": { "type": "string", "maxLength": 32 }, "decimals": { "type": "integer", "minimum": 0, "maximum": 77 } }
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["header", "labels"],
+            "description": "Present when this node keeps deal tags. A node without it refuses the `Holdback-Tag` header, and a build older than tags ignores it and would make an untagged deal: check for `tags` before you send one, and check that the answer to your offer carries your `tag`",
+            "properties": {
+              "header": { "const": "Holdback-Tag" },
+              "labels": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,23}$" }, "description": "The labels a tag may start with here" }
+            }
           },
           "settlementTime": { "$ref": "#/components/schemas/Timestamp", "description": "The settlement layer's clock" },
           "limits": {
@@ -919,12 +931,23 @@
       "CommitmentStateWithReceipt": {
         "x-holdback-extends": "CommitmentState",
         "title": "Commitment state after a write, with the operator's receipt",
-        "properties": { "receipt": { "$ref": "#/components/schemas/Receipt" }, "notices": { "$ref": "#/components/schemas/Notices" } }
+        "properties": { "tag": { "$ref": "#/components/schemas/Tag" }, "receipt": { "$ref": "#/components/schemas/Receipt" }, "notices": { "$ref": "#/components/schemas/Notices" } }
       },
       "CommitmentStateRead": {
         "x-holdback-extends": "CommitmentState",
         "title": "Commitment state, with any notices from this node",
-        "properties": { "notices": { "$ref": "#/components/schemas/Notices" } }
+        "properties": { "tag": { "$ref": "#/components/schemas/Tag" }, "notices": { "$ref": "#/components/schemas/Notices" } }
+      },
+      "CommitmentStateListed": {
+        "x-holdback-extends": "CommitmentState",
+        "title": "Commitment state as a list row, with the deal's tag when it has one",
+        "properties": { "tag": { "$ref": "#/components/schemas/Tag" } }
+      },
+      "Tag": {
+        "type": "string",
+        "maxLength": 73,
+        "pattern": "^[a-z][a-z0-9-]{1,23}(:[a-z0-9][a-z0-9_-]{5,47})?$",
+        "description": "A deal's tag: this node's own label for the deal, set by the `Holdback-Tag` header on its first post and never changed. `label`, or `label:reference` where the reference names this one deal. It is in no signed message and on no settlement layer, so another operator does not know it. Absent on an untagged deal. A tag is never a commitment ID, an address or a ciphertext ID: it starts with a listed label, and a reference never starts with `0x`"
       },
       "Bond": {
         "type": "object",
@@ -983,7 +1006,7 @@
       },
       "CommitmentStatePage": {
         "x-holdback-extends": "Page",
-        "properties": { "items": { "items": { "$ref": "#/components/schemas/CommitmentState" } } }
+        "properties": { "items": { "items": { "$ref": "#/components/schemas/CommitmentStateListed" } } }
       },
       "JudgmentList": {
         "type": "object",
