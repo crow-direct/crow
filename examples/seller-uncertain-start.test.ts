@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Hex } from 'viem';
@@ -38,6 +38,7 @@ async function startGate(target: string): Promise<Gate> {
   let armed = false;
   let go: (() => void) | undefined;
   let answered = false;
+  const to = new URL(target);
   const server = createServer((req, res) => {
     void (async () => {
       const chunks: Buffer[] = [];
@@ -48,10 +49,18 @@ async function startGate(target: string): Promise<Gate> {
         await new Promise<void>((resolve) => (go = resolve));
       }
       const headers = Object.fromEntries(['content-type', 'x-api-key', 'x-request-key'].flatMap((h) => (typeof req.headers[h] === 'string' ? [[h, req.headers[h] as string]] : [])));
-      const out = await fetch(`${target}${req.url}`, { method: req.method ?? 'GET', headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
-      const body = Buffer.from(await out.arrayBuffer());
+      const out = await new Promise<{ status: number; type: string; body: Buffer }>((resolve, reject) => {
+        const sent = httpRequest({ host: to.hostname, port: to.port, method: req.method ?? 'GET', path: req.url, headers }, (r) => {
+          const parts: Buffer[] = [];
+          r.on('data', (c: Buffer) => parts.push(c));
+          r.on('end', () => resolve({ status: r.statusCode ?? 502, type: r.headers['content-type'] ?? 'application/json', body: Buffer.concat(parts) }));
+          r.on('error', reject);
+        });
+        sent.on('error', reject);
+        sent.end(Buffer.concat(chunks));
+      });
       if (held) answered = true;
-      res.writeHead(out.status, { 'content-type': out.headers.get('content-type') ?? 'application/json' }).end(body);
+      res.writeHead(out.status, { 'content-type': out.type }).end(out.body);
     })().catch(() => res.socket?.destroy());
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
