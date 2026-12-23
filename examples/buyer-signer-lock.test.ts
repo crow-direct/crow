@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,22 +107,46 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
     expect(left(k.store)).toEqual([]);
   }, 60_000);
 
-  it('two processes meet one stale lock, 200 times: every time both updates land and no lock is left', async () => {
-    const ROUNDS = 200;
+  it.each([[2, 200], [4, 300]])('%i processes meet one stale lock, %i times: every time every update lands and no lock is left', async (processes, rounds) => {
     const k = await keys();
     const dead = gone();
-    const runs = [child('rounds', k, 'a', ROUNDS), child('rounds', k, 'b', ROUNDS)].map(ended);
-    for (let r = 0; r < ROUNDS; r++) {
+    const tags = ['a', 'b', 'c', 'd'].slice(0, processes);
+    const runs = tags.map((tag) => ended(child('rounds', k, tag, rounds)));
+    for (let r = 0; r < rounds; r++) {
       writeFileSync(k.lock, JSON.stringify({ pid: dead, at: Date.now(), token: `stale-${r}` }));
       writeFileSync(join(k.store, `go-${r}`), '');
-      await Promise.all(['a', 'b'].map((tag) => appears(join(k.store, `done-${tag}-${r}`))));
+      await Promise.all(tags.map((tag) => appears(join(k.store, `done-${tag}-${r}`))));
       const scope = k.record().scope;
-      expect([scope[`a-${r}`], scope[`b-${r}`]], `round ${r}`).toEqual([1, 1]);
+      expect(tags.map((tag) => scope[`${tag}-${r}`]), `round ${r}`).toEqual(tags.map(() => 1));
       expect(left(k.store), `round ${r}`).toEqual([]);
     }
-    expect(await Promise.all(runs)).toEqual([{ code: 0, err: '' }, { code: 0, err: '' }]);
-    expect(Object.keys(k.record().scope)).toHaveLength(2 * ROUNDS);
+    expect(await Promise.all(runs)).toEqual(tags.map(() => ({ code: 0, err: '' })));
+    expect(Object.keys(k.record().scope)).toHaveLength(processes * rounds);
   }, 180_000);
+
+  it('a break file a killed run left: an old one is cleared and the update lands; one a second younger makes the update wait, then it lands', async () => {
+    const k = await keys();
+    const aged = (ms: number): void => {
+      writeFileSync(`${k.lock}.break`, '99999');
+      utimesSync(`${k.lock}.break`, new Date(Date.now() - ms), new Date(Date.now() - ms));
+    };
+    aged(31_000);
+    set(k, 'no-lock');
+    expect(left(k.store)).toEqual([]);
+
+    writeFileSync(k.lock, JSON.stringify({ pid: gone(), at: Date.now(), token: 'stale' }));
+    aged(31_000);
+    set(k, 'old-break');
+    expect(left(k.store)).toEqual([]);
+
+    writeFileSync(k.lock, JSON.stringify({ pid: gone(), at: Date.now(), token: 'stale' }));
+    aged(28_500);
+    const started = Date.now();
+    set(k, 'fresh-break');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
+    expect(k.record().scope).toEqual({ 'no-lock': 1, 'old-break': 1, 'fresh-break': 1 });
+    expect(left(k.store)).toEqual([]);
+  }, 60_000);
 
   it('four processes make 100 updates each at once: no field is lost', async () => {
     const k = await keys();

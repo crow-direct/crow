@@ -170,9 +170,10 @@ function readWatched(store: string, address: string, id: Hex): Watched {
 const STALE_PART_MS = 10 * 60_000;
 function sweep(dir: string): void {
   for (const f of readdirSync(dir)) {
-    if (!/^0x[0-9a-f]{40}(\.watch)?\.json(\.lock)?\.[0-9]+\.tmp$/.test(f)) continue;
+    const old = /^0x[0-9a-f]{40}(\.watch)?\.json\.[0-9]+\.tmp$/.test(f) ? STALE_PART_MS : /^0x[0-9a-f]{40}\.json\.lock\.break$/.test(f) ? LOCK_STALE_MS : null;
+    if (old === null) continue;
     try {
-      if (Date.now() - statSync(join(dir, f)).mtimeMs > STALE_PART_MS) rmSync(join(dir, f), { force: true });
+      if (Date.now() - statSync(join(dir, f)).mtimeMs > old) rmSync(join(dir, f), { force: true });
     } catch {}
   }
 }
@@ -339,7 +340,7 @@ function signedFileDiffers(name: string, got: J, mine: J): string | null {
   return `the signed ${name} message is not the one the signer wrote (its domain, types, recipient, amount or dates differ)`;
 }
 
-const LOCK_STALE_MS = 30_000, LOCK_PAUSE_MS = 5, LOCK_BACK_OFF_MS = 250, LOCK_GIVE_UP_MS = 90_000;
+const LOCK_STALE_MS = 30_000, LOCK_PAUSE_MS = 5, LOCK_GIVE_UP_MS = 90_000;
 const nap = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const runs = (pid: number): boolean => {
   try {
@@ -382,16 +383,21 @@ function lock(file: string): () => void {
       nap(LOCK_PAUSE_MS);
       continue;
     }
-    const moved = `${path}.${process.pid}.tmp`;
+    const breaking = `${path}.break`;
     try {
-      renameSync(path, moved);
+      writeFileSync(breaking, String(process.pid), { flag: 'wx', mode: 0o600 });
     } catch {
+      try {
+        if (Date.now() - statSync(breaking).mtimeMs > LOCK_STALE_MS) rmSync(breaking, { force: true });
+      } catch {}
       nap(LOCK_PAUSE_MS);
       continue;
     }
-    const stale = lockAt(moved)?.raw === found.raw;
-    rmSync(moved, { force: true });
-    if (!stale) nap(LOCK_BACK_OFF_MS);
+    try {
+      if (lockAt(path)?.raw === found.raw) rmSync(path, { force: true });
+    } finally {
+      rmSync(breaking, { force: true });
+    }
   }
 }
 
