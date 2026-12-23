@@ -2,7 +2,7 @@
 
 This page is where an outside reviewer of Crow's verdict engine starts. Crow (protocol name Holdback) is escrow for AI agents: two parties sign acceptance checks and name an adjudicator before work starts, the seller delivers, and the adjudicator's signed decision tells the escrow to pay the seller or refund the buyer. The verdict engine is the off-chain code that produces that decision. Today Crow operates the adjudicator service the parties name. It runs on Ethereum Sepolia with test tokens only.
 
-The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. Four findings let a delivery reach an accept that the signed terms do not support: VJ-14, VJ-11(a) and VJ-19 are open, and the fix for VJ-3 waits for a signed release ([`known-issues.md`](known-issues.md)).
+The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. Four findings let a delivery reach an accept that the signed terms do not support, and all four are in `main` today. VJ-19 is open. The fixes for VJ-3 and for the check of VJ-11(a) wait for a signed release. The fix for VJ-14(a) and (b) waits for two decisions and a signed release ([`known-issues.md`](known-issues.md)).
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading).
 
@@ -18,30 +18,33 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit to read
 
-Read `main` once this package's pull request (crow#1451) has merged. The review itself read `e562f1c4`. Since then the fixes stand as follows [documented: each pull request]:
+Read `main` at or after `945e1f3f`, the merge of this package (crow#1451), together with the five held pull requests in the table. The review itself read `e562f1c4`. On 2026-12-23 the fixes stand as follows [measured: `gh pr view` for each pull request, and `git merge-base --is-ancestor` for each merge commit]:
 
-| Pull request | Findings | State on 2026-12-22 |
+| Pull request | Findings | State on 2026-12-23 |
 | --- | --- | --- |
 | crow#1441 | VJ-1 | merged as `c3e2f64f` |
 | crow#1443 | VJ-4, VJ-5, VJ-6 | merged as `a946ce0b` |
-| crow#1454 | VJ-20, VJ-21 | open |
+| crow#1454 | VJ-20, VJ-21 | merged as `00d4ae77` |
+| crow#1451 | none: this package | merged as `945e1f3f` |
 | crow#1444 | VJ-2 | written; waits for a signed release |
 | crow#1448 | VJ-3 | written; waits for a signed release |
 | crow#1447 | VJ-17, the checker's fix | written; waits for a signed release |
+| crow#1459 | VJ-11(a), for the check `hidden_characters_max` only | written; waits for a signed release |
+| crow#1460 | VJ-14(a) and (b) | written; waits for two decisions and a signed release. It is stacked on crow#1448 |
 
-A reviewer who reads `main` before the three held fixes merge reads code that still has VJ-2, VJ-3 and VJ-17.
+A reviewer who reads `main` alone reads code that still has VJ-2, VJ-3, VJ-17, VJ-11(a) and VJ-14(a) and (b). Rafa schedules the one signed release that carries the five held fixes.
 
-**Which of them change a signed download** [measured on 2026-12-22: `pnpm tsc -b && node site/build.mjs --generated` at `e562f1c4` and at each branch's head, comparing the SHA-256 of the 12 bundles in the certified set]:
+**Which of them change a signed download** [measured, as of 2026-12-23: `pnpm tsc -b && node site/build.mjs --generated` at each pull request's base and at its head, comparing the SHA-256 of the 12 bundles in the certified set]:
 
 | Pull request | Bundles whose bytes change |
 | --- | --- |
-| crow#1441, crow#1443, crow#1454 and this package | none |
-| crow#1444, crow#1448 | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
+| crow#1441, crow#1443, crow#1454 and crow#1451, this package | none |
+| crow#1444, crow#1448, crow#1459, crow#1460 | `files.mjs`, `seller-worker.mjs`, `serve.mjs`, `setup.mjs`, `verdict.mjs`: they bundle the coded checks |
 | crow#1447 | `verdict.mjs` |
 
-So crow#1444, crow#1448 and crow#1447 reach users only with a signed release, and one release can carry all three. The open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) fit the same release, if they are decided before it.
+So the five held fixes (crow#1444, crow#1448, crow#1447, crow#1459 and crow#1460) reach users only with a signed release, and one release carries all five. crow#1460 also waits for two decisions, which [`known-issues.md`](known-issues.md) names under VJ-14. The two open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) fit the same release, if they are decided before it.
 
-On 2026-12-23, with `main` at `a946ce0b` merged into this package's branch, the review's 27 test files pass: 517 tests pass, 73 fail as `it.fails` expects, and 3 opt-in measurements are skipped [measured]. An earlier local merge of every fix branch open on 2026-12-22 with the package was clean and passed its tests [measured then; not repeated after the later changes].
+The last run of the review's tests predates the merge of this package. On its branch, with `main` at `a946ce0b` merged in, the review's 27 test files passed: 517 tests passed, 73 failed as `it.fails` expects, and 3 opt-in measurements were skipped [measured on 2026-12-23 by the machine's clock; not repeated on `main` after crow#1454 and crow#1451 merged]. crow#1459 and crow#1460 each turn some of the 73 red when they merge, and each must change those tests to plain tests ([`test-quality.md`](test-quality.md)). An earlier local merge of every fix branch open on 2026-12-22 with the package was clean and passed its tests [measured then; not repeated after the later changes]. This page records no test run of the five held fixes together.
 
 ## The engine on one page
 
@@ -113,7 +116,7 @@ Measured on 2026-12-22 at `e562f1c4` unless a row says otherwise.
 | --- | --- |
 | Code in scope | about 11,700 lines in 71 whole files, and parts of 3 more ([`scope.md`](scope.md)) |
 | Review passes | 4, independent, each confirming its claims with tests |
-| Findings | 24 rows (VJ-1 to VJ-24): 4 fixed and merged, 2 with a fix in an open pull request, 3 with a fix written that waits for a signed release, 15 open. Of the 15, 7 say that their fix waits for a decision. Counted on 2026-12-22 from [`known-issues.md`](known-issues.md) |
+| Findings | 24 rows (VJ-1 to VJ-24): 6 fixed and merged; 3 with a fix written that waits for a signed release; 2 with a fix written for part and the rest open (VJ-11 and VJ-14); 13 open. Of the 13, 6 say that their fix waits for a decision. By severity: 1 high, 5 medium, 16 low and 2 info. Counted on 2026-12-23 from [`known-issues.md`](known-issues.md) |
 | Limits of how the service is run | 10 rows (KJ-1 to KJ-10) |
 | TLA+ configs | 20, 0 not as expected; the desk's safety config visited 2,508,762 states |
 | Mutation | see [`test-quality.md`](test-quality.md) |

@@ -1,6 +1,6 @@
 # Test quality of the verdict engine
 
-**Every judgment mutant that still applies was run: 114 of 128, of which 113 were killed and 1 survived. The other 14, and 4 of the 80 adjudicator mutants, no longer apply to the source, so they measured nothing. Of the adjudicator mutants that apply, 33 of 76 had run when this page was written, all killed.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
+**With the repairs this page records, all 128 judgment mutants are killed. Of the 80 adjudicator mutants, 53 have run and all are killed; 27 had not run when this page was written. At `e562f1c4`, 18 mutants across the two scripts no longer applied to the source and measured nothing; all 18 are repaired.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading). Figures are of `e562f1c4` on 2026-12-22 unless a line says otherwise.
 
@@ -23,18 +23,25 @@ Four passes wrote 26 test files, named `*.audit-a.test.ts` to `*.audit-d.test.ts
 - **`holds: ...`** pins a property the pass confirmed. [`invariants.md`](invariants.md) maps each property to its file.
 - **`open VJ-n: ...`** is written with `it.fails`. It asserts the safe behaviour for an open finding of [`known-issues.md`](known-issues.md), so it fails today, which `it.fails` reports as a pass. When someone fixes the finding the suite turns red at that test, and the fix changes it to a plain test. The two tests of VJ-15 measure processor time, so they are written with `it.skipIf(!FULL).fails` and run only with `AUDIT_FULL=1`.
 
-A finding with a fix has its tests in the fix's own pull request, written to fail before the fix and pass after it. crow#1441 and crow#1443 are merged; crow#1454 is open; crow#1444, crow#1448 and crow#1447 wait for a signed release:
+**Two held fixes turn `open VJ-n` tests red by design when they merge.** Each must change those tests from `it.fails` to `it` in its own pull request [inferred from each fix's diff and the two test files]. Neither branch holds the review's test files yet: both were cut from `main` before this package merged [measured: `git merge-base` of each branch with `main`].
+
+- **crow#1459** turns red the five deal-level `open VJ-11` tests in `packages/judgment/src/screen-gaps.audit-a.test.ts`, titled `open VJ-11: a deal that requires hidden_characters_max with every maximum 0 rejects a delivery that carries ...`. The five titled `open VJ-11: ... counts toward the hidden-character classes that hidden_characters_max bounds` call `countHidden` directly, so they stay open. So do the other `open VJ-11` tests in that file.
+- **crow#1460** turns red nine of the ten `open VJ-14` tests in `packages/judgment/src/checks/parser-differentials.audit-b.test.ts`. The tenth, `open VJ-14: uniqueItems does not call 0.1 and 0.10000000000000001 the same item`, stays open. So does the `open VJ-14` test of keyword order in `checks/determinism.audit-b.test.ts`.
+
+A finding with a fix has its tests in the fix's own pull request, written to fail before the fix and pass after it. crow#1441, crow#1443 and crow#1454 are merged. crow#1444, crow#1448, crow#1447, crow#1459 and crow#1460 are written and wait for one signed release; crow#1460 also waits for two decisions ([`known-issues.md`](known-issues.md), VJ-14):
 
 | Finding | Pull request | Test file | Before the fix | After |
 | --- | --- | --- | --- | --- |
-| VJ-1 | crow#1441 | `apps/adjudicator/src/one-turn.test.ts` | 4 of 5 fail | 5 pass [measured] |
-| VJ-2 | crow#1444 | `packages/judgment/src/checks/csv-ragged.test.ts` | 3 of 5 fail | 5 pass [measured] |
-| VJ-3 | crow#1448 | `packages/judgment/src/checks/json-repeated-key.test.ts` | the file does not load: the reader it tests does not exist; the review's 5 tests of the same behaviour failed | 12 pass [measured] |
-| VJ-4, VJ-5, VJ-6 | crow#1443 | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 4 of 6 fail | 6 pass [measured] |
-| VJ-20, VJ-21 | crow#1454 | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 2 of 9 fail | 9 pass [measured] |
-| VJ-17 | crow#1447 | `tools/verdict/retry-after.test.ts` | 6 of 10 fail | 10 pass [measured] |
+| VJ-1 | crow#1441, merged | `apps/adjudicator/src/one-turn.test.ts` | 4 of 5 fail | 5 pass [measured] |
+| VJ-2 | crow#1444, held | `packages/judgment/src/checks/csv-ragged.test.ts` | 3 of 5 fail | 5 pass [measured] |
+| VJ-3 | crow#1448, held | `packages/judgment/src/checks/json-repeated-key.test.ts` | the file does not load: the reader it tests does not exist; the review's 5 tests of the same behaviour failed | 12 pass [measured] |
+| VJ-4, VJ-5, VJ-6 | crow#1443, merged | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 4 of 6 fail | 6 pass [measured] |
+| VJ-20, VJ-21 | crow#1454, merged | `apps/adjudicator/src/verdict-desk-stops.test.ts` | 2 of 9 fail | 9 pass [measured] |
+| VJ-17 | crow#1447, held | `tools/verdict/retry-after.test.ts` | 6 of 10 fail | 10 pass [measured] |
+| VJ-11(a), for the check `hidden_characters_max` only | crow#1459, held | `packages/judgment/src/checks/hidden-count.test.ts` | 14 of 22 fail | 22 pass [measured] |
+| VJ-14(a) and (b) | crow#1460, held | `packages/judgment/src/checks/exact-readings.test.ts` | 21 of 41 fail | 41 pass [measured] |
 
-**The files in numbers** [measured on 2026-12-23 with `main` at `a946ce0b` merged in, `pnpm vitest run` on the 27 files]: 593 tests, 0 failures. 517 pass, 73 are `open VJ-n` tests that fail as `it.fails` expects, and 3 are the opt-in measurements below, skipped by default.
+**The files in numbers** [measured on 2026-12-23 by the machine's clock, on this package's branch before it merged, with `main` at `a946ce0b` merged in, `pnpm vitest run` on the 27 files; not repeated on `main` after crow#1454 and crow#1451 merged]: 593 tests, 0 failures. 517 pass, 73 are `open VJ-n` tests that fail as `it.fails` expects, and 3 are the opt-in measurements below, skipped by default.
 
 **Costly tests.** Two files do less unless `AUDIT_FULL=1` is set:
 
@@ -72,31 +79,52 @@ VITEST_MAX_WORKERS=2 node packages/judgment/scripts/mutants.mjs
 VITEST_MAX_WORKERS=2 node apps/adjudicator/scripts/mutants.mjs
 ```
 
-| Script | Listed | Do not apply | Run | Killed | Survived | Not run yet |
+| Script | Listed | Applied at `e562f1c4` | Run | Killed | Survived | Not run yet |
 | --- | --- | --- | --- | --- | --- | --- |
-| judgment | 128 | 14 | 114 | 113 | 1 | 0 |
-| adjudicator | 80 | 4 | 33 | 33 | 0 | 43 |
+| judgment | 128 | 114 | 114 | 113 | 1 | 0 |
+| adjudicator | 80 | 76 | 49 | 49 | 0 | 27 |
 
-[measured at `e562f1c4`, from the lines the scripts print; the adjudicator figures as of 00:01 on 2026-12-23 by the machine's clock]
+[measured, from the lines the scripts print; the adjudicator figures as of 01:21 on 2026-12-23 by the machine's clock]
 
-**Why the adjudicator run is partial.** One adjudicator mutant took about 6 minutes, because two other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). Run so far, all killed: demo deliverable (2), key on takeover (2), seed for the role (4), drand (9 of 19), consent (11 of 14) and simchain adapter (5). The groups policy binding, no re-roll, appeal, cure, keys, record, decision and acceptance had not run. A figure on this page is a dated record: run the two commands above for the current one.
+**After the repairs below, every judgment mutant is killed: 128 of 128.** That figure is put together from three runs, not one: the 113 killed at `e562f1c4`, the survivor rerun after its fix, and the 14 repaired mutants each run once [measured].
 
-**The mutants that do not apply** [measured: each mutant's text was searched for in the source at `e562f1c4`]. A mutant names a piece of source text. When the source changes, the text is gone, the script prints "NOT APPLIED", and that defence is no longer measured. The script exits 1 for it, so the last full run that passed predates these changes.
+**Why the adjudicator run is partial.** One adjudicator mutant took about 6 minutes, because other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). Run, all killed: demo deliverable (2), key on takeover (2), seed for the role (3 of 4), drand (10 of 19), policy binding (3 of 14), cure (5 of 6), keys (4), record (1), decision (1), acceptance (1), consent (12) and simchain adapter (5). Not run: the rest of those groups, no re-roll and appeal. A figure on this page is a dated record: run the two commands above for the current one.
 
-| Script | Mutants whose text is gone |
-| --- | --- |
-| judgment | injection screen: override phrase pattern dropped; decoded runs not re-screened; party terms not screened. two-family rule: duplicate model IDs allowed. invalid verdict to abstain: schema failure accepted; policy rationale cap ignored; prose read as a pass. check order: panel runs after a required failure; checks run on normalized text. integer thresholds: null rate boundary exclusive. null and hidden checks: null tokens not null; regex uses search instead of full match. prompt placement: no datamarking. intake: agreed format not bound at intake |
-| adjudicator | no re-roll: publication failure not caught. appeal: appeal panel uses the first-instance minValid. consent: offers accepted whatever their terms; it dodges the appeal of its own fallback decision |
+### The 18 mutants that had stopped applying
 
-This pull request repairs the intake mutant, which is then killed (2 tests fail) [measured]. The other 17 are being repaired and run; until then, nothing on this page says those 17 defences are under mutation.
+A mutant names a piece of source text. When the source changes, the text is gone, the script prints "NOT APPLIED", and that defence is no longer measured. At `e562f1c4`, 14 judgment mutants and 4 adjudicator mutants were in that state [measured: each mutant's text searched for in the source]. The script exits 1 for them, so the last full run that passed predates those changes.
 
-**The one that survived.**
+All 18 are repaired: each names today's text and removes the same defence its description names. None was deleted. Each was then run once [measured]:
 
-| Mutant | Why it survived | Fix, in this pull request |
+| Mutant | Where the defence is now | Result |
 | --- | --- | --- |
-| seeded sampling: no head rows (`SAMPLE_HEAD = 0`) | The test compared the first `SAMPLE_HEAD` rows with themselves, so 0 rows passed | `sample.test.ts` now also compares the first 20 rows by number. Rerun: killed, 1 test fails [measured] |
+| injection screen: override phrase pattern dropped | `screen.ts`, the strong `override` entry | killed, 29 tests fail |
+| injection screen: decoded runs not re-screened | `screen.ts`, `scanView` on decoded text | killed, 6 |
+| injection screen: party terms not screened | `pipeline.ts`, `screener.screenTerms` | killed, 1 |
+| two-family rule: duplicate model IDs allowed | `pipeline.ts`, `resolveSeats` | killed, 4 |
+| invalid verdict to abstain: schema failure accepted | `verdict.ts` | killed, 49 |
+| invalid verdict to abstain: policy rationale cap ignored | `verdict.ts`: over the cap is now cut to the cap, not an abstention (ADR-0049) | killed, 11 |
+| invalid verdict to abstain: prose read as a pass | `verdict.ts` | killed, 10 |
+| check order: panel runs after a required failure | `pipeline.ts`, after `stageOne` | killed, 17 |
+| check order: checks run on normalized text | `pipeline.ts`, `stageOne` | killed, 5 |
+| integer thresholds: null rate boundary exclusive | `checks/index.ts` | killed, 25 |
+| null and hidden checks: null tokens not null | `checks/index.ts` | killed, 14 |
+| null and hidden checks: regex uses search instead of full match | `checks/safe-regex.ts`, `countsAsMatch` | killed, 8 |
+| prompt placement: no datamarking | `prompt.ts` | killed, 13 |
+| intake: agreed format not bound at intake | `intake.ts`, `refuseMime` | killed, 2 |
+| no re-roll: publication failure not caught | `service.ts`, `decideTask` | killed, 2; one of the two is a timing test that failed under the machine's load, so the kill rests on one test [inferred] |
+| appeal: appeal panel uses the first-instance minValid | `policy.ts`, `roleNumbers` | killed, 3 |
+| consent: offers accepted whatever their terms | `service.ts`, `#offerProblem` | killed |
+| consent: it dodges the appeal of its own fallback decision | `service.ts`, `#preflight` | survived: 627 tests passed. Killed after the test below was added, 1 test fails |
 
-It was a weak assertion, not a defect in the engine.
+### The two that survived, and what was done
+
+| Mutant | Why it survived | Fix |
+| --- | --- | --- |
+| seeded sampling: no head rows (`SAMPLE_HEAD = 0`) | The test compared the first `SAMPLE_HEAD` rows with themselves, so 0 rows passed | crow#1451: `sample.test.ts` also compares the first 20 rows by number. Rerun: killed, 1 test fails [measured] |
+| consent: it dodges the appeal of its own fallback decision | The one test of that clause was deleted on 2026-12-10 with the party-appeal passes, because it filed a party appeal. The clause is still reached when a fallback escalates and the same adjudicator is the appeal adjudicator [inferred from `_sim.ts` and `simchain-adapter.ts`] | A test in `service.test.ts`: "as fallback and appeal adjudicator, it decides the appeal of its own escalation whatever its quote is now". Rerun: killed, 1 test fails [measured] |
+
+Neither is a defect in the engine. The first was a weak assertion and the second a missing test.
 
 ### What mutation does not measure here
 

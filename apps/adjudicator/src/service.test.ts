@@ -990,6 +990,23 @@ describe('declines fallback turns outside its terms, and appeal turns below its 
     expect(b.calls).toHaveLength(3);
   });
 
+  it('as fallback and appeal adjudicator, it decides the appeal of its own escalation whatever its quote is now', async () => {
+    const s = new TestSettlement();
+    const a = bench(A, 'bench-a', s);
+    const b = bench(B, 'bench-b', s, SPLIT);
+    const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: B.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER });
+    s.offer(c);
+    await a.adj.runOnce();
+    s.fund(c.id);
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(c.id, demoCsv(), [A, B, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
+    s.at('2026-11-01T10:02:00Z');
+    expect((await b.adj.runOnce()).decided).toEqual([{ commitmentId: c.id, role: 'fallback', outcome: 'escalate' }]);
+    const raised = bench(B, 'bench-b', s, {}, undefined, reg, undefined, { fee: { min: tusd('60000000') } });
+    s.at('2026-11-01T10:02:05Z');
+    expect((await raised.adj.runOnce()).decided).toEqual([{ commitmentId: c.id, role: 'appeal', outcome: 'accept' }]);
+  });
+
   it.each(['escalation'] as const)('a named fallback that never acted gets no exemption at the appeal turn after %s', async (kind) => {
     const s = new TestSettlement();
     const a = bench(A, 'bench-a', s, SPLIT, undefined, reg, undefined, SHAM);
