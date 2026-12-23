@@ -329,6 +329,23 @@ describe('the alerts channel', () => {
       assert.ok(s.calls.filter((c) => c.method === 'chat.postMessage').every((c) => c.body.channel === 'CALERTS'));
     });
 
+    it('marks every line about a tagged deal, and leaves the lines of an untagged deal as they were', async () => {
+      const { w, f } = world();
+      w.deals = [];
+      const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f });
+      await watch.tick();
+      w.deals.push({ commitmentId: A, escrowState: 'Offered' }, { commitmentId: B, escrowState: 'Offered', tag: 'gameplay:m-7k2q9x4d1c' } as never);
+      await watch.tick();
+      await watch.tick();
+      for (const d of w.deals) d.escrowState = 'Held';
+      await watch.tick();
+      const lines = alertsPosted();
+      assert.equal(lines.length, 4);
+      const tagged = lines.filter((l) => l.includes('0xb2b2…b2b2'));
+      assert.deepEqual(tagged.map((l) => l.startsWith('Tagged gameplay:m-7k2q9x4d1c, not counted with other deals. ')), [true, true]);
+      assert.deepEqual(lines.filter((l) => !l.includes('0xb2b2…b2b2')).map((l) => l.includes('Tagged')), [false, false]);
+    });
+
     it('names a deal paid from one of Crow\'s own vaults as a Crow vault buy, unconfirmed until the vault funds it', async () => {
       const VAULT = `0x${'BE'.repeat(20)}`, V = VAULT.toLowerCase(), STRANGER = `0x${'57'.repeat(20)}`;
       const D = 'deal 0xb2b2…b2b2 with Crow test seller';
