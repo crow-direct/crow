@@ -1,16 +1,18 @@
 # Audit package: start here
 
-This page is where an outside auditor of Crow's phase-one contracts starts. Crow (protocol name Holdback) is escrow for AI agents: a buyer's funds are held, the seller delivers, an adjudicator the parties chose decides, and the funds are released or refunded. It runs on Ethereum Sepolia with test tokens only.
+This page is where a reader of Crow's contracts starts. Crow (protocol name Holdback) is escrow for AI agents: a buyer's funds are held, the seller delivers, an adjudicator the parties chose decides, and the funds are released or refunded. It runs on Ethereum Sepolia with test tokens only.
 
-The code to audit is `contracts/src/` at the git tag `contracts-phase-one-2`, the fixed version, deployed on Sepolia since 2026-11-19. Read these pages from `main`, which corrects them after the tag; `contracts/src/` and `contracts/test/` on `main` equal the tag's. The first version, the tag `contracts-phase-one-1`, was deployed on 2026-11-13; an outside firm's automated scan read it, and the firm's fix review read the fixed version ([`outside-scan.md`](outside-scan.md)).
+**What the outside audit reads (D152, 2026-12-23).** The outside audit reads the next contract version (signing domain 0.9), which this branch, `contracts-next`, builds: the rules contract with its types, the seller's standing-offer contract and the drand verifier. It starts once that version is frozen and tagged; no tag exists yet, and the branch still changes. It does not read the deployed phase-one contracts. [`engagement.md`](engagement.md) says what the engagement covers and what the freeze still needs [documented: D152 in crow-spec's `decisions/decisions-today.md`, which amends D77 and D80]. Most of these pages still describe the deployed version and mark the next version's changes as "next contract version". They stay the record of the deployed pilot; a full description of the frozen version is not written yet.
 
-**The fixed build.** D80 (2026-11-18) has the outside audit read the next build, which carries an outside scan's contract fixes (T-527, T-528 and T-529) on the lane `contracts-audit-ready`. Its tag will be `contracts-phase-one-2`. On the lane, [`state-model.md`](state-model.md), [`threat-model.md`](threat-model.md) TA-11 and the deployer's row, and [`functions.md`](functions.md), "The fixed build", describe it; the dated sections stay records of the tag.
+The deployed code is `contracts/src/` at the git tag `contracts-phase-one-2`, the fixed version, deployed on Sepolia since 2026-11-19. Read these pages from `main`, which corrects them after the tag; `contracts/src/` and `contracts/test/` on `main` equal the tag's. The first version, the tag `contracts-phase-one-1`, was deployed on 2026-11-13; an outside firm's automated scan read it, and the firm's fix review read the fixed version ([`outside-scan.md`](outside-scan.md)).
+
+**The fixed build.** D80 (2026-11-18) had the outside audit read the fixed build, which carries an outside scan's contract fixes (T-527, T-528 and T-529) from the lane `contracts-audit-ready` and has the tag `contracts-phase-one-2`. D152 moved the audit to the next contract version. On the lane, [`state-model.md`](state-model.md), [`threat-model.md`](threat-model.md) TA-11 and the deployer's row, and [`functions.md`](functions.md), "The fixed build", describe it; the dated sections stay records of the tag.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading).
 
 ## Reading order
 
-1. This page: the system on one page, how to build and test, and the dated figures. The engagement's terms (what to audit, what is excluded, what comes back) are in [`engagement.md`](engagement.md).
+1. This page: the system on one page, how to build and test, and the dated figures. The engagement's terms (what the audit reads, what is excluded, what comes back) are in [`engagement.md`](engagement.md).
 2. [`scope.md`](scope.md): what is in scope and out, the cuts phase one made, the dependencies, the trust assumptions and the prior reviews.
 3. [`threat-model.md`](threat-model.md): actors, assets, trust boundaries and attack classes.
 4. [`state-model.md`](state-model.md): every state a deal can be in on chain, and the signed-field register.
