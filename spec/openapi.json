@@ -9960,6 +9960,41 @@
                   "pattern": "^[a-z][a-z0-9-]{1,23}$"
                 },
                 "description": "The labels a tag may start with here"
+              },
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The allowance tagged requests share, apart from the untagged one. A request is tagged when it names a tag in `Holdback-Tag` or acts on a tagged deal. Past a limit: 429 `rate_limited`",
+                "properties": {
+                  "reads": {
+                    "$ref": "#/components/schemas/TagRate"
+                  },
+                  "writes": {
+                    "$ref": "#/components/schemas/TagRate"
+                  },
+                  "dealsPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "New tagged deals a day, across this operator's nodes"
+                  },
+                  "fundedDealsPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Tagged deals the relayer funds a day"
+                  },
+                  "faucetGrantsPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Faucet grants a day to requests that name a tag"
+                  },
+                  "day": {
+                    "const": "UTC"
+                  },
+                  "checksOnly": {
+                    "const": true,
+                    "description": "The node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric. Otherwise 403 `relay_refused`"
+                  }
+                }
               }
             }
           },
@@ -10690,6 +10725,25 @@
           }
         ],
         "x-holdback-extends": "CommitmentState"
+      },
+      "TagRate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "limit",
+          "windowSec"
+        ],
+        "description": "A fixed window shared by every tagged request to this node, whoever sends it, on top of each client's own budget",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "windowSec": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       },
       "CommitmentStateListed": {
         "title": "Commitment state as a list row, with the deal's tag when it has one",

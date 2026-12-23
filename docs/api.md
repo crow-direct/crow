@@ -70,7 +70,7 @@ Given an operator's address, fetch `/.well-known/holdback.json` (the same docume
 - the world, in `settlement` from `/v1/status`: `{kind: "chain", chainId}` runs the phase-one contracts (no party appeals, no bonds). `{kind: "sim"}` is SimChain, which runs either the phase-one rules or the full profile, as the world chose when it started; discovery does not say which yet. No world takes a party appeal or holds a bond;
 - when the node takes reports, `feedback`: `{path, retentionDays, encryptionPublicKey?, scheme?, notice}` ("Feedback and issue reports");
 - on a demo or test node, `demo`: `clubId`, `token` `{id, decimals}`, `adjudicators` `[{role, address, name}]` by the role a party names them in (a convenience; the parties choose), `faucet` `{path, grant, maxGrant, perAddressEverySec, perClientPerWindow}` (`grant` is the default amount, `maxGrant` the largest one grant gives), `operators`, `minWindowSec`, `judges` and `limits` (Conventions, "Limits");
-- when the node keeps deal tags, `tags`: `{header: "Holdback-Tag", labels}` ("Deal tags");
+- when the node keeps deal tags, `tags`: `{header: "Holdback-Tag", labels, limits}` ("Deal tags");
 - `notes`, plain-language statements the operator makes about itself (untrusted).
 
 `/v1/status` keeps the schema's shape (`chainId` a decimal string) until T-033's schema bump (Phase 6 since D53; every schema version so far shipped without it) makes it the discovery document; until then read discovery.
@@ -454,7 +454,15 @@ A node may keep one tag beside a deal: a label that marks the deal as one of a k
 - **A tag is never taken for a deal ID, or the reverse.** A tag in the path where a commitment ID belongs (`GET /v1/commitments/gameplay:m-7k2q9x4d1c`, or a write under it) is 400 `invalid_terms` with `field: "commitmentId"`, and the detail names the lookup. A commitment ID or an address in `?tag=` is 400 `invalid_terms` with `field: "tag"`, and in the header with `field: "Holdback-Tag"`.
 - **Naming a tag on a later call is a check.** A read or a write under `/v1/commitments/{id}` may carry `Holdback-Tag`: the deal's own tag, or its label alone. When the deal carries another tag, or none, the call is refused with 400 `invalid_terms` and `field: "Holdback-Tag"`, and nothing changes. So a client that sends its label on every call never acts on a deal outside its kind. A call without the header works on any deal.
 - **The event stream is whole.** `GET /v1/events` carries every deal's events, tagged or not, because the events form one hash chain. A reader of the stream that counts deals reads the tagged commitment IDs from `GET /v1/commitments?tag=*` and leaves those out.
-- **What a tag is not.** It is not a secret, not a signature and not proof of who posted the deal: any client may use a listed label. Keep the commitment ID from your own offer's answer.
+- **Tagged traffic has its own allowance,** stated in discovery under `tags.limits`, so it never uses up what untagged clients share. A request counts as tagged when it names a tag in `Holdback-Tag` or acts on a tagged deal; send the header on every request your tagged deals cause, the faucet and prepare included. On the public demo:
+  - `reads` and `writes`, each `{limit, windowSec}`: what all tagged requests together may send to one node, on top of each client's own budget. A replay under a known `Idempotency-Key` is answered, not refused;
+  - `dealsPerDay`: new tagged deals a UTC day, across both nodes;
+  - `fundedDealsPerDay`: tagged deals the relayer funds a UTC day, counted apart from the untagged figure;
+  - `faucetGrantsPerDay`: faucet grants a UTC day to requests that name a tag, counted apart from the faucet's mints. One grant can be as large as `demo.faucet.maxGrant`, so fund a few addresses and reuse them;
+  - `checksOnly: true`: the node relays a tagged deal only when no judge panel can sit on it, which is public terms with an empty rubric. A tagged offer with a rubric or sealed terms is 403 `relay_refused`; the same terms post untagged.
+
+  Past any of these the answer is 429 `rate_limited` with `retryAfterSec`, and nothing changed. The per-client limits in "Conventions" apply to tagged requests as to any other. The operators' own timeouts are one daily count for all deals, so end a tagged deal yourself (a delivery and its decision, or a co-signed settlement) instead of leaving it to time out.
+- **What a tag is not.** It is not a secret, not a signature and not proof of who posted the deal: any client may use a listed label. Keep the commitment ID from your own offer's answer. Any client can also use up the tagged allowance; the untagged allowance is untouched by that.
 
 A tagged offer and its answer:
 

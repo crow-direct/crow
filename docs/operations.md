@@ -35,6 +35,12 @@ All on Rafa's Cloudflare account (its ID is the 1Password item that `config/secr
 | `VERDICTS_PER_CLIENT_PER_DAY` | 12 | New signed-verdict messages per client a day, across both nodes. New terms and new work each count as one |
 | `VERDICT_WORK_PER_CLIENT_PER_DAY` | 4 | Pieces of work judged for signed verdicts per client a day, across both nodes, so one client cannot use every call in `LIVE_VERDICT_CALLS_PER_DAY` |
 | `VERDICTS_PER_DAY` | 200 | The same across every client and both nodes |
+| `TAGGED_READS_PER_MIN`, `TAGGED_WRITES_PER_MIN` | 600, 60 | Reads and writes a minute, per node, shared by every request that names a deal tag or acts on a tagged deal (`docs/api.md`, "Deal tags"), on top of each client's own budget |
+| `TAGGED_DEALS_PER_DAY` | 300 | New tagged deals a day across every client and both nodes |
+| `TAGGED_FUNDED_DEALS_PER_DAY` | 100 | Tagged deals the relayer funds a day across every client and both nodes, counted apart from `FUNDED_DEALS_PER_DAY` |
+| `TAGGED_FAUCET_GRANTS_PER_DAY` | 60 | Faucet grants a day to requests that name a tag, counted apart from the faucet's 600 mints a day |
+
+Tagged traffic has its own counts so that it never uses up an untagged client's share: a tagged funding is not counted in `FUNDED_DEALS_PER_DAY`, and a tagged faucet grant is not counted in the 600 mints. The per-client limits apply to tagged requests as to any other. A tagged deal seats no judge panel here, so it uses no call of `LIVE_JUDGE_CALLS_PER_DAY`. The operators' own timeouts (200 a day, 50 offer expiries) are one count for all deals: a tagged deal left to time out uses it.
 
 A client is an IPv4 address or an IPv6 /64. The faucet's per-client count (50 grants an hour) is kept in the World's storage, so a restart no longer resets it. The sign-up Worker allows 5 writes per 60 s per client (binding `SIGNUP_LIMIT` in `apps/early-access/wrangler.jsonc`). The operators and the sign-up Worker answer on their custom hostnames only (`workers_dev: false`).
 
