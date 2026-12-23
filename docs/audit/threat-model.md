@@ -59,6 +59,15 @@ A token that calls back into the contracts during a transfer finds the deal's wo
 
 A nested call needs no hostile token. The ERC-3009 collector unwraps an ERC-6492 funding signature and makes the call it names, through Multicall3 (`collectors/ERC6492SignatureHandler.sol:52-58` in the pinned CPP). The wrapper is not signed, so whoever relays `agreeAndFund` chooses that call. It runs after the deal's word says Held (`agreeAndFund` writes the word before `ESCROW.authorize`) and before the tokens arrive (`E:250-255`). It can take only the steps anyone could take in the next transaction: a nested capture or void fails at the escrow's guard, and a delivery or an escalation lands on a legal row. `triggerFallback` cannot: funding needs `now < fundBy < judgeBy` [inferred from `agreeAndFund`; `contracts/test/crosscheck/Erc6492Prepare.t.sol`, `test_defense_prepareCallWithD31Timing_refusedBeforeThePrepareCall`, shows such terms refused before the prepare call].
 
+**The rule: a nested call lands exactly when it passes its own guards and makes no call to the escrow.** The escrow guards `authorize`, `capture`, `void` and its own `reclaim` against reentry (`E:241`, `E:269`, `E:304`, `E:323`), and the prepare call runs inside `authorize`. The rules contract reaches the escrow only through `ESCROW.authorize`, `_capture` and `_void` [measured: read in `HoldbackRules.sol`]. On the next contract version four steps make no escrow call, and each lands on a legal row:
+
+- **a delivery** (`deliver`): Delivered, row P03;
+- **an escalation** (`_firstInstance`): Escalated, row P05;
+- **a return for cure** (`_returnForCure`): Held again, row P18;
+- **a reject of a deal with fee 0 under a grace period** (`_settleDecision`): it captures no fee and holds the price, so the deal stands in Rejected, row P20.
+
+Every other step calls `capture` or `void` and reverts at the guard: an accept, a reject that pays a fee or refunds at once, an early accept, a settlement and a cancel. The timeouts fail their own deadlines first (`TooEarly`). The appeal adjudicator's reject of such a deal makes no escrow call either, but its beacon round is not yet published in the funding block wherever the margin is above 0, so it cannot be proven there [inferred]. In both new cases the hold is collected once and nothing is paid inside the funding [measured: `contracts/test/attack/ReviewPrepareReject.t.sol`, `test_issue_thePrepareCallRejectsAZeroFeeDealWithGraceInsideItsFunding_andTheMoneyStaysRight`, where a settlement nested after the reject hits the guard. The cure's test, `test_issue_thePrepareCallReturnsADeliveryForCureInsideItsFunding_andTheMoneyStaysRight`, is in the same file in a follow-up tests pull request and was not read here. The list of steps is inferred from reading every escrow call].
+
 ## 4. Assumptions
 
 Each assumption names what the contracts rely on, where, and what happens if it fails. The 0.7 contracts' TA-3 and TA-10, about the vault's push payments and a bond held through a long appeal window, are not in phase one.
