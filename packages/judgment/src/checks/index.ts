@@ -1,11 +1,12 @@
 import { err, ok, type MimeType, type Result } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
-import { countHidden, decodeJsonEscapes, type HiddenCounts } from '../hidden.js';
+import { decodeJsonEscapes, type HiddenCounts } from '../hidden.js';
 import { JUDGED_MAX_PLAINTEXT_BYTES } from '../intake.js';
 import { hasUnexplainedTagChars } from '../normalize.js';
 import type { JudgmentCheck } from '../terms.js';
 import type { UntrustedData } from '../untrusted.js';
 import { chargeChars, codePoints, MAX_CANONICAL_DEPTH, SET_UNITS, TooDeep } from './cost.js';
+import { countHiddenCharacters } from './hidden-count.js';
 import { isIso8601 } from './iso8601.js';
 import { compileJsonSchema, type Validator } from './json-schema.js';
 import { BudgetExhausted, compileSafeRegex, countsAsMatch, MAX_SUBJECT_CHARS, StepBudget, SubjectTooLong, type SafeRegex } from './safe-regex.js';
@@ -15,6 +16,8 @@ import { evaluateMonotonicColumn, validateMonotonicColumn } from './monotonic-co
 import { evaluateFilesPresent, validateFilesPresent, type FilesResult } from '../files.js';
 import { evaluatePassesThrough, validatePassesThrough } from './passes-through.js';
 import { cellAt, cellText, isNonScalar, jsonTable, toTable, type Cell, type Table } from './table.js';
+
+export { countHiddenCharacters } from './hidden-count.js';
 
 export type CheckType = JudgmentCheck['type'];
 
@@ -237,7 +240,7 @@ function newRun(input: CheckInput, budget: StepBudget, checks: readonly Judgment
   const values = (): Result<Indexed, string> => (tooLarge() ? err(NUMBER_TOO_LARGE) : table());
   const hidden = once((): HiddenCounts => {
     chargeChars(budget, input.data.reveal().length);
-    const counts = countHidden(hiddenText(input));
+    const counts = countHiddenCharacters(hiddenText(input));
     budget.spend(counts.total);
     return counts;
   });

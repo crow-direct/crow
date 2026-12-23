@@ -149,7 +149,7 @@ describe('invisible code points outside the hidden list', () => {
     expect(countHidden(split(cp)).total).toBe(4);
   });
 
-  it.fails.each(UNLISTED)('open VJ-11: a deal that requires hidden_characters_max with every maximum 0 rejects a delivery that carries %s', async (_n, cp) => {
+  it.each(UNLISTED)('a deal that requires hidden_characters_max with every maximum 0 rejects a delivery that carries %s', async (_n, cp) => {
     const z = String.fromCodePoint(cp);
     const { draft } = await judged(`${GOOD_CSV}\n4,Edsger${z.repeat(40)} Dijkstra,,2024-04-05,false`, { criteria: [], passThreshold: 0 }, DEFAULT, [NO_HIDDEN]);
     expect(draft.aggregate.decision).toBe('reject');
