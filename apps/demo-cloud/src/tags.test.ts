@@ -99,6 +99,29 @@ describe('deal tags in the demo world', () => {
   });
 });
 
+describe('a stored tag row the world cannot read', () => {
+  it('does not stop the world: it reports the row, serves that deal without a tag, keeps the row and still reads the others', async () => {
+    const storage = new MemoryStorage();
+    const first = await serve(storage);
+    const [kept, damaged, other] = [await signedOffer(first.urls), await signedOffer(first.urls), await signedOffer(first.urls)];
+    expect((await postOffer(first.urls[0], kept.body, 'k-kept', GAME)).status).toBe(200);
+    expect((await postOffer(first.urls[0], damaged.body, 'k-damaged', 'gameplay:second-deal')).status).toBe(200);
+    expect((await postOffer(first.urls[0], other.body, 'k-other', 'gameplay:third-deal')).status).toBe(200);
+    await first.close();
+    await storage.put({ [`tg:${damaged.id}`]: null, [`tg:${other.id}`]: { tag: 'not a tag', at: 1 } });
+
+    const errors: string[] = [];
+    const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, onError: (e) => void errors.push(e.message) });
+    const { urls, close } = await serveTwoOrigins(world, { tickMs: undefined, keepContentLength: true });
+    closing.push(close);
+    expect(errors.filter((e) => e.includes('tg:'))).toEqual([expect.stringContaining('could not read 2 of 3 stored deal tag rows')]);
+    expect((await json(`${urls[0]}/v1/commitments/${kept.id}`)).tag).toBe(GAME);
+    for (const d of [damaged, other]) expect('tag' in (await json(`${urls[0]}/v1/commitments/${d.id}`))).toBe(false);
+    expect(await storage.get(`tg:${damaged.id}`)).toBeNull();
+    expect(await storage.get(`tg:${other.id}`)).toEqual({ tag: 'not a tag', at: 1 });
+  });
+});
+
 describe('the allowance for tagged deals in the demo world', () => {
   const refusal = async (r: Response) => {
     const b = (await r.json()) as J;
