@@ -25,7 +25,7 @@ import { defaultPolicy, policyHashOf } from './policy.js';
 const DEFAULT_PAIR = KEPT.templatePairs.find((p) => p.firstHash === defaultPolicy('pair').promptTemplateHash)!;
 const PROMPT_TEMPLATE_HASH = DEFAULT_PAIR.firstHash;
 const APPEAL_PROMPT_TEMPLATE_HASH = defaultPolicy('pair').appealPromptTemplateHash;
-import { panelSeed, simRoundAt, type RandomnessSource } from './randomness.js';
+import { panelSeed, simRoundAt, withMargin, type RandomnessSource } from './randomness.js';
 import { Adjudicator, DEFAULT_APPEAL_LIMITS, recordHashOf, type AdjudicatorConfig, type JudgedStore, type KeptDraft, type KeptJudgment } from './service.js';
 
 const entry = (id: string, family: string, provider: 'anthropic' | 'openai-compatible') => ({ id, provider, family, model: `${id}-20260601`, status: 'active' as const });
@@ -170,6 +170,17 @@ describe('acceptance (commit)', () => {
       expect(s.state(c.id).kind).toBe('Offered');
       expect(report.declined).toHaveLength(1);
     }
+  });
+
+  it('declines an offer whose fee is in another token than it quotes (T-211)', async () => {
+    const s = new TestSettlement();
+    const a = bench(A, 'bench-a', s);
+    const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.adj.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, fee: { token: 'XYZ', amount: '50000000' } as TokenAmount });
+    s.offer(c);
+    const report = await a.adj.runOnce();
+    expect(report.declined).toEqual([{ commitmentId: c.id, reason: expect.stringContaining('the fee is in XYZ; the quote is 25000000 tUSD') }]);
+    expect(s.state(c.id).kind).toBe('Offered');
+    expect(s.submitted).toEqual([]);
   });
 
   it.each([
@@ -482,6 +493,17 @@ describe('fallback takes over at judgeBy', () => {
     s.at('2026-11-01T10:01:00Z');
     const r = await b.adj.decideTask({ commitment, role: 'fallback', attempt: 1, delivery: s.cases.get(id)!.delivery!, releasedKey: env, roundFixedAt: commitment.timing.judgeBy, deadline: commitment.timing.fallbackBy });
     expect(!r.ok && r.error.detail).toMatch(/beacon round .* not published/);
+    expect(b.calls).toHaveLength(0);
+  });
+
+  it("counts its panel round with the beacon margin of the commitment's source, and waits for that round (ADR-0032)", async () => {
+    const MARGIN = 30;
+    const { s, b, id, commitment } = await setup();
+    s.randomness = () => withMargin(s.sim, MARGIN);
+    const round = simRoundAt(commitment.timing.judgeBy) + MARGIN;
+    s.at(new Date((round - 1) * 1000).toISOString());
+    const r = await b.adj.decideTask({ commitment, role: 'fallback', attempt: 1, delivery: s.cases.get(id)!.delivery!, releasedKey: s.cases.get(id)!.held.get(B.address)!, roundFixedAt: commitment.timing.judgeBy, deadline: commitment.timing.fallbackBy });
+    expect(!r.ok && r.error.detail).toMatch(new RegExp(`beacon round ${round} is not published`));
     expect(b.calls).toHaveLength(0);
   });
 });

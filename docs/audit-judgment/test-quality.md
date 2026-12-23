@@ -1,6 +1,6 @@
 # Test quality of the verdict engine
 
-**With the repairs this page records, all 128 judgment mutants are killed. Of the 80 adjudicator mutants, 53 have run and all are killed; 27 had not run when this page was written. At `e562f1c4`, 18 mutants across the two scripts no longer applied to the source and measured nothing; all 18 are repaired.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
+**Every mutant in both scripts has run. At `e562f1c4`, 18 of the 208 no longer applied to the source, 1 judgment mutant and 3 adjudicator mutants survived, and the rest were killed. With the repairs and the five tests added since, all 128 judgment mutants and all 80 adjudicator mutants are killed.** This page says what tests exist, what the review of 2026-12-22 added, what the two mutation scripts measure, and what they do not.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading). Figures are of `e562f1c4` on 2026-12-22 unless a line says otherwise.
 
@@ -72,23 +72,23 @@ Two scripts hold fixed lists of mutants. Each mutant replaces one piece of text 
 
 ### The run of record
 
-Started on 2026-12-22 at `e562f1c4`, each script in a checkout of its own, with `VITEST_MAX_WORKERS=2`:
+Run from 2026-12-22 to 2026-12-23 at `e562f1c4`, each script in a checkout of its own, with `VITEST_MAX_WORKERS=2`:
 
 ```
 VITEST_MAX_WORKERS=2 node packages/judgment/scripts/mutants.mjs
 VITEST_MAX_WORKERS=2 node apps/adjudicator/scripts/mutants.mjs
 ```
 
-| Script | Listed | Applied at `e562f1c4` | Run | Killed | Survived | Not run yet |
-| --- | --- | --- | --- | --- | --- | --- |
-| judgment | 128 | 114 | 114 | 113 | 1 | 0 |
-| adjudicator | 80 | 76 | 49 | 49 | 0 | 27 |
+Every mutant in both lists has run [measured, from the lines the scripts print and from the reruns below].
 
-[measured, from the lines the scripts print; the adjudicator figures as of 01:21 on 2026-12-23 by the machine's clock]
+| Script | Listed | Applied at `e562f1c4` | Killed there | Survived there | With the repairs and the tests added since |
+| --- | --- | --- | --- | --- | --- |
+| judgment | 128 | 114 | 113 | 1 | 128 of 128 killed |
+| adjudicator | 80 | 76 | 73 | 3 | 80 of 80 killed |
 
-**After the repairs below, every judgment mutant is killed: 128 of 128.** That figure is put together from three runs, not one: the 113 killed at `e562f1c4`, the survivor rerun after its fix, and the 14 repaired mutants each run once [measured].
+**The figures are put together from several runs, not one.** The machine was shared with other test campaigns (load average 140 to 370 on 8 cores), so the lists ran in pieces over three checkouts, and each repaired or surviving mutant was rerun alone after its fix. Run the two commands above on a quiet machine for one figure from one run.
 
-**Why the adjudicator run is partial.** One adjudicator mutant took about 6 minutes, because other sessions ran contract campaigns on the same machine (load average over 300 on 8 cores). Run, all killed: demo deliverable (2), key on takeover (2), seed for the role (3 of 4), drand (10 of 19), policy binding (3 of 14), cure (5 of 6), keys (4), record (1), decision (1), acceptance (1), consent (12) and simchain adapter (5). Not run: the rest of those groups, no re-roll and appeal. A figure on this page is a dated record: run the two commands above for the current one.
+**Two tests in the adjudicator folder fail from load alone,** and the script counts any failing test as a kill: `attack.files-list-timeout-wipes-progress` asserts a count after a 60 ms wall-clock wait, and `attack.files-evict-progress` has a 60 s limit, both in `files-lane.redteam.test.ts`. One of them failed in 8 of the 14 policy-binding runs [measured]. So the 24 adjudicator kills that rested on one or two failed tests were rerun with the failing tests recorded: 21 had a failing test other than those two, and 3 had no failing test at all. Those 3 are the adjudicator survivors below. The judgment figures are not affected: those mutants run the judgment package's tests.
 
 ### The 18 mutants that had stopped applying
 
@@ -115,21 +115,26 @@ All 18 are repaired: each names today's text and removes the same defence its de
 | no re-roll: publication failure not caught | `service.ts`, `decideTask` | killed, 2; one of the two is a timing test that failed under the machine's load, so the kill rests on one test [inferred] |
 | appeal: appeal panel uses the first-instance minValid | `policy.ts`, `roleNumbers` | killed, 3 |
 | consent: offers accepted whatever their terms | `service.ts`, `#offerProblem` | killed |
-| consent: it dodges the appeal of its own fallback decision | `service.ts`, `#preflight` | survived: 627 tests passed. Killed after the test below was added, 1 test fails |
+| consent: it dodges the appeal of its own fallback decision | `service.ts`, `#preflight` | survived: 627 tests passed. Killed after the test below was added in crow#1461, 1 test fails |
 
-### The two that survived, and what was done
+### The five that survived, and what was done
 
 | Mutant | Why it survived | Fix |
 | --- | --- | --- |
 | seeded sampling: no head rows (`SAMPLE_HEAD = 0`) | The test compared the first `SAMPLE_HEAD` rows with themselves, so 0 rows passed | crow#1451: `sample.test.ts` also compares the first 20 rows by number. Rerun: killed, 1 test fails [measured] |
-| consent: it dodges the appeal of its own fallback decision | The one test of that clause was deleted on 2026-12-10 with the party-appeal passes, because it filed a party appeal. The clause is still reached when a fallback escalates and the same adjudicator is the appeal adjudicator [inferred from `_sim.ts` and `simchain-adapter.ts`] | A test in `service.test.ts`: "as fallback and appeal adjudicator, it decides the appeal of its own escalation whatever its quote is now". Rerun: killed, 1 test fails [measured] |
+| consent: it dodges the appeal of its own fallback decision | The one test of that clause was deleted on 2026-12-10 with the party-appeal passes. The clause is still reached when a fallback escalates and the same adjudicator is the appeal adjudicator [inferred from `_sim.ts` and `simchain-adapter.ts`] | crow#1461: a test in `service.test.ts`, "as fallback and appeal adjudicator, it decides the appeal of its own escalation whatever its quote is now". Rerun: killed, 1 test fails [measured] |
+| consent: fee token not checked | No test offered a deal whose fee is in another token than the adjudicator quotes | `service.test.ts`: "declines an offer whose fee is in another token than it quotes (T-211)". Rerun: killed, 1 test fails; by hand, the test fails with the mutant and passes without [measured] |
+| drand: the service rounds without the beacon margin | Only an anvil test covered it, `drand-contract.redteam.test.ts`, which is skipped unless anvil is ready and the rules contract is built | `service.test.ts`: "counts its panel round with the beacon margin of the commitment's source, and waits for that round (ADR-0032)". Rerun: killed, 1 test fails; confirmed by hand [measured] |
+| drand: the adapter drops the chain's beacon margin | The same anvil test | `simchain-adapter.test.ts`: "hands each source on with the chain's beacon margin, so a fallback's panel round is counted with it (ADR-0032)". Rerun: killed, 1 test fails; confirmed by hand [measured] |
 
-Neither is a defect in the engine. The first was a weak assertion and the second a missing test.
+None is a defect in the engine: each check is in the source. Two were weak or missing tests, one had no test, and two were covered only where the contracts are built.
+
+**One more weak test, found while writing these and not fixed** [measured]. The rows "declines a task with a fee in another token before any judge is called" in `service.test.ts`, for the fallback and the appeal turn, pass with the fee-token check removed. The refusal that comes back is about the delivery's commitment ID, and the row's pattern `/fee/` matches the letters "fee" inside that hexadecimal ID. So the token check at those two turns is not tested. The smallest fix is to match the refusal's own words.
 
 ### What mutation does not measure here
 
 - **The lists are hand-written.** They cover the defences their authors thought of. A defence with no mutant is not measured: the verdict desk (`verdict-desk.ts`), the checker and most of the coded checks' parsers have none.
-- **A kill by any failing test counts.** The scripts do not say which test killed a mutant.
+- **A kill by any failing test counts.** The scripts do not say which test killed a mutant, so a test that fails from load is counted as a kill. The run of record above checks for that by hand; the scripts do not.
 - **The review's findings were not found by mutation.** VJ-1, VJ-2 and VJ-3 are behaviours no listed mutant touches, and so is the cure path of VJ-22.
 
 ## What is not tested
