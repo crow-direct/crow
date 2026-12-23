@@ -1,3 +1,4 @@
+import { hasRepeatedKey } from '../json-keys.js';
 import type { JudgmentCheck } from '../terms.js';
 import { StepBudget } from './safe-regex.js';
 import {
@@ -13,7 +14,16 @@ import {
 
 type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
-export type ParsedDelivery = { ok: true; value: unknown } | { ok: false };
+const UNREADABLE = { repeated: 'repeats a key, so it has more than one reading' } as const;
+type Unreadable = { [K in keyof typeof UNREADABLE]?: true };
+export type ParsedDelivery = { ok: true; value: unknown } | ({ ok: false } & Unreadable);
+export type JsonSource = 'delivery' | 'reference file' | 'signed message';
+
+export function unread(parsed: Unreadable, otherwise: string, source: JsonSource = 'delivery'): string {
+  for (const reason of Object.keys(UNREADABLE) as (keyof typeof UNREADABLE)[]) if (parsed[reason]) return `the ${source} ${UNREADABLE[reason]}`;
+  return otherwise;
+}
+export const REPEATED_KEY = unread({ repeated: true }, '');
 
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
@@ -88,12 +98,14 @@ function jsonEqual(left: unknown, right: unknown, budget: StepBudget): boolean {
   return true;
 }
 
-function parseDelivery(text: string): ParsedDelivery {
+export function jsonDelivery(text: string): ParsedDelivery {
+  let value: unknown;
   try {
-    return { ok: true, value: JSON.parse(text) as unknown };
+    value = JSON.parse(text);
   } catch {
     return { ok: false };
   }
+  return hasRepeatedKey(text) ? { ok: false, repeated: true } : { ok: true, value };
 }
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -103,8 +115,8 @@ const fail = (detail: string): SignatureOutcome => ({ passed: false, detail });
 export function evaluateSignatureValid(check: SignatureCheck, delivered: string | (() => ParsedDelivery), budget: StepBudget): SignatureOutcome {
   const invalid = validateSignatureCheck(check);
   if (invalid) return fail(`check invalid: ${invalid}`);
-  const parsed = typeof delivered === 'string' ? parseDelivery(delivered) : delivered();
-  if (!parsed.ok) return fail('not a JSON document');
+  const parsed = typeof delivered === 'string' ? jsonDelivery(delivered) : delivered();
+  if (!parsed.ok) return fail(unread(parsed, 'not a JSON document'));
   const document = parsed.value;
 
   const strings = {} as Record<'publicKey' | 'message' | 'signature', string>;
@@ -146,14 +158,15 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
   if (!verifySignature(check.alg, spki, message, signature, format)) return fail('signature does not verify');
 
   if (check.message.jsonEquals !== undefined) {
-    let signed: unknown;
+    let signed: ParsedDelivery;
     try {
-      signed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
+      signed = jsonDelivery(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
     } catch {
-      return fail('message: not JSON');
+      signed = { ok: false };
     }
+    if (!signed.ok) return fail(`message: ${unread(signed, 'not JSON', 'signed message')}`);
     const named = resolve(document, check.message.jsonEquals);
-    if (!named || !jsonEqual(signed, named.value, budget)) return fail('message: differs from the value at jsonEquals');
+    if (!named || !jsonEqual(signed.value, named.value, budget)) return fail('message: differs from the value at jsonEquals');
   }
   return { passed: true };
 }
