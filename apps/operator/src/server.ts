@@ -574,14 +574,6 @@ export class Operator {
     return ctx.req.socket.remoteAddress ?? 'unknown';
   }
 
-  private async tagOfRetry(ctx: Ctx, raw: unknown): Promise<void> {
-    const s = ctx.segments.join('/');
-    if (ctx.req.headers[TAG_HEADER.toLowerCase()] === undefined || (s !== 'v1/commitments' && s !== 'v1/holds')) return;
-    const body = (raw && typeof raw === 'object' ? raw : {}) as { id?: unknown; commitment?: { id?: unknown } };
-    const id = s === 'v1/holds' ? body.commitment?.id : body.id;
-    if (typeof id === 'string' && isHex32(id)) await this.tagSettled(id, this.sentTag(ctx));
-  }
-
   private sentTag(ctx: Ctx): string | undefined {
     const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
     if (sent === undefined) return undefined;
@@ -618,7 +610,7 @@ export class Operator {
   private tagFilter(q: URLSearchParams): (id: Hex32) => boolean {
     const tags = this.o.tags;
     const asked = q.getAll('tag');
-    if (asked.length === 0) return q.get('party') === null ? (id) => tags?.of(id) === undefined : () => true;
+    if (asked.length === 0) return (id) => tags?.of(id) === undefined;
     if (!tags) return fail('invalid_terms', 'this node keeps no deal tags, so its list takes no tag; a node that does lists "tags" in /.well-known/holdback.json', { field: 'tag' });
     if (asked.length > 1) fail('invalid_terms', 'tag is given once: a label, a label with a reference, or * for every tagged deal', { field: 'tag' });
     const want = asked[0]!;
@@ -638,24 +630,17 @@ export class Operator {
     fail('invalid_terms', `commitment ${id} ${has ? `carries the tag ${has}` : 'has no tag'}, and this request names ${sent}; send the deal's own tag, its label alone, or no ${TAG_HEADER} header`, { field: TAG_HEADER });
   }
 
-  private async tagSettled(id: Hex32, tag: string | undefined): Promise<boolean> {
+  private async tagRefusal(id: Hex32, tag: string | undefined): Promise<'posted' | null> {
     const tags = this.o.tags;
-    if (!tags) return true;
-    const has = tags.of(id);
-    const posted = (await this.o.settlement.state(id, { balances: false })) !== null;
-    if (posted || has !== undefined || tags.wasUntagged(id)) {
-      if (tag !== undefined && tag !== has) {
-        fail('invalid_terms', `commitment ${id} ${posted ? 'was first posted' : 'is on this node\'s record'} ${has ? `with the tag ${has}` : 'with no tag'}; the first post of a deal sets its tag, and nothing changes it later`, { field: TAG_HEADER });
-      }
-      return true;
+    if (!tags) return null;
+    if ((await this.o.settlement.state(id, { balances: false })) !== null) {
+      const has = tags.of(id);
+      if (tag !== undefined && tag !== has) fail('invalid_terms', `commitment ${id} was first posted ${has ? `with the tag ${has}` : 'with no tag'}; the first post of a deal sets its tag, and nothing changes it later`, { field: TAG_HEADER });
+      return 'posted';
     }
     const other = tag === undefined ? undefined : tags.dealOf(tag);
-    if (other && other !== id) this.refTaken(tag!, other);
-    return false;
-  }
-
-  private refTaken(tag: string, other: Hex32): never {
-    return fail('invalid_terms', `${tag} already names commitment ${other}; one tag reference names one deal, so choose a new reference`, { field: TAG_HEADER });
+    if (other && other !== id) fail('invalid_terms', `${tag} already names commitment ${other}; one tag reference names one deal, so choose a new reference`, { field: TAG_HEADER });
+    return null;
   }
 
   private async firstPost(op: Operation, tag: string | undefined, run: () => Promise<StoredResponse>): Promise<StoredResponse> {
@@ -663,13 +648,13 @@ export class Operator {
     if (!tags || (op.kind !== 'offer' && op.kind !== 'hold')) return run();
     const id = op.commitment.id;
     return tags.firstPost(id, async () => {
-      if ((await this.tagSettled(id, tag)) || tag === undefined) return run();
-      const other = tags.claim(id, tag);
-      if (other) this.refTaken(tag, other);
+      if ((await this.tagRefusal(id, tag)) === 'posted') return run();
+      if (tag === undefined) await tags.unset(id);
+      else await tags.set(id, tag);
       try {
         return await run();
       } finally {
-        if ((await this.o.settlement.state(id, { balances: false }).catch(() => undefined)) === null) tags.release(id);
+        if (tag !== undefined && (await this.o.settlement.state(id, { balances: false }).catch(() => undefined)) === null) await tags.unset(id).catch(() => undefined);
       }
     });
   }
@@ -766,8 +751,9 @@ export class Operator {
     if (!known) this.throttle(client, budget);
     const s = ctx.segments;
     const raw = await this.countedIfRefused(known, client, budget, () => this.body(ctx, s.join('/') === 'v1/adjudicators' ? MAX_REGISTRATION_BYTES : MAX_BODY_BYTES));
-    if (known) await this.countedIfRefused(known, client, budget, () => this.tagOfRetry(ctx, raw));
-    if (known && this.replayed(ctx, raw)) return;
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const posted = sent !== undefined && (s.join('/') === 'v1/commitments' || s.join('/') === 'v1/holds') ? { tag: sent, body: raw } : raw;
+    if (known && this.replayed(ctx, posted)) return;
     if (known) this.throttle(client, budget);
     const tag = this.sentTag(ctx);
     const dryRun = validateOnly(ctx.url.searchParams);
@@ -805,10 +791,10 @@ export class Operator {
     if (refused) fail(refused.type, refused.detail);
     if (dryRun) {
       await this.refuseUnstoredDelivery(op);
-      if (op.kind === 'offer' || op.kind === 'hold') await this.tagSettled(op.commitment.id, tag);
+      if (op.kind === 'offer' || op.kind === 'hold') await this.tagRefusal(op.commitment.id, tag);
       return this.send(ctx, await this.dryRun(op));
     }
-    return this.idempotent(ctx, raw, async (idempotencyKey) => {
+    return this.idempotent(ctx, posted, async (idempotencyKey) => {
       await this.refuseUnstoredDelivery(op);
       await this.chargeFee(op);
       const notices = await this.turnNoticesFor(op);

@@ -31,8 +31,6 @@ export function buyRequestLine(req: { buyer: { agent: string }; task: string; sc
   return `Buy request: ${buyer} asks ${alertText(seller)} for ${scope.length > 120 ? `${scope.slice(0, 119)}…` : scope} ${price ? `at ${price}` : 'with no price proposed'}.`;
 }
 
-const marked = (tag: string | undefined): string => (tag === undefined ? '' : `Tagged ${alertText(tag).slice(0, 80)}, not counted with other deals. `);
-
 export class SellerWatch {
   private readonly alerts: Pick<Alerts, 'post'>;
   private readonly sellers: WatchedSeller[];
@@ -65,14 +63,14 @@ export class SellerWatch {
     return res.json();
   }
 
-  private async deals(seller: WatchedSeller): Promise<Array<{ id: string; state: string; tag?: string }>> {
-    const out: Array<{ id: string; state: string; tag?: string }> = [];
+  private async deals(seller: WatchedSeller): Promise<Array<{ id: string; state: string }>> {
+    const out: Array<{ id: string; state: string }> = [];
     let cursor: string | null = null;
     for (let page = 0; page < this.maxPages; page++) {
       const q = `party=${seller.address}&role=seller${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
       const body = await this.get(`/v1/commitments?${q}`);
       if (!Array.isArray(body?.items)) throw new Error('the deal list has no items');
-      for (const x of body.items) if (ID.test(String(x?.commitmentId)) && typeof x?.escrowState === 'string') out.push({ id: x.commitmentId, state: x.escrowState, ...(typeof x?.tag === 'string' ? { tag: x.tag } : {}) });
+      for (const x of body.items) if (ID.test(String(x?.commitmentId)) && typeof x?.escrowState === 'string') out.push({ id: x.commitmentId, state: x.escrowState });
       cursor = typeof body.nextCursor === 'string' && body.nextCursor ? body.nextCursor : null;
       if (!cursor) break;
     }
@@ -83,7 +81,7 @@ export class SellerWatch {
     return tokenAmount(base, this.token);
   }
 
-  private async opened(seller: WatchedSeller, id: string, state: string, tag?: string): Promise<void> {
+  private async opened(seller: WatchedSeller, id: string, state: string): Promise<void> {
     const t = await this.get(`/v1/commitments/${id}/terms`).catch(() => null);
     const buyer = ADDRESS.test(String(t?.buyer)) ? String(t.buyer).toLowerCase() : undefined;
     const payer = ADDRESS.test(String(t?.buyerPaymentAddress)) ? String(t.buyerPaymentAddress).toLowerCase() : buyer;
@@ -93,7 +91,7 @@ export class SellerWatch {
     const funded = FUNDED.includes(state);
     if (vault && !funded && (this.unconfirmed.size < 5000 || this.unconfirmed.has(id))) this.unconfirmed.set(id, vault);
     const opener = vault ? `Crow vault buy${funded ? '' : ' (unconfirmed until funded)'}: ${vault}` : `External buy: ${buyer ? `agent ${buyer}` : 'a buyer'}`;
-    await this.alerts.post(`${marked(tag)}${opener} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}${CHANGES[state] ? '' : `, now ${STATES[state] ?? alertText(state).slice(0, 40)}`}.`);
+    await this.alerts.post(`${opener} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}${CHANGES[state] ? '' : `, now ${STATES[state] ?? alertText(state).slice(0, 40)}`}.`);
   }
 
   private async path(id: string, state: string): Promise<string[]> {
@@ -105,7 +103,7 @@ export class SellerWatch {
   }
 
   async tick(): Promise<void> {
-    const seen: Array<{ seller: WatchedSeller; id: string; state: string; tag?: string }> = [];
+    const seen: Array<{ seller: WatchedSeller; id: string; state: string }> = [];
     for (const seller of this.sellers) {
       try {
         for (const d of await this.deals(seller)) seen.push({ seller, ...d });
@@ -130,7 +128,7 @@ export class SellerWatch {
         continue;
       }
       const fresh = this.waiting.delete(d.id);
-      if (fresh) await this.opened(d.seller, d.id, d.state, d.tag);
+      if (fresh) await this.opened(d.seller, d.id, d.state);
       else if (before === d.state) continue;
       if (fresh && !CHANGES[d.state]) continue;
       const done = this.posted.get(d.id) ?? new Set<string>();
@@ -139,7 +137,7 @@ export class SellerWatch {
         done.add(st);
         const vault = st === 'Held' ? this.unconfirmed.get(d.id) : undefined;
         if (vault) this.unconfirmed.delete(d.id);
-        await this.alerts.post(`${marked(d.tag)}${CHANGES[st]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}${vault ? `, from ${vault}: the Crow vault buy is confirmed` : ''}.`);
+        await this.alerts.post(`${CHANGES[st]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}${vault ? `, from ${vault}: the Crow vault buy is confirmed` : ''}.`);
       }
       if (this.posted.size < 5000 || this.posted.has(d.id)) this.posted.set(d.id, done);
       if (d.state === 'Released' || d.state === 'Refunded' || d.state === 'Settled') this.unconfirmed.delete(d.id);
