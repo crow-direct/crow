@@ -665,6 +665,7 @@ export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: 
 
 export class PublicWorld {
   verdicts?: VerdictDesk;
+  tags?: DealTags;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -1099,7 +1100,7 @@ export class PublicWorld {
           dealKeys: dealKeysOf,
           tags,
           log: (e) =>
-            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
+            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms, ...(e.tag ? { tag: e.tag } : {}) }),
         }),
       );
     }
@@ -1245,6 +1246,7 @@ export class PublicWorld {
     deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
+    world.tags = tags;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1253,14 +1255,15 @@ export class PublicWorld {
   private readonly facts: DayFacts = async (day, window) => {
     const chain = this.chain;
     const log = chain.log();
-    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
+    const tagged = (id: string) => this.tags?.of(id as Hex32) !== undefined;
+    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window, tagged), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
     const ids = [...new Set(log.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [e.commitmentId] : [])))];
     const views = new Map(await Promise.all(ids.map(async (id) => [id, await chain.state(id)] as const)));
     const finality = (id: string) => {
       const v = views.get(id as Hex32);
       return v ? { settledAt: v.settledAt ?? null, finalAt: v.finalAt ?? null } : undefined;
     };
-    return { ...dealFacts(log, finality, window), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
+    return { ...dealFacts(log, finality, window, tagged), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
   };
 
   secretsForTest(): string[] {

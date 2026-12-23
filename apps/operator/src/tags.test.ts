@@ -2,7 +2,7 @@ import { requestOf } from '@holdback/sdk';
 import { Deal, simActor } from '@holdback/settlement/sim';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fetchHandler } from './fetch.js';
-import { DealTags, Operator, parseTag, simRegistry, TAG_HEADER } from './index.js';
+import { DealTags, Operator, parseTag, simRegistry, TAG_HEADER, type LogEntry } from './index.js';
 import { adjudicatorsOf, asOperation, hex32, world, type World } from './_world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -15,8 +15,9 @@ let saved: Array<[string, string | undefined]>;
 let node: (req: Request) => Promise<Response>;
 let plain: (req: Request) => Promise<Response>;
 
+const logs: LogEntry[] = [];
 const operator = (id: string, over: { tags?: DealTags } = {}) =>
-  fetchHandler(new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, baseUrl: BASE, ...over }));
+  fetchHandler(new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, baseUrl: BASE, log: (e) => void logs.push(e), ...over }));
 
 beforeEach(async () => {
   w = await world();
@@ -240,6 +241,27 @@ describe('telling a tagged deal from an untagged one', () => {
     expect((await post(node, accept.path, accept.body, 'k-accept')).status).toBe(200);
     const gameAccept = requestOf(asOperation(await game.accept()));
     expect((await post(node, gameAccept.path, gameAccept.body, 'k-game-accept', 'gameplay')).status).toBe(200);
+  });
+
+  it('marks the log line of a request that names a tag or reads a tagged deal, and no other', async () => {
+    const { real, game } = await three();
+    logs.length = 0;
+    await get(node, `/v1/commitments/${game.id}`);
+    await get(node, `/v1/commitments/${real.id}`);
+    await get(node, '/v1/commitments?tag=gameplay', 'gameplay');
+    await get(node, '/v1/status', GAME);
+    await get(node, '/v1/status', real.id);
+    await get(node, '/v1/status');
+    await get(plain, `/v1/commitments/${game.id}`);
+    expect(logs.map((l) => [l.route, l.tag])).toEqual([
+      ['/v1/commitments/{commitmentId}', 'gameplay'],
+      ['/v1/commitments/{commitmentId}', undefined],
+      ['/v1/commitments', 'gameplay'],
+      ['/v1/status', 'gameplay'],
+      ['/v1/status', undefined],
+      ['/v1/status', undefined],
+      ['/v1/commitments/{commitmentId}', undefined],
+    ]);
   });
 
   it('a node without tags lists every deal as before', async () => {
