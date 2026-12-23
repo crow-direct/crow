@@ -1,5 +1,5 @@
 import { sha256 } from '@holdback/core/crypto';
-import type { WorldStorage } from './storage.js';
+import type { StoredRows } from './storage.js';
 
 export const RECOVERY_PATH = '/recovery';
 export const RECOVERY_ALARM_MS = 60_000;
@@ -9,7 +9,7 @@ const KEY = /^[0-9a-f]{64}$/;
 const BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}$/;
 const FINAL = new Set(['Released', 'Refunded', 'Settled', 'Expired']);
 
-export interface RecoverableStorage extends WorldStorage {
+export interface RecoverableStorage extends StoredRows {
   getCurrentBookmark?(): Promise<string>;
   getBookmarkForTime?(at: number): Promise<string>;
   onNextSessionRestoreBookmark?(bookmark: string): Promise<string>;
@@ -39,7 +39,7 @@ const KEPT = 'carried:';
 const KEPT_FOR_MS = 30 * 86_400_000;
 const dealOf = (key: string): string | undefined => (key.startsWith('dk:') || key.startsWith('jd:') ? key.split('|')[1] : undefined);
 
-export async function carriedRows(storage: WorldStorage, now: () => number = Date.now): Promise<Row[]> {
+export async function carriedRows(storage: StoredRows, now: () => number = Date.now): Promise<Row[]> {
   const rows: Row[] = [];
   for (const prefix of CARRIED) if (prefix !== 'eh') for (const [k, v] of await storage.list({ prefix })) rows.push([k, v]);
   const events = [...(await storage.list<Array<{ hash?: string }>>({ prefix: 'e:' })).values()].flat();
@@ -65,14 +65,14 @@ function mergeVerdict(here: VerdictRow | undefined, carried: VerdictRow): Verdic
   return rest as VerdictRow;
 }
 
-async function markRestored(storage: WorldStorage, at: number): Promise<number> {
+async function markRestored(storage: StoredRows, at: number): Promise<number> {
   const was = (await storage.get<{ at: number }>('rs'))?.at;
   if (was !== undefined && was >= at) return was;
   await storage.put({ rs: { at } });
   return at;
 }
 
-export async function carryBack(storage: WorldStorage, rows: readonly Row[]): Promise<number> {
+export async function carryBack(storage: StoredRows, rows: readonly Row[]): Promise<number> {
   const out: Record<string, unknown> = {};
   const deleted = new Set([...rows.map(([k]) => k), ...(await storage.list({ prefix: 'dl:' })).keys()].filter((k) => k.startsWith('dl:')).map((k) => k.slice(3)));
   const verdicts = new Map<string, VerdictRow>();
@@ -150,7 +150,7 @@ function stopped(): Response {
   return json(503, { type: 'internal', title: 'Stopped for recovery', status: 503, detail, retryAfterSec: 300 }, { 'content-type': 'application/problem+json', 'retry-after': '300' });
 }
 
-export async function storedNow(storage: WorldStorage): Promise<Stored> {
+export async function storedNow(storage: StoredRows): Promise<Stored> {
   const meta = await storage.get<{ start: string; settlement?: string; rules?: string }>('meta');
   const books = [...(await storage.list<StoredBook>({ prefix: 'b:' }))].map(([k, b]) => ({ id: k.slice(2), state: b?.behind?.stage ?? b?.state?.kind, adjudication: b?.state?.terms?.adjudication }));
   const open = books.filter((b) => b.state !== undefined && !FINAL.has(b.state));

@@ -48,6 +48,9 @@ class Watched implements WorldStorage {
   delete(keys: string[]): Promise<number> {
     return this.inner.delete(keys);
   }
+  batch(put: Record<string, unknown>, remove?: string[]): Promise<void> {
+    return this.inner.batch(put, remove);
+  }
   list<T = unknown>(o: { prefix: string; end?: string }): Promise<Map<string, T>> {
     return this.inner.list<T>(o);
   }
