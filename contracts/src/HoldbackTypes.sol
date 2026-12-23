@@ -188,8 +188,8 @@ library HoldbackTypes {
     }
 
     /// @dev Decision roles and outcomes as calldata and `Decided` carry them; `roleHash` and `outcomeHash` map them to
-    ///      the strings the adjudicator signs ("primary", "fallback", "appeal"; "accept", "reject", "escalate", "cure").
-    ///      `ROLE_APPEAL` is the appeal adjudicator, which in phase one hears escalations only.
+    ///      the strings the adjudicator signs ("primary", "fallback", "appeal"; "accept", "reject", "escalate", "cure")
+    ///      and revert for any other. `ROLE_APPEAL` is the appeal adjudicator; in phase one it hears escalations only.
     uint8 internal constant ROLE_PRIMARY = 0;
     uint8 internal constant ROLE_FALLBACK = 1;
     uint8 internal constant ROLE_APPEAL = 2;
@@ -419,18 +419,20 @@ library HoldbackTypes {
         );
     }
 
-    /// @notice keccak256 of a role's signed string: "primary", "fallback", or "appeal" for any other value.
+    /// @notice keccak256 of a role's signed string: "primary", "fallback" or "appeal". Reverts for any other value.
     function roleHash(uint8 role) internal pure returns (bytes32) {
         if (role == ROLE_PRIMARY) return keccak256("primary");
         if (role == ROLE_FALLBACK) return keccak256("fallback");
+        if (role > ROLE_APPEAL) revert();
         return keccak256("appeal");
     }
 
-    /// @notice keccak256 of an outcome's signed string: "accept", "reject", "cure", or "escalate" for any other value.
+    /// @notice keccak256 of an outcome's signed string: "accept", "reject", "escalate" or "cure". Reverts for any other.
     function outcomeHash(uint8 outcome) internal pure returns (bytes32) {
         if (outcome == OUTCOME_ACCEPT) return keccak256("accept");
         if (outcome == OUTCOME_REJECT) return keccak256("reject");
         if (outcome == OUTCOME_CURE) return keccak256("cure");
+        if (outcome > OUTCOME_CURE) revert();
         return keccak256("escalate");
     }
 
