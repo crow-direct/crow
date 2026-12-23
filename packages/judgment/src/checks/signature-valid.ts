@@ -14,10 +14,16 @@ import {
 
 type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
-export type ParsedDelivery = { ok: true; value: unknown } | { ok: false; repeated?: true };
+const UNREADABLE = { repeated: 'repeats a key, so it has more than one reading' } as const;
+type Unreadable = { [K in keyof typeof UNREADABLE]?: true };
+export type ParsedDelivery = { ok: true; value: unknown } | ({ ok: false } & Unreadable);
+export type JsonSource = 'delivery' | 'reference file' | 'signed message';
 
-export const REPEATED_KEY = 'the delivery repeats a key, so it has more than one reading';
-export const unread = (parsed: { repeated?: true }, otherwise: string): string => (parsed.repeated ? REPEATED_KEY : otherwise);
+export function unread(parsed: Unreadable, otherwise: string, source: JsonSource = 'delivery'): string {
+  for (const reason of Object.keys(UNREADABLE) as (keyof typeof UNREADABLE)[]) if (parsed[reason]) return `the ${source} ${UNREADABLE[reason]}`;
+  return otherwise;
+}
+export const REPEATED_KEY = unread({ repeated: true }, '');
 
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
@@ -152,14 +158,15 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
   if (!verifySignature(check.alg, spki, message, signature, format)) return fail('signature does not verify');
 
   if (check.message.jsonEquals !== undefined) {
-    let signed: unknown;
+    let signed: ParsedDelivery;
     try {
-      signed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
+      signed = jsonDelivery(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
     } catch {
-      return fail('message: not JSON');
+      signed = { ok: false };
     }
+    if (!signed.ok) return fail(`message: ${unread(signed, 'not JSON', 'signed message')}`);
     const named = resolve(document, check.message.jsonEquals);
-    if (!named || !jsonEqual(signed, named.value, budget)) return fail('message: differs from the value at jsonEquals');
+    if (!named || !jsonEqual(signed.value, named.value, budget)) return fail('message: differs from the value at jsonEquals');
   }
   return { passed: true };
 }

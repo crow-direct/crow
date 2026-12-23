@@ -254,7 +254,7 @@ function readReference(sha: string, bytes: Uint8Array, mime: MimeType, budget: S
     return err('reference is not valid UTF-8');
   }
   if (hasUnexplainedTagChars(text)) return err('reference contains Unicode tag characters');
-  const rr = toTable(text, mime, budget);
+  const rr = toTable(text, mime, budget, 'reference file');
   return rr.ok ? ok(indexed(rr.value, budget)) : err(`reference: ${rr.error}`);
 }
 
