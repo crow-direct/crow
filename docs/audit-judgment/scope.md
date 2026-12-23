@@ -6,7 +6,7 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The commit
 
-- **Read this code at `e562f1c4`** on `main` (merge of pull request 1439, 2026-12-22), with the fix pull requests [`known-issues.md`](known-issues.md) names once they merge. Two have merged since: crow#1441 as `c3e2f64f` and crow#1443 as `a946ce0b`. [`README.md`](README.md) names the commit to hand an outside reviewer.
+- **Read this code at `e562f1c4`** on `main` (merge of pull request 1439, 2026-12-22), with the fix pull requests [`known-issues.md`](known-issues.md) names once they merge. Three have merged since: crow#1441 as `c3e2f64f`, crow#1443 as `a946ce0b` and crow#1454 as `00d4ae77`. This package merged as `945e1f3f` (crow#1451). [`README.md`](README.md) names the commit to hand an outside reviewer.
 - The line counts below are of `e562f1c4`, tests and test helpers excluded [measured: `git show e562f1c4:<file> | wc -l` over each file, recounted on 2026-12-22].
 
 ## In scope
