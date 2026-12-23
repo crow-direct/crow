@@ -1526,7 +1526,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       try {
         jobId = await sellerApi.start({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
       } catch (e) {
-        if (!sellerApi.startRepeatable && startNotMade(e)) {
+        if (!sellerApi.startRepeatable && sellerApi.findsJob && startNotMade(e)) {
           deal.startAttempts = deal.startAttempts! - 1;
           save();
         }
