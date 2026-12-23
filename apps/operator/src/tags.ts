@@ -33,8 +33,7 @@ export interface DealTagsOptions {
   labels: readonly string[];
   seatsPanel?: (commitment: object) => boolean;
   rows?: Iterable<readonly [Hex32, string]>;
-  untagged?: Iterable<Hex32>;
-  save?: (id: Hex32, tag: string | undefined) => void;
+  save?: (id: Hex32, tag: string | undefined) => Promise<void>;
 }
 
 export class DealTags {
@@ -42,22 +41,27 @@ export class DealTags {
   readonly seatsPanel: ((commitment: object) => boolean) | undefined;
   private readonly byDeal = new Map<Hex32, string>();
   private readonly byRef = new Map<string, Hex32>();
-  private readonly untagged: Set<Hex32>;
   private readonly posting = new Map<Hex32, Promise<unknown>>();
-  private readonly save: (id: Hex32, tag: string | undefined) => void;
+  private readonly save: (id: Hex32, tag: string | undefined) => Promise<void>;
 
   constructor(o: DealTagsOptions) {
     for (const l of o.labels) if (!isTagLabel(l)) throw new Error(`${JSON.stringify(l)} is not a tag label: 2 to 24 characters from a-z, 0-9 and "-", starting with a letter`);
     this.labels = [...o.labels];
     this.seatsPanel = o.seatsPanel;
-    this.save = o.save ?? (() => undefined);
+    this.save = o.save ?? (async () => undefined);
     for (const [id, tag] of o.rows ?? []) this.keep(id, tag);
-    this.untagged = new Set([...(o.untagged ?? [])].filter((id) => !this.byDeal.has(id)));
   }
 
   private keep(id: Hex32, tag: string): void {
     this.byDeal.set(id, tag);
     if (tag.includes(':')) this.byRef.set(tag, id);
+  }
+
+  private forget(id: Hex32): void {
+    const tag = this.byDeal.get(id);
+    if (tag === undefined) return;
+    this.byDeal.delete(id);
+    if (this.byRef.get(tag) === id) this.byRef.delete(tag);
   }
 
   get checksOnly(): boolean {
@@ -72,28 +76,20 @@ export class DealTags {
     return this.byRef.get(tag);
   }
 
-  wasUntagged(id: Hex32): boolean {
-    return this.untagged.has(id);
-  }
-
   get size(): number {
     return this.byDeal.size;
   }
 
-  claim(id: Hex32, tag: string): Hex32 | null {
-    const other = this.byRef.get(tag);
-    if (other !== undefined && other !== id) return other;
+  async set(id: Hex32, tag: string): Promise<void> {
+    this.forget(id);
     this.keep(id, tag);
-    this.save(id, tag);
-    return null;
+    await this.save(id, tag);
   }
 
-  release(id: Hex32): void {
-    const tag = this.byDeal.get(id);
-    if (tag === undefined) return;
-    this.byDeal.delete(id);
-    if (this.byRef.get(tag) === id) this.byRef.delete(tag);
-    this.save(id, undefined);
+  async unset(id: Hex32): Promise<void> {
+    if (!this.byDeal.has(id)) return;
+    this.forget(id);
+    await this.save(id, undefined);
   }
 
   firstPost<T>(id: Hex32, run: () => Promise<T>): Promise<T> {

@@ -115,8 +115,6 @@ node apps/demo-cloud/scripts/recover.mjs look
 
 ### 5. Start and check
 
-**Deal tags come through a restore.** The `restore` step also hands over every deal tag row (`tg:`) and the IDs of the deals that had no tag (`tgu:` rows, read from the stored deals), and `start` puts them back. So a deal lost by the restore and posted again has the tag state it had: a tagged deal comes back tagged whatever the post sends, and an untagged one cannot be given a tag (`docs/api.md`, "Deal tags").
-
 **What the restore carries over.** Before the restart, the `restore` step hands the judges' deal keys, their kept verdicts and records, held rejects, the signed deletion records and the signed verdicts of `/v1/verdicts` to a second object of the same class, inside Cloudflare. `start` puts back each of those rows that the restored data lacks, and keeps any the restored data already holds, so the judges never judge an attempt twice and no deletion comes undone. A restore without the recovery path, or a total loss, carries nothing.
 
 The second object guards against one fault: World's own data going back to an earlier moment. It does not guard against losing the Cloudflare account, or both objects at once. A copy outside Cloudflare is Rafa's decision, together with the copy of World's secret. The carried rows follow the same rules as World's own:
