@@ -335,7 +335,7 @@ contract ReviewStandingSellerTest is StandingSellerBase {
         }
     }
 
-    function test_declaredLengthsRevertCheaply_andTrailingBytesAreNotRead() public {
+    function test_issue_std5_declaredLengthsRevertCheaply_andTrailingBytesAreNotRead() public {
         IS.StandingOffer memory o = _offer();
         bytes memory sig = _offerSig(o, KEY_PK);
         IS.Fill memory f = _fill(1);

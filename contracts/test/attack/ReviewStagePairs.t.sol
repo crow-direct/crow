@@ -99,7 +99,7 @@ contract ReviewStagePairsTest is ReviewStageBase {
         assertEq(usdc.balanceOf(seller), s0, "the seller is unpaid and the key is in the settlement's calldata");
     }
 
-    function test_stg4_inHeld_ofACancelAndACarriedCure_theFirstToLandEndsTheOther() public {
+    function test_issue_stg4_inHeld_ofACancelAndACarriedCure_theFirstToLandEndsTheOther() public {
         (H.Terms memory t, bytes32 id) = _funded();
         (H.Delivery memory d1,) = _delivery();
         bytes memory s1 = _deliverySig(id, d1, SELLER_PK);
@@ -118,7 +118,7 @@ contract ReviewStagePairsTest is ReviewStageBase {
         rules.decide(t, cure, d1, s1);
     }
 
-    function test_stg5_inRejected_ofAnAcceptAndASettlementAfterTheReject_theFirstToLandEndsTheOther() public {
+    function test_issue_stg5_inRejected_ofAnAcceptAndASettlementAfterTheReject_theFirstToLandEndsTheOther() public {
         (H.Terms memory t, bytes32 id, H.Delivery memory d, H.SealedKey memory k) = _rejected(GRACE);
         H.EarlyAccept memory ea = _early(t, id, BUYER_PK);
         H.Mutual memory half = _mutual(t, id, rules.deliveryHashOf(id), true, false, true, PRICE / 2);
