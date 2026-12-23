@@ -6,6 +6,7 @@ import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { TAG_HEADER } from '@holdback/operator';
 import { MemoryStorage, PublicWorld } from './index.js';
+import { needsPanel } from './world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -196,7 +197,21 @@ describe('the allowance for tagged deals in the demo world', () => {
   it('relays a tagged deal only when no judge panel can sit on it', async () => {
     const { urls } = await serve(new MemoryStorage());
     const judged = await signedOffer(urls, { template: 'default', rubric: { passThreshold: 300, criteria: [{ id: 'ok', description: 'Fine.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] } });
-    expect((await refusal(await postOffer(urls[0], judged.body, 'k-judged', GAME))).slice(0, 2)).toEqual([403, 'relay_refused']);
+    const rubric = await refusal(await postOffer(urls[0], judged.body, 'k-judged', GAME));
+    expect(rubric.slice(0, 2)).toEqual([403, 'relay_refused']);
+    expect(rubric[2]).toContain('carry a rubric');
     expect((await postOffer(urls[0], judged.body, 'k-judged-plain')).status).toBe(200);
+
+    const optional = await signedOffer(urls, { checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }, { id: 'rows', type: 'row_count_range', required: false, min: 1, max: 10 }] });
+    expect(needsPanel(optional.terms)).toBe(true);
+    const refused = await refusal(await postOffer(urls[0], optional.body, 'k-optional', 'gameplay:optional-check'));
+    expect(refused.slice(0, 2)).toEqual([403, 'relay_refused']);
+    expect(refused[2]).toContain('a check that is not required');
+    expect((await fetch(`${urls[0]}/v1/commitments/${optional.id}`)).status).toBe(404);
+    expect((await postOffer(urls[0], optional.body, 'k-optional-plain')).status).toBe(200);
+
+    const required = await signedOffer(urls);
+    expect(needsPanel(required.terms)).toBe(false);
+    expect((await postOffer(urls[0], required.body, 'k-required', 'gameplay:required-checks')).status).toBe(200);
   });
 });

@@ -9992,7 +9992,7 @@
                   },
                   "checksOnly": {
                     "const": true,
-                    "description": "The node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric. Otherwise 403 `relay_refused`"
+                    "description": "The node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric whose checks are all required. Otherwise 403 `relay_refused`"
                   }
                 }
               }

@@ -797,7 +797,7 @@
                   "fundedDealsPerDay": { "type": "integer", "minimum": 0, "description": "Tagged deals the relayer funds a day" },
                   "faucetGrantsPerDay": { "type": "integer", "minimum": 0, "description": "Faucet grants a day to requests that name a tag" },
                   "day": { "const": "UTC" },
-                  "checksOnly": { "const": true, "description": "The node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric. Otherwise 403 `relay_refused`" }
+                  "checksOnly": { "const": true, "description": "The node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric whose checks are all required. Otherwise 403 `relay_refused`" }
                 }
               }
             }

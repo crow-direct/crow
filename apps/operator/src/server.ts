@@ -666,9 +666,10 @@ export class Operator {
   private async tagRefusal(id: Hex32, tag: string | undefined, c?: AnyCommitment): Promise<'posted' | null> {
     const tags = this.o.tags;
     if (!tags) return null;
-    const seatsPanel = c !== undefined && ((c as { privateTerms?: unknown }).privateTerms !== undefined || ((c as { acceptance?: { rubric?: { criteria?: unknown[] } } }).acceptance?.rubric?.criteria?.length ?? 0) > 0);
-    if (tag !== undefined && tags.checksOnly && seatsPanel) {
-      fail('relay_refused', `this node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric (the checks-only template). These terms ${(c as { privateTerms?: unknown }).privateTerms !== undefined ? 'are sealed' : 'carry a rubric'}. Post them without ${TAG_HEADER}, or offer checks-only terms`);
+    if (tag !== undefined && c !== undefined && tags.seatsPanel?.(c)) {
+      const t = c as { privateTerms?: unknown; acceptance?: { rubric?: { criteria?: unknown[] } } };
+      const why = t.privateTerms !== undefined ? 'are sealed' : (t.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? 'carry a rubric' : 'carry a check that is not required, and a delivery that fails it goes to the panel';
+      fail('relay_refused', `this node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric whose checks are all required. These terms ${why}. Post them without ${TAG_HEADER}, or offer checks-only terms whose checks are all required`);
     }
     if ((await this.o.settlement.state(id, { balances: false })) !== null) {
       const has = tags.of(id);

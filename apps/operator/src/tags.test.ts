@@ -332,7 +332,7 @@ describe('the allowance tagged requests share', () => {
 
 describe('a node that relays a tagged deal only when no judge panel can sit on it', () => {
   it('refuses a tagged offer with a rubric, live and as a dry run, and takes the same terms untagged and checks-only terms tagged', async () => {
-    const strict = new DealTags({ labels: ['gameplay'], checksOnly: true });
+    const strict = new DealTags({ labels: ['gameplay'], seatsPanel: (c) => ((c as J).acceptance?.rubric?.criteria?.length ?? 1) > 0 });
     const to = operator('op-strict', { tags: strict });
     const judged = await offerOf(w.deal);
     for (const path of [judged.path, `${judged.path}?validateOnly=true`]) {

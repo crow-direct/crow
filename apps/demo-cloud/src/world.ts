@@ -926,7 +926,7 @@ export class PublicWorld {
     if (readable.length < tagRows.length) o.onError?.(new Error(`World could not read ${tagRows.length - readable.length} of ${tagRows.length} stored deal tag rows (tg:), so those deals are served without a tag. The rows are kept as they are`));
     const tags = new DealTags({
       labels: DEAL_TAG_LABELS,
-      checksOnly: true,
+      seatsPanel: needsPanel,
       rows: readable,
       save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
     });
