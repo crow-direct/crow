@@ -386,7 +386,8 @@ function lock(file: string): () => void {
       continue;
     }
     try {
-      if (lockAt(path)?.raw === found.raw) rmSync(path, { force: true });
+      const again = lockAt(path);
+      if (again && again.raw === found.raw && Date.now() - again.at > LOCK_STALE_MS) rmSync(path, { force: true });
     } finally {
       rmSync(breaking, { force: true });
     }

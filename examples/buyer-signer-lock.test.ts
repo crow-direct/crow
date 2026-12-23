@@ -17,7 +17,7 @@ const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
 const until = (file) => { while (!existsSync(join(store, file))) nap(1); };
 const add = (key, inside = () => {}) => updateKeys(store, address, (s) => { s.scope = { ...s.scope, [key]: 1 }; inside(); });
 if (mode === 'hold') add(tag, () => { writeFileSync(join(store, 'in-' + tag), ''); until('go'); });
-if (mode === 'once') add(tag);
+if (mode === 'once') { writeFileSync(join(store, 'try-' + tag), ''); add(tag); }
 if (mode === 'many') for (let i = 0; i < Number(count); i++) add(tag + '-' + i);
 if (mode === 'rounds') for (let r = 0; r < Number(count); r++) { until('go-' + r); add(tag + '-' + r); writeFileSync(join(store, 'done-' + tag + '-' + r), ''); }
 writeFileSync(join(store, 'done-' + tag), '');
@@ -67,8 +67,9 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
     const lock = JSON.parse(readFileSync(k.lock, 'utf8'));
     expect(lock.pid).toBe(holder.pid);
     const second = ended(child('once', k, 'second'));
-    await new Promise((tick) => setTimeout(tick, 1_500));
-    expect(existsSync(join(k.store, 'done-second')), 'the second run waits while the lock is young').toBe(false);
+    await appears(join(k.store, 'try-second'));
+    await new Promise((tick) => setTimeout(tick, 1_000));
+    expect(existsSync(join(k.store, 'done-second')), 'the second run has started and waits while the lock is young').toBe(false);
     expect(k.record().scope).toBeUndefined();
     writeFileSync(k.lock, JSON.stringify({ ...lock, at: lock.at - OLD_MS }));
     expect(await second).toEqual({ code: 0, err: '' });
@@ -103,8 +104,9 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
     await appears(join(k.store, 'in-holder'));
     const waiter = child('once', k, 'waiter');
     const waited = ended(waiter);
-    await new Promise((tick) => setTimeout(tick, 1_500));
-    expect(existsSync(join(k.store, 'done-waiter')), 'the second process is still waiting').toBe(false);
+    await appears(join(k.store, 'try-waiter'));
+    await new Promise((tick) => setTimeout(tick, 1_000));
+    expect(existsSync(join(k.store, 'done-waiter')), 'the second process has started and is still waiting').toBe(false);
     expect(k.record().scope).toBeUndefined();
     writeFileSync(join(k.store, 'go'), '');
     expect(await held).toEqual({ code: 0, err: '' });
@@ -113,12 +115,13 @@ describe('buyer-signer.ts, the key file has one writer, and it works under a loc
     expect(left(k.store)).toEqual([]);
   }, 60_000);
 
-  it.each([[2, 200], [4, 300]])('%i processes meet one stale lock, %i times: every time every update lands and no lock is left', async (processes, rounds) => {
+  it.each([[2, 200, 'old'], [4, 300, 'old'], [4, 300, 'old and empty']] as const)('%i processes meet one stale lock, %i times, the lock %s: every time every update lands and no lock is left', async (processes, rounds, kind) => {
     const k = await keys();
     const tags = ['a', 'b', 'c', 'd'].slice(0, processes);
     const runs = tags.map((tag) => ended(child('rounds', k, tag, rounds)));
     for (let r = 0; r < rounds; r++) {
-      writeFileSync(k.lock, JSON.stringify({ pid: process.pid, at: Date.now() - OLD_MS, token: `stale-${r}` }));
+      writeFileSync(k.lock, kind === 'old' ? JSON.stringify({ pid: process.pid, at: Date.now() - OLD_MS, token: `stale-${r}` }) : '');
+      if (kind === 'old and empty') utimesSync(k.lock, new Date(Date.now() - OLD_MS), new Date(Date.now() - OLD_MS));
       writeFileSync(join(k.store, `go-${r}`), '');
       await Promise.all(tags.map((tag) => appears(join(k.store, `done-${tag}-${r}`))));
       const scope = k.record().scope;
