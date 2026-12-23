@@ -4576,7 +4576,7 @@ function lock(file) {
 		const found = lockAt(path);
 		if (!found) continue;
 		seen = found;
-		if (Date.now() - found.at <= LOCK_STALE_MS && (found.pid === null || runs(found.pid))) {
+		if (Date.now() - found.at <= LOCK_STALE_MS) {
 			nap(LOCK_PAUSE_MS);
 			continue;
 		}
@@ -4671,7 +4671,7 @@ async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	}
 	throw new Error(`no key in ${store} for ${want}`);
 }
-var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_GIVE_UP_MS, nap, runs, onDisk, sellerDiffers, BuyerSigner;
+var WINDOWS, APPROVAL_MS, TEST_NETWORK_CHAIN_IDS, onTestNetwork, PendingFunding, sentElsewhere, watchFile, STALE_PART_MS, DEC, ID, EMPTY_RUBRIC, isMoney, lowerHex, same, refuse, HIDDEN, printable, shown, sleep, FaucetLimited, AGREE_PAUSES_MS, FUNDED_MEANWHILE_PAUSES_MS, FUNDED_MEANWHILE_MS, PAST_FUNDING, isRecord, PLACEHOLDER, WHOLE_PLACEHOLDER, CLOCK_FIELDS, OFFER_FIELDS, SIGNED_FIELDS, sha256$1, defaultOperators, EXPECT_KEYS, LOCK_STALE_MS, LOCK_PAUSE_MS, LOCK_GIVE_UP_MS, nap, onDisk, sellerDiffers, BuyerSigner;
 var init_buyer_signer = __esmMin((() => {
 	init_agent();
 	init_entry();
@@ -4815,14 +4815,6 @@ var init_buyer_signer = __esmMin((() => {
 	LOCK_PAUSE_MS = 5;
 	LOCK_GIVE_UP_MS = 9e4;
 	nap = (ms) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-	runs = (pid) => {
-		try {
-			process.kill(pid, 0);
-			return true;
-		} catch (e) {
-			return e.code === "EPERM";
-		}
-	};
 	onDisk = (store, address) => JSON.parse(readFileSync(join(store, `${address}.json`), "utf8"));
 	sellerDiffers = (got, want) => `seller is ${shown(got)}, not the expected ${shown(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
 	BuyerSigner = class {
