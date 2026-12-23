@@ -701,8 +701,8 @@ export class Operator {
     if (method === 'POST') return this.write(ctx);
     if (method !== 'GET') fail('not_found', `no route ${method} ${path}`);
     this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
-    this.sentTag(ctx);
     if (s.length === 2 && s[1] === 'events') return this.stream(ctx);
+    if (s[1] === 'commitments') this.sentTag(ctx);
     const body = await this.read(ctx);
     const link = s[1] === 'commitments' && s.length === 3 ? { link: `</v1/commitments/${s[2]}/terms>; rel="terms"` } : {};
     return this.send(ctx, this.ok(body, { ...link, ...(s[1] === 'commitments' ? this.tagHeader(s[2]) : {}) }));

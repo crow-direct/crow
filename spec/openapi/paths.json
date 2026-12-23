@@ -360,7 +360,7 @@
         "tags": ["commitments", "core"],
         "summary": "Read a commitment's state",
         "description": "Escrow state, appeal state, attempt, hold, deadlines and balances, with any `notices` from this node (why an offer was declined). `Released` is paid, not final: final at `finalAt`. The `Link` header (`rel=\"terms\"`) points to `getCommitmentTerms`.",
-        "x-holdback-errors": [404, 429],
+        "x-holdback-errors": [400, 404, 429],
         "parameters": [{ "$ref": "#/components/parameters/CommitmentId" }],
         "responses": {
           "200": {
@@ -377,7 +377,7 @@
         "tags": ["commitments", "core"],
         "summary": "Read the signed terms",
         "description": "The commitment as the seller signed it: terms, `id`, `signatures.seller`. Compare it with the offer you were sent and recompute `id`, from two operators. A private deal: the sealed form to a party's ReadToken, the projection without one, 401 `unauthorized` for a bad token.",
-        "x-holdback-errors": [401, 404, 429],
+        "x-holdback-errors": [400, 401, 404, 429],
         "parameters": [{ "$ref": "#/components/parameters/CommitmentId" }, { "$ref": "#/components/parameters/ReadToken" }],
         "responses": {
           "200": { "description": "The signed commitment, or for a reader without a token on a private deal the settlement projection", "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/Commitment" }, { "$ref": "#/components/schemas/Projection" }] } } } }
@@ -516,7 +516,7 @@
         "tags": ["commitments"],
         "summary": "Read the latest judgment record",
         "description": "The latest judgment record for the commitment. Fake-judge records are marked (`placeholder-` model IDs, `[fake judge, no model ran]` text). 404 when this node holds none; at level `private`, 401 without a party's or an involved adjudicator's ReadToken.",
-        "x-holdback-errors": [401, 404, 429],
+        "x-holdback-errors": [400, 401, 404, 429],
         "parameters": [{ "$ref": "#/components/parameters/CommitmentId" }, { "$ref": "#/components/parameters/ReadToken" }],
         "responses": {
           "200": { "description": "Judgment record", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Judgment" } } } }
@@ -529,7 +529,7 @@
         "tags": ["commitments"],
         "summary": "Read every judgment record",
         "description": "Every judgment record this node holds, the latest for each role and attempt, oldest first: after an escalation the primary's, then the appeal's. `getJudgment` stays the latest. 404 when none; at level `private`, 401 without a party's or an involved adjudicator's ReadToken.",
-        "x-holdback-errors": [401, 404, 429],
+        "x-holdback-errors": [400, 401, 404, 429],
         "parameters": [{ "$ref": "#/components/parameters/CommitmentId" }, { "$ref": "#/components/parameters/ReadToken" }],
         "responses": {
           "200": { "description": "Every judgment record", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JudgmentList" } } } }
@@ -542,7 +542,7 @@
         "tags": ["commitments"],
         "summary": "Read the deletion record",
         "description": "ADR-0058: when a deal reaches its final state, the operator deletes the readable content it holds for it and signs this record of what it deleted and when. Verify `signature` against `receiptSigner` from `getStatus`. 404 until then.",
-        "x-holdback-errors": [404, 429],
+        "x-holdback-errors": [400, 404, 429],
         "parameters": [{ "$ref": "#/components/parameters/CommitmentId" }],
         "responses": {
           "200": { "description": "Deletion record", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Deletion" } } } }

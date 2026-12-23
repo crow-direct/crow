@@ -1398,6 +1398,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
@@ -1452,6 +1455,9 @@
                 "$ref": "#/components/headers/SchemaVersion"
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
           },
           "401": {
             "$ref": "#/components/responses/Problem401"
@@ -2153,6 +2159,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
           "401": {
             "$ref": "#/components/responses/Problem401"
           },
@@ -2203,6 +2212,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
           "401": {
             "$ref": "#/components/responses/Problem401"
           },
@@ -2249,6 +2261,9 @@
                 "$ref": "#/components/headers/SchemaVersion"
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
