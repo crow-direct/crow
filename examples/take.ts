@@ -6,7 +6,7 @@ import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, 
 import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
 import { asReceived, noLinks, ownValue, stateName, takeIn, wordsIn } from './answers.ts';
-import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
+import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer, type Outcome } from './buyer-signer.ts';
 import { command } from './entry.ts';
 import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
@@ -322,10 +322,13 @@ async function relay(agent: Agent, path: string, body: J): Promise<J> {
   throw last;
 }
 
+const OUTCOMES: readonly string[] = ['Released', 'Refunded', 'Settled'] satisfies Outcome['outcome'][];
+const statesOf = (agent: Agent, id: Hex32): Promise<string[]> => Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then((s: J) => stateName(s.escrowState), () => 'no answer')));
+
 async function waitState(agent: Agent, id: Hex32, states: string[], until: number): Promise<string> {
   let seen: string[] = [];
   for (let pause = 400; Date.now() < until; await sleep(pause), pause = Math.min(pause * 1.5, 5000)) {
-    seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then((s: J) => stateName(s.escrowState), () => 'no answer')));
+    seen = await statesOf(agent, id);
     if (seen.every((s) => states.includes(s))) return seen[0]!;
   }
   throw new Error(`${id} is ${seen.join(' / ')}, not ${states.join(' or ')}, by ${new Date(until).toISOString()}`);
@@ -387,6 +390,7 @@ async function deliverStanding(agent: Agent, store: string, r: TakeRecord): Prom
   const id = r.commitmentId;
   const d = standingDeliveryFor(r.entry.template, id);
   if (!d || r.delivered) return;
+  if ((await statesOf(agent, id)).every((s) => OUTCOMES.includes(s))) return;
   const body = { ...d, signature: encodeStandingSignature(STANDING_DELIVERY, r.entry.template, r.entry.signature, r.fill) };
   let why = 'no operator answered', taken = false;
   for (const api of agent.sources()) {
