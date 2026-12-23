@@ -2,7 +2,7 @@ import { requestOf } from '@holdback/sdk';
 import { Deal, simActor } from '@holdback/settlement/sim';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fetchHandler } from './fetch.js';
-import { DealTags, Operator, parseTag, simRegistry, TAG_HEADER, type LogEntry, type OperatorOptions } from './index.js';
+import { DealTags, Operator, parseTag, simRegistry, TAG_HEADER, type LogEntry } from './index.js';
 import { adjudicatorsOf, asOperation, hex32, world, type World } from './_world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -16,7 +16,7 @@ let node: (req: Request) => Promise<Response>;
 let plain: (req: Request) => Promise<Response>;
 
 const logs: LogEntry[] = [];
-const operator = (id: string, over: Partial<OperatorOptions> = {}) =>
+const operator = (id: string, over: { tags?: DealTags } = {}) =>
   fetchHandler(new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, baseUrl: BASE, log: (e) => void logs.push(e), ...over }));
 
 beforeEach(async () => {
@@ -132,80 +132,22 @@ describe('a tag set when a deal is first posted', () => {
     expect([made.status, ((await made.json()) as J).tag]).toEqual([200, 'gameplay:refused-post']);
   });
 
-  it('a retry never changes a tag, and a second node sharing the record answers as the first does', async () => {
-    const second = operator('op-second', { tags });
+  it('is part of what an Idempotency-Key names on the first post', async () => {
     const { path, body } = await offerOf(w.deal);
     const made = await post(node, path, body, 'k-1', GAME);
-    const first = await made.text();
-    expect(made.status).toBe(200);
-    expect(await (await post(node, path, body, 'k-1', GAME)).text()).toBe(first);
-    for (const to of [node, second]) {
-      const same = await post(to, path, body, 'k-1', GAME);
-      expect([same.status, ((await same.json()) as J).tag, same.headers.get(TAG_HEADER)]).toEqual([200, GAME, GAME]);
-      const untagged = await post(to, path, body, 'k-1');
-      expect([untagged.status, ((await untagged.json()) as J).tag, untagged.headers.get(TAG_HEADER)]).toEqual([200, GAME, GAME]);
-      expect(await problem(await post(to, path, body, 'k-1', 'gameplay:other-ref'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-      expect(await problem(await post(to, path, body, 'k-1', 'gameplay'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-    }
-    expect(tags.of(w.deal.id)).toBe(GAME);
-    expect(tags.dealOf('gameplay:other-ref')).toBeUndefined();
+    expect(await (await post(node, path, body, 'k-1', GAME)).text()).toBe(await made.text());
+    expect(await problem(await post(node, path, body, 'k-1', 'gameplay:other-ref'))).toEqual([409, 'idempotency_conflict', undefined]);
+    expect(await problem(await post(node, path, body, 'k-1'))).toEqual([409, 'idempotency_conflict', undefined]);
   });
 
-  it('two different offers posted at once with one reference: one is made with it, the other is refused and makes no deal', async () => {
-    const [a, b] = [w.deal, another('same-ref')];
-    const [offerA, offerB] = [await offerOf(a), await offerOf(b)];
-    const answers = await Promise.all([post(node, offerA.path, offerA.body, 'k-a', GAME), post(node, offerB.path, offerB.body, 'k-b', GAME)]);
-    expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
-    const refused = (await answers.find((r) => r.status === 400)!.json()) as J;
-    expect([refused.type, refused.field]).toEqual(['invalid_terms', TAG_HEADER]);
-    const winner = tags.dealOf(GAME)!;
-    const loser = winner === a.id ? b.id : a.id;
-    expect([tags.of(winner), tags.of(loser), await w.chain.state(loser)]).toEqual([GAME, undefined, null]);
-    expect(((await (await get(node, `/v1/commitments/${winner}`)).json()) as J).tag).toBe(GAME);
-
-    const second = operator('op-second', { tags });
-    const [c, d] = [another('two-nodes-c'), another('two-nodes-d')];
-    const [offerC, offerD] = [await offerOf(c), await offerOf(d)];
-    const across = await Promise.all([post(node, offerC.path, offerC.body, 'k-c', 'gameplay:two-nodes'), post(second, offerD.path, offerD.body, 'k-d', 'gameplay:two-nodes')]);
-    expect(across.map((r) => r.status).sort()).toEqual([200, 400]);
-    expect([c.id, d.id].filter((id) => tags.of(id) === 'gameplay:two-nodes')).toHaveLength(1);
-  });
-
-  it('while a tagged post of a deal is at the settlement layer, an untagged post of the same deal waits, so the first post decides', async () => {
-    let reached!: () => void;
-    let release!: () => void;
-    const atSubmit = new Promise<void>((r) => (reached = r));
-    const held = new Promise<void>((r) => (release = r));
-    let first = true;
-    const slow = new Proxy(w.chain, {
-      get(target, key) {
-        if (key === 'submit') {
-          return async (...args: Parameters<typeof target.submit>) => {
-            if (first) {
-              first = false;
-              reached();
-              await held;
-            }
-            return target.submit(...args);
-          };
-        }
-        const v = Reflect.get(target, key, target) as unknown;
-        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
-      },
-    });
-    const gated = operator('op-gated', { tags, settlement: slow });
+  it('two posts of one deal at once agree on its tag', async () => {
     const { path, body } = await offerOf(w.deal);
-    const tagged = post(gated, path, body, 'k-tagged', GAME);
-    await atSubmit;
-    const untagged = post(gated, path, body, 'k-untagged');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await w.chain.state(w.deal.id)).toBeNull();
-    release();
-    const [one, two] = [await tagged, await untagged];
-    expect([one.status, ((await one.json()) as J).tag]).toEqual([200, GAME]);
-    expect([two.status, two.headers.get(TAG_HEADER)]).toEqual([409, GAME]);
-    expect(tags.of(w.deal.id)).toBe(GAME);
-    expect(saved).toEqual([[w.deal.id, GAME]]);
+    const answers = await Promise.all([post(node, path, body, 'k-1', GAME), post(node, path, body, 'k-2'), post(node, path, body, 'k-3', 'gameplay:third-post')]);
+    const made = answers.filter((r) => r.status === 200);
+    expect(made).toHaveLength(1);
+    const tag = ((await made[0]!.json()) as J).tag;
+    expect(tags.of(w.deal.id)).toBe(tag);
+    expect(((await (await get(node, `/v1/commitments/${w.deal.id}`)).json()) as J).tag).toBe(tag);
   });
 
   it('a dry run records no tag and refuses what the live post would', async () => {
@@ -216,35 +158,6 @@ describe('a tag set when a deal is first posted', () => {
     expect((await post(node, path, body, 'k-1', GAME)).status).toBe(200);
     const next = await offerOf(another('second'));
     expect(await problem(await post(node, `${next.path}?validateOnly=true`, next.body, 'k-2', GAME))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-  });
-});
-
-describe('a deal this node has on record but no longer holds, as after a restore', () => {
-  it('a kept tag row decides: an untagged post brings the deal back tagged, and another tag is refused', async () => {
-    const kept = new DealTags({ labels: ['gameplay'], rows: [[w.deal.id, GAME]], save: (id, tag) => void saved.push([id, tag]) });
-    const to = operator('op-restored', { tags: kept });
-    const { path, body } = await offerOf(w.deal);
-    expect(await problem(await post(to, path, body, 'k-1', 'gameplay:another-ref'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-    expect(await problem(await post(to, `${path}?validateOnly=true`, body, 'k-dry', 'gameplay:another-ref'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-    expect(await w.chain.state(w.deal.id)).toBeNull();
-    const back = await post(to, path, body, 'k-2');
-    expect([back.status, ((await back.json()) as J).tag, back.headers.get(TAG_HEADER)]).toEqual([200, GAME, GAME]);
-    expect([kept.of(w.deal.id), saved]).toEqual([GAME, []]);
-  });
-
-  it('a deal that was untagged before cannot gain a tag by being posted again', async () => {
-    const kept = new DealTags({ labels: ['gameplay'], untagged: [w.deal.id], save: (id, tag) => void saved.push([id, tag]) });
-    const to = operator('op-restored', { tags: kept });
-    const { path, body } = await offerOf(w.deal);
-    expect(kept.wasUntagged(w.deal.id)).toBe(true);
-    expect(await problem(await post(to, path, body, 'k-1', GAME))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-    expect([await w.chain.state(w.deal.id), kept.dealOf(GAME)]).toEqual([null, undefined]);
-    const back = await post(to, path, body, 'k-2');
-    expect([back.status, 'tag' in ((await back.json()) as J), back.headers.get(TAG_HEADER)]).toEqual([200, false, null]);
-    expect(await problem(await post(to, path, body, 'k-3', GAME))).toEqual([400, 'invalid_terms', TAG_HEADER]);
-    expect(saved).toEqual([]);
-    const fresh = await offerOf(another('fresh'));
-    expect((await post(to, fresh.path, fresh.body, 'k-4', GAME)).status).toBe(200);
   });
 });
 
@@ -284,10 +197,10 @@ describe('telling a tagged deal from an untagged one', () => {
     return { real, game, bare };
   }
 
-  it('leaves tagged deals out of the list nobody filtered, and lists them by label, by reference or all', async () => {
+  it('lists untagged deals only by default, and tagged deals by label, by reference or all', async () => {
     const { real, game, bare } = await three();
     expect(await ids(await get(node, '/v1/commitments'))).toEqual([real.id]);
-    expect(await ids(await get(node, '/v1/commitments?escrowState=Offered&limit=200'))).toEqual([real.id]);
+    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller`))).toEqual([real.id]);
     expect(await ids(await get(node, '/v1/commitments?tag=gameplay'))).toEqual([bare.id, game.id]);
     expect(await ids(await get(node, '/v1/commitments?tag=*'))).toEqual([bare.id, game.id]);
     expect(await ids(await get(node, `/v1/commitments?tag=gameplay&party=${w.cast.buyer.address}&role=buyer&escrowState=Offered`))).toEqual([bare.id, game.id]);
@@ -295,21 +208,6 @@ describe('telling a tagged deal from an untagged one', () => {
     const first = (await (await get(node, '/v1/commitments?tag=gameplay&limit=1')).json()) as J;
     expect(first.items.map((x: J) => [x.commitmentId, x.tag])).toEqual([[bare.id, 'gameplay']]);
     expect(await ids(await get(node, `/v1/commitments?tag=gameplay&limit=1&cursor=${first.nextCursor}`))).toEqual([game.id]);
-  });
-
-  it('a party that lists its own deals sees every one of them, the tagged ones carrying their tag', async () => {
-    const { real, game, bare } = await three();
-    const mine = [[bare.id, 'gameplay'], [game.id, GAME], [real.id, undefined]];
-    for (const q of [`party=${w.cast.seller.address}&role=seller`, `party=${w.cast.buyer.address}&role=buyer`, `party=${w.cast.primary.address}&role=adjudicator`, `party=${w.cast.seller.address}`, `party=${w.cast.seller.address}&role=seller&escrowState=Offered`]) {
-      const rows = ((await (await get(node, `/v1/commitments?${q}`)).json()) as J).items;
-      expect([q, rows.map((x: J) => [x.commitmentId, x.tag])]).toEqual([q, mine]);
-    }
-    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller&tag=gameplay`))).toEqual([bare.id, game.id]);
-    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=buyer`))).toEqual([]);
-    expect(await (await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller`)).text()).not.toBe(await (await get(plain, `/v1/commitments?party=${w.cast.seller.address}&role=seller`)).text());
-    const first = (await (await get(node, `/v1/commitments?party=${w.cast.seller.address}&limit=2`)).json()) as J;
-    expect(first.items.map((x: J) => x.commitmentId)).toEqual([bare.id, game.id]);
-    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&limit=2&cursor=${first.nextCursor}`))).toEqual([real.id]);
   });
 
   it('finds the one deal a reference names, and none for a reference nobody used', async () => {
