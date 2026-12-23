@@ -666,7 +666,10 @@ export class Operator {
     if (known && this.replayed(ctx, raw)) return;
     if (known) this.throttle(client, budget);
     const dryRun = validateOnly(ctx.url.searchParams);
-    if (s.join('/') === 'v1/faucet') return this.idempotent(ctx, raw, () => this.faucet(ctx, raw));
+    if (s.join('/') === 'v1/faucet') {
+      if (dryRun) fail('invalid_terms', 'the faucet has no dry run', { field: 'validateOnly' });
+      return this.idempotent(ctx, raw, () => this.faucet(ctx, raw));
+    }
     if (s.join('/') === 'v1/adjudicators') return this.registerAdjudicator(ctx, raw, dryRun);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'disclosure') {
       if (dryRun) fail('invalid_terms', 'disclosure has no dry run', { field: 'validateOnly' });
@@ -1181,6 +1184,7 @@ export class Operator {
     if (known) this.throttle(`w:${this.client(ctx)}`, this.o.rateLimit?.writes ?? 0);
     return this.idempotent(ctx, { sha256: hash }, () =>
       this.withinQuota({ client: this.client(ctx), kind: 'ciphertext', id: hash, bytes: bytes.length }, async () => {
+        if (validateOnly(ctx.url.searchParams)) fail('invalid_terms', 'a ciphertext upload has no dry run', { field: 'validateOnly' });
         let id: Sha256;
         try {
           id = await store!.put(bytes);

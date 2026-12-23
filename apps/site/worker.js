@@ -39,6 +39,8 @@ export async function ranged(request, response) {
   if (request.method !== 'GET' || asked === null) return whole;
   const m = /^bytes=(\d*)-(\d*)$/.exec(asked.trim());
   if (!m || (m[1] === '' && m[2] === '') || (m[1] !== '' && m[2] !== '' && Number(m[1]) > Number(m[2]))) return whole;
+  const held = request.headers.get('if-range');
+  if (held !== null && held !== whole.headers.get(held.startsWith('"') ? 'etag' : 'last-modified')) return whole;
   const all = await whole.arrayBuffer(), size = all.byteLength;
   const from = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1]);
   const to = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);

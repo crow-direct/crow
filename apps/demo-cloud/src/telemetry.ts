@@ -87,6 +87,11 @@ class CountedStorage implements WorldStorage {
     return this.inner.delete(keys);
   }
 
+  batch(put: Record<string, unknown>, remove: string[] = []): Promise<void> {
+    this.count('rowsWritten', Object.keys(put).length + remove.length);
+    return this.inner.batch(put, remove);
+  }
+
   async list<T = unknown>(options: { prefix: string; end?: string }): Promise<Map<string, T>> {
     const found = await this.inner.list<T>(options);
     this.count('rowsRead', Math.max(1, found.size));
