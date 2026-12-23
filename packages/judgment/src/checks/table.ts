@@ -1,7 +1,7 @@
 import { err, ok, type MimeType, type Result } from '@holdback/core';
 import { canonical, chargeChars, chargeSort, MAX_CANONICAL_DEPTH, TooDeep } from './cost.js';
 import { parseCsv } from './csv.js';
-import { exactNumbers, jsonDelivery, unread, type JsonFile } from './signature-valid.js';
+import { exactNumbers, jsonDelivery, unread, type JsonSource } from './signature-valid.js';
 import type { StepBudget } from './safe-regex.js';
 
 export interface NonScalar {
@@ -57,11 +57,11 @@ export function jsonTable(parsed: unknown, budget?: StepBudget): Result<Table, s
   return ok({ columns, rows: parsed.length, cells });
 }
 
-export function toTable(text: string, mime: MimeType, budget?: StepBudget, file: JsonFile = 'delivery'): Result<Table, string> {
+export function toTable(text: string, mime: MimeType, budget?: StepBudget, source: JsonSource = 'delivery'): Result<Table, string> {
   if (mime === 'application/json') {
     chargeChars(budget, text.length);
     const parsed = exactNumbers(jsonDelivery(text));
-    return parsed.ok ? jsonTable(parsed.value, budget) : err(unread(parsed, 'deliverable is not valid JSON', file));
+    return parsed.ok ? jsonTable(parsed.value, budget) : err(unread(parsed, 'deliverable is not valid JSON', source));
   }
   const csv = parseCsv(text, budget);
   if (!csv.ok) return err(`CSV: ${csv.error}`);

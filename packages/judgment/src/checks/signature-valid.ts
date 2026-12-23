@@ -14,18 +14,21 @@ import {
 
 type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
-export type ParsedDelivery = { ok: true; value: unknown } | { ok: false; repeated?: true; tooLarge?: true };
-
-export type JsonFile = 'delivery' | 'reference file';
+const UNREADABLE = { repeated: 'repeats a key, so it has more than one reading', tooLarge: 'holds a number too large to read exactly' } as const;
+type Unreadable = { [K in keyof typeof UNREADABLE]?: true };
+export type ParsedDelivery = { ok: true; value: unknown } | ({ ok: false } & Unreadable);
+export type JsonSource = 'delivery' | 'reference file' | 'signed message';
 export interface Readings {
   json: () => ParsedDelivery;
   exact: () => ParsedDelivery;
 }
 
-export const REPEATED_KEY = 'the delivery repeats a key, so it has more than one reading';
-const numberTooLarge = (file: JsonFile) => `the ${file} holds a number too large to read exactly`;
-export const NUMBER_TOO_LARGE = numberTooLarge('delivery');
-export const unread = (parsed: { repeated?: true; tooLarge?: true }, otherwise: string, file: JsonFile = 'delivery'): string => (parsed.repeated ? REPEATED_KEY : parsed.tooLarge ? numberTooLarge(file) : otherwise);
+export function unread(parsed: Unreadable, otherwise: string, source: JsonSource = 'delivery'): string {
+  for (const reason of Object.keys(UNREADABLE) as (keyof typeof UNREADABLE)[]) if (parsed[reason]) return `the ${source} ${UNREADABLE[reason]}`;
+  return otherwise;
+}
+export const REPEATED_KEY = unread({ repeated: true }, '');
+export const NUMBER_TOO_LARGE = unread({ tooLarge: true }, '');
 
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
@@ -134,13 +137,11 @@ const fail = (detail: string): SignatureOutcome => ({ passed: false, detail });
 const readingsOf = (text: string): Readings => ({ json: () => jsonDelivery(text), exact: () => exactNumbers(jsonDelivery(text)) });
 
 function signedJson(message: Uint8Array): ParsedDelivery {
-  let value: unknown;
   try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
+    return exactNumbers(jsonDelivery(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message)));
   } catch {
     return { ok: false };
   }
-  return exactNumbers({ ok: true, value });
 }
 
 export function evaluateSignatureValid(check: SignatureCheck, delivered: string | Readings, budget: StepBudget): SignatureOutcome {
@@ -191,7 +192,7 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
 
   if (check.message.jsonEquals !== undefined) {
     const signed = signedJson(message);
-    if (!signed.ok) return fail(signed.tooLarge ? 'message: holds a number too large to read exactly' : 'message: not JSON');
+    if (!signed.ok) return fail(`message: ${signed.tooLarge ? UNREADABLE.tooLarge : unread(signed, 'not JSON', 'signed message')}`);
     const named = resolve(document, check.message.jsonEquals);
     if (!named || !jsonEqual(signed.value, named.value, budget)) return fail('message: differs from the value at jsonEquals');
   }

@@ -29,6 +29,7 @@ formal/check.sh broken/      # every deliberately broken variant: each must stil
 formal/check.sh live-        # the liveness configs of both profiles (tens of minutes: run it in the background)
 formal/check.sh phase-one/   # everything of the phase-one profile, liveness included; full/ likewise
 formal/check.sh reach/       # the reach witnesses alone
+formal/check.sh standing     # the seller's standing-offer contract (StandingSeller.tla): about 4 minutes
 ```
 
 The argument is a filter on the config's name. CI runs `safety` and `broken/` on every pull request, and
@@ -82,6 +83,74 @@ a step from the base's `Next`.
 | Operator | Relays signed messages or is bypassed (ADR-0005). It has no action that authors a message. |
 | Beacon | Fallback and escalation decisions need it (ADR-0018: no beacon fact, no decision). The primary does not. |
 | The escrow's hold (T-337) | `escrow[c]` is the hold in Commerce Payments' `AuthCaptureEscrow` (CPP). `cppExp[c]` says its `authorizationExpiry` has passed. From then on no capture succeeds, a void still does, and the payer alone, which is the payment address, may reclaim the hold on the escrow directly (`CppReclaim`, `cppRec[c]`). The rules contract's timeouts then close the deal and move no money. With ordered deadlines the expiry comes after every deadline a capture could meet. |
+
+## The seller's standing-offer contract
+
+`StandingSeller.tla` is a second, small model, for `contracts/src/HoldbackStandingSeller.sol` (ADR-0040): the
+contract that is a seller's address and answers the rules contract, through ERC-1271, whether the seller signed a
+digest. `Holdback.tla` treats a signature as "the named actor took the step"; this model opens that step for one
+seller contract. It has two templates (one for work done after funding, one with a standing delivery for a fixed
+file), two fills, the key's steps (sign a template, sign one digest directly, revoke, retire), the template's expiry,
+a fill whose `createdAt` is still ahead, and an abstract rules contract that funds a commitment ID once and lands one
+delivery when the seller contract says yes.
+
+**What the model is evidence of.** It shows that the guards, as the model writes them, are enough for the properties,
+in every order of the steps. It does not show that the Solidity has those guards: that link was made by reading (the
+table below) and by the forge tests. Three properties are true by construction and say nothing more than the
+definitions they restate; the table marks them.
+
+| Property | What it says | What kind of evidence |
+| --- | --- | --- |
+| `TakeNeedsAnOpenTemplate` | A deal funds without the key's own signature of its offer only while the key has signed its template, the template is not revoked or expired, the contract is not retired, and the fill's `createdAt` is not ahead. It covers every way of funding but the key path, so a blob of another kind that funded would be caught | Follows from the guards over every order of signing, revoking, retiring, expiry and funding |
+| `OnlyTheKeyGoesBeyondTheTemplate` | A deal funded on the key path, and any delivery but the standing one, carries the key's own signature of that digest; a standing delivery lands only on a take of a signed template that carries one | Follows from the guards over every order |
+| `FundedTakeKeepsItsDelivery` | Once a take of a file template has funded, the seller contract keeps approving its standing delivery, through revocation, retirement and expiry. It is about the approval only: the delivery itself lands only before `deliverBy`, and only if no other delivery landed first | Follows from the guards and from `OneWay` |
+| `OneWay` | A revocation, the retirement and a template's signature are never undone | Follows from the steps the model has; the contract has no step that would undo them [measured by reading: `revoked` and `retired` are only ever set to true, `:103`, `:112`] |
+| `BlobSignsOnlyItsOwn` | A take or a standing-delivery blob approves one digest only: the offer of its own take, or the standing delivery on its own take, under the rules deployment the template names, on this chain | **True by construction:** it restates the two approval definitions. Its broken variants fail in the first states |
+| `OnlyTheKeyWrites` | Only the key signs, revokes and retires | **True by construction:** each step's guard disables every sender but the key |
+| `FundsOnce` | The rules contract funds one commitment ID once, so a replayed take lands nothing | **True by construction, and an assumption about the rules contract:** it is the guard of the model's `Fund` step (`HoldbackRules.sol:162`) |
+
+**Model to code** (`S` is `HoldbackStandingSeller.sol`, `R` is `HoldbackRules.sol`, both on `main`):
+
+| In the model | In the code |
+| --- | --- |
+| `KeyApproves`: the key's own signature of the digest | `S:78-80` |
+| `TakeApproves`: the take blob | `S:84-87` (not retired, not revoked, not expired, not dated ahead) and `S:91-94` (the key signed the template; the digest is the offer of this take under the named rules deployment) |
+| `StandingApproves`: the standing-delivery blob | `S:88` (the template carries a delivery) and `S:91-94` |
+| `Revoke` | `S:100-106` |
+| `Retire` | `S:109-115` |
+| `Fund` | `R:162` (stage None) and `R:190` (the seller's signature of the offer) |
+| `Deliver` | `R:540-550` (`_acceptDelivery`) |
+
+`broken/standing/` plants 26 faults: one for each guard of the two blob approvals, each of the key's four steps taken
+by someone else, each way of undoing a write, and a second funding. Each must fail. Two guards have no planted fault:
+that a delivery needs a funded deal, and that a deal takes one delivery. They are the rules contract's, and
+`Holdback.tla` covers them.
+`standing/reach/` has seven witnesses, among them a standing delivery that lands after the contract is retired and
+after its template is revoked.
+
+**What the model leaves out** [inferred unless a test is named]:
+
+- **The bytes.** A blob's encoding and its decoding; a blob that does not decode; the template's fields one by one (the
+  model takes "the take's terms are the template's" as given, and `contracts/test/unit/StandingOfferVectors.t.sol`
+  checks it); the refusals `PaysThisContract`, `TooManyDeliveries` and `Unrepresentable`.
+- **Key signatures that last.** The model's key holds one directly signed digest at a time and withdraws it when it
+  signs another. In the contract every signature the key ever made stays valid, and neither `revoke` nor `retire`
+  touches the key path.
+- **Replay across contracts and chains.** A template replayed to another seller contract of the same key, or to the
+  same address on another chain; a signed `Revoke` or `Retire` replayed or relayed late. The tests cover them
+  (`contracts/test/attack/StandingSeller.t.sol`, `test_attack_templateReplayedToAnotherContract`).
+- **Other deployments and chains in the steps.** The digests of another rules deployment or chain are checked on the
+  approval function only (`BlobSignsOnlyItsOwn`): no step of the model asks for them.
+- **Limits a template does not have.** One template takes any number of buyers, with no cap on takes that are open at
+  once. A buyer can date a take back by up to the offer window. Anyone who holds a take's fill can fund it, and anyone
+  can land the standing delivery, also ahead of a delivery the key signed for that take.
+- **Reentrancy.** Every step is atomic. The contract makes only static calls to itself [measured by reading].
+- **A chain-ID change under a deployed contract, and code at the key's address.**
+- **The next contracts' additions:** the release rule, and a return for cure of a standing delivery.
+
+```
+formal/check.sh standing     # the safety config, the 26 broken variants and the 7 witnesses (about 4 minutes)
+```
 
 ## Not modelled
 
