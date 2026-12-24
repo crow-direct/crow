@@ -192,12 +192,12 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect(second.signature).not.toBe(first.signature);
   }, 300_000);
 
-  it('a delivery made after the restore point: the deal waits until the seller posts the same delivery and the same ciphertext again, then it is paid', async () => {
+  it('a delivery made after the restore point: the deal waits until the seller posts the same delivery again; its file is gone, so the judge returns it, and a new delivery is paid', async () => {
     const x = await offered();
     await fund(x);
     const point = await storage.at();
     await demo.pause();
-    const { signed, ciphertext } = await deliver(x);
+    const { signed } = await deliver(x);
     const sent = await sends();
 
     await restore(point);
@@ -206,11 +206,11 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect((await checked(x.id)).finding).toBe('behind');
 
     expect((await post(signed.path, signed.body)).status).toBe(200);
-    for (let i = 0; i < 50 && !(await notices(x.id)).includes('ciphertext_missing'); i++) await sleep(200);
-    expect(await notices(x.id)).toMatch(/uploading the ciphertext the delivery names/);
-    expect(await upload(ciphertext)).toBe(200);
+    await untilBoth(x.buyer, x.id, ['Held'], 60_000);
+    expect(await notices(x.id)).toMatch(/returned the delivery for cure/);
+    await deliver(x);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
-    expect(await sends()).toBe(sent + 1);
+    expect(await sends()).toBe(sent + 3);
     expect(await x.buyer.openDelivery(x.id)).toBe(CSV);
     expect((await checked(x.id)).finding).toBe('ok');
   }, 300_000);
@@ -274,23 +274,22 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect((await storage.list({ prefix: 'lane:' })).size).toBe(0);
   }, 300_000);
 
-  it('a reject held at the restore point: the judge judges the same attempt again and signs a second record', async () => {
+  it('a return for cure after the restore point: the sync follows the contract, and the judge does not judge the attempt again', async () => {
     const x = await offered({ judgeWithinSec: 1800 }, true);
     await fund(x);
     await demo.pause();
     await deliver(x, BAD);
     const point = await storage.at();
     await demo.deploy(async () => world);
-    const first = await judgment(x.id);
-    expect(first.aggregate.decision).toBe('reject');
-    expect(await stage(x.id)).toBe('Delivered');
-    await sleep(1100);
+    expect((await judgment(x.id)).aggregate.decision).toBe('cure');
+    await untilBoth(x.buyer, x.id, ['Held'], 60_000);
+    const sent = await sends();
 
     await restore(point);
-    const second = await judgment(x.id);
-    expect([second.attempt, second.role]).toEqual([first.attempt, first.role]);
-    expect(second.recordHash).not.toBe(first.recordHash);
-    expect(await stage(x.id)).toBe('Delivered');
+    await untilBoth(x.buyer, x.id, ['Held'], 60_000);
+    await sleep(5000);
+    expect(await records(x.id)).toEqual([]);
+    expect([await stage(x.id), await sends()]).toEqual(['Held', sent]);
   }, 300_000);
 
   it('event numbers are used again: the same number names another event after the restore', async () => {
@@ -453,7 +452,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect((await alerts()).join(' ')).not.toContain(x.id);
   }, 300_000);
 
-  it('rule 2, through the recovery path: a reject judged before the restore is not judged again, and keeps its one record', async () => {
+  it('rule 2, through the recovery path: a return for cure judged before the restore is not judged again, and keeps its one record', async () => {
     const x = await offered({ judgeWithinSec: 1800 }, true);
     await fund(x);
     await demo.pause();
@@ -461,13 +460,14 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     const point = await storage.at();
     await demo.deploy(async () => world);
     const first = await judgment(x.id);
-    expect(first.aggregate.decision).toBe('reject');
-    await sleep(1100);
+    expect(first.aggregate.decision).toBe('cure');
+    await untilBoth(x.buyer, x.id, ['Held'], 60_000);
+    const sent = await sends();
 
     await throughRecovery(point);
     await sleep(5000);
     expect((await records(x.id)).map((r) => r.recordHash)).toEqual([first.recordHash]);
-    expect(await stage(x.id)).toBe('Delivered');
+    expect([await stage(x.id), await sends()]).toEqual(['Held', sent]);
   }, 300_000);
 
   it('rule 3, through the recovery path: a signed deletion stays; the terms are never readable again and the same record is served', async () => {
