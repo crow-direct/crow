@@ -25,6 +25,7 @@ import {
 import { ADDRESSES } from './e2e-scenarios-addresses.ts';
 import { DIRECT } from './e2e-scenarios-direct.ts';
 import { ESCALATION } from './e2e-scenarios-escalation.ts';
+import { RETURNS } from './e2e-scenarios-returns.ts';
 import { SILENT } from './e2e-scenarios-silent.ts';
 
 export type { Scenario } from './e2e-scenario-kit.ts';
@@ -236,7 +237,7 @@ function registry(...lists: Scenario[][]): Scenario[] {
   return all.sort(order);
 }
 
-export const SCENARIOS: Scenario[] = registry(BUILT, SILENT, ESCALATION, DIRECT, ADDRESSES);
+export const SCENARIOS: Scenario[] = registry(BUILT, SILENT, ESCALATION, DIRECT, ADDRESSES, RETURNS);
 
 export function pick(ids: readonly string[]): Scenario[] {
   if (ids.includes('all')) return SCENARIOS;
