@@ -101,6 +101,10 @@ describe('summaries', () => {
     expect(s.routes['POST /v1/commitments/{commitmentId}/agree']).toMatchObject({ serverErrors: 1, problems: { internal: 1 } });
     expect(s.throttled).toEqual({ read: 1, write: 0, faucet: 1 });
     expect(s.conversion['offer']).toEqual({ prepared: 3, submitted: 2 });
+    expect('taggedRequests' in s).toBe(false);
+    const withGame = summarize([...[1, 2, 3].map(() => post('/v1/prepare/offer')), post('/v1/commitments'), { ...post('/v1/prepare/offer'), tag: 'gameplay' }, { ...post('/v1/commitments'), tag: 'gameplay' }, { ...line({}), tag: 'gameplay' }]);
+    expect(withGame.conversion['offer']).toEqual({ prepared: 3, submitted: 1 });
+    expect([withGame.requests, withGame.taggedRequests, withGame.routes['POST /v1/commitments']!.requests]).toEqual([7, 3, 2]);
   });
 
   it('deals from settlement events: stages, time per stage, outcomes, and signers as counts only', () => {
@@ -141,6 +145,19 @@ describe('summaries', () => {
     expect(f.outcomes).toMatchObject({ released: 2, expired: 1, refunded: 0, reclaimed: 0 });
     expect(f.signers).toEqual({ active: 5, fresh: 4, firstDealCompleted: 3 });
     expect(JSON.stringify(f)).not.toMatch(/0x/);
+    expect('taggedDeals' in f).toBe(false);
+
+    const apart = dealFacts(events, (id) => views[id], { from: day, to: day + 86_400_000 }, (id) => id === 'D' || id === 'C');
+    expect(apart.deals).toEqual({
+      offered: { deals: 2, medianSecFromPrevious: null },
+      funded: { deals: 1, medianSecFromPrevious: 60 },
+      delivered: { deals: 1, medianSecFromPrevious: 60 },
+      decided: { deals: 1, medianSecFromPrevious: 60 },
+      final: { deals: 1, medianSecFromPrevious: 120 },
+    });
+    expect(apart.outcomes).toMatchObject({ released: 1, expired: 1 });
+    expect(apart.signers).toEqual({ active: 3, fresh: 3, firstDealCompleted: 2 });
+    expect(apart.taggedDeals).toEqual({ offered: 1 });
   });
 
   it('writes an hour line when the hour ends and a day line when the day ends, also across a cold start', async () => {

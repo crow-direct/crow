@@ -1,0 +1,70 @@
+/* the home page's sky (site/home-scene.js): one picture runs behind the whole page. It scrolls at two thirds of the page's speed, so the words pass over it; it is cut short by the distance it falls behind, so the night still meets the last words at the end. The horizon falls between the first
+   screen and the last words, so those stand in the night. Code drifts behind the clouds */
+.home { --hero: clamp(540px, 100svh - 82px, 920px); overflow-x: clip; background: var(--night); }
+html:has(.home) { background: var(--night); }
+.home::before { content: ""; position: absolute; inset: 0 0 var(--sky-cut, 0px); translate: 0 var(--sky-y, 0px); transform-origin: 46% 100%; will-change: transform; scale: 1.04; animation: breath 23s ease-in-out infinite alternate, drift 71s ease-in-out infinite alternate; z-index: 0; pointer-events: none; background: linear-gradient(transparent 42%, color-mix(in srgb, var(--night) 52%, transparent) 56%, color-mix(in srgb, var(--night) 68%, transparent) 64%, var(--night) 82%), url(/img/sky-desk.webp) 0 0 / 100% 80% no-repeat, linear-gradient(var(--sky-high), var(--sky-mid) 40%, var(--sky-low) 58%, var(--night) 80%); }
+.codes { position: fixed; left: 0; top: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .9s ease; } .codes.ready { opacity: 1; }
+.codes-type { position: absolute; visibility: hidden; font: 400 calc(var(--size-small) * 2 / 3)/16px var(--mono); }
+.lens { position: absolute; }
+
+/* the header: clear glass with a bright rim. In Chrome it bends the page under it; elsewhere it blurs */
+.home .ck-bar { height: 57px; border-bottom: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.home .ck-bar-in { --glint: 115deg; position: relative; isolation: isolate; max-width: 1232px; width: calc(100% - 20px); margin: 10px auto 0; padding: 8px 8px 8px 20px; pointer-events: auto; transition: color .35s ease; }
+.home .ck-bar-in::before, .home .ck-bar-in::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: var(--radius-box); corner-shape: squircle; opacity: 0; pointer-events: none; }
+.home .ck-bar-in::before { background: linear-gradient(180deg, color-mix(in srgb, var(--on-photo) 20%, transparent), color-mix(in srgb, var(--on-photo) 3%, transparent) 55%, color-mix(in srgb, var(--on-photo) 12%, transparent)); -webkit-backdrop-filter: blur(9px) saturate(125%); backdrop-filter: blur(9px) saturate(125%); box-shadow: inset 0 0 14px color-mix(in srgb, var(--on-photo) 28%, transparent), inset 0 1px 1px color-mix(in srgb, var(--on-photo) 50%, transparent), 0 12px 32px -14px color-mix(in srgb, var(--ink) 40%, transparent), 0 2px 6px -2px color-mix(in srgb, var(--ink) 16%, transparent); transition: opacity .35s ease, background-color .35s ease; }
+.home .ck-bar-in::after { padding: 1.25px; background: linear-gradient(var(--glint), color-mix(in srgb, var(--on-photo) 95%, transparent), color-mix(in srgb, var(--on-photo) 12%, transparent) 28%, color-mix(in srgb, var(--on-photo) 6%, transparent) 68%, color-mix(in srgb, var(--on-photo) 80%, transparent)); -webkit-mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0); mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0); transition: opacity .35s ease; }
+.home.liquid .ck-bar-in::before { -webkit-backdrop-filter: var(--lens); backdrop-filter: var(--lens); }
+.home.moved .ck-bar-in::before, .home.moved .ck-bar-in::after { opacity: 1; }
+.home.dusk .ck-bar-in::before { background: linear-gradient(180deg, color-mix(in srgb, var(--on-photo) 10%, transparent), transparent 55%, color-mix(in srgb, var(--on-photo) 5%, transparent)), color-mix(in srgb, var(--night) 40%, transparent); box-shadow: inset 0 0 14px color-mix(in srgb, var(--frost) 14%, transparent), inset 0 1px 1px color-mix(in srgb, var(--on-photo) 22%, transparent), 0 14px 36px -14px color-mix(in srgb, var(--hood) 55%, transparent); } .home.dusk .ck-bar-in::after { opacity: .7; }
+.home .ck-bar .ck-btn { border-radius: calc(var(--radius-box) - 8px); corner-shape: squircle; }
+.home .ck-nav { color: var(--ink); } .home.dusk .ck-bar .ck-brand, .home.dusk .ck-bar .ck-nav { color: var(--on-photo); } .home.dusk .ck-bar .ck-btn { --ck-fill: var(--on-photo); color: var(--ink); }
+.home .live::after { content: ""; position: absolute; inset: calc(50% - 22px) -4px auto; height: 44px; } .home.dusk .live { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); }
+
+/* the first screen */
+.home .hero .ck-field { border-color: transparent; background: var(--page); box-shadow: 0 10px 34px -12px color-mix(in srgb, var(--ink) 35%, transparent); } .home .hero .ck-field:focus { border-color: var(--ink); box-shadow: 0 0 0 3px var(--focus-glow), 0 10px 34px -12px color-mix(in srgb, var(--ink) 35%, transparent); } .home .hero .ck-field[aria-invalid=true] { border-color: var(--warn); }
+
+
+/* the last words, the footer under them, and the crow of digits flying behind the name, which the page cuts off */
+.sky { padding: 170px 0 84px; text-align: center; }
+.close-title { color: var(--on-photo); font-size: clamp(36px, 4.4vw, 60px); line-height: 1.06; letter-spacing: var(--track-display); text-wrap: balance; }
+.close-note { margin-top: var(--space-5); font-size: var(--size-small); line-height: 1.5; letter-spacing: var(--track-small); }
+.close-note a { display: inline-flex; align-items: center; min-height: 32px; color: color-mix(in srgb, var(--on-photo) 94%, transparent); text-decoration: none; } .close-note a:hover { color: var(--on-photo); } .close-note a:active { opacity: .6; } .close-note a:focus-visible { outline-color: var(--on-photo); }
+.home .ck-foot { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; margin-top: 0; padding-top: 0; padding-bottom: 0; } .home .ck-foot::before { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); top: 0; height: 1px; background: color-mix(in srgb, var(--on-photo) 16%, transparent); }
+.home .ck-foot-row, .home .ck-foot-bar { justify-content: center; width: 100%; margin: 0; text-align: center; } .home .ck-foot-row { padding-top: 24px; border-top: 0; } .home .ck-foot-bar { padding-top: 10px; } .home .ck-foot-row > .ck-brand { display: none; } .home .ck-foot-nav { justify-content: center; margin-left: 0; }
+.home .ck-foot, .home .ck-foot-nav > a, .home .ck-foot-bar { color: color-mix(in srgb, var(--on-photo) 94%, transparent); text-shadow: 0 0 3px color-mix(in srgb, var(--night) 90%, transparent), 0 0 10px color-mix(in srgb, var(--night) 85%, transparent), 0 0 20px color-mix(in srgb, var(--night) 70%, transparent); } .home .ck-foot-bar span { text-shadow: 0 0 2px var(--night), 0 0 4px var(--night), 0 0 7px var(--night), 0 0 14px color-mix(in srgb, var(--night) 90%, transparent); }
+@media (hover: hover) { .home .ck-foot-nav > a:hover { color: var(--on-photo); } }
+.home .ck-foot a:focus-visible, .home.dusk .ck-bar a:focus-visible { outline-color: var(--on-photo); }
+.ghost { --w: 100vw; --up: 300px; position: relative; z-index: 0; width: 100%; height: calc(clamp(290px, 28.6vw, 560px) + var(--up)); margin-top: calc(var(--up) * -1); overflow: hidden; pointer-events: none; }
+.ghost i { position: absolute; z-index: 2; left: 1.1vw; right: 1.1vw; top: calc(var(--up) + var(--w) * .1); aspect-ratio: 2030 / 708; background: linear-gradient(180deg, color-mix(in srgb, var(--line) 76%, transparent), color-mix(in srgb, var(--groove) 60%, transparent) 60%); -webkit-mask: url(/crow-word.svg) center / 100% 100% no-repeat; mask: url(/crow-word.svg) center / 100% 100% no-repeat; }
+.ghost .digits, .ghost .ember { position: absolute; left: calc(50% - var(--w) * .525); top: calc(var(--up) - var(--w) * .212); width: calc(var(--w) * 1.04); max-width: none; height: auto; will-change: transform; }
+.ghost .digits { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--on-photo) 42%, transparent)) drop-shadow(0 0 44px color-mix(in srgb, var(--on-photo) 26%, transparent)); }
+.ghost:not(.near) .ember, .alive .ember { display: none; } .alive img.digits { visibility: hidden; } .ghost .flying { filter: none; }
+.ghost .ember { aspect-ratio: 2800 / 2028; -webkit-mask: url(/img/crow-digits.webp) center / 100% 100% no-repeat; mask: url(/img/crow-digits.webp) center / 100% 100% no-repeat; }
+.ember::before { content: ""; position: absolute; left: 37%; top: 23%; width: 33%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--first-light), color-mix(in srgb, var(--first-light) 62%, transparent) 48%, transparent); animation: breathe 7s ease-in-out infinite alternate; } @keyframes breathe { from { opacity: .72; transform: scale(.93); } to { opacity: 1; transform: scale(1.04); } }
+
+@media (max-width: 700px) {
+  .home::before { background: linear-gradient(transparent 42%, color-mix(in srgb, var(--night) 52%, transparent) 56%, color-mix(in srgb, var(--night) 68%, transparent) 64%, var(--night) 82%), url(/img/sky-phone.webp) 0 0 / 100% 80% no-repeat, linear-gradient(var(--sky-high), var(--sky-mid) 40%, var(--sky-low) 58%, var(--night) 80%); } .home .ck-bar-in { padding: 8px 10px; }
+  .sky { padding: 200px 0 72px; } .home .ck-foot-row { padding-top: 18px; } .close-note a { min-height: 44px; }
+  .ghost { --up: 200px; height: calc(70vw + var(--up)); } .ghost i { top: calc(var(--up) + 41vw); } .ghost .digits, .ghost .ember { left: -30vw; top: calc(var(--up) - 37vw); width: 158vw; }
+  .ghost .ember { -webkit-mask-image: url(/img/crow-digits-small.webp); mask-image: url(/img/crow-digits-small.webp); }
+}
+/* the light in the demo label: blue marks a demo, not a live service. It breathes while both operators answer, is grey until then, and turns to the warning colour when one says it is down */
+.light { position: relative; width: 7px; height: 7px; flex: none; margin: 0 6px; border-radius: 50%; background: var(--ink-3); transition: background-color 400ms ease; } .home.dusk .light { background: color-mix(in srgb, var(--on-photo) 60%, transparent); }
+.lit .light { background: var(--live); } .home.dusk .lit .light { background: var(--live-night); }
+.down .light { background: var(--warn); } .home.dusk .down .light { background: color-mix(in srgb, var(--warn) 55%, var(--on-photo)); }
+.lit .light::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: ring 3.6s ease-out infinite; }
+@keyframes ring { 0% { transform: scale(1); opacity: .5; } 65%, 100% { transform: scale(2.6); opacity: 0; } }
+/* status, docs and mail: three frosted squares at the right */
+.home .ck-bar-in { padding-right: 10px; }
+.home .ck-bar .live { order: 1; } .home .ck-bar .ck-nav { order: 2; } .home .ck-bar .ck-btn { order: 3; }
+.home .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--on-photo) 55%, transparent); border-color: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); }
+.home.dusk .ck-bar .ck-bar-in .ck-fold { --ck-fill: color-mix(in srgb, var(--night) 55%, transparent); border-color: color-mix(in srgb, var(--on-photo) 34%, transparent); color: var(--on-photo); }
+@media (hover: hover) and (pointer: fine) { .home .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--on-photo) 85%, transparent); } .home.dusk .ck-bar .ck-bar-in .ck-fold:hover { --ck-fill: color-mix(in srgb, var(--night) 85%, transparent); } }
+.home .ck-bar .ck-bar-in .ck-fold:active { --ck-fill: var(--on-photo); } .home.dusk .ck-bar .ck-bar-in .ck-fold:active { --ck-fill: var(--night); }
+@media (max-width: 367px) { .home .ck-bar .ck-word { display: none; } }
+@media (max-width: 480px) { .home .ck-foot-nav { column-gap: 13px; } .home .ck-foot-nav > a { font-size: 13.5px; } }
+@media (max-width: 367px) { .home .ck-foot-nav { max-width: 230px; } }
+/* the clouds breathe and drift, like a sky watched from the ground: they swell by a twentieth and settle in 23 seconds each way, and wander sideways and back over 71. The two never line up, so the sky does not repeat. It grows from the foot, so the night stays under the last words; it starts a little large, so its edges never show */
+@keyframes breath { from { scale: 1.04; } 45% { scale: 1.07 1.065; } to { scale: 1.09 1.08; } }
+@keyframes drift { from { transform: translate3d(-1.4%, 0, 0); } 50% { transform: translate3d(.4%, -.6%, 0); } to { transform: translate3d(1.4%, 0, 0); } }
+@media (prefers-reduced-motion: reduce) { .home::before { animation: none; will-change: auto; } .ember::before { animation: none; } .lit .light::after { display: none; } }

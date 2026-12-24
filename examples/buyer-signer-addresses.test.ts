@@ -9,6 +9,7 @@ import { MemoryStorage, PublicWorld } from '@holdback/demo-cloud';
 import nacl from 'tweetnacl';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { wordsIn } from './answers.ts';
 import { Agent } from './agent.ts';
 import { loadKeys, makeKeys, sellerOf } from './buyer-signer.ts';
 import { serveTwoOrigins, type TwoOrigins } from './two-origins.ts';
@@ -174,11 +175,12 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
     }
   });
 
-  it('refuses an offer in another token than the settlement layer holds, naming both', async () => {
+  it('refuses an offer in another token than the settlement layer holds, naming the field', async () => {
     seller.set({ price: { token: 'XUSD', amount: '25000000' } });
     const signer = await makeKeys(store(), { operators: demo.urls, log: () => {} });
     const e = await refusal(signer.quote(seller.quoteUrl, 'rows'));
-    expect(e!.message).toMatch(/quote route answered 502: .*XUSD/);
+    expect(e!.message).toBe("the seller's quote route answered 502");
+    expect(wordsIn(e)).toMatch(/ sent these words, which nobody has checked: "POST \/v1\/commitments: invalid_terms: .*\(the field price\.token\)"/);
   });
 
   it('a deal whose payout address differs from the seller\'s signing key releases to the payout address; the signing key receives nothing, and the deal record shows who was paid', async () => {

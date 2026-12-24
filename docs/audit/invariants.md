@@ -13,6 +13,13 @@ Labels: **measured** (read from the named file at the frozen commit, or produced
 - `invariant_rejectGrace` alone at 2,000 runs of depth 200: passed, 400,000 calls [measured].
 - The formal checks and the symbolic tests: [`formal.md`](formal.md).
 
+**Recorded runs on `main`** (the review of 2026-12-22, at `e562f1c4`, whose `contracts/src` holds the tag's five files unchanged and the seller contract):
+- `FOUNDRY_FUZZ_SEED=<seed> forge test --match-path 'test/invariant/RulesInvariants.t.sol'` with the seeds `0x1414`, `0x1415`, `0x1416` and `0x1417`: 11 of 11 invariants passed on each. One seed is 256 runs and 25,600 calls per invariant, so the four are 102,400 calls per invariant; about 86% of the calls revert, as before [measured].
+- The suite pins its runs and depth in the test file. Neither `FOUNDRY_INVARIANT_RUNS` nor another Foundry profile changes them [measured: both were tried and the suite still reported 256 runs]. A deeper campaign is more seeds, or an edit of the file.
+- The fuzz suites (`test/fuzz/*`) with the fuzz runs set to 10,000 (`FOUNDRY_FUZZ_RUNS=10000`) and the seed `0x1414`: 17 tests passed, the 11 fuzz tests with 10,000 runs each [measured].
+- `formal/check.sh`, every config of both models, `Holdback.tla` and the new `StandingSeller.tla`: 137 of 137 met expectations on 2026-12-22, the 16 liveness configs included; the seller model gained ten broken variants the next day and its 34 configs met expectations again [measured; [`formal.md`](formal.md)].
+- Halmos on `contracts/symbolic/`: 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks timed out: the search of every path finished with no counterexample, and the solver did not settle every query within 120 s each [measured; [`formal.md`](formal.md)].
+
 ## The invariant suite
 
 `contracts/test/invariant/RulesInvariants.t.sol` drives `contracts/test/handlers/RulesHandler.sol`. The campaign targets the handler's offer, funding, delivery, decisions (the primary's and the fallback's, and an escalation's), early accept, settlement, reclaim, fallback trigger and default. It also targets the buyer's own reclaim on the escrow, calls to the escrow's guarded functions from strangers, and time warps that land on, one second before or one second after each deadline. It runs seven actors (buyer, seller, three adjudicators, an operator and an unrelated address), at most `MAX_DEALS` commitments over two tokens, with fuzzed price, fee, adjudicator roles (one address may hold two) and timing: strictly ordered, or out of order in one offer in 32, which funding refuses. In one deal in four the money addresses are apart from the signing addresses. Each invariant runs 256 runs of depth 100 [measured: `setUp` and the `forge-config` lines of `RulesInvariants.t.sol`; the NatSpec of `RulesHandler`].
@@ -135,6 +142,28 @@ An auditor comparing the phase-one profile with the contract will find these [do
 | Makes the offer, the acceptance and the agreement three steps | Checks all three in one call (`agreeAndFund`) |
 
 The appeal fee, default compensation from bonds and bond coverage are in none of the model, the phase-one contracts and SimChain (crow-spec ADR-0072, D133).
+
+## The seller's standing-offer contract
+
+`HoldbackStandingSeller` holds no deal state and no money: its properties are about what it takes its key to have signed. `formal/StandingSeller.tla` states them for a model, and the tests check the bytes. The model's result is in [`formal.md`](formal.md): every property holds for two templates and two fills, 26 planted faults each fail, and 7 witnesses are reached [measured: `formal/check.sh standing`, 2026-12-23, 34 of 34 configs]. The model shows that its guards are enough; that the contract has them is what the tests in the table show. `BlobSignsOnlyItsOwn`, `OnlyTheKeyWrites` and `FundsOnce` are true by construction in the model.
+
+| Property, in plain words | Model property | Tests (`contracts/test/`) |
+| --- | --- | --- |
+| A take or a standing-delivery blob approves one digest only: its own take's offer, or the standing delivery on its own take, under the rules deployment the template names, on this chain | `BlobSignsOnlyItsOwn` | `unit/StandingSeller.t.sol`: `test_isValidSignature_onlyTheDigest`, `test_rulesDigest_isTheRulesContractsOwn`; `attack/StandingSeller.t.sol`: `test_attack_takeUnderAnotherDeployment`, `test_attack_templateNamesAHostileRulesAddress`, `test_attack_standingDeliveryOtherFile`, `test_attack_standingDeliveryCrossesTemplates`, `test_attack_templateReplayedToAnotherContract`; `attack/ReviewStandingSeller.t.sol` |
+| A take funds only while the key has signed its template, the template is not revoked or expired, the contract is not retired, and the take is not dated ahead | `TakeNeedsAnOpenTemplate` | `unit/StandingSeller.t.sol`: `test_template_expiresAt`, `test_templateSignedByAnotherKey_refused`, `test_revokedTemplate_noNewTake_fundedDealStillDelivers`, `test_retire_byKey_relayed_andRefusedForOthers`; `attack/StandingSeller.t.sol`: `test_attack_takeDatedAhead`, `test_attack_revokedTemplateVariant` |
+| The take's terms are the template's, but for the buyer's five fields and the deadlines counted from `createdAt` | taken as given by the model | `unit/StandingSeller.t.sol`: `test_termsOf_fillsTheTemplate`; `attack/StandingSeller.t.sol`: `test_attack_takeChangesAFixedField`, `test_attack_takeBackdated`, `test_attack_takeOffsetsOverflow`; `unit/StandingOfferVectors.t.sol`: `test_takeTerms_matchCore`, `test_templateHash_and_digest_matchCore` (the same hashes as `packages/core`) |
+| Anything the seller is taken to have signed beyond a template carries the key's own signature of that digest | `OnlyTheKeyGoesBeyondTheTemplate` | `unit/StandingSeller.t.sol`: `test_workOffer_keyDeliversPerBuyer`, `test_keyPath_mutualSettlementForATake`, `test_keyWithCode_stillAnswersByEcdsa` |
+| A funded take of a file template keeps the seller contract's approval of its standing delivery, through revocation, retirement and expiry | `FundedTakeKeepsItsDelivery` | `unit/StandingSeller.t.sol`: `test_twoTakes_oneStandingDelivery_bothPaid`, `test_revokedTemplate_noNewTake_fundedDealStillDelivers`, `test_retire_fundedDealsStillSettle`; `attack/StandingSeller.t.sol`: `test_attack_standingDeliveryFromRevokedTemplate`. It ends at `deliverBy`, like every delivery, and at a change of chain ID ([`known-issues.md`](known-issues.md), SIG-2) |
+| Only the key revokes and retires, and neither is undone | `OnlyTheKeyWrites`, `OneWay` | `unit/StandingSeller.t.sol`: `test_revoke_byKey_direct`, `test_revoke_relayedWithKeySignature_onceOnly`, `test_revoke_withoutKeySignature_refused`. Code at the key's address is the exception the model leaves out ([`known-issues.md`](known-issues.md), STD-4) |
+| A replayed take funds nothing | `FundsOnce` (the rules contract's stage check) | `attack/StandingSeller.t.sol`: `test_attack_takeReplayed` |
+| No owner, pause, upgrade or way for the deployer back in | not in the model | `fuzz/StandingSellerNoAdmin.fuzz.t.sol`: `test_abi_isTheReviewedAllowlist`, `test_bytecode_noSelfdestruct_callcode_delegatecall`, `testFuzz_unknownSelector_reverts`, `testFuzz_etherRefused`; `attack/StandingSeller.t.sol`: `test_attack_deployerKeepsABackDoor`, `unit/StandingSeller.t.sol`: `test_anyPayerDeploysTheSameAddress` |
+| A malformed blob never reads as a yes | not in the model | `attack/StandingSeller.t.sol`: `testFuzz_attack_standingBlobMalformed` and its three siblings |
+
+The model is small on purpose. What it leaves out is in `formal/README.md`, "The seller's standing-offer contract".
+
+## Symbolic tests
+
+`contracts/symbolic/` holds tests that Halmos runs on symbolic inputs: one deal from any stored state, one call with any arguments. They restate five of this page's properties for every input at once: a closed deal takes no call; every call that touches the escrow closes the deal; every payment named is the terms'; a timeout and the step it ends never land at one block time; and the payment's amount and expiry are exact sums. [`formal.md`](formal.md) gives each check's result and what it assumes. They complement the campaign above, which runs random sequences against the real escrow, and do not replace it.
 
 ## Other property tests
 

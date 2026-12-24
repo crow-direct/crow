@@ -1,19 +1,23 @@
 import { err, ok, type MimeType, type Result } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
-import { countHidden, decodeJsonEscapes, type HiddenCounts } from '../hidden.js';
+import { decodeJsonEscapes, type HiddenCounts } from '../hidden.js';
 import { JUDGED_MAX_PLAINTEXT_BYTES } from '../intake.js';
 import { hasUnexplainedTagChars } from '../normalize.js';
 import type { JudgmentCheck } from '../terms.js';
 import type { UntrustedData } from '../untrusted.js';
 import { chargeChars, codePoints, MAX_CANONICAL_DEPTH, SET_UNITS, TooDeep } from './cost.js';
+import { countHiddenCharacters } from './hidden-count.js';
 import { isIso8601 } from './iso8601.js';
 import { compileJsonSchema, type Validator } from './json-schema.js';
 import { BudgetExhausted, compileSafeRegex, countsAsMatch, MAX_SUBJECT_CHARS, StepBudget, SubjectTooLong, type SafeRegex } from './safe-regex.js';
-import { evaluateSignatureValid, validateSignatureCheck, type ParsedDelivery } from './signature-valid.js';
+import { evaluateSignatureValid, exactNumbers, jsonDelivery, NUMBER_TOO_LARGE, unread, validateSignatureCheck, type ParsedDelivery } from './signature-valid.js';
 import { evaluateEqualLengths, validateEqualLengths } from './equal-lengths.js';
 import { evaluateMonotonicColumn, validateMonotonicColumn } from './monotonic-column.js';
+import { evaluateFilesPresent, validateFilesPresent, type FilesResult } from '../files.js';
 import { evaluatePassesThrough, validatePassesThrough } from './passes-through.js';
 import { cellAt, cellText, isNonScalar, jsonTable, toTable, type Cell, type Table } from './table.js';
+
+export { countHiddenCharacters } from './hidden-count.js';
 
 export type CheckType = JudgmentCheck['type'];
 
@@ -28,6 +32,7 @@ export interface CheckInput {
   data: UntrustedData;
   mime: MimeType;
   references?: ReadonlyMap<string, Uint8Array>;
+  files?: ReadonlyMap<string, FilesResult>;
 }
 
 export interface CheckRun {
@@ -49,8 +54,11 @@ const REGISTRY = {
   passes_through: true,
   monotonic_column: true,
   equal_lengths: true,
+  files_present: true,
 } as const satisfies Record<CheckType, true>;
 export const CHECK_TYPES: ReadonlySet<CheckType> = new Set(Object.keys(REGISTRY) as CheckType[]);
+
+const COMPARES_NUMBERS: ReadonlySet<CheckType> = new Set(['unique_key', 'regex_match_rate_min', 'reference_row_match_min']);
 
 export const CHECK_BUDGET = 50_000_000;
 const ISO_CELL_UNITS = 2;
@@ -139,6 +147,8 @@ function prepare(check: JudgmentCheck): Prepared {
       return reason(validateMonotonicColumn(check));
     case 'equal_lengths':
       return reason(validateEqualLengths(check));
+    case 'files_present':
+      return reason(validateFilesPresent(check));
     default:
       return {};
   }
@@ -148,19 +158,24 @@ export function validateCheck(check: JudgmentCheck): string | undefined {
   return prepare(check).error;
 }
 
-type Indexed = Table & { index: Map<string, number> };
+type Indexed = Table & { index: Map<string, number>; repeated: Set<string> };
 
 function indexed(t: Table, budget: StepBudget): Indexed {
   const index = new Map<string, number>();
+  const repeated = new Set<string>();
   for (const [i, c] of t.columns.entries()) {
     budget.spend(1);
-    if (!index.has(c)) index.set(c, i);
+    if (index.has(c)) repeated.add(c);
+    else index.set(c, i);
   }
-  return { ...t, index };
+  return { ...t, index, repeated };
 }
+
+const twice = (name: string) => `column ${name} appears more than once`;
 
 function column(t: Indexed, name: string, budget: StepBudget): number | string {
   budget.spend(1);
+  if (t.repeated.has(name)) return twice(name);
   return t.index.get(name) ?? `column ${name} not found`;
 }
 
@@ -186,7 +201,9 @@ interface Run {
   input: CheckInput;
   budget: StepBudget;
   table(): Result<Indexed, string>;
+  values(): Result<Indexed, string>;
   json(): ParsedDelivery;
+  exact(): ParsedDelivery;
   hidden(): HiddenCounts;
   reference(sha: string, bytes: Uint8Array): Result<Indexed, string>;
 }
@@ -200,19 +217,14 @@ function once<T>(f: () => T): () => T {
 }
 
 function newRun(input: CheckInput, budget: StepBudget, checks: readonly JudgmentCheck[]): Run {
-  const json = once((): ParsedDelivery => {
-    try {
-      return { ok: true, value: JSON.parse(input.data.reveal()) as unknown };
-    } catch {
-      return { ok: false };
-    }
-  });
+  const json = once((): ParsedDelivery => jsonDelivery(input.data.reveal()));
+  const exact = once((): ParsedDelivery => exactNumbers(json()));
   const table = once((): Result<Indexed, string> => {
     try {
       let t: Result<Table, string>;
       if (input.mime === 'application/json') {
         const doc = json();
-        t = doc.ok ? jsonTable(doc.value, budget) : err('deliverable is not valid JSON');
+        t = doc.ok ? jsonTable(doc.value, budget) : err(unread(doc, 'deliverable is not valid JSON'));
       } else t = toTable(input.data.reveal(), input.mime, budget);
       return t.ok ? ok(indexed(t.value, budget)) : t;
     } catch (e) {
@@ -220,9 +232,15 @@ function newRun(input: CheckInput, budget: StepBudget, checks: readonly Judgment
       return err('deliverable could not be read as a table');
     }
   });
+  const tooLarge = once((): boolean => {
+    if (input.mime !== 'application/json') return false;
+    const doc = exact();
+    return !doc.ok && doc.tooLarge === true;
+  });
+  const values = (): Result<Indexed, string> => (tooLarge() ? err(NUMBER_TOO_LARGE) : table());
   const hidden = once((): HiddenCounts => {
     chargeChars(budget, input.data.reveal().length);
-    const counts = countHidden(hiddenText(input));
+    const counts = countHiddenCharacters(hiddenText(input));
     budget.spend(counts.total);
     return counts;
   });
@@ -241,7 +259,7 @@ function newRun(input: CheckInput, budget: StepBudget, checks: readonly Judgment
     if (left <= 0) references.delete(sha);
     return r;
   };
-  return { input, budget, table, json, hidden, reference };
+  return { input, budget, table, values, json, exact, hidden, reference };
 }
 
 function readReference(sha: string, bytes: Uint8Array, mime: MimeType, budget: StepBudget): Result<Indexed, string> {
@@ -255,7 +273,7 @@ function readReference(sha: string, bytes: Uint8Array, mime: MimeType, budget: S
     return err('reference is not valid UTF-8');
   }
   if (hasUnexplainedTagChars(text)) return err('reference contains Unicode tag characters');
-  const rr = toTable(text, mime, budget);
+  const rr = toTable(text, mime, budget, 'reference file');
   return rr.ok ? ok(indexed(rr.value, budget)) : err(`reference: ${rr.error}`);
 }
 
@@ -270,15 +288,16 @@ function evaluate(check: JudgmentCheck, prepared: Prepared, run: Run): Outcome {
   if (prepared.error !== undefined) return fail(`check invalid: ${prepared.error}`);
   const { input, budget } = run;
   if (check.type === 'json_schema') {
-    const doc = run.json();
-    if (!doc.ok) return fail('deliverable is not valid JSON');
+    const doc = run.exact();
+    if (!doc.ok) return fail(unread(doc, 'deliverable is not valid JSON'));
     const e = prepared.schema!(doc.value, budget);
     return e === undefined ? pass() : fail(`schema: ${e}`);
   }
-  if (check.type === 'signature_valid') return evaluateSignatureValid(check, run.json, budget);
+  if (check.type === 'signature_valid') return evaluateSignatureValid(check, run, budget);
   if (check.type === 'passes_through') return evaluatePassesThrough(check, run, budget);
   if (check.type === 'monotonic_column') return evaluateMonotonicColumn(check, run, budget);
   if (check.type === 'equal_lengths') return evaluateEqualLengths(check, run, budget);
+  if (check.type === 'files_present') return evaluateFilesPresent(check, input.files);
   if (check.type === 'hidden_characters_max') {
     budget.spend(1);
     const counts = run.hidden();
@@ -287,7 +306,7 @@ function evaluate(check: JudgmentCheck, prepared: Prepared, run: Run): Outcome {
     return over.length ? fail(`over the limit for ${over.join(', ')} (${summary})`) : pass(summary);
   }
   if (check.type === 'csv_columns_exact' && input.mime !== 'text/csv') return fail(`csv_columns_exact needs a text/csv deliverable, not ${input.mime}`);
-  const tr = run.table();
+  const tr = COMPARES_NUMBERS.has(check.type) ? run.values() : run.table();
   if (!tr.ok) return fail(tr.error);
   const t = tr.value;
   switch (check.type) {
@@ -360,16 +379,20 @@ function evaluate(check: JudgmentCheck, prepared: Prepared, run: Run): Outcome {
       const dk = column(t, check.keyColumn, budget);
       if (typeof rk === 'string') return fail(`reference: ${rk}`);
       if (typeof dk === 'string') return fail(dk);
+      const map = ref.columns.map((c) => {
+        budget.spend(1);
+        return t.index.get(c) ?? -1;
+      });
+      const inReference = ref.columns.find((c) => ref.repeated.has(c));
+      if (inReference !== undefined) return fail(`reference: ${twice(inReference)}`);
+      const inDelivery = ref.columns.find((c) => t.repeated.has(c));
+      if (inDelivery !== undefined) return fail(twice(inDelivery));
       const byKey = new Map<string, number>();
       for (let r = 0; r < t.rows; r++) {
         const k = keyOf(cellAt(t, r, dk), budget);
         budget.spend(SET_UNITS);
         if (!byKey.has(k)) byKey.set(k, r);
       }
-      const map = ref.columns.map((c) => {
-        budget.spend(1);
-        return t.index.get(c) ?? -1;
-      });
       let matched = 0;
       for (let r = 0; r < ref.rows; r++) {
         const k = keyOf(cellAt(ref, r, rk), budget);

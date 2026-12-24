@@ -17,11 +17,13 @@ const CHECKS: J[] = [
   { id: 'regex', type: 'regex_match_rate_min', required: true, column: 'a', pattern: '^x$', minBps: 9000 },
   { id: 'date', type: 'iso8601_date_column', required: true, column: 'a' },
   { id: 'schema', type: 'json_schema', required: true, schema: { type: 'object', properties: { price: { token: 'tUSD', amount: '1' } } } },
+  { id: 'price', type: 'json_schema', required: true, schema: { type: 'object', properties: { price: { type: 'object', properties: { token: { type: 'string' }, amount: { type: 'string' } } } } } },
   { id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: 'https://files.example/a?b=1#c', sha256: HASH }, keyColumn: 'a', minBps: 9500 },
   { id: 'hidden', type: 'hidden_characters_max', required: true, max: { tag: 0, bidi: 0, total: 3 } },
   { id: 'path', type: 'passes_through', required: true, series: [{ column: 'x' }, { pointer: '/track/y' }], waypoints: [[0, 1], [5, 6]], tolerance: 1 },
   { id: 'steps', type: 'monotonic_column', required: true, series: { column: 'a' }, minStep: 0, maxStep: 5 },
   { id: 'lengths', type: 'equal_lengths', required: true, series: [{ pointer: '/a' }, { pointer: '/b' }] },
+  { id: 'files', type: 'files_present', required: true, list: '/files', stores: ['https://files.example/a/'], maxBytes: 100, maxFiles: 3 },
   SIGNATURE,
 ];
 const BODIES = {
@@ -42,7 +44,7 @@ const changed = (path: Path, edit: (parent: J, key: string | number) => void): J
 
 describe('bodiesProblem: the client files check the bodies only the parties and the adjudicators can read', () => {
   it('covers one check of every kind the schema has', () => {
-    expect(CHECKS.map((c) => c.type).sort()).toEqual((TERMS_DEFS as J).DeterministicCheck.oneOf.map((x: J) => x.properties.type.const).sort());
+    expect([...new Set(CHECKS.map((c) => c.type))].sort()).toEqual((TERMS_DEFS as J).DeterministicCheck.oneOf.map((x: J) => x.properties.type.const).sort());
   });
 
   it('takes and refuses the same bodies as the API, over every field removed, added or replaced', () => {
@@ -66,6 +68,23 @@ describe('bodiesProblem: the client files check the bodies only the parties and 
     expect(differ).toEqual([]);
     expect(refused).toBeGreaterThan(1000);
     expect(taken).toBeGreaterThan(100);
+  });
+
+  const priced = (schema: J) => ({ ...BODIES, acceptance: { ...BODIES.acceptance, deterministicChecks: [{ id: 's', type: 'json_schema', required: true, schema }] } });
+  it.each([
+    ['a description of a price', { properties: { token: { type: 'string' }, amount: { type: 'string' } } }, true],
+    ['an example amount that is no base-units number', { default: { token: 'USD', amount: '12.50' } }, true],
+    ['an inexact integer', { properties: { token: {}, amount: { maximum: 2 ** 53 } } }, false],
+    ['an address with a bad checksum', { properties: { token: { const: `0x${'Ab'.repeat(20)}` }, amount: {} } }, false],
+  ])('in the schema of a json_schema check, %s: taken %s (crow#1212)', (_name, schema, taken) => {
+    expect([bodiesProblem(priced(schema)) === null, apiTakes(priced(schema))]).toEqual([taken, taken]);
+  });
+
+  it('still refuses a bad price beside such a check (crow#1212)', () => {
+    const acceptance = priced({ properties: { token: {}, amount: {} } }).acceptance;
+    const terms = { ...BASE, acceptance };
+    expect(parseCommitment(terms).ok).toBe(true);
+    for (const amount of ['01', '-1', '1.5', '9'.repeat(78)]) expect(parseCommitment({ ...terms, price: { ...BASE.price, amount } }).ok, amount).toBe(false);
   });
 
   it.each([

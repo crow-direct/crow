@@ -98,6 +98,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'apps/test-agents/src/agent-payment-protocols.json': "the test seller's product: Crow's dataset describing other agent payment protocols (Permit2 is x402's and the Commerce Payments Protocol's), not a Crow feature in use",
   'vault/': "Crow Vault is a protocol of its own with its own gate, the vault (forge test) job; the phase-one cut covers Holdback's own code",
   'tests/cut-feature-alignment.test.ts': 'this test lists the identifiers',
+  'tests/strict-date-readers.test.ts': 'this test names every strict parser, the appeal parser among them',
   'tests/cut-feature-alignment.known.json': 'the known list names the files, not the features',
 };
 
@@ -127,7 +128,7 @@ export const ALLOWED: ReadonlyArray<{ path: string; name: string; reason: string
     name: 'appellant',
     reason: 'a comment on what an appeal panel is not told; the plan (7b) finds the judgment pipeline takes nothing from the contracts, and its appeal panel still decides escalations',
   },
-  ...['packages/judgment/src/kept.ts', 'packages/judgment/src/prompt.ts', 'packages/testkit/src/judgment.ts', 'packages/testkit/src/recorded.ts', 'packages/testkit/src/replay.ts'].map((path) => ({
+  ...['packages/judgment/src/kept.ts', 'packages/judgment/src/long-input.audit-a.test.ts', 'packages/judgment/src/one-judge.audit-a.test.ts', 'packages/judgment/src/prompt.ts', 'packages/judgment/src/screen-gaps.audit-a.test.ts', 'packages/testkit/src/judgment.ts', 'packages/testkit/src/recorded.ts', 'packages/testkit/src/replay.ts'].map((path) => ({
     path,
     name: 'appealHash',
     reason: "the appeal panel's prompt template hash in a kept template pair (ADR-0036), not the contract's appeal message hash",

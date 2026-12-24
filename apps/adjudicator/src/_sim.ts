@@ -1,3 +1,4 @@
+import type { StoreRead } from '@holdback/judgment';
 import {
   sealedKeyHash,
   beaconRoundFor,
@@ -129,6 +130,7 @@ export interface CommitmentOver {
   fee?: TokenAmount;
   acceptance?: Commitment['acceptance'];
   release?: Commitment['settlement']['release'];
+  format?: Commitment['deliverable']['format'];
 }
 export function makeCommitment(o: CommitmentOver): Commitment {
   const rest: Omit<Commitment, 'id' | 'signatures' | 'adjudicatorAcceptance'> & Partial<Commitment> = { ...EXAMPLE };
@@ -156,6 +158,7 @@ export function makeCommitment(o: CommitmentOver): Commitment {
     createdAt: T0,
     ...(o.acceptance ? { acceptance: o.acceptance } : {}),
     ...(o.release ? { settlement: { ...rest.settlement, release: o.release } } : {}),
+    ...(o.format ? { deliverable: { ...rest.deliverable, format: o.format } } : {}),
   };
   const id = commitmentId(termsOf({ ...terms, id: `0x${'00'.repeat(32)}`, signatures: { seller: '0x' } } as Commitment));
   return { ...terms, id, signatures: { seller: `0x${'aa'.repeat(65)}` } } as Commitment;
@@ -168,6 +171,7 @@ interface Case {
   commitment: Commitment;
   state: EscrowState;
   delivery?: Delivery;
+  deliveredAt?: Timestamp;
   ciphertextUri?: string;
   held: Map<string, EncryptedKey>;
 }
@@ -257,6 +261,7 @@ export class TestSettlement implements AdjudicatorSettlement {
     const r = this.apply(c, { type: 'deliver', at: this.now(), delivery });
     if (!r.ok) throw new Error(r.error.detail);
     c.delivery = delivery;
+    c.deliveredAt = this.now();
     const { fallbackAdjudicator, appealAdjudicator } = c.commitment.adjudication;
     for (const who of [fallbackAdjudicator, appealAdjudicator]) {
       const env = delivery.encryptedKeys.find((k) => k.recipient.toLowerCase() === who.toLowerCase());
@@ -282,7 +287,7 @@ export class TestSettlement implements AdjudicatorSettlement {
       const { adjudicator, fallbackAdjudicator, appealAdjudicator } = c.commitment.adjudication;
       const s = c.state;
       const cures = 'cure' in s ? (s.cure?.count ?? 0) : 0;
-      const base = { commitment: c.commitment, attempt: 1, ...(cures ? { cures } : {}) };
+      const base = { commitment: c.commitment, attempt: 1, ...(c.deliveredAt ? { deliveredAt: c.deliveredAt } : {}), ...('hold' in s ? { heldAt: s.hold.heldAt } : {}), ...(cures ? { cures } : {}) };
       if (s.kind === 'Delivered' && adjudicator.toLowerCase() === me) out.push({ ...base, role: 'primary', delivery: s.delivery, deadline: s.terms.timing.judgeBy });
       if (s.kind === 'FallbackJudging' && fallbackAdjudicator.toLowerCase() === me) {
         const env = c.held.get(me);
@@ -305,6 +310,12 @@ export class TestSettlement implements AdjudicatorSettlement {
 
   async triggerFallback(id: Hex32) {
     return this.apply(this.get(id), { type: 'trigger_fallback', at: this.now() });
+  }
+
+  file: StoreRead | undefined = undefined;
+
+  stage(id: Hex32) {
+    return this.cases.get(id)?.state.kind ?? null;
   }
 
   async ciphertext(uri: string) {

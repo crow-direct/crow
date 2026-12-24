@@ -6,6 +6,7 @@ apps/demo-cloud/src/timeouts.anvil.test.ts
 apps/demo-cloud/src/first-take.anvil.test.ts
 apps/adjudicator/src/drand-contract.redteam.test.ts
 apps/demo-cloud/src/write-faults.anvil.test.ts
+apps/demo-cloud/src/interrupted-save.anvil.test.ts
 examples/e2e-adjudicator.test.ts
 examples/send-timeout.test.ts
 examples/signer-anvil.test.ts
@@ -15,3 +16,9 @@ examples/deal-record-chain.test.ts
 apps/demo-cloud/src/private.anvil.test.ts
 apps/demo-cloud/src/untaken-offers.anvil.test.ts
 apps/demo-cloud/src/signed-verdict.anvil.test.ts
+apps/demo-cloud/src/chain-clock.anvil.test.ts
+apps/demo-cloud/src/chain-clock-faults.anvil.test.ts
+apps/demo-cloud/src/content-until-final.anvil.test.ts
+apps/demo-cloud/src/attack.clock-load.anvil.test.ts
+apps/demo-cloud/src/verdict-zero-writes.anvil.test.ts
+apps/demo-cloud/src/world-check.anvil.test.ts

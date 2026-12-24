@@ -25,7 +25,7 @@ export function referenceFiles(dir = here('./ref/')) {
 }
 
 export function guideFiles() {
-  return ['llms.txt', 'buy.txt', 'sell.txt', 'setup.txt', 'vault.txt', ...referenceFiles()];
+  return ['llms.txt', 'buy.txt', 'sell.txt', 'setup.txt', 'vault.txt', 'sell-robot-data.txt', 'buy-robot-data.txt', 'robot-terms.txt', 'judge-file.txt', ...referenceFiles()];
 }
 
 export const SETUP_MAX_BYTES = 10_000;

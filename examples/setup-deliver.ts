@@ -1,3 +1,4 @@
+import { told } from './voice.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -6,6 +7,7 @@ import { decodeStandingSignature, TAKE, encodeStandingSignature, takeTerms, type
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
 import { checkDelivery } from './check-delivery.ts';
+import { stateName } from './answers.ts';
 import { plain as plainLine } from './plain.ts';
 import { reasonLine } from './seller-refusal.ts';
 import { acceptanceFor, createSellerAdapter, dealKeyOf, loadConfig, pinnedSeller, type Deal, type Journal, type SellerAdapterConfig } from './seller-adapter.ts';
@@ -57,7 +59,7 @@ async function heldDealsOf(reader: Agent, address: string): Promise<{ ids: strin
         if (cursor === null) break;
       }
     } catch (e) {
-      failures.push({ operator: plain(op, 200), detail: plain((e as Error).message, 300) });
+      failures.push({ operator: plain(op, 200), detail: plain(told(e), 300) });
     }
   }
   return { ids: [...ids], failures, cut };
@@ -95,7 +97,7 @@ async function admission(id: string, x: { reader: Agent; pin: Pin; sellers: Arra
       sellerPayoutAddress: x.payout, adjudicators: o.adjudicators, price: o.price, deliverable: built.deliverable, checks: built.acceptance.deterministicChecks, timing: o.config.timing,
     }, o.registration, o.rulebookHash, terms.createdAt, terms.nonce);
   } catch (e) {
-    return { ...said, why: `its terms cannot be rebuilt as this folder's offer: ${plain((e as Error).message, 200)}` };
+    return { ...said, why: `its terms cannot be rebuilt as this folder's offer: ${plain(told(e), 200)}` };
   }
   const differ = Object.keys({ ...want, ...terms }).filter((k) => jcs(want[k] ?? null) !== jcs(terms[k] ?? null));
   if (differ.length) return { ...said, why: `its ${differ.slice(0, 4).map((k) => plain(k, 40)).join(', ')} ${differ.length === 1 ? 'differs' : 'differ'} from the offer this folder makes` };
@@ -132,7 +134,7 @@ async function deliverTake(c: Call, id: string, terms: J, r: StandingRecord, x: 
   const line = { step: 'deliver', commitmentId: id, take: true, seller: r.seller, offerId: plain(r.template.offerId, 80) };
   const deliverBy = plain(terms?.timing?.deliverBy, 40);
   if (r.template.delivery) return { line: { ...line, ok: true, state: 'Held', standing: true, detail: "This take's template carries the finished work: its buyer posts the standing delivery (take.mjs), and nothing is due here." } };
-  const states = await Promise.all(x.reader.sources().map((op) => x.reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => String(s.escrowState))));
+  const states = await Promise.all(x.reader.sources().map((op) => x.reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => stateName(s.escrowState))));
   const recorded = await Promise.all(x.reader.sources().map((op) => x.reader.call('GET', `/v1/commitments/${id}/events?limit=200`, undefined, op).then((e: J) => Array.isArray(e?.items) && e.items.some((i: J) => i?.type === 'delivery.submitted'), () => false)));
   if (recorded.some(Boolean)) return { line: { ...line, ok: true, state: plain(states[0], 40), detail: 'An operator already records a delivery for this take: nothing is delivered again.' } };
   if (!states.every((s) => s === 'Held')) return { failed: true, line: { ...line, ok: false, state: states.map((s) => plain(s, 40)).join(' / '), detail: 'The operators do not all show this take Held: nothing was delivered. The next pass reads it again.' } };
@@ -152,7 +154,7 @@ async function deliverTake(c: Call, id: string, terms: J, r: StandingRecord, x: 
   if (v.toSign.length !== 1 || v.toSign[0]!.slot !== 'signature') throw new Error(`the prepared delivery asks the seller contract for ${v.toSign.length} signatures, not the delivery's one`);
   v.body.signature = await agent.account.signTypedData(v.toSign[0]!.typed);
   const out: J = await agent.call('POST', v.path, v.body);
-  return { delivered: true, line: { ...line, ok: true, state: plain(out?.escrowState ?? 'Delivered', 40), detail: `Delivered ${file.bytes.length} bytes from ${plain(file.from ?? file.path, 300)}, signed by the key for its seller contract. The agreed checks and the adjudicator decide.` } };
+  return { delivered: true, line: { ...line, ok: true, state: stateName(out?.escrowState ?? 'Delivered'), detail: `Delivered ${file.bytes.length} bytes from ${plain(file.from ?? file.path, 300)}, signed by the key for its seller contract. The agreed checks and the adjudicator decide.` } };
 }
 
 const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -283,7 +285,7 @@ async function pass(c: Call, state: State): Promise<number> {
     } catch (e) {
       failed = true;
       found.delete(id);
-      c.say({ step: 'deliver', ok: false, commitmentId: id, found: true, seller: address, detail: `Its terms could not be read from every operator: ${plain((e as Error).message, 300)}. Nothing was delivered for it; the next pass tries again.` });
+      c.say({ step: 'deliver', ok: false, commitmentId: id, found: true, seller: address, detail: `Its terms could not be read from every operator: ${plain(told(e), 300)}. Nothing was delivered for it; the next pass tries again.` });
     }
   }
   const delivered: string[] = [];
@@ -302,7 +304,7 @@ async function pass(c: Call, state: State): Promise<number> {
       c.say(t.line);
     } catch (e) {
       failed = true;
-      c.say({ step: 'deliver', ok: false, commitmentId: id, take: true, seller, detail: `This take could not be delivered this pass: ${plain((e as Error).message, 300)}. The next pass tries again.` });
+      c.say({ step: 'deliver', ok: false, commitmentId: id, take: true, seller, detail: `This take could not be delivered this pass: ${plain(told(e), 300)}. The next pass tries again.` });
     }
   }
   if (open.size === 0) return summary(c, delivered, due, declined, failed);

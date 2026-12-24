@@ -38,9 +38,9 @@ describe('agreeing: a disagreement that clears is read again, one that stays sto
 });
 
 describe('FaucetLimited', () => {
-  it('keeps the message Agent.call gave a 429 before, and carries the seconds to wait', () => {
-    const e = new FaucetLimited('too many faucet grants from this client; retry later', 2264);
-    expect(e.message).toBe('POST /v1/faucet: rate_limited: too many faucet grants from this client; retry later');
+  it('says why in our own words, and carries the seconds to wait', () => {
+    const e = new FaucetLimited(2264);
+    expect(e.message).toBe('POST /v1/faucet: rate_limited: this address or this network took its grants for now');
     expect(e.retryAfterSec).toBe(2264);
     expect(e).toBeInstanceOf(Error);
   });

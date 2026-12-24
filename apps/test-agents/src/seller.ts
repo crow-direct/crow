@@ -1,6 +1,6 @@
 import type { Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
-import { freshNonce, jcs, openEnvelopeKey, operatorFeeOf, Refusal, type Pin } from '../../../examples/verify.ts';
+import { freshNonce, jcs, openEnvelopeKey, operatorFeeOf, Refusal, servedDomain, type Pin } from '../../../examples/verify.ts';
 import { ITEM_ID, LIMITS, offers, QUOTE_LIMITS, QUOTE_TIMING, SILENT_TIMING, TIMING, workOf, type Limits, type Offer, type Outcome } from './catalog.ts';
 import { boundedJson, PROTOCOLS, quotedOf, readQuote, SQUARES, type Quoted, type QuoteRequest } from './quote.ts';
 import { PROTOCOLS_DESCRIPTION, PROTOCOLS_PRICE_UNITS } from './protocols.ts';
@@ -403,7 +403,7 @@ ${items}
 
   private async demo(): Promise<{ clubId: string; adjudicators: { primary: string; fallback: string; appeal: string } }> {
     const found = await this.agent.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators }));
-    if (jcs(lower(found.domain)) !== jcs(lower(this.o.pin.domain))) throw new Refused(`the operators serve EIP-712 domain ${jcs(found.domain)}, not the pinned ${jcs(this.o.pin.domain)}`);
+    if (jcs(lower(found.domain)) !== jcs(lower(this.o.pin.domain))) throw new Refused(`the operators serve ${servedDomain(found.domain, [this.o.pin])}, not the pinned ${jcs(this.o.pin.domain)}`);
     if (found.token !== this.o.pin.token.id || !found.clubId) throw new Refused(`the operators run no demo in ${this.o.pin.token.symbol}`);
     const role = (r: string): string => found.adjudicators?.find((x: J) => x.role === r)?.address ?? (() => { throw new Refused(`discovery names no ${r} adjudicator`); })();
     return { clubId: found.clubId, adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') } };

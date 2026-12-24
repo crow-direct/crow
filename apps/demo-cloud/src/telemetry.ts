@@ -10,6 +10,7 @@ export interface RequestLine {
   status: number;
   problem?: string;
   ms: number;
+  tag?: string;
 }
 
 export const FREE_TIER = { requests: 100_000, rowsRead: 5_000_000, rowsWritten: 100_000 } as const;
@@ -85,6 +86,11 @@ class CountedStorage implements WorldStorage {
   delete(keys: string[]): Promise<number> {
     this.count('rowsWritten', keys.length);
     return this.inner.delete(keys);
+  }
+
+  batch(put: Record<string, unknown>, remove: string[] = []): Promise<void> {
+    this.count('rowsWritten', Object.keys(put).length + remove.length);
+    return this.inner.batch(put, remove);
   }
 
   async list<T = unknown>(options: { prefix: string; end?: string }): Promise<Map<string, T>> {
@@ -292,7 +298,8 @@ export function summarize(lines: readonly RequestLine[]) {
   const routes: Record<string, { requests: number; clientErrors: number; serverErrors: number; p50Ms: number; p95Ms: number; problems: Record<string, number> }> = {};
   const latencies: Record<string, number[]> = {};
   const throttled = { read: 0, write: 0, faucet: 0 };
-  const ok = (method: string, route: string) => lines.filter((l) => l.method === method && l.route === route && l.status < 300).length;
+  const ok = (method: string, route: string) => lines.filter((l) => l.tag === undefined && l.method === method && l.route === route && l.status < 300).length;
+  const tagged = lines.filter((l) => l.tag !== undefined).length;
   for (const l of lines) {
     const key = `${l.method} ${l.route}`;
     const r = (routes[key] ??= { requests: 0, clientErrors: 0, serverErrors: 0, p50Ms: 0, p95Ms: 0, problems: {} });
@@ -309,7 +316,7 @@ export function summarize(lines: readonly RequestLine[]) {
     routes[key]!.p95Ms = quantile(ms, 0.95)!;
   }
   const conversion = Object.fromEntries(Object.entries(SUBMIT_ROUTE).map(([kind, route]) => [kind, { prepared: ok('POST', `/v1/prepare/${kind}`), submitted: ok('POST', route) }]));
-  return { requests: lines.length, routes, throttled, conversion };
+  return { requests: lines.length, routes, throttled, conversion, ...(tagged ? { taggedRequests: tagged } : {}) };
 }
 
 const STAGES = ['offered', 'funded', 'delivered', 'decided', 'final'] as const;
@@ -332,8 +339,9 @@ export interface Finality {
   finalAt: string | null;
 }
 
-export function dealFacts(events: readonly SettlementEvent[], finality: (id: string) => Finality | undefined, { from, to }: Window) {
+export function dealFacts(events: readonly SettlementEvent[], finality: (id: string) => Finality | undefined, { from, to }: Window, tagged: (id: string) => boolean = () => false) {
   const inWindow = (t: number) => t >= from && t < to;
+  let taggedOffered = 0;
   const deals = new Map<string, { parties: string[]; at: Partial<Record<Stage, number>> }>();
   const firstSigned = new Map<string, { at: number; deal: string }>();
   const active = new Set<string>();
@@ -342,6 +350,10 @@ export function dealFacts(events: readonly SettlementEvent[], finality: (id: str
     if (!e.commitmentId) continue;
     const t = Date.parse(e.at);
     if (e.type === 'commitment.offered') {
+      if (tagged(e.commitmentId)) {
+        if (inWindow(t)) taggedOffered++;
+        continue;
+      }
       const terms = e.payload['terms'] as { buyer?: string; seller?: string } | undefined;
       if (!terms?.buyer || !terms.seller) continue;
       deals.set(e.commitmentId, { parties: [terms.buyer.toLowerCase(), terms.seller.toLowerCase()], at: {} });
@@ -381,5 +393,6 @@ export function dealFacts(events: readonly SettlementEvent[], finality: (id: str
     deals: Object.fromEntries(STAGES.map((s) => [s, { deals: reached[s].deals, medianSecFromPrevious: quantile([...reached[s].gaps].sort((a, b) => a - b), 0.5) ?? null }])) as Record<Stage, { deals: number; medianSecFromPrevious: number | null }>,
     outcomes,
     signers: { active: active.size, fresh: fresh.length, firstDealCompleted: completed.length },
+    ...(taggedOffered ? { taggedDeals: { offered: taggedOffered } } : {}),
   };
 }

@@ -51,7 +51,7 @@ export interface Registry {
   mandates: readonly Mandate[];
   members: ReadonlyArray<{ clubId: string; member: Address }>;
   adjudicators(): AdjudicatorView[];
-  faucet?(address: Address, o: { amount?: bigint; client: string; paymentAddress?: Address }): Promise<FaucetOutcome>;
+  faucet?(address: Address, o: { amount?: bigint; client: string; paymentAddress?: Address; tag?: string }): Promise<FaucetOutcome>;
   funding?: FundingService;
   registration?(address: Address): AdjudicatorRegistration | null;
   registrations?: RegistrationStore;

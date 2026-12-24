@@ -44,6 +44,8 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 - **A deal lane's floor** sits below the World's own top-up floor (`LANE_FLOOR` in `apps/demo-cloud/src/world.ts`). The World refills a lane before it gets there, so a deal lane crosses it only when refills have stopped: an empty funding lane, or a stopped World.
 - When the relayer key is replaced (`relayer.mjs --replace`), update the addresses in `heartbeat.json` and deploy.
 
+**The live service.** Every 2 minutes the heartbeat also reads the discovery address of https://api.crow.direct and https://api2.crow.direct (the `service` section of `heartbeat.json`; how it works: `infra/host/README.md`). It posts to `#alerts` once when a server stops answering or the two disagree, and once when that is over. What to do then: `docs/operations.md`, "When the live service does not answer".
+
 **The folders on the server:**
 - `/srv/crow/agents/` belongs to `crow-runner`, mode 0700. It holds `initial/` (the agent folder `deploy.sh --agent` fills, with its key files linked to `/run/crow`), `owner/` and one `agent-<8 hex digits>/` per seller added from Slack.
 - `owner/` holds `owner.json` and `staged/`, which word every passkey link. Install writes them as `root:crow-runner`, folders 0750 and files 0640: the runner reads them and cannot change them, so code running as the runner cannot slip a payee into a staged rules file.
@@ -146,7 +148,7 @@ It prints the commits it will install and asks you to type `yes`. It sends `agen
 
 ### 5. Put the token on the server
 
-- [ ] Run this, paste the token from step 2, save with Ctrl-O then Enter, quit with Ctrl-X:
+- [ ] Run this, paste the token from step 2, save with Ctrl-O then Enter, quit with Ctrl-X. The file holds this one token and nothing else, so the command empties it first:
 
 ```bash
 ssh -t crow@$CROW_RUNNER 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo nano /etc/crow/op-token'
@@ -190,13 +192,19 @@ ssh crow@$CROW_RUNNER sudo journalctl -u crow-slack -f
 
 If @Crow does not answer, the server's copy did not get the message: check that no other copy runs on the bot token, then read the log above.
 
-### 8. Alerts (when the webhook exists)
+### 8. Alerts (first time only)
 
 - [ ] Create an incoming webhook for `#alerts` in the Slack app's settings (Incoming Webhooks → Add New Webhook).
-- [ ] Run this, write one line `CROW_ALERTS_WEBHOOK=https://hooks.slack.com/services/…`, save and quit as in step 5:
+- [ ] Set it on the server. Paste the webhook address at the prompt; it does not show. The command changes only the `CROW_ALERTS_WEBHOOK` line and keeps every other line ("The alert settings", below):
 
 ```bash
-ssh -t crow@$CROW_RUNNER 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
+ssh -t crow@$CROW_RUNNER 'read -rsp "Webhook address: " v && echo && f=/etc/crow/alerts.env && { sudo test -e $f || sudo install -m 600 /dev/null $f; } && sudo sed -i "/^CROW_ALERTS_WEBHOOK=/d" $f && printf "CROW_ALERTS_WEBHOOK=%s\n" "$v" | sudo tee -a $f >/dev/null'
+```
+
+- [ ] **Check:** this prints `root 600` and the names in the file, never a value:
+
+```bash
+ssh crow@$CROW_RUNNER "sudo stat -c '%U %a' /etc/crow/alerts.env && sudo cut -d= -f1 /etc/crow/alerts.env"
 ```
 
 - [ ] **Check:** stop the Slack app for 6 minutes, see `down:` in `#alerts`, start it again, see `back:`:
@@ -209,9 +217,47 @@ ssh crow@$CROW_RUNNER sudo systemctl stop crow-slack
 ssh crow@$CROW_RUNNER sudo systemctl start crow-slack
 ```
 
+- [ ] Run the alert drill (below).
+
 The webhook lives on the server, not in 1Password, so the alarm still works when 1Password access is what broke. Until it exists, alerts go to the heartbeat's log only.
 
-The outside watch, which alerts when the whole server goes quiet, takes two more lines in the same file, `CROW_WATCH_URL` and `CROW_WATCH_TOKEN` (`infra/host/README.md`, "The outside watch"). Add them to the file; the command above replaces it.
+The outside watch, which alerts when the whole server goes quiet, takes two more lines in the same file ("The alert settings", below).
+
+## The alert drill
+
+It checks the live service's alert without touching the live service, and posts two real messages to `#alerts`.
+
+1. Make the server read an address on `api2` that does not exist. Within 8 minutes `#alerts` shows `High · the live service is Degraded` with `HTTP 404`:
+
+```bash
+ssh crow@$CROW_RUNNER "sudo sed -i 's#api2.crow.direct/.well-known/holdback.json#api2.crow.direct/.well-known/drill#' /etc/crow/heartbeat.json"
+```
+
+2. Put the address back. Within 6 minutes `#alerts` shows `Info · the live service answers again`:
+
+```bash
+ssh crow@$CROW_RUNNER "sudo sed -i 's#api2.crow.direct/.well-known/drill#api2.crow.direct/.well-known/holdback.json#' /etc/crow/heartbeat.json"
+```
+
+## The alert settings
+
+`/etc/crow/alerts.env` (root, mode 0600) holds three lines: the webhook (`CROW_ALERTS_WEBHOOK`) and the outside watch's address and token (`CROW_WATCH_URL`, `CROW_WATCH_TOKEN`). The heartbeat reads it at each run, so a change needs no restart.
+
+**Never empty or replace this file:** each command below changes its own lines and keeps the others. On 2026-12-17 a command that emptied it to set the webhook also dropped the watch lines, and the outside watch reported the server silent for 19 minutes.
+
+**A new webhook:** run the command of step 8, then its check.
+
+**A new beat token.** The token is stored in two places only: this file and the outside watch's own secret. No copy exists anywhere else, by design. So when it is lost, or may have leaked, make a new one and set it on both sides within 10 minutes; until both match, the outside watch hears no beat and then reports the server silent.
+
+1. Make the token and set it on the outside watch, as the maintainers' private runbook for the watch says (`infra/host/README.md`, "The outside watch").
+2. Set the same token on the server. Type the watch's beat address at the first prompt, and paste the token at the second; it does not show:
+
+```bash
+ssh -t crow@$CROW_RUNNER 'read -rp "Beat address: " u && read -rsp "Beat token: " t && echo && f=/etc/crow/alerts.env && { sudo test -e $f || sudo install -m 600 /dev/null $f; } && sudo sed -i "/^CROW_WATCH_/d" $f && printf "CROW_WATCH_URL=%s\nCROW_WATCH_TOKEN=%s\n" "$u" "$t" | sudo tee -a $f >/dev/null'
+```
+
+3. Run the check of step 8: it lists `CROW_ALERTS_WEBHOOK`, `CROW_WATCH_URL` and `CROW_WATCH_TOKEN`.
+4. Clear the clipboard, if the token was in it: `pbcopy </dev/null`.
 
 ## Day to day
 
@@ -291,7 +337,7 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 3. **Deploy with the code,** typed with hyphens, and type `yes` when the deploy shows the passkey name the page showed:
 
 ```bash
-cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --register-owner brave-otter-paints-golden-lanterns
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --register-owner brave-otter-paints-golden-lanterns
 ```
 
 The deploy reads the server's current agent, reads the code once, refuses a code from a link another agent made, shows the code and the passkey's name, and asks for `yes`. `--yes` does not answer it, and without a terminal the deploy stops. After `yes` it adds your passkey to `owner.wallets` in `~/crow-slack/config.json`, then goes on with the usual deploy, which writes it into the server's `owner.json`. If the name differs from the page's, answer no: the code is not yours. A code that expired or was used already stops the deploy before anything is sent; register again for a new one. The address is written only to `~/crow-slack/owner-registrations.log`.
@@ -305,7 +351,7 @@ Once you are registered:
 3. **Deploy with the staged rules:**
 
 ```bash
-cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
 ```
 
 4. **Ask in `#procurement`,** or let the ops agent ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
@@ -314,7 +360,7 @@ cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/c
 7. **Deploy once more, without `--agent`,** so `@Crow show limits` and the limit, seller and pause commands use the new vault. Until then they refuse.
 
 ```bash
-cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER
 ```
 
 8. **Back up the new keys,** as after a new seller ("Rafa's step after each new seller" above).
@@ -346,10 +392,12 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 ## Not covered yet
 
 - **The verifier:** a vendor's verifier runs only inside the macOS sandbox. On the server the runner reports "not run". It changes nothing paid.
-- **The machine itself:** the heartbeat runs on the server, so it cannot report the server being off. Only the outside watch can (step 8), and only once its two lines are set.
+- **The machine itself:** the heartbeat runs on the server, so it cannot report the server being off. Only the outside watch can (step 8), and only once its two lines are set. They are set on this server: the watcher read it as `up` on 2026-12-17. crow#1151 tracks the drill and the other server.
+- **The live service while this server is off:** the outside watch says that the server is silent, and nothing reads the two API servers until it is back. The smallest check that closes this is one more step in the outside watch: while this server is silent, it reads both discovery addresses itself with a `GET` (`HEAD` answers 404) and says the result in its message. It is not built.
+- **A live service that answers but has fallen behind the chain:** no public address shows it (`docs/operations.md`, "When the live service does not answer").
 - **A silent socket:** the heartbeat reads the Slack app's own log lines. A connection that dies without a close, and so without a log line, goes unseen until Slack's next reconnect.
 - **One copy only:** run one Slack app per bot token.
-- **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it.
+- **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it. The same holds when every run hangs until systemd stops it after 90 s. In both cases no beat goes out, so the outside watch says that the server is silent.
 - **Removing an owner:** the deploy only adds passkeys. To remove one, a session edits `owner.wallets` in `~/crow-slack/config.json`, then deploys.
 - **A full passkey store:** approve.crow.direct keeps at most 20 claimed passkeys per vault. When a deploy says "Crow cannot take new owners right now", clear the ones `owner.json` no longer lists, then deploy again: `ssh crow@$CROW_RUNNER sudo -u crow-runner /usr/local/lib/crow/owner.sh prune-passkeys /srv/crow/agents/owner`. Prune before the deploy that claims a new owner, never between that claim and its deploy: until the deploy, the server's `owner.json` does not list the new owner, so a prune would drop the passkey just claimed.
 - **Crow's own vaults at approve.crow.direct:** the Worker variable `RAMP_CROW_VAULTS` in `apps/test-ramp/wrangler.jsonc` lists them, so links and passkeys from other vaults cannot crowd them out. When Crow adopts a new vault ("Your new vault is live"), add its address there, comma-separated, and redeploy the page. With an empty list the Worker logs a warning at start.

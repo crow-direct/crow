@@ -20,6 +20,17 @@ describe('no comments in code (N263)', () => {
     expect(texts.some((t) => t.includes('text') || t.includes('/* t */'))).toBe(false);
   });
 
+  it.each([
+    ['const u = "http://x"; // a', ['// a']],
+    ["const r = /[/*]\\/\\//; /* b */ const d = 4 / 2; // c", ['/* b */', '// c']],
+    ['const t = `//${ /* d */ `/*${1 /* e */}*/` }//`;', ['/* d */', '/* e */']],
+    ['// it says "/* f"\nconst s = "*/";', ['// it says "/* f"']],
+    ['/* "g" // */ const q = \'// no\'; /** h */', ['/* "g" // */', '/** h */']],
+    ['const k = 1; // the last line', ['// the last line']],
+  ])('tells comments from strings, patterns and templates: %s', (src, want) => {
+    expect(scriptComments(src, 'a.ts').map((c) => c.text)).toEqual(want);
+  });
+
   it('reads JSX text as text, not as a comment', () => {
     expect(scriptComments('export const A = () => <a>http://x</a>; // note\n', 'a.tsx').map((c) => c.text)).toEqual(['// note']);
   });

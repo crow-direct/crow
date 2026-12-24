@@ -10,6 +10,7 @@
     "viem": "^2.57.13"
   },
   "devDependencies": {
+    "@holdback/core": "workspace:*",
     "@holdback/demo-cloud": "workspace:*",
     "@holdback/operator": "workspace:*"
   }

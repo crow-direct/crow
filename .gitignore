@@ -37,6 +37,8 @@ site/seller-worker.mjs
 site/setup.mjs
 site/take.mjs
 site/serve.mjs
+site/files.mjs
+site/verdict.mjs
 site/certified.json
 site/index.html
 site/home.css
@@ -46,6 +48,9 @@ site/trust.html
 site/trust.txt
 site/status.html
 site/status.json
+site/fonts/
+site/about.html
+site/about.txt
 site/legal.html
 site/legal.txt
 site/pages.css

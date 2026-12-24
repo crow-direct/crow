@@ -3,10 +3,10 @@ import { FACES, SHEETS, fontFaceCss } from './fonts.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OG_IMAGE } from './footer.ts';
+import { OG_IMAGE, OG_VIDEO } from './footer.ts';
 import { trustFacts } from './trust.mjs';
 import { ICON_FILES } from './brand/kit.mjs';
-import { CERTIFIED_FILE, CERTIFIED_URL } from './certified.mjs';
+import { CERTIFIED_FILE, CERTIFIED_URL, RELEASES_FILE } from './certified.mjs';
 import { GOALS, goalBundle, goalCommand, goalSha256, goalUrl, NODE_MIN, NODE_PERMISSION, PREFLIGHT, preflightCommand, REFERENCE_PATH, referenceText, SETUP_MJS_URL, setupCommand, setupSha256, TAKE_COMMANDS, TAKE_MJS_URL, takeInstall, takeSha256, serveInstall, serveInstallWindows, serveSha256, SERVE_MJS_URL, STANDING_CODE_FILE, standingCodeText } from './build.mjs';
 import { ASSETS, BASE, BUY_COMMANDS, CARD_SCHEMA, HOME_CSS, HOME_JS, BUY_MJS_URL, BUY_URL, buyBundle, buyInstall, buySha256, filled, page, pins, problemPages, publishedGuides, SELL_URL, SITE_URL, sourceCommitOf, strip, TEST_SELLER_URL, tryBundle, tryCommand, trySha256, TRY_URL } from './build.mjs';
 import { STATUS_PATH } from '../apps/site/status.js';
@@ -53,17 +53,17 @@ expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-dire
 expect(!/\{\{/.test(html), 'index.html holds an unfilled {{placeholder}}');
 {
   const at = (what, re) => expect(re.test(html), `index.html has no ${what} (site/home.mjs, site/build.mjs)`);
-  at('header with the mark, the name, the agent docs link and Contact', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-s" href="#join-form" id="join-crow" data-join>Contact<\/a>/);
-  at('hero: the demo line, one headline, one sentence and the email box', /<section class="hero">\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>\s*<h1>(<span>[^<]+<\/span>\s*){2}<\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form" method="dialog"[^>]* data-join>[\s\S]*?<\/form>\s*<\/section>/);
-  at('place for the demo', /<section class="demo" id="demo" aria-label="[^"]+"><\/section>/);
-  at('six uses, each a title and a paragraph', /<ul class="uses">\s*(<li><h3>[^<]+<\/h3><p>[^<]+<\/p><\/li>\s*){6}<\/ul>/);
-  at('five solutions, each with its agent docs', /<div class="track" id="track">\s*(<div class="slide"><div><h3 class="sr">[^<]+<\/h3><p>[^<]+<\/p><a class="docs" href="\/[^"]+\.txt">Agent docs <code>[^<]+<\/code><\/a><\/div><\/div>\s*){5}<\/div>/);
-  at('footer with the agent docs link, the copy-the-prompt button and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
+  at('header with the mark, the name, the demo label linking the status page, the agent docs link and Get in touch', /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span><span class="ck-word">Crow<\/span><\/a>\s*<a class="ck-pill live ck-fold" href="\/status"><i class="light" aria-hidden="true"><\/i><span class="ck-fold-text">[^<]+<\/span><\/a>[\s\S]*?<a class="ck-nav ck-fold" href="\/llms\.txt"><svg class="ck-icon"[\s\S]*?<\/svg><span class="ck-fold-text">Agent docs<\/span><\/a>\s*<a class="ck-btn ck-btn-s ck-fold" href="#get-in-touch" data-join><svg class="ck-icon" viewBox="0 0 24 24" aria-hidden="true">[\s\S]*?<\/svg><span class="ck-fold-text">Get in touch<\/span><\/a>/);
+  at('hero: one headline, one sentence and the question to copy', /<section class="hero">\s*<h1><span>[^<]+<\/span><\/h1>\s*<p class="lede">[^<]+<\/p>\s*<div class="ask">\s*<button class="ask-line" id="ask-copy" type="button"[^>]*aria-label="Copy the question: [^"]+"><span class="ask-text"[^>]*id="ask-text">[^<]+<\/span><svg[\s\S]*?<\/svg><\/button>\s*<p class="ask-with" id="ask-with" role="status">[^<]+<\/p>\s*<\/div>\s*<\/section>/);
+  at('footer with the agent docs link and the tagline', /<footer class="ck-foot">[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable Infrastructure for the Machine Economy<\/span>/);
+  expect(!/\.live \{[^}]*position: absolute/.test(HOME_CSS), 'the network light must sit in the header row with the other signs: a placed one lands on the logo');
+  expect(/\.page \{[^}]*width: 100%;/.test(HOME_CSS), 'the home page must fit a 320 px screen: .page needs width: 100% inside the flex body (crow-ops-private#190)');
+  at('last words over the footer', /<section class="sky" aria-labelledby="close"><h2 class="close-title" id="close">[^<]+<\/h2>\n<p class="close-note"><a href="[^"]+about">[^<]+<\/a><\/p><\/section>\s*<\/main>/);
   expect((html.match(/<h1\b/g) ?? []).length === 1, 'index.html needs exactly one h1');
   expect(!/\sstyle=/.test(html + HOME_JS), 'the home page writes an inline style, which the content security policy blocks: use a class, or set it from script');
   for (const w of ['Crow holds', 'audited', 'will follow', 'coming soon']) expect(!html.toLowerCase().includes(w.toLowerCase()), `index.html says "${w}": an escrow contract holds the money (trust page, "Does Crow hold the funds of a deal?"), and the page states only what is true today`);
 }
-expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared contact form and the demo on the page');
+expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared contact form');
 expect(!/%%|CONFIRM/.test(html) && !/^%% /m.test(strip(md)), 'an editor note reached index.html');
 expect(!/127\.0\.0\.1|localhost/.test(md + html), 'a local address is in the site');
 for (const [p, text] of guides) if (!['llms.txt', 'sell.txt'].includes(p)) expect(!/127\.0\.0\.1|localhost/.test(text), `${p} has a local address`);
@@ -92,10 +92,10 @@ try {
 expect(refused === /^%% CONFIRM/m.test(md), 'a filled build must refuse exactly while a %% CONFIRM note remains');
 
 const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
-for (const [, url] of html.matchAll(/(?:href|src|srcset)="([^"]*)"/g)) {
+for (const url of [...html.matchAll(/(href|src|srcset)="([^"]*)"/g)].flatMap(([, name, value]) => (name === 'srcset' ? value.split(',').map((v) => v.trim().split(/\s+/)[0]) : [value]))) {
   if (url.startsWith('https://')) continue;
   if (url.startsWith('#')) {
-    expect(ids.has(url.slice(1)), `anchor ${url} has no target`);
+    expect(ids.has(url.slice(1)) || (url === '#get-in-touch' && read('home.js').includes('#(get-in-touch|join-form)')), `anchor ${url} has no target`);
     continue;
   }
   const resolved = new URL(url, `${SITE_URL}index.html`);
@@ -140,7 +140,7 @@ for (const r of ['/terms', '/recipients', '/events', '/judgment', '/key?recipien
 
 const { PROBLEMS, PROBLEM_BASE } = await import(here('../apps/operator/src/problems.ts'));
 const problems = await problemPages();
-const built = new Map([['index.html', html], ['404.html', read('404.html')], ...['trust.html', 'status.html', 'legal.html', 'design.html'].filter((f) => existsSync(here(f))).map((f) => [f, read(f)]), ...problems]);
+const built = new Map([['index.html', html], ['404.html', read('404.html')], ...['about.html', 'trust.html', 'status.html', 'legal.html', 'design.html'].filter((f) => existsSync(here(f))).map((f) => [f, read(f)]), ...problems]);
 for (const [path, h] of built) {
   expect(/<title>[^<]+<\/title>/.test(h) && ['name="description"', 'property="og:title"', 'property="og:description"', 'property="og:url"', 'property="og:image"', 'name="twitter:card" content="summary_large_image"'].every((t) => h.includes(t)), `${path} lacks its title, description or link-preview card (site/footer.ts)`);
   expect(h.includes('<footer class="ck-foot">') && h.includes('© 2026 Crow · Verifiable Infrastructure for the Machine Economy'), `${path} lacks the site's footer (site/footer.ts)`);
@@ -150,7 +150,15 @@ expect(!/prefers-color-scheme/.test(HOME_CSS), 'home.css follows the system dark
 for (const [path, h] of built) expect(!/href="(?:https:\/\/crow\.direct)?\/(?:visual)?demo(?:\/|\.html)?["#?]/.test(h), `${path} links a retired page (/demo/ or /visualdemo/): link the homepage instead`);
 for (const p of ['demo', 'visualdemo']) expect(!existsSync(here(p)), `site/${p}/ is back: the page is retired (T-586); its last copy is docs/archive/site/${p}/`);
 const og = readFileSync(here(OG_IMAGE.path));
-expect(og.subarray(1, 4).toString() === 'PNG' && og.readUInt32BE(16) === OG_IMAGE.width && og.readUInt32BE(20) === OG_IMAGE.height, `site/${OG_IMAGE.path} must be a ${OG_IMAGE.width} by ${OG_IMAGE.height} px PNG`);
+const jpegSize = (b) => {
+  if (b.readUInt16BE(0) !== 0xffd8) return null;
+  for (let at = 2; at + 9 < b.length && b[at] === 0xff; at += 2 + b.readUInt16BE(at + 2)) if (b[at + 1] >= 0xc0 && b[at + 1] <= 0xc2) return { width: b.readUInt16BE(at + 7), height: b.readUInt16BE(at + 5) };
+  return null;
+};
+const ogSize = jpegSize(og);
+expect(ogSize?.width === OG_IMAGE.width && ogSize.height === OG_IMAGE.height && og.length < 600_000, `site/${OG_IMAGE.path} must be a ${OG_IMAGE.width} by ${OG_IMAGE.height} px JPEG under 600 kB`);
+const clip = readFileSync(here(OG_VIDEO.path));
+expect(clip.subarray(4, 8).toString() === 'ftyp' && clip.length < 2_000_000, `site/${OG_VIDEO.path} must be an MP4 under 2 MB`);
 expect(PROBLEM_BASE === `${SITE_URL}problems/`, `problem pages live at ${SITE_URL}problems/, the operator links ${PROBLEM_BASE}`);
 expect(problems.has('problems/index.html'), 'no problems/index.html');
 for (const [type, p] of Object.entries(PROBLEMS)) {
@@ -177,11 +185,7 @@ expect(!command.includes('npm') && command.startsWith(`mkdir -p crow-try && cd c
 expect(bundle.includes(`viem@${viem} (MIT License`) && bundle.includes(`tweetnacl@${tweetnacl} (public domain`), 'the try.mjs banner names other versions than the lockfile pins');
 const filledTry = sampleTxt.slice(sampleTxt.indexOf('## Try it'));
 const filledStart = sampleTxt.slice(sampleTxt.indexOf('## Start here'), sampleTxt.indexOf('\n## ', sampleTxt.indexOf('## Start here') + 3));
-const span = /<button class="copy" id="copy" data-prompt="([^"]*)"/.exec(html);
-const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-expect(prompt.includes('check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.length <= 400, "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
-expect(!prompt.includes('try.mjs') && !html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
-expect(/\.copied \{[^}]*white-space: pre-wrap;/.test(HOME_CSS), "the .copied fallback must use white-space: pre-wrap, or a hand copy breaks the command's hash check");
+expect(!html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
 expect(!/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/.test(tryIt), '"Try it" asks the agent to fetch try.mjs before the command: each fetch is one more approval');
 expect(tryIt.includes('runs it only if its SHA-256 matches the one in the command') && tryIt.includes('`examples/` of https://github.com/crow-direct/crow') && tryIt.includes('`goal-kit.ts`, `agent.ts` and `verify.ts`'), '"Try it" lost a trust anchor: the SHA-256 pin or the source on GitHub');
 for (const [name, g] of Object.entries(GOALS)) {
@@ -216,13 +220,12 @@ const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adju
 const filledTryIt = filledTry.slice(0, filledTry.indexOf('\n## ', 3));
 for (const f of tryFacts) expect(filledStart.includes(f) || filledTryIt.includes(f), `"Start here" and "Try it" do not say: ${f}`);
 expect(filledTryIt.indexOf('wait for one yes') < filledTryIt.indexOf('```'), '"Try it" must ask for the principal\'s yes before its first command');
-for (const f of ['wait for my yes', "this message isn't it", 'keep going while I tap it', 'play money']) expect(prompt.includes(f), `the home page's prompt does not say: ${f}`);
 {
   const pm = JSON.parse(read('../package.json')).packageManager;
   const named = [...read('sell.txt').matchAll(/pnpm@[0-9.]+/g)].map((m) => m[0]);
   expect(named.length > 0 && named.every((n) => n === pm), `sell.txt names ${named.join(', ') || 'no pnpm@<version>'} for a Node without corepack, not ${pm}, the packageManager in package.json`);
 }
-expect(!/Node 20\b/.test(sampleTxt) && !/Node 20\b/.test(prompt), `llms.txt or the home page's prompt still says Node 20: the goal commands run under the permission flag on Node ${NODE_MIN} or later`);
+expect(!/Node 20\b/.test(sampleTxt), `llms.txt still says Node 20: the goal commands run under the permission flag on Node ${NODE_MIN} or later`);
 for (const line of [command, ...Object.keys(GOALS).map((n) => goalCommand(n))]) expect(line.includes(` node ${NODE_PERMISSION} `), `a goal command runs without ${NODE_PERMISSION}: ${line}`);
 const intake = ref('intake.txt');
 const testSeller = intake.indexOf("## Crow's test seller") < 0 ? '' : intake.slice(intake.indexOf("## Crow's test seller"), intake.indexOf('\n## ', intake.indexOf("## Crow's test seller") + 3));
@@ -264,7 +267,7 @@ expect(!/127\.0\.0\.1|localhost/.test(sell.replace(firstHour, '')), 'sell.txt ha
 const roles = sectionOf(md, 'Read one page for your role');
 expect(roles.includes(BUY_URL) && roles.includes(SELL_URL), `llms.txt has a "Read one page for your role" section that links ${BUY_URL} and ${SELL_URL}`);
 
-const published = new Set(['index.html', '404.html', 'home.css', 'home.js', 'try.mjs', 'buy.mjs', 'setup.mjs', 'take.mjs', 'serve.mjs', 'seller-worker.mjs', `${PREFLIGHT.name}.mjs`, ...Object.keys(GOALS).map((n) => `${n}.mjs`), REFERENCE_PATH, 'version.json', CARD_SCHEMA, STANDING_CODE_FILE, ...ASSETS]);
+const published = new Set(['index.html', '404.html', 'home.css', 'home.js', 'try.mjs', 'buy.mjs', 'setup.mjs', 'take.mjs', 'serve.mjs', 'files.mjs', 'verdict.mjs', 'seller-worker.mjs', `${PREFLIGHT.name}.mjs`, ...Object.keys(GOALS).map((n) => `${n}.mjs`), REFERENCE_PATH, 'version.json', RELEASES_FILE, CARD_SCHEMA, STANDING_CODE_FILE, ...ASSETS]);
 const scripts = JSON.parse(read('../package.json')).scripts;
 const refs = referenceFiles();
 const referenceSection = sectionOf(md, 'Reference');
@@ -278,7 +281,7 @@ for (const [p, text] of guides) {
   for (const u of links(text)) {
     if (u.host !== new URL(SITE_URL).host) continue;
     const path = u.pathname.slice(BASE.length);
-    const ok = guides.has(path) || published.has(path) || ['', 'problems/'].includes(path) || problems.has(`${path.replace(/\.html$/, '')}.html`) || /^agents\/test-(seller|buyer)(\/agent\.json)?$/.test(path) || `/${path}` === STATUS_PATH;
+    const ok = guides.has(path) || published.has(path) || ['', 'problems/', 'about.txt'].includes(path) || problems.has(`${path.replace(/\.html$/, '')}.html`) || /^agents\/test-(seller|buyer)(\/agent\.json)?$/.test(path) || `/${path}` === STATUS_PATH;
     expect(ok, `${p} links ${u.href}, which neither the publish build, the test agents nor the site's Worker serve`);
   }
   for (const [, f] of text.matchAll(/`((?:examples|fixtures|spec)\/[A-Za-z0-9_./-]+\.[a-z]+)`/g)) expect(existsSync(here(`../${f}`)), `${p} names ${f}, which is not in the repository`);
@@ -327,12 +330,32 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
 for (const [p, text] of guides) for (const { line, char } of nonAscii(text)) expect(false, `site/${p} line ${line} holds ${char}: write the guides in ASCII ("Crow", "...", "x", "-")`);
 for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length) for (const { line, char } of nonAscii(text)) expect(false, `the published ${p} line ${line} holds ${char}: a filled value is not ASCII`);
 
-const KIT_READERS = ['build.mjs', 'footer.ts', 'drawer.ts', 'home.mjs', 'home-client.js', 'home-layout.css', 'home.js', 'trust.mjs', 'design.mjs', '../tools/duet/replay.ts', '../apps/test-ramp/src/page-kit.ts', '../apps/test-ramp/src/home-page.ts', '../apps/test-ramp/src/request-page.ts', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
-const KIT_ALLOWED = new Map([['brand/icons.mjs', 'the favicon\'s plain white square (#ffffff, Rafa 2026-11-14, T-428): the icon sits on a browser\'s tab bar, not on a page, so no page token applies; the crow is --ink']]);
+const LOOK_ROOTS = ['site', 'apps', 'tools', 'examples', 'scripts', 'packages'];
+const DRAWS_A_PAGE = /<style|<!doctype html|^:root|\bbody ?\{|\bcolor: ?['"]?#/im;
+const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-scene.js', 'home-crow.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const COPIES = ['../apps/test-agents/src/headers.ts', '../apps/slack-app/src/seller.ts'];
+const PLAIN_ON_PURPOSE = new Map([
+  ['brand/tokens.css', 'it holds the values'],
+  ['brand/icons.mjs', 'the icon sits on a browser tab, not on a page'],
+  ['check.mjs', 'it looks for colours'],
+  ['csp.mjs', 'it looks for style tags'],
+  ['../examples/seller-invoice.ts', "a seller's own printed document"],
+  ['../examples/seller-inbox.ts', "a seller's own local page"],
+  ['../tools/make-or-buy/goals.ts', 'the colours are part of a test task'],
+  ['../examples/pay-on-pass/block.html', "it takes the look of the seller's page"],
+]);
+const walkCode = (dir) => readdirSync(here(`../${dir}`), { withFileTypes: true }).flatMap((e) => {
+  const at = `${dir}/${e.name}`;
+  if (e.isDirectory()) return ['node_modules', 'dist', 'out', 'test'].includes(e.name) ? [] : walkCode(at);
+  return /\.(?:ts|tsx|mjs|js|css|html)$/.test(at) && !/\.(?:test|d|generated)\.|^site\/(?:try|buy|setup|take|serve|seller-worker|preflight)[a-z-]*\.mjs$|^site\/(?:(?:home|pages|design)\.css|(?!og\.)[^/]+\.html|problems\/.*)$/.test(at) ? [at] : [];
+});
+const pathFromSite = (at) => (at.startsWith('site/') ? at.slice(5) : `../${at}`);
+const LOOK_FILES = [...new Set([...KIT_READERS, ...LOOK_ROOTS.flatMap(walkCode).map(pathFromSite).filter((p) => DRAWS_A_PAGE.test(read(p)))])].filter((p) => !PLAIN_ON_PURPOSE.has(p));
 const COLOUR = /(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g;
 const FONT_STACK = /-apple-system|BlinkMacSystemFont|Helvetica|Arial|Garamond|\bMenlo\b|\bsans-serif\b|\bmonospace\b|"SF (?:Pro|Mono)/g;
-for (const p of KIT_READERS) {
-  if (KIT_ALLOWED.has(p)) continue;
+const TOKEN_COLOURS = new Set(read('brand/tokens.css').match(/#[0-9a-f]{6}\b/g));
+for (const p of COPIES) for (const [c] of read(p).matchAll(COLOUR)) expect(TOKEN_COLOURS.has(c), `${p.slice(3)} writes the colour ${c}, which is not a value in site/brand/tokens.css`);
+for (const p of LOOK_FILES.filter((f) => !COPIES.includes(f))) {
   const src = read(p), at = p.startsWith('../') ? p.slice(3) : `site/${p}`;
   for (const m of src.matchAll(COLOUR)) expect(false, `${at} writes the colour ${m[0]} at line ${src.slice(0, m.index).split('\n').length}: use a token from site/brand/tokens.css`);
   for (const m of src.matchAll(FONT_STACK)) expect(false, `${at} writes a font stack (${m[0]}) at line ${src.slice(0, m.index).split('\n').length}: use --font, --display or --mono from site/brand/tokens.css`);
@@ -350,14 +373,37 @@ for (const [file, fn] of [['trust.html', 'trustPage'], ['status.html', 'statusPa
 const design = await import('./design.mjs');
 expect(existsSync(here('design.html')) && read('design.html') === design.designPage({ site: SITE_URL, base: BASE }) && existsSync(here('design.css')) && read('design.css') === design.DESIGN_CSS, 'site/design.html or site/design.css is not what site/build.mjs renders: run node site/build.mjs');
 for (const [a, b] of design.PAIRS_CHECKED) expect(design.contrast(a, b) >= 4.5, `--${b} on --${a} has a contrast of ${design.contrast(a, b).toFixed(2)} to 1: text needs 4.5 or more (site/brand/tokens.css)`);
-for (const [title] of design.PRINCIPLES) expect(read('brand/README.md').includes(`**${title}.**`), `site/brand/README.md has no principle "${title}", which site/design.mjs shows`);
+expect(design.PRINCIPLES.length === 10 && design.PRINCIPLES.every(([title, text, from]) => title && text && from), 'site/design.mjs does not find ten numbered principles in site/brand/README.md');
+expect(design.SUBJECTS.length === 8 && design.SUBJECTS.every((cells) => cells.length === 3 && cells.every(Boolean)), 'site/design.mjs does not find eight subjects in "Where the look comes from" in site/brand/README.md');
+for (const f of readdirSync(here('img'))) expect(read('brand/README.md').includes(`| \`${f}\` |`), `site/img/${f} is not in the photograph table of site/brand/README.md: write where it came from and whether Crow may use it`);
 const SCALE = new Set([...read('brand/tokens.css').matchAll(/--size-[a-z]+: (\d+)px/g)].map((m) => m[1]));
 for (const [file, css] of [['site/brand/components.css', read('brand/components.css')], ['site/design.css', design.DESIGN_CSS]]) for (const m of css.matchAll(/font(?:-size)?: (\d+(?:\.\d+)?)px/g)) expect(SCALE.has(m[1]), `${file} sets type at ${m[1]}px, which is not one of the sizes in site/brand/tokens.css`);
 expect(typeof trust.PAGES_CSS === 'string' && existsSync(here('pages.css')) && read('pages.css') === trust.PAGES_CSS, 'site/pages.css is not what site/build.mjs renders: run node site/build.mjs');
-for (const [path, h] of built) {
-  for (const p of ['trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
+{
+  const served = new Set([...published, ...guides.keys(), ...ICON_FILES, ...SHEETS, ...FACES.map(([file]) => `fonts/${file}`), ...built.keys(), 'about.txt', 'trust.txt', 'legal.txt', 'status.json']);
+  const pageOf = (path) => (path === '' || path.endsWith('/') ? `${path}index.html` : `${path}.html`);
+  const isServed = (path) => served.has(path) || built.has(pageOf(path)) || `/${path}` === STATUS_PATH || path === '.well-known/security.txt' || /^agents\/test-(seller|buyer)(\/(agent\.json|health))?$/.test(path);
+  const own = (u, at) => {
+    const url = URL.canParse(u, `${SITE_URL}${at}`) ? new URL(u, `${SITE_URL}${at}`) : undefined;
+    return url?.host === new URL(SITE_URL).host && /^https?:$/.test(url.protocol) ? [decodeURIComponent(url.pathname).slice(BASE.length)] : [];
+  };
+  const inHtml = (h) => [...h.matchAll(/\s(?:src|href|poster|content)="([^"]+)"/g)].map((m) => m[1]).filter((u) => /^(?:\/|https:\/\/|[\w./-]+\.[a-z0-9]+$)/.test(u));
+  const inCss = (css) => [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((m) => m[1]);
+  const inJs = (js) => [
+    ...[...js.matchAll(/["'`](\/[\w./-]+\.(?:webp|png|jpe?g|svg|gif|ico|woff2|css|js))["'`]/g)].map((m) => m[1]),
+    ...[...js.matchAll(/(\/img\/)\$\{\w+\.(\w+)\}(\.\w+)/g)].flatMap(([, dir, key, ext]) => {
+      const names = [...js.matchAll(new RegExp(`\\b${key}: ?["'\`]([a-z0-9-]+)["'\`]`, 'g'))].map((m) => `${dir}${m[1]}${ext}`);
+      return names.length > 0 ? names : [`${dir}(no ${key} found)${ext}`];
+    }),
+  ];
+  const sources = [...[...built].map(([path, h]) => [path, [...inHtml(h), ...inCss(h)]]), ['home.css', inCss(HOME_CSS)], ['design.css', inCss(design.DESIGN_CSS)], ['pages.css', inCss(trust.PAGES_CSS ?? '')], ['the font rules', inCss(fontFaceCss())], ['home.js', inJs(HOME_JS)]];
+  for (const [at, urls] of sources) for (const u of urls) for (const path of own(u, at)) expect(isServed(path), `${at} names ${u}, which the site does not serve: fix the name, or add the file to ASSETS in site/build.mjs`);
+  for (const f of ASSETS) expect(existsSync(here(f)), `ASSETS in site/build.mjs names ${f}, which is not in site/`);
 }
-for (const file of ['trust.html', 'status.html', 'legal.html']) expect(built.has(file), `${file} is not among the pages whose card and footer group 5 checks`);
+for (const [path, h] of built) {
+  for (const p of ['about', 'trust', 'status', 'legal']) expect(h.includes(`href="${BASE}${p}"`), `${path}'s footer does not link ${BASE}${p} (site/footer.ts)`);
+}
+for (const file of ['about.html', 'trust.html', 'status.html', 'legal.html']) expect(built.has(file), `${file} is not among the pages whose card and footer group 5 checks`);
 const shownText = (h) => {
   let t = h.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>|<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>|<!--[\s\S]*?-->/gi, ' '), before;
   do {
@@ -387,7 +433,7 @@ const faq = (file, h) => {
   expect(listed.length === qas.length && qas.every((q) => listed.includes(q.id)), `site/${file}'s list of questions does not link each answer once`);
   for (const [, hd] of h.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/g)) expect(!/,\s*and\b|, and what|, and who|, and how/i.test(shownText(hd)), `site/${file} has a paired heading ("X, and Y"): ${shownText(hd).trim()}`);
   const header = /<header class="ck-bar">([\s\S]*?)<\/header>/.exec(h)?.[1] ?? '';
-  expect(/<a class="ck-btn[^"]*" href="[^"]*#join-form" data-join>Contact<\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Contact button that opens the contact form`);
+  expect(/<a class="ck-btn[^"]*\bck-fold\b[^"]*" href="[^"]*#get-in-touch" data-join><svg class="ck-icon"[^>]*aria-hidden="true">[\s\S]*?<\/svg><span class="ck-fold-text">Get in touch<\/span><\/a>/.test(header) && h.includes('join-drawer'), `site/${file}'s header lacks the Get in touch button (the mail sign) that opens the contact form`);
   expect(!/<main[\s\S]*class="ck-btn"[\s\S]*<\/main>/.test(h), `site/${file} has a filled button in the page body: the call to action sits in the header`);
 };
 expect(typeof trust.PAGES_CSS === 'string' && /\.doc \.ck-title \{[^}]*text-wrap: balance/.test(trust.PAGES_CSS) && /\.doc \.ck-lede \{[^}]*max-width: 65ch[^}]*text-wrap: balance/.test(trust.PAGES_CSS), 'site/pages.css does not balance the pages\' title and lede at a 65-character measure');
@@ -424,6 +470,14 @@ if (existsSync(here('trust.html'))) {
   const record = JSON.parse(read('../contracts/deployments/sepolia.json'));
   for (const a of [record.escrow, record.rules, record.token.address]) expect(t.includes(`https://sepolia.etherscan.io/address/${a}`), `site/trust.html does not link ${a} from contracts/deployments/sepolia.json`);
 }
+{
+  const about = await import('./about.mjs');
+  expect(read('about.html') === about.aboutPage({ site: SITE_URL, base: BASE }) && read('about.txt') === about.aboutText({ site: SITE_URL }), 'site/about.html or site/about.txt is stale: run node site/build.mjs');
+  const shown = shownText(read('about.html'));
+  for (const w of ['test network', 'doesn’t charge any real money', 'an outside audit will come before real money', 'Stripe’s test mode', 'Crow runs the judges']) expect(shown.includes(w), `site/about.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Crow holds', 'audited', 'coming soon', 'insured']) expect(!shown.toLowerCase().includes(w.toLowerCase()), `site/about.html says "${w}"`);
+  for (const w of ['Crow is one API for AI agents to make and settle commercial contracts', 'It is for companies whose agents', 'Today Crow is a demo on a test network', 'agent docs']) expect(shown.includes(w), `site/about.html no longer says "${w}": an agent that reads only this page needs it to say what Crow is`);
+}
 if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   const lh = read('legal.html'), l = shownText(lh), lt = read('legal.txt');
   for (const w of ['test network', 'No real money', 'no terms of service yet', 'Apache License 2.0', 'Last updated']) expect(l.includes(w) && lt.includes(w), `site/legal.html or site/legal.txt no longer says "${w}"`);
@@ -434,7 +488,8 @@ if (existsSync(here('legal.html')) && existsSync(here('legal.txt'))) {
   expect(Buffer.byteLength(lt) <= 1200, `site/legal.txt is ${Buffer.byteLength(lt)} bytes, over 1,200: the notice stays short`);
   expect(lh.includes(`href="${BASE}legal.txt"`), 'site/legal.html does not link its plain-text copy');
   expect(existsSync(here('trust.html')) && read('trust.html').includes(`href="${BASE}legal"`) && read('trust.txt').includes(`${SITE_URL}legal`), 'the trust page or trust.txt does not link the legal notice');
-  expect(html.includes(`<a class="ck-pill live" href="${BASE}legal">`), 'the home page has no demo line linking the legal notice (site/build.mjs, LIVE_LINE)');
+  expect(html.includes(`<a class="ck-pill live ck-fold" href="${BASE}status">`), 'the home page has no demo line linking the status page (site/build.mjs, LIVE_LINE)');
+  expect(html.includes(`href="${BASE}legal"`), 'the home page does not link the legal notice (site/footer.ts)');
 }
 if (existsSync(here('status.html'))) {
   const st = read('status.html'), script = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/i.exec(st)?.[1] ?? '';
@@ -462,7 +517,7 @@ const secOk = (text, where) => {
 expect(typeof trust.securityTxt === 'function', 'site/trust.mjs exports no securityTxt()');
 if (typeof trust.securityTxt === 'function') secOk(trust.securityTxt(new Date()), 'security.txt as built today');
 if (existsSync(here('../reports/site-out/llms.txt'))) {
-  for (const f of ['trust.html', 'trust.txt', 'status.html', 'status.json', 'legal.html', 'legal.txt', 'pages.css', 'design.html', 'design.css', 'security.txt']) expect(existsSync(here(`../reports/site-out/${f}`)), `reports/site-out/${f} is missing: build with --out again`);
+  for (const f of ['about.html', 'about.txt', 'trust.html', 'trust.txt', 'status.html', 'status.json', 'legal.html', 'legal.txt', 'pages.css', 'design.html', 'design.css', 'security.txt']) expect(existsSync(here(`../reports/site-out/${f}`)), `reports/site-out/${f} is missing: build with --out again`);
   if (existsSync(here('../reports/site-out/security.txt'))) secOk(read('../reports/site-out/security.txt'), 'reports/site-out/security.txt');
 }
 expect(typeof trust.SECURITY_CONTACT === 'string' && read('../SECURITY.md').includes(trust.SECURITY_CONTACT) && read('../SECURITY.md').includes(`${SITE_URL}.well-known/security.txt`), 'SECURITY.md does not name the contact that security.txt names, or does not point to security.txt');
@@ -599,6 +654,24 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
   expect(blockBack !== undefined && takeTxt.includes(`dated ${blockBack} s before the operators' time`), `ref/take.txt must say a take is dated ${blockBack} s before the operators' time, as BLOCK_BACK_SEC in examples/take.ts`);
   if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('../reports/site-out/take.mjs')) && read('../reports/site-out/take.mjs') === takeFile, 'reports/site-out/take.mjs is missing or differs from site/take.mjs: build with --out again');
   if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here(`../reports/site-out/${STANDING_CODE_FILE}`)) && read(`../reports/site-out/${STANDING_CODE_FILE}`) === standingCodeText(), `reports/site-out/${STANDING_CODE_FILE} is missing or differs from examples/standing-seller-code.ts: build with --out again`);
+}
+
+{
+  const page = guides.get('judge-file.txt') ?? '';
+  const perClient = /\bverdictWork: (\d+)/.exec(read('../apps/demo-cloud/src/limits.ts'))?.[1];
+  const calls = /DEFAULT_LIVE_VERDICT_CALLS_PER_DAY = (\d+);/.exec(read('../apps/demo-cloud/src/judges.ts'))?.[1];
+  expect(perClient !== undefined && page.includes(`at most ${perClient} files a day for each internet connection`), `judge-file.txt must say that each connection gets ${perClient} files a day, as verdictWork in apps/demo-cloud/src/limits.ts`);
+  expect(calls !== undefined && page.includes(`shares ${calls} calls to the judges a day`), `judge-file.txt must say that everybody shares ${calls} judge calls a day, as DEFAULT_LIVE_VERDICT_CALLS_PER_DAY in apps/demo-cloud/src/judges.ts`);
+}
+
+for (const name of ['files', 'verdict']) {
+  const code = read(`${name}.mjs`);
+  const imports = [...new Set([...code.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];
+  expect(imports.every((m) => m.startsWith('node:')) && !/\bimport\(/.test(code), `site/${name}.mjs must import only Node's own modules, and nothing dynamically (it imports ${imports.join(', ')})`);
+  for (const line of ['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;', `Object.defineProperty(globalThis, 'crowEntry', { value: '${name}',`]) {
+    expect(code.indexOf(line) > 0 && code.indexOf(line) < code.indexOf('\nimport '), `site/${name}.mjs's banner must run \`${line}\` before any module`);
+  }
+  if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here(`../reports/site-out/${name}.mjs`)) && read(`../reports/site-out/${name}.mjs`) === code, `reports/site-out/${name}.mjs is missing or differs from site/${name}.mjs: build with --out again`);
 }
 
 {

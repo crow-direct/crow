@@ -1,4 +1,5 @@
 import type { Hex } from 'viem';
+import { stateName } from './answers.ts';
 import { at, checkOffer, chainLines, connect, faucet, flags, fund, plain, requestOffer, run, say, sellerCard, short, sleep, TEST_SELLER, type J } from './goal-kit.ts';
 
 const option = flags([
@@ -51,14 +52,14 @@ await run(async () => {
       done = states[0];
       break;
     }
-    if (states.some((s) => s.escrowState !== 'Held' && s.escrowState !== 'Refunded')) throw new Error(`the deal moved to ${states.map((s) => s.escrowState).join(' / ')}, not Refunded`);
-    if (Date.now() > end) throw new Error(`still ${states.map((s) => s.escrowState).join(' / ')} ${Math.round(GIVE_UP_MS / 60_000)} minutes after deliverBy`);
+    if (states.some((s) => s.escrowState !== 'Held' && s.escrowState !== 'Refunded')) throw new Error(`the deal moved to ${states.map((s) => stateName(s.escrowState)).join(' / ')}, not Refunded`);
+    if (Date.now() > end) throw new Error(`still ${states.map((s) => stateName(s.escrowState)).join(' / ')} ${Math.round(GIVE_UP_MS / 60_000)} minutes after deliverBy`);
     if ((await buyer.settlementNow()) < deliverBy) continue;
     at('reclaim');
     tries += 1;
     try {
       const r = await buyer.call('POST', `/v1/commitments/${id}/triggers/reclaim`, {});
-      say(`reclaim sent (try ${tries}): ${plain(r.escrowState, 40)}`);
+      say(`reclaim sent (try ${tries}): ${stateName(r.escrowState)}`);
     } catch (e) {
       say(`reclaim not taken yet (try ${tries}): ${plain((e as Error).message, 200)}; trying again in 10 s`);
     }

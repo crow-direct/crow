@@ -3,7 +3,7 @@ import { DRAND_QUICKNET_CHAIN_HASH } from './beacon.js';
 import { tokenAmount } from './money/index.js';
 import { problem, type Problem } from './problem.js';
 import { err, ok, type Result } from './result.js';
-import { plainValidators, signedValidators, type SchemaValidator } from './validators.js';
+import { plainValidators, signedValidators, storedValidators, type SchemaValidator } from './validators.js';
 import type {
   AdjudicatorRegistration,
   AgentRegistration,
@@ -36,7 +36,9 @@ export const UNTRUSTED = 'x-holdback-untrusted';
 const UINT32_MAX = 2 ** 32 - 1;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-function walk(value: unknown, signed: boolean, path = ''): string | undefined {
+const isCheckSchema = (parent: object, key: string): boolean => key === 'schema' && (parent as { type?: unknown }).type === 'json_schema';
+
+function walk(value: unknown, signed: boolean, path = '', money = true): string | undefined {
   if (typeof value === 'number') {
     return Number.isInteger(value) && !Number.isSafeInteger(value) ? `${path || '/'} is not an exact integer` : undefined;
   }
@@ -45,7 +47,7 @@ function walk(value: unknown, signed: boolean, path = ''): string | undefined {
   }
   if (Array.isArray(value)) {
     for (const [i, v] of value.entries()) {
-      const bad = walk(v, signed, `${path}/${i}`);
+      const bad = walk(v, signed, `${path}/${i}`, money);
       if (bad) return bad;
     }
     return undefined;
@@ -53,12 +55,12 @@ function walk(value: unknown, signed: boolean, path = ''): string | undefined {
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value);
     const keys = entries.map(([k]) => k).sort();
-    if (keys.length === 2 && keys[0] === 'amount' && keys[1] === 'token') {
+    if (money && keys.length === 2 && keys[0] === 'amount' && keys[1] === 'token') {
       const { token, amount } = value as { token: string; amount: string };
       if (!tokenAmount(token, amount).ok) return `${path}/amount ${amount} is not a uint256 base-units amount`;
     }
     for (const [k, v] of entries) {
-      const bad = walk(v, signed, `${path}/${k}`);
+      const bad = walk(v, signed, `${path}/${k}`, money && !isCheckSchema(value, k));
       if (bad) return bad;
     }
   }
@@ -79,12 +81,13 @@ function messageError(validators: Record<string, SchemaValidator>, value: unknow
   return own(value) ? undefined : errorText(own.errors?.[0]);
 }
 
-function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string | undefined, label = key): Parser<T> {
+function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string | undefined, label = key, stored = false): Parser<T> {
   const validators = signed ? signedValidators : plainValidators;
-  const validate = Object.hasOwn(validators, key) ? validators[key] : undefined;
-  if (!validate) throw new Error(`spec/schemas/${key}.schema.json not found`);
+  const strict = Object.hasOwn(validators, key) ? validators[key] : undefined;
+  if (!strict) throw new Error(`spec/schemas/${key}.schema.json not found`);
   const name = label;
   return (json) => {
+    const validate = stored ? storedValidators()[key]! : strict;
     let copy: unknown;
     try {
       copy = structuredClone(json);
@@ -102,6 +105,7 @@ function parserFor<T>(key: string, signed: boolean, extra?: (value: T) => string
 }
 
 export const parseRules = <T>(key: string, label: string, extra?: (value: T) => string | undefined): Parser<T> => parserFor<T>(key, true, extra, label);
+export const readRules = <T>(key: string, label: string, extra?: (value: T) => string | undefined): Parser<T> => parserFor<T>(key, true, extra, label, true);
 
 export function repeatedCheckId(checks: ReadonlyArray<{ id: string }> | undefined): string | undefined {
   const seen = new Set<string>();
@@ -195,14 +199,17 @@ export const parseAppeal = parserFor<Appeal>('appeal', true);
 export const parseClub = parserFor<Club>('club', false, clubRules);
 export const parseCommitmentState = parserFor<CommitmentStateView>('commitment-state', false);
 export const parseAnyCommitment = parserFor<AnyCommitment>('commitment', true, commitmentRules);
-export const parseCommitment: Parser<Commitment> = (json) => {
-  const r = parseAnyCommitment(json);
+const plaintextOf = (parse: Parser<AnyCommitment>): Parser<Commitment> => (json) => {
+  const r = parse(json);
   if (r.ok && 'privateTerms' in r.value) return err(problem('invalid_terms', 'commitment: this reader needs the plaintext bodies; open privateTerms first (ADR-0024)'));
   return r as Result<Commitment, Problem>;
 };
+export const parseCommitment = plaintextOf(parseAnyCommitment);
+export const readCommitment: Parser<Commitment> = plaintextOf(readRules<AnyCommitment>('commitment', 'commitment', commitmentRules));
 export const parseDisclosure = parserFor<DisclosureBody>('disclosure', true);
 export const parseProjection = parserFor<SettlementProjection>('projection', false);
 export const parseDelivery = parserFor<Delivery>('delivery', true, (d) => unlockRule(d.encryptedKeys));
+export const readDelivery = readRules<Delivery>('delivery', 'delivery', (d) => unlockRule(d.encryptedKeys));
 export const parseEvent = parserFor<SettlementEvent>('event', false);
 export const parseJudgeVerdict = parserFor<JudgeVerdict>('judge-verdict#prose', false, undefined, 'judge-verdict');
 export const parseCodedJudgeVerdict = parserFor<CodedJudgeVerdict>('judge-verdict#coded', false, undefined, 'judge-verdict');

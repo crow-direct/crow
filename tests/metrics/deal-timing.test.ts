@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildDealTiming, fundedDealsIn, primaryEvent, stepOf, templateOf } from '../../scripts/metrics/deal-timing.mjs';
+import { buildDealTiming, fundedDealsIn, primaryEvent, readTaggedDeals, stepOf, templateOf } from '../../scripts/metrics/deal-timing.mjs';
+import { Sources } from '../../scripts/metrics/lib.mjs';
 import { LANE, NOW, ONCE, onceBlocks, onceEvents } from './helpers';
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -151,5 +152,61 @@ describe('deal-timing helpers', () => {
     expect(templateOf({ acceptance: { rubric: { criteria: [] } } })).toBe('checks-only');
     expect(templateOf({ acceptance: { rubric: { criteria: [{ id: 'x' }] } } })).toBe('rubric');
     expect(templateOf(undefined)).toBe(null);
+  });
+});
+
+describe('deal-timing with tagged deals', () => {
+  const stages = { accept: 1000, agree: 2000, fund: 0, deliver: 3000, decide: 4000, settle: 0, final: 5000 };
+  const events = [...synthDeal(1, T0, stages), ...synthDeal(2, T0 + 60_000, stages), ...synthDeal(3, T0 + 120_000, stages)];
+  const id = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+  const build = (tagged: Set<string>, taggedRead = true) => buildDealTiming({ events, blockTimes: new Map(), crow: new Set([LANE]), nowMs: T0 + 3_600_000, tagged, taggedRead });
+
+  it('leaves a tagged deal out of every figure and says how many it left out', () => {
+    const [all, apart] = [build(new Set()), build(new Set([id(2)]))];
+    expect([all.window.deals, all.outcomes.Released, all.deals.length]).toEqual([3, 3, 3]);
+    expect(all.gaps.filter((g: string) => g.includes('tagged'))).toEqual([]);
+    expect([apart.window.deals, apart.outcomes.Released, apart.totals.offeredToSettledMs.deals]).toEqual([2, 2, 2]);
+    expect(apart.deals.map((d: { commitmentId: string }) => d.commitmentId).sort()).toEqual([id(1), id(3)]);
+    expect(apart.gaps).toContain('1 tagged deal is left out of every figure here: a deal the node lists under GET /v1/commitments?tag=* is counted apart.');
+    expect([fundedDealsIn(events), fundedDealsIn(events, new Set([id(2)]))]).toEqual([3, 2]);
+  });
+
+  it('with no tagged deal its output is the one it gave before tags', () => {
+    expect(build(new Set())).toEqual(buildDealTiming({ events, blockTimes: new Map(), crow: new Set([LANE]), nowMs: T0 + 3_600_000 }));
+  });
+
+  it('says so when the tagged list could not be read', () => {
+    expect(build(new Set(), false).gaps).toContain('The tagged deals could not be read (discovery, or the list of tagged deals, did not answer), so a tagged deal in the window is counted here with the others.');
+  });
+
+  it('reads the tagged deals page by page, only from a node that lists tags, and refuses a row with no tag', async () => {
+    const asked: string[] = [];
+    const pages: Record<string, unknown> = {
+      'https://one.test/v1/commitments?tag=*&limit=200': { items: [{ commitmentId: id(2), tag: 'gameplay:m-7k2q9x4d1c' }], nextCursor: 'czE' },
+      'https://one.test/v1/commitments?tag=*&limit=200&cursor=czE': { items: [{ commitmentId: id(3).toUpperCase().replace('0X', '0x'), tag: 'gameplay' }], nextCursor: null },
+      'https://old.test/v1/commitments?tag=*&limit=200': { items: [{ commitmentId: id(1) }], nextCursor: null },
+    };
+    const sources = new Sources({ fetchImpl: async (url: string) => (asked.push(String(url)), new Response(JSON.stringify(pages[String(url)] ?? {}))) });
+    const tags = { header: 'Holdback-Tag', labels: ['gameplay'] };
+    expect(await readTaggedDeals(sources, 'https://one.test', {})).toEqual({ ids: new Set(), read: true });
+    expect(asked).toEqual([]);
+    expect(await readTaggedDeals(sources, 'https://one.test', { tags })).toEqual({ ids: new Set([id(2), id(3)]), read: true });
+    expect(await readTaggedDeals(sources, 'https://old.test', { tags })).toEqual({ ids: new Set(), read: false });
+    expect(await readTaggedDeals(sources, 'https://down.test', { tags })).toEqual({ ids: new Set(), read: false });
+  });
+
+  it('when discovery could not be read, asks the node anyway: tagged rows are left out, and rows with no tag mean the tags are unknown', async () => {
+    const pages: Record<string, unknown> = {
+      'https://new.test/v1/commitments?tag=*&limit=200': { items: [{ commitmentId: id(2), tag: 'gameplay' }], nextCursor: null },
+      'https://none.test/v1/commitments?tag=*&limit=200': { items: [], nextCursor: null },
+      'https://old.test/v1/commitments?tag=*&limit=200': { items: [{ commitmentId: id(1) }, { commitmentId: id(2) }], nextCursor: null },
+    };
+    const sources = new Sources({ fetchImpl: async (url: string) => new Response(JSON.stringify(pages[String(url)] ?? {})) });
+    expect(await readTaggedDeals(sources, 'https://new.test', null)).toEqual({ ids: new Set([id(2)]), read: true });
+    expect(await readTaggedDeals(sources, 'https://none.test', null)).toEqual({ ids: new Set(), read: true });
+    const unknown = await readTaggedDeals(sources, 'https://old.test', null);
+    expect(unknown).toEqual({ ids: new Set(), read: false });
+    expect(build(unknown.ids, unknown.read).gaps).toContain('The tagged deals could not be read (discovery, or the list of tagged deals, did not answer), so a tagged deal in the window is counted here with the others.');
+    expect((await readTaggedDeals(sources, 'https://down.test', null)).read).toBe(false);
   });
 });

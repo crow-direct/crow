@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnAnvil } from '../packages/settlement/evm/anvil.ts';
 import { keep, recordCopies, trackedFiles, LIVE_RECORD } from './record-copies.mjs';
 import { stripMetadata, zeroImmutables } from './sourcify-verify.mjs';
 
@@ -95,7 +96,7 @@ export async function rehearse({ root = resolve(dirname(fileURLToPath(import.met
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'deploy-rehearsal-')));
   const port = await freePort();
   const rpc = `http://127.0.0.1:${port}`;
-  const anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent'], { stdio: 'ignore' });
+  const anvil = spawnAnvil(['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent']);
   try {
     for (let i = 0; ; i++) {
       try {

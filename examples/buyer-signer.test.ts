@@ -10,6 +10,7 @@ import { MemoryStorage, PublicWorld } from '@holdback/demo-cloud';
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { wordsIn } from './answers.ts';
 import { Agent } from './agent.ts';
 import { differencesOf, loadKeys, makeKeys, printable } from './buyer-signer.ts';
 import { serveTwoOrigins, type TwoOrigins } from './two-origins.ts';
@@ -370,7 +371,7 @@ describe('buyer-signer.ts', () => {
     seller.credential = credential;
     try {
       const dir = store();
-      await expect((await makeKeys(dir, { operators: demo.urls })).quote(seller.quoteUrl, 'x')).rejects.toThrow(/answered 401: a bearer credential is required/);
+      await expect((await makeKeys(dir, { operators: demo.urls })).quote(seller.quoteUrl, 'x')).rejects.toSatisfy((e) => /answered 401$/.test((e as Error).message) && /checked: "a bearer credential is required/.test(wordsIn(e) ?? ''));
       delete process.env[variable];
       await expect((await makeKeys(dir, { operators: demo.urls, quoteCredentialEnv: variable })).quote(seller.quoteUrl, 'x')).rejects.toThrow(`${variable}, which is not set`);
       process.env[variable] = credential;
@@ -439,7 +440,7 @@ describe('buyer-signer.ts', () => {
     delete beforeSave.paid;
     writeFileSync(file, JSON.stringify(beforeSave), { mode: 0o600 });
     const third = await loadKeys(dir, first.address, { operators: demo.urls });
-    expect(await third.agreeAndFund(quote.commitmentId)).toEqual({ ...paid, receipt: null });
+    expect(await third.agreeAndFund(quote.commitmentId)).toEqual({ ...paid, receipt: expect.objectContaining({ commitmentId: quote.commitmentId, signature: expect.stringMatching(/^0x[0-9a-f]{130}$/) }) });
     expect(await balance(first.address)).toBe('0');
     await expect(second.quote(seller.quoteUrl, 'again')).rejects.toThrow(/one deal/);
     await expect(loadKeys(dir, `0x${'0'.repeat(64)}`, { operators: demo.urls })).rejects.toThrow(/no key/);

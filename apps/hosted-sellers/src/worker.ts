@@ -1,9 +1,10 @@
-import { createSellerAdapter, type Journal, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
+import { createSellerAdapter, RECORD_LIMIT_BYTES, type Journal, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
 import { checkBundle, type HostedBundle, type HostedSeller } from './bundle.ts';
 
 export interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put(entries: Record<string, unknown>): Promise<void>;
+  delete(keys: string[]): Promise<number>;
   list<T = unknown>(options: { prefix: string }): Promise<Map<string, T>>;
   getAlarm(): Promise<number | null>;
   setAlarm(at: number): Promise<void>;
@@ -28,6 +29,8 @@ export const TEST_CHAINS: readonly number[] = [11_155_111, 31_337];
 const DEAL = 'deal:';
 const QUOTE = 'quote:';
 const MANDATES = 'mandates';
+const API_CHECK = 'api-check';
+const INBOX = 'inbox:';
 const PUT_MAX = 128;
 
 export function journalStore(storage: DurableObjectStorage, log: (line: string) => void) {
@@ -36,9 +39,12 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
     async load(): Promise<Journal | undefined> {
       const deals = await storage.list<Journal['deals'][string]>({ prefix: DEAL });
       const quotes = await storage.list<Journal['quotes'][string]>({ prefix: QUOTE });
+      const inbox = await storage.list<NonNullable<Journal['inbox']>[string]>({ prefix: INBOX });
       const mandates = await storage.get<string[]>(MANDATES);
-      if (deals.size === 0 && quotes.size === 0 && mandates === undefined) return undefined;
-      const journal: Journal = { deals: {}, quotes: {}, ...(mandates === undefined ? {} : { mandatesSeen: mandates }) };
+      const apiCheck = await storage.get<NonNullable<Journal['apiCheck']>>(API_CHECK);
+      if (deals.size === 0 && quotes.size === 0 && inbox.size === 0 && mandates === undefined && apiCheck === undefined) return undefined;
+      const journal: Journal = { deals: {}, quotes: {}, ...(mandates === undefined ? {} : { mandatesSeen: mandates }), ...(apiCheck === undefined ? {} : { apiCheck }), ...(inbox.size === 0 ? {} : { inbox: {} }) };
+      if (apiCheck !== undefined) written.set(API_CHECK, JSON.stringify(apiCheck));
       for (const [k, d] of deals) {
         journal.deals[k.slice(DEAL.length)] = d;
         written.set(k, JSON.stringify(d));
@@ -46,6 +52,10 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
       for (const [k, q] of quotes) {
         journal.quotes[k.slice(QUOTE.length)] = q;
         written.set(k, JSON.stringify(q));
+      }
+      for (const [k, e] of inbox) {
+        journal.inbox![k.slice(INBOX.length)] = e;
+        written.set(k, JSON.stringify(e));
       }
       if (mandates !== undefined) written.set(MANDATES, JSON.stringify(mandates));
       return journal;
@@ -60,12 +70,20 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
       };
       for (const [id, d] of Object.entries(journal.deals)) consider(`${DEAL}${id}`, d);
       for (const [k, q] of Object.entries(journal.quotes)) consider(`${QUOTE}${k}`, q);
+      for (const [id, e] of Object.entries(journal.inbox ?? {})) consider(`${INBOX}${id}`, e);
       if (journal.mandatesSeen !== undefined) consider(MANDATES, journal.mandatesSeen);
+      if (journal.apiCheck !== undefined) consider(API_CHECK, journal.apiCheck);
       const keys = Object.keys(changed);
       for (let i = 0; i < keys.length; i += PUT_MAX) {
         const part = Object.fromEntries(keys.slice(i, i + PUT_MAX).map((k) => [k, changed[k]]));
-        void storage.put(part).catch((e: Error) => log(`The journal could not be stored: ${e.message}`));
+        void storage.put(part).catch((e: Error) => {
+          for (const [k, v] of Object.entries(part)) if (written.get(k) === JSON.stringify(v)) written.delete(k);
+          log(`The journal could not be stored, and is stored again with the next change: ${e.message}`);
+        });
       }
+      const dropped = [...written.keys()].filter((k) => k.startsWith(INBOX) && !Object.hasOwn(journal.inbox ?? {}, k.slice(INBOX.length)));
+      for (const k of dropped) written.delete(k);
+      for (let i = 0; i < dropped.length; i += PUT_MAX) void storage.delete(dropped.slice(i, i + PUT_MAX)).catch((e: Error) => log(`The journal could not drop old inbox entries: ${e.message}`));
     },
   };
 }
@@ -129,6 +147,7 @@ export class HostedSellerObject {
         },
         loadJournal: () => store.load(),
         saveJournal: (journal) => store.save(journal),
+        maxRecordBytes: RECORD_LIMIT_BYTES,
       });
       if (!TEST_CHAINS.includes(core.chainId)) {
         await core.close();

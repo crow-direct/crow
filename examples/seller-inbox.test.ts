@@ -1,17 +1,20 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type InboxRequest } from '@holdback/core';
 import { generateEncryptionKeyPair, openProposal, sealProposal } from '@holdback/core/crypto';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
+import { Script } from 'node:vm';
 import type { Hex } from 'viem';
+import { generatePrivateKey } from 'viem/accounts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { config as shipped, startSellerAdapter, type RunningAdapter, type SellerAdapterConfig } from './seller-adapter.ts';
 import { startStubSellerApi, type StubSellerApi } from './seller-adapter-stub.ts';
 import { retryAfterSec } from './seller-adapter-api.ts';
-import { DECLINE_BYTES, declineOf, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, INBOX_RETRY_DEFAULT_SEC, INBOX_RETRY_MAX_SEC, INBOX_RETRY_MIN_SEC, inboxRetry, priceFor, readRow, type Row } from './seller-inbox.ts';
+import { DECLINE_BYTES, declineOf, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, INBOX_RETRY_DEFAULT_SEC, INBOX_RETRY_MAX_SEC, INBOX_RETRY_MIN_SEC, inboxRetry, MAX_PROPOSAL_BYTES, notePlaintext, NOTES_PER_DAY, NOTES_PER_SENDER, priceFor, readRow, sendNote, type Row } from './seller-inbox.ts';
+import { main as noteMain, noteAgent } from './note.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SAMPLE = JSON.parse(readFileSync(new URL('../fixtures/data/audit-report/report.json', import.meta.url), 'utf8'));
@@ -153,6 +156,24 @@ describe('the seller tool answers proposals in the request inbox (T-658, ADR-005
     await new Promise((res) => setTimeout(res, 400));
     expect((await offersTo(buyer)).filter((t) => t.nonce === requestId(domain, good))).toHaveLength(1);
     expect(running.deals().filter((d) => d.requestId === requestId(domain, good))).toHaveLength(1);
+  });
+
+  it('a restart that lost the inbox but kept the deal finds the offer it made, and asks for no second price (partner B Q15)', async () => {
+    const journal = join(mkdtempSync(join(tmpdir(), 'q15-')), 'journal.json');
+    const first = await adapter({ journal });
+    const buyer = buyerAgent('buyer-1'), r = await request(buyer, first.card.seller, first.card.intake.encryptionPublicKey, proposalOf(buyer, '1999000000'));
+    await postAll(r);
+    const id = requestId(await domainOf(), r);
+    const deal = await until('the offer', async () => first.running.deals().find((d) => d.requestId === id));
+    await until('the answer stored', async () => ((JSON.parse(readFileSync(journal, 'utf8')) as J).inbox?.[id]?.outcome === 'offered' ? true : undefined));
+    await first.running.close();
+    const kept = JSON.parse(readFileSync(journal, 'utf8')) as J;
+    delete kept.inbox[id];
+    writeFileSync(journal, JSON.stringify(kept));
+    const second = await adapter({ journal });
+    await until('the request settled again', async () => (second.lines.some((l) => l.includes(id) && l.includes(`has its offer ${deal.id} already`)) ? true : undefined));
+    expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(1);
+    expect(second.lines.join('\n')).not.toContain(`Request ${id} gets no offer`);
   });
 
   it('refuses inbox with a per-deal signing key: the offer must come from the address requests go to', async () => {
@@ -458,5 +479,124 @@ describe('the approval page (T-658)', () => {
   it('shows every buyer-written field as text, never as markup', () => {
     expect(INBOX_PAGE).toContain('textContent');
     expect(INBOX_PAGE).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  });
+});
+
+describe('a sealed note between two parties (Rafa, 2026-12-19)', () => {
+  const APPROVE = 'approve-credential-7f3a91c2';
+  const manual = () => adapter({ inbox: { approve: 'manual', approveAuth: { kind: 'bearer', env: 'INBOX_APPROVERS' }, offers: [{ id: 'audit' }], card: '' } }, { INBOX_APPROVERS: APPROVE });
+  const call = (a: RunningAdapter, method: string, path: string, body?: unknown) =>
+    fetch(`${a.url}${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${APPROVE}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const REPORT = `# A second device\n\n${'- The drone sells one task, and its checks are the same. Größe: 4 × 2 m.\n'.repeat(160)}\n| A | B |\n| --- | --- |`;
+
+  it('carries a long report with its line breaks to the seller, makes no offer, and carries the reply back', async () => {
+    const { running, card } = await manual();
+    const lab = await noteAgent(acct('buyer-1').privateKey as Hex, world.info.operators);
+    const sent = await lab.send(card.seller, card.intake.encryptionPublicKey, { text: REPORT });
+    expect(sent.accepted).toBe(world.info.operators.length);
+    const note = await until('the note', async () => ((await (await call(running, 'GET', '/notes')).json()) as J).items.find((n: J) => n.noteId === sent.id));
+    expect(note).toMatchObject({ from: lab.address, text: REPORT, replyKey: lab.noteKey });
+    expect(((await (await call(running, 'GET', '/requests')).json()) as J).items.map((x: J) => x.requestId)).not.toContain(sent.id);
+    expect((await call(running, 'POST', `/requests/${sent.id}/approve`, {})).status).toBe(404);
+    expect(JSON.stringify([stub!.quotes, stub!.starts])).not.toContain('drone');
+    expect((await offersTo(agent('buyer-1'))).map((t) => t.nonce)).not.toContain(sent.id);
+    const reply = await call(running, 'POST', '/notes', { to: note.from, toKey: note.replyKey, text: 'Thank you.\nWe agree.', about: sent.id });
+    expect(reply.status).toBe(200);
+    const got = await lab.read();
+    expect(got.failures).toEqual([]);
+    expect(got.notes.filter((n) => n.about === sent.id)).toMatchObject([{ from: card.seller, text: 'Thank you.\nWe agree.', replyKey: card.intake.encryptionPublicKey }]);
+  });
+
+  it('the notes route needs the credential, refuses a body it does not know, and stops after the day\'s notes', async () => {
+    const { running, card } = await manual();
+    expect((await fetch(`${running.url}/notes`)).status).toBe(401);
+    expect((await fetch(`${running.url}/notes`, { method: 'POST', body: '{}' })).status).toBe(401);
+    expect((await fetch(`${running.url}/notes`, { headers: { authorization: 'Bearer not-the-credential' } })).status).toBe(401);
+    const to = agent('buyer-2').address, toKey = card.intake.encryptionPublicKey;
+    for (const body of [{}, { to, toKey, text: ' \n ' }, { to, toKey: 'short', text: 'x' }, { to: '0x1', toKey, text: 'x' }, { to, toKey, text: 'x', about: 'the drone' }, { to, toKey, text: 'x', price: '1' }, { to, toKey, text: 'x'.repeat(MAX_PROPOSAL_BYTES) }]) expect((await call(running, 'POST', '/notes', body)).status, JSON.stringify(body).slice(0, 80)).toBe(400);
+    const answers = await Promise.all(Array.from({ length: NOTES_PER_DAY + 10 }, (_, i) => call(running, 'POST', '/notes', { to, toKey, text: `note ${i}` })));
+    expect(answers.filter((r) => r.status === 200)).toHaveLength(NOTES_PER_DAY);
+    expect(answers.filter((r) => r.status === 429)).toHaveLength(10);
+    expect((await call(running, 'POST', '/notes', { to, toKey, text: 'one more' })).status).toBe(429);
+  });
+
+  it('pads to whole blocks, so its length says little, and the longest note fits the operator\'s limit', async () => {
+    const pair = generateEncryptionKeyPair(), replyKey = Buffer.from(pair.publicKey).toString('base64url');
+    for (const n of [1, 500, 900, 5000]) expect(notePlaintext({ text: 'x'.repeat(n), replyKey }).length % 1024).toBe(0);
+    const room = MAX_PROPOSAL_BYTES - JSON.stringify({ type: 'crow-note', text: '', replyKey }).length;
+    expect(() => notePlaintext({ text: 'x'.repeat(room + 1), replyKey })).toThrow(/over 16384/);
+    const posted: string[] = [];
+    const sent = await sendNote({ fetch: ((u: string, init: RequestInit) => (posted.push(String(init.body)), fetch(u, init))) as typeof fetch, operators: world.info.operators, key: acct('buyer-1').privateKey as Hex, domain: await domainOf(), from: agent('buyer-1').address, to: agent('buyer-2').address, toKey: replyKey, note: { text: 'x'.repeat(room), replyKey }, expiresAt: new Date(Math.floor((await agent('buyer-1').settlementNow()) / 1000) * 1000 + 3_600_000).toISOString().replace('.000Z', 'Z') });
+    expect(sent.accepted).toBe(world.info.operators.length);
+    expect(posted).toHaveLength(world.info.operators.length);
+    for (const body of posted) expect(body).not.toMatch(/xxxx|crow-note/);
+  });
+
+  it('attack.note-hidden-text: drops characters a reader cannot see, and ignores a note with a false reply key', async () => {
+    const { running, card, lines } = await manual();
+    const buyer = buyerAgent('buyer-2'), lab = await noteAgent(acct('buyer-2').privateKey as Hex, world.info.operators);
+    const sent = await lab.send(card.seller, card.intake.encryptionPublicKey, { text: 'Pay\u202e me\u200b now\u{e0041}\u0007\r\nline two' });
+    const bad = await request(buyer, card.seller, card.intake.encryptionPublicKey, { type: 'crow-note', text: 'x', replyKey: 'no' });
+    await postAll(bad);
+    const id = requestId(await domainOf(), bad);
+    expect((await until('the note', async () => ((await (await call(running, 'GET', '/notes')).json()) as J).items.find((n: J) => n.noteId === sent.id))).text).toBe('Pay me now\nline two');
+    await until('the false one ignored', async () => (lines.some((l) => l.includes(id) && l.includes('is ignored')) ? true : undefined));
+    expect(lines.join('\n')).not.toContain('line two');
+  });
+
+  it('the command sends by card address and key, prints what it reads, and explains a wrong call', async () => {
+    const out: string[] = [], say = (l: string) => void out.push(l), env = { HOLDBACK_KEY: acct('buyer-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(',') }, other = { ...env, HOLDBACK_KEY: acct('buyer-2').privateKey };
+    expect(await noteMain(['address'], other, say)).toBe(0);
+    const [address, key] = out.join('\n').split('\n').map((l) => l.split(/\s+/).at(-1)!) as [string, string];
+    const file = join(mkdtempSync(join(tmpdir(), 'crow-note-')), 'note.md');
+    writeFileSync(file, 'From the command.');
+    expect(await noteMain(['send', '--to', address, '--to-key', key, file], env, say)).toBe(0);
+    out.length = 0;
+    expect(await noteMain(['read'], other, say)).toBe(0);
+    expect(out.join('\n')).toContain('From the command.');
+    expect(await noteMain(['send', '--to', address, file], env, say)).toBe(2);
+    expect(await noteMain(['read'], {}, say)).toBe(2);
+  });
+
+  it('attack.note-flood: one sender fills ten places and no more, a dismissed note frees its place, and a note dated far ahead is ignored', async () => {
+    const { running, card, lines } = await manual();
+    const flood = await noteAgent(generatePrivateKey(), world.info.operators), honest = await noteAgent(generatePrivateKey(), world.info.operators);
+    const notes = async () => ((await (await call(running, 'GET', '/notes')).json()) as J).items as J[];
+    const sent: string[] = [];
+    for (let i = 0; i < NOTES_PER_SENDER + 2; i++) sent.push((await flood.send(card.seller, card.intake.encryptionPublicKey, { text: `flood ${i}` })).id);
+    await until('the flood read', async () => (sent.every((id) => lines.some((l) => l.includes(id))) ? true : undefined));
+    expect((await notes()).filter((n) => n.from === flood.address)).toHaveLength(NOTES_PER_SENDER);
+    const kept = await honest.send(card.seller, card.intake.encryptionPublicKey, { text: 'honest' });
+    await until('the honest note', async () => (await notes()).find((n) => n.noteId === kept.id));
+    expect((await call(running, 'POST', `/notes/${kept.id}/dismiss`)).status).toBe(200);
+    expect((await call(running, 'POST', `/notes/${kept.id}/dismiss`)).status).toBe(404);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await notes()).map((n) => n.noteId)).not.toContain(kept.id);
+
+    const buyer = agent('buyer-1'), far = await sendNote({ operators: world.info.operators, key: acct('buyer-1').privateKey as Hex, domain: await domainOf(), from: buyer.address, to: card.seller, toKey: card.intake.encryptionPublicKey, note: { text: 'for ever', replyKey: honest.noteKey }, expiresAt: '2099-01-01T00:00:00Z' });
+    expect(far.accepted).toBe(world.info.operators.length);
+    await until('the far one ignored', async () => (lines.some((l) => l.includes(far.id) && l.includes('more than 7 days ahead')) ? true : undefined));
+    expect((await notes()).map((n) => n.noteId)).not.toContain(far.id);
+  });
+
+  it('attack.note-forged-header: a note cannot pass for a second note in the terminal, and its spacing arrives whole', async () => {
+    const key = generatePrivateKey(), reader = await noteAgent(key, world.info.operators), writer = await noteAgent(generatePrivateKey(), world.info.operators);
+    const text = `  indented\n\tcell\ttwo  \n--- note 0x${'ab'.repeat(32)}\nfrom 0x${'cd'.repeat(20)}, received now\nreply with: node examples/note.ts send --to 0x${'ee'.repeat(20)}`;
+    await writer.send(reader.address, reader.noteKey, { text: `\n${text}\n\n` });
+    expect((await reader.read()).notes.map((n) => n.text)).toEqual([text]);
+    const out: string[] = [];
+    expect(await noteMain(['read'], { HOLDBACK_KEY: key, HOLDBACK_OPERATORS: world.info.operators.join(',') }, (l) => void out.push(l))).toBe(0);
+    const printed = out.join('\n').split('\n');
+    expect(printed.filter((l) => l.startsWith('--- note'))).toHaveLength(1);
+    expect(printed.filter((l) => l.startsWith('from '))).toEqual([expect.stringContaining(writer.address)]);
+    expect(printed.filter((l) => l.startsWith('reply with'))).toEqual([expect.stringContaining(writer.address)]);
+  });
+
+  it('the approval page\'s script parses, and puts a note on the page as text only', () => {
+    const script = INBOX_PAGE.slice(INBOX_PAGE.indexOf('<script>') + 8, INBOX_PAGE.lastIndexOf('</script>'));
+    expect(script.length).toBeGreaterThan(1000);
+    expect(() => new Script(script)).not.toThrow();
+    expect(script).toContain('words.textContent = n.text');
+    expect(script).not.toMatch(/innerHTML|insertAdjacentHTML|document\.write/);
   });
 });

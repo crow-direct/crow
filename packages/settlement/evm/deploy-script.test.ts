@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingMessage } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { rehearse } from '../../../scripts/deploy-rehearsal.mjs';
 // @ts-expect-error -- a plain .mjs script with no types
 import { CONTRACTS, USER_AGENT } from '../../../scripts/sourcify-verify.mjs';
+import { spawnAnvil } from './anvil.js';
 import { anvilAvailable } from './world.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -70,7 +71,7 @@ export class Rehearsal {
 
   static async start(extra: string[] = []): Promise<Rehearsal> {
     const port = await freePort();
-    const proc = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent', ...extra], { stdio: 'ignore' });
+    const proc = spawnAnvil(['--host', '127.0.0.1', '--port', String(port), '--hardfork', 'prague', '--prune-history', '100', '--silent', ...extra]);
     const rpc = `http://127.0.0.1:${port}`;
     const dir = mkdtempSync(join(tmpdir(), 't383-deploy-'));
     const r = new Rehearsal(rpc, dir, '', join(dir, 'password'), proc);
@@ -508,17 +509,23 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
       const start = await chain.nonce();
       const f = shim('pending', 'DrandQuicknetBeacon', 'pending');
       const out = join(chain.dir, 'pending.json');
+      const trace = join(chain.dir, 'pending-trace.log');
+      const at = () => `${Math.floor(Date.now() / 1000)}`;
       let d: Run;
       try {
         let mined: Promise<unknown> | undefined;
-        d = await chain.deploy(out, { DEPLOY_FORGE: f.file, DEPLOY_POLL_SEC: '1' }, (soFar) => {
-          if (!mined && soFar.includes('is pending; waiting until it is mined')) mined = chain.rpcCall('evm_setAutomine', [true]).then(() => chain.rpcCall('evm_mine', []));
+        d = await chain.deploy(out, { DEPLOY_FORGE: f.file, DEPLOY_POLL_SEC: '1', DEPLOY_TRACE: trace }, (soFar) => {
+          if (!mined && soFar.includes('is pending; waiting until it is mined')) {
+            appendFileSync(trace, `${at()} the test sees the pending line and mines\n`);
+            mined = chain.rpcCall('evm_setAutomine', [true]).then(() => chain.rpcCall('evm_mine', [])).then(() => appendFileSync(trace, `${at()} the test's block is mined\n`));
+          }
         });
         await mined;
       } finally {
         await chain.rpcCall('evm_setAutomine', [true]);
       }
-      expect(d.code, d.stderr).toBe(0);
+      const read = existsSync(trace) ? readFileSync(trace, 'utf8') : '(no trace written)';
+      expect(d.code, `${d.stderr}\n--- nonce reads and mining, in seconds:\n${read}`).toBe(0);
       expect(d.stderr).toContain(`a transaction at nonce ${start + 2} is pending; waiting until it is mined`);
       expect(d.stderr).toMatch(/the chain holds DrandQuicknetBeacon at 0x[0-9a-fA-F]{40} from nonce \d+ \(0x[0-9a-f]{64}\), this build's code; nothing is sent again/);
       expect(f.calls().filter((c) => c.includes(':DrandQuicknetBeacon '))).toHaveLength(1);

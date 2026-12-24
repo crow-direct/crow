@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -292,6 +292,7 @@ describe('the SETTLEMENT variable (T-313)', () => {
     expect(body.detail).toMatch(/SETTLEMENT/);
     expect(body.detail).toMatch(/`sim`/);
     expect(body.detail).toMatch(/`sepolia`/);
+    expect(body.detail).toMatch(/`base-sepolia`/);
     return body;
   };
 
@@ -306,11 +307,24 @@ describe('the SETTLEMENT variable (T-313)', () => {
     }
   });
 
-  it('a missing or unknown value answers 500, names the variable and its two values, and forwards nothing', async () => {
+  it('`base-sepolia` is a world of its own, named by its own record; a build without that record serves nothing (crow#1147)', async () => {
+    const record = new URL('../../../contracts/deployments/base-sepolia.json', import.meta.url);
+    const b = binding();
+    const r = await worker.fetch(new Request('https://api.crow.direct/v1/status'), b.env('base-sepolia'));
+    if (existsSync(record)) {
+      expect(b.names).toEqual([`holdback-public-demo-base-sepolia-${(JSON.parse(readFileSync(record, 'utf8')) as { rules: string }).rules.toLowerCase()}`]);
+      return;
+    }
+    expect(r.status).toBe(500);
+    expect(((await r.json()) as J).detail).toMatch(/settles on base-sepolia, and its build holds no usable deployment record/);
+    expect([b.names, b.forwarded]).toEqual([[], []]);
+  });
+
+  it('a missing or unknown value answers 500, names the variable and its values, and forwards nothing', async () => {
     for (const value of [undefined, '', 'Sepolia', 'sepolia ', 'sepola', 'simchain', 'testnet', 'mainnet']) {
       const b = binding();
       const body = await refused(await worker.fetch(new Request('https://api.crow.direct/v1/status'), b.env(value)));
-      expect(body.detail).toMatch(value === undefined ? /is not set/ : /is neither/);
+      expect(body.detail).toMatch(value === undefined ? /is not set/ : /is none of/);
       expect([b.names, b.forwarded]).toEqual([[], []]);
     }
     const b = binding();
@@ -332,6 +346,93 @@ describe('the SETTLEMENT variable (T-313)', () => {
     const r = await object.fetch(new Request('http://127.0.0.1:8787/v1/status', { headers: { 'x-holdback-settlement': 'sim' } }));
     expect(r.status).toBe(200);
     expect(reads).toBeGreaterThan(0);
+  });
+});
+
+describe('a server on a real network never opens an empty world by itself (crow#1337)', () => {
+  const RULES = (JSON.parse(readFileSync(new URL('../../../contracts/deployments/sepolia.json', import.meta.url), 'utf8')) as { rules: string }).rules;
+  const NOW = Date.parse('2026-12-17T12:00:00Z');
+  const FOR_A_DAY = `${RULES} until 2026-12-18T12:00:00Z`;
+  const said: string[] = [];
+  function live(o: { NEW_WORLD?: string; rows?: Record<string, unknown>; SETTLEMENT?: string } = {}) {
+    vi.setSystemTime(NOW);
+    vi.stubGlobal('fetch', async () => Promise.reject(new Error('no network in this test')));
+    vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void said.push(a.join(' ')));
+    said.length = 0;
+    const alarms: number[] = [];
+    const storage = Object.assign(new MemoryStorage(), { getAlarm: async () => null, setAlarm: async (at: number) => void alarms.push(at) });
+    const state = { storage, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f() };
+    const env = { WORLD: undefined as never, NODE_INDEX: '0', SETTLEMENT: o.SETTLEMENT ?? 'sepolia', SEPOLIA_RELAYER_KEY: `0x${'11'.repeat(32)}`, ...(o.NEW_WORLD === undefined ? {} : { NEW_WORLD: o.NEW_WORLD }) };
+    const object = new World(state, env);
+    return {
+      storage,
+      alarms,
+      object,
+      rows: async () => [...(await storage.list({ prefix: '' })).keys()],
+      ready: storage.put(o.rows ?? {}),
+      get: (settlement = 'sepolia') => object.fetch(new Request('https://api.crow.direct/v1/status', { headers: { 'x-holdback-settlement': settlement } })),
+    };
+  }
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('answers 500 with the reason, logs it, stores nothing and sets no alarm, at every request', async () => {
+    const w = live();
+    for (let i = 0; i < 2; i++) {
+      const r = await w.get();
+      const body = (await r.json()) as J;
+      expect([r.status, body.type]).toEqual([500, 'internal']);
+      expect(body.detail).toContain(`no stored data for the rules contract ${RULES.toLowerCase()}`);
+      expect(body.detail).toContain('docs/world-recovery.md');
+    }
+    expect(said.filter((l) => l.includes('no stored data'))).toHaveLength(2);
+    expect([await w.rows(), w.alarms]).toEqual([[], []]);
+  });
+
+  it('an alarm on empty storage makes no simulation, throws nothing and sets no other alarm', async () => {
+    const w = live();
+    await w.object.alarm();
+    expect(said.join(' ')).toContain('An alarm found no stored data');
+    expect([await w.rows(), w.alarms, (await w.get()).status]).toEqual([[], [], 500]);
+  });
+
+  it('refuses stored data of another settlement, so a lost world that came back as a simulation is not served', async () => {
+    const w = live({ rows: { meta: { secret: 'ab'.repeat(32), start: '2026-12-17T11:00:00Z', minWindowSec: 60, settlement: 'sim', profile: 'phase_one' } } });
+    await w.ready;
+    const r = await w.get();
+    expect([r.status, ((await r.json()) as J).detail]).toEqual([500, expect.stringContaining('settles on sepolia, and its stored data is a world on sim')]);
+  });
+
+  it('opens a first world when a person has allowed it for these contracts, and keeps it once the permission is gone', async () => {
+    const w = live({ NEW_WORLD: FOR_A_DAY });
+    expect((await w.get()).status).toBe(200);
+    expect(await w.storage.get<J>('meta')).toMatchObject({ settlement: 'sepolia', rules: RULES.toLowerCase() });
+    const later = live();
+    await later.storage.put(Object.fromEntries(await w.storage.list({ prefix: '' })));
+    expect((await later.get()).status).toBe(200);
+  });
+
+  it.each([
+    ['an expired time', `${RULES} until 2026-12-17T11:59:59Z`],
+    ['a time more than 48 hours ahead', `${RULES} until 2026-12-19T12:00:01Z`],
+    ['other contracts', `0x${'22'.repeat(20)} until 2026-12-18T12:00:00Z`],
+    ['no time', RULES],
+    ['a bare yes', 'true'],
+  ])('a permission with %s allows nothing', async (_name, NEW_WORLD) => {
+    const w = live({ NEW_WORLD });
+    expect((await w.get()).status).toBe(500);
+    expect(await w.rows()).toEqual([]);
+  });
+
+  it.each([['deals', { 'b:0x01': { state: { kind: 'Held' } } }], ['a stale cursor', { cursor: { block: '99999999', hash: '0x00' } }], ['a relayer row', { 'lane:1:0xabc:000000000004': {} }]])('a permission does not start a world over stored %s', async (_name, rows) => {
+    const w = live({ NEW_WORLD: FOR_A_DAY, rows });
+    await w.ready;
+    const r = await w.get();
+    expect([r.status, ((await r.json()) as J).detail]).toEqual([500, expect.stringContaining('holds rows and no record of its world')]);
+    expect(await w.rows()).toEqual(Object.keys(rows));
+  });
+
+  it('a server on the simulation starts empty as before', async () => {
+    expect((await live({ SETTLEMENT: 'sim' }).get('sim')).status).toBe(200);
   });
 });
 
