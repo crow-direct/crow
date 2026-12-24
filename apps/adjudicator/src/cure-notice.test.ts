@@ -332,6 +332,28 @@ describe('on a settlement that applies cure, the primary signs a cure decision (
   });
 });
 
+describe('a deal that releases on the decision alone has no cure on a settlement that applies cure: the primary rejects at once (STD-1, D152, crow#1477)', () => {
+  const DEFECTS = ROWS.filter(([name]) => name !== 'a delivery that commits no key for the buyer');
+
+  it.each(DEFECTS)('%s', async (_name, row) => {
+    const d = await deal({ appliesCure: true, release: 'on_decision', ...(row.mutate ? { mutate: row.mutate } : {}) });
+    await row.after?.(d);
+    d.s.at(BEFORE);
+    expect((await d.a.adj.runOnce()).decided).toEqual([{ commitmentId: d.id, role: 'primary', outcome: 'reject' }]);
+    expect(d.s.decisions(d.id).map((m) => m.outcome)).toEqual(['reject']);
+    expect(recordsOf(d.s, d.id).map((r) => r.aggregate.decision)).toEqual(['reject']);
+    expect(d.s.state(d.id).kind).toBe('Refunded');
+    expect(d.a.calls).toHaveLength(0);
+  });
+
+  it('a failed required check, with deliverBy 1 s before judgeBy: the primary still decides on its own turn', async () => {
+    const { s, a, id } = await deal({ appliesCure: true, release: 'on_decision', plaintext: 'not,the,agreed\ncolumns\n', timing: { judgeBy: '2026-11-01T10:00:01Z' } });
+    s.at(BEFORE);
+    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'reject' }]);
+    expect(s.state(id).kind).toBe('Refunded');
+  });
+});
+
 describe('a wrong key for the buyer rejects in every role that cannot cure (ADR-0046)', () => {
   const mutate = (d: Delivery) => forBuyer(d, OTHER_KEY);
   const why = (s: TestSettlement, id: string) => recordsOf(s, id).at(-1)!;
@@ -367,7 +389,7 @@ describe('a wrong key for the buyer rejects in every role that cannot cure (ADR-
   it('on_decision does not excuse a wrong key: one the delivery commits is checked under either rule', async () => {
     const { s, a, id } = await deal({ appliesCure: true, release: 'on_decision', mutate });
     s.at(BEFORE);
-    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'cure' }]);
+    expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'reject' }]);
     expect(why(s, id).aggregate.reasons[0]).toBe('intake refused the delivery: buyer_key_mismatch');
   });
 

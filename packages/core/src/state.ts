@@ -386,6 +386,7 @@ function cureProblem(s: Extract<EscrowState, { kind: 'Delivered' | 'FallbackJudg
   const { deliverBy } = s.terms.timing;
   if (s.kind !== 'Delivered' || m.role !== 'primary') return fail('invalid_terms', 'only the primary adjudicator may return a delivery for cure, on its own turn: an escalation publishes the primary seed and fixes the appeal round (ADR-0062, crow#982)');
   if (!before(at, deliverBy)) return fail('deadline_passed', `a cure must land before deliverBy ${deliverBy}; after it a defect rejects (ADR-0062 decision 3)`);
+  if (s.terms.settlement.release === 'on_decision') return fail('invalid_terms', 'the deal releases on the decision alone (settlement.release on_decision), so its delivery is never returned for cure: a defect rejects (STD-1)');
   if (ms(m.expiresAt) > ms(deliverBy)) return fail('invalid_terms', `a cure must expire no later than deliverBy ${deliverBy} (hold.md 7.3 rule 7)`);
   if (m.seed !== ZERO_SEED) return fail('invalid_terms', 'a cure carries no seed: no panel was drawn, so the attempt seed stays secret (hold.md 7.3 rule 7)');
   if (m.beacon || (m.keyForBuyer?.ciphertext ?? '') !== '' || (m.encryptedKeys ?? []).length > 0) return fail('invalid_terms', 'a cure carries no beacon, no key for the buyer and no escalation keys');
