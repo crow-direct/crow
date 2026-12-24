@@ -23,7 +23,7 @@ describe.skipIf(!ready)(`attack.top-up: how long filling a relayer lane may hold
     anvil = await EvmWorld.start(root, { blockTimeSec, token: 'test-usdc' });
     const d = anvil.deployment;
     const chain = new LiveChain({
-      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure },
+      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel },
       rpcUrls: [anvil.rpcUrl], relayerKey: testActor('lane-waits-relayer').key, ...o,
     });
     const lanes = chain.lanes.map((l) => l.address);

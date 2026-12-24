@@ -31,7 +31,7 @@ async function setup(o: { startAt?: number; drand?: boolean; receiptTimeoutMs?: 
     rules = await put(anvil, 'HoldbackRules.sol', 'HoldbackRules', [d.escrow, d.erc3009Collector, anvil.expiryMargin, beacon, d.token, BigInt(MARGIN)]);
   }
   const chain = new LiveChain({
-    deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules, beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure, ...(o.drand ? { beaconMarginSec: MARGIN } : {}) },
+    deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules, beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel, ...(o.drand ? { beaconMarginSec: MARGIN } : {}) },
     rpcUrls: [anvil.rpcUrl], relayerKey: testActor('answers-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50, ...(o.receiptTimeoutMs ? { receiptTimeoutMs: o.receiptTimeoutMs } : {}), ...(o.rebroadcastMs ? { rebroadcastMs: o.rebroadcastMs } : {}),
   });
   const estimate = chain.publicClient.estimateGas;
