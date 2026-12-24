@@ -111,6 +111,7 @@ export interface LogEntry {
   problem?: ApiProblemType;
   ms: number;
   traceparent?: string;
+  tag?: string;
 }
 
 export interface InternalFailure {
@@ -508,6 +509,7 @@ export class Operator {
     res.setHeader('Holdback-Schema-Version', SCHEMA_VERSION);
     res.on('finish', () => {
       const tp = req.headers['traceparent'];
+      const label = this.trafficLabel(ctx);
       this.o.log?.({
         requestId,
         method: ctx.method,
@@ -517,6 +519,7 @@ export class Operator {
         ...(ctx.problem ? { problem: ctx.problem } : {}),
         ms: this.now() - started,
         ...(typeof tp === 'string' ? { traceparent: tp } : {}),
+        ...(label ? { tag: label } : {}),
       });
     });
     this.route(ctx).catch((e: unknown) => {
@@ -572,6 +575,16 @@ export class Operator {
 
   private client(ctx: Ctx): string {
     return ctx.req.socket.remoteAddress ?? 'unknown';
+  }
+
+  private trafficLabel(ctx: Ctx): string | undefined {
+    const tags = this.o.tags;
+    if (!tags) return undefined;
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const named = typeof sent === 'string' ? parseTag(sent, tags.labels) : undefined;
+    if (named !== undefined && typeof named !== 'string') return named.label;
+    const s = ctx.segments;
+    return s[1] === 'commitments' && isHex32(s[2]) ? tags.of(s[2])?.split(':')[0] : undefined;
   }
 
   private sentTag(ctx: Ctx): string | undefined {
