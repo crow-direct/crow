@@ -93,7 +93,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
   const balance = (a: string) => evm().tokenBalance(a as Hex, true);
 
   interface Deal { id: Hex; terms: J; signedOffer: J; buyer: Agent; seller: Agent }
-  async function offered(timing: J = {}, rubric = false): Promise<Deal> {
+  async function offered(timing: J = {}, rubric = false, acceptance: J = {}): Promise<Deal> {
     const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
     for (const a of [b.agent, s.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
     const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address as string);
@@ -103,6 +103,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
       price: { token: lc(deployment.token.address), amount: PRICE }, deliverable: { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' },
       checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }],
       ...(rubric ? { rubric: { passThreshold: 300, criteria: [{ id: 'clear', description: 'The columns are named clearly.', weight: 100, anchors: { '0': 'Unclear', '2': 'Partly', '4': 'Clear' } }] } } : {}),
+      ...acceptance,
       timing: { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60, ...timing },
     };
     const signed = await s.agent.sign(await s.agent.call('POST', '/v1/prepare/offer', request), { kind: 'offer', request, registration: await s.agent.registration(primary!), rulebookHash: await s.agent.rulebookHash(d.demo.clubId) } as J);
@@ -111,6 +112,7 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await untilBoth(b.agent, id, ['AcceptedByAdjudicator'], 30_000);
     return { id, terms, signedOffer: signed, buyer: b.agent, seller: s.agent };
   }
+  const heldReject = () => offered({ judgeWithinSec: 1800, rejectGraceSec: 0 }, true, { cureCap: 0 });
   const fund = async (x: Deal, key?: string) => {
     const { prepared, intent } = await x.buyer.prepareAgreeAndFund(x.terms, 40_000_000n);
     const signed = await x.buyer.sign(prepared, intent);
@@ -208,9 +210,30 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect((await post(signed.path, signed.body)).status).toBe(200);
     await untilBoth(x.buyer, x.id, ['Held'], 60_000);
     expect(await notices(x.id)).toMatch(/returned the delivery for cure/);
+    expect((await judgment(x.id)).aggregate).toMatchObject({ decision: 'cure', reasons: ['intake refused the delivery: ciphertext_not_found', expect.stringMatching(/^defect ciphertext_missing: returned for cure/)] });
     await deliver(x);
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
     expect(await sends()).toBe(sent + 3);
+    expect(await x.buyer.openDelivery(x.id)).toBe(CSV);
+    expect((await checked(x.id)).finding).toBe('ok');
+  }, 300_000);
+
+  it('a delivery made after the restore point: the seller uploads the same ciphertext first, then posts the same delivery; that costs exactly one more transaction, and it is paid', async () => {
+    const x = await offered();
+    await fund(x);
+    const point = await storage.at();
+    await demo.pause();
+    const { signed, ciphertext } = await deliver(x);
+    const sent = await sends();
+
+    await restore(point);
+    await untilBoth(x.buyer, x.id, ['Delivered'], 30_000);
+    expect((await checked(x.id)).finding).toBe('behind');
+    expect(await upload(ciphertext)).toBe(200);
+    expect((await post(signed.path, signed.body)).status).toBe(200);
+    await untilBoth(x.buyer, x.id, ['Released'], 60_000);
+    expect(await sends()).toBe(sent + 1);
+    expect((await records(x.id)).map((r) => r.aggregate.decision)).toEqual(['accept']);
     expect(await x.buyer.openDelivery(x.id)).toBe(CSV);
     expect((await checked(x.id)).finding).toBe('ok');
   }, 300_000);
@@ -272,6 +295,25 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect(world.lastRecovery()).toMatchObject({ applied: 1, dropped: 0, failed: 0 });
     expect(await sends()).toBe(sent + 1);
     expect((await storage.list({ prefix: 'lane:' })).size).toBe(0);
+  }, 300_000);
+
+  it('a reject held at the restore point: the judge judges the same attempt again and signs a second record', async () => {
+    const x = await heldReject();
+    await fund(x);
+    await demo.pause();
+    await deliver(x, BAD);
+    const point = await storage.at();
+    await demo.deploy(async () => world);
+    const first = await judgment(x.id);
+    expect(first.aggregate.decision).toBe('reject');
+    expect(await stage(x.id)).toBe('Delivered');
+    await sleep(1100);
+
+    await restore(point);
+    const second = await judgment(x.id);
+    expect([second.attempt, second.role]).toEqual([first.attempt, first.role]);
+    expect(second.recordHash).not.toBe(first.recordHash);
+    expect(await stage(x.id)).toBe('Delivered');
   }, 300_000);
 
   it('a return for cure after the restore point: the sync follows the contract, and the judge does not judge the attempt again', async () => {
@@ -343,7 +385,12 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
   const alerts = async (): Promise<string[]> => ((await get('/.well-known/holdback.json')).body.demo.judges.lostKeys ?? []).map((k: J) => `${k.role} ${k.commitmentId}`);
   const records = async (id: string): Promise<Judgment[]> => {
     const r = await get(`/v1/commitments/${id}/judgments`);
-    return r.status === 200 ? r.body.items : [];
+    if (r.status === 404) {
+      expect(r.body).toMatchObject({ type: 'not_found', detail: `no judgment record for ${id} on this operator` });
+      return [];
+    }
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body.items;
   };
 
   it.each([
@@ -450,6 +497,23 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     await untilBoth(x.buyer, x.id, ['Released'], 60_000);
     expect((await records(x.id)).map((r) => r.aggregate.decision)).toEqual(['accept']);
     expect((await alerts()).join(' ')).not.toContain(x.id);
+  }, 300_000);
+
+  it('rule 2, through the recovery path: a reject judged before the restore is not judged again, and keeps its one record', async () => {
+    const x = await heldReject();
+    await fund(x);
+    await demo.pause();
+    await deliver(x, BAD);
+    const point = await storage.at();
+    await demo.deploy(async () => world);
+    const first = await judgment(x.id);
+    expect(first.aggregate.decision).toBe('reject');
+    await sleep(1100);
+
+    await throughRecovery(point);
+    await sleep(5000);
+    expect((await records(x.id)).map((r) => r.recordHash)).toEqual([first.recordHash]);
+    expect(await stage(x.id)).toBe('Delivered');
   }, 300_000);
 
   it('rule 2, through the recovery path: a return for cure judged before the restore is not judged again, and keeps its one record', async () => {
