@@ -44,7 +44,7 @@ The next contract version deploys here and never on Ethereum Sepolia (crow-spec 
 | 1.2, the rehearsal | `BASE_SEPOLIA_FORK_RPC=$R pnpm exec vitest run examples/base-fork.test.ts`. It deploys with this script, checks the record, settles the four kinds of deal and asks Base's own node for the gas. It sends nothing to the network |
 | 2.2, keep the record | Skip it: there is no earlier record |
 | 2.3, deploy | The same command. The script sees chain 84532, checks Coinbase's escrow 1.1.0 and its collector by code hash, and creates three contracts: the beacon, the test token and the rules. It then waits for the block to be final on Ethereum, about 22 minutes [measured on 2026-12-12 and 2026-12-16; 17 to 18 on 2026-12-10, ADR-0070], and writes `contracts/deployments/base-sepolia.json` |
-| 2.4 | Reads "Holdback" and `0.9`. `jq .appliesCure` on the record prints `true` |
+| 2.4 | Reads "Holdback" and `0.9`. `jq '.appliesCure, .appliesCancel'` on the record prints `true` twice |
 | 3.1, the copies | `scripts/record-copies.mjs` moves one network's record to the next and does not cover a first deployment. Add the token under `"84532"` in `packages/settlement/evm/accepted-tokens.json`: the script prints it. The agents' and the site's pins are crow-direct/crow#1149 |
 | 3.2 and 3.3 | The same commands. Three contracts are checked and sent to Sourcify; Coinbase's two are not ours to verify |
 | 4, the fork suites | The walkthrough must fork Base Sepolia. That changes `.github/workflows/walkthrough.yml`, which waits for Rafa's yes |

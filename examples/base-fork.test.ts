@@ -98,7 +98,7 @@ describe.skipIf(!ready)(`the next contract version on a local fork of Base Sepol
     expect(d.code, d.out).toBe(0);
     expect(d.out.match(/^deploy-sepolia: created /gm)).toHaveLength(3);
     record = JSON.parse(readFileSync(file, 'utf8'));
-    expect(record).toMatchObject({ chainId: 84532, escrow: '0xf96815976523E00e65Be8f34cA5e64b4f41EB19c', appliesCure: true, beaconMarginSec: 29, expiryMarginSec: 86400, existing: { AuthCaptureEscrow: { version: '1.1.0' } } });
+    expect(record).toMatchObject({ chainId: 84532, escrow: '0xf96815976523E00e65Be8f34cA5e64b4f41EB19c', appliesCure: true, appliesCancel: true, beaconMarginSec: 29, expiryMarginSec: 86400, existing: { AuthCaptureEscrow: { version: '1.1.0' } } });
     expect(Object.keys(record.contracts).sort()).toEqual(['DrandQuicknetBeacon', 'HoldbackRules']);
     const table = join(dir, 'tokens.json');
     copyFileSync(join(root, 'packages/settlement/evm/accepted-tokens.json'), table);
