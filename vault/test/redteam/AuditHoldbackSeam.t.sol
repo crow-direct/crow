@@ -250,13 +250,6 @@ contract AuditHoldbackSeamTest is VaultBuyerBase {
             _wrap(abi.encodeCall(module.earlyAcceptMessage, (id, t.buyer, e.m)), _earlyDigest(t, id, e.m), buyerPk);
     }
 
-    /// The vault's answer, with a revert read as a no, as the rules contract reads it.
-    function _vaultSays(bytes32 digest, bytes memory signature) internal view returns (bool yes) {
-        try vault.isValidSignature(digest, signature) returns (bytes4 answer) {
-            yes = answer == MAGIC_1271;
-        } catch {}
-    }
-
     function _expiryOf(H.Terms memory t) internal view returns (uint256) {
         return uint256(t.timing.fallbackBy) + t.timing.appealDecideSec + rules.EXPIRY_MARGIN();
     }
@@ -563,7 +556,7 @@ contract AuditHoldbackSeamTest is VaultBuyerBase {
             IHoldbackRules.InvalidMessage.selector
         );
         // Settle without the terms' seller: the agent's own key in the seller's place.
-        H.Mutual memory m = _mutual(t, id, _one(payout, PRICE), BUYER_PK, BUYER_PK);
+        H.Mutual memory m = _mutualByPrincipal(t, id, _one(payout, PRICE), BUYER_PK, BUYER_PK);
         _expectSettleRefused(t, m, IHoldbackRules.BadSignature.selector);
         // Accept early without a delivery the terms' seller signed.
         Early memory e = _early(t, id, BUYER_PK, BUYER_PK);
@@ -579,6 +572,20 @@ contract AuditHoldbackSeamTest is VaultBuyerBase {
         H.Decision memory dec = _decision(H.ROLE_PRIMARY, H.OUTCOME_REJECT);
         bytes32 decisionDigest = rules.typedDataHash(hx.decision(id, address(vault), t, dec));
         H.Agree memory ag = _agreeAs(t, BUYER_PK);
+        // A settlement that pays anyone but the vault is no message of the agent's: the module refuses to read it, and
+        // the vault reverts. One that pays the vault back is read, and answers only its own digest.
+        vm.expectRevert(IHoldbackModule.OnlyThePrincipal.selector);
+        module.mutualMessage(id, address(vault), m);
+        for (uint256 i; i < 2; i++) {
+            bytes memory paysOut = _wrap(
+                abi.encodeCall(module.mutualMessage, (id, address(vault), m)),
+                deliveryDigest,
+                i == 0 ? BUYER_PK : PRINCIPAL_PK
+            );
+            vm.expectRevert(IHoldbackModule.NotABuyerMessage.selector);
+            vault.isValidSignature(deliveryDigest, paysOut);
+        }
+        m = _mutual(t, id, _one(address(vault), PRICE), BUYER_PK, AGENT_SELLER_PK);
         bytes[4] memory views = [
             abi.encodeCall(module.termsMessage, (t)),
             abi.encodeCall(module.agreeMessage, (t, ag)),
@@ -588,8 +595,8 @@ contract AuditHoldbackSeamTest is VaultBuyerBase {
         bytes32[3] memory digests = [deliveryDigest, acceptanceDigest, decisionDigest];
         for (uint256 i; i < views.length; i++) {
             for (uint256 j; j < digests.length; j++) {
-                assertFalse(_vaultSays(digests[j], _wrap(views[i], digests[j], BUYER_PK)));
-                assertFalse(_vaultSays(digests[j], _wrap(views[i], digests[j], PRINCIPAL_PK)));
+                assertEq(vault.isValidSignature(digests[j], _wrap(views[i], digests[j], BUYER_PK)), NO_1271);
+                assertEq(vault.isValidSignature(digests[j], _wrap(views[i], digests[j], PRINCIPAL_PK)), NO_1271);
             }
         }
     }
@@ -686,7 +693,7 @@ contract AuditHoldbackSeamTest is VaultBuyerBase {
         uint256[2] memory pks = [BUYER_PK, PRINCIPAL_PK];
         for (uint256 i; i < pks.length; i++) {
             bytes memory offer = _wrap(abi.encodeCall(module.termsMessage, (t)), termsDigest, pks[i]);
-            assertFalse(_vaultSays(termsDigest, offer));
+            assertEq(vault.isValidSignature(termsDigest, offer), NO_1271);
             vm.expectRevert(IHoldbackRules.BadSignature.selector);
             module.agreeAndFund(t, offer, acc, ag, H.Funding({signature: new bytes(65)}));
         }

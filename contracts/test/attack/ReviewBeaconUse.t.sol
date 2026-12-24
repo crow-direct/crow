@@ -15,6 +15,9 @@ contract ReviewBeaconUseTest is Base {
         hex"80e0f0939fbf00616f0b7c6c72f49ac3830e71a9de74caf893d8e2ab87e09cf4c4c25e22ade438341af31e5b8e8ef19a";
     bytes32 internal constant FALLBACK_RAND = 0xef651f11574106af1fa2a82281a0f2035ade32ab6436a38aadefb87c44d45c42;
     uint256 internal constant FALLBACK_ROUND_TIME = 1_790_172_831;
+    address internal constant G1ADD = address(0x0b);
+    address internal constant PAIRING_CHECK = address(0x0f);
+    address internal constant MAP_FP_TO_G1 = address(0x10);
 
     function setUp() public override {
         super.setUp();
@@ -78,5 +81,46 @@ contract ReviewBeaconUseTest is Base {
 
         rules.decide(t, _primary(t, id, H.OUTCOME_REJECT), _noDelivery(), "");
         assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded));
+    }
+
+    function test_drd3_chainWithoutEip2537_beaconAndRulesDeploy_fallbackCanNeverDecide() public {
+        vm.mockCall(G1ADD, bytes(""), bytes(""));
+        vm.mockCall(PAIRING_CHECK, bytes(""), bytes(""));
+        vm.mockCall(MAP_FP_TO_G1, bytes(""), bytes(""));
+        (bool ok, bytes memory out) = PAIRING_CHECK.staticcall(new bytes(768));
+        assertTrue(ok && out.length == 0, "the pairing address answers as an address with no code does");
+
+        drand = new DrandQuicknetBeacon(250_000);
+        rules = new HoldbackRules(escrow, address(collector3009), MARGIN, drand, address(usdc), DRAND_MARGIN);
+        assertEq(address(rules.BEACON()), address(drand), "the rules contract deploys on the real beacon");
+        assertEq(drand.PAIRING_GAS(), 250_000, "the beacon deploys");
+
+        (H.Terms memory t, bytes32 id) = _funded();
+        _deliver(t, id);
+        uint256 buyerAfterFunding = usdc.balanceOf(buyer);
+        vm.warp(t.timing.judgeBy);
+        rules.triggerFallback(t);
+        vm.warp(FALLBACK_ROUND_TIME);
+
+        H.Decision memory m = _fallbackDecision(t, id, H.OUTCOME_ACCEPT);
+        vm.expectRevert(DrandQuicknetBeacon.InvalidSignature.selector);
+        rules.decide(t, m, _posted(), "");
+
+        vm.warp(t.timing.fallbackBy);
+        rules.triggerDefault(t);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Refunded), "the default refund is all that is left");
+        assertEq(usdc.balanceOf(buyer) - buyerAfterFunding, PRICE + FEE, "the whole hold returns to the buyer");
+    }
+
+    function test_drd3_control_onPrague_theSameFallbackDecisionSettles() public {
+        (bool ok, bytes memory out) = PAIRING_CHECK.staticcall(new bytes(768));
+        assertTrue(ok && out.length == 32, "this EVM has the pairing precompile");
+        (H.Terms memory t, bytes32 id) = _funded();
+        _deliver(t, id);
+        vm.warp(t.timing.judgeBy);
+        rules.triggerFallback(t);
+        vm.warp(FALLBACK_ROUND_TIME);
+        rules.decide(t, _fallbackDecision(t, id, H.OUTCOME_ACCEPT), _posted(), "");
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released), "the same fallback decision settles");
     }
 }
