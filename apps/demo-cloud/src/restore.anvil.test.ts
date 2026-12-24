@@ -392,6 +392,10 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     return r.body.items;
   };
+  const expectUnknown = async (id: string) => {
+    const r = await get(`/v1/commitments/${id}/judgments`);
+    expect([r.status, r.body.type, r.body.detail]).toEqual([404, 'not_found', `no commitment ${id}`]);
+  };
 
   it.each([
     ['restored just now', 0],
@@ -636,8 +640,10 @@ describe.skipIf(!ready)(`the world restored to an earlier moment while the chain
         await heal(x, signed, ciphertext, at);
         expect(await sends(), at).toBe(sent);
         expect(await balance(x.seller.address), at).toBe(paid);
-        const served = (await records(x.id)).map((r) => r.recordHash);
-        expect(served.length ? served : [(await storage.get<Judgment>(`jr:${x.id}`))?.recordHash], at).toEqual([judged!.recordHash]);
+        if (step === 'before the offer') {
+          await expectUnknown(x.id);
+          expect((await storage.get<Judgment>(`jr:${x.id}`))?.recordHash, at).toBe(judged!.recordHash);
+        } else expect((await records(x.id)).map((r) => r.recordHash), at).toEqual([judged!.recordHash]);
         expect((await deletion(x.id)).signature, at).toBe(deleted.signature);
         expect(await readableTerms(storage, x.id), at).toBe(false);
         expect(JSON.stringify((await get(`/v1/commitments/${x.id}/terms`)).body), at).not.toContain('customers.csv');
