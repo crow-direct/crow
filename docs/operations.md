@@ -35,6 +35,7 @@ All on Rafa's Cloudflare account (its ID is the 1Password item that `config/secr
 | `VERDICTS_PER_CLIENT_PER_DAY` | 12 | New signed-verdict messages per client a day, across both nodes. New terms and new work each count as one |
 | `VERDICT_WORK_PER_CLIENT_PER_DAY` | 4 | Pieces of work judged for signed verdicts per client a day, across both nodes, so one client cannot use every call in `LIVE_VERDICT_CALLS_PER_DAY` |
 | `VERDICTS_PER_DAY` | 200 | The same across every client and both nodes |
+| `DEAL_TAGS` | off | Only the exact value `on` turns deal tags on (`docs/api.md`, "Deal tags"). With any other value, or none, the World gives the nodes no tags: discovery lists no `tags`, a `Holdback-Tag` header on a write or a commitment read, and a list's `tag`, are refused with 400 `invalid_terms`, no tag row is read or written, the four `TAGGED_` rows below count nothing, and the list shows every deal |
 | `TAGGED_READS_PER_MIN`, `TAGGED_WRITES_PER_MIN` | 600, 60 | Reads and writes a minute, per node, shared by every request that names a deal tag or acts on a tagged deal (`docs/api.md`, "Deal tags"), on top of each client's own budget |
 | `TAGGED_DEALS_PER_DAY` | 120 | New tagged deals a day across every client and both nodes |
 | `TAGGED_FUNDED_DEALS_PER_DAY` | 40 | Tagged deals the relayer funds a day across every client and both nodes, counted apart from `FUNDED_DEALS_PER_DAY` |

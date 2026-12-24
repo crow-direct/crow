@@ -921,15 +921,17 @@ export class PublicWorld {
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
-    const tagRows = Array.from(await storage.list<{ tag?: unknown } | null>({ prefix: 'tg:' }));
-    const readable = tagRows.flatMap(([k, v]) => (typeof v?.tag === 'string' && typeof parseTag(v.tag, DEAL_TAG_LABELS) !== 'string' ? [[k.slice(3) as Hex32, v.tag] as const] : []));
-    if (readable.length < tagRows.length) o.onError?.(new Error(`World could not read ${tagRows.length - readable.length} of ${tagRows.length} stored deal tag rows (tg:), so those deals are served without a tag. The rows are kept as they are`));
-    const tags = new DealTags({
-      labels: DEAL_TAG_LABELS,
-      seatsPanel: needsPanel,
-      rows: readable,
-      save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
-    });
+    const tagRows = o.env?.DEAL_TAGS === 'on' ? Array.from(await storage.list<{ tag?: unknown } | null>({ prefix: 'tg:' })) : undefined;
+    const readable = (tagRows ?? []).flatMap(([k, v]) => (typeof v?.tag === 'string' && typeof parseTag(v.tag, DEAL_TAG_LABELS) !== 'string' ? [[k.slice(3) as Hex32, v.tag] as const] : []));
+    if (tagRows && readable.length < tagRows.length) o.onError?.(new Error(`World could not read ${tagRows.length - readable.length} of ${tagRows.length} stored deal tag rows (tg:), so those deals are served without a tag. The rows are kept as they are`));
+    const tags = tagRows
+      ? new DealTags({
+          labels: DEAL_TAG_LABELS,
+          seatsPanel: needsPanel,
+          rows: readable,
+          save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
+        })
+      : undefined;
     const operators: Operator[] = [];
     const publicUrls = String(o.env?.OPERATOR_URLS ?? '').split(',').map((u) => trimTrailingSlashes(u.trim())).filter((u) => /^https:\/\//.test(u));
     const rate = o.rateLimit ?? { writes: wholeNumberVar(o.env, 'RATE_WRITES_PER_MIN', DEFAULT_RATE.writes), reads: wholeNumberVar(o.env, 'RATE_READS_PER_MIN', DEFAULT_RATE.reads), windowMs: 60_000 };
@@ -1108,9 +1110,7 @@ export class PublicWorld {
           notices,
           ...(feedback ? { feedback } : {}),
           dealKeys: dealKeysOf,
-          tags,
-          tagRate,
-          tagLimits,
+          ...(tags ? { tags, tagRate, tagLimits } : {}),
           log: (e) =>
             telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms, ...(e.tag ? { tag: e.tag } : {}) }),
         }),
@@ -1258,7 +1258,7 @@ export class PublicWorld {
     deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
-    world.tags = tags;
+    if (tags) world.tags = tags;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
