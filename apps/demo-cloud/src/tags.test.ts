@@ -15,7 +15,9 @@ const w3 = `0x${'ab'.repeat(32)}`;
 const closing: Array<() => Promise<void>> = [];
 afterEach(async () => void (await Promise.all(closing.splice(0).map((c) => c()))));
 
-async function serve(storage: MemoryStorage, env: Record<string, string> = {}, tickMs?: number): Promise<{ urls: [string, string]; close(): Promise<void> }> {
+const ON = { DEAL_TAGS: 'on' };
+
+async function serve(storage: MemoryStorage, vars: Record<string, string> = {}, tickMs?: number, env: Record<string, string> = { ...ON, ...vars }): Promise<{ urls: [string, string]; close(): Promise<void> }> {
   const world = await PublicWorld.open({ storage, env, minWindowSec: 2 });
   const { urls, close } = await serveTwoOrigins(world, { tickMs, keepContentLength: true });
   closing.push(close);
@@ -112,7 +114,7 @@ describe('a stored tag row the world cannot read', () => {
     await storage.put({ [`tg:${damaged.id}`]: null, [`tg:${other.id}`]: { tag: 'not a tag', at: 1 } });
 
     const errors: string[] = [];
-    const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, onError: (e) => void errors.push(e.message) });
+    const world = await PublicWorld.open({ storage, env: ON, minWindowSec: 2, onError: (e) => void errors.push(e.message) });
     const { urls, close } = await serveTwoOrigins(world, { tickMs: undefined, keepContentLength: true });
     closing.push(close);
     expect(errors.filter((e) => e.includes('tg:'))).toEqual([expect.stringContaining('could not read 2 of 3 stored deal tag rows')]);
@@ -120,6 +122,50 @@ describe('a stored tag row the world cannot read', () => {
     for (const d of [damaged, other]) expect('tag' in (await json(`${urls[0]}/v1/commitments/${d.id}`))).toBe(false);
     expect(await storage.get(`tg:${damaged.id}`)).toBeNull();
     expect(await storage.get(`tg:${other.id}`)).toEqual({ tag: 'not a tag', at: 1 });
+  });
+});
+
+describe('deal tags are off unless the Worker variable DEAL_TAGS is "on"', () => {
+  const problem = async (r: Response) => {
+    const b = (await r.json()) as J;
+    return [r.status, b.type, b.field];
+  };
+
+  it('answers as a node without tags: no tags in discovery, the header and the list filter refused, an untagged post and the list as before, and no tag row read or written', async () => {
+    const storage = new MemoryStorage();
+    const on = await serve(storage);
+    const game = await signedOffer(on.urls);
+    expect((await postOffer(on.urls[0], game.body, 'k-game', GAME)).status).toBe(200);
+    await on.close();
+    await storage.put({ 'tg:0x00': null });
+    const rows = [...(await storage.list({ prefix: 'tg:' })).entries()];
+    expect(rows.map(([k]) => k)).toEqual(['tg:0x00', `tg:${game.id}`]);
+
+    const errors: string[] = [];
+    const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, onError: (e) => void errors.push(e.message) });
+    const { urls, close } = await serveTwoOrigins(world, { tickMs: undefined, keepContentLength: true });
+    closing.push(close);
+    for (const url of urls) expect('tags' in (await json(`${url}/.well-known/holdback.json`))).toBe(false);
+    expect(errors.filter((e) => e.includes('tg:'))).toEqual([]);
+
+    const [tagged, plain] = [await signedOffer(urls), await signedOffer(urls)];
+    expect(await problem(await postOffer(urls[0], tagged.body, 'k-tagged', 'gameplay:second-deal'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
+    expect((await fetch(`${urls[0]}/v1/commitments/${tagged.id}`)).status).toBe(404);
+    const made = await postOffer(urls[1], plain.body, 'k-plain');
+    expect([made.status, made.headers.get(TAG_HEADER), 'tag' in ((await made.json()) as J)]).toEqual([200, null, false]);
+
+    const read = await fetch(`${urls[0]}/v1/commitments/${game.id}`);
+    expect([read.status, read.headers.get(TAG_HEADER), 'tag' in ((await read.json()) as J)]).toEqual([200, null, false]);
+    const listed = (await json(`${urls[0]}/v1/commitments`)).items as J[];
+    expect(listed.map((c) => c.commitmentId).sort()).toEqual([game.id, plain.id].sort());
+    expect(listed.some((c) => 'tag' in c)).toBe(false);
+    expect(await problem(await fetch(`${urls[0]}/v1/commitments?tag=gameplay`))).toEqual([400, 'invalid_terms', 'tag']);
+    expect([...(await storage.list({ prefix: 'tg:' })).entries()]).toEqual(rows);
+  });
+
+  it.each(['', 'ON', 'true', '1', 'on ', 'off'])('reads DEAL_TAGS=%j as off', async (value) => {
+    const { urls } = await serve(new MemoryStorage(), {}, undefined, { DEAL_TAGS: value });
+    expect('tags' in (await json(`${urls[0]}/.well-known/holdback.json`))).toBe(false);
   });
 });
 
