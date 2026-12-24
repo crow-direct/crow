@@ -38,7 +38,7 @@ const problem = async (r: Response) => {
 };
 
 describe('a tag set when a deal is first posted', () => {
-  it('is in the answer, the state read, the list row and the Holdback-Tag header of every read under the deal', async () => {
+  it('is in the answer, the state read, its list row and the Holdback-Tag header of every read under the deal', async () => {
     const { path, body } = await offerOf(w.deal);
     const made = await post(node, path, body, 'k-1', GAME);
     expect(made.status).toBe(200);
@@ -49,7 +49,7 @@ describe('a tag set when a deal is first posted', () => {
     const state = await get(node, `/v1/commitments/${w.deal.id}`);
     expect(((await state.json()) as J).tag).toBe(GAME);
     for (const read of ['', '/terms', '/events', '/receipts']) expect((await get(node, `/v1/commitments/${w.deal.id}${read}`)).headers.get(TAG_HEADER)).toBe(GAME);
-    const rows = ((await (await get(node, '/v1/commitments')).json()) as J).items;
+    const rows = ((await (await get(node, '/v1/commitments?tag=*')).json()) as J).items;
     expect(rows.map((r: J) => [r.commitmentId, r.tag])).toEqual([[w.deal.id, GAME]]);
   });
 
@@ -209,6 +209,83 @@ describe('the Holdback-Tag header', () => {
     const { path, body } = await offerOf(w.deal);
     expect(await problem(await post(plain, path, body, 'k-1', GAME))).toEqual([400, 'invalid_terms', TAG_HEADER]);
     expect(await w.chain.state(w.deal.id)).toBeNull();
+  });
+});
+
+describe('telling a tagged deal from an untagged one', () => {
+  const ids = (r: Response) => r.json().then((b: J) => b.items.map((x: J) => x.commitmentId));
+  async function three(): Promise<{ real: Deal; game: Deal; bare: Deal }> {
+    const [real, game, bare] = [w.deal, another('game'), another('bare')];
+    for (const [deal, tag] of [[real, undefined], [game, GAME], [bare, 'gameplay']] as const) {
+      const { path, body } = await offerOf(deal);
+      expect((await post(node, path, body, `k-${deal.id}`, tag)).status).toBe(200);
+    }
+    return { real, game, bare };
+  }
+
+  it('lists untagged deals only by default, and tagged deals by label, by reference or all', async () => {
+    const { real, game, bare } = await three();
+    expect(await ids(await get(node, '/v1/commitments'))).toEqual([real.id]);
+    expect(await ids(await get(node, `/v1/commitments?party=${w.cast.seller.address}&role=seller`))).toEqual([real.id]);
+    expect(await ids(await get(node, '/v1/commitments?tag=gameplay'))).toEqual([bare.id, game.id]);
+    expect(await ids(await get(node, '/v1/commitments?tag=*'))).toEqual([bare.id, game.id]);
+    expect(await ids(await get(node, `/v1/commitments?tag=gameplay&party=${w.cast.buyer.address}&role=buyer&escrowState=Offered`))).toEqual([bare.id, game.id]);
+    expect(await ids(await get(node, '/v1/commitments?tag=gameplay&escrowState=Held'))).toEqual([]);
+    const first = (await (await get(node, '/v1/commitments?tag=gameplay&limit=1')).json()) as J;
+    expect(first.items.map((x: J) => [x.commitmentId, x.tag])).toEqual([[bare.id, 'gameplay']]);
+    expect(await ids(await get(node, `/v1/commitments?tag=gameplay&limit=1&cursor=${first.nextCursor}`))).toEqual([game.id]);
+  });
+
+  it('finds the one deal a reference names, and none for a reference nobody used', async () => {
+    const { game } = await three();
+    const found = (await (await get(node, `/v1/commitments?tag=${GAME}`)).json()) as J;
+    expect(found.items.map((x: J) => [x.commitmentId, x.tag])).toEqual([[game.id, GAME]]);
+    expect(found.nextCursor).toBeNull();
+    expect(await (await get(node, '/v1/commitments?tag=gameplay:nobody-used-this')).json()).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('refuses a deal ID where a tag belongs, and says what it is', async () => {
+    const { real } = await three();
+    for (const bad of [real.id, w.cast.buyer.address, 'practice', 'gameplay:short', '', 'gameplay:m-7k2q9x4d1c&tag=gameplay']) {
+      expect([bad, ...(await problem(await get(node, `/v1/commitments?tag=${bad}`)))]).toEqual([bad, 400, 'invalid_terms', 'tag']);
+    }
+    expect(((await (await get(node, `/v1/commitments?tag=${real.id}`)).json()) as J).detail).toContain('is a commitment ID, not a tag');
+    expect(await problem(await get(plain, '/v1/commitments?tag=gameplay'))).toEqual([400, 'invalid_terms', 'tag']);
+  });
+
+  it('refuses a tag where a deal ID belongs, on reads and on writes, and names the lookup', async () => {
+    const { game } = await three();
+    for (const path of [`/v1/commitments/${GAME}`, `/v1/commitments/${GAME}/terms`, `/v1/commitments/${GAME}/events`, `/v1/commitments/${encodeURIComponent(GAME)}`, '/v1/commitments/gameplay']) {
+      const r = await get(node, path);
+      const b = (await r.json()) as J;
+      expect([path, r.status, b.type, b.field]).toEqual([path, 400, 'invalid_terms', 'commitmentId']);
+      expect(b.detail).toContain('GET /v1/commitments?tag=');
+    }
+    const agree = requestOf(asOperation(await game.agreeAndFund()));
+    const wrote = await post(node, `/v1/commitments/${GAME}/agree`, agree.body, 'k-agree');
+    expect(await problem(wrote)).toEqual([400, 'invalid_terms', 'commitmentId']);
+    expect(((await (await get(node, `/v1/commitments/${game.id}`)).json()) as J).escrowState).toBe('Offered');
+    expect(await problem(await get(node, '/v1/commitments/not-an-id'))).toEqual([404, 'not_found', undefined]);
+    expect(await problem(await get(plain, `/v1/commitments/${GAME}`))).toEqual([404, 'not_found', undefined]);
+  });
+
+  it('refuses a call that names a tag the deal does not carry, and changes nothing', async () => {
+    const { real, game, bare } = await three();
+    for (const [deal, sent, status] of [[game, GAME, 200], [game, 'gameplay', 200], [bare, 'gameplay', 200], [game, 'gameplay:another-ref', 400], [bare, GAME, 400], [real, 'gameplay', 400], [real, GAME, 400]] as const) {
+      for (const read of ['', '/terms', '/events']) expect([deal.id, sent, read, (await get(node, `/v1/commitments/${deal.id}${read}`, sent)).status]).toEqual([deal.id, sent, read, status]);
+    }
+    expect(await problem(await get(node, `/v1/commitments/${real.id}`, 'gameplay'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
+    const accept = requestOf(asOperation(await real.accept()));
+    expect(await problem(await post(node, accept.path, accept.body, 'k-accept', 'gameplay'))).toEqual([400, 'invalid_terms', TAG_HEADER]);
+    expect(((await (await get(node, `/v1/commitments/${real.id}`)).json()) as J).escrowState).toBe('Offered');
+    expect((await post(node, accept.path, accept.body, 'k-accept')).status).toBe(200);
+    const gameAccept = requestOf(asOperation(await game.accept()));
+    expect((await post(node, gameAccept.path, gameAccept.body, 'k-game-accept', 'gameplay')).status).toBe(200);
+  });
+
+  it('a node without tags lists every deal as before', async () => {
+    const { real, game, bare } = await three();
+    expect(await ids(await get(plain, '/v1/commitments'))).toEqual([bare.id, game.id, real.id]);
   });
 });
 
