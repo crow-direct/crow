@@ -60,8 +60,9 @@ async function packed() {
 
 type World = { pieces: Map<string, Uint8Array>; list: PackedList; reads: string[]; down: Set<string> };
 
-async function offered(checks: readonly unknown[], options: { rubric?: unknown; fetches?: boolean; read?: StoreRead; over?: Partial<AdjudicatorConfig> } = {}) {
+async function offered(checks: readonly unknown[], options: { rubric?: unknown; fetches?: boolean; read?: StoreRead; over?: Partial<AdjudicatorConfig>; release?: Commitment['settlement']['release']; appliesCure?: boolean } = {}) {
   const s = new TestSettlement();
+  s.appliesCure = options.appliesCure ?? false;
   const { list, pieces } = await packed();
   const w: World = { pieces, list, reads: [], down: new Set() };
   const read: StoreRead = async (url) => {
@@ -75,13 +76,13 @@ async function offered(checks: readonly unknown[], options: { rubric?: unknown; 
   const b = bench(B, 'bench-b', s, options.over);
   bench(C, 'bench-c', s);
   const acceptance = { deterministicChecks: checks, rubric: options.rubric ?? { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'];
-  const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance, format: 'application/json' });
+  const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance, format: 'application/json', ...(options.release ? { release: options.release } : {}) });
   s.offer(c);
   const report = await a.runOnce();
   return { s, a, b, c, w, report };
 }
 
-async function delivered(body: (w: World) => unknown = (w) => ({ order: 7, files: w.list }), options: { over?: Partial<AdjudicatorConfig>; read?: StoreRead } = {}) {
+async function delivered(body: (w: World) => unknown = (w) => ({ order: 7, files: w.list }), options: { over?: Partial<AdjudicatorConfig>; read?: StoreRead; release?: Commitment['settlement']['release']; appliesCure?: boolean } = {}) {
   const d = await offered([ORDER, CHECK], options);
   expect(d.report.accepted).toEqual([d.c.id]);
   d.s.fund(d.c.id);
@@ -150,6 +151,34 @@ describe('files_present: the adjudicator fetches the delivered files before it a
     expect((await turn(left.a)).decided).toEqual([]);
     left.s.at('2026-11-01T10:01:31Z');
     expect((await turn(left.a)).decided[0]!.outcome).toBe('reject');
+    expect(left.s.state(left.c.id).kind).toBe('Refunded');
+  });
+
+  it('on a settlement that applies cure, a deal that releases on the decision alone: a missing piece is never returned; the seller has until deliverBy to put it back, and after it the delivery is rejected (STD-1, D152, crow#1477)', async () => {
+    const terms = { appliesCure: true, release: 'on_decision' } as const;
+    const missing = async () => {
+      const d = await delivered(undefined, terms);
+      const id = d.w.list.pieces[1]!.slice(7);
+      const piece = d.w.pieces.get(id)!;
+      d.w.pieces.delete(id);
+      d.s.at(BEFORE);
+      const first = await turn(d.a);
+      expect([first.decided, first.cured]).toEqual([[], []]);
+      expect(first.refused[0]!.problem).toMatchObject({ type: 'adjudicator_unavailable', detail: expect.stringContaining('looks again') });
+      expect(d.s.state(d.c.id).kind).toBe('Delivered');
+      expect([...d.s.records.values()]).toEqual([]);
+      return { d, put: () => d.w.pieces.set(id, piece) };
+    };
+    const fixed = await missing();
+    fixed.put();
+    fixed.d.s.at('2026-11-01T09:59:45Z');
+    expect((await turn(fixed.d.a)).decided).toEqual([{ commitmentId: fixed.d.c.id, role: 'primary', outcome: 'accept' }]);
+
+    const { d: left } = await missing();
+    left.s.at(AFTER);
+    expect((await turn(left.a)).decided).toEqual([]);
+    left.s.at('2026-11-01T10:01:31Z');
+    expect((await turn(left.a)).decided).toEqual([{ commitmentId: left.c.id, role: 'primary', outcome: 'reject' }]);
     expect(left.s.state(left.c.id).kind).toBe('Refunded');
   });
 

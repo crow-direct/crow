@@ -1281,12 +1281,16 @@ export class Adjudicator {
     return cap === undefined || (task.cures ?? 0) < cap;
   }
 
+  #cureRefused(task: DecisionTask): boolean {
+    return !!this.#port.appliesCure && task.commitment.settlement.release === 'on_decision';
+  }
+
   #settlementCures(task: DecisionTask): boolean {
-    return task.role === 'primary' && Date.parse(this.#port.now()) < Date.parse(task.commitment.timing.deliverBy) && this.#belowCap(task);
+    return task.role === 'primary' && !this.#cureRefused(task) && Date.parse(this.#port.now()) < Date.parse(task.commitment.timing.deliverBy) && this.#belowCap(task);
   }
 
   #mayCure(task: DecisionTask): boolean {
-    if (!this.#belowCap(task)) return false;
+    if (!this.#belowCap(task) || this.#cureRefused(task)) return false;
     const deliverBy = Date.parse(task.commitment.timing.deliverBy);
     const margin = (this.#cfg.cureMarginSec ?? DEFAULT_CURE_MARGIN_SEC) * 1000;
     return Date.parse(this.#port.now()) < deliverBy && Date.parse(task.deadline) - deliverBy >= margin;

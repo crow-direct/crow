@@ -1374,6 +1374,15 @@ describe('the right to cure (ADR-0062, crow#982)', () => {
     expect(!r.ok && r.error.type).toBe(type);
   });
 
+  it.each(['full', 'phase_one'] as const)('refuses a cure where the terms release on the decision alone, as the contract does (STD-1, D152; profile %s)', (profile) => {
+    const d = runC(toDelivered);
+    const refused = step(keyed(d, 'on_decision'), cure(), profile, 0, true);
+    expect(!refused.ok && refused.error.type).toBe('invalid_terms');
+    expect(!refused.ok && refused.error.detail).toMatch(/releases on the decision alone/);
+    const taken = step(keyed(d, 'on_decision_and_key'), cure(), profile, 0, true);
+    expect(taken.ok && taken.value.kind).toBe('Held');
+  });
+
   it('refuses a cure from the fallback and from the appeal adjudicator', () => {
     const fb = stepC(runC(toFallback), ev.decide('fallback', 'cure', T.fallbackDecide, { expiresAt: T.deliverBy }));
     expect(!fb.ok && fb.error.type).not.toBe(undefined);
