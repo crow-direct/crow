@@ -125,7 +125,7 @@ export interface InternalFailure {
 const RETRY_UNSENT_SEC = 5;
 
 export type QuotaSubject = { client: string } & (
-  | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation }
+  | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation; tag?: string }
   | { kind: 'ciphertext'; id: Sha256; bytes: number }
   | { kind: 'request'; id: Hex32; bytes: number }
   | { kind: 'verdict'; what: 'terms' | 'work' }
@@ -168,6 +168,8 @@ export interface OperatorOptions {
   feedback?: FeedbackOptions;
   dealKeys?: (commitmentId: Hex32) => Promise<readonly DealKey[]>;
   tags?: DealTags;
+  tagRate?: { reads: number; writes: number };
+  tagLimits?: Readonly<Record<string, unknown>>;
   dropResponses?: boolean;
   now?: () => number;
 }
@@ -587,6 +589,24 @@ export class Operator {
     return s[1] === 'commitments' && isHex32(s[2]) ? tags.of(s[2])?.split(':')[0] : undefined;
   }
 
+  private tagBudget(ctx: Ctx): void {
+    const rate = this.o.tagRate;
+    const window = this.o.rateLimit;
+    if (!rate || !window) return;
+    const label = this.trafficLabel(ctx);
+    if (!label) return;
+    const read = ctx.method === 'GET' || ctx.segments[1] === 'prepare';
+    const key = ctx.req.headers['idempotency-key'];
+    if (!read && typeof key === 'string' && !ctx.url.searchParams.has('validateOnly') && this.idempotency.has(key)) return;
+    const budget = read ? rate.reads : rate.writes;
+    const w = this.window(`t:${read ? 'r' : 'w'}:${label}`);
+    if (w.count >= budget) {
+      const retryAfterSec = Math.max(1, Math.ceil((w.start + window.windowMs - this.now()) / 1000));
+      fail('rate_limited', `requests that name the tag label ${label}, or act on a deal tagged with it, share ${budget} ${read ? 'reads' : 'writes'} per ${Math.round(window.windowMs / 1000)} s at this node across all clients (tags.limits in discovery), and they are used; retry later. Untagged requests are not counted here`, { retryAfterSec });
+    }
+    w.count++;
+  }
+
   private sentTag(ctx: Ctx): string | undefined {
     const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
     if (sent === undefined) return undefined;
@@ -643,9 +663,14 @@ export class Operator {
     fail('invalid_terms', `commitment ${id} ${has ? `carries the tag ${has}` : 'has no tag'}, and this request names ${sent}; send the deal's own tag, its label alone, or no ${TAG_HEADER} header`, { field: TAG_HEADER });
   }
 
-  private async tagRefusal(id: Hex32, tag: string | undefined): Promise<'posted' | null> {
+  private async tagRefusal(id: Hex32, tag: string | undefined, c?: AnyCommitment): Promise<'posted' | null> {
     const tags = this.o.tags;
     if (!tags) return null;
+    if (tag !== undefined && c !== undefined && tags.seatsPanel?.(c)) {
+      const t = c as { privateTerms?: unknown; acceptance?: { rubric?: { criteria?: unknown[] } } };
+      const why = t.privateTerms !== undefined ? 'are sealed' : (t.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? 'carry a rubric' : 'carry a check that is not required, and a delivery that fails it goes to the panel';
+      fail('relay_refused', `this node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric whose checks are all required. These terms ${why}. Post them without ${TAG_HEADER}, or offer checks-only terms whose checks are all required`);
+    }
     if ((await this.o.settlement.state(id, { balances: false })) !== null) {
       const has = tags.of(id);
       if (tag !== undefined && tag !== has) fail('invalid_terms', `commitment ${id} was first posted ${has ? `with the tag ${has}` : 'with no tag'}; the first post of a deal sets its tag, and nothing changes it later`, { field: TAG_HEADER });
@@ -661,7 +686,7 @@ export class Operator {
     if (!tags || (op.kind !== 'offer' && op.kind !== 'hold')) return run();
     const id = op.commitment.id;
     return tags.firstPost(id, async () => {
-      if ((await this.tagRefusal(id, tag)) === 'posted') return run();
+      if ((await this.tagRefusal(id, tag, op.commitment)) === 'posted') return run();
       if (tag === undefined) await tags.unset(id);
       else await tags.set(id, tag);
       try {
@@ -736,6 +761,7 @@ export class Operator {
     const path = ctx.url.pathname;
     if (method === 'GET' && (path === '/.well-known/holdback.json' || path === '/')) return this.send(ctx, this.ok(await this.discovery()));
     if (method === 'GET' && path === '/llms.txt') return this.send(ctx, { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: llmsTxt(this.baseUrl, this.o.notes) });
+    this.tagBudget(ctx);
     const planned = plannedRoute(method, path);
     if (planned) {
       this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
@@ -772,7 +798,7 @@ export class Operator {
     const dryRun = validateOnly(ctx.url.searchParams);
     if (s.join('/') === 'v1/faucet') {
       if (dryRun) fail('invalid_terms', 'the faucet has no dry run', { field: 'validateOnly' });
-      return this.idempotent(ctx, raw, () => this.faucet(ctx, raw));
+      return this.idempotent(ctx, raw, () => this.faucet(ctx, raw, tag));
     }
     if (s.join('/') === 'v1/adjudicators') return this.registerAdjudicator(ctx, raw, dryRun);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'disclosure') {
@@ -804,14 +830,15 @@ export class Operator {
     if (refused) fail(refused.type, refused.detail);
     if (dryRun) {
       await this.refuseUnstoredDelivery(op);
-      if (op.kind === 'offer' || op.kind === 'hold') await this.tagRefusal(op.commitment.id, tag);
+      if (op.kind === 'offer' || op.kind === 'hold') await this.tagRefusal(op.commitment.id, tag, op.commitment);
       return this.send(ctx, await this.dryRun(op));
     }
     return this.idempotent(ctx, posted, async (idempotencyKey) => {
       await this.refuseUnstoredDelivery(op);
       await this.chargeFee(op);
       const notices = await this.turnNoticesFor(op);
-      const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op };
+      const dealTag = this.o.tags?.of(commitmentIdOf(op)) ?? (op.kind === 'offer' || op.kind === 'hold' ? tag : undefined);
+      const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op, ...(dealTag ? { tag: dealTag } : {}) };
       const r = await this.withinQuota(subject, () => this.firstPost(op, tag, () => this.relay(ctx, op, notices)));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
@@ -1200,7 +1227,7 @@ export class Operator {
     return { ...e, payload: { termsHash: p.termsHash, projection: this.projection(c) } as unknown as SettlementEvent['payload'] };
   }
 
-  private async faucet(ctx: Ctx, raw: unknown): Promise<StoredResponse> {
+  private async faucet(ctx: Ctx, raw: unknown, tag?: string): Promise<StoredResponse> {
     const faucet = this.o.registry.faucet ?? fail('not_found', 'this node has no faucet: it does not serve a test network');
     const b = (raw && typeof raw === 'object' ? raw : {}) as { address?: unknown; amount?: unknown; paymentAddress?: unknown };
     if (!isAddress(b.address as string)) fail('invalid_terms', 'the faucet takes {"address": "0x<40 hex>"}: your own address; make your own keys', { field: 'address' });
@@ -1208,7 +1235,7 @@ export class Operator {
     if (b.paymentAddress !== undefined && !isAddress(b.paymentAddress as string)) fail('invalid_terms', 'paymentAddress, when given, is the address that funds your holds ("0x<40 hex>"): the faucet sends the tokens there and the mandate to address', { field: 'paymentAddress' });
     const address = lc(b.address as string) as Address;
     const paymentAddress = b.paymentAddress === undefined ? undefined : (lc(b.paymentAddress as string) as Address);
-    const r = await faucet(address, { ...(typeof b.amount === 'string' ? { amount: BigInt(b.amount) } : {}), ...(paymentAddress ? { paymentAddress } : {}), client: this.client(ctx) });
+    const r = await faucet(address, { ...(typeof b.amount === 'string' ? { amount: BigInt(b.amount) } : {}), ...(paymentAddress ? { paymentAddress } : {}), client: this.client(ctx), ...(tag ? { tag } : {}) });
     if (!r.ok) fail(r.problem.type, r.problem.detail, { ...(r.retryAfterSec !== undefined ? { retryAfterSec: r.retryAfterSec } : {}), ...(r.field !== undefined ? { field: r.field } : {}) });
     return this.ok({ address, ...(paymentAddress ? { paymentAddress } : {}), ...(r as Extract<typeof r, { ok: true }>).grant });
   }
@@ -1578,11 +1605,17 @@ export class Operator {
       ...(this.desk ? { feedback: this.desk.discovery() } : {}),
       ...(this.o.registry.defaultAdjudicators ? { defaultAdjudicators: { ...this.o.registry.defaultAdjudicators } } : {}),
       ...(this.o.token ? { token: { ...this.o.token } } : {}),
-      ...(this.o.tags ? { tags: { header: TAG_HEADER, labels: [...this.o.tags.labels] } } : {}),
+      ...(this.o.tags ? { tags: { header: TAG_HEADER, labels: [...this.o.tags.labels], ...this.tagLimits(windowSec) } } : {}),
       ...(this.o.demo ? { demo: await this.o.demo() } : {}),
       ...(this.o.verdicts ? { signedVerdicts: await this.o.verdicts.discovery() } : {}),
       ...(this.o.notes ? { notes: [...this.o.notes] } : {}),
     };
+  }
+
+  private tagLimits(windowSec: number): { limits?: Record<string, unknown> } {
+    const rate = this.o.rateLimit ? this.o.tagRate : undefined;
+    const limits = { ...(rate ? { reads: { limit: rate.reads, windowSec }, writes: { limit: rate.writes, windowSec } } : {}), ...this.o.tagLimits, ...(this.o.tags?.checksOnly ? { checksOnly: true } : {}) };
+    return Object.keys(limits).length ? { limits } : {};
   }
 
   async status(): Promise<OperatorStatus> {

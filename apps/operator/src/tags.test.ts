@@ -1,8 +1,8 @@
 import { requestOf } from '@holdback/sdk';
-import { Deal, simActor } from '@holdback/settlement/sim';
+import { Deal, SIM_ACCEPTANCE, simActor } from '@holdback/settlement/sim';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fetchHandler } from './fetch.js';
-import { DealTags, Operator, parseTag, simRegistry, TAG_HEADER, type LogEntry } from './index.js';
+import { DealTags, Operator, parseTag, simRegistry, TAG_HEADER, type LogEntry, type OperatorOptions } from './index.js';
 import { adjudicatorsOf, asOperation, hex32, world, type World } from './_world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -16,7 +16,7 @@ let node: (req: Request) => Promise<Response>;
 let plain: (req: Request) => Promise<Response>;
 
 const logs: LogEntry[] = [];
-const operator = (id: string, over: { tags?: DealTags } = {}) =>
+const operator = (id: string, over: Partial<OperatorOptions> = {}) =>
   fetchHandler(new Operator({ settlement: w.chain, registry: simRegistry(w.chain, adjudicatorsOf(w.cast)), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, baseUrl: BASE, log: (e) => void logs.push(e), ...over }));
 
 beforeEach(async () => {
@@ -308,6 +308,73 @@ describe('telling a tagged deal from an untagged one', () => {
   it('a node without tags lists every deal as before', async () => {
     const { real, game, bare } = await three();
     expect(await ids(await get(plain, '/v1/commitments'))).toEqual([bare.id, game.id, real.id]);
+  });
+});
+
+describe('the allowance tagged requests share', () => {
+  const RATE = { rateLimit: { reads: 100, writes: 100, windowMs: 60_000 }, tagRate: { reads: 2, writes: 1 } };
+  const from = (to: typeof node, client: string, path: string, tag?: string) => (to as (r: Request, c?: string) => Promise<Response>)(new Request(`${BASE}${path}`, tag === undefined ? {} : { headers: { [TAG_HEADER]: tag } }), client);
+
+  it('refuses tagged reads past the shared budget, whoever sends them, and leaves untagged reads alone', async () => {
+    const limited = operator('op-limited', { tags, ...RATE });
+    expect((await from(limited, '198.51.100.1', '/v1/commitments?tag=gameplay', 'gameplay')).status).toBe(200);
+    expect((await from(limited, '198.51.100.2', '/v1/status', GAME)).status).toBe(200);
+    const third = await from(limited, '198.51.100.3', '/v1/status', 'gameplay');
+    const body = (await third.json()) as J;
+    expect([third.status, body.type, third.headers.get('retry-after')]).toEqual([429, 'rate_limited', String(body.retryAfterSec)]);
+    expect(body.detail).toContain('share 2 reads per 60 s');
+    for (const client of ['198.51.100.1', '198.51.100.3']) expect((await from(limited, client, '/v1/status')).status).toBe(200);
+    expect(((await (await from(limited, '198.51.100.1', '/.well-known/holdback.json', 'gameplay')).json()) as J).tags.limits).toEqual({ reads: { limit: 2, windowSec: 60 }, writes: { limit: 1, windowSec: 60 } });
+  });
+
+  it('counts a read of a tagged deal that names no tag, and not a read of an untagged deal', async () => {
+    const limited = operator('op-limited', { tags, ...RATE });
+    const [real, game] = [w.deal, another('game')];
+    const made = await offerOf(game);
+    expect((await post(limited, made.path, made.body, 'k-game', GAME)).status).toBe(200);
+    const plainOffer = await offerOf(real);
+    expect((await post(limited, plainOffer.path, plainOffer.body, 'k-real')).status).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await from(limited, '198.51.100.9', `/v1/commitments/${real.id}`)).status).toBe(200);
+    expect((await from(limited, '198.51.100.9', `/v1/commitments/${game.id}`)).status).toBe(200);
+    expect((await from(limited, '198.51.100.9', `/v1/commitments/${game.id}/terms`)).status).toBe(200);
+    expect((await from(limited, '198.51.100.8', `/v1/commitments/${game.id}`)).status).toBe(429);
+    expect((await from(limited, '198.51.100.8', `/v1/commitments/${real.id}`)).status).toBe(200);
+  });
+
+  it('refuses tagged writes past the shared budget with nothing posted, answers a replay, and leaves untagged writes alone', async () => {
+    const limited = operator('op-limited', { tags, ...RATE });
+    const first = await offerOf(w.deal);
+    const made = await post(limited, first.path, first.body, 'k-1', GAME);
+    expect(made.status).toBe(200);
+    const second = another('second');
+    const next = await offerOf(second);
+    const refused = await post(limited, next.path, next.body, 'k-2', 'gameplay:second-deal');
+    expect(await problem(refused)).toEqual([429, 'rate_limited', undefined]);
+    expect(await w.chain.state(second.id)).toBeNull();
+    expect(tags.dealOf('gameplay:second-deal')).toBeUndefined();
+    expect(await (await post(limited, first.path, first.body, 'k-1', GAME)).text()).toBe(await made.text());
+    expect((await post(limited, next.path, next.body, 'k-3')).status).toBe(200);
+  });
+});
+
+describe('a node that relays a tagged deal only when no judge panel can sit on it', () => {
+  it('refuses a tagged offer with a rubric, live and as a dry run, and takes the same terms untagged and checks-only terms tagged', async () => {
+    const strict = new DealTags({ labels: ['gameplay'], seatsPanel: (c) => ((c as J).acceptance?.rubric?.criteria?.length ?? 1) > 0 });
+    const to = operator('op-strict', { tags: strict });
+    const judged = await offerOf(w.deal);
+    for (const path of [judged.path, `${judged.path}?validateOnly=true`]) {
+      const refused = await post(to, path, judged.body, `k-${path}`, GAME);
+      const body = (await refused.json()) as J;
+      expect([refused.status, body.type]).toEqual([403, 'relay_refused']);
+      expect(body.detail).toContain('carry a rubric');
+    }
+    expect(await w.chain.state(w.deal.id)).toBeNull();
+    expect(strict.size).toBe(0);
+    expect((await post(to, judged.path, judged.body, 'k-untagged')).status).toBe(200);
+    const checked = await offerOf(new Deal(w.chain, w.cast, { club: w.club, tag: 'checks-only', over: { acceptance: { ...SIM_ACCEPTANCE, rubric: { criteria: [], passThreshold: 0 } } } }));
+    const made = await post(to, checked.path, checked.body, 'k-checked', GAME);
+    expect([made.status, ((await made.json()) as J).tag]).toEqual([200, GAME]);
+    expect(((await (await get(to, '/.well-known/holdback.json')).json()) as J).tags.limits).toEqual({ checksOnly: true });
   });
 });
 

@@ -31,12 +31,14 @@ export function parseTag(value: string, labels: readonly string[]): Tag | string
 
 export interface DealTagsOptions {
   labels: readonly string[];
+  seatsPanel?: (commitment: object) => boolean;
   rows?: Iterable<readonly [Hex32, string]>;
   save?: (id: Hex32, tag: string | undefined) => Promise<void>;
 }
 
 export class DealTags {
   readonly labels: readonly string[];
+  readonly seatsPanel: ((commitment: object) => boolean) | undefined;
   private readonly byDeal = new Map<Hex32, string>();
   private readonly byRef = new Map<string, Hex32>();
   private readonly posting = new Map<Hex32, Promise<unknown>>();
@@ -45,6 +47,7 @@ export class DealTags {
   constructor(o: DealTagsOptions) {
     for (const l of o.labels) if (!isTagLabel(l)) throw new Error(`${JSON.stringify(l)} is not a tag label: 2 to 24 characters from a-z, 0-9 and "-", starting with a letter`);
     this.labels = [...o.labels];
+    this.seatsPanel = o.seatsPanel;
     this.save = o.save ?? (async () => undefined);
     for (const [id, tag] of o.rows ?? []) this.keep(id, tag);
   }
@@ -59,6 +62,10 @@ export class DealTags {
     if (tag === undefined) return;
     this.byDeal.delete(id);
     if (this.byRef.get(tag) === id) this.byRef.delete(tag);
+  }
+
+  get checksOnly(): boolean {
+    return this.seatsPanel !== undefined;
   }
 
   of(id: Hex32): string | undefined {
