@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
@@ -30,7 +30,7 @@ import {
   type UnsignedMessage,
 } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, keysForDelivery } from '@holdback/core/crypto';
-import { anvilAvailable } from '@holdback/settlement/evm';
+import { anvilAvailable, spawnAnvil } from '@holdback/settlement/evm';
 import { EvmSettlement, LIVE_ABIS, LiveChain, rebindToken, type DeploymentFile } from '@holdback/settlement/live';
 import { SIM_RULEBOOK, type Genesis } from '@holdback/settlement/sim';
 import { createPublicClient, decodeFunctionData, http, keccak256, sha256, stringToBytes, type Hex } from 'viem';
@@ -106,7 +106,7 @@ describe.skipIf(!forkReady)(`drand quicknet decisions on a Sepolia fork (T-217)$
     });
     const head = (await rpcCall(forkRpc!, 'eth_blockNumber', [])) as string;
     const pinned = BigInt(head) - FORK_BEHIND;
-    anvil = spawn('anvil', ['--fork-url', forkRpc!, '--fork-block-number', String(pinned), '--hardfork', 'prague', '--prune-history', '100', '--host', '127.0.0.1', '--port', String(port), '--block-time', '1', '--silent'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    anvil = spawnAnvil(['--fork-url', forkRpc!, '--fork-block-number', String(pinned), '--hardfork', 'prague', '--prune-history', '100', '--host', '127.0.0.1', '--port', String(port), '--block-time', '1', '--silent'], 'pipe');
     let anvilError = '';
     anvil.stderr?.on('data', (d) => (anvilError += String(d)));
     rpc = `http://127.0.0.1:${port}`;

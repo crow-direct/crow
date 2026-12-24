@@ -1,8 +1,10 @@
+import { oneVoice, told } from './voice.ts';
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf, type Pin } from './verify.ts';
+import { stateName, takeIn, theirWords, withWords, wordsIn } from './answers.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, servedTerms, CREATED_AT_BAND, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf, type Pin } from './verify.ts';
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -73,7 +75,7 @@ export async function connect(): Promise<World> {
   const found = await reader.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators }));
   const pins = knownPins();
   const pin = pins.find((p) => same(p.domain, found.domain));
-  if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${jcs(found.domain)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+  if (!pin) throw new Refusal(`refusing to sign: the operators serve ${servedDomain(found.domain, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
   checkServedSettlement(pin, found.settlement);
   if (found.token !== pin.token.id || !found.clubId) throw new Error(`these operators run no ${pin.token.symbol} demo (discovery has no demo.clubId or demo.token ${pin.token.id})`);
   const role = (r: string): string => {
@@ -93,21 +95,22 @@ export async function connect(): Promise<World> {
 
 export async function faucet(w: World, a: Agent): Promise<void> {
   const grant = await a.call('POST', '/v1/faucet', { address: a.address });
-  if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${w.clubId}`);
+  if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to another club, not ${w.clubId}`);
   say(`${w.tusd(grant.granted.amount)} from the faucet, admitted to ${plain(w.clubId, 60)}`);
 }
 
-export async function fromParty(url: string, init: RequestInit = {}): Promise<{ status: number; body: J }> {
+export async function fromParty(url: string, init: RequestInit = {}, route = 'card'): Promise<{ status: number; body: J }> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
-    throw new Unavailable(`${plain(url)} did not answer (${plain((e as Error).message)})`);
+    throw new Unavailable(`${plain(url)} did not answer (${plain(told(e))})`);
   }
   const body = (await res.json().catch(() => null)) as J;
-  if (res.status === 429 || res.status === 503) throw new Unavailable(`it is busy: ${plain(body?.error ?? body?.detail ?? res.status)}${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`);
-  if (!res.ok || body === null) throw new Unavailable(`${plain(url)} answered ${res.status}${body?.error || body?.detail ? `: ${plain(body.error ?? body.detail)}` : ''}`);
-  return { status: res.status, body };
+  const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
+  if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
+  if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
+  return { status: res.status, body: takeIn(route, body) };
 }
 
 export async function until(agent: Agent, id: Hex, states: string[], timeoutMs: number, everyMs = 1000): Promise<J> {
@@ -117,7 +120,7 @@ export async function until(agent: Agent, id: Hex, states: string[], timeoutMs: 
     if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
   }
   const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
-  throw new Error(`still ${seen.map((s) => s.escrowState).join(' / ')} after ${Math.round(timeoutMs / 1000)} s, waiting for ${states.join(' or ')}${notices.length ? `; the operators say: ${notices.map((n) => plain(n)).join(' | ')}` : ''}`);
+  throw withWords(new Error(`still ${seen.map((s) => stateName(s.escrowState)).join(' / ')} after ${Math.round(timeoutMs / 1000)} s, waiting for ${states.join(' or ')}`), theirWords('The operators', notices.join(' | ')));
 }
 
 export async function sellerCard(url: string): Promise<{ card: J; seller: string }> {
@@ -129,6 +132,8 @@ export async function sellerCard(url: string): Promise<{ card: J; seller: string
   return { card, seller: card.seller.toLowerCase() };
 }
 
+const origin = (card: J): string => new URL(card.intake.status).host;
+
 export async function requestOffer(buyer: Agent, card: J, seller: string, proposal: J, from: string): Promise<Hex> {
   const key = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -138,20 +143,20 @@ export async function requestOffer(buyer: Agent, card: J, seller: string, propos
   if (stored.id !== `sha256:${await sha256hex(ct)}`) throw new Error('the ciphertext store answered another hash');
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
   const request = { type: 'crow-request', proposal: { uri: stored.uri, sha256: stored.id }, sealedKey: sealKeyTo(key, 'intake', card.intake.encryptionPublicKey).ciphertext, statusTokenHash: await sha256hex(new TextEncoder().encode(token)), from };
-  await fromParty(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
+  await fromParty(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }, 'intake');
   say(`sealed proposal stored on Crow (${ct.length} bytes) and sent to the intake, offer "${plain(proposal.offer)}"`);
   at('offered');
   let s: J;
   for (const end = Date.now() + 120_000; Date.now() < end; await sleep(1000)) {
-    s = (await fromParty(`${card.intake.status}?token=${token}`)).body;
-    if (s.status === 'failed') throw new Unavailable(`it failed the request: ${plain(s.detail)}`);
+    s = (await fromParty(`${card.intake.status}?token=${token}`, {}, 'status')).body;
+    if (s.status === 'failed') throw withWords(new Unavailable('it failed the request'), theirWords(origin(card), s.detail));
     if (s.status === 'offered' && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? '')) {
-      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names seller ${plain(s.seller)}, not the published ${seller}`);
+      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
       say(`${short(s.commitmentId)} offered by the test seller${s.countered ? ' as a counter-offer' : ''}`);
       return s.commitmentId as Hex;
     }
   }
-  throw new Unavailable(`no offer within 120 s (status ${plain(s?.status ?? 'unknown')}${s?.detail ? `: ${plain(s.detail)}` : ''})`);
+  throw withWords(new Unavailable('no offer within 120 s'), theirWords(origin(card), s?.detail));
 }
 
 export interface Want {
@@ -168,12 +173,12 @@ export async function checkOffer(w: World, buyer: Agent, id: Hex, seller: string
   await until(buyer, id, ['AcceptedByAdjudicator'], 60_000);
   say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(w.adjudicators.primary)} takes the deal`);
   at('check');
-  const { id: servedId, signatures, ...terms } = await buyer.readTerms(id);
+  const { id: servedId, terms, signed, sellerSignature } = servedTerms(await buyer.readTerms(id));
   if (want.disclosure !== undefined && terms.disclosure?.level !== want.disclosure) refuse(`the contract's disclosure level is ${plain(terms.disclosure?.level)}, not the agreed ${want.disclosure}`);
   const bodies = agreedBodies(terms);
-  if (commitmentIdOf(terms) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
+  if (commitmentIdOf(signed) !== id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(signed)})`);
   if (String(terms.seller).toLowerCase() !== seller) refuse(`the seller in the terms is ${plain(terms.seller)}, not the published ${seller}`);
-  const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
+  const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', signed, buyer.domain), signature: sellerSignature as Hex });
   if (signer.toLowerCase() !== seller) refuse("the seller's signature does not recover to the seller");
   const t = terms.timing, secs = (x: string) => Date.parse(x) / 1000;
   const now = (await buyer.settlementNow()) / 1000, created = secs(terms.createdAt);
@@ -201,7 +206,7 @@ export async function fund(w: World, buyer: Agent, terms: J, maxTotal: bigint): 
   const hold = BigInt(terms.price.amount) + fee;
   if (hold + operatorFee > maxTotal) refuse(`the deal costs ${w.tusd(hold + operatorFee)} in all, more than the ${w.tusd(maxTotal)} this command pays`);
   const held = await buyer.agreeAndFund(terms, hold + operatorFee);
-  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${held.escrowState} ${jcs(held.hold?.amount ?? null)}`);
+  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${stateName(held.escrowState)} with another amount`);
   say(`Held: ${w.tusd(hold)} held (${units(terms.price.amount)} price + ${units(fee)} adjudication fee), operator fee ${operatorFee ? w.tusd(operatorFee) : 'none'}`);
 }
 
@@ -219,12 +224,14 @@ export async function chainLines(w: World, a: Agent, id: Hex): Promise<void> {
 }
 
 export async function run(main: () => Promise<void>): Promise<never> {
+  oneVoice(process.argv[1]?.split('/').at(-1) ?? 'this tool');
   try {
     await main();
     process.exit(0);
   } catch (e) {
     const refused = e instanceof Refusal;
-    console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${plain((e as Error).message, 2000)}`);
+    if (wordsIn(e)) console.error(wordsIn(e));
+    console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${plain(told(e), 2000)}`);
     if (!refused) console.error('Nothing here is real money. Run it again for a fresh deal; the faucet allows 10 new addresses per hour per client.');
     process.exit(refused ? 3 : 1);
   }

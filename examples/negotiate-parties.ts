@@ -189,6 +189,7 @@ export async function readProposal(me: Party, row: Row): Promise<Asked | { id: H
   const secretKey = me.agent.encryptionSecretKey;
   const r = await readRow(row, { domain: me.domain, to: me.agent.address, now: await me.agent.settlementNow(), secretKey });
   if (!r.ok) return { id: r.id, why: r.why };
+  if ('note' in r) return { id: r.id, why: 'the message is a note, not a proposal' };
   const from = row.request.from.toLowerCase();
   if (r.proposal.buyer !== from) return { id: r.id, why: 'the proposal names a buyer other than its sender' };
   const proposal = JSON.parse(new TextDecoder().decode(await openProposal(row.request.sealed, secretKey)));

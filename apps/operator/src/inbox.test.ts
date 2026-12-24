@@ -132,6 +132,9 @@ class Withholding implements InboxStore {
   async list() {
     return [];
   }
+  async page() {
+    return { rows: [], next: null };
+  }
   async latest() {
     return -1;
   }

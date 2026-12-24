@@ -1,4 +1,6 @@
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { told } from './voice.ts';
+import { takeIn } from './answers.ts';
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -6,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { plain } from '@holdback/testkit';
 import { configFrom, createSellerAdapter, DEFAULTS, type Journal, type RemoteSigner, type RunningAdapter, type SellerAdapterConfig } from './seller-adapter-core.ts';
 import { help, helpAsked } from './help.ts';
+import { followReleases, releasesUrl, underWay } from './release.ts';
 
 export * from './seller-adapter-core.ts';
 
@@ -89,7 +92,8 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
     shippedTemplate: config.template,
     loadJournal: () => (existsSync(c.journal) ? (JSON.parse(readFileSync(c.journal, 'utf8')) as Journal) : undefined),
     saveJournal: (journal) => {
-      writeFileSync(`${c.journal}.tmp`, JSON.stringify(journal, null, 2));
+      writeFileSync(`${c.journal}.tmp`, JSON.stringify(journal, null, 2), { mode: 0o600 });
+      chmodSync(`${c.journal}.tmp`, 0o600);
       renameSync(`${c.journal}.tmp`, c.journal);
     },
     ...(typeof c.events === 'string' && c.events !== '' ? { appendEvent: (line: string) => appendFileSync(c.events!, line) } : {}),
@@ -121,9 +125,18 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
   });
   const bound = server.address() as AddressInfo;
   const url = `http://${bound.address}:${bound.port}`;
-  const timer = setInterval(core.wake, c.pollMs);
   core.wake();
   core.announce(`serves POST ${url}/quote; journal ${plain(c.journal)}`);
+  const releases = followReleases({
+    url: releasesUrl((env['HOLDBACK_OPERATORS'] ?? '').split(','), env['CROW_RELEASES_URL']),
+    log: (line) => (c.log ?? console.log)(`${new Date().toISOString()} ${plain(line)}`),
+    open: () => core.deals().some((d) => underWay(d, Date.now())),
+  });
+  releases.tick();
+  const timer = setInterval(() => {
+    core.wake();
+    releases.tick();
+  }, c.pollMs);
   const following = new AbortController();
   if (c.inbox && core.card) {
     writeFileSync(c.inbox.card, `${JSON.stringify(core.card, null, 2)}\n`);
@@ -136,6 +149,7 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
     refusals: core.refusals,
     close: async () => {
       clearInterval(timer);
+      releases.stop();
       following.abort();
       const closing = core.close();
       server.closeAllConnections();
@@ -148,7 +162,7 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
 async function followRequests(api: string, core: { wake(): void; inboxToken?(api: string): Promise<string> }, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {
-      const status = (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } };
+      const status = takeIn('GET /v1/status', (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } });
       const from = Number(status.head?.eventSeq ?? 0) + 1;
       const res = await fetch(`${api}/v1/events?from=${from}`, { signal, headers: { authorization: await core.inboxToken!(api) } });
       if (!res.ok || !res.body) throw new Error(`the stream answered ${res.status}`);
@@ -210,7 +224,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     adapter = await startSellerAdapter(settings, env);
   } catch (e) {
-    console.error(`seller-adapter: ${plain((e as Error).message)}`);
+    console.error(`seller-adapter: ${plain(told(e))}`);
     process.exit(2);
   }
 }

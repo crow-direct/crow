@@ -1,7 +1,8 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, commitmentId, isPruned, pruneTerms, type AnyCommitmentTerms, type PrunedCommitmentTerms, DRAND_QUICKNET_CHAIN_HASH, hidesBodies, holdbackDomain, problem, registrationBodyHash, TEST_CHAINS, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Commitment, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
+import { filesChecks } from '@holdback/judgment';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
-import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
+import { declinesOf, defaultPolicy, drandQuicknet, filesNamedOf, LOST_KEY, takesFilesOf, testAdjudicator, VerdictDesk, verdictSeedSecret, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
 import {
   fetchHandler,
   nameToken,
@@ -25,16 +26,22 @@ import {
   type RegistrationStore,
   type StoredRegistration,
   type TestAccount,
+  DealTags,
+  parseTag,
+  PROBLEM_BASE,
+  PROBLEMS,
+  SCHEMA_VERSION,
 } from '@holdback/operator';
 import { decodePublicKey } from '@holdback/core/crypto';
-import { ChainSync, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
+import { ChainSync, CLOCK_RETREAT_MS, ContractRefused, EvmSettlement, OperatorTimeouts, rebindToken, NotMined, RelayRefused, type Book, type Cursor, type LiveChain, type RecoverReport, type SyncReport, type TimeoutBudget, type TimeoutReport } from '@holdback/settlement/live';
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, ReplayRefused, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, verdictPanel, type JudgeProvider, type PanelConfig } from './judges.js';
+import { fetchStarts, HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, type HostFiles } from './files.js';
 import { StorageInbox } from './inbox-store.js';
 import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
-import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
+import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, DEFAULT_TAGGED, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
 import { dealFacts, Telemetry, type DayFacts, type HeldRejectEvent, type TelemetryOptions } from './telemetry.js';
 
@@ -61,9 +68,12 @@ export interface PublicWorldOptions {
   telemetryLog?: TelemetryOptions['log'];
   feedbackStore?: FeedbackStore;
   live?: LiveSettlement;
+  files?: HostFiles;
   now?: () => number;
   onError?: (e: Error) => void;
 }
+
+export type LiveNetwork = 'sepolia' | 'base-sepolia';
 
 export interface LiveSettlement {
   chain: LiveChain;
@@ -76,7 +86,7 @@ interface Meta {
   secret: string;
   start: Timestamp;
   minWindowSec: number;
-  settlement?: 'sim' | 'sepolia';
+  settlement?: 'sim' | LiveNetwork;
   rules?: string;
   profile?: 'full' | 'phase_one';
 }
@@ -150,7 +160,16 @@ const ACTIVE_FOR_MS = 15 * 60_000;
 const PASS_MS = 1000;
 const CHAIN_PASS_MS = 2000;
 const SLOWEST_PASS_MS = 60_000;
-const CURSOR_EVERY_BLOCKS = 300n;
+const CURSOR_EVERY_MS = 3_600_000;
+const CLOCK_READ_MS = 5_000;
+const CATCH_UP_SPEED = 20;
+const CLOCK_REQUEST_WAIT_MS = 1_000;
+const IDLE_READS_PER_PASS = 10;
+const RESEND_AFTER_MS = 5_000;
+const REFUSALS_IN_A_ROW = 2;
+const DOUBT_HASTE_MS = 120_000;
+const FINAL_LATE_MS = 3_600_000;
+const FINAL_CHECK_MS = 60_000;
 const IDLE_SYNC_MS = 15 * 60_000;
 const RETIRE_PER_PASS = 25;
 const TIMEOUTS_PER_DAY = 200;
@@ -165,14 +184,125 @@ const lc = (s: string) => s.toLowerCase();
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const jkey = (i: number) => `j:${String(i).padStart(12, '0')}`;
 export const staleJournal = (e: ReplayRefused): string =>
-  `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (WORLD_NAMES.sim).`;
-const SEPOLIA_EXPLORER = 'https://sepolia.etherscan.io';
-const LANE_FLOOR = 30_000_000_000_000_000n;
-const LANE_TOP_UP = 100_000_000_000_000_000n;
+  `this sim world's journal was written under rules this build no longer runs (party appeals and bonds left SimChain, crow-spec ADR-0072): journal entry ${e.index} (${e.kind}) was refused (${e.problem.type}: ${e.problem.detail}). Open the world with the build that wrote it, or start a new sim world name (worldName).`;
+interface Network {
+  name: LiveNetwork;
+  lanes: { floor: bigint; topUp: bigint };
+  text: { title: string; short: string; pace: string };
+}
+
+const SEPOLIA: Network = {
+  name: 'sepolia',
+  lanes: { floor: 30_000_000_000_000_000n, topUp: 100_000_000_000_000_000n },
+  text: { title: 'Ethereum Sepolia', short: 'Sepolia', pace: 'Each money step waits for a Sepolia block (about 12 s), so a test deal takes about a minute. A write answers once its transaction is in a block, before the block is final (about 15 minutes).' },
+};
+const BASE_SEPOLIA: Network = {
+  name: 'base-sepolia',
+  lanes: { floor: 1_000_000_000_000_000n, topUp: 4_000_000_000_000_000n },
+  text: { title: 'Base Sepolia', short: 'Base Sepolia', pace: "Base makes a block every 200 ms, so each money step takes about a second. A write answers once its transaction is in a block. That is the word of Base's one sequencer until the block is final on Ethereum (about 20 minutes)." },
+};
+const onChainClock = (budget: TimeoutBudgetRows, skewMs: () => number): TimeoutBudget => ({
+  take: async (kind) => {
+    const r = await budget.take(kind);
+    return r === true ? r : { ...r, opensAt: r.opensAt + skewMs() };
+  },
+  give: (kind) => budget.give(kind),
+});
+export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
+const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
+export const DEAL_TAG_LABELS: readonly string[] = ['gameplay'];
 const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
 const REGISTRATION_RENEW_MS = 30 * 86_400_000;
+
+async function withoutDeletedTerms(storage: WorldStorage, books: Array<readonly [Hex32, Book]>): Promise<Array<readonly [Hex32, Book]>> {
+  const deleted = new Set([...(await storage.list({ prefix: 'dl:' })).keys()].map((k) => k.slice(3)));
+  const out = books.map(([id, b]): readonly [Hex32, Book] => {
+    const terms = b.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
+    return deleted.has(id) && !isPruned(terms) ? [id, { ...b, state: { ...b.state, terms: pruneTerms(terms as AnyCommitmentTerms).pruned } as unknown as EscrowState }] : [id, b];
+  });
+  const pruned = out.filter(([, b], i) => b !== books[i]![1]);
+  for (let i = 0; i < pruned.length; i += 100) await storage.put(Object.fromEntries(pruned.slice(i, i + 100).map(([id, b]) => [`b:${id}`, b])));
+  const secrets = [...(await storage.list({ prefix: 'dk:' })).keys(), ...(await storage.list({ prefix: 'jd:' })).keys()].filter((k) => deleted.has(k.split('|')[1] ?? ''));
+  for (let i = 0; i < secrets.length; i += 100) await storage.delete(secrets.slice(i, i + 100));
+  return out;
+}
+
+const RE_POST_GRACE_MS = 30 * 60_000;
+
+export function damagedBooks(books: ReadonlyArray<readonly [Hex32, Book]>): Map<Hex32, string> {
+  const out = new Map<Hex32, string>();
+  for (const [id, b] of books) {
+    try {
+      const s = b?.state as EscrowState | undefined;
+      if (!s || typeof s.kind !== 'string') out.set(id, 'it holds no deal state');
+      else if (lc(commitmentId(s.terms as AnyCommitmentTerms | PrunedCommitmentTerms)) !== lc(id)) out.set(id, "its terms do not hash to the deal's ID");
+    } catch (e) {
+      out.set(id, `its terms cannot be read (${(e as Error)?.name ?? 'error'})`);
+    }
+  }
+  return out;
+}
+
+const NO_EVENT = `0x${'00'.repeat(32)}`;
+
+export function aheadOfLog(books: ReadonlyArray<readonly [Hex32, Book]>, log: readonly SettlementEvent[]): { putBack: SettlementEvent[]; from: Hex32[]; ahead: Map<Hex32, string> } {
+  const lost = (b: Book, all: readonly SettlementEvent[]): SettlementEvent[] => {
+    const out = new Map<number, SettlementEvent>();
+    for (const r of Object.values(b.replays ?? {})) for (const e of r?.result?.events ?? []) if (all[e.seq]?.hash !== e.hash) out.set(e.seq, e);
+    return [...out.values()].sort((x, y) => x.seq - y.seq);
+  };
+  const next = new Map<number, SettlementEvent>();
+  const from = new Set<Hex32>();
+  let exact = true;
+  for (const [id, b] of books) {
+    for (const e of lost(b, log)) {
+      if ((next.get(e.seq) ?? e).hash !== e.hash) exact = false;
+      next.set(e.seq, e);
+      from.add(id);
+    }
+  }
+  const tail = [...next.values()].sort((x, y) => x.seq - y.seq);
+  exact &&= tail.every((e, i) => e.seq === log.length + i && e.prevHash === (i ? tail[i - 1]!.hash : (log.at(-1)?.hash ?? NO_EVENT)));
+  const putBack = exact ? tail : [];
+  const all = putBack.length ? [...log, ...putBack] : log;
+  const offered = new Set(all.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [lc(e.commitmentId)] : [])));
+  const ahead = new Map<Hex32, string>();
+  for (const [id, b] of books) {
+    const why = [
+      ...(offered.has(lc(id)) ? [] : ['its commitment.offered event']),
+      ...lost(b, all).map((e) => `event ${e.seq} (${e.type}) of a stored answer, a number ${e.seq < all.length ? 'the log gave to another event' : "past the log's end"}`),
+      ...(typeof b.lastEventSeq !== 'number' || b.lastEventSeq < all.length ? [] : [`its last event, number ${b.lastEventSeq}`]),
+    ];
+    if (why.length) ahead.set(id, why.join('; '));
+  }
+  return { putBack, from: putBack.length ? [...from] : [], ahead };
+}
+
+async function dealOfRequest(request: Request): Promise<Hex32 | undefined> {
+  const path = new URL(request.url).pathname;
+  const named = /^\/v1\/commitments\/(0x[0-9a-fA-F]{64})(?:\/|$)/.exec(path)?.[1];
+  if (named) return named.toLowerCase() as Hex32;
+  if (request.method !== 'POST' || path !== '/v1/commitments') return undefined;
+  try {
+    const body = (await request.clone().json()) as { id?: unknown } | null;
+    return typeof body?.id === 'string' && /^0x[0-9a-fA-F]{64}$/.test(body.id) ? (body.id.toLowerCase() as Hex32) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function setAsideResponse(id: string, why: string): Response {
+  const detail = `This node set aside its stored record of deal ${id}: ${why}. It acts on nothing for this deal and sends none of its timeouts until its operator puts the record back from an earlier copy (docs/world-recovery.md). Every other deal goes on. The money of a funded deal is in the settlement contract, which still enforces every deadline, and either party can call the contract directly.`;
+  const headers = ownHeaders();
+  return new Response(JSON.stringify({ type: 'internal', title: 'This deal is set aside', status: 503, detail, instance: `urn:holdback:request:${headers['request-id']}`, retryAfterSec: 300 }), { status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '300', ...headers } });
+}
+const ownHeaders = (): Record<string, string> => ({ 'request-id': crypto.randomUUID(), 'holdback-schema-version': SCHEMA_VERSION });
+
+export function repostWaitOpen(final: string | undefined, reopenedAt: number | null, now: number): boolean {
+  return !!final && final !== 'Refunded' && reopenedAt !== null && now < reopenedAt + RE_POST_GRACE_MS;
+}
 
 class PagedLog<T> {
   static readonly PAGE = 64;
@@ -198,14 +328,16 @@ class PagedLog<T> {
     for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 
-  async append(items: readonly T[]): Promise<void> {
-    if (items.length === 0) return;
+  pages(items: readonly T[]): Record<string, T[]> {
     const first = Math.floor(this.entries.length / PagedLog.PAGE);
+    const tail = items.length ? [...this.entries.slice(first * PagedLog.PAGE), ...items] : [];
+    const out: Record<string, T[]> = {};
+    for (let i = 0; i < tail.length; i += PagedLog.PAGE) out[`${this.prefix}${String(first + i / PagedLog.PAGE).padStart(8, '0')}`] = tail.slice(i, i + PagedLog.PAGE);
+    return out;
+  }
+
+  add(items: readonly T[]): void {
     this.entries.push(...items);
-    const last = Math.floor((this.entries.length - 1) / PagedLog.PAGE);
-    const out: Record<string, unknown> = {};
-    for (let p = first; p <= last; p++) out[`${this.prefix}${String(p).padStart(8, '0')}`] = this.entries.slice(p * PagedLog.PAGE, (p + 1) * PagedLog.PAGE);
-    for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 }
 
@@ -358,6 +490,7 @@ function waitingRoleOf(s: EscrowState, address: string): AdjudicatorRole | null 
 function waitingNotice(s: EscrowState | null, w: WaitingTurn): string | null {
   if (!s || s.kind !== w.kind) return null;
   if (w.cure) return `The ${w.role} adjudicator returned the delivery for cure, a notice and not a verdict: ${w.detail}.`;
+  if (w.detail.startsWith(LOST_KEY)) return lostKeyNotice(s, w.role);
   const what = s.kind === 'Offered' ? 'accept this offer' : 'judge this deal';
   return `The ${w.role} adjudicator cannot ${what} yet: ${w.detail}. It tries again on each pass.`;
 }
@@ -386,6 +519,31 @@ export function heldRejectEnd(s: EscrowState | null, h: HeldReject): Exclude<Hel
   if (s.kind === 'Settled' || (s.kind === 'Released' && s.via.kind === 'early_accept')) return 'rescued';
   if (s.kind === 'Refunded' && (s.via.kind === 'first_instance' || s.via.kind === 'escalation') && lc(s.via.decision.adjudicator) === h.by && s.via.decision.outcome === 'reject') return 'signed';
   return 'missed';
+}
+
+export interface LostKey {
+  commitmentId: Hex32;
+  role: AdjudicatorRole;
+  deadline: 'judgeBy' | 'fallbackBy' | 'appealDecideBy';
+  at: Timestamp;
+}
+
+export function turnEnds(s: EscrowState, role: AdjudicatorRole): Pick<LostKey, 'deadline' | 'at'> {
+  if (role === 'appeal' && s.kind === 'Escalated') return { deadline: 'appealDecideBy', at: s.escalation.appealDecideBy };
+  return role === 'primary' ? { deadline: 'judgeBy', at: s.terms.timing.judgeBy } : { deadline: 'fallbackBy', at: s.terms.timing.fallbackBy };
+}
+
+export function lostKeys(waiting: ReadonlyMap<Hex32, WaitingTurn>, stateOf: (id: Hex32) => EscrowState | null): LostKey[] {
+  return [...waiting].flatMap(([commitmentId, w]) => {
+    const s = stateOf(commitmentId);
+    return w.detail.startsWith(LOST_KEY) && s?.kind === w.kind ? [{ commitmentId, role: w.role, ...turnEnds(s, w.role) }] : [];
+  });
+}
+
+export function lostKeyNotice(s: EscrowState, role: AdjudicatorRole): string {
+  const { deadline, at } = turnEnds(s, role);
+  const next = role === 'primary' ? `the fallback adjudicator takes over, and if no adjudicator decides by fallbackBy ${s.terms.timing.fallbackBy}, the default outcome applies` : 'the default outcome applies';
+  return `The ${role} adjudicator lost the key to this deal's delivery, so it signs nothing for it: no reject and no record, and the seller is not blamed. Until ${deadline} ${at}, the buyer can accept the delivery (POST /v1/commitments/${s.id}/accept), or both parties can settle (POST /v1/commitments/${s.id}/settlements). After that, ${next}.`;
 }
 
 export const ROUND_WAKE_MS = 1_500;
@@ -466,9 +624,12 @@ export async function cannotJudgeNotice(
   return out.join(' ');
 }
 
-export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean): number[] | null {
+export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean, skewMs = 0): number[] | null {
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
-  const roundReady = (role: 'fallback' | 'appeal', from: number) => Math.max(from, roundPublicAt(s, role, marginSec) ?? from);
+  const roundReady = (role: 'fallback' | 'appeal', from: number) => {
+    const at = roundPublicAt(s, role, marginSec);
+    return at === null ? from : Math.max(from, at + skewMs);
+  };
   const { offerExpiresAt, deliverBy, judgeBy, fallbackBy } = s.terms.timing;
   const passed = (deadline: Timestamp) => now >= Date.parse(deadline);
   const heldTill = (kind: HeldReject['kind'], at: number) => (held?.kind === kind && Date.parse(held.until) > now ? Date.parse(held.until) : at);
@@ -508,6 +669,7 @@ export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: 
 
 export class PublicWorld {
   verdicts?: VerdictDesk;
+  tags?: DealTags;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -516,9 +678,14 @@ export class PublicWorld {
   private readonly listsDown = new Set<string>();
   private readonly commitments = new Set<Hex32>();
   private readonly toRetire = new Set<Hex32>();
+  private readonly unfinal = new Map<Hex32, number>();
+  private reopenedAt = 0;
+  private finalLateAt = 0;
   private seq = 0;
   private due = false;
   private wake: number | null = null;
+  private latestChainNow = -Infinity;
+  private clockRead: { since: number; done: Promise<void> } | null = null;
   private readonly handlers: Array<(r: Request, client?: string) => Promise<Response>>;
 
   private constructor(
@@ -547,12 +714,56 @@ export class PublicWorld {
     return (this.o.now ?? Date.now)();
   }
 
+  private chainNow(): number {
+    const now = this.now();
+    return this.live ? this.live.settlement.chain.time(now) : now;
+  }
+
+  private wallAt(chainMs: number, wait: number): number {
+    const chain = this.live?.settlement.chain;
+    const readAt = chain?.clockReadAt() ?? null;
+    if (!chain || readAt === null) return chainMs;
+    const now = this.now();
+    const skew = chain.clockSkewMs();
+    const fresh = now - readAt < CLOCK_READ_MS;
+    const latest = skew === 0 ? Infinity : now + Math.ceil((chainMs - chain.time(now)) / CATCH_UP_SPEED);
+    return Math.max(Math.min(chainMs - skew, latest), now + (fresh ? CHAIN_PASS_MS : wait));
+  }
+
+  private clockKnown(): boolean {
+    return this.live?.settlement.chain.clockReadAt() !== -Infinity;
+  }
+
+  private async readClock(maxAgeMs: number): Promise<void> {
+    const chain = this.live?.settlement.chain;
+    const at = chain?.clockReadAt() ?? null;
+    if (!chain || at === null || this.now() - at < maxAgeMs) return;
+    const before = chain.clockSkewMs();
+    this.clockRead ??= { since: Date.now(), done: chain.readClock(() => this.now()).finally(() => (this.clockRead = null)) };
+    await this.clockRead.done;
+    const after = chain.clockSkewMs();
+    if ((before === 0) !== (after === 0) || Math.abs(after - before) > CLOCK_RETREAT_MS) {
+      this.o.onError?.(new Error(after === 0 ? "the chain's clock is back in step with real time" : `the chain's clock is ${Math.round(Math.abs(after) / 1000)} s ${after < 0 ? 'behind' : 'ahead of'} real time; deadlines follow the chain's clock`));
+    }
+  }
+
+  private async readClockForRequest(write: boolean): Promise<void> {
+    const reading = this.readClock(CLOCK_READ_MS).catch(() => undefined);
+    const since = this.clockRead?.since;
+    if (!write || since === undefined) return;
+    const left = since + CLOCK_REQUEST_WAIT_MS - Date.now();
+    if (left <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([reading, new Promise<void>((ok) => (timer = setTimeout(ok, left)))]);
+    clearTimeout(timer);
+  }
+
   static async open(o: PublicWorldOptions): Promise<PublicWorld> {
     const now = o.now ?? Date.now;
     const telemetry = await Telemetry.open({ storage: o.storage, now, ...(o.telemetryLog ? { log: o.telemetryLog } : {}) });
     const { storage } = telemetry;
     const replayed = telemetry.wake();
-    const settlement = o.live ? 'sepolia' : 'sim';
+    const settlement = o.live ? networkOf(o.live.chain.chainId).name : 'sim';
     let meta = await storage.get<Meta>('meta');
     if (!meta) {
       meta = {
@@ -595,26 +806,52 @@ export class PublicWorld {
       balances: {},
       ...(o.live ? {} : { profile: meta.profile ?? 'full' }),
     };
+    let replaced: Array<{ from: number; to: number; at: string }> = [];
+    const restored = await storage.get<{ at: number; openedAt?: number }>('rs');
+    if (restored && restored.openedAt === undefined) await storage.put({ rs: { ...restored, openedAt: now() } });
+    let damaged = new Map<Hex32, string>();
     let chain: SimChain | EvmSettlement;
     let journalLength = 0;
     let live: LiveWorld | undefined;
     if (o.live) {
-      const books = [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const);
+      const stored = [...(await storage.list<Book>({ prefix: 'b:' }))].map(([k, b]) => [k.slice(2) as Hex32, b] as const);
+      const setAside = damagedBooks(stored);
+      for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It answers 503 to every request about that deal, sends none of its timeouts, and leaves the row in storage; restore World to a moment before the damage to bring the deal back (docs/world-recovery.md)`));
+      const books = await withoutDeletedTerms(storage, stored.filter(([id]) => !setAside.has(id)));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
+      const torn = aheadOfLog(books, events.all());
+      if (torn.putBack.length) {
+        await storage.batch(events.pages(torn.putBack));
+        events.add(torn.putBack);
+        o.onError?.(new Error(`World put ${torn.putBack.length === 1 ? '1 event' : `${torn.putBack.length} events`} back into the stored log, from number ${torn.putBack[0]!.seq}: an interrupted save had stored the deal ${torn.from.length === 1 ? 'row' : 'rows'} ${torn.from.map((id) => `b:${id}`).join(', ')} and not these events. They are the log's next entries, taken whole from the answers those rows keep, and nothing else changed`));
+      }
+      if (torn.ahead.size) {
+        o.onError?.(new Error(`World found ${torn.ahead.size === 1 ? 'a stored deal row' : `${torn.ahead.size} stored deal rows`} ahead of the stored log, as after an interrupted save: ${[...torn.ahead].map(([id, why]) => `b:${id} (the log lacks ${why})`).join(', ')}. It changed nothing in storage and set no deal aside: each deal goes on from its row, with its judges and timeouts, while its history and receipts lack those events. To bring them back, restore World to a moment before that save (docs/world-recovery.md)`));
+      }
+      const issued = await storage.get<{ next: number; at: number }>('eh');
+      if (issued && issued.next > events.all().length) {
+        const r = { from: events.all().length, to: issued.next, at: new Date(issued.at).toISOString() };
+        await storage.put({ [`ehr:${String(r.from).padStart(12, '0')}`]: r, eh: { ...issued, next: r.from } });
+      }
+      replaced = [...(await storage.list<{ from: number; to: number; at: string }>({ prefix: 'ehr:' })).values()];
       const mandates = await PagedLog.load<Mandate>(storage, 'mp:');
       await o.live.chain.attach(new StorageLanes(storage));
-      o.live.chain.keepLanes(LANE_FLOOR, LANE_TOP_UP);
-      const evm = await EvmSettlement.restore(o.live.chain, genesis, { books, events: events.all(), mandates: mandates.all() }, now);
+      const { lanes } = networkOf(o.live.chain.chainId);
+      o.live.chain.keepLanes(lanes.floor, lanes.topUp);
+      await o.live.chain.readClock(now).catch(() => undefined);
+      const evm = await EvmSettlement.restore(o.live.chain, genesis, { books: books.filter(([id]) => !setAside.has(id)), events: events.all(), mandates: mandates.all() }, () => o.live!.chain.time(now()));
+      damaged = setAside;
       chain = evm;
-      const cursor = (await storage.get<Cursor>('cursor')) ?? null;
+      const cursor = (await storage.get<Cursor & { at?: number }>('cursor')) ?? null;
       const timeouts = new OperatorTimeouts(evm, {
         via: 'demo-op-1',
         key: (id, kind) => `operator-timeout:${canonicalKeccak({ operatorTimeout: kind, commitmentId: id, secret })}`,
-        budget: new TimeoutBudgetRows(storage, now),
+        budget: onChainClock(new TimeoutBudgetRows(storage, now), () => o.live!.chain.clockSkewMs()),
         sent: (kind) => telemetry.timeout(kind),
         ...(o.onError ? { onError: o.onError } : {}),
       });
-      live = { settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor), cursor, timeouts };
+      const refusals = new Map<Hex32, number>();
+      live = { restoredAt: restored?.at ?? null, reopenedAt: restored ? (restored.openedAt ?? now()) : null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals, turns: { taken: 0, by: new Map() }, openedAt: now() };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -624,6 +861,9 @@ export class PublicWorld {
       journalLength = journal.length;
     }
     const ledger = ledgerOf(chain, o.live?.chain);
+    const setAsideNow = (): Array<{ commitmentId: Hex32; row: string; reason: string }> =>
+      [...damaged].map(([id, reason]) => ({ commitmentId: id, row: `b:${id}`, reason }));
+    if (live && damaged.size) live.setAside = (id) => damaged.get(id);
 
     const store = new StorageCiphertextStore(storage);
     const records = new Map<Hex32, Judgment>(Array.from(await storage.list<Judgment>({ prefix: 'jr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
@@ -649,6 +889,7 @@ export class PublicWorld {
     if (faucetAmount > faucetMaxAmount) throw new Error(`faucetAmount ${faucetAmount} is above faucetMaxAmount ${faucetMaxAmount}`);
     const faucetWindowSec = o.faucetWindowSec ?? 3600;
     const faucetPerClient = o.faucetPerClient ?? FAUCET_PER_CLIENT;
+    const taggedFaucetGrants = wholeNumberVar(o.env, 'TAGGED_FAUCET_GRANTS_PER_DAY', DEFAULT_TAGGED.faucetGrants);
     const tokenAmount = (v: bigint): TokenAmount => ({ token, amount: v.toString() }) as TokenAmount;
     const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
       const r = await registrations.get(address);
@@ -670,18 +911,31 @@ export class PublicWorld {
       judgment: (id) => records.get(id) ?? null,
       judgments: recordsOf,
       deletion: (id, op) => deletions.log?.get(id, op) ?? null,
-      faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, secret, now, ...(live ? { live } : {}) }),
+      faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, taggedGrantsPerDay: taggedFaucetGrants, secret, now, ...(live ? { live } : {}) }),
     };
     const gasQuote = o.live ? (o.env['OPERATOR_FEE_GAS'] ?? '0') : undefined;
     const operatorFee = operatorFeeFromEnv(o.env, lc(key('demo-operator-fees').address) as Address, token, gasQuote);
     const feedback = feedbackFrom(o, (id) => telemetry.lookup(id));
     const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
     let reservedJudgeCalls: () => number = () => 0;
+    let chainLagOf: () => number | null = () => null;
+    let deskAlive = (): boolean => true;
     const opensPanel = new Map<Hex32, boolean>();
     const declined = new Map<Hex32, string>();
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
+    const tagRows = o.env?.DEAL_TAGS === 'on' ? Array.from(await storage.list<{ tag?: unknown } | null>({ prefix: 'tg:' })) : undefined;
+    const readable = (tagRows ?? []).flatMap(([k, v]) => (typeof v?.tag === 'string' && typeof parseTag(v.tag, DEAL_TAG_LABELS) !== 'string' ? [[k.slice(3) as Hex32, v.tag] as const] : []));
+    if (tagRows && readable.length < tagRows.length) o.onError?.(new Error(`World could not read ${tagRows.length - readable.length} of ${tagRows.length} stored deal tag rows (tg:), so those deals are served without a tag. The rows are kept as they are`));
+    const tags = tagRows
+      ? new DealTags({
+          labels: DEAL_TAG_LABELS,
+          seatsPanel: needsPanel,
+          rows: readable,
+          save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
+        })
+      : undefined;
     const operators: Operator[] = [];
     const publicUrls = String(o.env?.OPERATOR_URLS ?? '').split(',').map((u) => trimTrailingSlashes(u.trim())).filter((u) => /^https:\/\//.test(u));
     const rate = o.rateLimit ?? { writes: wholeNumberVar(o.env, 'RATE_WRITES_PER_MIN', DEFAULT_RATE.writes), reads: wholeNumberVar(o.env, 'RATE_READS_PER_MIN', DEFAULT_RATE.reads), windowMs: 60_000 };
@@ -694,7 +948,11 @@ export class PublicWorld {
       verdicts: wholeNumberVar(o.env, 'VERDICTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdicts),
       verdictsAll: wholeNumberVar(o.env, 'VERDICTS_PER_DAY', DEFAULT_DAILY_CAPS.verdictsAll),
       verdictWork: wholeNumberVar(o.env, 'VERDICT_WORK_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdictWork),
+      taggedDeals: wholeNumberVar(o.env, 'TAGGED_DEALS_PER_DAY', DEFAULT_TAGGED.deals),
+      taggedFundedDeals: wholeNumberVar(o.env, 'TAGGED_FUNDED_DEALS_PER_DAY', DEFAULT_TAGGED.fundedDeals),
     };
+    const tagRate = { reads: wholeNumberVar(o.env, 'TAGGED_READS_PER_MIN', DEFAULT_TAGGED.readsPerMin), writes: wholeNumberVar(o.env, 'TAGGED_WRITES_PER_MIN', DEFAULT_TAGGED.writesPerMin) };
+    const tagLimits = { dealsPerDay: capLimits.taggedDeals, fundedDealsPerDay: capLimits.taggedFundedDeals, faucetGrantsPerDay: taggedFaucetGrants, day: 'UTC' };
     const judgedPerPair = new JudgedDealsPerPair(storage, now, secret, o.judgedDealsPerPairPerDay ?? wholeNumberVar(o.env, 'JUDGED_DEALS_PER_PAIR_PER_DAY', DEFAULT_JUDGED_DEALS_PER_PAIR));
     const caps = new DailyCaps(storage, now, secret, capLimits);
     let ourAddresses: ReadonlySet<string> = new Set();
@@ -716,7 +974,9 @@ export class PublicWorld {
         operators: publicUrls.length ? publicUrls : operators.map((op) => op.baseUrl).filter(Boolean),
         minWindowSec: m,
         judges: {
+          ...(setAsideNow().length ? { setAside: setAsideNow() } : {}),
           panel: panel.live ? 'live' : panel.closed ? 'unavailable' : 'scripted',
+          lostKeys: lostKeys(waiting, (id) => chain.escrowState(id)),
           registry: { uri: panel.registryUri, hash: panel.registry.hash },
           models: panel.registry.active.map((e) => e.model),
           ...(panel.live
@@ -751,6 +1011,13 @@ export class PublicWorld {
     };
     const defaultPays = 'the buyer gets the price and the fee back, no key is released, and the seller keeps its work';
     const notices = async (about: NoticeSubject): Promise<string[]> => {
+      const told = await noticesOf(about);
+      if (about.kind !== 'state' || replaced.length === 0) return told;
+      const mine = chain.log().filter((e) => e.commitmentId === about.commitmentId);
+      const r = replaced.filter((x) => mine.some((e) => e.seq >= x.from && e.seq < x.to)).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+      return r ? [`Crow restored its records from before ${r.at}. Event numbers ${r.from} to ${r.to - 1} named other events before the restore, and this deal's events now use some of them. If you keep events by number, read this deal's events again and check each event's hash and prevHash.`, ...told] : told;
+    };
+    const noticesOf = async (about: NoticeSubject): Promise<string[]> => {
       if (about.kind === 'prepare' && about.prepareKind === 'offer') {
         const i = (about.input ?? {}) as { template?: unknown; hashOnly?: unknown };
         return i.template === 'checks-only' ? [] : [panelText()];
@@ -774,16 +1041,20 @@ export class PublicWorld {
         const hold = held.get(about.commitmentId);
         const holds = hold ? heldRejectNotice(state, hold, Date.parse(chain.now())) : null;
         if (holds) return [holds];
+        const gone = deletions.log?.get(about.commitmentId);
+        const deleted = gone ? `Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).` : null;
+        if (deleted && live?.evm.chainFinal(about.commitmentId)) return [deleted];
         const behind = live?.evm.lag(about.commitmentId);
         if (behind) return [behind];
+        const taken = live?.evm.takenBack(about.commitmentId);
+        if (taken) return [taken];
         if (state?.kind === 'Held' && state.returned && Date.parse(chain.now()) < Date.parse(state.terms.timing.deliverBy)) return [returnedNotice(about.commitmentId, state.terms.timing.deliverBy)];
-        const gone = deletions.log?.get(about.commitmentId);
-        if (gone) return [`Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).`];
+        if (deleted) return [deleted];
         return [];
       }
       return [];
     };
-    const chainFacts = o.live ? { chainId, rules: o.live.chain.deployment.rules, token, symbol, funding: o.live.chain.funding, explorer: o.live.explorer ?? SEPOLIA_EXPLORER, gas: gasQuote } : undefined;
+    const chainFacts = o.live ? { chainId, rules: o.live.chain.deployment.rules, token, symbol, funding: o.live.chain.funding, explorer: o.live.explorer ?? explorerOf(chainId), gas: gasQuote } : undefined;
     const evm = chain instanceof EvmSettlement ? chain : undefined;
     const d = o.live?.chain.deployment;
     const contracts = d
@@ -811,6 +1082,7 @@ export class PublicWorld {
       reserve: forVerdicts.reserve,
       store: storageVerdicts(storage),
       now,
+      alive: () => deskAlive(),
       ...(o.kept ? { kept: o.kept } : {}),
     });
     const verdictService = {
@@ -838,23 +1110,33 @@ export class PublicWorld {
           quota: dailyCapQuota(caps, i, async (id) => (await chain.state(id))?.escrowState ?? null, async (id) => (await storage.get(`ct:${id}`)) !== undefined),
           notes: notesFor(club.id, m, { amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec }, panel, operatorFee, chainFacts),
           demo,
+          chainLagSec: () => chainLagOf(),
           onInternal: (f) => o.onError?.(new Error(`internal on ${f.method} ${f.route} (Request-Id ${f.requestId}, node ${i + 1}${f.nothingSent ? ', nothing sent' : ''}): ${f.cause}`)),
           notices,
           ...(feedback ? { feedback } : {}),
           dealKeys: dealKeysOf,
+          ...(tags ? { tags, tagRate, tagLimits } : {}),
           log: (e) =>
-            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
+            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms, ...(e.tag ? { tag: e.tag } : {}) }),
         }),
       );
     }
 
     const fee = { token, amount: TUSD.toString() } as AdjudicatorRegistration['fee']['min'];
+    const { files } = o;
+    const hasFiles = takesFilesOf(() => Object.values(adjudicators));
+    const fileLimit = async (c: Commitment): Promise<Problem | null> => {
+      if (!files || filesChecks(c.acceptance.deterministicChecks).length === 0) return null;
+      const ids = new Set(chain.log().flatMap((e) => (e.commitmentId ? [e.commitmentId] : [])));
+      const states = [...ids].flatMap((id) => chain.escrowState(id) ?? []);
+      return tooManyFileDeals(await openFileDeals({ states, sellers: files.sellers, now: Date.parse(chain.now()), except: c.id, hasFiles }));
+    };
     for (const a of adjKeys) {
       const adj = testAdjudicator({
         name: nameOf(a, panel),
         offerGate: async (c) => {
           if (hidesBodies(c)) opensPanel.set(c.id, needsPanel(c));
-          return judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls());
+          return (await fileLimit(c)) ?? judgedDealGate(panel, c, (await registrations.policy(c.adjudication.policyHash))?.panelSize, reservedJudgeCalls());
         },
         acceptLimit,
         judgeGate: async (task, size) => (await appealPanelGate(panel, task, size)) ?? (await turnLimit(task)),
@@ -887,17 +1169,23 @@ export class PublicWorld {
             return `${operators[0]!.baseUrl}/v1/commitments/${record.commitmentId}/judgment`;
           },
           publishDealKey: async (k) => {
+            if ((await storage.get(`dl:${k.commitmentId}`)) !== undefined) return;
             const by = (await storage.get<Record<string, DealKey>>(`dkp:${k.commitmentId}`)) ?? {};
             const who = k.adjudicator.toLowerCase();
             if (by[who]?.encryptionPublicKey === k.encryptionPublicKey) return;
             await storage.put({ [`dkp:${k.commitmentId}`]: { ...by, [who]: k } });
           },
           dealKeys: dealKeysOf,
+          ...(files ? { file: files.read } : {}),
         },
+        ...(files ? { files: { sellers: files.sellers, maxOpenPerSeller: HOST_OPEN_FILE_DEALS, starts: fetchStarts(storage), ...(files.background ? { background: files.background } : {}) } } : {}),
         dealKeys: {
           get: (id) => storage.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`),
-          put: (id, secret) => storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret }),
+          put: async (id, secret) => {
+            if ((await storage.get(`dl:${id}`)) === undefined) await storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret });
+          },
         },
+        lastRestore: () => (live?.restoredAt != null ? new Date(live.restoredAt).toISOString() : undefined),
         registration,
         policy: async (hash) => (await registrations.policy(hash)) ?? null,
         ...(rounds ? { drand: rounds } : {}),
@@ -967,11 +1255,15 @@ export class PublicWorld {
     telemetry.rows('ar', registrations.count());
     if (registrations.policiesKept() > 0) telemetry.rows('ph', registrations.policiesKept());
     const keys = [principal, key('demo-club-operator'), ...adjKeys.map((a) => a.keys), key('demo-operator-1'), key('demo-operator-2')];
+    if (live) live.deleters = [key('demo-operator-1').address, key('demo-operator-2').address];
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls(opensPanel);
+    chainLagOf = () => world.chainLagSec();
+    deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
+    if (tags) world.tags = tags;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -980,14 +1272,15 @@ export class PublicWorld {
   private readonly facts: DayFacts = async (day, window) => {
     const chain = this.chain;
     const log = chain.log();
-    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
+    const tagged = (id: string) => this.tags?.of(id as Hex32) !== undefined;
+    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window, tagged), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
     const ids = [...new Set(log.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [e.commitmentId] : [])))];
     const views = new Map(await Promise.all(ids.map(async (id) => [id, await chain.state(id)] as const)));
     const finality = (id: string) => {
       const v = views.get(id as Hex32);
       return v ? { settledAt: v.settledAt ?? null, finalAt: v.finalAt ?? null } : undefined;
     };
-    return { ...dealFacts(log, finality, window), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
+    return { ...dealFacts(log, finality, window, tagged), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
   };
 
   secretsForTest(): string[] {
@@ -1009,14 +1302,19 @@ export class PublicWorld {
 
   nextPass(): number | null {
     const wait = Math.min((this.live ? CHAIN_PASS_MS : PASS_MS) * 2 ** this.idlePasses, SLOWEST_PASS_MS);
-    const wake = this.wake === null ? null : this.wake > this.now() ? this.wake : this.now() + wait;
+    const files = Object.values(this.adjudicators).flatMap((a) => a.service.filesDueIn() ?? []);
+    const look = files.length === 0 ? Infinity : this.now() + Math.max(this.live ? CHAIN_PASS_MS : PASS_MS, Math.min(...files));
+    const woken = this.wake === null ? Infinity : this.wake > this.chainNow() ? this.wallAt(this.wake, wait) : this.now() + wait;
+    const wake = Math.min(woken, look);
     const open = this.live?.evm.openDeals();
-    const sync = !open ? null : open.recent > 0 ? this.now() + wait : open.idle > 0 ? this.now() + Math.max(wait, IDLE_SYNC_MS) : null;
+    const sync = !open ? null : open.recent > 0 ? this.now() + wait : this.now() + Math.max(wait, IDLE_SYNC_MS);
     const due = this.live?.timeouts.nextAt() ?? null;
-    const timeout = due === null ? null : due > this.now() ? due : this.now() + wait;
+    const timeout = due === null ? null : due > this.chainNow() ? this.wallAt(due, wait) : this.now() + wait;
     const sweep = this.verdicts?.nextSweep() ?? null;
     const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
-    const at = Math.min(erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
+    const keep = this.unfinal.size ? Math.max(Math.min(...this.unfinal.values()), this.now() + wait) : Infinity;
+    const doubt = !this.live?.sync.suspected() ? Infinity : this.now() + (this.live.sync.suspected(DOUBT_HASTE_MS) ? RESEND_AFTER_MS : wait);
+    const at = Math.min(doubt, keep, erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
     return at === Infinity ? null : at;
   }
 
@@ -1026,22 +1324,31 @@ export class PublicWorld {
   }
 
   private async look(): Promise<boolean> {
+    if (!this.clockKnown()) return false;
+    const at = this.chainNow();
+    if (this.latestChainNow - at > CLOCK_RETREAT_MS) {
+      this.seq = 0;
+      this.latestChainNow = at;
+    }
+    this.latestChainNow = Math.max(this.latestChainNow, at);
     const seen = this.seq;
     for await (const e of this.chain.events(this.seq)) {
       this.seq = e.seq + 1;
       if (e.commitmentId) this.commitments.add(e.commitmentId);
     }
     const ours = new Set(Object.values(this.adjudicators).map((a) => lc(a.address)));
-    const now = this.now();
+    const now = this.chainNow();
+    const skew = this.live?.settlement.chain.clockSkewMs() ?? 0;
     this.due = false;
     this.wake = null;
     const evm = this.chain instanceof EvmSettlement ? this.chain : null;
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
       const chainFinal = evm?.chainFinal(id) ?? null;
-      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true) : null;
+      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true, skew) : null;
       if (at === null) {
         if (!chainFinal && evm?.behindStage(id)) continue;
+        if (this.waitsForRepost(id, chainFinal?.state, now)) continue;
         this.commitments.delete(id);
         if (!this.retirement.has(id) || this.live?.evm.holdsBody(id) || (this.chain instanceof SimChain && this.chain.holdsBody(id))) this.toRetire.add(id);
         continue;
@@ -1063,9 +1370,10 @@ export class PublicWorld {
     const attempt = this.persisting.then(async () => {
       if (this.live) {
         const { books, events, mandates, relayed } = this.live.evm.drain();
-        for (let i = 0; i < books.length; i += 100) await this.telemetry.storage.put(Object.fromEntries(books.slice(i, i + 100).map(([id, b]) => [`b:${id}`, b])));
-        await this.live.events.append(events);
-        await this.live.mandates.append(mandates);
+        const rows = { ...Object.fromEntries(books.map(([id, b]) => [`b:${id}`, b])), ...this.live.events.pages(events), ...this.live.mandates.pages(mandates) };
+        if (Object.keys(rows).length) await this.telemetry.storage.batch(rows);
+        this.live.events.add(events);
+        this.live.mandates.add(mandates);
         await this.live.settlement.chain.release(relayed);
         return;
       }
@@ -1099,7 +1407,8 @@ export class PublicWorld {
       l.verified = true;
     }
     if (this.now() - l.toppedUp > 60_000) {
-      await chain.topUpLanes(LANE_FLOOR, LANE_TOP_UP);
+      const { lanes } = networkOf(chain.chainId);
+      await chain.topUpLanes(lanes.floor, lanes.topUp);
       l.toppedUp = this.now();
     }
   }
@@ -1107,18 +1416,26 @@ export class PublicWorld {
   private async syncChain(): Promise<void> {
     const l = this.live!;
     try {
-      const r = await l.sync.read();
-      if (!r) return;
-      await this.persist();
-      if (r.report.logs > 0 || !l.cursor || BigInt(r.cursor.block) - BigInt(l.cursor.block) >= CURSOR_EVERY_BLOCKS) {
-        await this.telemetry.storage.put({ cursor: r.cursor });
-        l.cursor = r.cursor;
-      }
-      l.sync.commit(r.cursor);
-      l.lastSync = r.report;
+      for (let i = 0; i < IDLE_READS_PER_PASS; i++) if (!(await this.syncOnce(l))) return;
     } catch (e) {
       this.o.onError?.(e as Error);
     }
+  }
+
+  private async syncOnce(l: LiveWorld): Promise<boolean> {
+    const r = await l.sync.read();
+    if (!r) return false;
+    if (r.report.rewritten) this.o.onError?.(new Error(`the chain was rewritten below block ${r.cursor.block}: each deal whose steps are not final is checked against it`));
+    if (r.report.refused && !l.lastSync?.refused) this.o.onError?.(new Error(r.report.refused));
+    await this.persist();
+    if (r.report.logs > 0 || !l.cursor || Number(BigInt(r.cursor.block) - BigInt(l.cursor.block)) * l.settlement.chain.blockMs >= CURSOR_EVERY_MS) {
+      const at = l.sync.timeOf(r.cursor);
+      await this.telemetry.storage.put({ cursor: at === undefined ? r.cursor : { ...r.cursor, at } });
+      l.cursor = r.cursor;
+    }
+    l.sync.commit(r.cursor);
+    l.lastSync = r.report;
+    return r.report.more === true;
   }
 
   private async recoverLanes(): Promise<void> {
@@ -1130,6 +1447,13 @@ export class PublicWorld {
     await this.persist();
   }
 
+  chainLagSec(): number | null {
+    const l = this.live;
+    if (!l) return null;
+    const at = l.sync.timeOf(l.sync.cursor);
+    return Math.max(0, Math.round((this.now() - (at === undefined ? l.openedAt : at * 1000)) / 1000));
+  }
+
   lastSync(): SyncReport | null {
     return this.live?.lastSync ?? null;
   }
@@ -1139,7 +1463,7 @@ export class PublicWorld {
   }
 
   ready(): boolean {
-    return !this.live || (this.live.verified && this.live.toppedUp > 0);
+    return !this.live || (this.live.verified && this.live.toppedUp > 0 && this.clockKnown());
   }
 
   reservedJudgeCalls(opened: ReadonlyMap<Hex32, boolean> = new Map()): number {
@@ -1172,6 +1496,7 @@ export class PublicWorld {
     this.telemetry.invoked();
     this.tick();
     if (this.live) {
+      await this.readClock(0).catch((e: unknown) => this.o.onError?.(new Error(`the chain's clock could not be read; the last reading stands: ${(e as Error).message}`)));
       const setupLeft = !this.ready();
       try {
         await this.setup();
@@ -1182,10 +1507,12 @@ export class PublicWorld {
       }
       if (this.live.verified) await this.recoverLanes();
       if (this.live.verified) await this.syncChain();
+      this.reopenDeals(this.live);
       if (!this.ready()) {
-        if (this.live.verified) await this.closeDue();
+        if (this.live.verified && this.clockKnown()) await this.closeDue();
         await this.persist();
         await this.look();
+        if (this.live.verified) await this.resendMissing(this.live);
         return;
       }
     }
@@ -1220,6 +1547,7 @@ export class PublicWorld {
     await this.persist();
     if ((await this.look()) || closed || retiring) this.stir();
     else this.idlePasses++;
+    if (this.live?.verified) await this.resendMissing(this.live);
     await this.flushTelemetry(false);
   }
 
@@ -1269,6 +1597,35 @@ export class PublicWorld {
     return finalAt ? { state: s.kind, finalAt } : null;
   }
 
+  private deletionOfUnknown(request: Request, node: number): Response | null {
+    const id = /^\/v1\/commitments\/(0x[0-9a-fA-F]{64})\/deletion$/.exec(new URL(request.url).pathname)?.[1]?.toLowerCase() as Hex32 | undefined;
+    if (request.method !== 'GET' || !id || this.chain.escrowState(id) || !this.live?.deleters) return null;
+    const record = this.retirement.get(id, this.live.deleters[node]);
+    return record ? new Response(JSON.stringify(record), { status: 200, headers: { 'content-type': 'application/json', ...ownHeaders() } }) : null;
+  }
+
+  private async deletedOffer(request: Request): Promise<Response | null> {
+    const id = await request
+      .clone()
+      .json()
+      .then((v: unknown) => {
+        const b = v as { id?: unknown } | null;
+        return typeof b?.id === 'string' && /^0x[0-9a-fA-F]{64}$/.test(b.id) ? (b.id.toLowerCase() as Hex32) : null;
+      })
+      .catch(() => null);
+    const record = id ? this.retirement.get(id) : null;
+    if (!id || !record || this.chain.escrowState(id)) return null;
+    const detail = `Deal ${id} is ${record.finalState} and Crow deleted its readable content at ${record.deletedAt}, so this node does not take its offer again. The signed deletion record is at GET /v1/commitments/${id}/deletion (ADR-0058).`;
+    const headers = ownHeaders();
+    const body = { type: 'invalid_state', title: PROBLEMS.invalid_state.title, status: 409, detail, instance: `urn:holdback:request:${headers['request-id']}`, state: record.finalState };
+    return new Response(JSON.stringify(body), { status: 409, headers: { 'content-type': 'application/problem+json', link: `<${PROBLEM_BASE}invalid_state>; rel="type"`, ...headers } });
+  }
+
+  private waitsForRepost(id: Hex32, final: string | undefined, now: number): boolean {
+    if (!repostWaitOpen(final, this.live?.reopenedAt ?? null, now)) return false;
+    return !this.retirement.has(id) && this.live!.evm.waitsForDelivery(id);
+  }
+
   private async retireDue(): Promise<boolean> {
     let retired = 0;
     if (this.retirement.waitingFiles() > 0) {
@@ -1280,8 +1637,11 @@ export class PublicWorld {
     }
     for (const id of [...this.toRetire]) {
       if (retired >= RETIRE_PER_PASS) return true;
-      this.toRetire.delete(id);
+      if ((this.unfinal.get(id) ?? 0) > this.now()) continue;
       const final = await this.finalOf(id);
+      if (final && this.chain instanceof EvmSettlement && !(await this.forGood(id))) continue;
+      this.toRetire.delete(id);
+      this.unfinal.delete(id);
       if (!final) continue;
       try {
         await this.retirement.retire(id, final);
@@ -1291,6 +1651,70 @@ export class PublicWorld {
       }
     }
     return false;
+  }
+
+  private async forGood(id: Hex32): Promise<boolean> {
+    const good = await (this.chain as EvmSettlement).settledForGood(id).catch((e: unknown) => {
+      this.o.onError?.(new Error(`whether ${id} is final could not be read, so its readable content is kept for now: ${(e as Error).message}`));
+      return false;
+    });
+    if (!good) {
+      this.unfinal.set(id, this.now() + FINAL_CHECK_MS);
+      const settled = (this.chain as EvmSettlement).chainFinal(id)?.seenAt ?? (this.chain as EvmSettlement).finality(id)?.settledAt;
+      if (settled && this.now() - Date.parse(settled) > FINAL_LATE_MS && this.now() >= this.finalLateAt) {
+        this.finalLateAt = this.now() + FINAL_LATE_MS;
+        this.o.onError?.(new Error(`Ethereum has not made the block that settled ${id} at ${settled} final for over an hour: the deal's readable content is kept until it does`));
+      }
+    }
+    return good;
+  }
+
+  private reopenDeals(l: LiveWorld): void {
+    const { ids, next } = l.evm.reopenedSince(this.reopenedAt);
+    this.reopenedAt = next;
+    for (const id of ids) {
+      this.commitments.add(id);
+      this.toRetire.delete(id);
+      this.unfinal.delete(id);
+      for (const op of this.operators) op.reopen(id);
+      this.o.onError?.(new Error(`the chain took back steps of ${id}; its record is set back to the contract's: ${l.evm.behindStage(id)?.stage ?? l.evm.escrowState(id)?.kind}`));
+    }
+  }
+
+  private async resendMissing(l: LiveWorld): Promise<void> {
+    const missing = l.sync.missing(RESEND_AFTER_MS);
+    for (const id of l.refusals.keys()) if (!missing.includes(id)) l.refusals.delete(id);
+    for (const id of l.turns.by.keys()) if (!missing.includes(id)) l.turns.by.delete(id);
+    for (const id of missing) if (!l.turns.by.has(id)) l.turns.by.set(id, { used: 0, last: l.turns.taken });
+    for (const id of await this.resendOrder(l, missing)) {
+      const before = l.refusals.get(id) ?? 0;
+      l.refusals.set(id, 0);
+      let stuck = false;
+      try {
+        const sent = await l.evm.resend(id);
+        if (!sent.length) l.refusals.set(id, REFUSALS_IN_A_ROW);
+        else this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
+      } catch (e) {
+        if (e instanceof ContractRefused) l.refusals.set(id, before + 1);
+        stuck = e instanceof NotMined;
+        this.o.onError?.(new Error(`the chain took back a step of ${id}, and sending it again failed: ${(e as Error).message}`));
+      }
+      await this.persist();
+      if (!stuck) continue;
+      l.turns.by.set(id, { used: l.turns.by.get(id)!.used + 1, last: ++l.turns.taken });
+      return;
+    }
+  }
+
+  private async resendOrder(l: LiveWorld, missing: readonly Hex32[]): Promise<readonly Hex32[]> {
+    if (missing.length < 2) return missing;
+    const dueBy = new Map(await Promise.all(missing.map(async (id) => [id, await l.evm.lostStepDueBy(id).catch(() => 0)] as const)));
+    const turn = (id: Hex32) => l.turns.by.get(id)!;
+    const sooner = (a: Hex32, b: Hex32) => (dueBy.get(a)! < dueBy.get(b)! ? -1 : dueBy.get(a)! > dueBy.get(b)! ? 1 : 0);
+    const order = [...missing].sort((a, b) => turn(a).used - turn(b).used || sooner(a, b));
+    if (l.turns.taken % 2 === 0) return order;
+    const [longest] = [...missing].sort((a, b) => turn(a).last - turn(b).last || sooner(a, b));
+    return [longest!, ...order.filter((id) => id !== longest)];
   }
 
   private async endHeld(): Promise<void> {
@@ -1332,9 +1756,16 @@ export class PublicWorld {
   }
 
   async fetch(request: Request, via: Via): Promise<Response> {
+    const aside = this.live?.setAside ? await dealOfRequest(request) : undefined;
+    const why = aside ? this.live?.setAside?.(aside) : undefined;
+    if (why) return setAsideResponse(aside!, why);
+    const offer = request.method === 'POST' && new URL(request.url).pathname === '/v1/commitments';
+    const deleted = offer ? await this.deletedOffer(request) : this.deletionOfUnknown(request, via.node);
+    if (deleted) return deleted;
     if (this.failed) await this.persisting;
     this.telemetry.invoked();
     this.tick();
+    await this.readClockForRequest(request.method !== 'GET' && request.method !== 'HEAD');
     const op = this.operators[via.node]!;
     op.baseUrl = this.publicUrls[via.node] ?? via.origin;
     const response = await this.handlers[via.node]!(request, via.client);
@@ -1369,6 +1800,8 @@ async function registerOwn(
 }
 
 interface LiveWorld {
+  reopenedAt: number | null;
+  restoredAt: number | null;
   settlement: LiveSettlement;
   evm: EvmSettlement;
   events: PagedLog<SettlementEvent>;
@@ -1377,11 +1810,16 @@ interface LiveWorld {
   verified: boolean;
   toppedUp: number;
   sync: ChainSync;
+  refusals: Map<Hex32, number>;
+  turns: { taken: number; by: Map<Hex32, { used: number; last: number }> };
   cursor: Cursor | null;
   lastSync?: SyncReport;
+  openedAt: number;
   lastRecovery?: RecoverReport;
   timeouts: OperatorTimeouts;
   lastTimeouts?: TimeoutReport;
+  setAside?: (id: Hex32) => string | undefined;
+  deleters?: Address[];
 }
 
 interface FaucetLedger {
@@ -1418,6 +1856,7 @@ function grantFrom(w: {
   maxAmount: bigint;
   windowSec: number;
   perClient: number;
+  taggedGrantsPerDay: number;
   secret: string;
   now: () => number;
   live?: LiveWorld;
@@ -1426,7 +1865,7 @@ function grantFrom(w: {
   let counting: Promise<unknown> = Promise.resolve();
   const granting = new Set<string>();
   let today = { day: '', minted: 0 };
-  return async (address, { client, amount = w.amount, paymentAddress = address }): Promise<FaucetOutcome> => {
+  return async (address, { client, amount = w.amount, paymentAddress = address, tag }): Promise<FaucetOutcome> => {
     if (amount > w.maxAmount) return { ok: false, problem: problem('invalid_terms', `amount ${amount} is above this faucet's cap of ${w.maxAmount} base units a grant (${tokenText(w.maxAmount.toString(), w.symbol)}; demo.faucet.maxGrant in discovery)`), field: 'amount' };
     const now = w.now();
     const windowMs = w.windowSec * 1000;
@@ -1439,8 +1878,13 @@ function grantFrom(w: {
       if (!c || now - c.start >= windowMs) c = { start: now, count: 0 };
       if (c.count >= w.perClient) return { ok: false, problem: problem('rate_limited', 'too many faucet grants from this client; retry later'), retryAfterSec: retryAfterSec(c.start + windowMs) };
       if (granting.has(address)) return { ok: false, problem: problem('rate_limited', `a grant to ${address} is in progress; one grant per address per window`), retryAfterSec: retryAfterSec(now + 15_000) };
+      const taggedDay = `fgt:${new Date(now).toISOString().slice(0, 10)}`;
+      const taggedSoFar = tag === undefined ? 0 : ((await w.storage.get<number>(taggedDay)) ?? 0);
+      if (tag !== undefined && taggedSoFar >= w.taggedGrantsPerDay) {
+        return { ok: false, problem: problem('rate_limited', `the faucet's ${w.taggedGrantsPerDay} grants for tagged requests today (UTC) are used (tags.limits in discovery); retry after 00:00 UTC. Untagged grants are not counted here`), retryAfterSec: secondsToUtcMidnight(now) };
+      }
       c.count++;
-      await w.storage.put({ [clientKey]: c });
+      await w.storage.put({ [clientKey]: c, ...(tag === undefined ? {} : { [taggedDay]: taggedSoFar + 1 }) });
       granting.add(address);
       if (now - prunedAt >= windowMs) {
         prunedAt = now;
@@ -1457,13 +1901,13 @@ function grantFrom(w: {
     const refused = await step;
     if (refused) return refused;
     try {
-      return await grant(address, paymentAddress, amount, now, windowMs, retryAfterSec);
+      return await grant(address, paymentAddress, amount, now, windowMs, retryAfterSec, tag !== undefined);
     } finally {
       granting.delete(address);
     }
   };
 
-  async function grant(address: Address, payTo: Address, amount: bigint, now: number, windowMs: number, retryAfterSec: (at: number) => number): Promise<FaucetOutcome> {
+  async function grant(address: Address, payTo: Address, amount: bigint, now: number, windowMs: number, retryAfterSec: (at: number) => number, tagged: boolean): Promise<FaucetOutcome> {
     const scope = rebindToken(wideScope(['buyer', 'seller'], wholeSecond(now + 30 * 86_400_000)), TOKEN, w.token);
     const mandate = await mandateFor({ name: `${w.principal.label}`, key: w.principal.privateKey, address: w.principal.address }, address, w.club.id, scope, wholeSecond(now), w.domain);
     const p = await w.ledger.admit(mandate);
@@ -1472,7 +1916,8 @@ function grantFrom(w: {
     const held = BigInt((await w.ledger.balances([payTo]))[payTo]?.amount ?? '0');
     if (!w.live || held < amount) {
       const day = `fm:${new Date(now).toISOString().slice(0, 10)}`;
-      if (w.live) {
+      const counted = w.live !== undefined && !tagged;
+      if (counted) {
         if (today.day !== day) {
           const stored = (await w.storage.get<number>(day)) ?? 0;
           if (today.day !== day) today = { day, minted: stored };
@@ -1480,7 +1925,7 @@ function grantFrom(w: {
         if (today.minted >= FAUCET_MINTS_PER_DAY) return { ok: false, problem: problem('rate_limited', `the faucet's ${FAUCET_MINTS_PER_DAY} mints for today (UTC) are spent; ${w.symbol} on this chain is open-mint, so you can also mint it yourself`), retryAfterSec: retryAfterSec(Date.parse(`${day.slice(3)}T00:00:00Z`) + 86_400_000) };
         today.minted++;
       }
-      await w.storage.put({ [`fa:${address}`]: now, ...(w.live ? { [day]: today.minted } : {}) });
+      await w.storage.put({ [`fa:${address}`]: now, ...(counted ? { [day]: today.minted } : {}) });
       try {
         tx = (await w.ledger.grant(payTo, amount)).tx;
       } catch (e) {
@@ -1500,7 +1945,7 @@ function grantFrom(w: {
         mandate: { ...mandate, mandateHash: canonicalKeccak(mandate) as Hex32 },
         nextGrantAfter: wholeSecond(now + windowMs),
         notice: w.live
-          ? `TEST TOKENS ONLY: ${w.symbol} on Sepolia is an open-mint test token with no value, not Circle's USDC${tx ? `; minted in ${tx}` : '; this address already held the amount asked, so nothing was minted'}. The mandate is signed by the demo club's own test principal, held by this demo.`
+          ? `TEST TOKENS ONLY: ${w.symbol} on ${w.live ? networkOf(w.live.settlement.chain.chainId).text.short : 'Sepolia'} is an open-mint test token with no value, not Circle's USDC${tx ? `; minted in ${tx}` : '; this address already held the amount asked, so nothing was minted'}. The mandate is signed by the demo club's own test principal, held by this demo.`
           : "TEST TOKENS ONLY: tUSD on SimChain has no value. The mandate is signed by the demo club's own test principal, held by this demo.",
       },
     };
@@ -1560,6 +2005,7 @@ export function notesFor(
   chain?: { chainId: number; rules: string; token: string; symbol: string; funding: string; explorer: string; gas?: string | undefined },
 ): string[] {
   const symbol = chain?.symbol ?? TOKEN;
+  const net = networkOf(chain?.chainId ?? 11155111).text;
   const amount = (base: string) => tokenText(base, symbol);
   const gas = chain?.gas && chain.gas !== '0' ? chain.gas : undefined;
   const gasText = gas && fee ? ` That minimum is ${amount(gas)} for the gas these nodes pay for a deal's transactions on Sepolia (about 1.56 million gas, measured, at Sepolia's 1 gwei median tip, priced at this demo's fixed, fictional rate of 3,000 ${symbol} per test ETH) plus ${amount((BigInt(fee.min) - BigInt(gas)).toString())} for relaying; the quote is fixed per deal, whether the deal needs fewer transactions or more.` : '';
@@ -1575,9 +2021,9 @@ export function notesFor(
     : 'Adjudicators: three test adjudicators run by this demo, listed by role under demo.adjudicators in this discovery document. Deterministic checks are real. Judge panels are scripted fake judges (no model runs; verdicts start "[fake judge, no model ran]"), so use template "checks-only" for real acceptance.';
   const settlement = chain
     ? [
-        `Public demo node. TEST TOKENS ONLY: deals settle on Ethereum Sepolia (chain id ${chain.chainId}) in ${symbol}, Crow Test USDC (${chain.token}): an open-mint test token with USDC's interface and no value, not Circle's USDC. No real money moves, and none can be deposited or withdrawn.`,
+        `Public demo node. TEST TOKENS ONLY: deals settle on ${net.title} (chain id ${chain.chainId}) in ${symbol}, Crow Test USDC (${chain.token}): an open-mint test token with USDC's interface and no value, not Circle's USDC. No real money moves, and none can be deposited or withdrawn.`,
         `The money in every funded deal is held by the HoldbackRules contract ${chain.rules} through Coinbase Commerce Payments' AuthCaptureEscrow: check it at ${chain.explorer}/address/${chain.rules}. Events of on-chain steps carry the transaction hash in payload.tx (${chain.explorer}/tx/<hash>).`,
-        `Each money step waits for a Sepolia block (about 12 s), so a test deal takes about a minute. A write answers once its transaction is in a block, before the block is final (about 15 minutes). These nodes pay the gas from their own relayer keys (funded from ${chain.funding}); they relay the messages you sign and never sign for you.`,
+        `${net.pace} These nodes pay the gas from their own relayer keys (funded from ${chain.funding}); they relay the messages you sign and never sign for you.`,
         'Both demo operator nodes are one program in one Cloudflare Durable Object behind two addresses: reading both catches a lying front end, not a lying index. The offer, the adjudicator acceptance and the agreement stay off chain until agreeAndFund checks all three on chain.',
       ]
     : [
@@ -1595,8 +2041,8 @@ export function notesFor(
     'Request log: these nodes keep one line per request for seven days (Request-Id, time, node, method, route template, status, problem type, timing), never a body, a header value, an IP address, or the addresses and IDs in the path. Quote the Request-Id of a failed request when you report it.',
     ...(chain
       ? [
-          "Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on Sepolia, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: a deal the fallback cannot decide, or an escalation that is not decided, takes its default outcome.",
-          "The operators' view is kept across deploys. It starts over only when the settlement contracts are redeployed; what happened on Sepolia stays there. Keep your own copy of the terms you signed.",
+          `Fallback and appeal adjudicators decide on ${net.short}: their panels are seeded from a drand quicknet round that settlement fixes (the first round published at or after judgeBy plus the rules contract's beacon margin for the fallback, and the first published more than the margin after an escalation for the appeal adjudicator; 29 s on ${net.short}, ADR-0032), and the rules contract verifies the round's BLS signature. The demo's adjudicators wake when that round is public. If no drand relay answers before a deadline, nothing stands in: a deal the fallback cannot decide, or an escalation that is not decided, takes its default outcome.`,
+          `The operators' view is kept across deploys. It starts over only when the settlement contracts are redeployed; what happened on ${net.short} stays there. Keep your own copy of the terms you signed.`,
         ]
       : ['State is journaled and replayed after a restart, but this is a demo: it may be reset at any time.']),
   ];

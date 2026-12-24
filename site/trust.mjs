@@ -45,13 +45,13 @@ export function trustFaq(f = trustFacts()) {
   return [
     { group: 'Money', questions: [
       { id: 'does-crow-hold-funds', q: 'Does Crow hold the funds of a deal?',
-        a: `No. When the buyer funds a deal, the payment goes straight into Coinbase’s Commerce Payments escrow contract on Ethereum Sepolia, used without changes. The payment never passes through an account that Crow controls.`,
-        sources: [record, ['The escrow contract on Etherscan', etherscan(f.escrow)], adr3] },
+        a: `No. When the buyer funds a deal, the payment goes straight into Coinbase’s Commerce Payments contract on Ethereum Sepolia, used without changes. The payment never passes through an account that Crow controls.`,
+        sources: [record, ['The hold contract on Etherscan', etherscan(f.escrow)], adr3] },
       { id: 'which-contract-holds-funds', q: 'Which contract holds the funds?',
-        a: `Coinbase’s Commerce Payments escrow contract (AuthCaptureEscrow) on Ethereum Sepolia, chain ${f.chainId}. The escrow keeps the tokens in a separate token store contract that it creates for Crow’s rules contract (HoldbackRules), so Etherscan shows the balance at the token store, not at the escrow’s own address. The deployment record lists the escrow, the rules contract and the token; the token store’s address is <code>getTokenStore</code> of the rules contract, read on the escrow.`,
-        sources: [record, ['The escrow contract on Etherscan', etherscan(f.escrow)], ['Coinbase’s escrow code at the pinned commit, getTokenStore', CPP_ESCROW]] },
+        a: `Coinbase’s Commerce Payments contract (AuthCaptureEscrow) on Ethereum Sepolia, chain ${f.chainId}. This hold contract keeps the tokens in a separate token store contract that it creates for Crow’s rules contract (HoldbackRules), so Etherscan shows the balance at the token store, not at the hold contract’s own address. The deployment record lists the hold contract, under the name <code>escrow</code>, the rules contract and the token; the token store’s address is <code>getTokenStore</code> of the rules contract, read on the hold contract.`,
+        sources: [record, ['The hold contract on Etherscan', etherscan(f.escrow)], ['Coinbase’s code at the pinned commit, getTokenStore', CPP_ESCROW]] },
       { id: 'when-is-the-hold-released', q: 'When is the hold released or refunded?',
-        a: `In five ways set by the deal’s signed terms, plus one backstop. The rules contract enforces the five. The hold is the buyer’s payment, locked in escrow until the deal settles. The hold opens when:`,
+        a: `In five ways set by the deal’s signed terms, plus one backstop. The rules contract enforces the five. The hold is the buyer’s payment, locked until the deal settles. The hold opens when:`,
         list: [
           'the adjudicator (the reviewer both parties name in the terms) signs a decision: accept pays the seller, and reject refunds the buyer;',
           'the buyer signs an early accept;',
@@ -59,10 +59,10 @@ export function trustFaq(f = trustFacts()) {
           'the seller misses its delivery deadline, which refunds the buyer;',
           'no adjudicator decides in time, and the default outcome applies, which refunds the buyer the price and the adjudication fee and pays the seller nothing.',
         ],
-        after: `The backstop: if funds are still held ${f.expiryMarginHours} hours after the deal’s last decision deadline, the buyer’s payment address can take them back directly from the escrow.`,
+        after: `The backstop: if funds are still held ${f.expiryMarginHours} hours after the deal’s last decision deadline, the buyer’s payment address can take them back directly from the hold contract.`,
         sources: [neutralityTest, file('docs/audit/scope.md', 'In scope', 'in-scope'), ['The rules contract on Etherscan', etherscan(f.rules)], file('contracts/src/HoldbackRules.sol', '_escrowExpiry')] },
       { id: 'funds-held-after-deadlines', q: 'What happens to funds still held after every deadline?',
-        a: `The buyer’s payment address can take them back directly from the escrow, starting ${f.expiryMarginHours} hours after the deal’s last decision deadline. Coinbase’s escrow contract enforces this backstop.`,
+        a: `The buyer’s payment address can take them back directly from the hold contract, starting ${f.expiryMarginHours} hours after the deal’s last decision deadline. Coinbase’s contract enforces this backstop.`,
         sources: [file('contracts/src/HoldbackRules.sol', '_escrowExpiry')] },
       { id: 'who-triggers-refunds', q: 'Who can trigger a refund after a missed deadline?',
         a: `Anyone. Once the late-delivery refund or the default outcome is due, anyone can send it to the rules contract. Crow’s operators (the servers that relay the parties’ signed messages and serve Crow’s API) send these on their own and pay the gas.`,
@@ -123,8 +123,8 @@ export function trustFaq(f = trustFacts()) {
         a: `Hourly and daily summaries (counts, timings and the deal funnel, with no addresses) and error lines, in Cloudflare’s Workers Logs, which keeps them for 7 days. Request headers are not logged.`,
         sources: [telemetry] },
       { id: 'how-long-deal-records-stay', q: 'How long does an operator keep a deal’s records?',
-        a: `As long as the contracts the deal settles on are in use. The terms, the events and the receipts start over only when the contracts are deployed again, and the chain keeps its part for good. Keep your own copy of the terms you sign.`,
-        sources: [limits] },
+        a: `The readable content goes as soon as the settlement is final: the terms’ text, the adjudicators’ copy of the work and the keys that open them. The host’s backups can still recover it for 30 days. The signed record stays for as long as the contracts the deal settles on are in use: the events, the hashes, the receipts and a signed record of the deletion. The chain keeps its part for good, so keep your own copy of the terms you sign.`,
+        sources: [limits, ['docs/privacy-baseline.md, “How long Crow’s servers keep readable content”', src('docs/privacy-baseline.md')], ['docs/api.md, the deletion record', src('docs/api.md')]] },
       { id: 'are-problem-reports-stored', q: 'Does an operator store problem reports?',
         a: `Yes, when you send one. Each live operator keeps a report sent to <code>POST /v1/feedback</code> for 90 days in its private store, with its log line for the report’s <code>requestId</code>. A report is not encrypted, and the live operators take no sealed reports yet, so leave out keys, the work and terms.`,
         sources: [feedback, ['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt']] },
@@ -133,7 +133,7 @@ export function trustFaq(f = trustFacts()) {
         sources: [file('apps/early-access/worker.js')] },
     ] },
     { group: 'Outside review', questions: [
-      { id: 'escrow-external-review', q: 'Has Coinbase’s escrow contract had an external review?',
+      { id: 'escrow-external-review', q: 'Has Coinbase’s Commerce Payments contract had an external review?',
         a: `Yes, by Cantina, a security firm. The review outcomes are available to review on Crow’s GitHub repository <a href="${src('docs/reviews/2026-11-03-public-audit-crosscheck.md')}">here</a>.`,
         sources: [file('docs/reviews/2026-11-03-public-audit-crosscheck.md'), file('contracts/lib/commerce-payments/'), adr3] },
       { id: 'rules-contract-audit', q: 'Has the rules contract had an outside review?',
@@ -157,7 +157,10 @@ export function trustFaq(f = trustFacts()) {
         a: `No, not yet. Crow takes on more security work, such as a SOC 2 or ISO 27001 certification, a penetration test and a bug bounty, after testing with its first alpha users.`,
         sources: [policy] },
     ] },
-    { group: 'Reporting a problem', questions: [
+    { group: 'Contact', questions: [
+      { id: 'who-is-behind-crow', q: 'Who is behind Crow?',
+        a: `Crow is built by <a href="https://rafael.fyi">Rafael</a>. <a href="https://crow.direct/#get-in-touch">Send the team a note</a> for more information about the company, founders, and services.`,
+        sources: [['rafael.fyi', 'https://rafael.fyi'], ['crow.direct, Get in touch', 'https://crow.direct/#get-in-touch']] },
       { id: 'contact-crow', q: 'How do I contact Crow?',
         a: `There are multiple ways to contact Crow:`,
         list: [
@@ -177,7 +180,7 @@ const STATUS_NOW = { title: 'Test network only', text: 'Crow runs on a test netw
 const statusSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')], ['contracts/test/', src('contracts/test/')]];
 
 const sourceLine = (list) => `<p class="source">Source: ${list.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join('; ')}</p>`;
-const plain = (html) => {
+export const plain = (html) => {
   let text = String(html), before;
   do {
     before = text;
@@ -194,7 +197,7 @@ const qaHtml = (x) => `<section class="qa" id="${x.id}">
 <p>${x.a}</p>${x.list ? `\n<ul>${x.list.map((i) => `<li>${i}</li>`).join('')}</ul>` : ''}${x.after ? `\n<p>${x.after}</p>` : ''}
 ${sourceLine(x.sources)}
 </section>`;
-const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Contact', href: `${base}#join-form`, attrs: 'data-join' } });
+const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs', 'robot']], button: { label: 'Get in touch', href: `${base}#get-in-touch`, attrs: 'data-join', sign: 'mail' } });
 
 export const PAGES_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'table', 'notice', 'dialog', 'footer'] }) + `/* the trust and status pages (site/trust.mjs, T-421): light only, one column, the kit's tokens */
 * { box-sizing: border-box; }
@@ -223,6 +226,8 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 /* the legal notice (T-564): a few short paragraphs at a reading measure */
 .legal { margin-top: 32px; }
 .legal p { max-width: 65ch; margin: 0 0 16px; text-wrap: pretty; }
+/* the about page (site/about.mjs): a few questions, each with room around it */
+.doc.about .qa { padding-top: 48px; } .doc.about .qa h2 { margin: 0; padding: 0; border: 0; font-family: var(--display); font-size: var(--size-title); line-height: 1.2; letter-spacing: var(--track-title, -.015em); text-transform: none; color: var(--ink); text-wrap: balance; } .doc.about .qa p, .doc.about .qa ul { margin-top: 14px; }
 .qa p, .qa ul { max-width: 68ch; margin: 8px 0 0; text-wrap: pretty; }
 .qa ul { padding-left: 1.25em; }
 .qa li { margin-top: 4px; }
@@ -242,7 +247,7 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 }
 `;
 
-const head = ({ site, base, card, alternate }) => `<!doctype html>
+export const pageHead = ({ site, base, card, alternate }) => `<!doctype html>
 <!-- For AI agents: this page's answers are in plain text at ${site}${alternate.path}. Crow's guide for agents is ${site}llms.txt. -->
 <html lang="en">
 <head>
@@ -261,7 +266,7 @@ ${header(base)}`;
 
 export function trustPage({ site = 'https://crow.direct/', base = '/', facts = trustFacts() } = {}) {
   const groups = trustFaq(facts);
-  return `${head({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
+  return `${pageHead({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
 ${notice(STATUS_NOW)}
@@ -296,19 +301,20 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
   ].join('\n');
 }
 
-const LEGAL_UPDATED_WORDS = '11 December 2026';
+const LEGAL_UPDATED_WORDS = '16 December 2026';
 
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
   ['There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
   ['When you contact Crow, it keeps your email address, the time, the page you came from, and the name and message if you write them, to reply to you. Each one is also posted to Crow’s Slack.'],
+  ['The photographs on this site are illustrations made with AI. They do not show real customers, machines or deals.'],
   ['Everything else, from what the demo logs to how to reach Crow, is on the ', ['trust page', `${site}trust`], '.'],
 ];
 const LEGAL_TITLE = 'Test network only';
 
 export function legalPage({ site = 'https://crow.direct/', base = '/' } = {}) {
   const part = (x) => (Array.isArray(x) ? `<a href="${esc(x[1].startsWith(site) ? `${base}${x[1].slice(site.length)}` : x[1])}">${esc(x[0])}</a>` : esc(x));
-  return `${head({ site, base, card: CARDS.legal, alternate: { type: 'text/plain', title: 'This notice in plain text (legal.txt)', path: 'legal.txt' } })}
+  return `${pageHead({ site, base, card: CARDS.legal, alternate: { type: 'text/plain', title: 'This notice in plain text (legal.txt)', path: 'legal.txt' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Legal', title: LEGAL_TITLE, lede: `Last updated ${LEGAL_UPDATED_WORDS}.` })}
 <section class="legal">
@@ -428,7 +434,7 @@ export function statusFaq({ site = 'https://crow.direct/' } = {}) {
 
 export function statusPage({ site = 'https://crow.direct/', base = '/' } = {}) {
   const groups = statusFaq({ site });
-  return `${head({ site, base, card: CARDS.status, alternate: { type: 'application/json', title: 'The services this page checks (status.json)', path: 'status.json' } })}
+  return `${pageHead({ site, base, card: CARDS.status, alternate: { type: 'application/json', title: 'The services this page checks (status.json)', path: 'status.json' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Status', title: 'Is Crow answering?', lede: 'Each service is checked when this page opens, with one plain GET. The table shows the state in a word and the time of each check in UTC.' })}
 <div class="status-table">

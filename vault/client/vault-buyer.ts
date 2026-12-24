@@ -65,7 +65,7 @@ export class VaultBuyer {
       const { Agent } = await agentModule();
       const found = (await this.agreed('/.well-known/holdback.json', (x) => x.domain)) as J;
       const pin = vr.knownPins().find((p: J) => p.chain && p.domain.chainId === this.o.chainId && Number(found?.chainId) === this.o.chainId && lc(p.domain.verifyingContract) === lc(found?.verifyingContract) && p.domain.version === found?.version);
-      if (!pin) refuse(`the operators serve EIP-712 domain ${JSON.stringify(found)}, not one pinned for chain ${this.o.chainId}`);
+      if (!pin) refuse(`the operators serve ${vr.servedDomain(found, vr.knownPins())}, not one pinned for chain ${this.o.chainId}`);
       const agent = new Agent(this.o.operators, this.o.agentKey, new Uint8Array(Buffer.from(this.o.dealSecret, 'base64url')), pin.domain, pin.chain);
       agent.account = { address: this.o.vault, signTypedData: () => refuse('the vault signs only through vault-buy') };
       return { agent, pin, vr };

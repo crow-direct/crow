@@ -127,7 +127,7 @@ describe('try.ts', () => {
     expect(committed === (await tryBundle(undefined, { commit })), 'site/try.mjs is stale: run node site/build.mjs').toBe(true);
     const problem = sourceCommitProblem(commit, tryFiles(committed));
     if (!problem?.endsWith('is not in this clone')) expect(problem).toBeNull();
-    expect(tryFiles(committed)).toEqual(['examples/agent.ts', 'examples/deployments.ts', 'examples/finality.ts', 'examples/terms-schema.ts', 'examples/try.ts', 'examples/verify.ts']);
+    expect(tryFiles(committed)).toEqual(['examples/agent.ts', 'examples/answers.ts', 'examples/deployments.ts', 'examples/finality.ts', 'examples/plain.ts', 'examples/terms-schema.ts', 'examples/try.ts', 'examples/verify.ts', 'examples/voice.ts']);
     const imports = [...committed.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
     expect(imports).toEqual(['node:fs']);
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'crow-try-')));
@@ -201,9 +201,6 @@ describe('try.ts', () => {
     const md = readFileSync(here('../site/llms.txt'), 'utf8');
     const html = readFileSync(here('../site/index.html'), 'utf8');
     expect(html === page(md), 'site/index.html is stale: run node site/build.mjs').toBe(true);
-    const span = /<button class="copy" id="copy" data-prompt="([^"]*)"/.exec(html);
-    const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-    expect(prompt).toMatch(/^Hi! Could you check what crow\.direct has for sale and buy me one small thing\? Start at https:\/\/crow\.direct\/llms\.txt\./);
     expect(html).not.toContain('try.mjs');
     const txt: string = filled(md.split('\n').filter((l) => !l.startsWith('%% CONFIRM')).join('\n'), { op1: 'https://op1.example', op2: 'https://op2.example' });
     expect(txt).not.toContain('try.mjs');

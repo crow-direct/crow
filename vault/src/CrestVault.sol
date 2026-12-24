@@ -597,9 +597,10 @@ contract CrestVault is ICrestVault, EIP712 {
     /// Asks `list`, read-only and with `LIST_GAS`, whether grant `id` may pay `counterparty`. Only the exact magic
     /// answer is a yes: a revert, running out of gas, no code, or any other answer is a no, and only 32 bytes of the
     /// answer are ever copied. A call that could not give the list its whole `LIST_GAS` (after the 63/64 rule) is
-    /// refused, so the caller's gas never changes the answer.
+    /// refused, so the caller's gas never changes the answer. The margin leaves room for two cold addresses: a list
+    /// that is an account with delegated code (EIP-7702) costs its own and its code's.
     function _listAllows(address list, uint256 id, bytes32 counterparty) internal view returns (bool yes) {
-        if (gasleft() < LIST_GAS * 64 / 63 + 4000) revert ListGasTooLow();
+        if (gasleft() < LIST_GAS * 64 / 63 + 6600) revert ListGasTooLow();
         bytes memory ask = abi.encodeCall(ICrestList.allows, (address(this), id, counterparty));
         bytes32 want = bytes32(ICrestList.allows.selector);
         assembly ("memory-safe") {

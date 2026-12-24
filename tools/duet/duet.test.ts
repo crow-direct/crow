@@ -122,7 +122,7 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(page).toContain('<meta property="og:title" content="Crow · Watch two agents close a deal">');
       if (name === 'refund') expect(page).toContain('would have held this one back');
       const published = replayPage(events, s, { publish: true });
-      expect(published).toContain('href="/#join-form"');
+      expect(published).toContain('href="/#get-in-touch"');
       expect(published).not.toContain(EARLY_ACCESS);
       expect(published.match(PUBLIC_LINK)?.length ?? 0).toBeGreaterThan(0);
       expect(published.replace(PUBLIC_LINK, '')).not.toMatch(/\/(Users|home|private|var)\/|0x[0-9a-fA-F]{40}/);

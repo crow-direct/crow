@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { checkout, dealGuard, finishDeploy, liveVersion, recordLine, rollback, sh, waitForCommit, worldAfterRollback } from '../../../scripts/deploy-lib.mjs';
+import { checkout, dealGuard, finishDeploy, liveVersion, recordLine, rollback, ROLLBACK_CODE_UPDATE, sh, stoppedForRecovery, waitForCommit, worldAfterRollback } from '../../../scripts/deploy-lib.mjs';
 
 const NODES = ['https://api.crow.direct', 'https://api2.crow.direct'];
 const WORKERS = [
@@ -27,12 +27,18 @@ if (refused) {
   process.exit(2);
 }
 
+const IN_RECOVERY = 'the service is stopped for a recovery (docs/world-recovery.md)';
+
 const startedAt = new Date();
 let uploaded = false, failure = null, smoke = null, served = null, guard = null, world;
 const override = process.env.HOLDBACK_DEPLOY_WITHDRAWN?.trim() || null;
 
 try {
   if ((await sh('pnpm', ['-C', here('..'), 'build'])).code !== 0) fail('the build failed');
+  if (await stoppedForRecovery(NODES[0])) {
+    console.error(`Refused: ${IN_RECOVERY}. This deploy would fail its checks, and its rollback would start the service again. Upload code with: node apps/demo-cloud/scripts/recover.mjs code`);
+    process.exit(2);
+  }
   const { policyHash } = await import('../../../packages/core/dist/index.js');
   guard = await dealGuard({ node: NODES[0], root: here('../../../'), hashOf: policyHash, override });
   for (const w of guard.warnings) console.error(w);
@@ -67,12 +73,14 @@ try {
   failure = e.message;
   console.error(`\nFAIL: ${failure}`);
   if (override && uploaded) console.error(`NO AUTOMATIC ROLLBACK under HOLDBACK_DEPLOY_WITHDRAWN=${override}: the rollback targets would judge under the withdrawn version. Fix forward, or roll back by hand only after reading docs/operations.md, The deploy guard.`);
-  for (const w of uploaded && !override ? [...WORKERS].reverse() : []) {
+  const recovering = uploaded && (await stoppedForRecovery(NODES[0]));
+  if (recovering) console.error(`NO AUTOMATIC ROLLBACK: ${IN_RECOVERY}, and a rollback would start it again. The new code stays uploaded; whoever runs the recovery decides.`);
+  for (const w of uploaded && !override && !recovering ? [...WORKERS].reverse() : []) {
     const now = await liveVersion(w.name);
     if (now === w.before) continue;
     w.version ??= now ?? 'unknown';
     w.rolledBack = await rollback(w.name, w.before, 'pnpm demo-cloud:deploy failed a check');
-    if (!w.rolledBack) console.error(`ROLLBACK FAILED for ${w.name}. Run: pnpm exec wrangler rollback ${w.before} --name ${w.name}`);
+    if (!w.rolledBack) console.error(`ROLLBACK FAILED for ${w.name}. Run: pnpm exec wrangler rollback ${w.before} --name ${w.name} ${ROLLBACK_CODE_UPDATE.join(' ')}`);
   }
   world = await worldAfterRollback({ workers: WORKERS, worldWorker: WORKERS[0].name, before: guard?.liveCommit, nodes: NODES, ceilingMs: ROLLBACK_COMMIT_TIMEOUT_MS });
 }

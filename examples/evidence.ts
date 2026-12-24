@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { dealRecord, tokenFor, type Check } from './deal-record.ts';
 import { SEPOLIA } from './deployments.ts';
 import { plain } from './plain.ts';
-import { ERC3009_TYPES, fundingNonceOf, isProjection, jcsHash, knownPins, LEVELS, openPrivateTerms, sealedKeyHashOf, type Pin } from './verify.ts';
+import { ERC3009_TYPES, fundingNonceOf, isProjection, jcsHash, knownPins, LEVELS, openPrivateTerms, sealedKeyHashOf, servedDomain, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const FORMAT = 'holdback-evidence/1';
@@ -189,7 +189,7 @@ async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise
 
   const d = b.operator.domain;
   const known = knownPins({ readOnly: true }).find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && isSignedVersion(d.version) && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
-  must('pinned settlement layer', known, `the bundle's EIP-712 domain ${plain(JSON.stringify(d)).slice(0, 200)} is not a chain deployment this command pins (examples/deployments.ts); for an earlier deployment, pass its file from contracts/deployments/ as HOLDBACK_DEPLOYMENT`);
+  must('pinned settlement layer', known, `the bundle names ${servedDomain(d)}, not a chain deployment this command pins (examples/deployments.ts); for an earlier deployment, pass its file from contracts/deployments/ as HOLDBACK_DEPLOYMENT`);
   const version = d.version as SignedVersion;
   const pin: Pin = known!;
   const c = pin.chain!;

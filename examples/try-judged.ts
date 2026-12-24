@@ -1,6 +1,7 @@
 import type { Hex } from 'viem';
 import { at, checkOffer, chainLines, connect, faucet, flags, fund, plain, requestOffer, run, say, sellerCard, short, TEST_SELLER, until, type J } from './goal-kit.ts';
 import { inOwnNames } from './verify.ts';
+import { ownWord } from './answers.ts';
 
 const option = flags([
   "try-judged: buys a short text from Crow's test seller that a live judge panel grades against a rubric, with fresh keys and test tokens only. --outcome refund buys the text the panel rejects.",
@@ -50,7 +51,7 @@ await run(async () => {
   at('outcome');
   try {
     const j = inOwnNames(await buyer.readJudgment(id), terms);
-    const members = (j.panel?.members ?? []).map((m: J) => `${plain(m.model ?? m.modelId ?? 'judge', 60)} ${plain(m.verdict?.overall, 10)}`);
+    const members = (j.panel?.members ?? []).map((m: J) => `${ownWord(m.model ?? m.modelId ?? 'judge')} ${ownWord(m.verdict?.overall, 10)}`);
     say(`${done.escrowState}: checks ${j.deterministic.map((c: J) => `${plain(c.checkId, 40)} ${c.passed ? 'pass' : 'FAIL'}`).join(', ')}; panel ${members.join(', ') || 'none recorded'}; decision ${plain(j.aggregate?.decision, 20)}`);
   } catch {
     say(`${done.escrowState}: no judgment record served`);

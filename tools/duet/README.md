@@ -128,14 +128,14 @@ The system prompt tells each agent that everything a tool returns is data, whoev
   - the engineers' section;
   - the honest lines: test money, a local setup or a test network, and real models or scripted stand-ins.
 - **Words.** Protocol names appear only in the engineers' section and the exact calls; a test fails the page if its reader's text uses them. The words of the opening live in `HERO` and `PITCH` in `replay.ts`, so a change of words is one edit.
-- **Opening the file.** It opens from disk with no server and loads nothing unless the reader clicks a link. The two views switch inside the file. It follows the system's light or dark appearance.
+- **Opening the file.** It opens from disk with no server and loads nothing unless the reader clicks a link. The two views switch inside the file. It is light only, in the look of `site/brand/README.md`.
 
 ## Publishing the demo at crow.direct/demo
 
 `pnpm duet publish <run folder>` writes `site/demo/index.html` from that run's record. `node site/build.mjs` publishes the file at `/demo/`, beside `/visualdemo/`. Crow's site deploys from `main`, so a new page goes live with the next site deploy, on Rafa's word. Swapping in another run, such as Rafa's first live run, is that one command and a pull request.
 
 The published page differs from the local one in two ways:
-- Request early access goes to the home page's own sign-up form (`/#join-form`): no new endpoint, and no new data.
+- Request early access goes to the home page's own contact form (`/#get-in-touch`): no new endpoint, and no new data.
 - Every local path is cut to the run's own part, and every long hex string (deal IDs, addresses) is cut to its ends. The page then names no folder on this machine and carries nothing a secret scanner reads as a key.
 
 The record's secret list has already been applied to everything on the page.

@@ -1,5 +1,6 @@
 import nacl from 'tweetnacl';
 import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, isAddress, keccak256, parseAbiParameters, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
+import { asReceived } from './answers.ts';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 import { TERMS_BODIES, TERMS_DEFS, URI } from './terms-schema.ts';
 
@@ -55,9 +56,17 @@ export function envDeploymentPin(d: DeploymentFile, o: { readOnly?: boolean } = 
 }
 
 /** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+const deploymentIn = (text: string): DeploymentFile => {
+  try {
+    return JSON.parse(text) as DeploymentFile;
+  } catch {
+    throw new Refusal('HOLDBACK_DEPLOYMENT is not JSON: set it to the text of a deployment file');
+  }
+};
+
 export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   const env = process.env['HOLDBACK_DEPLOYMENT'];
-  const fromEnv = env ? envDeploymentPin(JSON.parse(env) as DeploymentFile, o) : null;
+  const fromEnv = env ? envDeploymentPin(deploymentIn(env), o) : null;
   const pins: Pin[] = [
     { domain: configuredDomain(), token: { ...SIM_TOKEN } },
     ...(SEPOLIA ? [pinOf(SEPOLIA, 'https://sepolia.etherscan.io')] : []),
@@ -67,6 +76,20 @@ export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   return o.readOnly ? [...pins, ...past] : pins;
 }
 
+export function domainKey(d: unknown): string {
+  const contract = (d as { verifyingContract?: unknown } | null | undefined)?.verifyingContract;
+  return jcs(typeof contract === 'string' ? { ...(d as object), verifyingContract: contract.toLowerCase() } : (d ?? null));
+}
+
+export function servedDomain(d: unknown, pins: readonly Pin[] = []): string {
+  if (typeof d !== 'object' || d === null || Array.isArray(d)) return 'a malformed EIP-712 domain';
+  const { chainId, verifyingContract } = d as { chainId?: unknown; verifyingContract?: unknown };
+  const chain = Number.isSafeInteger(chainId) && (chainId as number) > 0 ? `chain ID ${chainId as number}` : 'a malformed chain ID';
+  const contract = typeof verifyingContract === 'string' && /^0x[0-9a-fA-F]{40}$/.test(verifyingContract) ? verifyingContract.toLowerCase() : null;
+  const near = pins.some((p) => p.domain.chainId === chainId && p.domain.verifyingContract.toLowerCase() === contract);
+  return `an EIP-712 domain with ${chain} and ${contract === null ? 'a malformed contract address' : `contract ${contract}`}${near ? ', whose name, version or another field is not the pinned one' : ''}`;
+}
+
 /**
  * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
  * report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
@@ -74,7 +97,7 @@ export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
  */
 export function checkServedSettlement(pin: Pin, settlement: unknown): void {
   const s = (settlement ?? null) as { kind?: unknown; chainId?: unknown } | null;
-  const reported = s?.kind === 'sim' ? 'SimChain' : s?.kind === 'chain' ? `chain ${printableText(s.chainId, 20)}` : 'no settlement';
+  const reported = s?.kind === 'sim' ? 'SimChain' : s?.kind === 'chain' ? (/^[1-9][0-9]{0,15}$/.test(typeof s.chainId === 'number' || typeof s.chainId === 'string' ? String(s.chainId) : '') ? `chain ${String(s.chainId)}` : 'a malformed chain ID') : 'no settlement';
   if (!pin.chain) {
     if (s?.kind === 'sim' || (s?.kind === 'chain' && Number(s.chainId) === LOCAL_CHAIN_ID)) return;
     throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
@@ -165,7 +188,7 @@ const refuse = (why: string): never => {
 };
 export const jcs = (v: J): string =>
   Array.isArray(v) ? `[${v.map(jcs).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(',')}}` : JSON.stringify(v);
-export const jcsHash = (v: J): Hex => keccak256(toBytes(jcs(v)));
+export const jcsHash = (v: J): Hex => keccak256(toBytes(jcs(asReceived(v))));
 const lower = (v: J): J => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v);
 const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);
 const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
@@ -199,7 +222,12 @@ const termsMessage = (t: J) => ({
 });
 const typesOf = (primaryType: string, message: J) =>
   (primaryType === 'CommitmentTerms' && message.schemaVersion === PAST_VERSION) || (['EarlyAccept', 'MutualSettlement'].includes(primaryType) && message.afterReject === undefined) || (primaryType === 'Delivery' && message.buyerSealedKeyHash === undefined) ? PAST_TYPES : TYPES;
-export const commitmentIdOf = (t: J): Hex => hashStruct({ types: typesOf('CommitmentTerms', t), primaryType: 'CommitmentTerms', data: termsMessage(t) });
+export const commitmentIdOf = (t: J): Hex => hashStruct({ types: typesOf('CommitmentTerms', asReceived(t)), primaryType: 'CommitmentTerms', data: termsMessage(asReceived(t)) });
+export function servedTerms(served: J): { id: string; terms: J; signed: J; sellerSignature: unknown } {
+  const whole = asReceived(served);
+  const without = (x: J): J => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => k !== 'id' && k !== 'signatures'));
+  return { id: String(served?.id), terms: without(served), signed: without(whole), sellerSignature: whole?.signatures?.seller };
+}
 const ENCODE: Record<string, (m: J) => J> = {
   CommitmentTerms: termsMessage,
   Agree: (m) => ({ ...m, expiresAt: secs(m.expiresAt) }),
@@ -216,7 +244,12 @@ const ENCODE: Record<string, (m: J) => J> = {
   }),
   Publish: (m) => ({ commitmentId: m.commitmentId, level: m.level, nonce: m.nonce, expiresAt: secs(m.expiresAt) }),
 };
-export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: typesOf(primaryType, message), primaryType, message: ENCODE[primaryType]!(message) });
+export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: typesOf(primaryType, asReceived(message)), primaryType, message: ENCODE[primaryType]!(asReceived(message)) });
+const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((x) => ({ name: x.split(':')[0]!, type: x.split(':')[1]! })) };
+export const receiptSigner = (r: J, domain: Domain): Promise<string> =>
+  recoverTypedDataAddress({ domain, types: RECEIPT_TYPES, primaryType: 'Receipt', message: { operator: r.operator, eventSeq: BigInt(r.eventSeq), eventHash: r.eventHash, hasCommitment: r.commitmentId !== undefined, commitmentId: r.commitmentId ?? `0x${'0'.repeat(64)}` }, signature: r.signature })
+    .then((a) => a.toLowerCase())
+    .catch(() => '');
 
 export type Intent =
   | { kind: 'offer'; request: J; registration: { policy: J; policyHash: Hex; registry: { hash: Hex }; fee: { min: J } }; rulebookHash: Hex }
@@ -625,13 +658,13 @@ function schemaProblem(s: J, v: J, at: string): string | null {
   }
   return s.if && schemaProblem(s.if, v, at) === null ? schemaProblem(s.then, v, at) : null;
 }
-function valueProblem(v: J, at: string): string | null {
+function valueProblem(v: J, at: string, money = true): string | null {
   if (typeof v === 'number') return Number.isInteger(v) && !Number.isSafeInteger(v) ? `${at} is not an exact integer` : null;
   if (typeof v === 'string') return ADDRESS.test(v) && !isAddress(v, { strict: true }) ? `${at} has an invalid address checksum` : null;
   if (!v || typeof v !== 'object') return null;
-  if (Object.keys(v).sort().join() === 'amount,token' && (v.token === '' || !DEC.test(v.amount) || BigInt(v.amount) >= 2n ** 256n)) return `${at}/amount is not a uint256 base-units amount`;
+  if (money && Object.keys(v).sort().join() === 'amount,token' && (v.token === '' || !DEC.test(v.amount) || BigInt(v.amount) >= 2n ** 256n)) return `${at}/amount is not a uint256 base-units amount`;
   for (const [k, x] of Object.entries(v)) {
-    const bad = valueProblem(x, `${at}/${printableText(k)}`);
+    const bad = valueProblem(x, `${at}/${printableText(k)}`, money && !(k === 'schema' && v.type === 'json_schema'));
     if (bad) return bad;
   }
   return null;

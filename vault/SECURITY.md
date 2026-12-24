@@ -1,6 +1,6 @@
 # Security
 
-Crest is unreviewed. It runs on local chains and test networks only, with test tokens. Do not put real money in it.
+Crest has had AI security reviews and no outside audit. It runs on local chains and test networks only, with test tokens. Do not put real money in it.
 
 ## Reporting a problem
 

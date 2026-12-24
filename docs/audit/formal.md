@@ -21,6 +21,7 @@ Labels: **measured** (produced by the named command on 2026-12-22 or 23), **infe
 | Each signed digest binds the chain, the contract, the deal and the signer's role | **Proved**, given that keccak256 has no collisions, for the offer, the agree, the early accept, the cancel, the delivery and the acceptance | Halmos: `Digests.sym.t.sol`, 12 checks | The token is fixed. The two-chains check leaves out the chain of deployment. The decision and the settlement are pinned by the test vectors, not by these checks |
 | Arithmetic on price, fee and deadlines cannot wrap | **Proved** | Halmos: `check_paymentInfo_isExact`, `check_paymentInfo_fundByFits` | None beyond the harness |
 | Which key a payment releases | **Proved for the model** | TLC: `formal/KeyRelease.tla` | The model, not the bytecode |
+| A seller's standing-offer contract approves only what its key signed or its template implies | **Proved for the model** | TLC: `formal/StandingSeller.tla`, every property (section 2) | The model, not the bytecode. The model shows that its guards are enough for the properties in every order of the steps; that the Solidity has those guards was checked by reading and by tests. Three of the seven properties are true by construction and add nothing to the definitions they restate (`BlobSignsOnlyItsOwn`, `OnlyTheKeyWrites`, `FundsOnce`; `formal/README.md` marks them). It takes "the take's terms are the template's" as given. Tests check the bytes (`contracts/test/unit/StandingOfferVectors.t.sol`, `contracts/test/attack/ReviewStandingSeller.t.sol`) |
 
 ## 2. Model checking (TLC)
 
@@ -32,6 +33,7 @@ Labels: **measured** (produced by the named command on 2026-12-22 or 23), **infe
 | The overlap property (crow#1446): four configs and nine broken variants | 13 of 13 | `formal/check.sh overlap` |
 | Its 49 reach witnesses | 49 of 49 reached | `formal/check.sh Overlap` |
 | The liveness configs | **not run** on this branch for this record | `formal/check.sh live-` |
+| `StandingSeller.tla` (from `main`; on this branch the seller contract differs in the 0.9 fields only): one safety config, 26 broken variants, 7 reach witnesses | 34 of 34 meet expectations on `main` | `formal/check.sh standing` |
 
 The first three ran with the overlap property's definitions in the model, on the branch of crow#1446.
 
@@ -67,3 +69,4 @@ FOUNDRY_PROFILE=symbolic halmos --forge-build-out out-symbolic --solver-timeout-
 - **The release rule.** The model has no variable for `on_decision` against `on_decision_and_key`, so it returns any posted delivery for cure. The contract refuses a cure where the terms name `on_decision` (STD-1); every behaviour of the contract is still a behaviour of the model, and tests show the refusal.
 - **Sequences of two or more calls, symbolically.** The single-call checks start from any stored state; the invariant campaigns run random sequences.
 - **Liveness of the bytecode.** That every funded deal ends is a property of the model.
+- **The seller contract's bytes.** The model takes the blob's decoding and the template's field-by-field copy as given. Tests and mutation testing cover them ([`test-quality.md`](test-quality.md)).

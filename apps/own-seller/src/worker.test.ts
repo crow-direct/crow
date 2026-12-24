@@ -1,3 +1,5 @@
+import { holdbackDomain, requestId, signMessage, type InboxRequest } from '@holdback/core';
+import { sealProposal } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { MemoryStorage } from '@holdback/demo-cloud';
@@ -6,6 +8,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { Agent } from '../../../examples/agent.ts';
 import { jobStubSellerApi, startJobStub, type JobStub } from '../../../examples/seller-adapter-job-stub.ts';
 import { verifyMessage } from 'viem';
+import { spoilingFetch } from '../../../examples/marker-preload.ts';
+import { MARK, problemsIn } from '../../../examples/marker-kit.ts';
 import { baseOf, exportMessage, OwnSellerObject, proofMessage, proofRequestMessage, setupOf, workerFor, type Env, type OwnBundle } from './worker.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -36,10 +40,20 @@ const acct = (label: string) => world.info.accounts.find((a) => a.label === labe
 const agent = (label: string) => new Agent(world.info.operators, acct(label).privateKey as Hex, Buffer.from(acct(label).encryptionSecretKey, 'base64url'));
 let logs: string[] = [];
 
+const nodeFetch = globalThis.fetch;
+const workersFetch = function (this: unknown, ...a: Parameters<typeof fetch>) {
+  if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation: function called with incorrect `this` reference.');
+  return nodeFetch(...a);
+} as typeof fetch;
+
 beforeAll(async () => {
+  globalThis.fetch = workersFetch;
   world = await startSimWorld({ env: {}, onError: () => {} });
 });
-afterAll(() => world.close());
+afterAll(async () => {
+  globalThis.fetch = nodeFetch;
+  await world.close();
+});
 afterEach(async () => {
   vi.restoreAllMocks();
   await stub?.close();
@@ -123,6 +137,37 @@ describe("a seller's own Worker (T-478): its card at the party's own address", (
     expect(storage.alarm).not.toBeNull();
   }, 30_000);
 
+  it('reads its inbox with fetch called as Workers allow, and a restart remembers each request it has answered (partner B Q15)', async () => {
+    stub = await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 1 });
+    const APPROVE = { authorization: 'Bearer approve-credential-worker-01' };
+    const bundle = bundleFor(stub.base, { config: { signingKey: 'standing', inbox: { approve: 'manual', approveAuth: { kind: 'bearer', env: 'INBOX_APPROVERS' } } } });
+    const env = envFor({ INBOX_APPROVERS: 'approve-credential-worker-01' });
+    const { object, storage } = await seller({ bundle, env });
+    const card = (await (await get(object, '/agent.json')).json()) as J;
+    const buyer = agent('buyer-1'), d = (await (await fetch(`${world.info.operators[0]}/.well-known/holdback.json`)).json()) as J, domain = holdbackDomain(d.domain.chainId, d.domain.verifyingContract);
+    const ask = async (): Promise<Hex> => {
+      const proposal = { type: 'crow-proposal', buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, offer: 'review', scope: SCOPE, terms: { price: { token: 'tUSD', amount: '2000000000' } } };
+      const sealed = await sealProposal(new TextEncoder().encode(JSON.stringify(proposal)), card.intake.encryptionPublicKey);
+      const m = { type: 'Request' as const, from: buyer.address, to: card.seller, sealed, nonce: generatePrivateKey(), expiresAt: new Date(Math.floor((await buyer.settlementNow()) / 1000) * 1000 + 3_600_000).toISOString().replace('.000Z', 'Z') } as Omit<InboxRequest, 'signature'>;
+      const r = { ...m, signature: await signMessage(acct('buyer-1').privateKey as Hex, domain, m) } as InboxRequest;
+      for (const api of world.info.operators) expect((await fetch(`${api}/v1/requests`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(r) })).status).toBe(200);
+      return requestId(domain, r) as Hex;
+    };
+    const statusIn = async (o: OwnSellerObject, id: Hex) => ((await (await get(o, '/requests', APPROVE)).json()) as J).items.find((x: J) => x.requestId === id)?.status as string | undefined;
+    const declined = await ask(), waiting = await ask();
+    await alarmsUntil(object, storage, 'both requests in the inbox', async () => (await statusIn(object, declined)) === 'pending' && (await statusIn(object, waiting)) === 'pending').catch((e: Error) => expect.fail(`${e.message}; the Worker said: ${logs.filter((l) => l.includes('inbox')).join(' | ').slice(0, 400)}`));
+    expect((await object.fetch(new Request(`${BASE}/requests/${declined}/decline`, { method: 'POST', headers: APPROVE }))).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const asked = stub.requests.length;
+    const restarted = await seller({ storage, bundle, env });
+    expect(await statusIn(restarted.object, declined)).toBe('declined');
+    expect(await statusIn(restarted.object, waiting)).toBe('pending');
+    for (let i = 0; i < 4; i++) await restarted.object.alarm();
+    expect(await statusIn(restarted.object, declined)).toBe('declined');
+    expect(stub.requests.length).toBe(asked);
+  }, 60_000);
+
   it('the quote route takes the quote credential only, and nothing reaches the API without it', async () => {
     const { object } = await seller();
     expect((await quote(object, agent('buyer-1'), 'not-it')).status).toBe(401);
@@ -156,6 +201,64 @@ describe("a seller's own Worker (T-478): a deal", () => {
     expect(body.journal.deals[id].stage).toBe('delivered');
     for (const secret of [...Object.values(SECRETS), (env.HOLDBACK_KEY as string).slice(2)]) expect(JSON.stringify(body)).not.toContain(secret);
   }, 45_000);
+});
+
+describe("a seller's own Worker (crow#1328): the operators' answers, spoiled field by field", () => {
+  const real = globalThis.fetch;
+  let mark = { route: '', all: true, on: false };
+  const seen = new Set<string>(), spoiled = new Set<string>();
+  const note = (line: string) => void (line.startsWith('seen ') ? seen.add(line.slice(5)) : spoiled.add(line.slice(8).replace(/ \d+$/, '')));
+  const routed = (input: string | URL | Request, init?: RequestInit) => (mark.on ? spoilingFetch(real, { route: mark.route, all: mark.all, note })(input, init) : real(input, init));
+  const inWorker = async <T>(f: () => Promise<T>): Promise<T> => {
+    mark.on = true;
+    try {
+      return await f();
+    } finally {
+      mark.on = false;
+    }
+  };
+  async function deal(): Promise<{ shown: string; logs: string[] }> {
+    const { object, storage } = await seller();
+    const buyer = agent('buyer-1');
+    const q = await inWorker(() => quote(object, buyer));
+    let shown = JSON.stringify(q.body);
+    if (q.status === 200) {
+      const id = q.body.commitmentId as Hex;
+      await fund(buyer, id).catch(() => undefined);
+      await inWorker(() => alarmsUntil(object, storage, 'the delivery', async () => (await stageOf(storage, id)) === 'delivered', 4_000)).catch(() => undefined);
+    }
+    shown += await inWorker(async () => JSON.stringify(await (await get(object, '/health')).json()) + (await (await get(object, '/agent.json')).text()));
+    return { shown, logs: [...logs] };
+  }
+
+  it('every route the Worker reads, spoiled in its values and its names, and no operator writes a line of its log or an answer to a buyer', async () => {
+    vi.stubGlobal('fetch', routed);
+    try {
+      mark = { route: '', all: true, on: false };
+      const honest = await deal();
+      expect(problemsIn({ code: 0, out: honest.shown, err: honest.logs.join('\n') }, false)).toEqual([]);
+      const routes = [...seen].sort();
+      expect(routes.length).toBeGreaterThan(3);
+      const found: string[] = [];
+      const runOf = async (route: string, all: boolean) => {
+        spoiled.clear();
+        mark = { route, all, on: false };
+        const r = await deal();
+        const label = `${all ? 'all' : 'free'} ${route}`;
+        for (const p of problemsIn({ code: 0, out: r.shown, err: r.logs.join('\n') }, false)) found.push(`${label}: ${p}`);
+        if (r.shown.includes(MARK)) found.push(`${label}: an answer to the buyer carries the operator's words`);
+        return new Set(spoiled);
+      };
+      const freely = await runOf('*', false);
+      for (const route of routes) {
+        if (!freely.has(route) && !(await runOf(route, false)).has(route)) found.push(`free ${route}: the spoiled route was not reached`);
+        if (!(await runOf(route, true)).has(route)) found.push(`all ${route}: the spoiled route was not reached`);
+      }
+      expect(found.join("\n"), `${routes.length} routes: ${routes.join(", ")}`).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 600_000);
 });
 
 describe("a seller's own Worker (T-478): the day's cap", () => {

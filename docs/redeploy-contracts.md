@@ -28,14 +28,14 @@ This runbook moves Crow's live test service to a new deployment of the phase-one
 
 **Both protected branches take only pull requests:** `main` and the contract lane, `contracts-audit-ready`. Each needs `check` and `gitleaks` to pass and allows no force push.
 
-**Labels.** Write each result to `/Users/rafa/Documents/escrow/reports/<the cutover's folder>/` as you go, marked measured, documented, inferred or guessed.
+**Labels.** Write each result to `/Users/rafa/escrow/crow/reports/<the cutover's folder>/` as you go, marked measured, documented, inferred or guessed.
 
 ## The day's terminal
 
 ```sh
-export T=contracts-phase-one-2 W=/Users/rafa/Documents/escrow/.worktrees/cutover-contracts-phase-one-2
+export T=contracts-phase-one-2 W=/Users/rafa/escrow/crow/.worktrees/cutover-contracts-phase-one-2
 export R=https://ethereum-sepolia-rpc.publicnode.com D=https://sepolia.gateway.tenderly.co
-export F=/Users/rafa/Documents/escrow/.worktrees/rehearse-contracts-phase-one-2
+export F=/Users/rafa/escrow/crow/.worktrees/rehearse-contracts-phase-one-2
 ```
 
 `T` is the tag. `W` is the cutover worktree. `R` is the public node, for reads. `D` is Tenderly's gateway, for the deploy: on 2026-11-13 the deploy failed on the public node and passed on the gateway (step 2.3). `F` is a scratch worktree for the rehearsal on a fork (step 1.2).
@@ -64,15 +64,15 @@ Steps 0 to 6, then 8, then 7, then 11.1, 9, 10 and the rest of 11. The site depl
 
 1. **The frozen commit** is the lane's tip once the fixes and the review of them have merged into it. Nothing merges to the lane after it until step 11.2. Name two commits and write both down:
    - the frozen commit itself;
-   - the last commit that changed `contracts/src`: `git -C /Users/rafa/Documents/escrow log -1 --format='%H %s' <frozen commit> -- contracts/src`. The audit's scope names it.
+   - the last commit that changed `contracts/src`: `git -C /Users/rafa/escrow/crow log -1 --format='%H %s' <frozen commit> -- contracts/src`. The audit's scope names it.
 
-   `git -C /Users/rafa/Documents/escrow diff --stat contracts-phase-one-1 <frozen commit> -- contracts/src` must list only the files the fix review names.
+   `git -C /Users/rafa/escrow/crow diff --stat contracts-phase-one-1 <frozen commit> -- contracts/src` must list only the files the fix review names.
 2. **The coordinator holds merges** to `main` and to the lane from here to step 11 (decision 3). Every deploy script refuses a checkout whose `HEAD` is not `origin/main` after a fresh fetch (`scripts/deploy-lib.mjs`). Steps 6 and 8 deploy from the cutover branch before step 11.1's merge, so run each of their deploy commands with `CROW_DEPLOY_UNMERGED=$(git -C $W rev-parse HEAD)` in front; the override still refuses a checkout that lacks `origin/main`'s commits. The site deploys from `main` and needs none. If `main` moves mid-run, merge it into the cutover branch and repeat step 3's checks before the next deploy.
 3. **Make the worktree:**
 
    ```sh
-   git -C /Users/rafa/Documents/escrow fetch origin
-   git -C /Users/rafa/Documents/escrow worktree add $W -b cutover-$T <frozen commit>
+   git -C /Users/rafa/escrow/crow fetch origin
+   git -C /Users/rafa/escrow/crow worktree add $W -b cutover-$T <frozen commit>
    git -C $W submodule update --init --recursive
    pnpm -C $W install --frozen-lockfile
    pnpm -C $W build
@@ -277,6 +277,14 @@ A stranger can still open a deal between this check and step 6; step 6.4 looks f
 ## Step 6. The operators; one smoke deal
 
 **Who:** Rafa, or a session on his word for this step.
+
+**First allow the new world.** On a real network, the operators refuse to open a world without stored data, so that a lost world never comes back as a new one (crow#1337). Add one variable to `vars` in `$W/apps/demo-cloud/wrangler.op1.jsonc`, and commit it on the cutover branch:
+
+```jsonc
+"NEW_WORLD": "<the record's rules address> until <a UTC time at most 48 hours ahead, such as 2026-12-18T12:00:00Z>"
+```
+
+It counts only for that rules address and only until that time, so it cannot open a lost world later. Remove the line in the next pull request. Without it both nodes answer 500 and say so, and the deploy script rolls back.
 
 1. **Deploy:** `CROW_DEPLOY_UNMERGED=$(git -C $W rev-parse HEAD) pnpm -C $W demo-cloud:deploy`. In a second terminal, `pnpm -C $W exec wrangler tail holdback-op1 --format json`. The script runs its pre-flight, the deal guard, both uploads, waits until both nodes' discovery names the deployed commit, then runs one smoke deal; on a failure after an upload it rolls both operators back by itself.
    - **The deal guard's count** must equal the deals left behind in step 1, normally 0. Its pass is not the quiet's proof: it checks policies, not worlds. A refusal means an open deal binds a policy the new build dropped: go back to step 1 for that deal; never set `HOLDBACK_DEPLOY_WITHDRAWN` for a world change.

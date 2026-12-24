@@ -227,7 +227,7 @@ export const CROW_HEAD = drawingOf('./crow-head.svg');
 const markSvg = (fill: string, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 40 24" aria-hidden="true"><path fill="${fill}" fill-rule="evenodd" d="${CROW_MARK}"/></svg>`;
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${TOKENS.ink ?? ''}" fill-rule="evenodd" d="${CROW_HEAD}"/></svg>`)}`;
 
-export const EARLY_ACCESS = 'https://crow.direct/#join-form';
+export const EARLY_ACCESS = 'https://crow.direct/#get-in-touch';
 export const JOIN = JOIN_URL;
 export const ENGINEERS = 'https://github.com/crow-direct/crow/blob/main/tools/duet/README.md#the-demo-page-for-engineers';
 
@@ -254,7 +254,7 @@ export function replayPage(events: readonly Event[], s: Summary, extras: PageExt
 }
 
 function page(events: readonly Event[], s: Summary, extras: PageExtras): string {
-  const EARLY = extras.publish ? '/#join-form' : EARLY_ACCESS;
+  const EARLY = extras.publish ? '/#get-in-touch' : EARLY_ACCESS;
   const HOME = extras.publish ? '/' : 'https://crow.direct/';
   const FOOT = footerHtml({ base: HOME, current: 'demo' });
   const AFTER = s.notStarted ? `<p class="after">This run did not start: the ${esc(AGENT_NAME[s.notStarted.role === 'seller' ? 'seller' : 'buyer'])}'s AI provider refused its first request, so nothing was ordered or paid.</p>` : '';

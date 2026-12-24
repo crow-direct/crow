@@ -2,7 +2,7 @@
 
 ## Summary
 
-Crow (protocol name Holdback) is escrow and verification for AI agents. It runs on Ethereum Sepolia (chain ID 11155111) with test tokens only. An audit covers the Solidity files in `contracts/src/` at the frozen commit, tagged `contracts-phase-one-2` and named by the `commit` field of [`contracts/deployments/sepolia.json`](../../contracts/deployments/sepolia.json), and how they drive Coinbase's Commerce Payments Protocol (CPP) escrow. Off-chain code holds no funds, but the components listed below shape the trust model.
+Crow (protocol name Holdback) is escrow and verification for AI agents. It runs on Ethereum Sepolia (chain ID 11155111) with test tokens only. An audit covers the seven Solidity files in `contracts/src/` on `main` at `e562f1c4`, and how they drive Coinbase's Commerce Payments Protocol (CPP) escrow. Five of them are the frozen commit's, tagged `contracts-phase-one-2` and named by the `commit` field of [`contracts/deployments/sepolia.json`](../../contracts/deployments/sepolia.json); they are the build deployed on Sepolia, and `main` has changed no byte of them. Two are new since the tag: `HoldbackStandingSeller.sol` and its interface, a seller's address for standing offers ("The standing seller", below). [`README.md`](README.md) names the commit an audit reads. Off-chain code holds no funds, but the components listed below shape the trust model.
 
 Labels on this page:
 - **measured:** read from the named file in this checkout, or produced by the named command;
@@ -11,6 +11,8 @@ Labels on this page:
 - **guessed:** a judgement not checked.
 
 Run for this page on 2026-11-12, on the lane `contracts-audit-ready` at `ba941e0`, and the file list again at `c629d06` after T-384: `git ls-tree --name-only HEAD contracts/src/` and `forge test --match-path 'test/unit/*'` (every unit test passed) [measured]. The deployment is confirmed by `deploy-sepolia.sh --check` (below), which reads the record and the chain; it passed at the cutover of 2026-11-13, from the cutover branch and from `main` [measured; the dated record is in [`operations.md`](../operations.md), the phase-one cutover]. So this page names no deployed address: each is a field of the record.
+
+Run again for this page on 2026-12-22, on `main` at `e562f1c4d9bd7d820938a6ba9f4f131d9325d029`: `git ls-tree --name-only HEAD contracts/src/` (seven files), `wc -l contracts/src/*.sol`, and `git diff --stat contracts-phase-one-2 HEAD -- contracts/src` (the two new files, 501 lines added, nothing else) [measured]. No forge build and no test ran for that pass. It cites the standing seller's tests by file and test name after reading them.
 
 ## The phase-one scope
 
@@ -50,7 +52,7 @@ Unchanged: no owner, pause, freeze, blacklist or upgrade proxy, and no real mone
 
 ## In scope
 
-The files of `contracts/src/` at the frozen commit [measured: `git ls-tree --name-only HEAD contracts/src/`]. Each deployed contract's address is its field in `contracts/deployments/sepolia.json`.
+The files of `contracts/src/` on `main` at `e562f1c4` [measured: `git ls-tree --name-only HEAD contracts/src/`, 2026-12-22]. The first five rows are the frozen commit's files, unchanged; the last two are new since the tag [measured: `git diff --stat contracts-phase-one-2 e562f1c4 -- contracts/src` lists only them]. Each deployed contract's address is its field in `contracts/deployments/sepolia.json`.
 
 | Contract | Purpose | Field in `sepolia.json` |
 | --- | --- | --- |
@@ -59,8 +61,12 @@ The files of `contracts/src/` at the frozen commit [measured: `git ls-tree --nam
 | [`IHoldbackRules.sol`](../../contracts/src/IHoldbackRules.sol) | The rules contract's interface, and the place for its descriptions: it declares the enums `Stage`, `Reason` and `Decider`, the struct `Deal`, and every event, error, external function and getter of `HoldbackRules`, and holds no logic. `HoldbackRules` implements it. The calldata structs stay in `HoldbackTypes`. The layout moved no byte of the runtime code (T-384, holdback PR 433) | none (interface) |
 | [`IHoldbackBeacon.sol`](../../contracts/src/IHoldbackBeacon.sol) | The interface of the randomness beacon that fixes the fallback's and the escalation's panel seeds | none (interface) |
 | [`DrandQuicknetBeacon.sol`](../../contracts/src/DrandQuicknetBeacon.sol) | Verifies a drand quicknet round on chain (BLS12-381, EIP-2537 precompiles). The on-chain proof stays for now (Rafa, 2026-11-11; ADR-0031, SC-8), and the question comes back with the choice of chain | `beacon` |
+| [`HoldbackStandingSeller.sol`](../../contracts/src/HoldbackStandingSeller.sol) | A seller's address for standing offers (ADR-0040; "The standing seller", below). It answers ERC-1271 for one seller key, so one template that key signs serves every buyer who takes it. It stores no deal and has no function that moves money. Its state-changing entry points: `revoke`, `retire`. New since the tag | none: one contract per seller key, not in the record |
+| [`IHoldbackStandingSeller.sol`](../../contracts/src/IHoldbackStandingSeller.sol) | The seller contract's interface, and the place for its descriptions: the structs `TimingOffsets`, `StandingDelivery`, `StandingOffer` and `Fill`, two events, five errors and every external function, with no logic. Three of its statements are wrong or say too little ([`known-issues.md`](known-issues.md), STD-3, STD-4 and STD-5). New since the tag | none (interface) |
 
-Relied on, not in scope: Commerce Payments' `AuthCaptureEscrow` and `ERC3009PaymentCollector`, Multicall3, Solady (below).
+Lines on `main` at `e562f1c4` [measured: `wc -l contracts/src/*.sol`]: `HoldbackRules.sol` 593, `HoldbackTypes.sol` 481, `IHoldbackRules.sol` 496, `DrandQuicknetBeacon.sol` 209, `IHoldbackBeacon.sol` 21, `HoldbackStandingSeller.sol` 272 and `IHoldbackStandingSeller.sol` 229; 2,301 lines in all. The tag's five files are 1,800 of them. The tree of `contracts/src` is `bceabab1a2f07b096d9e2e606d4745a120525a5a` [measured: `git rev-parse e562f1c4:contracts/src`].
+
+Relied on, not in scope: Commerce Payments' `AuthCaptureEscrow` and `ERC3009PaymentCollector`, Multicall3, Solady, and the deterministic deployment proxy that deploys each seller contract (below).
 
 **The freeze record** is the record itself, so this page copies none of its values:
 
@@ -76,13 +82,31 @@ Relied on, not in scope: Commerce Payments' `AuthCaptureEscrow` and `ERC3009Paym
 
 `deploy-sepolia.sh --check` reads every getter on chain against these fields (check 5 below).
 
-The rules contract signs under the EIP-712 domain `{name: "Holdback", version: "0.8", chainId: <the deployment's chain>, verifyingContract: <rules>}` (`_domainNameAndVersion` in `HoldbackRules.sol`). A second token needs a second deployment, and so a second domain.
+The rules contract signs under the EIP-712 domain `{name: "Holdback", version: "0.8", chainId: <the deployment's chain>, verifyingContract: <rules>}` (`_domainNameAndVersion` in `HoldbackRules.sol`). A second token needs a second deployment, and so a second domain. A seller contract has a domain of its own, `{name: "HoldbackStandingSeller", version: "1", chainId: <the chain>, verifyingContract: <the seller contract>}` (`_domainNameAndVersion` in `HoldbackStandingSeller.sol`). The seller's key signs three messages under it: a template, `Revoke` and `Retire`. Terms and deliveries stay under the rules contract's domain.
 
 The state machine and the settlement interface are in [`docs/architecture.md`](../architecture.md) ("Commitment state machine", "Settlement interface"). A TLA+ model of the state machine, in a full and a phase-one profile, is in [`formal/`](../../formal/README.md).
+
+## The standing seller
+
+**In scope, on `main` only: the tag does not have it, and no outside reviewer has read it.** Task T-548 added it after the tag [measured: `git log --oneline -- contracts/src/HoldbackStandingSeller.sol`]. ADR-0040 records the decision; it is in the spec repository (crow-direct/crow-spec), not in this checkout, and this page cites it as the code does. The rules contract is unchanged, so a deal's states and money paths are the ones this package already describes [measured: the diff above].
+
+- **What it is.** The seller's address in the terms (`terms.seller`) of a standing offer. The rules contract checks a signer that has code through ERC-1271 (`_requireSigned`, `HoldbackRules.sol:583-587`), so the seller contract decides what the seller has signed. The rules contract does not know that a seller contract exists.
+- **What it does.** The seller's key signs one template (`StandingOffer`): the terms without a buyer, with each deadline as an offset from the take's `createdAt`. A buyer fills five fields (`Fill`) and funds the take through `agreeAndFund`; no seller program runs. A template may carry one standing delivery, a fixed file's delivery that anyone may post for every funded take. [`state-model.md`](state-model.md), section 13, states exactly when `isValidSignature` answers yes.
+- **What it stores.** One immutable key (`KEY`), one mapping (`revoked`) and one one-way flag (`retired`), and nothing per take [measured: `HoldbackStandingSeller.sol:18-22`]. The key's two writes are `revoke(templateHash)` and `retire()`. Each takes a call from the key's address, or a call from anyone that carries the key's signature (`:100-115`).
+- **How it is deployed.** One contract per seller key. Anyone sends one transaction to the public deterministic deployment proxy, `0x4e59b44847b379578588920cA78FbF26c0B4956C`, with a salt and the creation code followed by the key. The address follows from those three by CREATE2, so it proves the code and the key, and whoever pays gets no power [measured: `contracts/test/unit/StandingSeller.t.sol`, `test_anyPayerDeploysTheSameAddress`; `contracts/test/attack/StandingSeller.t.sol`, `test_attack_deployerKeepsABackDoor`; neither ran for this page]. Crow's operators use salt 0 (`STANDING_SALT` in `packages/settlement/evm/standing-seller.ts`). When a first take names a seller contract with no code, they deploy it in a transaction of its own before the funding, only for a seller they admit by mandate and within a daily budget (`firstTake` and `deployFor` in `packages/settlement/evm/evm-settlement.ts`) [measured: read].
+- **It must have code before its first take funds.** The rules contract checks an address without code by ECDSA, and no key signs for a contract's address [inferred from Solady's `SignatureCheckerLib.isValidSignatureNowCalldata`, read at `5ea5d9f`].
+- **It is not in the deployment record.** `contracts/deployments/sepolia.json` names no seller contract, and `deploy-sepolia.sh` deploys and checks none [measured: `grep -ci standing` prints 0 for each]. `--check` says nothing about any seller contract.
+- **Where the operators pin its creation code.** `packages/settlement/evm/standing-seller-code.ts` holds it as `STANDING_SELLER_CREATION_CODE`. `pin-standing-seller.mjs`, beside it, writes that file from a forge build. `standing-seller.test.ts` compares it with the build's, without the metadata hash at its end, and pins its keccak256; `site/ref/standing.txt` publishes the same hash for a seller's own client [measured: read in those four files; the test did not run for this page, and this page did not rebuild the contract to compare]. A changed byte of the creation code moves every seller contract's address [documented: the pinned file's header].
+- **Live instances.** This page names none. No repository doc records a deployed seller contract's address [measured: `grep -n -i standing docs/operations.md` prints three lines, and none names one; the record has no such line]. `docs/operations.md`, "Watching it", says only that the operators size their gas lanes for a seller contract's deployment [documented].
+
+**Out of scope for the seller contract:** the seller's tools and its card (`examples/setup-publish.ts`, `site/ref/standing.txt`); the operators' handling of a take (`packages/settlement/evm`, `apps/operator`); core's typed data for the template (`packages/core/src/standing.ts`), which `contracts/test/unit/StandingOfferVectors.t.sol` pins against the contract's hashes; and the deterministic deployment proxy itself.
+
+**The review of 2026-12-22.** Crow's own agents, AI model sessions like every review under "Prior reviews", read all seven files in five independent passes and found no way to move held funds outside a deal's signed terms, to pay a deal twice or to strand money. Its findings about the seller contract are Low or Info, and [`known-issues.md`](known-issues.md), section 1a, lists every one by ID (STD-2 to STD-5 and SIG-2 apply to `main`).
 
 ## The frozen commit and how to confirm it
 
 - **Commit:** the tag `contracts-phase-one-2` and the record's `commit` name two commits with the same build inputs. The record's `commit` is the commit the deploy built from; the tag points at the later merge into `main`, which adds the deployment record under `contracts/deployments/` and changes nothing the build reads. `git diff --stat <record's commit> contracts-phase-one-2 -- contracts/src contracts/lib contracts/foundry.toml contracts/remappings.txt contracts/script/TestUSDC.sol` prints nothing. The first version's tag, `contracts-phase-one-1`, held the same for its record [measured: T-499, 2026-11-17]. [`README.md`](README.md) gives both hashes as of that date. The compiler settings are in the same record, under `compiler` [measured: the record's fields; `contracts/foundry.toml` sets them].
+- **`main` at `e562f1c4`:** its `contracts/src` is the tag's five files, byte for byte, plus the standing seller's two. `git diff --stat contracts-phase-one-2 e562f1c4 -- contracts/src` lists `HoldbackStandingSeller.sol` (272 lines added) and `IHoldbackStandingSeller.sol` (229), and nothing else [measured, 2026-12-22]. So `main`'s build inputs no longer equal the record's commit: `git diff --quiet <record's commit> e562f1c4 -- contracts/src contracts/lib contracts/foundry.toml contracts/remappings.txt contracts/script/TestUSDC.sol` exits 1 [measured]. `--check` makes that comparison before it reads any contract (check 2 below; `contracts/script/deploy-sepolia.sh:285`), so from `main` it stops there with "contracts/src, lib, the build config or TestUSDC differ" [inferred from the script; not run]. Run `--check` from a checkout of the tag.
 - **Confirm:** run [`contracts/script/deploy-sepolia.sh`](../../contracts/script/deploy-sepolia.sh) `--check <rpc-url>` from a checkout whose build inputs equal the frozen commit. It deploys nothing and only reads. It fails unless all of these hold [measured: read from the script on `main` after the cutover]:
   1. the RPC serves chain ID 11155111;
   2. `src`, `lib`, `foundry.toml`, `remappings.txt` and `script/TestUSDC.sol` equal the recorded commit, with no uncommitted change;
@@ -100,11 +124,12 @@ The state machine and the settlement interface are in [`docs/architecture.md`](.
 | Code | Where | Pinned at | Use |
 | --- | --- | --- | --- |
 | Commerce Payments Protocol: `AuthCaptureEscrow` v1.1.0 and `ERC3009PaymentCollector` (with its ERC-6492 handler) | git submodule `contracts/lib/commerce-payments` (`https://github.com/base/commerce-payments`, from `.gitmodules` [measured]) | `6b0a5ef3f0df973857f558e2d6b5dd645b5e97f9` [measured: `git ls-tree HEAD contracts/lib/commerce-payments`; the same commit is in T-201's task file (kept privately) and both reviews] | Holds the buyer's funds. The deployment's copies: `escrow` and `erc3009Collector` in `sepolia.json` |
-| Solady (`EIP712`, `SignatureCheckerLib`, `LibString`) | `lib/commerce-payments/lib/solady` | 0.1.1, `5ea5d9f` [documented: public-audit cross-check §2.1] | Imported by `HoldbackRules.sol` and `HoldbackTypes.sol` [measured: their import lines] |
+| Solady (`EIP712`, `SignatureCheckerLib`, `LibString`, `ECDSA`) | `lib/commerce-payments/lib/solady` | 0.1.1, `5ea5d9f` [documented: public-audit cross-check §2.1] | Imported by `HoldbackRules.sol` and `HoldbackTypes.sol`; `HoldbackStandingSeller.sol` imports `ECDSA` and `EIP712` [measured: their import lines] |
 | Permit2 | `lib/commerce-payments/lib/permit2` | source at `cc56ad0` [documented: cross-check §2.1] | Not in phase one: the phase-one contracts fund by ERC-3009 only. `forge test` still imports it for test helpers (`contracts/test/unit/Base.sol`) |
 | OpenZeppelin Contracts | `lib/commerce-payments/lib/spend-permissions/lib/openzeppelin-contracts` | 5.0.2, `1edc2ae` [measured: its `package.json` and `git submodule status --recursive`, T-499] | Used by CPP (`IERC20`, `SafeERC20`) [measured: CPP's imports] |
 | forge-std | `lib/commerce-payments/lib/forge-std` | 1.9.6, `8ba9031` [measured, T-499] | Tests only |
 | Multicall3 | the canonical deployment, the record's `multicall` | code hash checked by `--check` (the record's `checks.multicallCodeHash`) | The ERC-3009 collector's ERC-6492 path and the operators' bundles. Unaudited per its README [documented: cross-check §2.1] |
+| The deterministic deployment proxy | the public deployment at `0x4e59b44847b379578588920cA78FbF26c0B4956C` | its runtime code is the constant `CREATE2_RUNTIME` in `contracts/test/unit/StandingSellerBase.sol`; that file's comment records an `eth_getCode` on Sepolia on 2026-11-18 [documented] | Deploys each seller contract by CREATE2. It runs once per seller contract and has no part in a deal afterwards |
 | drand quicknet | external network | chain hash and public key are constants in `DrandQuicknetBeacon.sol` | Panel seeds for fallback and escalation decisions |
 
 `.gitmodules` records no commit. To confirm the submodule pin, run `git ls-tree HEAD contracts/lib/commerce-payments`, then `git -C contracts/lib/commerce-payments submodule status` for the nested libraries.
@@ -135,12 +160,16 @@ The public-audit cross-check lists the published audits of CPP and Solady, and o
 ## Trust assumptions and privileged roles
 
 - **No admin keys.** The contracts have no owner, pause, freeze, blacklist or upgrade proxy. [`contracts/test/fuzz/NoAdmin.fuzz.t.sol`](../../contracts/test/fuzz/NoAdmin.fuzz.t.sol) holds them to it: an ABI allowlist per contract, a forbidden-selector check, an ether and unknown-selector refusal, and an opcode walk for `SELFDESTRUCT` and `DELEGATECALL`. `invariant_noAdminPath` in `contracts/test/invariant/RulesInvariants.t.sol` checks that no code hash changes [measured: the test names; not run here].
+- **No admin keys in the seller contract either.** [`contracts/test/fuzz/StandingSellerNoAdmin.fuzz.t.sol`](../../contracts/test/fuzz/StandingSellerNoAdmin.fuzz.t.sol) holds it to the same rule: an ABI allowlist of 11 entries, a forbidden-selector check, an ether and unknown-selector refusal, and an opcode walk for `SELFDESTRUCT`, `CALLCODE` and `DELEGATECALL` [measured: the test names; not run here]. Its key is not an admin of anyone's deal: it is the seller, and it can only stop new takes of its own templates.
 - **No privileged caller.** The rules contract is the escrow's operator for its deals (`_paymentInfo` sets `operator` to the rules contract); it is a code address, not a key.
 - **The deployer**, the record's `deployer`, is a throwaway key with no authority on chain; it pays gas [documented: `deploy-sepolia.sh` header].
 - **The operators' relayer keys** have no role in any contract [documented: `docs/neutrality.md`].
 - **CPP trusts its operator.** The rules contract is that operator, so its correctness decides every capture and void [documented: cross-check §2.1, Cantina 3.3.5].
 - **The beacon** is immutable in the rules contract. Biasing a round needs a colluding threshold of drand nodes [documented: `docs/neutrality.md`, beacon row].
 - **The parties choose** the three adjudicators in the signed terms, and the deployer fixes the token. Every decision is final when written, and no adjudicator posts a bond on chain (ADR-0031 §8).
+- **The seller's key behind a seller contract is an ordinary key, never a contract.** The seller contract checks it by ECDSA alone, so a contract at `KEY` can sign nothing (`HoldbackStandingSeller.sol:79`, `:91`, `:265`). Two things follow. The seller contract approves every digest the key signs, with a 64- or 65-byte signature, after `retire()` too, so a token that asks a contract holder through ERC-1271 lets the key move tokens sent to the seller contract (known issue STD-3). And `revoke` and `retire` trust a call from the key's address without a signature, so code at that address, such as an EIP-7702 delegation, can retire the contract for good (known issue STD-4). The seller makes a new key and uses it for nothing else [documented: `site/ref/standing.txt`, "Seller contract"]. [`threat-model.md`](threat-model.md), TA-17 to TA-22, states each assumption in full.
+- **A template names one rules deployment, and the seller contract calls no code there.** It rebuilds that deployment's EIP-712 domain itself, with the name "Holdback" and the version "0.8" as constants (`:62-63`, `_rulesDigest`). A template that names a wrong address approves only digests that no real rules deployment asks about [measured: `contracts/test/attack/StandingSeller.t.sol`, `test_attack_templateNamesAHostileRulesAddress`; not run here]. A rules deployment under another name or version needs a new version of the seller contract.
+- **Solady's `ECDSA` and `EIP712` are correct.** `ECDSA.tryRecover` takes the 65-byte form and the 64-byte EIP-2098 form of a signature and does not refuse a high `s` [documented: the library's own note, read at `5ea5d9f`]. Nothing in the seller contract or the rules contract stores a signature or uses one as an identifier [inferred].
 - **tUSDC is an open-mint test token by design.** Anyone can call `mint` on the deployment's token, the record's `token.address`; it guards no value [measured: `contracts/script/TestUSDC.sol`].
 
 ## Prior reviews
@@ -158,6 +187,7 @@ Every review below was run by AI model sessions. T-206 names an external audit a
 | Static analysis (T-339): Slither and Aderyn | `1430f77` | [`2026-11-11-static-analysis.md`](../reviews/2026-11-11-static-analysis.md) |
 | The phase-one whole-diff review (T-388, package R11, review 1) | `c629d06` (`0180a39`, the commit named for the freeze, differs from it in comments only), against `64be1f1` | [`2026-11-12-phase-one-whole-diff-review.md`](../reviews/2026-11-12-phase-one-whole-diff-review.md) |
 | The phase-one second-family review (DeepSeek; T-388, review 2) | `c629d06`, the same `contracts/src` | [`2026-11-12-phase-one-second-family-review.md`](../reviews/2026-11-12-phase-one-second-family-review.md) |
+| The security review of 2026-12-22: five independent passes over all seven files, the standing seller among them | `main` at `e562f1c4` | [`known-issues.md`](known-issues.md), section 1a |
 
 The reviews before T-388 read earlier contracts (the 2026-11-03 and 2026-11-04 deployments) or `main` before phase one; the two T-388 reviews read the phase-one `contracts/src` that the tag holds. Each records the commit it read.
 
@@ -180,6 +210,6 @@ The audit pages, in reading order:
 Then the sources behind them:
 1. [`docs/neutrality.md`](../neutrality.md): the property the contracts must keep, and who can do what.
 2. [`docs/architecture.md`](../architecture.md): the state machine and the settlement interface.
-3. [`contracts/src/HoldbackRules.sol`](../../contracts/src/HoldbackRules.sol): the entry points, then `HoldbackTypes.sol` and `DrandQuicknetBeacon.sol`.
+3. [`contracts/src/HoldbackRules.sol`](../../contracts/src/HoldbackRules.sol): the entry points, then `HoldbackTypes.sol` and `DrandQuicknetBeacon.sol`; then `HoldbackStandingSeller.sol`, with the notice at the top of its interface.
 4. [`docs/reviews/2026-11-03-contract-review.md`](../reviews/2026-11-03-contract-review.md): the findings and the checklist in §3.
 5. [`docs/audit/known-issues.md`](known-issues.md): what is open today. Build and test steps are in [`contracts/README.md`](../../contracts/README.md).

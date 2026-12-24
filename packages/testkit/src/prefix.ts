@@ -14,7 +14,7 @@ export interface StepProblem {
 export interface Outage {
   step: number;
   actor: string;
-  kind: 'offline' | 'operator_refused' | 'timeout' | 'restarted' | 'refused';
+  kind: 'offline' | 'operator_refused' | 'sequencer_withheld' | 'timeout' | 'restarted' | 'refused';
   reclaim?: true;
 }
 

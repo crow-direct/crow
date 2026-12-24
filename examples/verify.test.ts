@@ -5,6 +5,7 @@ import nacl from 'tweetnacl';
 import { hashTypedData, hexToBytes, keccak256, toBytes, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
+import { wordsIn } from './answers.ts';
 import { checkPaymentFile, commitmentIdOf, ERC3009_TYPES, freshNonce, fundingNonceOf, openOwnEnvelope, Refusal, SIMCHAIN_DOMAIN, typedDataFile, TYPES, verifyPrepared, type ChainPin, type Intent } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -190,7 +191,7 @@ describe('neutrality.operator-lies-in-prepare', () => {
       const p = await seller.call('POST', '/v1/prepare/offer', req);
       expect(verify(p, await offerIntent(req), seller.address).toSign).toHaveLength(1);
     }
-    await expect(seller.call('POST', '/v1/prepare/offer', request({ template: 'default' }))).rejects.toThrow(/rubric/);
+    await expect(seller.call('POST', '/v1/prepare/offer', request({ template: 'default' }))).rejects.toSatisfy((e: Error) => /invalid_terms/.test(e.message) && /rubric/.test(wordsIn(e) ?? ''));
   });
 
   it('agree-and-fund: refuses edits, an operator-chosen or shared nonce, and terms that are not the buyer\'s', async () => {

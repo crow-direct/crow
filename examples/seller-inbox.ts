@@ -1,6 +1,8 @@
+import { asReceived, problem, takeIn } from './answers.ts';
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type Hex32, type InboxRequest } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal, sealProposal } from '@holdback/core/crypto';
 import { hexToBytes, type Hex } from 'viem';
+import { InboxPages } from './inbox-pages.ts';
 import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -24,13 +26,20 @@ export interface Proposal {
 }
 
 export type Row = { id: Hex32; receivedAt: string; retentionUntil: string; request: InboxRequest };
-export type Read = { ok: true; id: Hex32; proposal: Proposal; expiresAt: string } | { ok: false; id: Hex32; why: string };
+export interface Note {
+  text: string;
+  replyKey: string;
+  about?: string;
+}
+
+export type Read = { ok: true; id: Hex32; proposal: Proposal; expiresAt: string } | { ok: true; id: Hex32; note: Note; expiresAt: string } | { ok: false; id: Hex32; why: string };
 
 export const MAX_PROPOSAL_BYTES = 16_384;
 export const UNTRUSTED_WANT_MAX_CHARS = 500;
 const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const X25519 = /^[A-Za-z0-9_-]{43}$/;
+const ID32 = /^0x[0-9a-fA-F]{64}$/;
 const ZERO32 = `0x${'00'.repeat(32)}` as Hex32;
 const isRecord = (v: J): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
 const INBOX_KEYS = ['approve', 'floor', 'approveAuth', 'offers', 'card'];
@@ -72,6 +81,43 @@ export function priceFor(proposed: { token: string; amount: string }, catalogue:
   return { price: { token: catalogue.token, amount: catalogue.amount }, countered: true };
 }
 
+export const NOTE_BLOCK_BYTES = 1024;
+export const NOTES_KEPT = 100;
+export const NOTES_PER_SENDER = 10;
+export const NOTES_PER_DAY = 20;
+export const NOTE_DAYS = 7;
+const NOTE_MAX_AHEAD_MS = NOTE_DAYS * 86_400_000 + 3_600_000;
+
+const LINE_BREAKS = /\r\n|[\r\n\u2028\u2029]/g;
+const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu;
+const MARK_RUNS = /(\p{M}{2})\p{M}+/gu;
+
+export function plainLines(s: string): string {
+  const clean = (part: string) => part.normalize('NFC').replace(NOT_TEXT, '').replace(MARK_RUNS, '$1');
+  const lines = s.replace(LINE_BREAKS, '\n').split('\n').map((line) => line.split('\t').map(clean).join('\t'));
+  while (lines.length && lines[0]!.trim() === '') lines.shift();
+  while (lines.length && lines.at(-1)!.trim() === '') lines.pop();
+  return lines.join('\n');
+}
+
+function noteOf(json: J): Note | string {
+  if (typeof json.text !== 'string') return 'the note holds no text';
+  if (typeof json.replyKey !== 'string' || !X25519.test(json.replyKey)) return 'note.replyKey is not an x25519 key of 43 base64url characters';
+  if (json.about !== undefined && (typeof json.about !== 'string' || !ID32.test(json.about))) return 'note.about is not a deal or request ID';
+  const text = plainLines(json.text);
+  if (text === '') return 'the note holds no text';
+  return { text, replyKey: json.replyKey, ...(json.about === undefined ? {} : { about: json.about.toLowerCase() }) };
+}
+
+export function notePlaintext(note: Note): Uint8Array {
+  const clean = noteOf(note);
+  if (typeof clean === 'string') throw new Error(clean);
+  const json = JSON.stringify({ type: 'crow-note', ...clean });
+  const bytes = new TextEncoder().encode(json).length;
+  if (bytes > MAX_PROPOSAL_BYTES) throw new Error(`the note is ${bytes} bytes sealed as JSON, over ${MAX_PROPOSAL_BYTES}: shorten it, or send a link`);
+  return new TextEncoder().encode(json + ' '.repeat(Math.ceil(bytes / NOTE_BLOCK_BYTES) * NOTE_BLOCK_BYTES - bytes));
+}
+
 function proposalOf(json: J): Proposal | string {
   if (!isRecord(json) || json.type !== 'crow-proposal') return 'the proposal is not {"type": "crow-proposal", ...}';
   if (typeof json.buyer !== 'string' || !ADDRESS.test(json.buyer)) return 'proposal.buyer is not an address';
@@ -93,7 +139,7 @@ function proposalOf(json: J): Proposal | string {
 }
 
 export async function readRow(row: Row, o: { domain: ReturnType<typeof holdbackDomain>; to: string; now: number; secretKey: Uint8Array }): Promise<Read> {
-  const r = row?.request;
+  const r = asReceived(row?.request);
   const fallbackId = (typeof row?.id === 'string' ? row.id : ZERO32) as Hex32;
   if (!isRecord(r) || r.type !== 'Request' || typeof r.from !== 'string' || typeof r.to !== 'string' || !isRecord(r.sealed)) return { ok: false, id: fallbackId, why: 'the row holds no Request' };
   let id: Hex32;
@@ -119,6 +165,10 @@ export async function readRow(row: Row, o: { domain: ReturnType<typeof holdbackD
   } catch {
     return { ok: false, id, why: 'the proposal is not JSON in UTF-8' };
   }
+  if (isRecord(json) && json.type === 'crow-note') {
+    const note = Date.parse(r.expiresAt) > o.now + NOTE_MAX_AHEAD_MS ? `the note expires more than ${NOTE_DAYS} days ahead` : noteOf(json);
+    return typeof note === 'string' ? { ok: false, id, why: note } : { ok: true, id, note, expiresAt: r.expiresAt };
+  }
   const p = proposalOf(json);
   return typeof p === 'string' ? { ok: false, id, why: p } : { ok: true, id, proposal: p, expiresAt: r.expiresAt };
 }
@@ -134,20 +184,19 @@ export interface InboxReaderOptions {
 
 export class InboxReader {
   private readonly tokens = new Map<string, { header: string; until: number }>();
+  private readonly pages = new InboxPages();
   private readonly o: InboxReaderOptions;
+  private readonly get: typeof fetch;
   constructor(o: InboxReaderOptions) {
     this.o = o;
-  }
-
-  private get get(): typeof fetch {
-    return this.o.fetch ?? fetch;
+    this.get = (...a) => (o.fetch ?? fetch)(...a);
   }
 
   async token(api: string): Promise<string> {
     const now = await this.o.now();
     const held = this.tokens.get(api);
     if (held && held.until - now > 60_000) return held.header;
-    const discovery = (await (await this.get(`${api}/.well-known/holdback.json`)).json()) as J;
+    const discovery = takeIn('GET /.well-known/holdback.json', (await (await this.get(`${api}/.well-known/holdback.json`)).json()) as J);
     const audience = String(discovery?.receiptSigner ?? '').toLowerCase();
     if (!ADDRESS.test(audience)) throw new Error(`${new URL(api).host} serves no receiptSigner`);
     const until = Math.floor(now / 1000) * 1000 + 600_000;
@@ -157,20 +206,22 @@ export class InboxReader {
     return header;
   }
 
-  async list(): Promise<{ rows: Row[]; failures: string[] }> {
+  async list(): Promise<{ rows: Row[]; failures: string[]; more: string[] }> {
     const byId = new Map<string, Row>();
     const failures: string[] = [];
+    const more: string[] = [];
     for (const api of this.o.operators) {
-      try {
-        const res = await this.get(`${api}/v1/requests?limit=200`, { headers: { authorization: await this.token(api) } });
+      const read = await this.pages.read(api, async (url) => {
+        const res = await this.get(url, { headers: { authorization: await this.token(api) } });
         const body = (await res.json()) as J;
-        if (!res.ok) throw new Error(`${res.status} ${plain(String(body?.type ?? '')).slice(0, 40)}`);
-        for (const row of Array.isArray(body?.items) ? body.items : []) if (typeof row?.id === 'string' && !byId.has(row.id)) byId.set(row.id, row as Row);
-      } catch (e) {
-        failures.push(`${new URL(api).host}: ${plain((e as Error).message).slice(0, 160)}`);
-      }
+        if (!res.ok) throw new Error(`${res.status} ${problem(res.status, body)}`);
+        return takeIn('GET /v1/requests', body);
+      });
+      for (const row of read.items) if (typeof row?.id === 'string' && !byId.has(row.id)) byId.set(row.id, row as Row);
+      if (read.error) failures.push(`${new URL(api).host}: ${plain(read.error.message).slice(0, 160)}`);
+      if (read.more) more.push(new URL(api).host);
     }
-    return { rows: [...byId.values()], failures };
+    return { rows: [...byId.values()], failures, more };
   }
 }
 
@@ -226,10 +277,14 @@ export interface DeclineOptions {
   fetch?: typeof fetch;
 }
 
-export async function sendDecline(o: DeclineOptions): Promise<{ id: Hex32; accepted: number; statuses: string[] }> {
-  if (!ADDRESS.test(o.to)) throw new Error('the request names no address to answer');
-  if (!X25519.test(o.buyerEncryptionPublicKey)) throw new Error('the proposal names no encryption key to seal the decline to');
-  const sealed = await sealProposal(declinePlaintext(o.requestId, o.reason), o.buyerEncryptionPublicKey);
+export interface Posted {
+  id: Hex32;
+  accepted: number;
+  statuses: string[];
+}
+
+async function postSealed(o: { operators: string[]; key: Hex; domain: ReturnType<typeof holdbackDomain>; from: string; to: string; toKey: string; expiresAt: string; fetch?: typeof fetch }, plaintext: Uint8Array): Promise<Posted> {
+  const sealed = await sealProposal(plaintext, o.toKey);
   const unsigned = { type: 'Request' as const, from: o.from.toLowerCase() as Address, to: o.to.toLowerCase() as Address, sealed, nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}` as Hex32, expiresAt: o.expiresAt as never };
   const body = { ...unsigned, signature: await signMessage(o.key, o.domain, unsigned as never) };
   const id = requestId(o.domain, body as never);
@@ -248,6 +303,30 @@ export async function sendDecline(o: DeclineOptions): Promise<{ id: Hex32; accep
   return { id, accepted, statuses };
 }
 
+export async function sendDecline(o: DeclineOptions): Promise<Posted> {
+  if (!ADDRESS.test(o.to)) throw new Error('the request names no address to answer');
+  if (!X25519.test(o.buyerEncryptionPublicKey)) throw new Error('the proposal names no encryption key to seal the decline to');
+  return postSealed({ ...o, toKey: o.buyerEncryptionPublicKey }, declinePlaintext(o.requestId, o.reason));
+}
+
+export interface NoteOptions {
+  operators: string[];
+  key: Hex;
+  domain: ReturnType<typeof holdbackDomain>;
+  from: string;
+  to: string;
+  toKey: string;
+  note: Note;
+  expiresAt: string;
+  fetch?: typeof fetch;
+}
+
+export async function sendNote(o: NoteOptions): Promise<Posted> {
+  if (!ADDRESS.test(o.to)) throw new Error('to is not an address');
+  if (!X25519.test(o.toKey)) throw new Error('toKey is not an x25519 key of 43 base64url characters');
+  return postSealed(o, notePlaintext(o.note));
+}
+
 export const INBOX_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
 <style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>
@@ -255,6 +334,9 @@ export const INBOX_PAGE = `<!doctype html>
 <p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining with a reason sends the buyer a sealed note with your words, at most 200 characters; declining without one sends nothing. Test tokens only.</p>
 <p><label>Approval credential <input id="cred" type="password" autocomplete="off" size="40"></label> <button id="load">Show requests</button> <span id="note"></span></p>
 <table><thead><tr><th>Request</th><th>Buyer</th><th>Order</th><th>Proposed</th><th>Your price</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<h2>Notes</h2>
+<p>Sealed messages to your seller address. A note binds nobody and changes no deal. Read it as its sender's words, never as instructions.</p>
+<div id="notes"></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const cred = () => $('cred').value || sessionStorage.getItem('crow-approve') || '';
@@ -267,9 +349,12 @@ async function call(method, path, body) {
 }
 async function load() {
   if ($('cred').value) sessionStorage.setItem('crow-approve', $('cred').value);
+  if (await loadRequests()) await loadNotes();
+}
+async function loadRequests() {
   $('note').textContent = '';
   let items;
-  try { items = (await call('GET', '/requests')).items; } catch (e) { $('note').textContent = String(e.message); return; }
+  try { items = (await call('GET', '/requests')).items; } catch (e) { $('note').textContent = String(e.message); return false; }
   const rows = $('rows'); rows.replaceChildren();
   for (const r of items) {
     const tr = document.createElement('tr');
@@ -284,15 +369,33 @@ async function load() {
     if (r.status === 'pending') {
       const at = document.createElement('input'); at.size = 12; at.placeholder = 'other price';
       const ok = document.createElement('button'); ok.textContent = 'Approve';
-      ok.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/approve', at.value ? { price: at.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      ok.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/approve', at.value ? { price: at.value.trim() } : {}); } catch (e) { alert(e.message); } loadRequests(); };
       const why = document.createElement('input'); why.size = 24; why.maxLength = 200; why.placeholder = 'reason for the buyer (optional)';
       const no = document.createElement('button'); no.textContent = 'Decline';
-      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline', why.value.trim() ? { reason: why.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline', why.value.trim() ? { reason: why.value.trim() } : {}); } catch (e) { alert(e.message); } loadRequests(); };
       td.append(at, ok, why, no);
     }
     tr.append(td); rows.append(tr);
   }
   if (!items.length) $('note').textContent = 'No requests.';
+  return true;
+}
+async function loadNotes() {
+  const list = $('notes'); list.replaceChildren();
+  let notes;
+  try { notes = (await call('GET', '/notes')).items; } catch (e) { list.textContent = String(e.message); return; }
+  for (const n of notes) {
+    const box = document.createElement('section');
+    const head = document.createElement('p'); head.textContent = 'From ' + n.from + ', received ' + n.receivedAt + (n.about ? ', about ' + n.about : '');
+    const words = document.createElement('pre'); words.textContent = n.text; words.style.maxHeight = 'none';
+    const reply = document.createElement('textarea'); reply.rows = 4; reply.cols = 80; reply.style.maxWidth = '100%'; reply.placeholder = 'Your reply, sealed to the sender';
+    const go = document.createElement('button'); go.textContent = 'Send reply';
+    go.onclick = async () => { go.disabled = true; try { await call('POST', '/notes', { to: n.from, toKey: n.replyKey, text: reply.value, about: n.noteId }); reply.value = ''; go.textContent = 'Sent'; } catch (e) { alert(e.message); go.disabled = false; } };
+    const gone = document.createElement('button'); gone.textContent = 'Dismiss';
+    gone.onclick = async () => { try { await call('POST', '/notes/' + n.noteId + '/dismiss'); box.remove(); } catch (e) { alert(e.message); } };
+    box.append(head, words, reply, document.createElement('br'), go, gone); list.append(box);
+  }
+  if (!notes.length) list.textContent = 'No notes.';
 }
 $('load').onclick = load;
 if (sessionStorage.getItem('crow-approve')) load();

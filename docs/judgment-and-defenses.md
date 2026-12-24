@@ -180,6 +180,32 @@ Background on the defense designs:
 - CaMeL's split between control flow and untrusted data (Debenedetti et al. 2025);
 - NIST CAISI's agent-hijacking evaluations: new attacks raised success from 11% to 81%, and 25 retries raised average success from 57% to 80%.
 
+### Files a delivery lists (`files_present`)
+
+The adjudicator fetches encrypted files from stores the signed terms name (crow-spec ADR-0075). These rules hold:
+
+- **The key to the files never reaches a judge.** The key sits in the delivery, so an adjudicator declines terms that also carry a rubric or an optional check.
+- **One store cannot stop a deal that another store can serve.** Each read has its own time limit, and a store that fails goes last for the rest of the pieces. A single store is still a control point: if it goes quiet, the turn passes and the deal ends by its timeouts.
+- **Judging never waits for a fetch.** Each deal with files has a loop of its own (`apps/adjudicator/src/file-lane.ts`), and the judging pass only reads what the loop has finished. A deal without files is judged in the same pass, whatever the file deals wait for.
+- **Deals with files share nothing,** so one cannot slow, starve or evict another. Checked pieces stay in memory until the deal ends; a restart starts again.
+- **The number of loops is limited at the offer, not by a queue.** The primary takes files only from sellers its host names, a few open deals from each, and only as many bytes as fit its window. It declines the rest before funding. That count is each judge's own and starts at zero after a restart, so a host that runs several judges in one process adds its own limit (below). The fallback and the appeal adjudicator check the seller's name only.
+- **A reject for a missing piece rests on two looks after `deliverBy`,** on stores that answered. The second look starts 60 s or more after the first answer. The primary passes its turn if it has no time for a second look. Only the fallback, in its last 30 s, decides on one.
+- **A host must not reach its own network.** The terms choose the address, and a public name can point at a private one. Set `file` on the settlement port, and `files.sellers` in the adjudicator's configuration, only on a host that cannot reach a private network, such as a Cloudflare Worker, or with a fetcher that checks the address it connects to. `files.background` hands the host each fetch, so a host that sleeps between requests can stay awake for it. The host also asks `filesDueIn()` when to run the next pass: a fetch ends between passes, and a judge that nobody wakes again would miss its turn.
+- **Give the settlement port `stage`,** so an offer nobody funded frees its place at `fundBy`. Without it the place stays taken until `judgeBy`.
+
+`apps/adjudicator/src/files-present.redteam.test.ts` and `files-lane.redteam.test.ts` hold the attacks.
+
+**Crow's hosted judges** (crow-direct/crow#1309, `apps/demo-cloud/src/files.ts`):
+
+- **One setting turns it on.** `FILES_SELLERS` in `apps/demo-cloud/wrangler.op1.jsonc` names the sellers, by the address that signs the deal. Empty (as it ships), missing or holding anything but addresses, it leaves the check off on all three judges. `pnpm demo-cloud:dev` clears it, because a developer's machine can reach a private network.
+- **All three judges run the check,** so a fallback never meets a check it cannot run.
+- **One open file deal at a time, for the whole host** (`HOST_OPEN_FILE_DEALS`). The three judges share one Durable Object with 128 MB (122 MiB) of memory. The limit counts the named sellers' deals on the settlement layer, over all three judges, so it holds after a restart and a stranger's deal takes no place. An offer that is accepted and not funded keeps the place until `fundBy`, so a seller keeps `fundWithinSec` short. The next offer waits unaccepted, with nothing paid, until the place is free or the offer expires.
+- **Each piece's buffers are freed as soon as it is checked,** not when the runtime collects them. Measured in the Workers runtime on 2026-12-16, from a world that starts at 20 MiB, with 255 MiB of files in 8 MiB pieces: one deal peaked at 115 MiB before this and 80 to 83 MiB after, two at once at 144 MiB and 104 MiB. So two do not fit safely yet. What is left is one copy of each piece in `PackedReader.take` (`packages/core`); with that freed too, two peaked at 70 MiB.
+- **A fetch that keeps killing the server is given up.** A deal that pushed the object over its memory would reset it, and the next pass would fetch again. So each fetch is counted in storage before it starts and cleared when it ends. After three that never ended (`UNFINISHED_FETCHES`), no judge on this host fetches that deal's files again, and it refunds by its timeouts.
+- **To turn it off,** empty the setting and deploy. A file deal that is open then has no judge and refunds by its timeouts, so check first that none is open.
+- **Live rehearsal:** `apps/demo-cloud/scripts/files-live.ts` runs one deal on Sepolia as the named seller; `files-seller-key.ts` makes that seller's key on the machine that runs it and prints only the address.
+- **Measure** with `node apps/demo-cloud/scripts/files-rehearsal.ts`: it runs the built Worker in the Workers runtime on this machine, with files near the size limit and a stand-in store.
+
 ## Model registry
 
 `config/judges.yaml`, versioned. Every promotion is an ADR-lite entry in `docs/decisions/registry-log.md`.

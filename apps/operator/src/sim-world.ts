@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { canonicalKeccak, holdbackDomain, parseAdjudicator, wholeSecond, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type Hex32, type Judgment, type Timestamp } from '@holdback/core';
 import { MemoryCiphertextStore } from '@holdback/core/store';
 import { declinesOf, defaultPolicy, FAIL_MARKER, filesNamedOf, markedFake, markerFake, memoryVerdictStore, placeholderRegistry, testAdjudicator, VerdictDesk, verdictSeedSecret, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
-import type { FakeScript } from '@holdback/judgment';
+import type { FakeScript, StoreRead } from '@holdback/judgment';
 import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis } from '@holdback/settlement/sim';
 import { testAccount, type TestAccount } from './accounts.js';
 import { MemoryFeedbackStore, ReportLimiter } from './feedback.js';
@@ -60,6 +60,7 @@ export interface SimWorldOptions {
   onError?: (e: Error) => void;
   operatorFee?: { bps: number; min: string; max: string | null; to?: Address };
   maxCiphertextBytes?: number;
+  files?: { read: StoreRead; sellers: readonly Address[] };
 }
 
 export const SIM_MAX_CIPHERTEXT_BYTES = 1_048_576;
@@ -240,7 +241,9 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
           await kept.put({ [`dkp:${k.commitmentId}`]: { ...by, [k.adjudicator.toLowerCase()]: k } });
         },
         dealKeys: dealKeysOf,
+        ...(options.files ? { file: options.files.read } : {}),
       },
+      ...(options.files ? { files: { sellers: options.files.sellers } } : {}),
       dealKeys: { get: (id) => kept.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`), put: (id, v) => kept.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: v }) },
       registration,
       policy: async (hash) => (await registrations.policy?.(hash)) ?? null,

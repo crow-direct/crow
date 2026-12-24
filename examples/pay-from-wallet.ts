@@ -1,3 +1,4 @@
+import { told } from './voice.ts';
 import { readFileSync } from 'node:fs';
 import { loadKeys, printable } from './buyer-signer.ts';
 import { command as commandFor, help, helpAsked } from './help.ts';
@@ -45,6 +46,6 @@ try {
     process.exitCode = 2;
   }
 } catch (e) {
-  console.error(printable((e as Error).message));
+  console.error(printable(told(e)));
   process.exitCode = e instanceof Refusal ? 3 : 1;
 }

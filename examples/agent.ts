@@ -1,6 +1,7 @@
 import nacl from 'tweetnacl';
 import { recoverMessageAddress, recoverTypedDataAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { asReceived, refusedBy, routeOf, takeIn, theirWords, withWords } from './answers.ts';
 import {
   latestDelivery,
   sealForBuyer,
@@ -31,7 +32,8 @@ import {
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const DEAL_KEY_TYPES = { DealKey: [{ name: 'commitmentId', type: 'bytes32' }, { name: 'adjudicator', type: 'address' }, { name: 'encryptionPublicKey', type: 'string' }, { name: 'issuedAt', type: 'uint64' }] } as const;
-async function signedDealKey(k: J, commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
+async function signedDealKey(read: J, commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
+  const k = asReceived(read);
   if (!k || k.type !== 'DealKey' || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
   try {
     const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), 'base64url'));
@@ -67,7 +69,8 @@ const neverSent = (e: unknown) => {
 };
 const networkError = (e: unknown): string => {
   const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
-  return `${(e as Error)?.message ?? String(e)}${cause?.message ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ''}` : ''}`;
+  const own = cause?.message && !/^(ERR_TLS_|ERR_SSL_|HPE_)|CERT/.test(cause.code ?? '');
+  return `${(e as Error)?.message ?? String(e)}${own ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ''}` : cause?.code ? ` (${cause.code})` : ''}`;
 };
 
 export async function readTokenHeader(account: { address: string; signTypedData(typed: J): Promise<Hex> }, domain: Domain, x: { commitmentId: Hex; audience: string; nowMs: number; ttlSec?: number }): Promise<string> {
@@ -76,6 +79,8 @@ export async function readTokenHeader(account: { address: string; signTypedData(
 }
 
 export type Sealed = { id: Hex; terms: J; sealed: J; posted: J; keys: { deliverable: Uint8Array; acceptance: Uint8Array } };
+
+export class NoAnswer extends TypeError {}
 
 export class Agent {
   readonly account;
@@ -97,20 +102,23 @@ export class Agent {
   }
   async call<T = J>(method: 'GET' | 'POST', path: string, body?: unknown, api = this.operators[0], extra: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json', ...extra };
-    if (method === 'POST' && !path.startsWith('/v1/prepare/')) headers['idempotency-key'] = crypto.randomUUID();
+    if (method === 'POST' && !path.startsWith('/v1/prepare/') && !headers['idempotency-key']) headers['idempotency-key'] = crypto.randomUUID();
+    const route = routeOf(method, path);
     const init = { method, headers, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }) };
     let res: Response | undefined;
     for (let attempt = 1; !res; attempt++) {
       try {
         res = await fetch(`${api}${path}`, init);
       } catch (e) {
-        if (attempt >= CALL_ATTEMPTS || neverSent(e)) throw new TypeError(`${method} ${path} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? 'try' : 'tries'} (${networkError(e)})`, { cause: e });
+        if (attempt >= CALL_ATTEMPTS || neverSent(e)) throw new NoAnswer(`${method} ${path.split('?')[0]} at ${new URL(String(api)).host}: no answer after ${attempt} ${attempt === 1 ? 'try' : 'tries'} (${networkError(e)})`, { cause: e });
         await new Promise((r) => setTimeout(r, CALL_BACKOFF_MS * attempt));
       }
     }
-    const out = (await res.json()) as J;
-    if (!res.ok) throw new Error(`${method} ${path}: ${out.type}: ${out.detail}`);
-    return out as T;
+    const out = (await res.json().catch(() => undefined)) as J;
+    const at = `${method} ${path.split('?')[0]}`, who = new URL(String(api)).host;
+    if (!res.ok) throw refusedBy(who, at, res.status, out);
+    if (out === undefined || out === null) throw new Error(`${at} at ${who}: the answer is not JSON`);
+    return takeIn(route, out) as T;
   }
   sources(): string[] {
     const byOrigin = new Map<string, string>();
@@ -124,17 +132,17 @@ export class Agent {
     return answers[0]!;
   }
   async settlementNow(): Promise<number> {
-    const times = await Promise.all(this.sources().map(async (api) => Date.parse((await (await fetch(`${api}/.well-known/holdback.json`)).json() as J).settlementTime)));
+    const times = await Promise.all(this.sources().map(async (api) => Date.parse((await this.call('GET', '/.well-known/holdback.json', undefined, api))?.settlementTime)));
     if (times.some((t) => !Number.isFinite(t)) || Math.max(...times) - Math.min(...times) > 5000) throw new Error('operators disagree on settlement-layer time; do not proceed');
     return Math.max(...times);
   }
   async registration(address: string) {
-    const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({ address: x.address, encryptionPublicKey: x.encryptionPublicKey, policy: x.policy, policyHash: x.policyHash, registry: x.registry, fee: x.fee }));
+    const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({ address: x.address, encryptionPublicKey: x.encryptionPublicKey, policy: asReceived(x.policy), policyHash: x.policyHash, registry: x.registry, fee: x.fee }));
     if (jcsHash(r.policy) !== r.policyHash) throw new Error(`adjudicator ${address} publishes a policyHash that does not match its policy`);
     return r;
   }
   async club(clubId: string): Promise<{ rulebook: J; rulebookHash: Hex }> {
-    const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({ rulebook: x.rulebook, rulebookHash: x.rulebookHash }));
+    const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({ rulebook: asReceived(x.rulebook), rulebookHash: x.rulebookHash }));
     if (jcsHash(club.rulebook) !== club.rulebookHash) throw new Error(`club ${clubId}'s rulebookHash does not match its rulebook`);
     return club;
   }
@@ -152,7 +160,7 @@ export class Agent {
     const { path, body } = await this.sign(prepared, intent);
     return this.call('POST', path, body);
   }
-  async offer(given: J): Promise<{ id: Hex; terms: J; state: J }> {
+  async offer(given: J): Promise<{ id: Hex; terms: J; state: J; signed?: { path: string; body: J } }> {
     if (given.disclosure !== 'public') return this.offerSealed({ ...given, disclosure: given.disclosure ?? 'private' });
     const request = { nonce: freshNonce(), ...given };
     const prepared = await this.call('POST', '/v1/prepare/offer', request);
@@ -161,7 +169,8 @@ export class Agent {
     const id = terms.id as Hex;
     delete terms.id;
     delete terms.signatures;
-    return { id, terms, state: await this.signAndSubmit(prepared, intent) };
+    const signed = await this.sign(prepared, intent);
+    return { id, terms, signed, state: await this.call('POST', signed.path, signed.body) };
   }
   async offerDirect(given: J): Promise<{ id: Hex; terms: J; state: J }> {
     const registration = await this.registration(given.adjudicators.primary);
@@ -214,7 +223,7 @@ export class Agent {
     const { slots } = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
     return { prepared, intent, slots };
   }
-  async submitAgreeAndFund(prepared: J, intent: Intent, outside: Record<string, Hex>): Promise<J> {
+  async submitAgreeAndFund(prepared: J, intent: Intent, outside: Record<string, Hex>, o: { before?: (body: J) => string } = {}): Promise<J> {
     const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
     const put = (body: J, slot: string, sig: Hex) => {
       const keys = slot.split('.');
@@ -232,18 +241,19 @@ export class Agent {
     }
     for (const s of v.toSign) put(v.body, s.slot, await this.account.signTypedData(s.typed));
     for (const slot of Object.keys(outside)) if (!v.slots.some((s) => s.slot === slot && s.signer !== this.address)) refusal(`there is no ${slot} slot for another signer in this funding`);
-    return this.call('POST', v.path, v.body);
+    const key = o.before?.(v.body);
+    return this.call('POST', v.path, v.body, undefined, key ? { 'idempotency-key': key } : {});
   }
   async waitFor(id: Hex, states: string[], timeoutMs = 20_000): Promise<{ escrowState: string; deadlines: Record<string, string> }> {
     let notices: string[] = [];
-    const said = () => (notices.length ? `: ${notices.join(' | ').replace(/[^\x20-\x7e]/g, '?').slice(0, 600)}` : '');
+    const ended = (how: string) => withWords(new Error(`${id} ${how} ${states.join(' | ')}${notices.length ? ', and the operator says why' : ''}`), theirWords(new URL(String(this.operators[0])).host, notices.join(' | ')));
     for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
       const s = await this.call('GET', `/v1/commitments/${id}`);
       if (states.includes(s.escrowState)) return s;
       notices = (s.notices ?? []).map(String);
-      if (s.escrowState === 'Offered' && !states.includes('Expired') && notices.some((n) => DECLINED.test(n))) throw new Error(`${id} will not reach ${states.join(' | ')}${said()}`);
+      if (s.escrowState === 'Offered' && !states.includes('Expired') && notices.some((n) => DECLINED.test(n))) throw ended('will not reach');
     }
-    throw new Error(`${id} did not reach ${states.join(' | ')}${said()}`);
+    throw ended('did not reach');
   }
   async deliver(terms: J, plaintext: Uint8Array): Promise<J> {
     return (await this.deliverAndShare(terms, plaintext)).state;
@@ -253,7 +263,7 @@ export class Agent {
     const { path, body } = await this.sign(prepared, intent);
     return { state: await this.call('POST', path, body), delivery: body };
   }
-  async prepareDelivery(terms: J, plaintext: Uint8Array): Promise<{ prepared: J; intent: Intent }> {
+  async sealingKeys(terms: J): Promise<Array<{ address: string; encryptionPublicKey: string }>> {
     const a = terms.adjudication;
     const recipients = [];
     for (const address of [a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator]) recipients.push({ address, encryptionPublicKey: (await this.registration(address)).encryptionPublicKey });
@@ -267,6 +277,11 @@ export class Agent {
       const deal = await agreedDealKey(listed.map((l) => l.find((x: J) => x.role === role)?.dealKey), id, r.address, this.domain);
       if (deal) r.encryptionPublicKey = deal;
     }
+    return recipients;
+  }
+  async prepareDelivery(terms: J, plaintext: Uint8Array): Promise<{ prepared: J; intent: Intent; ciphertext: Uint8Array; sealedTo: Array<{ address: string; encryptionPublicKey: string }> }> {
+    const recipients = await this.sealingKeys(terms);
+    const id = commitmentIdOf(terms);
     const key = crypto.getRandomValues(new Uint8Array(32));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const aes = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
@@ -282,14 +297,14 @@ export class Agent {
     encryptedKeys.push(await sealForBuyer(key, terms));
     const intent: Intent = { kind: 'delivery', terms, ciphertext: { uri: stored.uri, sha256: stored.id, bytes: ciphertext.length }, plaintextSha256: await sha(plaintext), encryptedKeys };
     const prepared = await this.call('POST', '/v1/prepare/delivery', { commitmentId: id, ciphertext: intent.ciphertext, plaintextSha256: intent.plaintextSha256, plaintextMime: terms.deliverable.format, encryptedKeys });
-    return { prepared, intent };
+    return { prepared, intent, ciphertext, sealedTo: recipients.map((r) => ({ address: r.address.toLowerCase(), encryptionPublicKey: r.encryptionPublicKey })) };
   }
   async envelopeMaterial(terms: J, delivery: J): Promise<EnvelopeMaterial> {
     const id = commitmentIdOf(terms);
     const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => latestDelivery(x.items));
     if (!recorded) throw new Error(`no delivery recorded for ${id} yet`);
     const res = await fetch(recorded.ciphertext.uri);
-    if (!res.ok) throw new Error(`could not fetch the ciphertext at ${recorded.ciphertext.uri}`);
+    if (!res.ok) throw new Error(`could not fetch the ciphertext the operators name (status ${res.status})`);
     return { terms, delivery, recorded, ciphertext: new Uint8Array(await res.arrayBuffer()), encryptionSecretKey: this.encryptionSecretKey };
   }
   async earlyAccept(terms: J, delivery: J): Promise<J> {
@@ -337,7 +352,7 @@ export class Agent {
   }
 
   async operatorAddress(api = this.operators[0]!): Promise<string> {
-    return ((await (await fetch(`${api}/.well-known/holdback.json`)).json()) as J).receiptSigner.toLowerCase();
+    return (await this.call<J>('GET', '/.well-known/holdback.json', undefined, api)).receiptSigner.toLowerCase();
   }
 
   async readToken(id: Hex, api = this.operators[0]!, ttlSec = 300): Promise<string> {

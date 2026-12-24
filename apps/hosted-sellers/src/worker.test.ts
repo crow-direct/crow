@@ -269,4 +269,40 @@ describe('the hosted seller\'s journal store (T-435)', () => {
     expect(await journalStore(storage, () => {}).load()).toEqual(journal);
     expect(await journalStore(new FakeStorage(), () => {}).load()).toBeUndefined();
   });
+
+  it('stores an entry again after a write that failed', async () => {
+    const storage = new FakeStorage(), put = storage.put.bind(storage), tick = () => new Promise((r) => setTimeout(r, 0)), said: string[] = [];
+    const journal: J = { deals: { '0x1': { id: '0x1', stage: 'offered' } }, quotes: {} }, store = journalStore(storage, (l) => void said.push(l));
+    storage.put = async () => Promise.reject(new Error('storage is away'));
+    store.save(journal);
+    await tick();
+    expect(said.join()).toContain('storage is away');
+    storage.put = put;
+    store.save(journal);
+    await tick();
+    expect(await journalStore(storage, () => {}).load()).toEqual(journal);
+  });
+
+  it('keeps one entry per inbox request, loads them back, and deletes the ones the journal drops (partner B Q15)', async () => {
+    const storage = new FakeStorage();
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const a = `0x${'a1'.repeat(32)}`, b = `0x${'b2'.repeat(32)}`;
+    const journal: J = { deals: {}, quotes: {}, inbox: { [a]: { at: '2026-12-19T00:00:00Z', outcome: 'declined' }, [b]: { at: '2026-12-19T00:00:00Z', outcome: 'pending' } } };
+    journalStore(storage, () => {}).save(journal);
+    await tick();
+    expect([...(await storage.list({ prefix: '' })).keys()]).toEqual([`inbox:${a}`, `inbox:${b}`]);
+    const store = journalStore(storage, () => {});
+    const loaded = (await store.load()) as J;
+    expect(loaded).toEqual(journal);
+    delete loaded.inbox[a];
+    loaded.inbox[b].outcome = 'offered';
+    store.save(loaded);
+    await tick();
+    expect(await storage.list({ prefix: '' })).toEqual(new Map([[`inbox:${b}`, { at: '2026-12-19T00:00:00Z', outcome: 'offered' }]]));
+    const many: J = { deals: {}, quotes: {}, inbox: Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`0x${i.toString(16).padStart(64, '0')}`, { at: '2026-12-19T00:00:00Z', outcome: 'ignored' }])) };
+    store.save(many);
+    store.save({ ...many, inbox: {} });
+    await tick();
+    expect((await storage.list({ prefix: '' })).size).toBe(0);
+  });
 });

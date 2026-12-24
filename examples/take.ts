@@ -1,13 +1,16 @@
+import { told } from './voice.ts';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, recoversFrom, holdbackDomain, signTerms, STANDING_DELIVERY, standingDeliveryFor, TAKE, takeTerms, templateDigest, toTimestamp, type Address, type CommitmentTerms, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
+import { asReceived, noLinks, ownValue, stateName, takeIn, wordsIn } from './answers.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
+import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
-import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, domainKey, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, servedDomain, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -23,7 +26,7 @@ const ADDRESS = /^0x[0-9a-f]{40}$/;
 const DEC = /^(0|[1-9][0-9]{0,77})$/;
 const isRecord = (x: unknown): x is Record<string, J> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const lc = (x: unknown) => String(x).toLowerCase();
-const shown = (v: unknown) => printable([...jcs(v ?? null)].slice(0, 200).join(''));
+const shown = (v: unknown) => printable(ownValue([...jcs(v ?? null)].slice(0, 200).join('')));
 const refuse = (why: string): never => {
   throw new Refusal(`refusing to sign: ${why}`);
 };
@@ -35,12 +38,19 @@ export function sellerAddressOf(key: Address, salt: Hex32): Address {
   return lc(getContractAddress({ opcode: 'CREATE2', from: DETERMINISTIC_DEPLOYER, salt, bytecode: initCode })) as Address;
 }
 
+const cardJson = (text: string): J => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('the card is not valid JSON');
+  }
+};
 export function cardFrom(text: string): J {
-  if (/^\s*\{/.test(text)) return JSON.parse(text);
+  if (/^\s*\{/.test(text)) return cardJson(text);
   const blocks = [...text.matchAll(/<script\b[^>]*?\sid\s*=\s*["']crow-agent["'][^>]*>([\s\S]*?)<\/script>/gi)];
   if (blocks.length === 0) throw new Error('the page holds no crow-agent card: no <script id="crow-agent"> block, and it is not JSON');
   if (blocks.length > 1) throw new Error(`the page holds ${blocks.length} crow-agent blocks, not one: take the card from its agent.json`);
-  return JSON.parse(blocks[0]![1]!);
+  return cardJson(blocks[0]![1]!);
 }
 
 async function capped(res: Response, max: number, what: string): Promise<Uint8Array> {
@@ -62,7 +72,7 @@ export async function fetchCard(url: string): Promise<{ origin: string; card: J 
   const res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`the card at ${u.origin}${u.pathname.slice(0, 120)} answered ${res.status}`);
   const body = await capped(res, CARD_MAX_BYTES, 'the card');
-  return { origin: u.origin, card: cardFrom(new TextDecoder('utf-8', { fatal: true }).decode(body)) };
+  return { origin: u.origin, card: takeIn('card', cardFrom(new TextDecoder('utf-8', { fatal: true }).decode(body))) };
 }
 
 export type StandingEntry = { chainId: number; seller: Address; key: Address; salt: Hex32; template: StandingOffer; signature: Hex };
@@ -74,7 +84,7 @@ const DELIVERY_KEYS = ['ciphertext', 'plaintextSha256', 'plaintextMime', 'encryp
 
 function only(o: unknown, where: string, allowed: string[], required: string[] = allowed): Record<string, J> {
   if (!isRecord(o)) return refuse(`${where} is not an object`);
-  for (const k of Object.keys(o)) if (!allowed.includes(k)) refuse(`${where}.${printable(JSON.stringify(k.slice(0, 40)))} is not a field a standing offer holds`);
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) refuse(`${where}.${shown(k.slice(0, 40))} is not a field a standing offer holds`);
   for (const k of required) if (o[k] === undefined) refuse(`${where} has no ${k}`);
   return o;
 }
@@ -84,7 +94,7 @@ export function entryOf(card: J, offerId: string): StandingEntry {
   if (!Array.isArray(card['offers'])) return refuse('the card lists no offers');
   const offers = (card['offers'] as J[]).filter((o) => isRecord(o) && o['id'] === offerId);
   if (offers.length !== 1) refuse(`the card lists ${offers.length} offers with the id ${shown(offerId)}, not one`);
-  const s = offers[0]!['standing'];
+  const s = asReceived(offers[0]!['standing']);
   if (!isRecord(s)) refuse(`the card's offer ${shown(offerId)} has no standing entry: it is not a standing offer, so take it with buy.mjs`);
   const e = s as Record<string, J>;
   for (const k of ['chainId', 'seller', 'key', 'salt', 'template', 'signature']) if (e[k] === undefined) refuse(`standing has no ${k}`);
@@ -113,8 +123,8 @@ export async function checkEntry(e: StandingEntry, pin: Pin): Promise<void> {
   let digest: Hex32;
   try {
     digest = templateDigest(e.template, e.seller, e.chainId);
-  } catch (x) {
-    return refuse(`the template does not encode: ${printable(String((x as Error).message).slice(0, 200))}`);
+  } catch {
+    return refuse('the template does not encode as a standing offer');
   }
   if (!(await recoversFrom(digest, e.signature, e.key))) refuse(`the template's signature is not the key ${e.key}'s under the seller contract's domain`);
   const mime = String(e.template.delivery?.plaintextMime ?? 'text/plain');
@@ -129,11 +139,11 @@ export function takeOf(e: StandingEntry, fill: TakeFill, buyerSignature: Hex = `
   const sellerSignature = encodeStandingSignature(TAKE, e.template, e.signature, fill);
   const body = { ...terms, id, signatures: { seller: sellerSignature, buyer: buyerSignature } };
   const parsed = parseCommitment(body);
-  if (!parsed.ok) refuse(`the take does not pass the API's commitment schema: ${printable(parsed.error.detail.slice(0, 300))}`);
+  if (!parsed.ok) refuse(`the take does not pass the API's commitment schema: ${printable(noLinks(parsed.error.detail.slice(0, 300)))}`);
   const d = standingDeliveryFor(e.template, id);
   if (d) {
     const delivered = parseDelivery({ ...d, signature: encodeStandingSignature(STANDING_DELIVERY, e.template, e.signature, fill) });
-    if (!delivered.ok) refuse(`the template's standing delivery does not pass the API's delivery schema: ${printable(delivered.error.detail.slice(0, 300))}`);
+    if (!delivered.ok) refuse(`the template's standing delivery does not pass the API's delivery schema: ${printable(noLinks(delivered.error.detail.slice(0, 300)))}`);
   }
   return { terms, id, sellerSignature, body };
 }
@@ -161,8 +171,9 @@ async function connect(privateKey: Hex, encryptionSecretKey: string): Promise<{ 
   const boot = new Agent(operators(), privateKey, secret);
   const served = await boot.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }));
   const found = served.domain;
-  const pin = knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...found, verifyingContract: lc(found?.verifyingContract) }));
-  if (!pin) return refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here`);
+  const pins = knownPins();
+  const pin = pins.find((p) => domainKey(p.domain) === domainKey(found));
+  if (!pin) return refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here. ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { agent: new Agent(operators(), privateKey, secret, pin.domain, pin.chain), pin };
 }
@@ -172,7 +183,8 @@ async function checkServed(e: StandingEntry, agent: Agent): Promise<void> {
   const now = await agent.settlementNow();
   if (!(now < Date.parse(e.template.expiresAt))) refuse(`the template expired at ${e.template.expiresAt}: the seller contract approves no take of it now`);
   const club = await agent.trusted('/.well-known/holdback.json', (x) => (typeof x.demo?.clubId === 'string' ? x.demo.clubId : null));
-  if (club !== null && t.clubId !== club) refuse(`clubId is ${shown(t.clubId)}, not the demo club every operator names (${shown(club)})`);
+  if (club === null) refuse(`clubId is ${shown(t.clubId)}, and the operators name no demo club this tool can read`);
+  if (t.clubId !== club) refuse(`clubId is ${shown(t.clubId)}, not the demo club every operator names (${shown(club)})`);
   const { rulebookHash } = await agent.club(t.clubId);
   if (lc(t.rulebookHash) !== lc(rulebookHash)) refuse(`rulebookHash is ${shown(t.rulebookHash)}, not the hash every operator serves for club ${shown(t.clubId)}`);
   const a = t.adjudication;
@@ -245,6 +257,16 @@ function timeline(terms: CommitmentTerms, nowMs: number): Record<string, { at: s
 
 const say = (x: unknown) => console.error(printable(JSON.stringify(x)));
 
+let list: Promise<Releases | null> | undefined;
+let releaseTold = false;
+const readList = () => (list ??= releaseList(releasesUrl(operators(), process.env['CROW_RELEASES_URL'])));
+async function tellRelease(nothingOpen: () => boolean | Promise<boolean> = () => false): Promise<void> {
+  if (releaseTold) return;
+  releaseTold = true;
+  const line = await releaseNotice(readList(), nothingOpen);
+  if (line) console.error(printable(line));
+}
+
 export function expectedSeller(seller: Address): void {
   const expected = process.env['CROW_SELLER'];
   if (expected && !isAddressText(expected)) refuse('CROW_SELLER is not an address: 0x and 40 hex characters, with a valid checksum if in mixed case');
@@ -253,6 +275,7 @@ export function expectedSeller(seller: Address): void {
 
 async function show(cardUrl: string, offerId: string, store: string, budget: string): Promise<number> {
   if (printable(store) !== store) throw new Error('the key store path holds a control or invisible character: pick a path the approve line can carry');
+  void readList();
   const { origin, card } = await fetchCard(cardUrl);
   const entry = entryOf(card, offerId);
   if (card.seller !== undefined && lc(card.seller) !== entry.seller) refuse(`the card's seller is ${shown(card.seller)}, and its standing entry names ${entry.seller}`);
@@ -282,6 +305,7 @@ async function show(cardUrl: string, offerId: string, store: string, budget: str
     console.error(printable(`The take costs ${offer.fees.total.amount} base units, above ${budget}: nothing is signed or paid.`));
     return 1;
   }
+  await tellRelease();
   console.error(printable(`Stopped before signing: nothing is signed or paid. The terms above are the seller's template filled for you, from ${origin}. Fund exactly this take before ${terms.timing.offerExpiresAt}: run`));
   console.error(printable(approve));
   return 3;
@@ -302,7 +326,7 @@ async function relay(agent: Agent, path: string, body: J): Promise<J> {
 async function waitState(agent: Agent, id: Hex32, states: string[], until: number): Promise<string> {
   let seen: string[] = [];
   for (let pause = 400; Date.now() < until; await sleep(pause), pause = Math.min(pause * 1.5, 5000)) {
-    seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then((s: J) => String(s.escrowState), () => 'no answer')));
+    seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then((s: J) => stateName(s.escrowState), () => 'no answer')));
     if (seen.every((s) => states.includes(s))) return seen[0]!;
   }
   throw new Error(`${id} is ${seen.join(' / ')}, not ${states.join(' or ')}, by ${new Date(until).toISOString()}`);
@@ -334,12 +358,13 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
     if (!(e instanceof FaucetLimited)) throw e;
     const held = String((await agent.trusted(`/v1/balances/${r.address}`, (x) => x.amount)) ?? '0');
     if (!DEC.test(held) || BigInt(held) < BigInt(offer.fees.total.amount)) {
+      await tellRelease();
       console.error(printable(`Stopped: the faucet refused a grant (429: ${e.detail}). It grants again ${e.retryAfterSec === null ? 'within the hour' : `in ${e.retryAfterSec} s`}. Nothing is signed or paid. Run the same approve line again before ${terms.timing.offerExpiresAt}.`));
       return 1;
     }
   }
   const posted = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then(() => true, () => false)));
-  if (!posted.some(Boolean)) say({ posted: id, state: (await relay(agent, '/v1/commitments', body)).escrowState });
+  if (!posted.some(Boolean)) say({ posted: id, state: stateName((await relay(agent, '/v1/commitments', body)).escrowState) });
   await waitState(agent, id, ['AcceptedByAdjudicator', 'Held', 'Delivered', 'Judging', 'FallbackJudging', 'Escalated', 'Rejected', 'Released', 'Refunded', 'Settled'], offerEnds);
   writeJson(join(store, `${r.address}.json`), { ...keyFileOf(store, r.address), commitmentId: id, checked: { terms, offer } });
   signer = await loadKeys(store, r.address);
@@ -349,6 +374,7 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
 
 async function afterFunding(agent: Agent, store: string, r: TakeRecord, signer: BuyerSigner, stop: boolean): Promise<number> {
   if (stop) {
+    await tellRelease();
     console.error(printable(`Funded ${r.commitmentId} and stopped. Later, run: ${command('take', import.meta.url)} resume ${sh(store)} ${r.commitmentId}`));
     return 0;
   }
@@ -369,9 +395,9 @@ async function deliverStanding(agent: Agent, store: string, r: TakeRecord): Prom
     try {
       const out = await agent.call('POST', `/v1/commitments/${id}/deliveries`, body, api);
       taken = true;
-      say({ delivered: id, via: new URL(api).origin, state: out.escrowState });
+      say({ delivered: id, via: new URL(api).origin, state: stateName(out.escrowState) });
     } catch (e) {
-      why = String((e as Error).message ?? e).slice(0, 200);
+      why = told(e).slice(0, 200);
     }
     for (const end = Date.now() + DELIVERY_SEEN_MS; Date.now() < end && !(await deliveryRecorded(agent, id)); ) await sleep(2000);
   }
@@ -415,7 +441,8 @@ async function resume(store: string, id?: string): Promise<number> {
       await finish(s, store, r && recordOf(store, s.commitmentId!));
     } catch (e) {
       failed++;
-      say({ error: String((e as Error).message ?? e) });
+      if (wordsIn(e)) console.error(wordsIn(e));
+      say({ error: told(e) });
     }
   }
   return failed ? 1 : 0;
@@ -427,6 +454,13 @@ const USAGE = `usage:
   node take.mjs resume <key store directory> [<commitment ID>]   follow each funded take to its outcome`;
 
 export async function main(args: string[]): Promise<number> {
+  const code = await run(args);
+  if (args.length < 2 || code === 2) return code;
+  await tellRelease(async () => code === 0 && (await openDeals(args[1]!)).length === 0);
+  return code;
+}
+
+async function run(args: string[]): Promise<number> {
   const [first, a, b, c] = args;
   try {
     if (first === undefined || first === '--help' || first === '-h') {
@@ -445,7 +479,8 @@ export async function main(args: string[]): Promise<number> {
     if (!a || !b || !DEC.test(c ?? '')) return (console.error(USAGE), 2);
     return await show(first, a, b, c!);
   } catch (e) {
-    console.error(printable(e instanceof Refusal ? `Stopped, ${e.message}. Nothing more is signed or paid.` : `Stopped: ${String((e as Error)?.message ?? e)}`));
+    if (wordsIn(e)) console.error(wordsIn(e));
+    console.error(printable(e instanceof Refusal ? `Stopped, ${e.message}. Nothing more is signed or paid.` : `Stopped: ${told(e)}`));
     return 1;
   }
 }

@@ -6,6 +6,8 @@ export const FLOOD_CEILING = { limit: 500, periodSec: 10 } as const;
 
 export const DEFAULT_DAILY_CAPS = { fundedDeals: 100, ciphertextBytes: 268_435_456, fundedDealsAll: 200, requests: 100, requestsAll: 2000, verdicts: 12, verdictsAll: 200, verdictWork: 4 } as const;
 
+export const DEFAULT_TAGGED = { readsPerMin: 600, writesPerMin: 60, deals: 120, fundedDeals: 40, faucetGrants: 20 } as const;
+
 export const DEFAULT_JUDGED_DEALS_PER_PAIR = 3;
 
 export const DEFAULT_RATE = { reads: 1200, writes: 120 } as const;
@@ -19,6 +21,8 @@ export interface DailyCapLimits {
   verdicts?: number;
   verdictsAll?: number;
   verdictWork?: number;
+  taggedDeals?: number;
+  taggedFundedDeals?: number;
 }
 
 export function clientKey(ip: string): string {
@@ -102,9 +106,12 @@ interface CapRow {
   requests?: number;
   verdicts?: number;
   verdictWork?: number;
+  taggedDeals?: number;
 }
 
 export type TakeRefusal = 'client' | 'global';
+
+type Pool = 'all' | 'tagged';
 
 export type Take = { ok: true; counted: boolean } | { ok: false; retryAfterSec: number; reason?: TakeRefusal };
 
@@ -119,11 +126,11 @@ export class DailyCaps {
     readonly limits: DailyCapLimits,
   ) {}
 
-  private keyOf(node: number | 'all', client: string): string {
-    return node === 'all' ? `lc:${this.day}:all` : `lc:${this.day}:${node}:${canonicalKeccak({ limitsClient: client, secret: this.secret }).slice(2, 34)}`;
+  private keyOf(node: number | Pool, client: string): string {
+    return typeof node === 'string' ? `lc:${this.day}:${node}` : `lc:${this.day}:${node}:${canonicalKeccak({ limitsClient: client, secret: this.secret }).slice(2, 34)}`;
   }
 
-  private async row(node: number | 'all', client: string): Promise<{ key: string; row: CapRow }> {
+  private async row(node: number | Pool, client: string): Promise<{ key: string; row: CapRow }> {
     const today = dayOf(this.now());
     if (today !== this.day) {
       this.day = today;
@@ -144,10 +151,10 @@ export class DailyCaps {
     return { key, row: await row };
   }
 
-  private async pair(node: number, client: string): Promise<{ key: string; row: CapRow; all: { key: string; row: CapRow } }> {
+  private async pair(node: number, client: string, pool: Pool = 'all'): Promise<{ key: string; row: CapRow; all: { key: string; row: CapRow } }> {
     for (;;) {
       const one = await this.row(node, client);
-      const all = await this.row('all', '');
+      const all = await this.row(pool, '');
       const day = `lc:${this.day}:`;
       if (one.key.startsWith(day) && all.key.startsWith(day)) return { ...one, all };
     }
@@ -157,11 +164,30 @@ export class DailyCaps {
     return { ok: false, retryAfterSec: secondsToUtcMidnight(this.now()), ...(reason ? { reason } : {}) };
   }
 
-  async takeFunding(node: number, client: string, fingerprint: string): Promise<Take> {
-    const { key, row, all } = await this.pair(node, client);
+  get taggedCaps(): { deals: number; fundedDeals: number } {
+    return { deals: this.limits.taggedDeals ?? DEFAULT_TAGGED.deals, fundedDeals: this.limits.taggedFundedDeals ?? DEFAULT_TAGGED.fundedDeals };
+  }
+
+  async takeTaggedDeal(): Promise<Take> {
+    const { key, row } = await this.row('tagged', '');
+    if ((row.taggedDeals ?? 0) >= this.taggedCaps.deals) return this.refused('global');
+    row.taggedDeals = (row.taggedDeals ?? 0) + 1;
+    await this.storage.put({ [key]: row });
+    return { ok: true, counted: true };
+  }
+
+  async settleTaggedDeal(accepted: boolean): Promise<void> {
+    if (accepted) return;
+    const { key, row } = await this.row('tagged', '');
+    row.taggedDeals = Math.max(0, (row.taggedDeals ?? 0) - 1);
+    await this.storage.put({ [key]: row });
+  }
+
+  async takeFunding(node: number, client: string, fingerprint: string, pool: Pool = 'all'): Promise<Take> {
+    const { key, row, all } = await this.pair(node, client, pool);
     if (row.seen.includes(fingerprint)) return { ok: true, counted: false };
     if (row.funded >= this.limits.fundedDeals) return this.refused('client');
-    if (all.row.funded >= this.limits.fundedDealsAll) return this.refused('global');
+    if (all.row.funded >= (pool === 'tagged' ? this.taggedCaps.fundedDeals : this.limits.fundedDealsAll)) return this.refused('global');
     row.funded++;
     all.row.funded++;
     row.seen.push(fingerprint);
@@ -169,9 +195,9 @@ export class DailyCaps {
     return { ok: true, counted: true };
   }
 
-  async settleFunding(node: number, client: string, fingerprint: string, accepted: boolean): Promise<void> {
+  async settleFunding(node: number, client: string, fingerprint: string, accepted: boolean, pool: Pool = 'all'): Promise<void> {
     if (accepted) return;
-    const { key, row, all } = await this.pair(node, client);
+    const { key, row, all } = await this.pair(node, client, pool);
     const i = row.seen.indexOf(fingerprint);
     if (i < 0) return;
     row.seen.splice(i, 1);
@@ -284,21 +310,35 @@ export function dailyCapQuota(
       return refuse(`this operator ${limit}. No attempt was used: retry after 00:00 UTC`, t.retryAfterSec);
     }
     const { op } = about;
+    const tagged = about.tag !== undefined;
+    const made = tagged && (op.kind === 'offer' || op.kind === 'hold') && (await escrowState(op.commitment.id).catch(() => 'unknown')) === null;
+    if (made) {
+      const t = await caps.takeTaggedDeal();
+      if (!t.ok) return refuse(`this operator takes at most ${caps.taggedCaps.deals} new tagged deals a day (UTC) across all clients (tags.limits in discovery), and today's are used. Nothing was posted: retry after 00:00 UTC. Untagged deals are not counted here`, t.retryAfterSec);
+    }
+    const unmade = made ? (ok: boolean) => caps.settleTaggedDeal(ok) : undefined;
     const deal = op.kind === 'hold' ? op.commitment.id : op.kind === 'fund' || (op.kind === 'agree' && op.fund) ? op.message.commitmentId : null;
-    if (deal === null) return undefined;
+    if (deal === null) return unmade ? { settle: unmade } : undefined;
     const state = await escrowState(deal).catch(() => null);
-    if (state && !PRE_FUNDING_STATES.has(state)) return undefined;
+    if (state && !PRE_FUNDING_STATES.has(state)) return unmade ? { settle: unmade } : undefined;
     const fingerprint = canonicalKeccak({ idempotencyKey: about.idempotencyKey, path: about.path, body: about.body ?? null });
-    const t = await caps.takeFunding(node, client, fingerprint);
+    const pool: Pool = tagged ? 'tagged' : 'all';
+    const t = await caps.takeFunding(node, client, fingerprint, pool);
+    if (!t.ok) await unmade?.(false);
+    if (!t.ok && t.reason === 'global' && tagged) {
+      const d = caps.taggedCaps.fundedDeals;
+      return refuse(`the relayer funds at most ${d} tagged deal${d === 1 ? '' : 's'} a day (UTC) across all clients (tags.limits in discovery), and today's are used. Nothing about the deal changed: retry after 00:00 UTC, or submit it to the settlement layer (on a chain, the rules contract) yourself and pay your own gas. Untagged deals are not counted here`, t.retryAfterSec);
+    }
     if (!t.ok && t.reason === 'global') {
       const d = caps.limits.fundedDealsAll;
-      return refuse(`the relayer funds at most ${d} deal${d === 1 ? '' : 's'} a day (UTC) across all clients, and today's are used. Nothing about the deal changed: retry after 00:00 UTC, or submit it to the settlement layer (on Sepolia, the rules contract) yourself and pay your own gas`, t.retryAfterSec);
+      return refuse(`the relayer funds at most ${d} deal${d === 1 ? '' : 's'} a day (UTC) across all clients, and today's are used. Nothing about the deal changed: retry after 00:00 UTC, or submit it to the settlement layer (on a chain, the rules contract) yourself and pay your own gas`, t.retryAfterSec);
     }
     if (!t.ok) {
       const d = caps.limits.fundedDeals;
-      return refuse(`this operator relays at most ${d} funded deal${d === 1 ? '' : 's'} a day (UTC) per client (an IPv4 address or an IPv6 /64), and this client has reached it. Nothing about the deal changed: retry after 00:00 UTC, send the same signed request to another operator, or submit it to the settlement layer (on Sepolia, the rules contract) yourself`, t.retryAfterSec);
+      return refuse(`this operator relays at most ${d} funded deal${d === 1 ? '' : 's'} a day (UTC) per client (an IPv4 address or an IPv6 /64), and this client has reached it. Nothing about the deal changed: retry after 00:00 UTC, send the same signed request to another operator, or submit it to the settlement layer (on a chain, the rules contract) yourself`, t.retryAfterSec);
     }
-    return t.counted ? { settle: (ok) => caps.settleFunding(node, client, fingerprint, ok) } : undefined;
+    if (!t.counted) return unmade ? { settle: unmade } : undefined;
+    return { settle: async (ok) => void (await Promise.all([caps.settleFunding(node, client, fingerprint, ok, pool), unmade?.(ok)])) };
   };
 }
 

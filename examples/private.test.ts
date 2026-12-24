@@ -2,6 +2,7 @@ import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { hashTypedData, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
+import { wordsIn } from './answers.ts';
 import { leaks as leaksIn, rawGet, sse } from './private-kit.ts';
 import { commitmentIdOf, freshNonce, jcsHash, privateOfferTerms, Refusal, typedOf } from './verify.ts';
 
@@ -166,7 +167,7 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     const m = { commitmentId: d.id, level: 'judgment' as const, nonce: freshNonce().toLowerCase() as Hex, expiresAt: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z') };
     const publish = { type: 'Publish', ...m, buyerSignature: await d.buyer.signPublish(m), sellerSignature: await d.seller.signPublish(m) };
     const b64 = (k: Uint8Array) => Buffer.from(k).toString('base64url');
-    await expect(d.seller.disclose(d.id, { publish, keys: { deliverableKey: b64(d.keys.deliverable) } })).rejects.toThrow(/judgment/);
+    await expect(d.seller.disclose(d.id, { publish, keys: { deliverableKey: b64(d.keys.deliverable) } })).rejects.toSatisfy((e: Error) => /invalid_state/.test(e.message) && /judgment/.test(wordsIn(e) ?? ''));
     await expect(d.seller.disclose(d.id, { publish, keys: { acceptanceKey: b64(d.keys.deliverable) } })).rejects.toThrow(/invalid_terms/);
     await d.seller.disclose(d.id, { publish, keys: { acceptanceKey: b64(d.keys.acceptance) } });
     const view = JSON.parse(await outsiderView());
