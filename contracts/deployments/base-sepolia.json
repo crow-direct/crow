@@ -1,0 +1,79 @@
+{
+  "chainId": 84532,
+  "commit": "e91bc83084d6525e0a0ba10e83f17481eaed5997",
+  "compiler": {
+    "solc": "0.8.28",
+    "viaIR": true,
+    "optimizer": true,
+    "optimizerRuns": 200,
+    "evmVersion": "prague"
+  },
+  "deployer": "0xd653baf8936699e5F2fc525D00509b05583d73EE",
+  "fromBlock": 76126569,
+  "deployedAt": "2026-12-24T21:19:42Z",
+  "escrow": "0xf96815976523E00e65Be8f34cA5e64b4f41EB19c",
+  "erc3009Collector": "0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88",
+  "multicall": "0xcA11bde05977b3631167028862bE2a173976CA11",
+  "rules": "0xda8Cc8c9D3369f417Fe48d19c61254ff5Bb4995B",
+  "beacon": "0xAe492f0e6b04801Ca6CDEC0eed56ED8A2b322BDf",
+  "expiryMarginSec": 86400,
+  "beaconMarginSec": 29,
+  "appliesCure": true,
+  "appliesCancel": true,
+  "token": {
+    "address": "0x0a470117141016F8B964aecDFB96BA856342f820",
+    "name": "Crow Test USDC",
+    "version": "1",
+    "symbol": "tUSDC",
+    "decimals": 6,
+    "domainSeparator": "0x9fce7eead3669701b8d333d1329e455869cc6afcf0a00ed366378fd5f3d985b2",
+    "tx": "0x1ea59ef8589c5448c96b2185bd90cab3380445de122bd9f56428f5d683b4b13d",
+    "block": 76126592
+  },
+  "checks": {
+    "creationCodeMatchesBuild": true,
+    "multicallCodeHash": "0xd5c15df687b16f2ff992fc8d767b4216323184a2bbc6ee2f9c398c318e770891",
+    "beaconCodeHash": "0xde884f9769db41d18b0b604a7f722bab6134fa6652f727badcd58360dff83924",
+    "beaconRound1000Value": "0xfe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd",
+    "beaconRefusesOutsideG1": true,
+    "beaconRefusesAnotherRound": true
+  },
+  "contracts": {
+    "DrandQuicknetBeacon": {
+      "address": "0xAe492f0e6b04801Ca6CDEC0eed56ED8A2b322BDf",
+      "tx": "0x3a8e635059828f077b37373289f3b1f722ba7716dd98b5ffae4151e75eb2ae7c",
+      "block": 76126569,
+      "args": [
+        "250000"
+      ]
+    },
+    "HoldbackRules": {
+      "address": "0xda8Cc8c9D3369f417Fe48d19c61254ff5Bb4995B",
+      "tx": "0x783275dbc550ff6ff89cc4b1a8ad7a12d07b53e5b366243c1afc7ab3ddee5e16",
+      "block": 76126614,
+      "args": [
+        "0xf96815976523E00e65Be8f34cA5e64b4f41EB19c",
+        "0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88",
+        "86400",
+        "0xAe492f0e6b04801Ca6CDEC0eed56ED8A2b322BDf",
+        "0x0a470117141016F8B964aecDFB96BA856342f820",
+        "29"
+      ]
+    }
+  },
+  "existing": {
+    "AuthCaptureEscrow": {
+      "address": "0xf96815976523E00e65Be8f34cA5e64b4f41EB19c",
+      "codeHash": "0x33558f6cb34733174fdd6ec5ca8257834a8e4302abc08a4542f73ddf07d8702a",
+      "deployedBy": "Coinbase",
+      "version": "1.1.0",
+      "tokenStoreImplementation": "0xe4be44B1505d29ae640748b4cce530ece6DcD450"
+    },
+    "ERC3009PaymentCollector": {
+      "address": "0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88",
+      "codeHash": "0xe27322c83d2cb91d01f59fc5c86512f4ecb5e9f300ed17120d78c55fbc5fb62f",
+      "deployedBy": "Coinbase",
+      "version": "1.1.0"
+    }
+  }
+}
