@@ -899,7 +899,7 @@ export class EvmSettlement implements Settlement {
   }
 
   get appliesCancel(): boolean {
-    return this.world.abis.rules.some((e) => 'name' in e && e.name === 'cancel');
+    return this.world.appliesCancel ?? this.world.abis.rules.some((e) => 'name' in e && e.name === 'cancel');
   }
 
   private appliedCancel(m: Cancel): Hex32 | undefined {

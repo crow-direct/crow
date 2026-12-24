@@ -774,7 +774,7 @@ describe.skipIf(!ready)(`relayed transactions a restart left in flight (T-219; a
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
-      appliesCure: anvil.appliesCure,
+      appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel,
     };
     const setup = chainOf();
     for (const a of [...setup.lanes.map((l) => l.address), ...Object.values(cast).map((a) => a.address)]) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);

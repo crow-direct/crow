@@ -724,6 +724,7 @@ RECORD="$(jq -n \
     expiryMarginSec: $expiryMarginSec,
     beaconMarginSec: $beaconMarginSec,
     appliesCure: true,
+    appliesCancel: true,
     token: $token,
     checks: {
       creationCodeMatchesBuild: true,

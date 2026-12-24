@@ -26,6 +26,7 @@ export type DeploymentFile = {
   expiryMarginSec?: number;
   beaconMarginSec?: number;
   appliesCure?: boolean;
+  appliesCancel?: boolean;
   checks?: Record<string, string | boolean>;
   contracts?: Record<string, { address: string; tx: string; block: number; args: string[]; [extra: string]: unknown }>;
   existing?: Record<string, { address: string; codeHash: string; deployedBy: string; version: string; tokenStoreImplementation?: string }>;

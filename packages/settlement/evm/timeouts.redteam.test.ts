@@ -54,7 +54,7 @@ describe.skipIf(!ready)(`red team of the operators' own timeouts, on anvil stand
       rules: d.rules,
       beacon: d.beacon,
       expiryMarginSec: Number(anvil.expiryMargin),
-      appliesCure: anvil.appliesCure,
+      appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel,
     };
     chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 100, rebroadcastMs: 10_000, mintBatchMs: 50 });
     const restarting = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RESTART_RELAYER });

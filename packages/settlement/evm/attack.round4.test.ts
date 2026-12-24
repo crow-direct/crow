@@ -27,7 +27,7 @@ describe.skipIf(!ready)(`attack.round4: the independent review of crow#1305 (cro
     anvil = await EvmWorld.start(root, { blockTimeSec: 0.2, token: 'test-usdc' });
     const d = anvil.deployment;
     chain = new LiveChain({
-      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure },
+      deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel },
       rpcUrls: [anvil.rpcUrl], relayerKey: testActor('review-relayer').key, blockMs: 200, pollMs: 50, mintBatchMs: 50,
     });
     const estimate = chain.publicClient.estimateGas;
@@ -356,7 +356,7 @@ describe.skipIf(!ready)(`attack.round4: the independent review of crow#1305 (cro
 
   it('attack.round4.sepolia: on a 12 s chain the record keeps nothing new, and a settled deal may be deleted at once', async () => {
     const d = anvil.deployment;
-    const slow = new LiveChain({ deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure }, rpcUrls: [anvil.rpcUrl], relayerKey: testActor('review-relayer').key, blockMs: 12_000, pollMs: 50, mintBatchMs: 50 });
+    const slow = new LiveChain({ deployment: { chainId: anvil.chainId, fromBlock: Number(d.fromBlock), token: { address: d.token, ...anvil.tokenDomain, symbol: 'tUSDC', decimals: 6 }, escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin), appliesCure: anvil.appliesCure, appliesCancel: anvil.appliesCancel }, rpcUrls: [anvil.rpcUrl], relayerKey: testActor('review-relayer').key, blockMs: 12_000, pollMs: 50, mintBatchMs: 50 });
     const est = slow.publicClient.estimateGas;
     Object.assign(slow.publicClient, { estimateGas: (a: Parameters<typeof est>[0]) => est(a).catch((e: Error) => (/gas floor exceeds the gas limit/.test(e.message) ? 1_000_000n : Promise.reject(e))) });
     let finals = 0;
