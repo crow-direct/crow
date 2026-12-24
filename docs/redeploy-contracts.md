@@ -32,18 +32,18 @@ This runbook moves Crow's live test service to a new deployment of the phase-one
 
 ## Base Sepolia
 
-The next contract version deploys here and never on Ethereum Sepolia (crow-spec ADR-0070; Rafa, 2026-12-12). State, 2026-12-24: rehearsed on a local fork, not deployed. Where a step below names a value, use this table's.
+The next contract version deploys here and never on Ethereum Sepolia (crow-spec ADR-0070; Rafa, 2026-12-12). State, 2026-12-24: the contracts are deployed (step 2), and the token is in the accepted-token table (step 3.1). No operator serves them yet. Where a step below names a value, use this table's.
 
 | Step | On Base Sepolia |
 | --- | --- |
 | Every step | The chain ID is 84532. Where a step says `sepolia.json`, read `base-sepolia.json`. Where it expects five contracts or five `exact` lines, expect three. To roll back step 2, delete `base-sepolia.json` |
 | The lane | `contracts-next`. Merge it into `main` only together with the new record, or the operators refuse to start |
 | The terminal | `R=https://base-sepolia-rpc.publicnode.com D=https://base-sepolia.gateway.tenderly.co`. Do not use `https://sepolia.base.org`: it allows at most 200 blocks in one log search [measured, 2026-12-16] |
-| 0.7, test ETH | The creations cost about 0.00004 ETH at 0.006 gwei, the price on 2026-12-24 [measured]; keep 0.01 ETH. The three creations use 6,850,255 gas [measured on the fork on 2026-12-24, and the same on Base's own node], and the largest, 5,210,520, is under Base's limit of 16,777,216 for one transaction [documented, the maintainers' chain research of 2026-12-10] |
+| 0.7, test ETH | The creations cost about 0.00004 ETH at 0.006 gwei, the price on 2026-12-24 [measured]; keep 0.01 ETH. The three creations use 6,850,267 gas [measured on the network, 2026-12-24; 6,850,255 on the fork the same day], and the largest, 5,210,520, is under Base's limit of 16,777,216 for one transaction [documented, the maintainers' chain research of 2026-12-10] |
 | 0.8, the relayer | A new key: `node apps/demo-cloud/scripts/relayer.mjs --network base-sepolia --worker <name>`. Its funding lane needs about 0.02 ETH: three deal lanes are filled to 0.004 each, and the rest is gas and spare [inferred from `apps/demo-cloud/src/world.ts`] |
 | 1.2, the rehearsal | `BASE_SEPOLIA_FORK_RPC=$R pnpm exec vitest run examples/base-fork.test.ts`. It deploys with this script, checks the record, settles the four kinds of deal and asks Base's own node for the gas. It sends nothing to the network |
 | 2.2, keep the record | Skip it: there is no earlier record |
-| 2.3, deploy | The same command. The script sees chain 84532, checks Coinbase's escrow 1.1.0 and its collector by code hash, and creates three contracts: the beacon, the test token and the rules. It then waits for the block to be final on Ethereum, about 22 minutes [measured on 2026-12-12 and 2026-12-16; 17 to 18 on 2026-12-10, ADR-0070], and writes `contracts/deployments/base-sepolia.json` |
+| 2.3, deploy | The same command. The script sees chain 84532, checks Coinbase's escrow 1.1.0 and its collector by code hash, and creates three contracts: the beacon, the test token and the rules. It then waits for the block to be final on Ethereum, about 22 minutes [measured on 2026-12-12, 2026-12-16 and 2026-12-24; 17 to 18 on 2026-12-10, ADR-0070], and writes `contracts/deployments/base-sepolia.json` |
 | 2.4 | Reads "Holdback" and `0.9`. `jq '.appliesCure, .appliesCancel'` on the record prints `true` twice |
 | 3.1, the copies | `scripts/record-copies.mjs` moves one network's record to the next and does not cover a first deployment. Add the token under `"84532"` in `packages/settlement/evm/accepted-tokens.json`: the script prints it. The agents' and the site's pins are crow-direct/crow#1149 |
 | 3.2 and 3.3 | The same commands. Three contracts are checked and sent to Sourcify; Coinbase's two are not ours to verify |
