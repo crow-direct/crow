@@ -157,3 +157,5 @@ ff2ac24a42223890bebe3bb60502eeba691aa0fb:test/fork/SepoliaFork.t.sol:generic-api
 3785747c931804b776cbe26da7affacaac87f054:packages/core/src/eip712.binding.test.ts:generic-api-key:257
 3785747c931804b776cbe26da7affacaac87f054:packages/core/src/eip712.binding.test.ts:generic-api-key:259
 3785747c931804b776cbe26da7affacaac87f054:packages/core/src/eip712.binding.test.ts:generic-api-key:262
+# False positive: the public tokenStoreImplementation address of Coinbase's escrow on Base Sepolia, in the deployment record; not a secret.
+9b6b620f9bf7461c708a8085ed506f55fea24f01:contracts/deployments/base-sepolia.json:generic-api-key:70
