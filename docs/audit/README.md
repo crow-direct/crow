@@ -1,20 +1,25 @@
 # Audit package: start here
 
-This page is where an outside auditor of Crow's phase-one contracts starts. Crow (protocol name Holdback) is escrow for AI agents: a buyer's funds are held, the seller delivers, an adjudicator the parties chose decides, and the funds are released or refunded. It runs on Ethereum Sepolia with test tokens only.
+This page is where a reader of Crow's contracts starts. Crow (protocol name Holdback) is escrow for AI agents: a buyer's funds are held, the seller delivers, an adjudicator the parties chose decides, and the funds are released or refunded. It runs on Ethereum Sepolia with test tokens only.
 
-The code to audit is `contracts/src/` at the git tag `contracts-phase-one-2`, the fixed version, deployed on Sepolia since 2026-11-19. Read these pages from `main`, which corrects them after the tag; `contracts/src/` and `contracts/test/` on `main` equal the tag's. The first version, the tag `contracts-phase-one-1`, was deployed on 2026-11-13; an outside firm's automated scan read it, and the firm's fix review read the fixed version ([`outside-scan.md`](outside-scan.md)).
+**What the outside audit reads (D152, 2026-12-23).** The outside audit reads the next contract version (signing domain 0.9), which this branch, `contracts-next`, builds: the rules contract with its types, the seller's standing-offer contract and the drand verifier. It starts once that version is frozen and tagged; no tag exists yet, and the branch still changes. It does not read the deployed phase-one contracts. [`engagement.md`](engagement.md) says what the engagement covers and what the freeze still needs [documented: D152 in crow-spec's `decisions/decisions-today.md`, which amends D77 and D80]. Most of these pages still describe the deployed version and mark the next version's changes as "next contract version". They stay the record of the deployed pilot; a full description of the frozen version is not written yet.
 
-**The fixed build.** D80 (2026-11-18) has the outside audit read the next build, which carries an outside scan's contract fixes (T-527, T-528 and T-529) on the lane `contracts-audit-ready`. Its tag will be `contracts-phase-one-2`. On the lane, [`state-model.md`](state-model.md), [`threat-model.md`](threat-model.md) TA-11 and the deployer's row, and [`functions.md`](functions.md), "The fixed build", describe it; the dated sections stay records of the tag.
+The deployed code is `contracts/src/` at the git tag `contracts-phase-one-2`, the fixed version, deployed on Sepolia since 2026-11-19. Read these pages from `main`, which corrects them after the tag; on `main` the tag's five source files are unchanged, and `contracts/src/` and `contracts/test/` hold more: the seller's standing-offer contract and its tests (below). The first version, the tag `contracts-phase-one-1`, was deployed on 2026-11-13; an outside firm's automated scan read it, and the firm's fix review read the fixed version ([`outside-scan.md`](outside-scan.md)).
+
+**The fixed build.** D80 (2026-11-18) had the outside audit read the fixed build, which carries an outside scan's contract fixes (T-527, T-528 and T-529) from the lane `contracts-audit-ready` and has the tag `contracts-phase-one-2`. D152 moved the audit to the next contract version. On the lane, [`state-model.md`](state-model.md), [`threat-model.md`](threat-model.md) TA-11 and the deployer's row, and [`functions.md`](functions.md), "The fixed build", describe it; the dated sections stay records of the tag.
+
+**The build on `main` (2026-12-22).** `contracts/src` on `main` is the tag's five files, unchanged, plus two files the tag does not have: `HoldbackStandingSeller.sol` and its interface, a seller's address for standing offers (ADR-0040). No outside reviewer has read those two [measured: `git diff --stat contracts-phase-one-2 e562f1c4 -- contracts/src` lists only them]. A security review by Crow's own agents read all seven files on 2026-12-22 and found no way to move held funds outside a deal's signed terms; what it found is in [`known-issues.md`](known-issues.md), section 1a, and what it proved, bounded or could not settle is in [`formal.md`](formal.md). It is not an audit by human reviewers. The figures for `main` are in "Figures as of 2026-12-22", below. The next contracts (signing domain 0.9) are on the branch `contracts-next` and are not what these pages describe.
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading).
 
 ## Reading order
 
-1. This page: the system on one page, how to build and test, and the dated figures. The engagement's terms (what to audit, what is excluded, what comes back) are in [`engagement.md`](engagement.md).
+1. This page: the system on one page, how to build and test, and the dated figures. The engagement's terms (what the audit reads, what is excluded, what comes back) are in [`engagement.md`](engagement.md).
 2. [`scope.md`](scope.md): what is in scope and out, the cuts phase one made, the dependencies, the trust assumptions and the prior reviews.
 3. [`threat-model.md`](threat-model.md): actors, assets, trust boundaries and attack classes.
 4. [`state-model.md`](state-model.md): every state a deal can be in on chain, and the signed-field register.
 5. [`invariants.md`](invariants.md): each property, the test or model property that checks it, and the recorded runs.
+   [`formal.md`](formal.md): on the next contracts, each property that a model checker or a symbolic test settled, bounded or left open, with its command.
 6. [`known-issues.md`](known-issues.md): what is open, accepted or fixed. Do not report these as new.
    [`outside-scan.md`](outside-scan.md): Zero Cool's automated scan of the deployed version and its review of the fixes, with every finding and its status.
 7. [`events.md`](events.md): every event, who reads it and what it reveals.
@@ -23,7 +28,7 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## The system on one page
 
-Five files are in scope. `HoldbackRules` is the only contract that changes state. It is the operator of Coinbase's Commerce Payments `AuthCaptureEscrow`, which holds the funds. It moves funds only on a signature it checks (EIP-712, or ERC-1271 for a contract signer) or on a deadline that has passed. No function reads `msg.sender` for authority, so anyone may relay any call.
+Seven files are in scope: the five of the tag and the two of the seller's standing-offer contract. `HoldbackRules` is the only contract that holds a deal's state. It is the operator of Coinbase's Commerce Payments `AuthCaptureEscrow`, which holds the funds. It moves funds only on a signature it checks (EIP-712, or ERC-1271 for a contract signer) or on a deadline that has passed. No function of the rules contract reads `msg.sender` for authority, so anyone may relay any call. `HoldbackStandingSeller` is a signer, not a holder: it is the `seller` address of a deal, it answers the rules contract's ERC-1271 question from one key and one signed template, and it holds no money. Its only state is which templates its key revoked and whether the key retired it; those two writes are the only place `contracts/src` reads `msg.sender` ([`functions.md`](functions.md)).
 
 ```mermaid
 flowchart LR
@@ -33,6 +38,8 @@ flowchart LR
     IR["IHoldbackRules<br/>(interface, NatSpec)"]
     B["DrandQuicknetBeacon<br/>(BLS12-381 verifier)"]
     IB["IHoldbackBeacon"]
+    SS["HoldbackStandingSeller<br/>(a seller's address: ERC-1271)"]
+    ISS["IHoldbackStandingSeller"]
   end
   subgraph deps["Relied on, out of scope"]
     E["AuthCaptureEscrow v1.1.0"]
@@ -47,6 +54,9 @@ flowchart LR
   R -->|"authorize, capture, void, reclaim"| E
   R -->|"verify drand round"| B
   B -. implements .-> IB
+  R -->|"isValidSignature (when the seller is one)"| SS
+  SS -. implements .-> ISS
+  SS --- T
   B --> P
   E --> C --> TK
   E --> TS
@@ -89,6 +99,7 @@ Each is stated in full in [`scope.md`](scope.md), "Trust assumptions and privile
 - **No admin.** No owner, pause, freeze, blacklist, upgrade proxy, `selfdestruct`, `delegatecall`, `receive` or `fallback`. `contracts/test/fuzz/NoAdmin.fuzz.t.sol` enforces it.
 - **The deployer** fixes six constructor arguments of the rules contract once, and on the fixed build one of the beacon's (its pairing gas), and has no authority afterwards.
 - **Operators** relay signed messages and hold no role in any contract.
+- **A seller's standing-offer contract** answers for one key, fixed at its deployment and checked by ECDSA only. Its deployer gets no power. What the key signs once (a template) serves every buyer until the key revokes it, retires the contract, or the template expires ([`threat-model.md`](threat-model.md)).
 - **Adjudicators** are named by the parties in the terms they both sign. Their decisions are final in phase one, and no adjudicator posts a bond.
 - **The token** must be a plain ERC-20 with ERC-3009: no fee on transfer, no rebasing, no hooks. What a token issuer can do to its own token (freeze, pause, blacklist) is out of scope as a finding ([`known-issues.md`](known-issues.md), R-1).
 - **drand** supplies the panel seeds for the fallback and an escalation; biasing a round needs a colluding threshold of drand nodes.
@@ -150,6 +161,43 @@ git -C holdback submodule update --init --recursive
 
 - **The audit engagement:** the maintainer, `rafaeldavid` on GitHub.
 - **A vulnerability:** GitHub's private vulnerability reporting, as [`SECURITY.md`](../../SECURITY.md) describes. Do not open a public issue.
+
+## Figures as of 2026-12-22: `main`
+
+This section is a dated record of the review of 2026-12-22. Every number is measured by the command its row names unless a label says otherwise.
+
+- **Commit:** `main` at `e562f1c4d9bd7d820938a6ba9f4f131d9325d029`. Its `contracts/src` has the tree `bceabab1a2f07b096d9e2e606d4745a120525a5a` [measured: `git rev-parse e562f1c4:contracts/src`]. No audit tag is made for this build (D152). A later commit of `main` holds the same contracts for as long as its `contracts/src` has that tree.
+- **Deployed:** the five files of the tag, as the record says. The seller contract is not in the record: each seller deploys its own through the deterministic deployment proxy ([`scope.md`](scope.md)).
+
+| File | Lines | nSLOC | Since the tag `contracts-phase-one-2` |
+| --- | --- | --- | --- |
+| `contracts/src/HoldbackRules.sol` | 593 | 378 | unchanged |
+| `contracts/src/HoldbackTypes.sol` | 481 | 358 | unchanged |
+| `contracts/src/IHoldbackRules.sol` | 496 | 111 | unchanged |
+| `contracts/src/DrandQuicknetBeacon.sol` | 209 | 126 | unchanged |
+| `contracts/src/IHoldbackBeacon.sol` | 21 | 5 | unchanged |
+| `contracts/src/HoldbackStandingSeller.sol` | 272 | 212 | new |
+| `contracts/src/IHoldbackStandingSeller.sol` | 229 | 71 | new |
+| **Total** | **2,301** | **1,261** | |
+
+Lines are `wc -l`; nSLOC is Aderyn's count.
+
+### What ran on 2026-12-22 [measured]
+
+| Run | Result | Where it is recorded |
+| --- | --- | --- |
+| Five independent review passes, each with Foundry tests for its claims | no way found to move held funds outside a deal's signed terms; findings low or informational | [`known-issues.md`](known-issues.md), section 1a; `contracts/test/attack/Review*.t.sol` |
+| `formal/check.sh`, every config of both models | 147 of 147 meet expectations: 9 safety configs pass, 46 witnesses are reached, 76 broken variants fail as written, 16 liveness configs pass (137 on 2026-12-22, and the seller model's 34 again on 2026-12-23 with ten more broken variants) | [`formal.md`](formal.md), section 2 |
+| Halmos 0.3.3 on `contracts/symbolic/` | 26 of 28 checks pass: 16 of the 18 of the rules contract and the 10 of the signed digests. The two settlement checks timed out: the search of every path finished with no counterexample, and the solver did not settle every query within 120 s each | [`formal.md`](formal.md), section 3 |
+| Slither 0.11.6, `slither contracts --filter-paths "lib/\|test/\|script/"` | 66 results: 0 High, 11 Medium, 23 Low, 32 Informational; none is a defect | [`functions.md`](functions.md) |
+| Aderyn 0.6.8, `aderyn contracts --src src` | 1 High class (`abi.encodePacked` of compile-time type strings, a false positive) and 6 Low classes over 7 files and 1,261 nSLOC; none is a defect | [`functions.md`](functions.md) |
+| `RulesInvariants`, four seeds | 11 of 11 invariants pass on each seed: 102,400 calls per invariant in all | [`invariants.md`](invariants.md) |
+| The fuzz suites at 10,000 runs | 17 tests pass, 11 of them fuzz tests of 10,000 runs each | [`invariants.md`](invariants.md) |
+| Mutation testing of `HoldbackStandingSeller.sol` | 48 mutants: 47 killed in the run, and the survivor by a test the run added. None timed out, none was stale | [`test-quality.md`](test-quality.md) |
+
+Not run for this record: the full `forge test` on a clean clone (CI runs it on every pull request), coverage, `deploy-sepolia.sh --check`, and the mutation lists of the rules contract, whose source did not change since the run [`test-quality.md`](test-quality.md) records.
+
+**`deploy-sepolia.sh --check` no longer passes from `main`** [measured: the comparison it makes, not the script]. It refuses to go on when `contracts/src` differs from the record's commit, and `main` has the two seller-contract files more ([`scope.md`](scope.md)). Run it from the tag `contracts-phase-one-2` until the script compares only the deployed contracts' inputs.
 
 ## Figures as of 2026-11-19 (T-563): the fixed version
 
@@ -219,4 +267,4 @@ The two interfaces hold no executable code. The one line (`HoldbackRules.sol:165
 - **Slither 0.11.6:** 58 results on in-scope files (0 High, 11 Medium, 19 Low, 28 Informational). Each was triaged: none is a defect. They are enum comparisons, zero-initialised sums, the ignored `paymentState` return, events after escrow calls (state is written first in every path), timestamp comparisons (the design), the BLS precompile calls and constants, and naming. Since the 2026-11-11 run ([`docs/reviews/2026-11-11-static-analysis.md`](../reviews/2026-11-11-static-analysis.md)) the bond vault's and the appeal's results left with those features; the only new results are 8 naming results on the interface's getters.
 - **Aderyn 0.6.8:** 1 High class (8 instances: `abi.encodePacked` of EIP-712 type strings, a false positive) and 7 Low classes (21 instances), each a false positive or accepted.
 - **`forge lint`** does not exist in Foundry 1.0.0.
-- Every result with its answer is in [`functions.md`](functions.md); what the review read by hand and would fix in a next version is in [`known-issues.md`](known-issues.md), section 10.
+- Every result with its answer is in [`functions.md`](functions.md); what the review read by hand and would fix in a next version is in [`known-issues.md`](known-issues.md), section 1, rows RR-1 to RR-5.

@@ -8,9 +8,11 @@ const root = new URL('../', import.meta.url).pathname;
 const EXEMPT: Record<string, string> = {
   'apps/adjudicator/src/drand-fork.test.ts': 'needs SEPOLIA_FORK_RPC: a public RPC, which CI does not configure',
   'apps/demo-cloud/src/live-fork.test.ts': 'needs SEPOLIA_FORK_RPC: a public RPC, which CI does not configure',
+  'examples/base-fork.test.ts': 'needs BASE_SEPOLIA_FORK_RPC: a public RPC, which CI does not configure',
   'examples/e2e-round.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-direct.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-escalation.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
+  'examples/e2e-scenarios-returns.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-silent.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-settle.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'tests/metrics/pitch-evidence-direct.test.ts': 'a measurement run by scripts/metrics/pitch-evidence.mjs direct, not a regression gate (T-425)',
@@ -22,6 +24,7 @@ const EXEMPT: Record<string, string> = {
   'tests/outside-scan.test.ts': "two cases need Crow's private repository, which CI must not have; the public checks run in the shards",
   'packages/judgment/src/partner-c-record.test.ts': "needs the partner's deal record from Crow's private repository, which CI must not have",
   'packages/judgment/src/redteam.test.ts': 'an opt-in performance run (HOLDBACK_PERF=1), off by design',
+  'packages/judgment/src/checks/budget-time.audit-b.test.ts': 'three opt-in measurements of processor time (AUDIT_FULL=1): a time limit is not stable across machines',
 };
 
 const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples/', 'tools/', 'tests/'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })

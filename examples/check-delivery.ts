@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { preflightDelivery, referenceLookups, SAMPLE_HEAD, SAMPLE_TAIL, type JudgmentAcceptance, type JudgmentCheck, type PanelRead, type Preflight, type PreflightInput } from '@holdback/judgment';
+import { preflightDelivery, referenceLookups, SAMPLE_HEAD, SAMPLE_TAIL, filesChecks, type FilesResult, type JudgmentAcceptance, type JudgmentCheck, type PanelRead, type Preflight, type PreflightInput } from '@holdback/judgment';
 import { plain, safeJson } from '@holdback/testkit';
 
 type Mime = PreflightInput['mime'];
@@ -11,6 +11,7 @@ export interface CheckDeliveryOptions {
   file: string;
   mime?: string;
   references?: string[];
+  files?: ReadonlyMap<string, FilesResult>;
 }
 
 export interface CheckDeliveryResult {
@@ -18,6 +19,7 @@ export interface CheckDeliveryResult {
   mime: string;
   panelRead?: PanelRead;
   lines: string[];
+  needsReference: boolean;
   exitCode: 0 | 1 | 2;
 }
 
@@ -77,9 +79,9 @@ function panelReadNote(r: PanelRead): string {
   return `${sizes} ${what} This note does not change the result above.`;
 }
 
-function headline(p: Preflight, rubricEmpty: boolean): string {
+function headline(p: Preflight, rubricEmpty: boolean, unfetched: readonly string[]): string {
   if (p.refused) return `Result: reject. Intake refuses this file (${p.refused.code}: ${plain(p.refused.detail)}), so the adjudicator rejects it with no check run and the buyer is refunded.`;
-  const open = new Set(p.inconclusive);
+  const open = new Set([...p.inconclusive, ...unfetched]);
   const failed = p.deterministic.filter((o) => !o.passed && !open.has(o.checkId));
   const required = failed.filter((o) => o.required).map((o) => o.checkId);
   const optional = failed.filter((o) => !o.required).map((o) => o.checkId);
@@ -109,12 +111,15 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
     if (!refChecks.some((c) => committed(c) === hash)) throw new UsageError(`the reference file ${plain(path)} hashes to ${hash}, which no reference check in the terms commits to`);
     if (loadable.has(hash)) references.set(hash, bytes);
   }
-  const preflight = preflightDelivery({ plaintext, mime: mime as Mime, format: format as Mime, acceptance, references });
+  const preflight = preflightDelivery({ plaintext, mime: mime as Mime, format: format as Mime, acceptance, references, ...(options.files ? { files: options.files } : {}) });
 
   const open = new Set(preflight.inconclusive);
   const unloadable = refChecks.filter((c) => !loadable.has(committed(c))).map((c) => c.id);
   const missing = refChecks.filter((c) => loadable.has(committed(c)) && !references.has(committed(c))).map((c) => c.id);
-  const unknown = !preflight.refused && missing.length > 0;
+  const unfetched = options.files ? [] : filesChecks(acceptance.deterministicChecks).map((c) => c.id);
+  const refusedAnyway = preflight.deterministic.some((o) => o.required && !o.passed && !open.has(o.checkId) && !unfetched.includes(o.checkId));
+  const filesUnknown = !preflight.refused && unfetched.length > 0 && !refusedAnyway;
+  const unknown = filesUnknown || (!preflight.refused && missing.length > 0);
   const judged = acceptance.rubric.criteria.length > 0 || preflight.result === 'panel';
   const read = !preflight.refused && judged ? preflight.panelRead : undefined;
   const notes = preflight.refused
@@ -129,19 +134,21 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
         ...(read ? [panelReadNote(read)] : []),
       ];
   const lines = [
-    unknown
+    filesUnknown && missing.length === 0
+      ? `Result: not known. The check ${list(unfetched)} fetches the files this delivery lists, and this command does not go online. Run examples/pack-files.ts, which fetches them as the adjudicator will.`
+      : unknown
       ? `Result: not known. The terms name a reference file for ${list(missing)}, and the adjudicator judges only once it has that file; download it from the URI in the terms and pass it with --reference <file>.`
-      : headline(preflight, acceptance.rubric.criteria.length === 0),
+      : headline(preflight, acceptance.rubric.criteria.length === 0, unfetched),
     `File: ${plain(options.file)}, ${count(preflight.bytes)} bytes, ${preflight.plaintextSha256}, checked as ${plain(mime)} (agreed: ${plain(format)}).`,
     ...(preflight.deterministic.length ? ['Checks:'] : []),
     ...preflight.deterministic.map((o) => {
-      const state = open.has(o.checkId) ? 'OPEN' : o.passed ? 'pass' : 'FAIL';
+      const state = open.has(o.checkId) || unfetched.includes(o.checkId) ? 'OPEN' : o.passed ? 'pass' : 'FAIL';
       return `  ${state}  ${plain(o.checkId)} (${o.required ? 'required' : 'optional'})${o.detail === undefined ? '' : `: ${plain(o.detail)}`}`;
     }),
     ...notes,
     'This result holds for these exact bytes: the hash above is the plaintextSha256 your delivery will carry.',
   ];
-  return { preflight, mime, ...(read ? { panelRead: read } : {}), lines, exitCode: unknown ? 2 : preflight.result === 'reject' ? 1 : preflight.result === 'escalate' ? 2 : 0 };
+  return { preflight, mime, ...(read ? { panelRead: read } : {}), lines, needsReference: !preflight.refused && missing.length > 0, exitCode: unknown ? 2 : preflight.result === 'reject' ? 1 : preflight.result === 'escalate' ? 2 : 0 };
 }
 
 function parseArgs(argv: readonly string[]): CheckDeliveryOptions & { json: boolean } {
@@ -175,7 +182,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const options = parseArgs(process.argv.slice(2));
     const r = checkDelivery(options);
-    console.log(options.json ? safeJson({ file: options.file, mime: r.mime, ...r.preflight, ...(r.panelRead ? { panelRead: r.panelRead } : {}) }) : r.lines.join('\n'));
+    console.log(options.json ? safeJson({ file: options.file, mime: r.mime, ...r.preflight, ...(r.exitCode === 2 && r.preflight.result !== 'escalate' ? { result: 'unknown' } : {}), ...(r.panelRead ? { panelRead: r.panelRead } : {}) }) : r.lines.join('\n'));
     process.exitCode = r.exitCode;
   } catch (e) {
     console.error(e instanceof UsageError ? `check-delivery: ${e.message}\n${USAGE}` : `check-delivery: could not run (${plain(e instanceof Error ? e.name : 'error')}); this says nothing about the file`);

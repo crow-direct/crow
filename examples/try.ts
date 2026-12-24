@@ -1,10 +1,12 @@
+import { oneVoice, told } from './voice.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
+import { stateName, takeIn, theirWords, withWords, wordsIn } from './answers.ts';
 import { finality } from './finality.ts';
-import { agreedBodies, checkServedSettlement, commitmentIdOf, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf } from './verify.ts';
+import { agreedBodies, checkServedSettlement, commitmentIdOf, servedTerms, inOwnNames, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, servedDomain, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -71,22 +73,23 @@ async function until(agent: Agent, id: Hex, states: string[], timeoutMs: number)
     if (seen.every((s) => states.includes(s.escrowState))) return seen[0];
   }
   const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
-  throw new Error(`still ${seen.map((s) => s.escrowState).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}${notices.length ? `; the operators say: ${notices.join(' | ')}` : ''}`);
+  throw withWords(new Error(`still ${seen.map((s) => stateName(s.escrowState)).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`), theirWords('The operators', notices.join(' | ')));
 }
 
 class Unavailable extends Error {}
 
-async function fromSeller(url: string, init: RequestInit = {}): Promise<{ status: number; body: J }> {
+async function fromSeller(url: string, init: RequestInit = {}, route = 'card'): Promise<{ status: number; body: J }> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
-    throw new Unavailable(`${plain(url)} did not answer (${plain((e as Error).message)})`);
+    throw new Unavailable(`${plain(url)} did not answer (${plain(told(e))})`);
   }
   const body = (await res.json().catch(() => null)) as J;
-  if (res.status === 429 || res.status === 503) throw new Unavailable(`it is busy: ${plain(body?.error ?? res.status)}${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`);
-  if (!res.ok || body === null) throw new Unavailable(`${plain(url)} answered ${res.status}${body?.error ? `: ${plain(body.error)}` : ''}`);
-  return { status: res.status, body };
+  const words = theirWords(new URL(url).host, body?.error ?? body?.detail);
+  if (res.status === 429 || res.status === 503) throw withWords(new Unavailable(`it is busy (status ${res.status})${Number.isSafeInteger(body?.retryAfterSec) ? `; retry in ${body.retryAfterSec} s` : ''}`), words);
+  if (!res.ok || body === null) throw withWords(new Unavailable(`${plain(url)} answered ${res.status}${body === null ? ', and not with JSON' : ''}`), words);
+  return { status: res.status, body: takeIn(route, body) };
 }
 
 async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller: string }> {
@@ -115,21 +118,21 @@ async function askTestSeller(buyer: Agent, price: J): Promise<{ id: Hex; seller:
   if (stored.id !== `sha256:${await sha256hex(ct)}`) throw new Error('the ciphertext store answered another hash');
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
   const request = { type: 'crow-request', proposal: { uri: stored.uri, sha256: stored.id }, sealedKey: sealKeyTo(key, 'intake', card.intake.encryptionPublicKey).ciphertext, statusTokenHash: await sha256hex(new TextEncoder().encode(token)), from: 'try.mjs' };
-  await fromSeller(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
+  await fromSeller(card.intake.api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }, 'intake');
   say(`sealed proposal stored on Crow (${stored.bytes} bytes) and sent to the intake: ${OUTCOME === 'refund' ? 'asking for work that fails a check, to see a refund' : "this buyer's own terms: the price, the work and the three checks"}`);
 
   step = 'offered';
   let s: J;
   for (const end = Date.now() + 120_000; Date.now() < end; await sleep(1000)) {
-    s = (await fromSeller(`${card.intake.status}?token=${token}`)).body;
-    if (s.status === 'failed') throw new Unavailable(`it failed the request: ${plain(s.detail)}`);
+    s = (await fromSeller(`${card.intake.status}?token=${token}`, {}, 'status')).body;
+    if (s.status === 'failed') throw withWords(new Unavailable('it failed the request'), theirWords(new URL(origin).host, s.detail));
     if (s.status === 'offered' && /^0x[0-9a-f]{64}$/.test(s.commitmentId ?? '')) {
-      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names seller ${plain(s.seller)}, not the published ${seller}`);
+      if (String(s.seller).toLowerCase() !== seller) refuse(`the status names another seller, not the published ${seller}`);
       say(`${short(s.commitmentId)} offered by the test seller${s.countered ? ' as a counter-offer' : ''}`);
       return { id: s.commitmentId as Hex, seller };
     }
   }
-  throw new Unavailable(`no offer within 120 s (status ${plain(s?.status ?? 'unknown')}${s?.detail ? `: ${plain(s.detail)}` : ''})`);
+  throw withWords(new Unavailable('no offer within 120 s'), theirWords(new URL(origin).host, s?.detail));
 }
 
 async function main() {
@@ -145,7 +148,7 @@ async function main() {
     try {
       mkdirSync(OUT, { recursive: true });
     } catch (e) {
-      throw new Error(`--out cannot write to ${OUT}: ${(e as { code?: string }).code === 'ERR_ACCESS_DENIED' ? flag : (e as Error).message}`);
+      throw new Error(`--out cannot write to ${OUT}: ${(e as { code?: string }).code === 'ERR_ACCESS_DENIED' ? flag : told(e)}`);
     }
     if (permission && !permission.has('fs.write', `${OUT}/record.json`)) throw new Error(`--out cannot write to ${OUT}: ${flag}`);
   }
@@ -161,7 +164,7 @@ async function main() {
   faucetLimits = limits.sort((a, b) => a.perClient - b.perClient)[0];
   const pins = knownPins();
   const pin = pins.find((p) => same(p.domain, found.domain));
-  if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${jcs(found.domain)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+  if (!pin) throw new Refusal(`refusing to sign: the operators serve ${servedDomain(found.domain, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
   checkServedSettlement(pin, found.settlement);
   const PRICE = { token: pin.token.id, amount: PRICE_UNITS };
   symbol = pin.token.symbol;
@@ -191,12 +194,13 @@ async function main() {
     say(`buyer ${short(buyer.address)}: fresh keys, held in memory only`);
     step = 'faucet';
     const grant = await buyer.call('POST', '/v1/faucet', { address: buyer.address });
-    if (grant.clubId !== found.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${found.clubId}`);
+    if (grant.clubId !== found.clubId) throw new Error(`the faucet admitted to another club, not ${found.clubId}`);
     say(`${tusd(grant.granted.amount)}, admitted to ${found.clubId}`);
     try {
       deal = await askTestSeller(buyer, PRICE);
     } catch (e) {
       if (!(e instanceof Unavailable)) throw e;
+      if (wordsIn(e)) say(wordsIn(e)!);
       say(`the test seller is unavailable: ${e.message}. Playing both sides instead`);
     }
   }
@@ -208,11 +212,11 @@ async function main() {
     await until(buyer, deal.id, ['AcceptedByAdjudicator'], 60_000);
     say(`AcceptedByAdjudicator on every operator: the primary adjudicator ${short(primary)} takes the deal`);
     step = 'check';
-    const { id: servedId, signatures, ...served } = await buyer.readTerms(deal.id);
+    const { id: servedId, terms: served, signed, sellerSignature } = servedTerms(await buyer.readTerms(deal.id));
     terms = served;
-    if (commitmentIdOf(terms) !== deal.id || String(servedId).toLowerCase() !== deal.id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(terms)})`);
+    if (commitmentIdOf(signed) !== deal.id || String(servedId).toLowerCase() !== deal.id) refuse(`the commitment ID does not match the terms (recomputed ${commitmentIdOf(signed)})`);
     if (String(terms.seller).toLowerCase() !== deal.seller) refuse(`the seller in the terms is ${terms.seller}, not the test seller's published ${deal.seller}`);
-    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
+    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', signed, buyer.domain), signature: sellerSignature as Hex });
     if (signer.toLowerCase() !== deal.seller) refuse("the seller's signature does not recover to the seller");
     const t = terms.timing, secs = (x: string) => Date.parse(x) / 1000;
     const windows: Record<string, number> = { deliverBy: secs(t.deliverBy) - secs(terms.createdAt), judge: secs(t.judgeBy) - secs(t.deliverBy), fallback: secs(t.fallbackBy) - secs(t.judgeBy), appealWindow: Number(t.appealWindowSec), appealDecide: Number(t.appealDecideSec), rejectGrace: Number(t.rejectGraceSec) };
@@ -236,7 +240,7 @@ async function main() {
       adjudicators: { primary, fallback, appeal }, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING,
       ...(OUTCOME === 'refund' ? { cureCap: 0 } : {}),
     });
-    say(`${short(offer.id)} ${offer.state.escrowState}: 3 rows of customer_id,email for ${tusd(PRICE.amount)}, checks ${CHECKS.map((c) => c.id).join(', ')}`);
+    say(`${short(offer.id)} ${stateName(offer.state.escrowState)}: 3 rows of customer_id,email for ${tusd(PRICE.amount)}, checks ${CHECKS.map((c) => c.id).join(', ')}`);
 
     step = 'accepted';
     await until(buyer, offer.id, ['AcceptedByAdjudicator'], 60_000);
@@ -244,11 +248,11 @@ async function main() {
 
     step = 'check';
     terms = offer.terms;
-    const { id: servedId, signatures, ...served } = await buyer.readTerms(offer.id);
-    if (!same(served, terms)) refuse('the terms the operators serve are not the ones the seller sent');
+    const { id: servedId, signed, sellerSignature } = servedTerms(await buyer.readTerms(offer.id));
+    if (!same(signed, terms)) refuse('the terms the operators serve are not the ones the seller sent');
     const id = commitmentIdOf(terms);
     if (id !== offer.id || String(servedId).toLowerCase() !== id) refuse(`the commitment ID does not match the terms (recomputed ${id})`);
-    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: signatures?.seller });
+    const signer = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, buyer.domain), signature: sellerSignature as Hex });
     if (signer.toLowerCase() !== String(terms.seller).toLowerCase()) refuse("the seller's signature does not recover to the seller");
   }
   const id = commitmentIdOf(terms);
@@ -269,7 +273,7 @@ async function main() {
   const operatorFee = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
   const hold = BigInt(PRICE.amount) + fee;
   const held = await buyer.agreeAndFund(terms, hold + operatorFee);
-  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${held.escrowState} ${jcs(held.hold?.amount ?? null)}`);
+  if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${stateName(held.escrowState)} with another amount`);
   say(`Held: ${tusd(hold)} held (${units(PRICE.amount)} price + ${units(fee)} adjudication fee), operator fee ${operatorFee ? tusd(operatorFee) : 'none'}`);
 
   step = 'deliver';
@@ -279,7 +283,7 @@ async function main() {
     const { state: delivered, delivery } = await seller.deliverAndShare(terms, new TextEncoder().encode(OUTCOME === 'refund' ? BAD_CSV : CSV));
     if (!OPERATORS.some((op) => new URL(op).origin === new URL(delivery.ciphertext.uri).origin)) throw new Error(`the store answered a ciphertext URI on another host (${delivery.ciphertext.uri})`);
     storedAt = delivery.ciphertext.uri;
-    say(`${delivered.escrowState}: ${delivery.ciphertext.bytes} encrypted bytes, the key sealed to ${delivery.encryptedKeys.length - 1} adjudicators and the buyer`);
+    say(`${stateName(delivered.escrowState)}: ${delivery.ciphertext.bytes} encrypted bytes, the key sealed to ${delivery.encryptedKeys.length - 1} adjudicators and the buyer`);
   } else {
     say('the test seller delivers once every operator shows Held; waiting for the decision');
   }
@@ -351,12 +355,14 @@ async function main() {
   if (routes.length) say(`with your principal's yes, report a problem or this first deal: POST ${routes.join(' or ')} (https://crow.direct/ref/limits.txt, "Reporting a problem")`);
 }
 
+oneVoice('try.mjs');
 try {
   await main();
   process.exit(0);
 } catch (e) {
   const refused = e instanceof Refusal;
-  console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${(e as Error).message}`);
+  if (wordsIn(e)) console.error(wordsIn(e));
+  console.error(`${refused ? 'refused' : 'stopped'} at ${step}: ${told(e)}`);
   const limit = faucetLimits ? `the faucet funds at most ${faucetLimits.perClient} new addresses per client every ${faucetLimits.everySec % 60 === 0 ? `${faucetLimits.everySec / 60} min` : `${faucetLimits.everySec} s`}` : "the faucet's limits per client are in the operators' discovery, demo.faucet";
   if (!refused) console.error(`Nothing here is real money. Run it again for a fresh deal; ${limit}.`);
   process.exit(refused ? 3 : 1);

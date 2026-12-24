@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { InboxPages } from '../../examples/inbox-pages.ts';
 import { quotedWords } from '../../examples/plain.ts';
 import { latestDelivery, typedOf } from '../../examples/verify.ts';
 import { causeOf, clearsByAsking, type SellerCause } from './cause.ts';
@@ -256,7 +257,7 @@ export function declineText(bytes: Uint8Array, requestId: string): string | unde
   return quotedWords(v.sellerReason);
 }
 
-async function declined(s: Awaited<ReturnType<typeof setup>>, domain: J, requestId: string, seller: string, tokens: Map<string, { header: string; until: number }>): Promise<string | undefined> {
+export async function declined(s: Pick<Awaited<ReturnType<typeof setup>>, 'core' | 'crypto' | 'dealSecret' | 'keyFile' | 'me' | 'operators'>, domain: J, requestId: string, seller: string, tokens: Map<string, { header: string; until: number }>, pages: InboxPages): Promise<string | undefined> {
   const secret = Buffer.from(s.dealSecret, 'base64url');
   for (const api of s.operators) {
     try {
@@ -270,9 +271,9 @@ async function declined(s: Awaited<ReturnType<typeof setup>>, domain: J, request
         held = { header: s.core.readTokenHeader({ ...unsigned, signature: await s.core.signMessage(s.keyFile.privateKey, domain, unsigned) }), until };
         tokens.set(api, held);
       }
-      const res = await fetch(`${api}/v1/requests?limit=200`, { headers: { authorization: held.header }, signal: AbortSignal.timeout(20_000) });
-      const j = (await res.json().catch(() => null)) as J;
-      for (const row of Array.isArray(j?.items) ? j.items : []) {
+      const { header } = held;
+      const read = await pages.read(api, async (url) => (await fetch(url, { headers: { authorization: header }, signal: AbortSignal.timeout(20_000) })).json());
+      for (const row of read.items) {
         const r = row?.request;
         if (!r || r.type !== 'Request' || lc(r.from) !== seller || lc(r.to) !== s.me || !r.sealed) continue;
         if (lc(s.core.requestId(domain, r)) !== lc(row.id)) continue;
@@ -296,6 +297,7 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
   const skipped = new Set<string>();
   let domain: J;
   const tokens = new Map<string, { header: string; until: number }>();
+  const pages = new InboxPages();
   while (Date.now() < deadline) {
     for (const id of await listOffered(s.operators, s.vault)) {
       if (skipped.has(id)) continue;
@@ -308,7 +310,7 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
       return adoptAndShow(s, p, id, { requestId, proposedPrice: p.inbox.price }, await s.vb.served(id as `0x${string}`, { sentAt: p.inbox.sentAt }));
     }
     if (domain === undefined && p.inbox.to) domain = await s.vb.connect().then((c: J) => c.pin.domain, () => undefined);
-    const sellerReason = p.inbox.to && domain !== undefined ? await declined(s, domain, requestId, lc(p.inbox.to), tokens) : undefined;
+    const sellerReason = p.inbox.to && domain !== undefined ? await declined(s, domain, requestId, lc(p.inbox.to), tokens, pages) : undefined;
     if (sellerReason !== undefined) {
       out({ noOffer: true, refused: true, requestId, waitedSec: Math.round((Date.now() - Date.parse(p.inbox.sentAt)) / 1000), sellerReason });
       return 4;

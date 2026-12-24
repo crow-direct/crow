@@ -49,10 +49,12 @@ Each is generated in memory by its script and piped to `wrangler secret bulk`; n
 | Name | Worker | Made by |
 | --- | --- | --- |
 | `SEPOLIA_RELAYER_KEY` | holdback-op1 | `apps/demo-cloud/scripts/relayer.mjs` |
+| `BASE_SEPOLIA_RELAYER_KEY` (not set yet) | the Worker that holds the Base Sepolia world | `apps/demo-cloud/scripts/relayer.mjs --network base-sepolia` |
 | `TEST_AGENTS_SEED` | crow-test-agents; the test seller's and the test buyer's keys derive from it under their own labels | `apps/test-agents/scripts/seed.mjs` |
 | `HOLDBACK_KEY` and the generated credentials of a hosted seller (the names its `adapter.json` gives) | crow-seller-`<slug>` | `apps/hosted-sellers/scripts/secrets.ts`. It also writes the three credentials to mode-0600 files in a folder outside every repository, for Rafa to hand over |
 | The hosted seller's company API key (the name `sellerApi.auth.env` gives) | crow-seller-`<slug>` | typed by Rafa at a hidden prompt; the company holds the original |
 | `SEPOLIA_RPC_URLS` (optional) | holdback-op1 | set by hand with Wrangler, when set |
+| `RECOVERY_KEY` (set only while the service is stopped for a recovery) | holdback-op1 | `apps/demo-cloud/scripts/recover.mjs stop`; `start` deletes it. A copy sits in a mode-0600 file in the home folder of the person who ran it until then |
 
 ## Keys set by hand on the approve page
 

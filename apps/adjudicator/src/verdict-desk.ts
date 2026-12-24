@@ -6,6 +6,7 @@ import {
   ok,
   openVerdictTerms,
   parseVerdictPost,
+  readVerdictPost,
   parseVerdictReadHeader,
   problem,
   sealJudgment,
@@ -44,7 +45,7 @@ import {
   type VerdictView,
 } from '@holdback/core';
 import { ContentKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, sha256, unwrapKey, type RandomSource } from '@holdback/core/crypto';
-import { CHECK_TYPES, intake, panelPlan, runPipeline, selectPanel, validateRubric, type Intaken, type JudgeProvider, type LoadedRegistry } from '@holdback/judgment';
+import { CHECK_TYPES, intake, panelPlan, runPipeline, selectPanel, validateRubric, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry } from '@holdback/judgment';
 import { privateKeyToAccount } from 'viem/accounts';
 import { keccak256, stringToBytes, type Hex } from 'viem';
 import { checkPolicyBinding, policyHashOf, registryMarkProblem, roleNumbers, type KeptPolicies } from './policy.js';
@@ -53,12 +54,14 @@ import { namedByPosition } from './service.js';
 export const MAX_VERDICT_WORK_BYTES = 524_288;
 export const DEFAULT_VERDICT_ATTEMPTS = 10;
 export const DEFAULT_VERDICTS_AT_ONCE = 4;
+export const MAX_ANSWERS_HELD = 4;
 
 export interface VerdictRow {
   terms: VerdictTermsHashed;
   signatures: VerdictSignatures;
   acceptance: VerdictAcceptance;
   secret?: DealSecret;
+  judging?: string;
   decided: DecidedWork[];
 }
 
@@ -93,6 +96,7 @@ export interface VerdictDeskConfig {
   reserve?: PanelReserve;
   kept?: KeptPolicies;
   random?: RandomSource;
+  alive?: () => boolean;
   maxAttempts?: number;
   atOnce?: number;
 }
@@ -127,6 +131,12 @@ interface Running {
   done: Promise<void>;
 }
 
+interface Answered {
+  workSha256: string;
+  attempt: number;
+  draft: JudgmentDraft;
+}
+
 export class VerdictDesk {
   readonly address: Address;
   readonly #cfg: VerdictDeskConfig;
@@ -134,6 +144,7 @@ export class VerdictDesk {
   readonly #running = new Map<Hex32, Running>();
   readonly #unsaved = new Map<Hex32, VerdictRow>();
   readonly #problems = new Map<Hex32, string>();
+  readonly #answered = new Map<Hex32, Answered[]>();
   readonly #keysUntil = new Map<Hex32, number>();
   #starting = 0;
 
@@ -190,7 +201,7 @@ export class VerdictDesk {
   }
 
   async post(raw: unknown, admit: Admit = free): Promise<Result<VerdictReceipt, VerdictProblem>> {
-    const parsed = parseVerdictPost(raw);
+    const parsed = readVerdictPost(raw);
     if (!parsed.ok) return parsed;
     const p = parsed.value;
     if (p.terms.adjudicator.toLowerCase() !== this.address) return no('not_your_turn', `these terms name adjudicator ${p.terms.adjudicator}; this service judges as ${this.address}. Send them to the adjudicator they name`);
@@ -204,6 +215,8 @@ export class VerdictDesk {
       } catch (e) {
         return no('adjudicator_unavailable', `${this.#cfg.name} could not read its record of these terms (${errorClass(e)}); nothing was judged, send the same request again`);
       }
+      const fresh = row ? parsed : parseVerdictPost(raw);
+      if (!fresh.ok) return fresh;
       return p.work ? this.#work(id, p, p.work, row, admit) : this.#terms(id, p, row, admit);
     });
   }
@@ -252,7 +265,7 @@ export class VerdictDesk {
     if (changed) return changed;
     const { deterministicChecks: checks, rubric, sealedChecks } = t.acceptance;
     if (checks.some((c) => !CHECK_TYPES.has(c.type))) return problem('adjudicator_unavailable', `${name} does not run a check kind these terms name`);
-    if (checks.some((c) => c.type === 'reference_row_match_min') || sealedChecks) return problem('adjudicator_unavailable', `${name} runs no check in a signed verdict that needs a second file`);
+    if (checks.some((c) => c.type === 'reference_row_match_min' || c.type === 'files_present') || sealedChecks) return problem('adjudicator_unavailable', `${name} runs no check in a signed verdict that needs a second file`);
     const badRubric = validateRubric(rubric);
     if (badRubric) return problem('invalid_terms', 'the rubric cannot be scored as written');
     const seats = selectPanel({ registry, seed: id, commitmentId: id, size: policy.panelSize, minFamilies: policy.minFamilies });
@@ -297,22 +310,37 @@ export class VerdictDesk {
     if (!read.ok) return read;
     const take = await admit('work');
     if (!take.ok) return take;
-    const needsPanel = terms.value.acceptance.rubric.criteria.length > 0;
-    const held: Result<ReservedPanel, VerdictProblem> = needsPanel && this.#cfg.reserve ? await this.#cfg.reserve(this.#cfg.policy.panelSize) : ok({ provider: this.#cfg.provider, done: async () => undefined });
+    const answered = this.#answeredFor(id, message.workSha256, row.decided.length + 1);
+    const needsPanel = terms.value.acceptance.rubric.criteria.length > 0 && !answered;
+    let held: Result<ReservedPanel, VerdictProblem>;
+    try {
+      held = needsPanel && this.#cfg.reserve ? await this.#cfg.reserve(this.#cfg.policy.panelSize) : ok({ provider: this.#cfg.provider, done: async () => undefined });
+    } catch (e) {
+      held = no('adjudicator_unavailable', `${this.#cfg.name} could not check its limit on judge calls (${errorClass(e)}). No attempt was used; send the same work again`);
+    }
     if (!held.ok) {
       await take.value(false);
       return held;
     }
+    const reserved = held.value;
+    const marked: VerdictRow = row.judging === message.workSha256 ? row : { ...row, judging: message.workSha256 };
+    const from = marked === row ? row : await this.#cfg.store.put(id, marked).then(
+          () => marked,
+          () => row,
+        );
     this.#problems.delete(id);
-    const done = this.#judge(id, message, row, terms.value, read.value, held.value.provider)
+    const done = this.#judge(id, message, from, terms.value, read.value, reserved.provider)
       .catch((e) => `the judging stopped (${errorClass(e)})`)
       .then((result) =>
         this.#locked(id, async () => {
           const stopped = typeof result === 'string';
           if (stopped) this.#problems.set(id, `${result}. It used no attempt; send the same work again`);
-          else await this.#keep(id, row, result);
+          else {
+            await this.#keep(id, from, result);
+            this.#answered.delete(id);
+          }
           this.#running.delete(id);
-          await held.value.done().catch(() => undefined);
+          await reserved.done().catch(() => undefined);
           await take.value(!stopped).catch(() => undefined);
         }),
       );
@@ -320,10 +348,20 @@ export class VerdictDesk {
     return ok({ termsId: id, state: 'judging', acceptance: row.acceptance });
   }
 
+  #answeredFor(id: Hex32, workSha256: string, attempt: number): JudgmentDraft | undefined {
+    return this.#answered.get(id)?.find((a) => a.workSha256 === workSha256 && a.attempt === attempt)?.draft;
+  }
+
+  #retired(): boolean {
+    return this.#cfg.alive?.() === false;
+  }
+
   async #keep(id: Hex32, judgedFrom: VerdictRow, decided: DecidedWork): Promise<void> {
+    if (this.#retired()) return;
     const row = (await this.#row(id).catch(() => undefined)) ?? judgedFrom;
-    if (row.decided.length !== judgedFrom.decided.length) return;
-    const next: VerdictRow = { ...row, decided: [...row.decided, decided] };
+    if (this.#retired() || row.decided.length !== judgedFrom.decided.length) return;
+    const { judging: _judged, ...rest } = row; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const next: VerdictRow = { ...rest, decided: [...row.decided, decided] };
     if (this.#ended(next)) {
       delete next.secret;
       this.#keysUntil.delete(id);
@@ -360,22 +398,27 @@ export class VerdictDesk {
     const seed = verdictSeedOf(verdictSeedBase(seedSecret, id), attempts, attempt);
     const plan = panelPlan({ registry, seed, commitmentId: workId, size: policy.panelSize, minFamilies: policy.minFamilies, criteria: acceptance.rubric.criteria });
     if (!plan.ok) return 'the panel could not be seated';
-    const run = await runPipeline({
-      intake: read,
-      acceptance,
-      deliverable: { description: terms.deliverable.description, format: terms.deliverable.format },
-      policy: { ...roleNumbers(policy, false), minFamilies: policy.minFamilies, rationaleMaxChars: policy.rationaleMaxChars, acceptSupermajority: policy.acceptSupermajority, rejectSupermajority: policy.rejectSupermajority },
-      seats: plan.value.seats,
-      registry: plan.value.registry,
-      provider,
-      versions: bound.value.versions,
-      nonces: plan.value.nonces,
-      criteriaFor: plan.value.criteriaFor,
-      sampleSeed: plan.value.sampleSeed,
-      template: 'first-instance',
-    });
+    const answered = this.#answeredFor(id, work.workSha256, attempt);
+    const run = answered
+      ? ok(answered)
+      : await runPipeline({
+          intake: read,
+          acceptance,
+          deliverable: { description: terms.deliverable.description, format: terms.deliverable.format },
+          policy: { ...roleNumbers(policy, false), minFamilies: policy.minFamilies, rationaleMaxChars: policy.rationaleMaxChars, acceptSupermajority: policy.acceptSupermajority, rejectSupermajority: policy.rejectSupermajority },
+          seats: plan.value.seats,
+          registry: plan.value.registry,
+          provider,
+          versions: bound.value.versions,
+          nonces: plan.value.nonces,
+          criteriaFor: plan.value.criteriaFor,
+          sampleSeed: plan.value.sampleSeed,
+          template: 'first-instance',
+        });
     if (!run.ok) return 'the checks could not run on these terms';
     const draft = run.value;
+    const others = (this.#answered.get(id) ?? []).filter((a) => a.attempt === attempt && a.workSha256 !== work.workSha256);
+    this.#answered.set(id, [...others.slice(-(MAX_ANSWERS_HELD - 1)), { workSha256: work.workSha256, attempt, draft }]);
     const { weightedScore, ...aggregate } = draft.aggregate;
     const decidedAt = wholeSecond(this.#cfg.now());
     const { intake: taken, deterministic, screen, panel, aggregate: result, notes } = await sealJudgment(
@@ -423,8 +466,9 @@ export class VerdictDesk {
       return no('adjudicator_unavailable', `${this.#cfg.name} could not read its records (${errorClass(e)}); ask again`);
     }
     if (!party(row)) return no('not_found', 'this service holds no verdict terms with this ID for this reader');
-    const stopped = this.#problems.get(termsId);
     const judging = this.#running.has(termsId);
+    const lost = row.judging !== undefined && !judging ? `the last piece of work was not judged to the end: the service stopped while it judged. It used no attempt; ${this.#ended(row) ? 'these terms take no more work' : 'send the same work again'}` : undefined;
+    const stopped = this.#problems.get(termsId) ?? lost;
     return ok({
       termsId,
       state: judging ? 'judging' : this.#ended(row) ? 'ended' : 'waiting_for_work',
@@ -446,6 +490,7 @@ export class VerdictDesk {
         const { secret: _erased, ...rest } = row; // eslint-disable-line @typescript-eslint/no-unused-vars
         await this.#cfg.store.put(termsId, rest);
         this.#problems.delete(termsId);
+        this.#answered.delete(termsId);
         this.#keysUntil.delete(termsId);
         erased++;
       });

@@ -1,7 +1,8 @@
 import { getAddress, verifyMessage, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { createSellerAdapter, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
+import { createSellerAdapter, RECORD_LIMIT_BYTES, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
 import { checkBundle, type HostedSeller } from '../../hosted-sellers/src/bundle.ts';
+import { told } from '../../../examples/voice.ts';
 import { journalStore, TEST_CHAINS, type DurableObjectState } from '../../hosted-sellers/src/worker.ts';
 
 export { TEST_CHAINS };
@@ -104,6 +105,7 @@ export class OwnSellerObject {
         },
         loadJournal: () => store.load(),
         saveJournal: (journal) => store.save(journal),
+        maxRecordBytes: RECORD_LIMIT_BYTES,
       });
       if (!TEST_CHAINS.includes(core.chainId)) {
         await core.close();
@@ -115,9 +117,9 @@ export class OwnSellerObject {
       return core;
     })().catch((e: Error) => {
       this.core = undefined;
-      this.failure = e.message;
+      this.failure = told(e);
       this.retryAt = Date.now() + RETRY_MS;
-      console.log(`The seller did not start: ${e.message}`);
+      console.log(`The seller did not start: ${this.failure}`);
       throw e;
     });
     return this.core;
@@ -230,7 +232,7 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
     }
     await this.state.storage.put({ [key]: taken + 1 });
     const response = await core.handle(request, '/quote');
-    if (response.status !== 200) await this.state.storage.put({ [key]: Math.max(((await this.state.storage.get<number>(key)) ?? 1) - 1, 0) });
+    if (response.status !== 200 || response.headers.get('idempotent-replayed') === 'true') await this.state.storage.put({ [key]: Math.max(((await this.state.storage.get<number>(key)) ?? 1) - 1, 0) });
     return response;
   }
 

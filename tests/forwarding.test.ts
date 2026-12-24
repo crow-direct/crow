@@ -27,6 +27,31 @@ describe('the site Worker (crow-site)', () => {
     expect(await typeOf('/og.png', 'image/png')).toBe('image/png');
     expect(await typeOf('/llms.txt', 'text/plain; charset=utf-8')).toBe('text/plain; charset=utf-8');
   });
+  it('answers a request for part of a video with that part, and leaves other files whole', async () => {
+    const bytes = Uint8Array.from({ length: 10 }, (_, i) => i);
+    const served = (type: string) => ({ ASSETS: { fetch: async () => new Response(bytes, { status: 200, headers: { 'content-type': type, 'content-length': '10' } }) } });
+    const ask = (range: string | null, type = 'video/mp4', method = 'GET') => (site as Fetcher).fetch(new Request('https://crow.direct/og.mp4', { method, headers: range === null ? {} : { range } }), served(type));
+    const part = async (r: Response) => [...new Uint8Array(await r.arrayBuffer())];
+
+    const whole = await ask(null);
+    expect([whole.status, whole.headers.get('accept-ranges'), await part(whole)]).toEqual([200, 'bytes', [...bytes]]);
+    const first = await ask('bytes=0-1');
+    expect([first.status, first.headers.get('content-range'), first.headers.get('content-length'), await part(first)]).toEqual([206, 'bytes 0-1/10', '2', [0, 1]]);
+    expect(first.headers.get('content-type')).toBe('video/mp4');
+    const rest = await ask('bytes=7-');
+    expect([rest.status, rest.headers.get('content-range'), await part(rest)]).toEqual([206, 'bytes 7-9/10', [7, 8, 9]]);
+    const tail = await ask('bytes=-3');
+    expect([tail.status, tail.headers.get('content-range'), await part(tail)]).toEqual([206, 'bytes 7-9/10', [7, 8, 9]]);
+    const long = await ask('bytes=4-99');
+    expect([long.status, long.headers.get('content-range'), await part(long)]).toEqual([206, 'bytes 4-9/10', [4, 5, 6, 7, 8, 9]]);
+    const past = await ask('bytes=10-12');
+    expect([past.status, past.headers.get('content-range')]).toEqual([416, 'bytes */10']);
+    expect((await ask('bytes=-0')).status).toBe(416);
+    for (const odd of ['bytes=5-2', 'bytes=-', 'items=0-1', 'bytes=0-1,4-5']) expect([(await ask(odd)).status, odd]).toEqual([200, odd]);
+    const picture = await ask('bytes=0-1', 'image/jpeg');
+    expect([picture.status, picture.headers.get('content-range'), (await part(picture)).length]).toEqual([200, null, 10]);
+  });
+
   it('answers escrow.stream and www.escrow.stream with a 301 to the same path and query on crow.direct', async () => {
     const env = assets();
     for (const [from, to] of [

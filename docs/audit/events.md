@@ -1,10 +1,10 @@
 # Events
 
-This page lists every event the phase-one rules contract emits; the beacon emits none. For each event it gives the fields, the functions that emit it, who reads it, what a reader lacks and what it reveals in public. Rafa's rule is that events are never removed, with one exception: a feature he cut takes its events with it (ADR-0031 §10). Each gap below is a requirement for the settlement spec (T-245), not a change made here.
+This page lists every event the contracts in `contracts/src` emit: the 15 of the phase-one rules contract and, on `main`, the 2 of the standing seller's contract. The beacon emits none. For each event it gives the fields, the functions that emit it, who reads it, what a reader lacks and what it reveals in public. Rafa's rule is that events are never removed, with one exception: a feature he cut takes its events with it (ADR-0031 §10). Each gap below is a requirement for the settlement spec (T-245), not a change made here.
 
 Not in phase one (and SimChain no longer emits the appeal and bond events either; crow-spec ADR-0072, D133): the vault's `BondDeposited`, `BondWithdrawn`, `BondEncumbered`, `BondReleased`, `AppealBondHeld`, `AppealBondPaid` and `BondSlashed`; the appeal events `AppealFiled` and `AppealClosed`; and `Paid`, the event for a third-party payout. One event is new: `SettlementAddresses` (ADR-0033). The 14 kept events keep their signatures, and `Defaulted.from` carries the `Stage` enum, which lost `Expired`. `Expired` was the last value (8), so values 0 to 7 mean the same stage on both deployments, and 8 no longer occurs [measured: T-499 compared the enums at the tag and in `contracts/test/differential/old/`, 2026-11-17]. Since 2026-11-13 the phase-one contracts are the ones deployed on Sepolia (`contracts/deployments/sepolia.json`); the 2026-11-04 contracts (domain 0.7) still emit the old set for the deals opened on them.
 
-Labels: **measured** (read from the named file at the frozen commit, or produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading), **unknown** (not in this repository). The frozen commit is the annotated tag `contracts-phase-one-1`, whose `contracts/src` equals the deployment record's `commit` ([`scope.md`](scope.md)). Contract code is cited by function name in `HoldbackRules.sol` at that commit. The event list comes from `git grep -n "event " contracts-phase-one-1 -- contracts/src`: the 15 events in the table below, all declared in `IHoldbackRules.sol`, and none in the beacon [measured at the tag, 2026-11-13].
+Labels: **measured** (read from the named file at the frozen commit, or produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading), **unknown** (not in this repository). The frozen commit is the annotated tag `contracts-phase-one-1`, whose `contracts/src` equals the deployment record's `commit` ([`scope.md`](scope.md)). Contract code is cited by function name in `HoldbackRules.sol` at that commit. The event list comes from `git grep -n "event " contracts-phase-one-1 -- contracts/src`: the 15 events in the table below, all declared in `IHoldbackRules.sol`, and none in the beacon [measured at the tag, 2026-11-13]. On `main` at `e562f1c4` the list is 17: `git grep -n "^    event " e562f1c4 -- contracts/src` finds the same 15 names in `IHoldbackRules.sol`, a file `main` has not changed since the fixed build (the tag `contracts-phase-one-2`), and 2 in `IHoldbackStandingSeller.sol`, a file the tags do not have [measured, 2026-12-22]. `S:` is a line of `HoldbackStandingSeller.sol` at `e562f1c4`.
 
 ## Who reads the events
 
@@ -16,10 +16,11 @@ Labels: **measured** (read from the named file at the frozen commit, or produced
 | Bond state for the API | None: phase one has no bond vault. The adapter reports each adjudicator's pool with no bond | `evm-settlement.ts` [measured] |
 | The end-to-end driver (`examples/e2e-chain.ts`) | Every log of a scenario's transactions, decoded against all ABIs, compared by the `examples/e2e-scenarios*.ts` checks | `e2e-chain.ts` [measured] |
 | The signed record | The operators' hash-chained settlement log and signed receipts are built from the adapter's settlement events, so an event the adapter does not map is not in the record | `docs/architecture.md`, "Events, receipts, audit" [documented]; the consequence [inferred] |
+| Readers of a seller contract's state (on `main`) | Not its two events. The operators ask the seller contract's `isValidSignature`, whose answer already follows `revoked` and `retired`; the seller's reference tells a seller to confirm a revocation by calling the getter `revoked(bytes32)` | `docs/neutrality.md`, residual 13, and `site/ref/standing.txt`, "Revoke" [documented]. `git grep -n -w -e Revoked -e Retired e562f1c4 -- apps packages examples site ':!*.test.ts'` prints nothing, so no code there reads either event [measured, 2026-12-22] |
 | Crow Control | Not in this repository | [unknown] |
 | Auditors | Any log, from any node. Bond backers are not in phase one (ADR-0014) | [inferred] |
 
-No other code in `apps/`, `packages/`, `examples/` or `site/` reads chain logs: `git grep -ln "getLogs\|eth_getLogs\|decodeEventLog\|parseEventLogs"` over those paths, tests and `dist` excluded, finds only `evm-settlement.ts`, `sync.ts` and `e2e-chain.ts` [measured on the lane, 2026-11-12].
+No other code in `apps/`, `packages/`, `examples/` or `site/` reads chain logs: `git grep -ln "getLogs\|eth_getLogs\|decodeEventLog\|parseEventLogs"` over those paths, tests and `dist` excluded, finds only `evm-settlement.ts`, `sync.ts` and `e2e-chain.ts` [measured on the lane, 2026-11-12]. On `main` at `e562f1c4` the same search finds nine more files: six release and check scripts under `apps/demo-cloud/scripts/`, `owner.ts` and `vault-buy.mjs.txt` under `apps/test-ramp/src/`, and `examples/evidence.ts` [measured, 2026-12-22]. This page has not read what those nine consume; none names `Revoked` or `Retired`.
 
 ## The rules contract's events
 
@@ -51,6 +52,40 @@ An unfunded offer's expiry has no event. The operators record `offer.expired` by
 
 CPP's `AuthCaptureEscrow` emits its own events in the same transactions (`PaymentAuthorized`, `PaymentCaptured`, `PaymentVoided`, `PaymentReclaimed`, `PaymentRefunded`, `PaymentCharged`, `TokenStoreCreated`), keyed by the `PaymentInfo` hash, not the commitment ID [measured: `contracts/lib/commerce-payments/src/AuthCaptureEscrow.sol:78-105` at `6b0a5ef`]. CPP is out of scope; the adapter maps none of them.
 
+## The seller contract's events
+
+New on `main`: the tags do not have this contract ([`scope.md`](scope.md), "The standing seller"). Each seller contract emits these two events from its own address, one contract per seller key. Neither carries a commitment ID, so the sync's filter by deal does not reach them. The first indexed field of `Revoked` is a template's hash, not a deal.
+
+| Event | Fields | Emitted by | Adapter maps it to | What it reveals in public |
+| --- | --- | --- | --- | --- |
+| `Revoked` | `templateHash` *(i)* | `revoke`, the first time for that hash; a repeat emits nothing (`S:100-106`). The caller is the key's address, or anyone who carries the key's signature of `Revoke(bytes32 templateHash)` under the seller contract's domain | nothing: the adapter reads the rules contract's logs only | That the seller behind this contract withdrew one template, and when. The hash alone: the event carries no term of the template |
+| `Retired` | none | `retire`, the first time; a repeat emits nothing (`S:109-115`). The caller is the key's address, or anyone who carries the key's signature of `Retire()` under the same domain | nothing | That the seller ended every template of this contract for good, and when |
+
+[measured: `IHoldbackStandingSeller.sol:163-167`; `contracts/test/unit/StandingSeller.t.sol`, `test_revoke_byKey_direct`, `test_revoke_relayedWithKeySignature_onceOnly` and `test_retire_byKey_relayed_andRefusedForOthers`, read and not run.]
+
+**What an indexer may conclude from `Revoked(templateHash)` at a seller contract:**
+
+- From that transaction on, the contract answers no to every take of the template with that hash, at any rules deployment, so no new take of it funds (`S:85`).
+
+It may not conclude:
+
+- that a take funded earlier changed. Its standing delivery is still approved, and it settles by its terms (`test_revokedTemplate_noNewTake_fundedDealStillDelivers`);
+- that a template with that hash was ever signed or offered. `revoke` takes any 32 bytes the key names (`S:100-106`);
+- that the seller stopped selling the same work. A template that differs in one field has another hash, and the key can still sign an offer for one buyer (`contracts/test/attack/StandingSeller.t.sol`, `test_attack_revokedTemplateVariant`);
+- who sent it. Any account relays the key's signature, and a call from the key's address needs none ([`known-issues.md`](known-issues.md), STD-4);
+- that a template with no `Revoked` is live. A template ends at its own `expiresAt` with no event, and the retirement ends it too. A revocation sent before the contract has code writes nothing and emits nothing, although its transaction succeeds [documented: `site/ref/standing.txt`, "Revoke"].
+
+**What an indexer may conclude from `Retired()` at a seller contract:**
+
+- From that transaction on, the contract answers no to every take of every template, and nothing sets the flag back (`S:85`, `S:109-115`; `test_attack_leakedKeyAfterRetire`).
+
+It may not conclude:
+
+- that the address stopped signing. The key path still approves whatever the key signs, an offer for one buyer included, and funded takes still get their standing delivery and settle (`test_retire_fundedDealsStillSettle`, `test_attack_leakedKeyAfterRetire`);
+- that the key leaked. The seller's reference tells a seller to retire after a leak [documented: `site/ref/standing.txt`, "Revoke"], so the event is a reason to look, not proof [inferred].
+
+**What has no event on a seller contract** [measured: `S:69-95`]: its deployment, a take, a standing delivery and a template's expiry. `isValidSignature` is a view and logs nothing. A take shows only in the rules contract's events, as a deal whose `JobCreated.provider` is the seller contract; its standing delivery shows as an ordinary `JobSubmitted`.
+
 ## Gaps, as requirements for the settlement spec (T-245)
 
 Each is a reader's gap, not a fault in the contracts [inferred unless marked]. A fix adds a field or a new event; it never removes or renames one. The 0.7 contracts' gaps E-1, E-2 and E-8 described the vault's events; they are not in phase one.
@@ -66,7 +101,9 @@ Each is a reader's gap, not a fault in the contracts [inferred unless marked]. A
 | E-10 | Two ERC-8183-shaped names are not in the draft, and two draft events are never emitted (I-10) | ERC-8183 indexers | Settle the names against the final EIP text before an indexer relies on them |
 | E-11 | `PaymentReleased.provider` and `Refunded.client` name the parties, not the addresses that received tokens | Indexers, accounting | The spec says a reader takes the receiving address from `SettlementAddresses` or the token's `Transfer` log (ADR-0033 §2) |
 | E-12 | A late-work settlement has no event of its own. A reader recognises it as `MutuallySettled(keyReleased = true)` and `KeyReleased` path 2 on a deal with no `JobSubmitted`. In the next contracts a deal that had a cure has a `JobSubmitted` for the returned delivery, and `MutuallySettled` names no delivery, so the reader takes the delivery from the settlement's calldata | Readers of the record | The spec defines the pattern; no event gains a field |
+| E-13 | No event marks a deal as a take of a standing offer, or names its template. A reader recognises a take by the code at `JobCreated.provider`, and finds the template in the seller-signature argument of the funding call's calldata (new on `main`) | Indexers that read logs alone; readers of the record | The spec says how the record shows a take and its template's hash |
+| E-14 | `Revoked` and `Retired` come from a seller contract, not the rules contract, and the adapter maps neither. So neither is in the operators' settlement log or receipts (new on `main`) | Readers of the record; a buyer's client that caches a card | The spec says whether the record carries a revocation and a retirement, and from which address a reader takes them |
 
 ## What the events reveal together
 
-The events publish the deal's skeleton: the parties' addresses and the two money addresses, the primary, the held total, the outcome, and each payout and fee. That is the public skeleton of residual 9, and anyone needs it to trigger timeouts [documented: `docs/neutrality.md`]. The deliverable, the terms' body and the judgment travel as hashes or ciphertext. `KeyReleased` puts the buyer's sealed key on chain; its safety rests on the buyer's key and the sealing scheme [inferred]. At the `private` and `judgment` levels the parties sign with per-deal keys, so the indexed signing addresses are per-deal, and funding can still link them (residual 11) [documented: ADR-0024; `docs/neutrality.md`].
+The events publish the deal's skeleton: the parties' addresses and the two money addresses, the primary, the held total, the outcome, and each payout and fee. That is the public skeleton of residual 9, and anyone needs it to trigger timeouts [documented: `docs/neutrality.md`]. The deliverable, the terms' body and the judgment travel as hashes or ciphertext. On `main`, a take's funding call carries the whole template and the key's signature of it in its calldata, as hashes, addresses, amounts and offsets (`S:81-82`), so anyone who reads that call can take the same template until it ends [inferred: by design, a standing offer is a public deal]. `Revoked` and `Retired` add only when a seller withdrew a template or ended them all. `KeyReleased` puts the buyer's sealed key on chain; its safety rests on the buyer's key and the sealing scheme [inferred]. At the `private` and `judgment` levels the parties sign with per-deal keys, so the indexed signing addresses are per-deal, and funding can still link them (residual 11) [documented: ADR-0024; `docs/neutrality.md`].

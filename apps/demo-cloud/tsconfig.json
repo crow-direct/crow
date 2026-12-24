@@ -5,6 +5,7 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     { "path": "../../packages/core" },
+    { "path": "../../packages/judgment" },
     { "path": "../../packages/settlement" },
     { "path": "../operator" },
     { "path": "../adjudicator" }

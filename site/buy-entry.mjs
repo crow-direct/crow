@@ -1,3 +1,6 @@
+import { oneVoice } from '../examples/voice.ts';
+
+oneVoice('buy.mjs');
 const SUBCOMMANDS = { pay: 'pay-from-wallet', record: 'deal-record' };
 const word = process.argv[2];
 const entry = Object.hasOwn(SUBCOMMANDS, word) ? SUBCOMMANDS[word] : 'buy-with-signer';

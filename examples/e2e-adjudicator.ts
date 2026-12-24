@@ -162,7 +162,7 @@ export class RoundAdjudicator {
     const m = {
       type: 'Decision', commitmentId: id, attempt: posted.attempt, deliveryHash: posted.deliveryHash, adjudicator: this.address, role: 'primary', outcome, seed: this.seedOf(r, id),
       policyHash: a.policyHash, registryHash: a.registryHash, judgmentRecordHash: jcsHash({ commitmentId: id, adjudicator: this.address, outcome, by: 'script (T-216 round 1): no judge ran' }),
-      ...(keyForBuyer ? { keyForBuyer } : {}), nonce: keccak256(concat([id, stringToHex('holdback/e2e/decision')])), expiresAt: terms.timing.judgeBy,
+      ...(keyForBuyer ? { keyForBuyer } : {}), nonce: keccak256(concat([id, stringToHex('holdback/e2e/decision')])), expiresAt: new Date(Date.parse(terms.timing.judgeBy)).toISOString().replace('.000Z', 'Z'),
     };
     const signature = await this.agent.account.signTypedData(adjudicatorTyped(m, this.agent.domain));
     await this.agent.call('POST', `/v1/commitments/${id}/decisions`, { ...m, signature });

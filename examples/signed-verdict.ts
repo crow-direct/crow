@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { asReceived, PROBLEMS, problemType, takeIn, theirWords, withWords } from './answers.ts';
 import {
-  parseVerdictReceipt,
-  parseVerdictView,
+  readVerdictReceipt,
+  readVerdictView,
   sealVerdictTerms,
   sealVerdictWork,
   signVerdictRead,
@@ -60,21 +61,21 @@ export class Refused extends Error {
   readonly status: number;
   readonly type: string;
 
-  constructor(status: number, type: string, detail: string) {
-    super(detail);
+  constructor(status: number, type: string) {
+    super(Object.hasOwn(PROBLEMS, type) ? PROBLEMS[type]! : 'the service gave no reason this tool knows');
     this.status = status;
     this.type = type;
   }
 }
 
-async function json(r: Response): Promise<unknown> {
+async function json(r: Response, route: string): Promise<unknown> {
   const body = (await r.json().catch(() => ({}))) as { type?: unknown; detail?: unknown };
-  if (!r.ok) throw new Refused(r.status, String(body.type ?? 'unknown').slice(0, 60), String(body.detail ?? 'no reason given').slice(0, 600));
-  return body;
+  if (!r.ok) throw withWords(new Refused(r.status, problemType(body) ?? 'unknown type'), theirWords('The service', body.detail));
+  return takeIn(route, body);
 }
 
 export async function judgeOf(send: Send): Promise<{ judge: Judge; now: number } | null> {
-  const d = (await json(await send('/.well-known/holdback.json'))) as { signedVerdicts?: Judge; settlementTime: string };
+  const d = (await json(await send('/.well-known/holdback.json'), 'GET /.well-known/holdback.json')) as { signedVerdicts?: Judge; settlementTime: string };
   return d.signedVerdicts ? { judge: d.signedVerdicts, now: Date.parse(d.settlementTime) } : null;
 }
 
@@ -110,14 +111,14 @@ export async function postWork(send: Send, seller: Side, terms: VerdictTerms, ac
 }
 
 async function send1(send: Send, body: VerdictPost): Promise<VerdictReceipt> {
-  const r = parseVerdictReceipt(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) })));
+  const r = readVerdictReceipt(asReceived(await json(await send('/v1/verdicts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify(body) }), 'POST /v1/verdicts')));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }
 
 export async function readVerdicts(send: Send, side: Side, termsId: Hex32, now: number): Promise<VerdictView> {
   const token = await signVerdictRead(side.key, { viewer: side.address, termsId, expiresAt: wholeSecond(now + 600_000) });
-  const r = parseVerdictView(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } })));
+  const r = readVerdictView(asReceived(await json(await send(`/v1/verdicts/${termsId}`, { headers: { authorization: verdictReadHeader(token) } }), 'GET /v1/verdicts/{termsId}')));
   if (!r.ok) throw new Error(`the service's answer does not fit its schema: ${r.error.detail}`);
   return r.value;
 }
@@ -157,7 +158,7 @@ export function judgeLists(dir = new URL('../config/', import.meta.url.includes(
   });
 }
 
-export { checkDraw, OUTSIDE_FACTS_ADVICE, outsideFacts } from '@holdback/judgment';
-export { parseSignedVerdict, verdictOutcomeOf, verdictTermsId, verifySignedVerdict } from '@holdback/core';
+export { anchorIndex, checkDraw, judgedText, LINE_BREAK, OUTSIDE_FACTS_ADVICE, outsideFacts, preflightDelivery, validateRubric } from '@holdback/judgment';
+export { canonicalKeccak, parseVerdictTerms, readSignedVerdict, readVerdictTerms, seedOpensCommitment, verdictAcceptanceId, verdictOutcomeOf, verdictRecordHash, verdictTermsId, verdictWorkId, verifySignedVerdict, verifyVerdict, verifyVerdictAcceptance, verifyVerdictTerms, verifyVerdictWork } from '@holdback/core';
 export { sha256 } from '@holdback/core/crypto';
 export type { AcceptanceSpec, SignedVerdictFile, VerdictTerms } from '@holdback/core';

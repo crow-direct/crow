@@ -52,7 +52,7 @@ describe('signature_valid: every committed vector', () => {
 describe('signature_valid: registry', () => {
   it('is in the closed registry, so an adjudicator lists it in checkKinds', () => {
     expect(CHECK_TYPES.has('signature_valid')).toBe(true);
-    expect(CHECK_TYPES.size).toBe(13);
+    expect(CHECK_TYPES.size).toBe(14);
   });
 });
 
@@ -293,6 +293,19 @@ describe('signature_valid: fresh keys signed in Node', () => {
     expect(run(check, delivery, new StepBudget(enough)).outcomes[0]!.passed).toBe(true);
     const short = run(check, delivery, new StepBudget(enough - 1000));
     expect(short.inconclusive).toEqual(['sig']);
+  });
+
+  it.each(['utf8', 'base64'] as const)('a signed text that repeats a key fails under jsonEquals, though its last reading equals the object (%s)', (encoding) => {
+    const priv = ed25519.utils.randomPrivateKey();
+    const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(ed25519.getPublicKey(priv))]);
+    const check: Check = { ...makeCheck('ed25519', spki, 'raw'), message: { pointer: '/msg', encoding, jsonEquals: '/claim' } };
+    const delivery = (text: string) => {
+      const bytes = new TextEncoder().encode(text);
+      return JSON.stringify({ key: b64(spki), msg: encoding === 'utf8' ? text : b64(bytes), sig: b64(ed25519.sign(bytes, priv)), claim: { ok: true } });
+    };
+    expect(one(check, delivery('{"ok":true}'))).toMatchObject({ passed: true });
+    expect(one(check, delivery('{"ok":false,"ok":true}'))).toMatchObject({ passed: false, detail: 'message: the signed message repeats a key, so it has more than one reading' });
+    expect(one(check, delivery('{"ok":true'))).toMatchObject({ passed: false, detail: 'message: not JSON' });
   });
 
   it('evaluateChecks and runChecks agree', () => {

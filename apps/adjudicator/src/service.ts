@@ -28,7 +28,7 @@ import {
   type Address,
   type DealKey,
   type DealSecret,
-  type Decision,
+  type Decision, type DeterministicCheck,
   type DecisionOutcome,
   type EncryptedKey,
   type Hex32,
@@ -42,13 +42,14 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { buyerKeyProblem, sealForBuyer, CONTENT_KEY_BYTES, ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, systemRandom, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, referenceLookups, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, FILES_TIME, filesChecks, filesProblem, filesWindowSec, FilesFetch, type FilesResult, intake, loadReferences, panelPlan, referenceLookups, runPipeline, stageOne, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
 import { holdUntil } from './hold.js';
 import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
 import { panelSeed, roundFor } from './randomness.js';
+import { FileLane, missIsFinal, type FetchStarts, type FilesState } from './file-lane.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
 export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
@@ -59,6 +60,7 @@ export interface AppealLimits {
 
 export const DEFAULT_STORE_READ_TIMEOUT_MS = 10_000;
 export const DEFAULT_CURE_MARGIN_SEC = 60;
+export const LOST_KEY = 'lost the key';
 export const STORE_READ_RETIRE_LIMITS = 30;
 export const PASS_WAIT_LIMITS = 2;
 const fastReadMs = (limit: number) => Math.min(1_000, limit / 10);
@@ -89,6 +91,15 @@ export interface AdjudicatorConfig {
   domain: HoldbackDomain;
   provider: JudgeProvider;
   settlement: AdjudicatorSettlement;
+  files?: {
+    sellers: readonly Address[];
+    maxOpenPerSeller?: number;
+    readTimeoutMs?: number;
+    bytesPerSec?: number;
+    pieceMs?: number;
+    starts?: FetchStarts;
+    background?: (work: Promise<void>) => void;
+  };
   affiliations?: string[];
   offerGate?: (c: DecisionTask['commitment']) => Promise<Problem | null>;
   acceptLimit?: {
@@ -104,6 +115,7 @@ export interface AdjudicatorConfig {
   judgedStore?: JudgedStore;
   random?: RandomSource;
   dealKeys?: DealKeyStore;
+  lastRestore?: () => Timestamp | undefined;
 }
 
 export interface DealKeyStore {
@@ -149,9 +161,9 @@ export interface RunReport {
   unavailable: Array<{ step: 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
-export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash' | 'buyer_key' | 'check';
+export type Defect = 'envelope' | 'ciphertext_missing' | 'file_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash' | 'buyer_key' | 'check';
 
-export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found' | 'buyer_key_mismatch' | 'required_check_failed'; detail: string; intake?: Judgment['intake'] };
+export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found' | 'file_piece_missing' | 'buyer_key_mismatch' | 'required_check_failed'; detail: string; intake?: Judgment['intake'] };
 
 type Cure = { defect: Defect; until: Timestamp; detail: string };
 
@@ -184,6 +196,9 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
   return canonicalKeccak(body);
 }
 
+const DEFAULT_FILE_READ_TIMEOUT_MS = 10_000;
+const DEFAULT_OPEN_FILE_DEALS = 4;
+
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
 const DEFECTS: Partial<Record<DeliveryFault['code'], Defect>> = {
@@ -191,6 +206,7 @@ const DEFECTS: Partial<Record<DeliveryFault['code'], Defect>> = {
   no_key_for_recipient: 'envelope',
   key_unwrap_failed: 'envelope',
   ciphertext_not_found: 'ciphertext_missing',
+  file_piece_missing: 'file_missing',
   ciphertext_hash_mismatch: 'ciphertext_hash',
   decrypt_failed: 'content_key',
   plaintext_hash_mismatch: 'plaintext_hash',
@@ -205,6 +221,7 @@ const UNREPLACEABLE = 'A posted delivery cannot be replaced until settlement app
 const CURE_FIX: Record<Defect, string> = {
   envelope: UNREPLACEABLE,
   ciphertext_missing: "The seller may cure it by uploading the ciphertext the delivery names to this adjudicator's store",
+  file_missing: 'The seller may cure it by uploading every piece its file list names to a store the terms name',
   ciphertext_hash: "Where the store serves other bytes under the signed location, the seller may cure it by making the store serve the bytes whose SHA-256 the delivery signed; a location that names other bytes cannot be replaced until settlement applies cure (ADR-0062)",
   content_key: UNREPLACEABLE,
   plaintext_hash: UNREPLACEABLE,
@@ -237,11 +254,15 @@ export class Adjudicator {
   readonly #judged = new Map<string, Judged>();
   readonly #drafts = new Map<string, Draft>();
   readonly #cured = new Map<string, Judgment>();
+  readonly #turns = new Map<string, Promise<unknown>>();
   readonly #port: AdjudicatorSettlement;
   readonly #limitMs: number;
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
   readonly #stalled = new Set<Hex32>();
   readonly #issuing = new Map<Hex32, Promise<DealKey>>();
+  readonly #lane: FileLane | null;
+  readonly #openFileDeals = new Map<Hex32, { seller: string; fundBy: number; until: number }>();
+
   #timeouts = 0;
   #passWaitLeft: number | null = null;
 
@@ -268,6 +289,8 @@ export class Adjudicator {
       tasks: (a) => this.#read('the task list', () => p.tasks(a)),
       takeoversDue: (a) => this.#read('the takeover list', () => p.takeoversDue(a)),
       ciphertext: (uri) => this.#read(ct(uri), () => p.ciphertext(uri), `ciphertext|${uri}`),
+      ...(p.file ? { file: (url, options) => p.file!(url, options) } : {}),
+      ...(p.stage ? { stage: (id: Hex32) => p.stage!(id) } : {}),
       registration: (a) => this.#read('the registration read', () => p.registration(a), `registration|${a.toLowerCase()}`),
       ...(p.policy ? { policy: (h: Hex32) => this.#read('the policy read', () => p.policy!(h), `policy|${h}`) } : {}),
       ...(p.signerCheck
@@ -285,6 +308,9 @@ export class Adjudicator {
       ...(p.dealKey ? { dealKey: (id: Hex32, a: Address) => this.#read('the deal key read', () => p.dealKey!(id, a), `dealkey|${id}|${a.toLowerCase()}`) } : {}),
       ...(p.publishDealKey ? { publishDealKey: (k: DealKey) => p.publishDealKey!(k) } : {}),
     };
+    const { file } = this.#port;
+    const { files } = cfg;
+    this.#lane = file && files && files.sellers.length > 0 ? new FileLane({ read: file, readTimeoutMs: files.readTimeoutMs ?? DEFAULT_FILE_READ_TIMEOUT_MS, now: () => Date.parse(p.now()), ...(files.starts ? { starts: files.starts } : {}), ...(files.background ? { background: files.background } : {}) }) : null;
   }
 
   async #read<T>(what: string, start: () => Promise<T>, key?: string): Promise<T> {
@@ -356,7 +382,7 @@ export class Adjudicator {
       policy: this.policy,
       registry: { hash: this.#cfg.registry.hash, uri: this.#cfg.registryUri },
       policyHash: policyHashOf(this.policy),
-      checkKinds: [...CHECK_TYPES],
+      checkKinds: [...CHECK_TYPES].filter((k) => this.#runs(k)),
       fee: this.#cfg.fee,
     };
   }
@@ -376,11 +402,22 @@ export class Adjudicator {
       for (const key of [...map.keys()]) if (key.toLowerCase().startsWith(prefix) && map.delete(key)) dropped++;
     }
     this.#stalled.delete(commitmentId);
+    this.#lane?.drop(commitmentId);
+    this.#openFileDeals.delete(commitmentId);
     return dropped;
+  }
+
+  filesDueIn(): number | null {
+    return this.#lane?.dueIn() ?? null;
+  }
+
+  async filesIdle(): Promise<void> {
+    await this.#lane?.idle();
   }
 
   async runOnce(): Promise<RunReport> {
     this.#passWaitLeft = PASS_WAIT_LIMITS * this.#limitMs;
+    this.#lane?.prune();
     const now = Date.now();
     for (const [k, e] of this.#inflight) if (now - e.startedAt > this.#limitMs * STORE_READ_RETIRE_LIMITS) this.#inflight.delete(k);
     const seen = new Set<Hex32>();
@@ -413,6 +450,7 @@ export class Adjudicator {
     if (report.unavailable.length === unavailable) {
       const listed = new Set(tasks.map((t) => judgedKey(t)));
       for (const k of this.#drafts.keys()) if (!listed.has(k)) this.#drafts.delete(k);
+      this.#lane?.keep(new Set(tasks.map((t) => t.commitment.id.toLowerCase())));
     }
     for (const task of this.#ordered(tasks, (t) => t.commitment.id)) {
       await this.#unit(task.commitment.id, async () => {
@@ -493,7 +531,7 @@ export class Adjudicator {
     return unwrapKey(env, this.#cfg.encryptionSecretKey);
   }
 
-  async #lostDealKey(id: Hex32, env: EncryptedKey): Promise<Result<Uint8Array | null, Problem>> {
+  async #lostDealKey(id: Hex32, env: EncryptedKey, deliveredAt?: Timestamp, heldAt?: Timestamp): Promise<Result<Uint8Array | null, Problem>> {
     let deal: Uint8Array | null;
     try {
       deal = await this.#dealSecret(id);
@@ -517,7 +555,16 @@ export class Adjudicator {
     }
     const held = deal ? encodePublicKey(encryptionKeyPairFromSecretKey(deal).publicKey) : null;
     if (published && held !== published.encryptionPublicKey) {
-      return err(problem('adjudicator_unavailable', `${this.#cfg.name} published a key for this deal and no longer holds its secret, so it cannot open the delivery; it does not judge, and its turn passes by the terms (ADR-0059)`));
+      return err(problem('adjudicator_unavailable', `${LOST_KEY}: ${this.#cfg.name} published a key for this deal and no longer holds its secret, so it cannot open the delivery; it does not judge, and its turn passes by the terms (ADR-0059)`));
+    }
+    const restoredAt = this.#cfg.lastRestore?.();
+    const remade = !!published && !!restoredAt && !!heldAt && Date.parse(heldAt) < Date.parse(restoredAt) && Date.parse(published.issuedAt) >= Date.parse(restoredAt);
+    const sellersFault = !this.#cfg.dealKeys || (published !== null && !!deliveredAt && Date.parse(published.issuedAt) <= Date.parse(deliveredAt) && !remade);
+    if (!sellersFault) {
+      const why = remade
+        ? `the key it holds for this deal was made at ${published!.issuedAt}, after Crow restored its records at ${restoredAt}, and the deal was funded before that, so the seller may have sealed to a key the restore lost`
+        : published && deliveredAt ? `the key it holds for this deal was made at ${published.issuedAt}, after the delivery reached the settlement layer at ${deliveredAt}` : published ? 'it cannot tell when the delivery reached the settlement layer' : 'it holds no key it made for this deal before the delivery';
+      return err(problem('adjudicator_unavailable', `${LOST_KEY}: ${this.#cfg.name} cannot open the delivery, and ${why}. So the seller may have sealed the work to a key this adjudicator has lost, and it signs nothing: no reject and no record. Its turn passes by the terms (ADR-0059)`));
     }
     return ok(deal);
   }
@@ -542,8 +589,11 @@ export class Adjudicator {
       return;
     }
     const sent = await this.#port.submit(r.value.decision);
-    if (sent.ok) report.decided.push({ commitmentId: task.commitment.id, role: task.role, outcome: r.value.decision.outcome });
-    else report.refused.push({ commitmentId: task.commitment.id, problem: sent.error });
+    if (sent.ok) {
+      report.decided.push({ commitmentId: task.commitment.id, role: task.role, outcome: r.value.decision.outcome });
+      this.#lane?.drop(task.commitment.id);
+      this.#openFileDeals.delete(task.commitment.id);
+    } else report.refused.push({ commitmentId: task.commitment.id, problem: sent.error });
   }
 
   async #accept(offered: DecisionTask['commitment']): Promise<Result<AdjudicatorAcceptance, Problem>> {
@@ -558,6 +608,7 @@ export class Adjudicator {
     try {
       const r = await this.#signAccept(c);
       submitted = r.ok;
+      if (r.ok && filesChecks(c.acceptance.deterministicChecks).length > 0) this.#openFileDeals.set(c.id, { seller: c.seller.toLowerCase(), fundBy: Date.parse(c.timing.fundBy), until: Date.parse(c.timing.judgeBy) });
       return r;
     } finally {
       if (!submitted) await this.#cfg.acceptLimit?.giveBack(c);
@@ -630,9 +681,48 @@ export class Adjudicator {
     return opened.ok ? referenceLookups(opened.value.acceptance.deterministicChecks).map((r) => r.sha256) : null;
   }
 
+  async takesFiles(c: DecisionTask['commitment']): Promise<boolean | null> {
+    const opened = await this.#opened(c);
+    return opened.ok ? filesChecks(opened.value.acceptance.deterministicChecks).length > 0 : null;
+  }
+
+  #runs(kind: DeterministicCheck['type']): boolean {
+    return CHECK_TYPES.has(kind) && (kind !== 'files_present' || this.#lane !== null);
+  }
+
+  #fileDealOver(id: Hex32, pastFunding: boolean): boolean {
+    const stage = this.#port.stage?.(id) ?? null;
+    if (stage === null || stage === 'Held' || stage === 'Delivered') return false;
+    return pastFunding || !(stage === 'Offered' || stage === 'AcceptedByAdjudicator' || stage === 'Agreed');
+  }
+
+  #filesTurnedAway(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer'): string | undefined {
+    const [check] = filesChecks(c.acceptance?.deterministicChecks ?? []);
+    const { files } = this.#cfg;
+    if (!check || !files) return undefined;
+    const seller = c.seller.toLowerCase();
+    if (!files.sellers.some((s) => s.toLowerCase() === seller)) return 'it takes files only from sellers it names, by the address that signs the deal, and this seller is not one. A per-deal key counts as its own address';
+    if (role !== 'offer') return undefined;
+    const needs = filesWindowSec(check.maxBytes, { bytesPerSec: files.bytesPerSec ?? FILES_TIME.bytesPerSec, pieceMs: files.pieceMs ?? FILES_TIME.pieceMs });
+    const { deliverBy, judgeBy, fallbackBy } = c.timing;
+    for (const [from, to, name] of [[deliverBy, judgeBy, 'between deliverBy and judgeBy'], [judgeBy, fallbackBy, 'between judgeBy and fallbackBy']] as const) {
+      const window = (Date.parse(to) - Date.parse(from)) / 1000;
+      if (needs > window) return `fetching up to ${check.maxBytes} bytes can take ${needs} s, and the terms leave ${window} s ${name}. Agree later deadlines or a smaller maxBytes`;
+    }
+    const now = Date.parse(this.#port.now());
+    for (const [id, d] of this.#openFileDeals) if (now >= d.until || this.#fileDealOver(id, now >= d.fundBy)) this.#openFileDeals.delete(id);
+    const open = [...this.#openFileDeals].filter(([id, d]) => d.seller === seller && id !== c.id).length;
+    const most = files.maxOpenPerSeller ?? DEFAULT_OPEN_FILE_DEALS;
+    return open >= most ? `this seller already has ${most} ${most === 1 ? 'deal' : 'deals'} with files open, the most it takes at once` : undefined;
+  }
+
   #checkKindProblem(c: DecisionTask['commitment'], role: DecisionTask['role'] | 'offer' = 'offer'): Problem | null {
-    const unrun = c.acceptance?.deterministicChecks?.find((k) => !CHECK_TYPES.has(k.type));
-    if (!unrun) return null;
+    const unrun = c.acceptance?.deterministicChecks?.find((k) => !this.#runs(k.type));
+    if (!unrun) {
+      const files = c.acceptance?.deterministicChecks ? filesProblem(c.acceptance) : undefined;
+      const turned = files ?? this.#filesTurnedAway(c, role);
+      return turned ? problem(files ? 'invalid_terms' : 'adjudicator_unavailable', hidesBodies(c) ? `${this.#cfg.name} cannot run a check in the sealed terms${files ? '' : '. It takes some checks only from sellers it names, by the address that signs the deal, so a per-deal key is declined, and only a few such deals at once with enough time to judge'}` : `${this.#cfg.name} cannot run the files check: ${turned}`) : null;
+    }
     const base = hidesBodies(c) ? `${this.#cfg.name} does not run a check kind the sealed terms name` : `${this.#cfg.name} does not run the check kind ${unrun.type}, which check ${unrun.id} names`;
     if (role === 'offer') return problem('adjudicator_unavailable', `${base}, so it declines the offer; checkKinds on its adjudicator record lists the kinds it runs`);
     return problem('adjudicator_unavailable', `${base}, so as ${role} adjudicator it signs no decision; the deal passes to the next adjudicator or its default outcome, which returns the price and the fee`);
@@ -780,8 +870,19 @@ export class Adjudicator {
     return problem('adjudicator_unavailable', `${this.#cfg.name} serves a deal only when its store holds every reference the terms name, and the reference ${hidesBodies(c) ? 'a check in the sealed terms names is not one it can read' : describeUnavailable(unavailable)}: upload it with POST /v1/ciphertext to the store this adjudicator reads; it reconsiders the deal on each pass (an offer until it expires, a takeover until fallbackBy)`);
   }
 
-  async decideTask(given: DecisionTask): Promise<Result<Outcome, Problem>> {
+  decideTask(given: DecisionTask): Promise<Result<Outcome, Problem>> {
     const key = judgedKey(given);
+    const turn = (this.#turns.get(key) ?? Promise.resolve()).then(() => this.#decide(given, key));
+    const settled = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#turns.set(key, settled);
+    void settled.then(() => this.#turns.get(key) === settled && this.#turns.delete(key));
+    return turn;
+  }
+
+  async #decide(given: DecisionTask, key: string): Promise<Result<Outcome, Problem>> {
     const early = this.#judged.get(key);
     if (this.#cfg.judgedStore && early?.published && early.outcome === 'reject' && early.record.deliveryHash === deliveryHash(given.delivery)) {
       const until = holdUntil(given, 'reject', early.record.decidedAt);
@@ -804,8 +905,17 @@ export class Adjudicator {
       if ('defect' in r.value) return this.#cure(task, pre.value, r.value);
       judged = { ...r.value, kept: !this.#cfg.judgedStore };
       this.#judged.set(key, judged);
-    } else if (judged.record.deliveryHash !== deliveryHash(task.delivery)) {
+    }
+    if (!judged.kept && !judged.published) {
+      const first = await this.#restore(key, pre.value, task.commitment.id);
+      if (!first.ok) return first;
+      if (first.value && first.value.record.recordHash !== judged.record.recordHash) this.#judged.set(key, (judged = first.value));
+    }
+    if (judged.record.deliveryHash !== deliveryHash(task.delivery)) {
       return err(problem('invalid_state', `this adjudicator judged delivery ${judged.record.deliveryHash} for this commitment, role and attempt; the task now carries ${deliveryHash(task.delivery)}, and it never judges an attempt twice`));
+    }
+    if (judged.record.panel.ran && judged.record.panel.seed !== pre.value.seed) {
+      return err(problem('invalid_state', `this adjudicator's panel judged this commitment, role and attempt under another panel seed than this turn names, and it never judges an attempt twice; nothing signed`));
     }
     const keptFirst = await this.#keep(key, judged);
     if (keptFirst) return err(keptFirst);
@@ -1035,6 +1145,11 @@ export class Adjudicator {
         return err(problem('adjudicator_unavailable', `reference files unavailable from this adjudicator's store: ${hidesBodies(commitment) ? 'a check in the sealed terms names one it cannot read' : describeUnavailable(loaded.unavailable)}${late ? ` (it did not answer within ${late.ms} ms)` : ''}; not judged, retrying (no record)`));
       }
       const references = loaded.references;
+      const files: FilesState = held.value ? { kind: 'settled', results: new Map() } : this.#files(task, acceptance, intaken.value, references);
+      const waits = this.#filesWait(task, files);
+      if (!waits.ok) return waits;
+      if (waits.value?.cure) return ok({ defect: 'file_missing', fault: waits.value.fault });
+      const fileResults = files.kind === 'settled' ? files.results : new Map<string, FilesResult>(filesChecks(acceptance.deterministicChecks).map((c) => [c.id, { ok: false, detail: waits.value!.fault.detail }]));
       if (!held.value) {
         const gated = await this.#cfg.judgeGate?.(task, size);
         if (gated) return err(gated);
@@ -1059,6 +1174,7 @@ export class Adjudicator {
         sampleSeed: plan.value.sampleSeed,
         template: appeal ? 'appeal' : 'first-instance',
         references,
+        files: fileResults,
         ...(appeal ? { appealKind: 'escalated' as const } : {}),
       });
       if (!run.ok) return err(problem(run.error.type, quiet(run.error.detail)));
@@ -1092,6 +1208,37 @@ export class Adjudicator {
     return ok({ record, outcome, published: false, ...(contentKey ? { contentKey } : {}) });
   }
 
+  #files(task: DecisionTask, acceptance: DecisionTask['commitment']['acceptance'], intaken: Intaken, references: ReadonlyMap<string, Uint8Array>): FilesState {
+    const lane = this.#lane;
+    const checks = acceptance.deterministicChecks;
+    const none: FilesState = { kind: 'settled', results: new Map() };
+    if (!lane || filesChecks(checks).length === 0) return none;
+    const others = { ...acceptance, deterministicChecks: checks.filter((c) => c.type !== 'files_present') };
+    if (stageOne(intaken, others, references).next === 'reject') return none;
+    return lane.look(`${judgedKey(task)}|${deliveryHash(task.delivery)}`, {
+      id: task.commitment.id,
+      endsAt: Date.parse(task.deadline),
+      notBefore: Date.parse(task.commitment.timing.deliverBy),
+      start: () => new FilesFetch(checks, intaken.raw.reveal()),
+    });
+  }
+
+  #filesWait(task: DecisionTask, state: FilesState): Result<{ cure: boolean; fault: DeliveryFault } | null, Problem> {
+    if (state.kind === 'settled') return ok(null);
+    const sealed = hidesBodies(task.commitment);
+    const wait = (why: string) => err(problem('adjudicator_unavailable', sealed ? 'the delivery is not ready to judge; not judged, retrying on each pass (no record)' : `${why}; not judged, retrying on each pass (no record). If nothing changes by ${task.deadline}, this turn passes by the terms`));
+    if (state.kind === 'fetching') return wait('the files the delivery lists are being fetched and checked');
+    if (state.kind === 'given-up') return wait('this adjudicator stopped more than once while it fetched the files of this deal, so it does not fetch them again');
+    if (state.kind === 'no-answer') return wait('a store the terms name did not answer for a piece of the files');
+    const { miss } = state;
+    const fault: DeliveryFault = { code: 'file_piece_missing', detail: sealed ? 'a piece the delivery names is not there' : miss.detail };
+    if (task.role === 'appeal') return err(appealPass(fault));
+    if (this.#mayCure(task)) return ok({ cure: true, fault });
+    const deliverBy = Date.parse(task.commitment.timing.deliverBy);
+    if (state.kind === 'missing' && missIsFinal(miss, deliverBy, Date.parse(task.deadline), task.role === 'fallback')) return ok({ cure: false, fault });
+    return wait(`${miss.detail}, and this adjudicator looks again before it decides`);
+  }
+
   async #open(task: DecisionTask, pre: Preflight, keep: (k: ContentKey) => void): Promise<Result<Result<Intaken, DeliveryFault>, Problem>> {
     const id = task.commitment.id;
     const envelope = pre.envelope;
@@ -1105,7 +1252,7 @@ export class Adjudicator {
         return err(problem('adjudicator_unavailable', `${unreadableCiphertext(task.delivery.ciphertext)}${late}; not judged, retrying on each pass (no record). If no store returns it by ${task.deadline}, this turn passes to the fallback or the default outcome by the terms`));
       }
     }
-    const deal = await this.#lostDealKey(id, envelope);
+    const deal = await this.#lostDealKey(id, envelope, task.deliveredAt, task.heldAt);
     if (!deal.ok) return deal;
     if (!ciphertext) return ok(err({ code: 'ciphertext_not_found', detail: "this adjudicator's store answered that it holds no ciphertext under the URI the seller signed" }));
     let contentKey: ContentKey | undefined;
@@ -1150,7 +1297,8 @@ export class Adjudicator {
     const until = task.commitment.timing.deliverBy;
     if (this.#port.appliesCure) return this.#returnForCure(task, pre, found);
     const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}`;
-    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict. ${CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
+    const named = defect === 'file_missing' && !hidesBodies(task.commitment) ? ` Found: ${fault.detail}.` : '';
+    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict.${named} ${defect === 'file_missing' && hidesBodies(task.commitment) ? 'The seller may cure it' : CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
     let record = this.#cured.get(key);
     if (!record) {
       const seedFields = task.role === 'primary' ? { seedSource: 'commit-reveal' as const, seedCommitment: keccak256(pre.seed) } : { seedSource: 'beacon' as const, beaconRound: pre.beacon!.round };

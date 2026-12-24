@@ -44,16 +44,16 @@ export const iconLinks = ({ base = '/' } = {}) => [
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const ICON_PATHS = { chevron: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M3 3l8 8M11 3l-8 8"/>' };
-const ICON_BOX = { chevron: '0 0 24 24', close: '0 0 14 14' };
+const ICON_PATHS = { chevron: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M3 3l8 8M11 3l-8 8"/>', robot: '<path d="M8.2 4.5H4.6v15h3.6M15.8 4.5h3.6v15h-3.6"/><path d="M12 9.3v.01M12 14.7v.01" stroke-width="2.9"/>', mail: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/>' };
+const ICON_BOX = { chevron: '0 0 24 24', close: '0 0 14 14', robot: '0 0 24 24', mail: '0 0 24 24' };
 export const icon = (name) => `<svg class="ck-icon" viewBox="${ICON_BOX[name]}" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
 
 const brand = (home, name) => `<a class="ck-brand" href="${esc(home)}"><span class="ck-mark" aria-hidden="true"></span>${name === 'Crow' ? '<span class="ck-word">Crow</span>' : esc(name)}</a>`;
 
-export const headerBar = ({ home, name = 'Crow', links = [], button }) => `<header class="ck-bar"><div class="ck-bar-in">
-${brand(home, name)}
+export const headerBar = ({ home, name = 'Crow', links = [], button, middleHtml = '' }) => `<header class="ck-bar"><div class="ck-bar-in">
+${brand(home, name)}${middleHtml ? `\n${middleHtml}` : ''}
 <span class="ck-gap"></span>
-${links.map(([href, label]) => `<a class="ck-nav" href="${esc(href)}">${esc(label)}</a>`).join('\n')}${button ? `\n${buttonHtml({ ...button, size: 'compact' })}` : ''}
+${links.map(([href, label, sign]) => sign ? `<a class="ck-nav ck-fold" href="${esc(href)}">${icon(sign)}<span class="ck-fold-text">${esc(label)}</span></a>` : `<a class="ck-nav" href="${esc(href)}">${esc(label)}</a>`).join('\n')}${button ? `\n${buttonHtml({ ...button, size: 'compact' })}` : ''}
 </div></header>`;
 
 export const footer = ({ home, name = 'Crow', tagline, pill, legal, links = [], extraHtml = '', afterHtml = '' }) => `<footer class="ck-foot">
@@ -62,10 +62,11 @@ export const footer = ({ home, name = 'Crow', tagline, pill, legal, links = [], 
 <div class="ck-foot-bar"><span>${esc(legal)} · ${esc(tagline)}</span>${pill ? pillHtml({ label: pill }) : ''}</div>${afterHtml ? `\n${afterHtml}` : ''}
 </footer>`;
 
-function buttonHtml({ label, href, type = 'button', variant = 'filled', size = 'tall', attrs = '' }) {
-  const cls = `ck-btn${variant === 'outlined' ? ' ck-btn-out' : ''}${size === 'compact' ? ' ck-btn-s' : ''}`;
+function buttonHtml({ label, href, type = 'button', variant = 'filled', size = 'tall', attrs = '', sign }) {
+  const cls = `ck-btn${variant === 'outlined' ? ' ck-btn-out' : ''}${size === 'compact' ? ' ck-btn-s' : ''}${sign ? ' ck-fold' : ''}`;
   const extra = attrs ? ` ${attrs}` : '';
-  return href ? `<a class="${cls}" href="${esc(href)}"${extra}>${esc(label)}</a>` : `<button class="${cls}" type="${esc(type)}"${extra}>${esc(label)}</button>`;
+  const inner = sign ? `${icon(sign)}<span class="ck-fold-text">${esc(label)}</span>` : esc(label);
+  return href ? `<a class="${cls}" href="${esc(href)}"${extra}>${inner}</a>` : `<button class="${cls}" type="${esc(type)}"${extra}>${inner}</button>`;
 }
 export const button = buttonHtml;
 

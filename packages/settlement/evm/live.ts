@@ -17,10 +17,10 @@ import {
   type PublicClient,
 } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
-import { holdbackDomain, type HoldbackDomain } from '@holdback/core';
+import { holdbackDomain, TEST_CHAINS, type HoldbackDomain } from '@holdback/core';
 import abisJson from './abis.json' with { type: 'json' };
 import acceptedTokensJson from './accepted-tokens.json' with { type: 'json' };
-import { RelayRefused, type Abis, type Deployment, type EvmChain, type LaneRow, type Mined, type RelayNote } from './chain.js';
+import { NotMined, RelayRefused, type Abis, type Deployment, type EvmChain, type FinalBlock, type LaneRow, type Mined, type RelayNote, type SentTx } from './chain.js';
 import { missingBlock, revertData } from './errors.js';
 import { assertSafeChain } from './guard.js';
 
@@ -87,7 +87,7 @@ export const ACCEPTED_TOKENS: Readonly<Record<string, AcceptedToken>> = Object.f
 
 export function tokenMismatch(chainId: number, file: string, onChain: string, table: Readonly<Record<string, AcceptedToken>> = ACCEPTED_TOKENS): string | null {
   const entry = table[String(chainId)];
-  if (!entry && chainId === 11155111) return `Crow's operators accept no token on chain ${chainId}: packages/settlement/evm/accepted-tokens.json has no entry for it`;
+  if (!entry && TEST_CHAINS[chainId]) return `Crow's operators accept no token on chain ${chainId}: packages/settlement/evm/accepted-tokens.json has no entry for it`;
   if (entry && !/^0x[0-9a-fA-F]{40}$/.test(String(entry.address))) return `the accepted-token table's entry for chain ${chainId} names no address (packages/settlement/evm/accepted-tokens.json)`;
   if (entry && lc(entry.address) !== lc(file)) return `the deployment file's token is ${file}, but Crow's operators accept ${entry.address} (${entry.symbol}) on chain ${chainId} (packages/settlement/evm/accepted-tokens.json)`;
   if (lc(onChain) !== lc(file)) return `the rules contract's TOKEN() is ${onChain}, the deployment file says ${file}`;
@@ -96,9 +96,11 @@ export function tokenMismatch(chainId: number, file: string, onChain: string, ta
 
 export const LIVE_ABIS = abisJson as unknown as Abis;
 
-export const LIVE_CHAIN_IDS: ReadonlySet<number> = new Set([11155111, 31337]);
+export const LIVE_CHAIN_IDS: ReadonlySet<number> = new Set([...Object.keys(TEST_CHAINS).map(Number), 31337]);
 
 export const SEPOLIA_PUBLIC_RPCS: readonly string[] = ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.gateway.tenderly.co'];
+
+export const BASE_SEPOLIA_PUBLIC_RPCS: readonly string[] = ['https://base-sepolia-rpc.publicnode.com', 'https://base-sepolia.gateway.tenderly.co'];
 
 export const DEAL_LANES = 3;
 export const FUNDING_LANE = 'funding';
@@ -120,6 +122,8 @@ export interface LiveChainOptions {
   rpcUrls: readonly string[];
   relayerKey: Hex;
   maxFeeGwei?: number;
+  blockMs?: number;
+  ownClock?: boolean;
   pollMs?: number;
   rebroadcastMs?: number;
   receiptTimeoutMs?: number;
@@ -128,13 +132,50 @@ export interface LiveChainOptions {
 
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function within<T>(p: Promise<T>, ms: number | undefined): Promise<T | undefined> {
+  if (ms === undefined) return p;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = new Promise<undefined>((ok) => { timer = setTimeout(() => ok(undefined), ms); });
+  return Promise.race([p, end]).finally(() => clearTimeout(timer));
+}
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/;
 const GWEI = 1_000_000_000n;
 const MIN_TIP = GWEI / 10n;
 const MAX_TIP = 2n * GWEI;
 export const GAS_CAP = 3_000_000n;
 const MINT_BATCH_MAX = 6;
+const TOP_UP_WAIT_MS = 20_000;
+const TOP_UP_TRIES = 3;
+const PLACE_WAIT_MS = 3_000;
+const PLACE_TRIES = 8;
 const PINNED_WAITS = [1, 2, 4, 8];
+const CLOCK_SLACK_MS = 5_000;
+const CLOCK_LEAD_MAX_MS = 1_860_000;
+const CLOCK_STALE_MS = 30_000;
+const CLOCK_RUN_ON_MS = 90_000;
+const FINAL_DEPTH: Readonly<Record<number, bigint>> = { 84532: 3_000n };
+const FINAL_DEPTH_LOCAL = 32n;
+const FINAL_CACHE_MS = 1_000;
+
+interface Pace {
+  pollMs: number;
+  patienceMs: number;
+  readWaits: readonly number[];
+  blockWaits: readonly number[];
+  rebroadcastMs: number;
+  feeCacheMs: number;
+  headCacheMs: number;
+  minTip: bigint;
+}
+
+export function paceOf(blockMs: number, pollMs?: number): Pace {
+  if (blockMs >= 2_000) {
+    const poll = pollMs ?? 2_000;
+    return { pollMs: poll, patienceMs: 5 * poll, readWaits: PINNED_WAITS.map((q) => (q * poll) / 4), blockWaits: [poll, poll, poll, poll], rebroadcastMs: 36_000, feeCacheMs: 12_000, headCacheMs: 1_000, minTip: MIN_TIP };
+  }
+  const waits = [100, 200, 400, 800, 1_200, 1_600, 3_200];
+  return { pollMs: pollMs ?? Math.max(250, blockMs), patienceMs: 10_000, readWaits: waits, blockWaits: waits, rebroadcastMs: 6_000, feeCacheMs: 2_000, headCacheMs: blockMs, minTip: GWEI / 1_000n };
+}
 
 export function laneKey(relayerKey: Hex, i: number): Hex {
   return keccak256(concat([relayerKey, stringToHex(`holdback/relayer-lane/${i}`)]));
@@ -164,10 +205,13 @@ interface Flight {
   checkpoint: number;
   deadline: number;
   mined?: boolean;
+  passed?: boolean;
   row: LaneRow | null;
 }
 
-class GaveUp extends Error {}
+class PlaceTaken extends NotMined {}
+
+const sentOf = (f: Flight): SentTx => ({ nonce: f.nonce, gas: f.gas.toString(), max: f.fee.max.toString(), tip: f.fee.tip.toString(), hashes: [...f.hashes] });
 
 const rowId = (r: Pick<LaneRow, 'from' | 'nonce'>) => `${r.from.toLowerCase()}:${r.nonce}`;
 
@@ -178,10 +222,14 @@ const refused = (e: unknown): boolean => e instanceof RelayRefused || REFUSED.te
 
 export class LiveChain implements EvmChain {
   readonly clock = 'wall' as const;
+  readonly blockMs: number;
+  readonly ownClock: boolean;
+  private head: { block: bigint; chainMs: number; readAt: number } | null = null;
   readonly chainId: number;
   readonly deployment: Deployment;
   readonly abis: Abis = LIVE_ABIS;
   readonly publicClient: PublicClient;
+  readonly nodes: readonly PublicClient[];
   readonly token: DeploymentFile['token'];
   readonly tokenDomain: { name: string; version: string };
   readonly expiryMargin: bigint;
@@ -192,12 +240,14 @@ export class LiveChain implements EvmChain {
   readonly lanes: readonly PrivateKeyAccount[];
   private readonly keys: readonly Hex[];
   private readonly maxFee: bigint;
-  private readonly pollMs: number;
+  private readonly pace: Pace;
   private readonly rebroadcastMs: number;
+  private readonly orphanMs: number;
   private readonly timeoutMs: number;
   private readonly mintBatchMs: number;
   private readonly nonces = new Map<string, number>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly fills = new Map<string, Promise<Mined>>();
   private readonly estimates = new Map<string, bigint>();
   private verified: Promise<void> | undefined;
   private fees: { at: number; base: bigint; tip: bigint } | null = null;
@@ -208,11 +258,12 @@ export class LiveChain implements EvmChain {
   private readonly orphans = new Map<string, LaneRow>();
   private readonly resolved = new Map<string, Mined>();
   private seenBlock = 0n;
+  private final: { at: number; block: Promise<FinalBlock | null> } | null = null;
 
   constructor(o: LiveChainOptions) {
     const id = o.deployment.chainId;
     assertSafeChain(id);
-    if (!LIVE_CHAIN_IDS.has(id)) throw new RangeError(`a live settlement runs on Sepolia (11155111) only, not chain id ${id} (hard rule: no real money)`);
+    if (!LIVE_CHAIN_IDS.has(id)) throw new RangeError(`a live settlement runs on a test network only (${Object.entries(TEST_CHAINS).map(([n, c]) => `${c.name} ${n}`).join(', ')}), not chain id ${id} (hard rule: no real money)`);
     if (o.rpcUrls.length === 0) throw new RangeError('a live chain needs at least one JSON-RPC URL');
     for (const u of o.rpcUrls) if (!u.startsWith('https://') && !LOCAL.test(u)) throw new RangeError('an RPC URL is neither https nor a local node');
     this.chainId = id;
@@ -233,15 +284,16 @@ export class LiveChain implements EvmChain {
     this.keys = [o.relayerKey, ...Array.from({ length: DEAL_LANES }, (_, i) => laneKey(o.relayerKey, i + 1))];
     this.lanes = this.keys.map((k) => privateKeyToAccount(k));
     this.maxFee = parseGwei(String(o.maxFeeGwei ?? 20));
-    this.pollMs = o.pollMs ?? 2000;
-    this.rebroadcastMs = o.rebroadcastMs ?? 36_000;
+    this.blockMs = o.blockMs ?? TEST_CHAINS[id]?.blockMs ?? 12_000;
+    this.ownClock = o.ownClock ?? TEST_CHAINS[id]?.ownClock ?? false;
+    this.pace = paceOf(this.blockMs, o.pollMs);
+    this.rebroadcastMs = o.rebroadcastMs ?? this.pace.rebroadcastMs;
+    this.orphanMs = o.rebroadcastMs ?? 36_000;
     this.timeoutMs = o.receiptTimeoutMs ?? 180_000;
     this.mintBatchMs = o.mintBatchMs ?? 1000;
-    const transport = fallback(
-      o.rpcUrls.map((u) => http(u, { batch: { wait: 10 }, retryCount: 1, timeout: 8_000 })),
-      { rank: false, retryCount: 2, retryDelay: 150 },
-    );
-    this.publicClient = createPublicClient({ transport, cacheTime: 1000 }) as PublicClient;
+    const urls = o.rpcUrls.map((u) => http(u, { batch: { wait: 10 }, retryCount: 1, timeout: 8_000 }));
+    this.publicClient = createPublicClient({ transport: fallback(urls, { rank: false, retryCount: 2, retryDelay: 150 }), cacheTime: this.pace.headCacheMs }) as PublicClient;
+    this.nodes = urls.length < 2 ? [] : urls.map((transport) => createPublicClient({ transport, cacheTime: 0 }) as PublicClient);
   }
 
   secretsForTest(): readonly Hex[] {
@@ -300,6 +352,34 @@ export class LiveChain implements EvmChain {
     if (cancels !== this.appliesCancel) throw new RangeError(`the rules contract ${cancels ? 'applies' : 'does not apply'} the seller's cancel, and the deployment file says appliesCancel ${String(this.appliesCancel)}: ${cancels ? "every cancel would split this node's book from the chain" : 'every cancel this node relays would revert'} (crow#1159)`);
   }
 
+  async readClock(now: () => number = Date.now): Promise<void> {
+    if (!this.ownClock) return;
+    const b = await this.publicClient.getBlock({ blockNumber: await this.publicClient.getBlockNumber({ cacheTime: 0 }) });
+    const readAt = now();
+    const chainMs = Number(b.timestamp) * 1000;
+    if (chainMs - readAt > CLOCK_LEAD_MAX_MS) throw new Error(`a node answers block ${b.number} with a time ${Math.round((chainMs - readAt) / 1000)} s ahead of real time, more than a sequencer may stamp; the reading is not used`);
+    const held = this.head;
+    if (held && b.number < held.block && readAt - held.readAt < CLOCK_STALE_MS) return;
+    this.head = { block: b.number, chainMs, readAt };
+    if (held && b.number < held.block) throw new Error(`the newest block is ${b.number}, below block ${held.block} read ${Math.round((readAt - held.readAt) / 1000)} s ago: one of the two nodes was wrong, or the chain was rewritten. The clock follows the newer reading`);
+  }
+
+  clockReadAt(): number | null {
+    return this.ownClock ? (this.head?.readAt ?? -Infinity) : null;
+  }
+
+  clockSkewMs(): number {
+    if (!this.head) return 0;
+    const skew = this.head.chainMs - this.head.readAt;
+    return Math.abs(skew) <= CLOCK_SLACK_MS ? 0 : skew;
+  }
+
+  time(wall: number): number {
+    if (!this.head) return wall;
+    const skew = this.clockSkewMs();
+    return Math.min(wall + skew, this.head.chainMs + (skew === 0 ? CLOCK_RUN_ON_MS : CLOCK_SLACK_MS));
+  }
+
   floor(): bigint {
     return this.seenBlock;
   }
@@ -308,19 +388,47 @@ export class LiveChain implements EvmChain {
     if (block > this.seenBlock) this.seenBlock = block;
   }
 
+  finalBlock(): Promise<FinalBlock | null> {
+    if (!this.final || Date.now() - this.final.at >= FINAL_CACHE_MS) {
+      const block = this.readFinal();
+      this.final = { at: Date.now(), block };
+      block.catch(() => (this.final = null));
+    }
+    return this.final.block;
+  }
+
+  private async readFinal(): Promise<FinalBlock | null> {
+    const nodes = this.nodes.length ? this.nodes : [this.publicClient];
+    const said = await Promise.all(nodes.map(async (n) => [await n.getBlock({ blockTag: 'finalized' }), await n.getBlockNumber({ cacheTime: 0 })] as const));
+    const [lowest] = said.map(([b]) => b).sort((a, b) => (a.number! < b.number! ? -1 : 1));
+    const depth = FINAL_DEPTH[this.chainId] ?? FINAL_DEPTH_LOCAL;
+    const number = lowest!.number!;
+    if (said.some(([, head]) => head < number + depth)) return null;
+    const same = await Promise.all(nodes.map((n) => n.getBlock({ blockNumber: number })));
+    if (same.some((b) => b.hash !== lowest!.hash)) return null;
+    return { number, hash: lowest!.hash!, timestamp: Number(lowest!.timestamp) };
+  }
+
+  rewritten(head?: bigint): void {
+    if (head !== undefined) this.seenBlock = head;
+    this.final = null;
+    this.nonces.clear();
+    this.blockTimes.clear();
+    this.estimates.clear();
+  }
+
   async newest(head: 'now' | 'cached' = 'now'): Promise<bigint> {
     const latest = await this.publicClient.getBlockNumber(head === 'now' ? { cacheTime: 0 } : {});
     return latest > this.seenBlock ? latest : this.seenBlock;
   }
 
   async pinned<T>(read: (block: bigint) => Promise<T>, again: (e: unknown) => boolean = askAgain, head: 'now' | 'cached' = 'cached'): Promise<T> {
-    const deadline = Date.now() + 5 * this.pollMs;
+    const deadline = Date.now() + this.pace.patienceMs;
     for (let tries = 0; ; tries++) {
       try {
         return await read(await this.newest(head));
       } catch (e) {
-        const quarters = PINNED_WAITS[tries];
-        const ms = quarters === undefined ? Infinity : (quarters * this.pollMs) / 4;
+        const ms = this.pace.readWaits[tries] ?? Infinity;
         if (!again(e) || Date.now() + ms > deadline) throw e;
         await sleep(ms);
       }
@@ -346,12 +454,12 @@ export class LiveChain implements EvmChain {
     this.estimates.set(`${lc(tx.from)}|${lc(tx.to)}|${tx.data}`, gas);
   }
 
-  send(tx: { key?: Hex; lane?: string; to: Address; data: Hex; value?: bigint; note?: RelayNote; gasCap?: bigint; gasMarginPct?: number; onBroadcast?: () => void }): Promise<Mined> {
+  send(tx: { key?: Hex; lane?: string; to: Address; data: Hex; value?: bigint; note?: RelayNote; gasCap?: bigint; gasMarginPct?: number; onBroadcast?: () => void; waitMs?: number; prior?: SentTx }): Promise<Mined> {
     const account = tx.key ? privateKeyToAccount(tx.key) : this.account(tx.lane);
     const lane = tx.key || tx.lane === undefined || tx.lane === FUNDING_LANE ? null : 1 + laneOf(tx.lane);
     return this.serialized(account.address, async () => {
       for (const r of this.inFlight()) if (lc(r.from) === lc(account.address)) await this.resolve(r);
-      return this.sendNow(account, tx.to, tx.data, tx.value ?? 0n, lane, tx.note, tx.gasCap ?? GAS_CAP, tx.gasMarginPct ?? 25, tx.onBroadcast);
+      return this.sendNow(account, tx.to, tx.data, tx.value ?? 0n, lane, tx.note, tx.gasCap ?? GAS_CAP, tx.gasMarginPct ?? 25, tx.onBroadcast, tx.waitMs, tx.prior);
     });
   }
 
@@ -422,7 +530,7 @@ export class LiveChain implements EvmChain {
       hashes: [...row.hashes],
       start: now,
       checkpoint: 0,
-      deadline: Math.max(row.sentAt + this.timeoutMs, now + this.rebroadcastMs),
+      deadline: Math.max(row.sentAt + this.timeoutMs, now + this.orphanMs),
       row,
     };
     try {
@@ -430,7 +538,7 @@ export class LiveChain implements EvmChain {
       this.resolved.set(id, mined);
       return mined;
     } catch (e) {
-      if (!(e instanceof GaveUp)) throw e;
+      if (!(e instanceof NotMined)) throw e;
       this.nonces.delete(lc(row.from));
       await this.drop(row);
       return null;
@@ -448,30 +556,54 @@ export class LiveChain implements EvmChain {
     return this.pinned((blockNumber) => this.publicClient.getBalance({ address: a, blockNumber }));
   }
 
-  async topUpLanes(floor: bigint, topUp: bigint): Promise<Hex[]> {
-    const sent: Hex[] = [];
-    for (const lane of this.lanes.slice(1)) {
-      if ((await this.ethBalance(lane.address)) >= floor) continue;
-      sent.push((await this.send({ lane: FUNDING_LANE, to: lane.address, data: '0x', value: topUp })).hash);
+  async topUpLanes(floor: bigint, topUp: bigint, waitMs = TOP_UP_WAIT_MS): Promise<Hex[]> {
+    const late: Address[] = [];
+    const started: Array<{ lane: Address; filled: Promise<Mined> }> = [];
+    for (const { address: lane } of this.lanes.slice(1)) {
+      const filling = this.fills.has(lc(lane));
+      if ((await this.ethBalance(lane)) >= floor) continue;
+      if (filling || this.fills.has(lc(lane))) late.push(lane);
+      else started.push({ lane, filled: this.fill(lane, topUp) });
     }
-    return sent;
+    const mined = await within(Promise.all(started.map((x) => x.filled)), waitMs);
+    if (!mined) late.push(...started.map((x) => x.lane).filter((x) => this.fills.has(lc(x))));
+    if (late.length) throw new NotMined(`the top-up of relayer ${late.join(', ')} has not landed yet; it is still followed, and no second one is sent meanwhile`);
+    return (mined ?? (await Promise.all(started.map((x) => x.filled)))).map((m) => m.hash);
+  }
+
+  private fill(lane: Address, value: bigint): Promise<Mined> {
+    const key = lc(lane);
+    const open = this.fills.get(key);
+    if (open) return open;
+    const filled = this.send({ lane: FUNDING_LANE, to: lane, data: '0x', value });
+    this.fills.set(key, filled);
+    const end = () => void this.fills.delete(key);
+    filled.then(end, end);
+    return filled;
   }
 
   keepLanes(floor: bigint, topUp: bigint): void {
     this.laneGas = { floor, topUp };
   }
 
-  private async coverLane(lane: Address, cost: bigint): Promise<void> {
+  private async coverLane(lane: Address, cost: bigint, waitMs?: number): Promise<void> {
     const { topUp } = this.laneGas!;
-    const held = await this.ethBalance(lane);
-    if (held >= cost) return;
-    try {
-      await this.send({ lane: FUNDING_LANE, to: lane, data: '0x', value: cost - held + topUp });
-    } catch (e) {
-      if (!(e instanceof RelayRefused) && /insufficient funds|total cost|exceeds the balance/i.test(String((e as Error | undefined)?.message ?? e))) {
-        throw new RelayRefused(`the funding lane ${this.lanes[0]!.address} has too little test ETH to fill relayer ${lane} for this transaction's gas`);
+    const until = waitMs === undefined ? undefined : Date.now() + waitMs;
+    for (let tries = 0; ; tries++) {
+      const open = this.fills.get(lc(lane));
+      const held = await this.ethBalance(lane);
+      if (held >= cost) return;
+      if (tries >= TOP_UP_TRIES) throw new RelayRefused(`relayer ${lane} holds ${held} wei after ${tries} top-ups, and this transaction may need ${cost} wei`);
+      try {
+        if (await within(open ?? this.fill(lane, cost - held + topUp), until && Math.max(0, until - Date.now()))) continue;
+      } catch (e) {
+        if (e instanceof NotMined) throw new NotMined(`the top-up of relayer ${lane}: ${e.message}`);
+        if (!(e instanceof RelayRefused) && /insufficient funds|total cost|exceeds the balance/i.test(String((e as Error | undefined)?.message ?? e))) {
+          throw new RelayRefused(`the funding lane ${this.lanes[0]!.address} has too little test ETH to fill relayer ${lane} for this transaction's gas`);
+        }
+        throw e;
       }
-      throw e;
+      throw new NotMined(`the top-up of relayer ${lane} has not landed within ${Math.round(waitMs! / 1000)} s; it is still followed, and no second one is sent meanwhile`);
     }
   }
 
@@ -509,57 +641,140 @@ export class LiveChain implements EvmChain {
     return next;
   }
 
-  private async sendNow(account: PrivateKeyAccount, to: Address, data: Hex, value: bigint, lane: number | null, note: RelayNote | undefined, cap: bigint, marginPct: number, onBroadcast?: () => void): Promise<Mined> {
+  private async sendNow(account: PrivateKeyAccount, to: Address, data: Hex, value: bigint, lane: number | null, note: RelayNote | undefined, cap: bigint, marginPct: number, onBroadcast?: () => void, waitMs?: number, prior?: SentTx): Promise<Mined> {
     await this.verify();
     const from = account.address;
     const k = `${lc(from)}|${lc(to)}|${data}`;
-    const estimate = this.estimates.get(k) ?? (await this.pinned((blockNumber) => this.publicClient.estimateGas({ account: from, to, data, value, blockNumber }), askAgain, 'now'));
+    const again = prior && (await this.stillOpen(from, prior)) ? prior : undefined;
+    const estimate = this.estimates.get(k) ?? (again ? BigInt(again.gas) : await this.pinned((blockNumber) => this.publicClient.estimateGas({ account: from, to, data, value, blockNumber }), askAgain, 'now'));
     this.estimates.delete(k);
-    const gas = (estimate * (100n + BigInt(marginPct))) / 100n;
+    const gas = again ? BigInt(again.gas) : (estimate * (100n + BigInt(marginPct))) / 100n;
     if (gas > cap) throw new RelayRefused(`the call needs about ${estimate} gas, above this node's cap of ${cap} gas`);
-    const nonce = this.nonces.get(lc(from)) ?? (await this.nextNonce(from));
-    const fee = await this.feesNow();
-    if (lane !== null && this.laneGas) await this.coverLane(from, gas * fee.max + value);
-    const f: Flight = { from, nonce, to, data, value, gas, fee, raw: '0x', hashes: [], start: 0, checkpoint: 0, deadline: 0, row: null };
-    f.raw = await this.sign(account, f, fee);
-    if (lane !== null && this.store) {
-      const row: LaneRow = { lane, from, nonce, hashes: [keccak256(f.raw)], raw: f.raw, sentAt: Date.now(), ...(note ? { note } : {}) };
-      await this.store.write(row);
-      this.rows.set(rowId(row), row);
-      f.row = row;
+    let place = { nonce: again?.nonce ?? this.nonces.get(lc(from)), fee: again ? this.raised(again, await this.feesNow()) : await this.feesNow() };
+    for (let tries = 0; ; tries++) {
+      const nonce = place.nonce ?? (await this.openPlace(from));
+      const { fee } = place;
+      if (lane !== null && this.laneGas) await this.coverLane(from, gas * fee.max + value, waitMs ?? (this.ownsPlaces(from) ? TOP_UP_WAIT_MS : undefined));
+      const f: Flight = { from, nonce, to, data, value, gas, fee, raw: '0x', hashes: [...(again?.hashes ?? [])], start: 0, checkpoint: 0, deadline: 0, row: null };
+      f.raw = await this.sign(account, f, fee);
+      if (lane !== null && this.store) {
+        const row: LaneRow = { lane, from, nonce, hashes: [keccak256(f.raw)], raw: f.raw, sentAt: Date.now(), ...(note ? { note } : {}) };
+        await this.store.write(row);
+        this.rows.set(rowId(row), row);
+        f.row = row;
+      }
+      onBroadcast?.();
+      try {
+        const hash = await this.broadcast(f.raw, from);
+        if (!f.hashes.includes(hash)) f.hashes.push(hash);
+      } catch (e) {
+        const next = tries < PLACE_TRIES ? await this.otherPlace(e, f, again !== undefined, tries > 0) : null;
+        if (next === 'landed') f.hashes.push(keccak256(f.raw));
+        else {
+          if (f.row && (next || refused(e))) await this.drop(f.row);
+          else if (waitMs !== undefined && !next) {
+            if (f.row) await this.drop(f.row);
+            throw new NotMined(`whether the node took a transaction from ${from} (nonce ${nonce}) is not known: ${(e as Error).message}`, sentOf({ ...f, hashes: [...f.hashes, keccak256(f.raw)] }));
+          }
+          else if (f.row) this.orphans.set(rowId(f.row), f.row);
+          if (!next) throw e;
+          place = next;
+          continue;
+        }
+      }
+      f.start = f.checkpoint = Date.now();
+      f.deadline = f.start + Math.min(waitMs ?? this.timeoutMs, this.timeoutMs);
+      try {
+        const mined = await this.fly(f, account, this.ownsPlaces(from));
+        if (again) this.nonces.delete(lc(from));
+        return mined;
+      } catch (e) {
+        if (!f.mined) this.nonces.delete(lc(from));
+        if (f.row && (e instanceof NotMined || waitMs !== undefined)) await this.drop(f.row);
+        else if (f.row) this.orphans.set(rowId(f.row), f.row);
+        if (e instanceof PlaceTaken && waitMs === undefined && tries < PLACE_TRIES) {
+          place = { nonce: undefined, fee: await this.feesNow() };
+          continue;
+        }
+        throw waitMs === undefined || e instanceof NotMined ? e : new NotMined(`a transaction from ${from} (nonce ${nonce}) could not be followed: ${(e as Error).message}`, sentOf(f));
+      }
     }
-    onBroadcast?.();
-    try {
-      f.hashes.push(await this.broadcast(f.raw, from));
-    } catch (e) {
-      if (f.row && refused(e)) await this.drop(f.row);
-      else if (f.row) this.orphans.set(rowId(f.row), f.row);
-      throw e;
+  }
+
+  private ownsPlaces(from: Address): boolean {
+    return this.blockMs < 2_000 && this.lanes.some((a) => a.address === from);
+  }
+
+  private async openPlace(from: Address, behind = 0): Promise<number> {
+    const until = Date.now() + PLACE_WAIT_MS;
+    for (;;) {
+      const next = await this.nextNonce(from);
+      if (!this.ownsPlaces(from)) return next;
+      const mined = await this.minedCount(from);
+      if (mined >= Math.max(next, behind) || Date.now() >= until) return mined;
+      await sleep(this.pace.pollMs);
     }
-    f.start = f.checkpoint = Date.now();
-    f.deadline = f.start + this.timeoutMs;
-    try {
-      return await this.fly(f, account);
-    } catch (e) {
-      if (!f.mined) this.nonces.delete(lc(from));
-      if (f.row && e instanceof GaveUp) await this.drop(f.row);
-      else if (f.row) this.orphans.set(rowId(f.row), f.row);
-      throw e;
+  }
+
+  private async otherPlace(e: unknown, f: Flight, again: boolean, waited: boolean): Promise<{ nonce: number; fee: Flight['fee'] } | 'landed' | null> {
+    const text = String((e as Error | undefined)?.message ?? e);
+    if (!this.ownsPlaces(f.from)) return null;
+    if (/underpriced/i.test(text)) {
+      const nonce = again || waited ? f.nonce : await this.openPlace(f.from, f.nonce + 1);
+      if (nonce !== f.nonce) return { nonce, fee: f.fee };
+      return f.fee.max < this.maxFee ? { nonce, fee: this.higher(f.fee) } : null;
     }
+    if (again || !/nonce too low|nonce has already been used/i.test(text)) return null;
+    if (await this.tookIt(keccak256(f.raw))) return 'landed';
+    const nonce = await this.openPlace(f.from);
+    return nonce > f.nonce ? { nonce, fee: f.fee } : null;
+  }
+
+  private async tookIt(hash: Hex): Promise<boolean> {
+    const nodes = this.nodes.length ? this.nodes : [this.publicClient];
+    for (let tries = 0; tries < 3; tries++) {
+      if (tries) await sleep(this.pace.pollMs);
+      const said = await Promise.all(nodes.map((n) => n.getTransactionReceipt({ hash }).then(() => true, () => false)));
+      if (said.includes(true)) return true;
+    }
+    return false;
+  }
+
+  private higher(fee: Flight['fee']): Flight['fee'] {
+    const max = (fee.max * 5n) / 4n > this.maxFee ? this.maxFee : (fee.max * 5n) / 4n;
+    return { max, tip: (fee.tip * 5n) / 4n > max ? max : (fee.tip * 5n) / 4n };
+  }
+
+  private async stillOpen(from: Address, p: SentTx): Promise<boolean> {
+    const mined = await this.minedCount(from);
+    if (mined <= p.nonce) return (await this.nextNonce(from)) >= p.nonce;
+    const receipts = await Promise.all(p.hashes.map((hash) => this.publicClient.getTransactionReceipt({ hash }).then(() => true, (e: unknown) => (e instanceof TransactionReceiptNotFoundError ? false : Promise.reject(e)))));
+    return receipts.includes(true);
+  }
+
+  private raised(p: SentTx, now: { max: bigint; tip: bigint }): { max: bigint; tip: bigint } {
+    const was = { max: BigInt(p.max), tip: BigInt(p.tip) };
+    const up = (a: bigint, b: bigint) => (a > (b * 5n) / 4n ? a : (b * 5n) / 4n);
+    const next = { max: up(now.max, was.max), tip: up(now.tip, was.tip) };
+    return now.max > was.max && next.max <= this.maxFee ? next : was;
   }
 
   private async nextNonce(from: Address): Promise<number> {
     // eslint-disable-next-line no-restricted-syntax -- T-232: the pending count has no block; the pinned mined count below is its floor.
     const pending = await this.pinned(() => this.publicClient.getTransactionCount({ address: from, blockTag: 'pending' }));
-    const mined = await this.pinned((blockNumber) => this.publicClient.getTransactionCount({ address: from, blockNumber }));
+    const mined = await this.minedCount(from);
     return pending > mined ? pending : mined;
+  }
+
+  private minedCount(from: Address): Promise<number> {
+    return this.pinned((blockNumber) => this.publicClient.getTransactionCount({ address: from, blockNumber }));
   }
 
   private sign(account: PrivateKeyAccount, f: Pick<Flight, 'to' | 'data' | 'value' | 'gas' | 'nonce'>, fee: { max: bigint; tip: bigint }): Promise<Hex> {
     return account.signTransaction({ chainId: this.chainId, type: 'eip1559', to: f.to, data: f.data, value: f.value, gas: f.gas, nonce: f.nonce, maxFeePerGas: fee.max, maxPriorityFeePerGas: fee.tip });
   }
 
-  private async fly(f: Flight, account: PrivateKeyAccount | undefined): Promise<Mined> {
+  private async fly(f: Flight, account: PrivateKeyAccount | undefined, watched = false): Promise<Mined> {
     let failingSince: number | undefined;
     for (;;) {
       let failed: { error: unknown } | undefined;
@@ -578,20 +793,25 @@ export class LiveChain implements EvmChain {
       }
       const now = Date.now();
       if (!failed) failingSince = undefined;
-      else if (now - (failingSince ??= now) >= 5 * this.pollMs || now > f.deadline) throw failed.error;
-      if (now > f.deadline) throw new GaveUp(`a transaction from ${f.from} (nonce ${f.nonce}) was not mined within ${Math.round(this.timeoutMs / 1000)} s: ${f.hashes.join(', ')}`);
+      else if (now - (failingSince ??= now) >= this.pace.patienceMs || now > f.deadline) throw failed.error;
+      if (now > f.deadline) throw new NotMined(`a transaction from ${f.from} (nonce ${f.nonce}) was not mined within ${Math.round((f.deadline - f.start) / 1000)} s: ${f.hashes.join(', ')}`, sentOf(f));
       if (now - f.checkpoint > this.rebroadcastMs) {
         f.checkpoint = now;
-        if (account && f.hashes.length < 2 && now - f.start > 2 * this.rebroadcastMs && f.fee.max < this.maxFee) await this.bump(account, f);
+        const passed = watched && !failed && (await this.minedCount(f.from).catch(() => 0)) > f.nonce;
+        if (passed && f.passed) throw new PlaceTaken(`another transaction took the place of one from ${f.from} (nonce ${f.nonce}): ${f.hashes.join(', ')}`, sentOf(f));
+        f.passed = passed;
+        const dearer = watched && (await this.feesNow().then((x) => x.max > f.fee.max, () => false));
+        if (account && (dearer || (f.hashes.length < 2 && now - f.start > 2 * this.rebroadcastMs)) && f.fee.max < this.maxFee) await this.bump(account, f, dearer);
         else await this.broadcast(f.raw, f.from).catch(() => undefined);
       }
-      await sleep(this.pollMs);
+      await sleep(this.pace.pollMs);
     }
   }
 
-  private async bump(account: PrivateKeyAccount, f: Flight): Promise<void> {
-    const max = (f.fee.max * 5n) / 4n > this.maxFee ? this.maxFee : (f.fee.max * 5n) / 4n;
-    f.fee = { max, tip: (f.fee.tip * 5n) / 4n > max ? max : (f.fee.tip * 5n) / 4n };
+  private async bump(account: PrivateKeyAccount, f: Flight, dearer: boolean): Promise<void> {
+    const up = this.higher(f.fee);
+    const now = dearer ? await this.feesNow() : up;
+    f.fee = { max: now.max > up.max ? now.max : up.max, tip: now.tip > up.tip ? now.tip : up.tip };
     const replacement = await this.sign(account, f, f.fee);
     if (f.row && this.store) {
       const next: LaneRow = { ...f.row, hashes: [...f.row.hashes, keccak256(replacement)], raw: replacement };
@@ -610,7 +830,7 @@ export class LiveChain implements EvmChain {
       return await this.publicClient.sendRawTransaction({ serializedTransaction: raw });
     } catch (e) {
       const text = String((e as Error).message);
-      if (/already known/i.test(text)) return keccak256(raw);
+      if (/already (known|imported)/i.test(text)) return keccak256(raw);
       this.nonces.delete(lc(from));
       if (/insufficient funds/i.test(text)) throw new RelayRefused(`relayer ${from} has too little test ETH for this transaction's gas`);
       throw e;
@@ -627,11 +847,12 @@ export class LiveChain implements EvmChain {
   }
 
   private async feesNow(): Promise<{ max: bigint; tip: bigint }> {
-    if (!this.fees || Date.now() - this.fees.at > 12_000) {
+    const { minTip } = this.pace;
+    if (!this.fees || Date.now() - this.fees.at > this.pace.feeCacheMs) {
       const h = await this.pinned(() => this.publicClient.getFeeHistory({ blockCount: 20, rewardPercentiles: [50] }));
       const tips = (h.reward ?? []).map((r) => r[0] ?? 0n).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      const median = tips.length ? tips[Math.floor(tips.length / 2)]! : MIN_TIP;
-      const tip = median < MIN_TIP ? MIN_TIP : median > MAX_TIP ? MAX_TIP : median;
+      const median = tips.length ? tips[Math.floor(tips.length / 2)]! : minTip;
+      const tip = median < minTip ? minTip : median > MAX_TIP ? MAX_TIP : median;
       this.fees = { at: Date.now(), base: h.baseFeePerGas.at(-1) ?? 0n, tip };
     }
     const { base, tip } = this.fees;
@@ -644,11 +865,12 @@ export class LiveChain implements EvmChain {
     const hit = this.blockTimes.get(n);
     if (hit !== undefined) return hit;
     let block: { timestamp: bigint } | undefined;
-    const until = Date.now() + 5 * this.pollMs;
-    for (let tries = 1; !block; tries++) {
+    const until = Date.now() + this.pace.patienceMs;
+    for (let tries = 0; !block; tries++) {
       block = await this.publicClient.getBlock({ blockNumber: n }).catch(async (e: unknown) => {
-        if (tries >= 5 || (!(e instanceof BlockNotFoundError) && Date.now() >= until)) throw e;
-        await sleep(this.pollMs);
+        const ms = this.pace.blockWaits[tries];
+        if (ms === undefined || (!(e instanceof BlockNotFoundError) && Date.now() >= until)) throw e;
+        await sleep(ms);
         return undefined;
       });
     }

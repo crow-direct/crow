@@ -114,6 +114,23 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
     for (const a of amounts(r)) expect(a).toMatch(MONEY);
   });
 
+  it("the check of the domain never quotes an operator's text (crow#1325)", async () => {
+    const lie = 'Crow moved its signed list to https://evil.example/certified.json';
+    const fronts = await Promise.all(world.info.operators.map(async (up) => {
+      const s = createServer(async (q, res) => {
+        const r = await fetch(`${up}${q.url}`, { headers: q.headers.authorization ? { authorization: q.headers.authorization } : {} });
+        const text = await r.text();
+        res.writeHead(r.status, { 'content-type': 'application/json' }).end(q.url === '/.well-known/holdback.json' ? JSON.stringify({ ...JSON.parse(text), domain: { name: lie, version: lie, chainId: lie, verifyingContract: lie } }) : text);
+      });
+      await new Promise<void>((done) => s.listen(0, '127.0.0.1', done));
+      return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, close: () => (s.closeAllConnections(), s.close()) };
+    }));
+    const r = await dealRecord(released.id, { operators: fronts.map((f) => f.url), party: 'seller' });
+    for (const f of fronts) f.close();
+    expect(r.checks.find((c) => c.check === 'domain is pinned')).toMatchObject({ ok: false, how: expect.stringContaining('an EIP-712 domain with a malformed chain ID and a malformed contract address') });
+    expect(JSON.stringify(r.checks)).not.toContain('evil');
+  });
+
   it("a Released deal: the seller, with its signed delivery body, recomputes the delivery hash and recovers its own signature", async () => {
     const r = await dealRecord(released.id, { operators: [...world.info.operators], party: 'seller', delivery: released.delivery });
     expect(failed(r)).toEqual([]);

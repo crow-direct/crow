@@ -1,6 +1,6 @@
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
-import { commitmentIdOf, freshNonce, fundingNonceOf, jcs, operatorFeeNonceOf, operatorFeeOf, Refusal, typedOf, type Intent, type Pin } from '../../../examples/verify.ts';
+import { commitmentIdOf, freshNonce, fundingNonceOf, jcs, operatorFeeNonceOf, operatorFeeOf, Refusal, servedDomain, typedOf, type Intent, type Pin } from '../../../examples/verify.ts';
 import { BUYER_LIMITS, CHECKS_RULE, MAX_ADJUDICATION_FEE_UNITS, MAX_PRICE_UNITS, WINDOWS, type BuyerLimits } from './buyer-rules.ts';
 import { encryptionKey, signingKey } from './keys.ts';
 import { clientKey, type Storage } from './seller.ts';
@@ -210,7 +210,7 @@ export class TestBuyer {
   async context(): Promise<Context> {
     const a = this.agent;
     const found = await a.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators, fee: x.fees?.operator ?? null }));
-    if (jcs(lowerHex(found.domain)) !== jcs(lowerHex(this.o.pin.domain))) throw new Refused(`the operators serve EIP-712 domain ${jcs(found.domain)}, not the pinned ${jcs(this.o.pin.domain)}`);
+    if (jcs(lowerHex(found.domain)) !== jcs(lowerHex(this.o.pin.domain))) throw new Refused(`the operators serve ${servedDomain(found.domain, [this.o.pin])}, not the pinned ${jcs(this.o.pin.domain)}`);
     if (lower(found.token) !== lower(this.token) || !found.clubId) throw new Refused(`the operators run no demo in ${this.o.pin.token.symbol}`);
     const role = (r: string): string => found.adjudicators?.find((x: J) => x.role === r)?.address ?? (() => { throw new Refused(`discovery names no ${r} adjudicator`); })();
     return {

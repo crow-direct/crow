@@ -337,7 +337,7 @@ contract SystemHandler is Test {
         address key = _pick(pool, k);
         if (seed % 3 == 0) {
             for (uint256 j; j < pool.length; j++) {
-                address c = pool[(k + j) % pool.length];
+                address c = pool[(k % pool.length + j) % pool.length];
                 if (everHeld[address(r.v)][c] && r.v.grantOf(c) == 0) {
                     key = c;
                     break;

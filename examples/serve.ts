@@ -1,3 +1,4 @@
+import { told } from './voice.ts';
 import { readFileSync } from 'node:fs';
 import { helpAsked } from './help.ts';
 import { plain } from './plain.ts';
@@ -41,7 +42,7 @@ export async function main(argv: readonly string[]): Promise<number | undefined>
     }
     adapter = await startSellerAdapter(settings, process.env);
   } catch (e) {
-    console.error(`serve: ${plain((e as Error).message)}`);
+    console.error(`serve: ${plain(told(e))}`);
     return 2;
   }
   return undefined;

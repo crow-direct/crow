@@ -1,6 +1,7 @@
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { wordsIn } from '../../../examples/answers.ts';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
 import { markerFake } from '@holdback/adjudicator';
@@ -194,7 +195,7 @@ describe('funded deals per day across every client (T-581 item 2)', () => {
     const first = await offered(urls, false);
     const second = await offered(other, false);
     await fund(first);
-    await expect(fund(second)).rejects.toThrow(/rate_limited.*across all clients/);
+    await expect(fund(second)).rejects.toSatisfy((e) => /rate_limited/.test((e as Error).message) && /across all clients/.test(wordsIn(e) ?? ''));
     await expect(fund(first)).rejects.toThrow(/invalid_state/);
   }, 90_000);
 });

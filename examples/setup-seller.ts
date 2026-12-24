@@ -8,14 +8,14 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { same } from './goal-kit.ts';
 import { holdingKeyOf } from './seller-adapter.ts';
-import { checkServedSettlement, jcs, knownPins } from './verify.ts';
-import { plain as plainLine } from './plain.ts';
+import { UNPINNED_HINT } from './release.ts';
+import { checkServedSettlement, knownPins, servedDomain } from './verify.ts';
 import { freePort, SAMPLE, SAMPLE_PRICE_UNITS, sampleAddresses } from './setup-sample-api.ts';
 import { DELIVERY_LIMITS, FORMATS, hiddenCharacters, keyFileOf, readWorkFile, readWorkTemplate, readyPath, refuseEnvFile, TEMPLATE_EXAMPLE, WORK_DIR, workAddresses } from './setup-work-api.ts';
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export const FILES = { state: 'crow.json', lock: 'crow.lock', ignore: '.gitignore', keys: 'keys', key: join('keys', 'signing.key'), configuration: 'adapter.json', template: 'template.json', journal: 'journal.json', marker: 'first-deal.started', sampleTerms: join('sample', 'terms.json'), sampleResult: join('sample', 'result.csv'), sampleCut: join('sample', 'result-with-a-column-removed.csv'), deals: 'deals' };
+export const FILES = { state: 'crow.json', lock: 'crow.lock', ignore: '.gitignore', keys: 'keys', key: join('keys', 'signing.key'), configuration: 'adapter.json', template: 'template.json', journal: 'journal.json', marker: 'first-deal.started', releases: 'releases.checked', sampleTerms: join('sample', 'terms.json'), sampleResult: join('sample', 'result.csv'), sampleCut: join('sample', 'result-with-a-column-removed.csv'), deals: 'deals' };
 export const CARD_FILE = 'agent.json';
 export const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 export const RUBRIC_TIMING = { judgeWithinSec: 87_000, appealDecideSec: 87_000, rejectGraceSec: 86_400 };
@@ -388,12 +388,11 @@ const SEPOLIA_CHAIN_ID = 11155111;
 export type Pin = ReturnType<typeof knownPins>[number];
 
 export async function pinnedReader(c: Pick<Call, 'operators' | 'testWorld'>, nothing: string): Promise<{ reader: Agent; pin: Pin }> {
-  const plain = (s: unknown) => plainLine(String(s ?? '')).slice(0, 300);
   const found = await new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(new Uint8Array(32))).trusted('/.well-known/holdback.json', (x: J) => ({ domain: x.domain, settlement: x.settlement ?? null, token: x.demo?.token?.id }));
   const pin = knownPins().find((p) => same(p.domain, found.domain));
   const sepolia = pin !== undefined && pin.domain.chainId === SEPOLIA_CHAIN_ID && pin.chain !== undefined;
-  if (!c.testWorld && !sepolia) throw new Error(`these operators serve the EIP-712 domain ${plain(jcs(found.domain))}, not Crow's deployment on Sepolia (chain ${SEPOLIA_CHAIN_ID}). ${nothing}`);
-  if (c.testWorld && (pin === undefined || sepolia)) throw new Error(`--test-world takes a local test world, and these operators serve the EIP-712 domain ${plain(jcs(found.domain))}. ${nothing}`);
+  if (!c.testWorld && !sepolia) throw new Error(`these operators serve ${servedDomain(found.domain, knownPins())}, not Crow's deployment on Sepolia (chain ${SEPOLIA_CHAIN_ID}). ${UNPINNED_HINT}. ${nothing}`);
+  if (c.testWorld && (pin === undefined || sepolia)) throw new Error(`--test-world takes a local test world, and these operators serve ${servedDomain(found.domain)}. ${nothing}`);
   checkServedSettlement(pin!, found.settlement);
   if (found.token !== pin!.token.id) throw new Error(`these operators run no ${pin!.token.symbol} demo. ${nothing}`);
   return { reader: new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(new Uint8Array(32)), pin!.domain, pin!.chain), pin: pin! };

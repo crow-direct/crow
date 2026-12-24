@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Model-check the commitment state machine (docs/neutrality.md "How neutrality is tested"), in both profiles of
 # formal/Holdback.tla: full (what SimChain runs) and phase one (what the contracts run). And which key a payment
-# releases, formal/KeyRelease.tla (the key/ configs).
+# releases, formal/KeyRelease.tla (the key/ configs), and what a seller's standing-offer contract takes its key to
+# have signed, formal/StandingSeller.tla (the standing/ configs).
 #
 # Exits 0 iff
-#   - every formal/full/*.cfg, formal/phase-one/*.cfg and formal/key/*.cfg passes (TLC finds no violation),
+#   - every formal/full/*.cfg, formal/phase-one/*.cfg, formal/key/*.cfg and formal/standing/*.cfg passes (TLC finds no violation),
 #   - every formal/broken/<profile>/*.cfg fails, with TLC output matching the "\* expect:" line in that config,
 #     so each property is shown to bite, and
-#   - every witness in formal/reach.list and formal/key/reach/ is reached (TLC violates "this state is never reached"), so no config
+#   - every witness in formal/reach.list, formal/key/reach/ and formal/standing/reach/ is reached (TLC violates "this state is never reached"), so no config
 #     passes for want of behaviour.
 # Prints distinct states, depth and wall time per config. Logs go to reports/formal/ (gitignored).
 #
@@ -23,6 +24,7 @@
 #   formal/check.sh phase-one/   everything of the phase-one profile; full/ likewise
 #   formal/check.sh reach/       the reach witnesses alone
 #   formal/check.sh key/         everything about which key a payment releases (seconds)
+#   formal/check.sh standing     the seller's standing-offer contract, formal/StandingSeller.tla (the standing/ configs)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -109,7 +111,7 @@ run() { # name cfg mode(pass|bites|reached) [expect]
   ran=$((ran + 1))
   local log="$logs/${name//\//-}.log"
   local spec=Holdback.tla
-  case "$name" in key/*|broken/key/*) spec=KeyRelease.tla ;; esac
+  case "$name" in key/*|broken/key/*) spec=KeyRelease.tla ;; standing/*|broken/standing/*) spec=StandingSeller.tla ;; esac
   local meta="$logs/states/${name//\//-}"
   rm -rf "$meta"
   local start end rc
@@ -150,9 +152,9 @@ named() { # cfg -> its name: the path under formal/, without .cfg
   printf '%s' "${name%.cfg}"
 }
 
-for cfg in "$here"/full/*.cfg "$here"/phase-one/*.cfg "$here"/key/*.cfg; do run "$(named "$cfg")" "$cfg" pass; done
-for cfg in "$here"/broken/full/*.cfg "$here"/broken/phase-one/*.cfg "$here"/broken/key/*.cfg; do run "$(named "$cfg")" "$cfg" bites; done
-for cfg in "$here"/key/reach/*.cfg; do run "$(named "$cfg")" "$cfg" reached "Invariant $(basename "$cfg" .cfg) is violated"; done
+for cfg in "$here"/full/*.cfg "$here"/phase-one/*.cfg "$here"/key/*.cfg "$here"/standing/*.cfg; do run "$(named "$cfg")" "$cfg" pass; done
+for cfg in "$here"/broken/full/*.cfg "$here"/broken/phase-one/*.cfg "$here"/broken/key/*.cfg "$here"/broken/standing/*.cfg; do run "$(named "$cfg")" "$cfg" bites; done
+for cfg in "$here"/key/reach/*.cfg "$here"/standing/reach/*.cfg; do run "$(named "$cfg")" "$cfg" reached "Invariant $(basename "$cfg" .cfg) is violated"; done
 
 # Reach witnesses: one generated config each, in formal/.reach/.
 while read -r profile addresses halted witness _; do
@@ -168,18 +170,19 @@ while read -r profile addresses halted witness _; do
     *) echo "reach.list: unknown addresses $addresses" >&2; exit 2 ;;
   esac
   case "$halted" in
-    none|any|ahead) ;;
+    none|any|ahead|ahead-nograce) ;;
     *) echo "reach.list: unknown halted $halted" >&2; exit 2 ;;
   esac
   name="$profile/reach/$witness.$addresses"
-  commitments='{c1, c2}' presign=FALSE
+  commitments='{c1, c2}' presign=FALSE grace='{c1}'
   case "$halted" in
     any) name="$name.halting" ;;
     ahead) name="$name.signed-ahead" commitments='{c1}' presign=TRUE halted=any ;;
+    ahead-nograce) name="$name.signed-ahead-no-grace" commitments='{c1}' presign=TRUE halted=any grace='{}' ;;
   esac
   cfg="$reach/${name//\//-}.cfg"
-  printf 'SPECIFICATION Spec\nCONSTANTS\n  C = %s\n  Halted = "%s"\n  Bug = "none"\n  Profile = "%s"\n  Apart = %s\n  Grace = {c1}\n  Presign = %s\nINVARIANTS\n  %s\n' \
-    "$commitments" "$halted" "$constant" "$apart" "$presign" "$witness" >"$cfg"
+  printf 'SPECIFICATION Spec\nCONSTANTS\n  C = %s\n  Halted = "%s"\n  Bug = "none"\n  Profile = "%s"\n  Apart = %s\n  Grace = %s\n  Presign = %s\nINVARIANTS\n  %s\n' \
+    "$commitments" "$halted" "$constant" "$apart" "$grace" "$presign" "$witness" >"$cfg"
   run "$name" "$cfg" reached "Invariant $witness is violated"
 done <"$here/reach.list"
 

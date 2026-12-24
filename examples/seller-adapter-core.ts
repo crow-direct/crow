@@ -1,16 +1,19 @@
+import { told } from './voice.ts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { concat, isAddressEqual, keccak256, recoverMessageAddress, recoverTypedDataAddress, stringToHex, type Hex } from 'viem';
 import { generatePrivateKey, toAccount } from 'viem/accounts';
 import { holdUntil, preflightDelivery } from '@holdback/judgment';
+import { refusedBy, stateName, takeIn, wordsIn } from './answers.ts';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
 import { DELIVERY_CAP_BYTES, FilesNotAdded, isRedirect, QuoteBusy, QuoteFailed, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { UNPINNED_HINT } from './release.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
 import { refusedChecks, refusedText } from './refused-checks.ts';
-import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
+import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, NOTE_DAYS, NOTES_KEPT, NOTES_PER_DAY, NOTES_PER_SENDER, readRow, sendDecline, sendNote, type InboxConfig, type Note, type Posted } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
-import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, domainKey, freshNonce, isAddressText, jcs, jcsHash, knownPins, LEVELS, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, receiptSigner, servedDomain, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -64,6 +67,9 @@ export interface SellerAdapterConfig {
   journal: string;
   events?: string;
   pollMs: number;
+  mode?: 'guided-pilot' | 'unattended';
+  samples?: { good: string; bad: string };
+  probe?: { scope: J; options?: J };
   log?: (line: string) => void;
 }
 
@@ -96,7 +102,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
   redelivery: { refetchEverySec: 600 },
 };
 
-export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'disclosure', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox'];
+export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'disclosure', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox', 'mode', 'samples', 'probe'];
 const REMOVED: Array<[string, (c: J) => boolean, string]> = [
   ['stream', (c) => c?.stream !== undefined, 'the adapter learns of a funded hold by polling every pollMs; remove the field'],
   ['host', (c) => c?.host !== undefined, 'the adapter listens on 127.0.0.1 only, behind your proxy; remove the field'],
@@ -154,6 +160,9 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
   if (f.signingKey !== undefined && f.signingKey !== 'standing' && f.signingKey !== 'per-deal') throw new Error(`${file}: signingKey must be "standing" or "per-deal"`);
   if (f.disclosure !== undefined && f.disclosure !== 'as-asked' && f.disclosure !== 'public') throw new Error(`${file}: disclosure must be "as-asked" or "public"`);
   if (f.shareDelivery !== undefined && !['held-reject', 'delivered', 'never'].includes(f.shareDelivery)) throw new Error(`${file}: shareDelivery must be "held-reject", "delivered" or "never"`);
+  if (f.mode !== undefined && f.mode !== 'guided-pilot' && f.mode !== 'unattended') throw new Error(`${file}: mode must be "guided-pilot" or "unattended"`);
+  if (f.samples !== undefined && (!isRecord(f.samples) || Object.keys(f.samples).some((k) => k !== 'good' && k !== 'bad'))) throw new Error(`${file}: samples is {"good": "<file>", "bad": "<file>"}: a report your checks pass and one they fail`);
+  if (f.probe !== undefined && (!isRecord(f.probe) || !isRecord(f.probe.scope) || Object.keys(f.probe).some((k) => !['scope', 'options'].includes(k)))) throw new Error(`${file}: probe is {"scope": {...}, "options": {...}}: the order the setup check places once with your API`);
   if (own && Array.isArray(f.termsRules) && f.termsRules.some((r: J) => r?.rubric === true)) {
     let t: J;
     try {
@@ -181,6 +190,8 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
     redelivery: f.redelivery ?? DEFAULTS.redelivery,
     ...pass('payoutAddress'), ...pass('clubId'), ...pass('adjudicators'), ...pass('mandate'), ...pass('quoteAuth'), ...pass('quoteRateLimit'), ...pass('alerts'),
     ...(f.inbox === undefined ? {} : { inbox: inboxConfigFrom(f.inbox, file, (p) => beside(p, 'inbox.card')) }),
+    ...pass('mode'), ...pass('probe'),
+    ...(f.samples === undefined ? {} : { samples: { good: beside(f.samples.good, 'samples.good'), bad: beside(f.samples.bad, 'samples.bad') } }),
   } as SellerAdapterConfig;
 }
 
@@ -227,7 +238,13 @@ export interface Deal {
   startConfig?: string;
   times?: Partial<Record<Stage | 'jobDone', string>>;
   jobStatus?: string;
-  signedDelivery?: { path: string; body: J };
+  signedDelivery?: { path: string; body: J; ciphertext?: string; sealedTo?: Array<{ address: string; encryptionPublicKey: string }> };
+  outcome?: string;
+  keepUntil?: string;
+  offerPosted?: { path: string; body: J };
+  alerted?: string[];
+  behindSince?: string | undefined;
+  receipts?: { delivery?: J[]; end?: J[] };
   existingJob?: { jobId: string; from?: Hex; at: string };
   jobMovedTo?: Hex;
   reason?: RefusalReason;
@@ -236,7 +253,8 @@ export interface Deal {
 }
 export interface InboxEntry {
   at: string;
-  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined' | 'waiting';
+  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined' | 'waiting' | 'note' | 'note-sent';
+  note?: Note;
   attempts?: number;
   retryAt?: string;
   commitmentId?: string;
@@ -254,6 +272,7 @@ export interface Journal {
   deals: Record<string, Deal>;
   quotes: Record<string, { bodyHash: string; answer: J }>;
   mandatesSeen?: string[];
+  apiCheck?: { startConfig: string; at: string; probeId: string; jobId: string; deliverWithinSec: number; recoverySec: number; receiptSigners: string[] };
   inbox?: Record<string, InboxEntry>;
 }
 
@@ -308,7 +327,7 @@ function notPriced(e: unknown, log: (line: string) => void, symbol: string): Ref
     log(`Quote refused by the seller API: "${e.reason}".`);
     return cannotPrice({ code: 'api_refused' }, symbol, e.reason);
   }
-  log(`Quote failed: ${plain((e as Error).message)}.`);
+  log(`Quote failed: ${plain(told(e))}.`);
   if (e instanceof QuoteBusy) return cannotPrice({ code: 'api_busy', ...(e.retryAfterSec === undefined ? {} : { retryAfterSec: e.retryAfterSec }) }, symbol, undefined, e);
   if (e instanceof QuoteFailed) return cannotPrice({ code: e.fault, ...(e.apiStatus === undefined ? {} : { apiStatus: e.apiStatus }) }, symbol);
   return cannotPrice({ code: 'seller_setup' }, symbol);
@@ -722,7 +741,6 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('set HOLDBACK_KEY to the seller\'s signing key (0x and 64 hex characters)');
   const reader = new Agent(operators, key as Hex, new Uint8Array(32));
   reader.sources();
-  const exact = (d: J) => jcs({ ...d, verifyingContract: String(d?.verifyingContract).toLowerCase() });
   const role = (x: J, r: string) => {
     const a = Array.isArray(x?.demo?.adjudicators) ? x.demo.adjudicators.find((d: J) => d?.role === r)?.address : undefined;
     return typeof a === 'string' ? a : null;
@@ -735,8 +753,8 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
     faucet: x?.demo?.faucet?.path === '/v1/faucet',
   }));
   const pins = knownPins();
-  const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
-  if (!pin) throw new Error(`the operators serve EIP-712 domain ${plain(jcs(served.domain)).slice(0, 300)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+  const pin = pins.find((p) => domainKey(p.domain) === domainKey(served.domain));
+  if (!pin) throw new Error(`the operators serve ${servedDomain(served.domain, pins)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
   checkServedSettlement(pin, served.settlement);
   return { seller: new Agent(operators, key as Hex, termsKeyOf(key as Hex), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
 }
@@ -754,6 +772,7 @@ export interface AdapterIO {
   appendEvent?(line: string): void;
   journalPath?: string;
   signer?: RemoteSigner;
+  maxRecordBytes?: number;
 }
 
 const nothingSigned = (address: string) =>
@@ -808,6 +827,17 @@ export const SHELL_VARIABLES: readonly string[] = ['HOLDBACK_KEY', 'HOLDBACK_OPE
 const SHELL_MEANING: Record<string, string> = { HOLDBACK_KEY: "the seller's signing key", HOLDBACK_OPERATORS: "the operators' addresses", HOLDBACK_DEPLOYMENT: 'the settlement deployment the adapter pins' };
 
 const OPEN_STAGES: readonly Stage[] = ['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'];
+const watched = (d: Deal): boolean => OPEN_STAGES.includes(d.stage) || (d.stage === 'delivered' && (d.outcome === undefined || d.signedDelivery?.ciphertext !== undefined));
+const ENDED: readonly string[] = ['Released', 'Refunded', 'Settled', 'Expired'];
+export const RECORD_LIMIT_BYTES = 2_000_000;
+const RECOVERY_SEC = 2700;
+const BEHIND_POLLS = 120;
+const KEEP_AFTER_END_MS = 86_400_000;
+const SLOW_POLLS = 12;
+const LATE_JOB_SHARE = 4;
+const SLOWEST_MS = 3_600_000;
+const QUIET_REPOSTS = 3;
+const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
 
 export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<Record<string, string | undefined>>, io: AdapterIO): Promise<SellerAdapterCore> {
   const removed = removedError('the configuration', c);
@@ -847,6 +877,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   const resultCall: J = isRecord(c.sellerApi) ? c.sellerApi.result : undefined;
   const mergeMax: unknown = isRecord(resultCall) && isRecord(resultCall.merge) ? resultCall.merge.maxBytes : undefined;
   if (typeof mergeMax === 'number' && mergeMax > DELIVERY_CAP_BYTES && c.reportMapping === undefined) throw new Error(`sellerApi.result.merge.maxBytes above the delivery cap of ${DELIVERY_CAP_BYTES} needs a reportMapping, which trims the result before the checks; without one, the result is delivered as merged`);
+  const mode = c.mode ?? 'guided-pilot';
+  const samples = c.samples === undefined ? undefined : { good: io.readText(c.samples.good), bad: io.readText(c.samples.bad) };
+  if (mode === 'unattended') {
+    const missing = [
+      samples === undefined ? 'samples: a known-good and a known-bad report' : null,
+      c.probe === undefined ? 'probe: the order the setup check places once with your API' : null,
+      !sellerApi.startRepeatable && !sellerApi.findsJob ? `a start the adapter can repeat safely (sellerApi.start.idempotencyHeader) or find by the deal's ID (sellerApi.start.find); this one ${sellerApi.startOneShotBecause}` : null,
+    ].filter((x): x is string => x !== null);
+    if (missing.length) throw new Error(`mode "unattended" needs ${missing.join('; ')}. Without them use mode "guided-pilot": a person watches, and names a job whose start answer was lost with POST /deals/<commitmentId>/job, the guided-pilot fallback`);
+  }
   const admit = gate(c, env);
   const refusal = refusalSettings(c, env);
   const valuesOf = (name: unknown, list: boolean): string[] => (typeof name === 'string' ? (list ? (env[name] ?? '').split(',').map((v) => v.trim()) : [env[name] ?? '']).filter(Boolean) : []);
@@ -921,7 +961,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       io.appendEvent(`${JSON.stringify({ schema: 'crow.seller-adapter.event/1', at: new Date().toISOString(), type, ...fields })}\n`);
     } catch (e) {
-      if (!eventsBroken) log(`Events: cannot write ${plain(String(c.events ?? 'the event log'))} (${plain((e as Error).message)}); the adapter goes on without them.`);
+      if (!eventsBroken) log(`Events: cannot write ${plain(String(c.events ?? 'the event log'))} (${plain(told(e))}); the adapter goes on without them.`);
       eventsBroken = true;
     }
   };
@@ -959,7 +999,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (!a) signers.set(deal.id, (a = String(deal.terms.seller).toLowerCase() === seller.address ? seller : signerFor(sellerKey, operators, pin, deal.terms)));
     return a;
   };
-  async function remoteOffer(given: J): Promise<{ id: Hex; terms: J; state: J }> {
+  async function remoteOffer(given: J): Promise<{ id: Hex; terms: J; state: J; signed: { path: string; body: J } }> {
     const registration = await seller.registration(given.adjudicators.primary);
     const createdAt = new Date(Math.floor((await seller.settlementNow()) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
     const terms = publicOfferTerms(given, registration, await seller.rulebookHash(given.clubId), createdAt, freshNonce().toLowerCase() as Hex);
@@ -967,12 +1007,14 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const signature = await remote!.sign({ kind: 'offer', terms });
     const by = await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, pin.domain), signature }).catch(() => null);
     if (!by || !isAddressEqual(by, remote!.address as Hex)) throw new Error('the signer answered a signature that is not its selling key\'s over these terms');
-    return { id, terms, state: await seller.call('POST', '/v1/commitments', { ...terms, id, signatures: { seller: signature } }) };
+    const signed = { path: '/v1/commitments', body: { ...terms, id, signatures: { seller: signature } } };
+    return { id, terms, signed, state: await seller.call('POST', signed.path, signed.body) };
   }
   async function remoteDeliver(deal: Deal, bytes: Uint8Array): Promise<J> {
     if (deal.signedDelivery) return seller.call('POST', deal.signedDelivery.path, deal.signedDelivery.body);
     const terms = deal.terms;
-    const { prepared, intent } = await seller.prepareDelivery(terms, bytes);
+    roomFor(deal, bytes.length);
+    const { prepared, intent, ciphertext, sealedTo } = await seller.prepareDelivery(terms, bytes);
     const v = verifyPrepared(prepared, intent, remote!.address.toLowerCase(), seller.domain, await seller.settlementNow());
     for (const t of v.toSign) {
       const signature = await remote!.sign({ kind: 'delivery', terms, file: typedDataFile(t.typed), plaintext: base64(bytes) });
@@ -981,18 +1023,103 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const keys = t.slot.split('.');
       keys.slice(0, -1).reduce((o: J, k: string) => o[k], v.body)[keys.at(-1)!] = signature;
     }
-    deal.signedDelivery = { path: v.path, body: v.body };
+    deal.signedDelivery = { path: v.path, body: v.body, ciphertext: base64(ciphertext), sealedTo };
     save();
     return seller.call('POST', v.path, v.body);
   }
   async function localDeliver(deal: Deal, bytes: Uint8Array): Promise<J> {
     const agent = signerOf(deal);
     if (deal.signedDelivery) return agent.call('POST', deal.signedDelivery.path, deal.signedDelivery.body);
-    const { prepared, intent } = await agent.prepareDelivery(deal.terms, bytes);
+    roomFor(deal, bytes.length);
+    const { prepared, intent, ciphertext, sealedTo } = await agent.prepareDelivery(deal.terms, bytes);
     const { path, body } = await agent.sign(prepared, intent);
-    deal.signedDelivery = { path, body };
+    deal.signedDelivery = { path, body, ciphertext: base64(ciphertext), sealedTo };
     save();
     return agent.call('POST', path, body);
+  }
+  function roomFor(deal: Deal, plaintextBytes: number): void {
+    const limit = io.maxRecordBytes;
+    if (limit === undefined) return;
+    const ciphertextBytes = plaintextBytes + 28;
+    const estimate = JSON.stringify(deal).length + 4 * Math.ceil(ciphertextBytes / 3) + 8192;
+    if (estimate <= limit) return;
+    const deliverBy: string = deal.terms.timing.deliverBy;
+    const said = `the delivery would need about ${estimate} bytes in the journal with its ciphertext, above the store's ${limit}-byte limit, so the adapter signs and sends nothing: deliver a smaller report before ${deliverBy}, or the buyer may reclaim the hold after it`;
+    alertOnce(deal, { type: 'delivery.too_large', commitmentId: deal.id, deliverBy, bytes: estimate, limit }, said);
+    throw new Error(said);
+  }
+  const shaOf = (b: Uint8Array) => `sha256:${createHash('sha256').update(b).digest('hex')}`;
+  async function deliverAgain(deal: Deal, state: string): Promise<boolean> {
+    const kept = deal.signedDelivery!;
+    const deliverBy: string = deal.terms.timing.deliverBy;
+    const bytes = kept.ciphertext === undefined ? undefined : unbase64(kept.ciphertext);
+    if (bytes === undefined || shaOf(bytes) !== String(kept.body.ciphertext?.sha256).toLowerCase()) {
+      alertOnce(deal, { type: 'delivery.lost', commitmentId: deal.id, deliverBy, state }, `the operators hold no record of this deal's delivery (${state}), and the journal keeps ${bytes === undefined ? 'no copy of its ciphertext' : 'a ciphertext that does not hash to the signed one'}, so the adapter posts nothing: it never signs a second delivery. ${state === 'Held' ? `Before ${deliverBy} a person can deliver by hand (node examples/seal.ts); after it the buyer may reclaim the hold` : 'The chain holds the delivery: ask the operators to take it again from the seller\'s own copy, or the deal ends by its terms'}`);
+      return false;
+    }
+    const agent = remote ? seller : signerOf(deal);
+    if (kept.sealedTo !== undefined) {
+      const now = (await agent.sealingKeys(deal.terms)).map((r) => ({ address: r.address.toLowerCase(), encryptionPublicKey: r.encryptionPublicKey }));
+      const changed = kept.sealedTo.filter((k) => !now.some((n) => n.address === k.address && n.encryptionPublicKey === k.encryptionPublicKey)).map((k) => k.address);
+      if (changed.length) {
+        alertOnce(deal, { type: 'delivery.keys_changed', commitmentId: deal.id, deliverBy, judgeBy: deal.terms.timing.judgeBy, recipients: changed }, `the operators hold no record of this deal's delivery (${state}), and the keys they now list for ${changed.join(', ')} are not the keys the delivery was sealed to, as when a restore lost a judge's key for this deal. Posting it again would let that judge reject work it cannot open, so the adapter posts nothing and signs nothing new. The deal ends by its terms; a person can ask the operators to recover the judge's key before judgeBy ${deal.terms.timing.judgeBy}`);
+        return false;
+      }
+    }
+    await agent.call('POST', '/v1/ciphertext', bytes);
+    await agent.call('POST', kept.path, kept.body);
+    return true;
+  }
+  function replacedBy(deal: Deal): Deal | undefined {
+    const same = (d: Deal) => String(d.terms.buyer).toLowerCase() === String(deal.terms.buyer).toLowerCase() && jcs(d.scope ?? null) === jcs(deal.scope ?? null) && jcs(d.options ?? null) === jcs(deal.options ?? null);
+    return Object.values(journal.deals).find((d) => d.id !== deal.id && same(d) && d.times?.starting !== undefined && Date.parse(d.times?.offered ?? '') > Date.parse(deal.times?.offered ?? ''));
+  }
+  async function offerAgain(deal: Deal): Promise<void> {
+    const posted = deal.offerPosted;
+    const t = deal.terms.timing;
+    const now = await seller.settlementNow();
+    const other = deal.stage === 'offered' ? replacedBy(deal) : undefined;
+    const why =
+      posted === undefined ? 'the journal keeps no copy of the signed offer'
+      : String(posted.body?.id).toLowerCase() !== deal.id || commitmentIdOf(deal.terms).toLowerCase() !== deal.id ? 'the kept offer does not name this commitment ID'
+      : deal.stage === 'offered' && (now >= Date.parse(t.offerExpiresAt) || now >= Date.parse(t.fundBy)) ? `its offer expired at ${now >= Date.parse(t.offerExpiresAt) ? t.offerExpiresAt : t.fundBy}`
+      : other ? `the buyer has funded deal ${other.id} for the same order since`
+      : undefined;
+    if (why) {
+      const said = `the operators do not know this deal, as after a restore to an earlier moment, and the adapter does not post its offer again: ${why}. Any hold it has stays on the chain, and the buyer may reclaim it after deliverBy ${t.deliverBy}; there is nothing for a person to post`;
+      alertOnce(deal, { type: 'offer.lost', commitmentId: deal.id, deliverBy: t.deliverBy }, said);
+      throw new Error(said);
+    }
+    await (remote ? seller : signerOf(deal)).call('POST', posted!.path, posted!.body);
+    log(`${deal.id} the offer was re-posted after the operators lost it: the same signed offer, with the same commitment ID and signature, ${deal.stage === 'offered' ? `before its offerExpiresAt ${t.offerExpiresAt}` : 'for a deal the adapter has seen funded'}.`);
+    emit('offer.posted_again', { commitmentId: deal.id });
+  }
+  const receiptSigners = new Map<string, string>();
+  async function receiptsFor(id: string, type: string): Promise<J[] | string> {
+    const kept: J[] = [];
+    for (const api of seller.sources()) {
+      if (!receiptSigners.has(api)) receiptSigners.set(api, String((await seller.call<J>('GET', '/v1/status', undefined, api)).receiptSigner ?? '').toLowerCase());
+      const signer = receiptSigners.get(api)!;
+      const e = (await seller.call<J>('GET', `/v1/commitments/${id}/events?limit=200`, undefined, api)).items.filter((x: J) => x.type === type).at(-1);
+      if (!e) return `${new URL(api).host} lists no ${type} event`;
+      const r = ((await seller.call<J>('GET', `/v1/commitments/${id}/receipts`, undefined, api)).items ?? []).find((x: J) => x?.eventSeq === e.seq && String(x?.eventHash).toLowerCase() === String(e.hash).toLowerCase());
+      if (!r) return `${new URL(api).host} serves no receipt for its ${type} event ${e.seq}`;
+      const by = await receiptSigner(r, pin.domain);
+      if (!/^0x[0-9a-f]{40}$/.test(signer) || by !== signer || String(r.commitmentId).toLowerCase() !== id) return `${new URL(api).host}'s receipt for its ${type} event does not recover to its receipt signer ${signer || '(none published)'}`;
+      kept.push({ operator: r.operator, eventSeq: r.eventSeq, eventHash: r.eventHash, commitmentId: r.commitmentId, signature: r.signature });
+    }
+    return kept;
+  }
+  async function keepReceipts(deal: Deal, which: 'delivery' | 'end', type: string): Promise<void> {
+    if (deal.receipts?.[which]) return;
+    const got = await receiptsFor(deal.id, type).catch((e: Error) => plain(e.message));
+    if (typeof got === 'string') {
+      alertOnce(deal, { type: 'receipt.unverified', commitmentId: deal.id, event: type, deliverBy: deal.terms.timing.deliverBy }, `the operators' signed receipt for this deal's ${type} could not be verified: ${got}. The adapter asks again at each poll; a person can compare the operators' /receipts with their published receipt signer`);
+      return;
+    }
+    deal.receipts = { ...deal.receipts, [which]: got };
+    save();
+    log(`${deal.id} keeps the operators' signed receipts for its ${type} event, each verified against the operator's receipt signer.`);
   }
   let mandateUntil = 0;
   async function mandateEnd(address: string = seller.address): Promise<number> {
@@ -1000,7 +1127,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       list = await seller.trusted(`/v1/agents/${address}`, (x) => x.mandates ?? []);
     } catch (e) {
-      if (/: not_found: /.test((e as Error).message)) return 0;
+      if (/: not_found: /.test(told(e))) return 0;
       throw e;
     }
     const ends = list.filter((x) => x?.clubId === clubId && Array.isArray(x?.scope?.roles) && x.scope.roles.includes('seller')).map((x) => Date.parse(x.scope.expiresAt)).filter(Number.isFinite);
@@ -1043,8 +1170,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       faucetAfter = Date.now() + 60_000;
       mandateUntil = await mandateEnd();
       if (mandateUntil > now) seen();
-      if (mandateUntil > now) return log(`The faucet did not renew the seller's mandate (${plain((e as Error).message)}); the current one ends ${at(mandateUntil)}. The adapter asks again in a minute at the earliest.`);
-      throw new Error(`the seller ${seller.address} holds no mandate in club ${clubId}, and the faucet refused: ${plain((e as Error).message)}`);
+      if (mandateUntil > now) return log(`The faucet did not renew the seller's mandate (${plain(told(e))}); the current one ends ${at(mandateUntil)}. The adapter asks again in a minute at the earliest.`);
+      throw new Error(`the seller ${seller.address} holds no mandate in club ${clubId}, and the faucet refused: ${plain(told(e))}`);
     }
     const waitFor = granted?.clubId === clubId ? 12 : 1;
     for (let tries = 1; ; tries++) {
@@ -1068,10 +1195,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   };
   async function grantDealKey(address: string): Promise<void> {
     const res = await fetch(`${operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify({ address, amount: '1', paymentAddress: holding }) });
-    const granted: J = await res.json().catch(() => ({}));
+    const answer: J = await res.json().catch(() => ({}));
+    const granted: J = res.ok ? takeIn('POST /v1/faucet', answer) : answer;
     if (!res.ok) {
       const retry = Number(res.headers.get('retry-after'));
-      throw Object.assign(new Error(`POST /v1/faucet: ${plain(String(granted?.type))}: ${plain(String(granted?.detail)).slice(0, 200)}`), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});
+      throw Object.assign(refusedBy(new URL(operators[0]!).host, 'POST /v1/faucet', res.status, granted), Number.isSafeInteger(retry) && retry > 0 ? { retryAfterSec: retry } : {});
     }
     const now = await seller.settlementNow();
     const waitFor = granted?.clubId === clubId ? 12 : 1;
@@ -1099,6 +1227,75 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   else log(`Payout address: ${payout}. Payments go there; the signing address ${seller.address} receives none.`);
   for (const w of moneyAddressWarnings('payout', payout, pin, adjudicators)) log(w);
 
+  function sampleFor(text: string, scope: J): Uint8Array {
+    let filled: string;
+    try {
+      filled = JSON.stringify(fill(JSON.parse(text), scope));
+    } catch {
+      filled = fill(text, scope) as string;
+    }
+    return new TextEncoder().encode(filled);
+  }
+  async function samplesTell(scope: J, options: J): Promise<void> {
+    const terms = acceptanceFor(c, template, scope, options);
+    const values = { commitmentId: ZERO_ADDRESS, buyer: ZERO_ADDRESS, scope, options };
+    const run = (text: string) => checkResult({ withFiles: async (b: Uint8Array) => b }, sampleFor(text, scope), values as unknown as Values, { reportMapping, ...(salting ? { salt: `0x${'0'.repeat(64)}` } : {}), terms });
+    const good = await run(samples!.good);
+    const bad = await run(samples!.bad);
+    const wrong = [good.refused ? `the known-good report is refused (${good.why})` : null, !bad.refused ? 'the known-bad report passes' : bad.detail.result !== 'reject' ? `the known-bad report is ${bad.detail.result}, not rejected` : null].filter(Boolean);
+    if (!wrong.length) return;
+    const said = `the agreed checks for this order do not tell the known-good report from the known-bad one: ${wrong.join('; ')}. No offer is signed. Fix the template, the checks or the samples`;
+    if (lastError.get('samples') !== said) alert({ type: 'checks.samples_failed', commitmentId: 'none' }, said);
+    lastError.set('samples', said);
+    throw new Refused(503, 'seller_unavailable', 'the seller cannot sell this order now: its own checks did not pass their known-good and known-bad reports');
+  }
+
+  async function apiCheck(): Promise<void> {
+    const kept = journal.apiCheck;
+    if (kept?.startConfig === startConfig) return log(`The job API check passed at ${kept.at} for this start configuration: one job per key, a readable status, a ${kept.deliverWithinSec} s delivery window over a ${kept.recoverySec} s recovery budget, and receipt signers ${kept.receiptSigners.join(', ')}.`);
+    const probe = c.probe!;
+    const probeId = `0x${sha256(`crow.seller-adapter.probe/1 ${startConfig} ${seller.address}`).toString('hex')}` as Hex;
+    const fail = (why: string) => new Error(`the job API check failed: ${why}. Mode "unattended" starts only after it passes; fix your API or its mapping, or use mode "guided-pilot"`);
+    const receiptSigners: string[] = [];
+    for (const api of seller.sources()) {
+      const signer = String((await seller.call<J>('GET', '/v1/status', undefined, api)).receiptSigner ?? '').toLowerCase();
+      if (!/^0x[0-9a-f]{40}$/.test(signer)) throw fail(`${new URL(api).host} publishes no receipt signer, so its confirmations cannot be checked`);
+      receiptSigners.push(signer);
+    }
+    const wrongScope = fieldsError('scope', probe.scope, c.scope) ?? (probe.options === undefined ? null : fieldsError('options', probe.options, c.options ?? {}));
+    if (wrongScope) throw fail(`probe: ${wrongScope}`);
+    let quoted: J;
+    try {
+      quoted = await sellerApi.quote({ buyer: seller.address, scope: probe.scope, options: probe.options });
+    } catch (e) {
+      throw fail(`the quote: ${plain((e as Error).message)}`);
+    }
+    const deliverWithinSec: number = quoted?.deliverWithinSec ?? c.timing.deliverWithinSec;
+    const recoverySec = RECOVERY_SEC;
+    if (!Number.isSafeInteger(deliverWithinSec) || deliverWithinSec <= recoverySec) throw fail(`the delivery window, ${deliverWithinSec} s, leaves no time for the ${recoverySec} s recovery budget before deliverBy`);
+    const values = { commitmentId: probeId, quoteId: typeof quoted?.quoteId === 'string' ? quoted.quoteId : undefined, buyer: seller.address, scope: probe.scope, options: probe.options };
+    let jobId: string;
+    try {
+      jobId = await sellerApi.start(values);
+      if (sellerApi.startRepeatable) {
+        const again = await sellerApi.start(values);
+        if (again !== jobId) throw new Error(`the same key started two jobs, ${jobId} and ${again}: the start is not idempotent`);
+      }
+      if (sellerApi.findsJob) {
+        const found = await sellerApi.find(values);
+        if (found.length !== 1 || found[0] !== jobId) throw new Error(`the job lookup lists ${found.length ? found.join(', ') : 'no job'} for the probe, not just ${jobId}`);
+      }
+      await sellerApi.result({ ...values, jobId });
+    } catch (e) {
+      throw fail(plain((e as Error).message));
+    }
+    journal.apiCheck = { startConfig, at: new Date().toISOString(), probeId, jobId, deliverWithinSec, recoverySec, receiptSigners };
+    save();
+    log(`The job API check passed: the probe order ${probeId} started job ${jobId}${sellerApi.startRepeatable ? ' once under one key, sent twice' : ''}${sellerApi.findsJob ? ', the lookup finds just that job' : ''}, its status reads, the ${deliverWithinSec} s delivery window covers the ${recoverySec} s recovery budget, and both operators publish a receipt signer. A new start configuration runs it again.`);
+  }
+  if (mode === 'unattended') await apiCheck();
+  log(mode === 'unattended' ? `Mode: unattended. Each quote first runs the known-good and known-bad reports through the order's checks.` : `Mode: guided pilot: a person watches the alerts, and a job whose start answer was lost is named with POST /deals/<commitmentId>/job, the guided-pilot fallback.${samples ? ' Each quote first runs the known-good and known-bad reports through the order\'s checks.' : ''}`);
+
   async function catalogueFor(buyer: string, scope: J, options: J): Promise<{ token: string; amount: string }> {
     refusalFor(c, template, scope, options);
     let quoted: J;
@@ -1113,13 +1310,13 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     return { token: price.token, amount: price.amount };
   }
 
-  async function offerFor(buyer: string, buyerEncryptionPublicKey: string, buyerPaymentAddress: string | undefined, scope: J, options: J, over: { nonce?: Hex; requestId?: string; disclosure?: (typeof LEVELS)[number]; price?: (quoted: { token: string; amount: string }) => { token: string; amount: string } } = {}): Promise<J> {
+  async function offerFor(buyer: string, buyerEncryptionPublicKey: string, buyerPaymentAddress: string | undefined, scope: J, options: J, over: { nonce?: Hex; requestId?: string; disclosure?: (typeof LEVELS)[number]; price?: (quoted: { token: string; amount: string }) => { token: string; amount: string }; idempotency?: { key: string; bodyHash: string } } = {}): Promise<J> {
     refusalFor(c, template, scope, options);
     for (const w of moneyAddressWarnings('payment', buyerPaymentAddress ?? buyer, pin, adjudicators)) log(`Quote from ${buyer}: ${w}`);
     try {
       if (!perDeal) await ensureMandate(await seller.settlementNow());
     } catch (e) {
-      log(`Quote refused: ${plain((e as Error).message)}.`);
+      log(`Quote refused: ${plain(told(e))}.`);
       throw new Refused(503, 'seller_unavailable', 'the seller holds no mandate to offer now');
     }
     let quoted: J;
@@ -1146,11 +1343,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const validForSec = quoted.validForSec;
     if (validForSec !== undefined && (!Number.isSafeInteger(validForSec) || validForSec < 0)) throw cannotPrice({ code: 'timing_unreadable' }, token.symbol);
     const built = termsFor(c, template, scope, options, deliverWithinSec);
+    if (mode === 'unattended' && built.timing.deliverWithinSec <= RECOVERY_SEC) {
+      log(`Quote refused for ${buyer}: this order's delivery window, ${built.timing.deliverWithinSec} s, leaves no room for the ${RECOVERY_SEC} s recovery budget, so unattended mode offers it only with a longer window. No offer is signed.`);
+      throw new Refused(503, 'seller_unavailable', 'the seller cannot sell this order unattended now: its delivery window is too short to recover before it closes');
+    }
     const [unrunnable] = refusedChecks(built.checks);
     if (unrunnable) {
       log(`Quote refused for ${buyer}: ${refusedText(unrunnable)}. No offer is signed.`);
       throw new Refused(400, 'invalid_request', `this scope would give terms in which ${refusedText(unrunnable)}; the seller offers no such terms`);
     }
+    if (samples) await samplesTell(scope, options);
     if (validForSec !== undefined) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
     const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
     const level = over.disclosure ?? 'public';
@@ -1168,11 +1370,12 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       } catch (e) {
         const retryAfterSec = Math.max(60, (e as { retryAfterSec?: number }).retryAfterSec ?? 0);
         dealGrantAfter = Date.now() + retryAfterSec * 1000;
-        log(`Quote refused: the faucet gave the deal key ${signer.address} no mandate (${plain((e as Error).message)}). No offer is signed with HOLDBACK_KEY instead; the faucet is asked again in ${retryAfterSec} s at the earliest.`);
+        log(`Quote refused: the faucet gave the deal key ${signer.address} no mandate (${plain(told(e))}). No offer is signed with HOLDBACK_KEY instead; the faucet is asked again in ${retryAfterSec} s at the earliest.`);
         throw new Refused(503, 'seller_unavailable', 'the seller cannot take a key for a new deal now; try again later', { 'retry-after': String(retryAfterSec) });
       }
       grantMs = Date.now() - asked;
     }
+    const schedule = await seller.operatorFeeSchedule();
     let offer;
     try {
       const given = {
@@ -1193,21 +1396,24 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       };
       offer = remote ? await remoteOffer(given) : await signer.offer(given);
     } catch (e) {
-      log(`Offer failed: ${plain((e as Error).message)}.`);
+      if (wordsIn(e)) log(wordsIn(e)!);
+      log(`Offer failed: ${plain(told(e))}.`);
       throw new Refused(502, 'offer_failed', 'the seller could not make this offer');
     }
     const { id, terms } = offer;
     if (perDeal) signers.set(id, signer);
     if (String(terms.sellerPayoutAddress).toLowerCase() !== payout) throw new Error(`the signed offer ${id} names ${terms.sellerPayoutAddress} as the payout address, not the configured ${payout}`);
-    journal.deals[id] = { id, stage: 'offered', startConfig, terms, scope, ...(options === undefined ? {} : { options }), ...(over.requestId === undefined ? {} : { requestId: over.requestId }), ...(typeof quoted.quoteId === 'string' ? { quoteId: quoted.quoteId } : {}), ...(salting ? { salt: `0x${randomBytes(32).toString('hex')}` } : {}), times: { offered: new Date().toISOString() } };
-    save();
-    emit('deal.offered', { commitmentId: id, price: terms.price, ...(quoted.units === undefined ? {} : { units: quoted.units }), deliverWithinSec: Math.round((Date.parse(terms.timing.deliverBy) - Date.parse(terms.createdAt)) / 1000), sellerApiQuoteMs, ...(perDeal ? { grantMs } : {}) });
-    log(`${id} is offered${perDeal ? `, signed by its deal key ${signer.address},` : ''} to ${terms.buyer} for ${terms.price.amount} base units of ${plain(terms.price.token)}; the offer expires ${terms.timing.offerExpiresAt}.`);
-    const schedule = await seller.operatorFeeSchedule();
     const operatorFee = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
     const operator = schedule ? { token: schedule.token, amount: operatorFee.toString() } : null;
     const total = { token: terms.price.token, amount: (BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount) + operatorFee).toString() };
-    return { commitmentId: id, price: terms.price, fees: { adjudication: terms.adjudication.fee, operator, total }, expiresAt: terms.timing.offerExpiresAt, ...(over.disclosure === undefined ? {} : { disclosure: level }), ...(level === 'public' ? {} : { sealed: (offer as J).posted }) };
+    const offerPosted = (offer as J).signed ?? ((offer as J).posted ? { path: '/v1/commitments', body: (offer as J).posted } : undefined);
+    const answer = { commitmentId: id, price: terms.price, fees: { adjudication: terms.adjudication.fee, operator, total }, expiresAt: terms.timing.offerExpiresAt, ...(over.disclosure === undefined ? {} : { disclosure: level }), ...(level === 'public' ? {} : { sealed: (offer as J).posted }) };
+    journal.deals[id] = { id, stage: 'offered', startConfig, terms, scope, ...(options === undefined ? {} : { options }), ...(over.requestId === undefined ? {} : { requestId: over.requestId }), ...(typeof quoted.quoteId === 'string' ? { quoteId: quoted.quoteId } : {}), ...(salting ? { salt: `0x${randomBytes(32).toString('hex')}` } : {}), ...(offerPosted ? { offerPosted } : {}), times: { offered: new Date().toISOString() } };
+    if (over.idempotency) journal.quotes[over.idempotency.key] = { bodyHash: over.idempotency.bodyHash, answer };
+    save();
+    emit('deal.offered', { commitmentId: id, price: terms.price, ...(quoted.units === undefined ? {} : { units: quoted.units }), deliverWithinSec: Math.round((Date.parse(terms.timing.deliverBy) - Date.parse(terms.createdAt)) / 1000), sellerApiQuoteMs, ...(perDeal ? { grantMs } : {}) });
+    log(`${id} is offered${perDeal ? `, signed by its deal key ${signer.address},` : ''} to ${terms.buyer} for ${terms.price.amount} base units of ${plain(terms.price.token)}; the offer expires ${terms.timing.offerExpiresAt}.`);
+    return answer;
   }
 
   const inFlight = new Map<string, { bodyHash: string; answer: Promise<J> }>();
@@ -1230,11 +1436,9 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const seen = journal.quotes[idempotencyKey] ?? inFlight.get(idempotencyKey);
     if (seen && seen.bodyHash !== bodyHash) throw new Refused(409, 'idempotency_conflict', 'this Idempotency-Key was used with another request');
     if (seen) return { answer: await seen.answer, replayed: true };
-    const answer = offerFor(buyer.toLowerCase(), buyerEncryptionPublicKey, paying, scope, options, over);
+    const answer = offerFor(buyer.toLowerCase(), buyerEncryptionPublicKey, paying, scope, options, { ...over, idempotency: { key: idempotencyKey, bodyHash } });
     inFlight.set(idempotencyKey, { bodyHash, answer });
     try {
-      journal.quotes[idempotencyKey] = { bodyHash, answer: await answer };
-      save();
       return { answer: await answer, replayed: false };
     } finally {
       inFlight.delete(idempotencyKey);
@@ -1248,7 +1452,28 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const due = Date.parse(deal.terms.timing.deliverBy) <= now || (refusal.refetchEverySec !== undefined && (deal.nextFetchAt === undefined || Date.parse(deal.nextFetchAt) <= now));
       if (!due) return;
     }
-    const escrowState = () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+    const read = () => seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
+    const escrowState = async (): Promise<string> => {
+      try {
+        return await read();
+      } catch (e) {
+        if (!/: not_found: /.test((e as Error).message) || (deal.stage === 'delivered' && deal.signedDelivery?.ciphertext === undefined)) throw e;
+        await offerAgain(deal);
+        log(`${id} the operators did not know this deal, as after a restore to an earlier moment; the adapter posted its signed offer again.`);
+        return read();
+      }
+    };
+    const behind = async (state: string): Promise<boolean> => {
+      if (!(BEFORE_HOLD.includes(state) || state === 'Expired')) return false;
+      const deliverBy: string = deal.terms.timing.deliverBy;
+      if (deal.stage !== 'delivered' && Date.parse(deliverBy) <= (await seller.settlementNow())) {
+        missed(deal, `the delivery deadline ${deliverBy} passed while the operators showed the deal ${state}, earlier than the hold the adapter had seen`);
+        return true;
+      }
+      throw new Error(`the operators show the deal ${state}, earlier than the hold the adapter has already seen: they are behind the chain, as after a restore, so the adapter closes nothing and reads again`);
+    };
+    if (deal.stage === 'delivered' && deal.outcome !== undefined) return afterEnd(deal);
+    if (deal.stage === 'delivered') return watch(deal, escrowState, behind);
     if (deal.stage === 'offered') {
       const state = await escrowState();
       if (BEFORE_HOLD.includes(state)) return;
@@ -1265,25 +1490,41 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       record(deal, { stage: 'start-unknown', note: `the start's configuration changed since this deal was priced; no start was sent. Name the job with POST /deals/${id}/job before ${deliverBy}, or let the deadline pass` });
       return alert({ type: 'job.config_changed', commitmentId: id, deliverBy }, `the base URL, the start mapping or the workspace changed since this deal was priced, so the adapter sent no start; name the job with POST /deals/${id}/job before ${deliverBy}, or let the deadline pass and the buyer reclaim`);
     }
+    if (deal.stage === 'starting' && !sellerApi.startRepeatable && sellerApi.findsJob && (deal.startAttempts === undefined || deal.startAttempts > 0)) {
+      const found = await sellerApi.find({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
+      if (found.length === 1) {
+        if (takenBy(deal, found[0]!)) return;
+        record(deal, { stage: 'started', jobId: found[0]!, note: `job ${found[0]}, found by the deal's ID after the start's answer was lost; no start was sent again` });
+      }
+      else if (found.length > 1) {
+        const deliverBy: string = deal.terms.timing.deliverBy;
+        const said = `the start's answer was lost, and the job lookup lists ${found.length} jobs for this deal (${found.slice(0, 5).join(', ')}), so the adapter cannot tell which to deliver and starts none. The guided-pilot fallback: a person names the right one with POST /deals/${id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
+        record(deal, { stage: 'start-unknown', note: said });
+        return alert({ type: 'job.ambiguous', commitmentId: id, jobs: found.length, deliverBy }, said);
+      } else log(`${id} the start's answer was lost and the job lookup lists no job for this deal, so the start is sent again.`);
+    }
     if (deal.stage === 'starting') {
-      if (!sellerApi.startRepeatable && (deal.startAttempts === undefined || deal.startAttempts > 0)) {
+      if (!sellerApi.startRepeatable && !sellerApi.findsJob && (deal.startAttempts === undefined || deal.startAttempts > 0)) {
         const deliverBy: string = deal.terms.timing.deliverBy;
         record(deal, { stage: 'start-unknown', note: `the start was sent and no job ID came back; name the job with POST /deals/${id}/job before ${deliverBy}` });
-        return alert({ type: 'job.start_unknown', commitmentId: id, deliverBy }, `the start was sent and no job ID came back; the adapter will not send it again. Find the job at the seller's API and name it with POST /deals/${id}/job before ${deliverBy}`);
+        return alert({ type: 'job.start_unknown', commitmentId: id, deliverBy }, `the start was sent and no job ID came back; the adapter will not send it again. The guided-pilot fallback: find the job at the seller's API and name it with POST /deals/${id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`);
       }
       const state = await escrowState();
+      if (await behind(state)) return;
       if (state !== 'Held') return record(deal, { stage: 'closed', note: `the deal is ${state}; no job started` });
-      if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return record(deal, { stage: 'closed', note: 'the delivery deadline passed before the job started' });
+      if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return missed(deal, 'the delivery deadline passed before the job started');
       record(deal, { startAttempts: (deal.startAttempts ?? 0) + 1 });
       const jobId = await sellerApi.start({ commitmentId: id, quoteId: deal.quoteId, buyer: deal.terms.buyer, scope: deal.scope, options: deal.options });
+      if (takenBy(deal, jobId)) return;
       record(deal, { stage: 'started', jobId, note: `job ${jobId}` });
     }
     if (deal.stage === 'start-unknown') {
-      if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return record(deal, { stage: 'closed', note: 'the delivery deadline passed with no job named; the buyer may reclaim the hold' });
+      if (Date.parse(deal.terms.timing.deliverBy) <= (await seller.settlementNow())) return missed(deal, 'the delivery deadline passed with no job named; the buyer may reclaim the hold');
       return;
     }
     if (deal.stage === 'started' || deal.stage === 'refused' || deal.stage === 'delivering') {
       const state = await escrowState();
+      if (await behind(state)) return;
       if (state !== 'Held' || deal.stage === 'delivering') {
         const delivered = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted'));
         if (delivered) return record(deal, { stage: 'delivered', note: `the settlement layer already holds the delivery (${state})` });
@@ -1292,7 +1533,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const deliverBy: string = deal.terms.timing.deliverBy;
       const now = await seller.settlementNow();
       if (Date.parse(deliverBy) <= now) {
-        if (!deal.refusals) return record(deal, { stage: 'closed', note: `the delivery deadline ${deliverBy} passed` });
+        if (!deal.refusals) return missed(deal, `the delivery deadline ${deliverBy} passed${deal.times?.jobDone === undefined ? '' : ' with the job done and its result not delivered'}`);
         const said = `deliverBy ${deliverBy} passed with no fixed report delivered, after ${deal.refusals} refused ${deal.refusals === 1 ? 'result' : 'results'}; the adapter stopped, and the buyer may reclaim the hold`;
         record(deal, { stage: 'closed', ready: false, note: said });
         return alert({ type: 'delivery.deadline_passed', commitmentId: id, deliverBy, attempts: deal.refusals }, said);
@@ -1322,6 +1563,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           save();
           emit('job.status', { commitmentId: id, status: job.status, secSinceStarted: secBetween(deal.times?.started, now) });
         }
+        const leftMs = Date.parse(deliverBy) - now;
+        if (leftMs * LATE_JOB_SHARE < Date.parse(deliverBy) - Date.parse(deal.terms.createdAt)) alertOnce(deal, { type: 'job.still_running', commitmentId: id, jobId: deal.jobId!, deliverBy }, `the seller's job ${deal.jobId} is still running with ${Math.round(leftMs / 1000)} s left before deliverBy ${deliverBy}, less than a quarter of the deal's delivery window. The adapter keeps asking for the result and delivers it if it passes the checks before deliverBy; after it nothing can be delivered, and the buyer may reclaim the hold`);
         return;
       }
       if (job.state === 'failed') {
@@ -1358,6 +1601,136 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       record(deal, { stage: 'delivered', note: `${pre.bytes} bytes, ${pre.plaintextSha256}` });
       if (deal.refusals) alert({ type: 'delivery.fixed', commitmentId: id, attempt, plaintextSha256: pre.plaintextSha256, bytes: pre.bytes }, `the fixed report passed the check run and is delivered, ${pre.bytes} bytes, ${pre.plaintextSha256}`);
     }
+  }
+
+  async function watch(deal: Deal, escrowState: () => Promise<string>, behind: (state: string) => Promise<boolean>): Promise<void> {
+    const id = deal.id;
+    let state: string;
+    try {
+      state = await escrowState();
+    } catch (e) {
+      if (/: not_found: /.test((e as Error).message) && deal.signedDelivery?.ciphertext === undefined) return ended(deal, 'unknown');
+      throw e;
+    }
+    if (await behind(state)) return;
+    const usable = deal.signedDelivery === undefined || (await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted' && typeof e.payload?.ciphertext?.uri === 'string' && e.payload.ciphertext.uri !== '')));
+    if (ENDED.includes(state) && !usable && state !== 'Expired') {
+      if (deal.behindSince === undefined) {
+        deal.behindSince = new Date().toISOString();
+        save();
+      }
+      if (Date.now() - Date.parse(deal.behindSince) <= BEHIND_POLLS * c.pollMs) {
+        if (!(await deliverAgain(deal, state))) return ended(deal, state);
+        log(`${id} the deal is ${state}, and the operators hold no readable record of its delivery, as after a restore: the buyer could not open the work. The adapter posted the same signed delivery and its ciphertext again.`);
+        emit('delivery.posted_again', { commitmentId: id, state });
+        return;
+      }
+      alertOnce(deal, { type: 'delivery.unreadable', commitmentId: id, since: deal.behindSince }, `the deal is ${state}, and the operators have held no readable record of its delivery since ${deal.behindSince}, ${BEHIND_POLLS} polls, though the adapter posted the same delivery again: the buyer cannot open the work from them. A person can send the buyer the operators' status and ask them to take the delivery again`);
+    }
+    if (ENDED.includes(state)) {
+      if (deal.signedDelivery !== undefined) await keepReceipts(deal, 'delivery', 'delivery.submitted');
+      if (state !== 'Expired') await keepReceipts(deal, 'end', state === 'Released' ? 'settlement.released' : state === 'Refunded' ? 'settlement.refunded' : 'commitment.settled');
+      return ended(deal, state, true);
+    }
+    if (deal.signedDelivery === undefined) return;
+    if (usable) {
+      if (deal.behindSince !== undefined) record(deal, { behindSince: undefined, note: 'the operators hold the delivery again' });
+      return keepReceipts(deal, 'delivery', 'delivery.submitted');
+    }
+    const now = await seller.settlementNow();
+    const deliverBy: string = deal.terms.timing.deliverBy;
+    if (state === 'Held') {
+      if (Date.parse(deliverBy) <= now) return alertOnce(deal, { type: 'delivery.deadline_passed', commitmentId: id, deliverBy, attempts: deal.refusals ?? 0 }, `deliverBy ${deliverBy} passed and neither the operators nor the chain hold this deal's delivery. Nothing more can be delivered, so the seller is not paid for this deal, and the buyer may reclaim the hold`);
+      if (Date.now() - Date.parse(deal.times?.delivered ?? new Date(0).toISOString()) < 30 * c.pollMs) return;
+    } else {
+      if (deal.behindSince === undefined) {
+        deal.behindSince = new Date().toISOString();
+        save();
+      }
+      if (Date.now() - Date.parse(deal.behindSince) > BEHIND_POLLS * c.pollMs) {
+        const judgeBy: string = deal.terms.timing.judgeBy;
+        alertOnce(deal, { type: 'operators.behind', commitmentId: id, judgeBy, since: deal.behindSince }, `the chain holds this deal's delivery (${state}) and the operators have not taken it again since ${deal.behindSince}, ${BEHIND_POLLS} polls; the judges cannot read it until they do. The adapter keeps posting the same delivery. A person can check the operators' status now: past judgeBy ${judgeBy} the terms' timeout applies`);
+      }
+    }
+    if (!(await deliverAgain(deal, state))) return;
+    log(`${id} the operators held no record of its delivery (${state}), as after a restore; the adapter posted the same signed delivery and its ciphertext again.`);
+    emit('delivery.posted_again', { commitmentId: id, state });
+  }
+
+  function ended(deal: Deal, state: string, keepCopy = false): void {
+    const price = `${deal.terms.price.amount} base units of ${plain(String(deal.terms.price.token))}`;
+    const said =
+      state === 'Released' ? `the deal ended Released: the seller is paid ${price}`
+      : state === 'Refunded' ? 'the deal ended Refunded after the delivery: the buyer got the hold back, and the seller is not paid'
+      : state === 'Settled' ? "the deal ended Settled: the parties' mutual settlement paid out as it names"
+      : state === 'unknown' ? 'the operators no longer list this deal, so the adapter cannot say how it ended; the settlement layer has the record'
+      : `the deal ended ${state}, and the seller is not paid`;
+    const keep = keepCopy && deal.signedDelivery?.ciphertext !== undefined;
+    if (keep) deal.keepUntil = new Date(Date.now() + KEEP_AFTER_END_MS).toISOString();
+    else if (deal.signedDelivery) deal.signedDelivery = { path: deal.signedDelivery.path, body: deal.signedDelivery.body };
+    record(deal, { outcome: state, behindSince: undefined, note: keep ? `${said}; the adapter keeps the encrypted delivery until ${deal.keepUntil}, to post it again if a restore of the operators loses it` : said });
+    emit('deal.ended', { commitmentId: deal.id, outcome: state });
+    if (state !== 'Released' && state !== 'unknown') alert({ type: 'deal.ended', commitmentId: deal.id, outcome: state, deliverBy: deal.terms.timing.deliverBy }, `${said}; nothing is left to do for this deal`);
+  }
+
+  const afterEndPace = new Map<string, { nextAt: number; waitMs: number; reposts: number }>();
+  async function afterEnd(deal: Deal): Promise<void> {
+    const id = deal.id;
+    if (deal.keepUntil === undefined || Date.parse(deal.keepUntil) <= Date.now()) {
+      deal.signedDelivery = { path: deal.signedDelivery!.path, body: deal.signedDelivery!.body };
+      delete deal.keepUntil;
+      save();
+      afterEndPace.delete(id);
+      return log(`${id} dropped its copy of the encrypted delivery: 24 hours have passed since the deal ended.`);
+    }
+    const base = SLOW_POLLS * c.pollMs;
+    const pace = afterEndPace.get(id) ?? { nextAt: 0, waitMs: base, reposts: 0 };
+    afterEndPace.set(id, pace);
+    if (Date.now() < pace.nextAt) return;
+    pace.nextAt = Date.now() + pace.waitMs;
+    let usable: boolean;
+    try {
+      usable = await seller.trusted<boolean>(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.some((e: J) => e.type === 'delivery.submitted' && typeof e.payload?.ciphertext?.uri === 'string' && e.payload.ciphertext.uri !== ''));
+    } catch (e) {
+      if (!/: not_found: /.test((e as Error).message)) throw e;
+      return offerAgain(deal);
+    }
+    if (usable) {
+      afterEndPace.set(id, { nextAt: Date.now() + base, waitMs: base, reposts: 0 });
+      return;
+    }
+    if (pace.reposts >= QUIET_REPOSTS) {
+      alertOnce(deal, { type: 'delivery.unreadable', commitmentId: id, keepUntil: deal.keepUntil, reposts: pace.reposts }, `the deal ended ${deal.outcome}, and the operators still list its delivery without the ciphertext address after ${pace.reposts} posts of the same bytes, so the buyer cannot open the work from them. The adapter now posts again less often, at most once an hour, until it drops its copy at ${deal.keepUntil}. A person can check the operators' status and ask them to take the delivery`);
+      pace.waitMs = Math.min(pace.waitMs * 2, SLOWEST_MS);
+      pace.nextAt = Date.now() + pace.waitMs;
+    }
+    pace.reposts += 1;
+    if (!(await deliverAgain(deal, deal.outcome!))) return;
+    log(`${id} ended ${deal.outcome}, and the operators hold no readable record of its delivery, as after a restore: the buyer could not open the work. The adapter posted the same signed delivery and its ciphertext again.`);
+    emit('delivery.posted_again', { commitmentId: id, state: deal.outcome });
+  }
+
+  function alertOnce(deal: Deal, body: { type: string; commitmentId: string } & Record<string, unknown>, summary: string): void {
+    if (deal.alerted?.includes(body.type)) return;
+    deal.alerted = [...(deal.alerted ?? []), body.type];
+    save();
+    alert(body, summary);
+  }
+
+  function takenBy(deal: Deal, jobId: string): boolean {
+    const holder = Object.values(journal.deals).find((d) => d.id !== deal.id && d.jobMovedTo === undefined && (d.jobId === jobId || d.existingJob?.jobId === jobId));
+    if (!holder) return false;
+    const deliverBy: string = deal.terms.timing.deliverBy;
+    const said = `the seller API named job ${jobId} for this deal, and deal ${holder.id} already holds it, so nothing of that job is delivered for this deal. The guided-pilot fallback: find this deal's own job and name it with POST /deals/${deal.id}/job before ${deliverBy}; otherwise the buyer may reclaim the hold after it`;
+    record(deal, { stage: 'start-unknown', note: said });
+    alert({ type: 'job.taken', commitmentId: deal.id, jobId, holder: holder.id, deliverBy }, said);
+    return true;
+  }
+
+  function missed(deal: Deal, note: string): void {
+    const deliverBy: string = deal.terms.timing.deliverBy;
+    record(deal, { stage: 'closed', ready: false, note });
+    alertOnce(deal, { type: 'delivery.deadline_passed', commitmentId: deal.id, deliverBy, attempts: deal.refusals ?? 0 }, `${note}. Nothing was delivered, so the seller is not paid for this deal, and the buyer may reclaim the hold; nothing is left for a person to do`);
   }
 
   const alertsAbort = new AbortController();
@@ -1430,7 +1803,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         await ensureMandate(await passNow());
         lastError.delete('mandate');
       } catch (e) {
-        const message = plain((e as Error).message);
+        const message = plain(told(e));
         if (lastError.get('mandate') !== message) log(`The mandate check failed: ${message}. The adapter tries again in a minute.`);
         lastError.set('mandate', message);
       }
@@ -1440,21 +1813,22 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         await answerRequests(passNow);
         lastError.delete('inbox');
       } catch (e) {
-        const message = plain((e as Error).message);
+        const message = plain(told(e));
         if (lastError.get('inbox') !== message) log(`The inbox pass failed: ${message}. The adapter tries again at the next poll.`);
         lastError.set('inbox', message);
       }
     }
     for (const deal of Object.values(journal.deals)) {
       if (closed) return;
-      if (!['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'].includes(deal.stage)) continue;
+      if (!watched(deal)) continue;
       if (refunding.has(deal.id)) continue;
       advancing.add(deal.id);
       try {
         await advance(deal, passNow, full);
         lastError.delete(deal.id);
       } catch (e) {
-        const message = plain((e as Error).message);
+        const message = plain(told(e));
+        if (!closed && lastError.get(deal.id) !== message && wordsIn(e)) log(wordsIn(e)!);
         if (!closed && lastError.get(deal.id) !== message) log(`${deal.id} waits at ${deal.stage}: ${message}. The adapter tries again at the next poll.`);
         lastError.set(deal.id, message);
       } finally {
@@ -1464,7 +1838,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   }
   async function answerRequests(passNow: () => Promise<number>): Promise<void> {
     const seen = (journal.inbox ??= {});
-    const { rows, failures } = await inboxReader!.list();
+    const { rows, failures, more } = await inboxReader!.list();
+    for (const api of operators) {
+      const host = new URL(api).host;
+      const key = `inbox pages ${host}`;
+      if (!more.includes(host)) lastError.delete(key);
+      else if (!lastError.has(key)) {
+        log(`The inbox at ${host} holds more requests than one pass reads; the adapter reads the newest at every poll and the older ones over the next polls.`);
+        lastError.set(key, host);
+      }
+    }
     for (const f of failures) {
       const key = `inbox ${f.split(':')[0]}`;
       if (lastError.get(key) !== f) log(`The inbox at ${f} could not be read; the adapter lists the other operators and tries again at the next poll.`);
@@ -1498,6 +1881,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     };
     for (const row of rows) {
       if (closed) break;
+      if (changed) save();
+      changed = false;
       if (typeof row.id === 'string' && settled(seen[row.id])) continue;
       const r = await readRow(row, { domain: inboxDomain!, to: seller.address, now, secretKey: intake!.secretKey });
       if (settled(seen[r.id])) continue;
@@ -1509,7 +1894,24 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         emit('request.ignored', { requestId: r.id, why: r.why });
         continue;
       }
+      if ('note' in r) {
+        const from = String(row.request.from).toLowerCase();
+        const waiting = Object.values(seen).filter((x) => x.outcome === 'note');
+        const why = waiting.length >= NOTES_KEPT ? `${NOTES_KEPT} notes wait already` : waiting.filter((x) => x.from === from).length >= NOTES_PER_SENDER ? `${NOTES_PER_SENDER} notes from its sender wait already` : undefined;
+        seen[r.id] = why === undefined ? { at, outcome: 'note', expiresAt: r.expiresAt, from, note: r.note } : { at, outcome: 'ignored', why, expiresAt: r.expiresAt };
+        changed = true;
+        log(why === undefined ? `Note ${r.id} from ${from} waits: read it ${inbox!.approve === 'manual' ? 'at GET /inbox' : 'with node examples/note.ts read and this seller\'s key'}. It binds nobody.` : `Note ${r.id} from ${from} is dropped: ${why}.`);
+        emit(why === undefined ? 'note.received' : 'request.ignored', { requestId: r.id, ...(why === undefined ? { from } : { why }) });
+        continue;
+      }
       const p = r.proposal;
+      const made = Object.values(journal.deals).find((d) => d.requestId === r.id);
+      if (made) {
+        seen[r.id] = { at, outcome: 'offered', commitmentId: made.id, expiresAt: r.expiresAt, from: String(row.request.from).toLowerCase(), proposal: p, price: made.terms.price };
+        changed = true;
+        log(`Request ${r.id} has its offer ${made.id} already.`);
+        continue;
+      }
       if (inbox!.approve === 'manual') {
         try {
           const catalogue = await catalogueFor(p.buyer, p.scope, p.options);
@@ -1522,12 +1924,13 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
             changed = true;
             continue;
           }
-          const why = plain((e as Error).message).slice(0, 300);
+          const why = plain(told(e)).slice(0, 300);
           const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
           seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
           log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
           emit('request.ignored', { requestId: r.id, why });
           if (sellerReason) {
+            save();
             const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
             if (declineSent) seen[r.id] = { ...seen[r.id]!, declineSent };
           }
@@ -1558,12 +1961,13 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           changed = true;
           continue;
         }
-        const why = plain((e as Error).message).slice(0, 300);
+        const why = plain(told(e)).slice(0, 300);
         const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
         seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
         log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
         emit('request.ignored', { requestId: r.id, why });
         if (sellerReason) {
+          save();
           const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
           if (declineSent) seen[r.id] = { ...seen[r.id]!, declineSent };
         }
@@ -1605,9 +2009,53 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       emit('request.decline_sent', { requestId: id, accepted: sent.accepted });
       return { id: sent.id, accepted: sent.accepted, at: new Date().toISOString() };
     } catch (e) {
-      log(`Request ${id}: the decline was not sent: ${plain((e as Error).message).slice(0, 200)}.`);
+      log(`Request ${id}: the decline was not sent: ${plain(told(e)).slice(0, 200)}.`);
       return undefined;
     }
+  }
+  let sendingNotes = 0;
+  async function notesRoute(req: Request, path: string, seen: Record<string, InboxEntry>, now: number, json: (status: number, body: unknown) => Response): Promise<Response> {
+    if (path !== '/notes') {
+      const id = /^\/notes\/(0x[0-9a-f]{64})\/dismiss$/.exec(path)?.[1];
+      if (!id || req.method !== 'POST') return json(404, { type: 'not_found', detail: 'GET /notes, POST /notes or POST /notes/<noteId>/dismiss' });
+      const e = seen[id];
+      if (e?.outcome !== 'note') return json(404, { type: 'not_found', detail: `no note ${id} waits here` });
+      seen[id] = { at: e.at, outcome: 'ignored', why: 'dismissed', ...(e.expiresAt === undefined ? {} : { expiresAt: e.expiresAt }) };
+      save();
+      return json(200, { noteId: id, status: 'dismissed' });
+    }
+    if (req.method === 'GET') {
+      const items = Object.entries(seen).filter(([, e]) => e.outcome === 'note').map(([id, e]) => ({ noteId: id, from: e.from, receivedAt: e.at, expiresAt: e.expiresAt, ...e.note! })).sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
+      return json(200, { items });
+    }
+    if (req.method !== 'POST') return json(405, { type: 'method_not_allowed', detail: 'GET /notes lists the notes, and POST /notes sends one' });
+    const text = await req.text();
+    const shape = 'the body is {"to": "0x<address>", "toKey": "<x25519 key>", "text": "<your words>", "about": "0x<deal or request ID, optional>"}';
+    if (text.length > 65_536) return json(413, { type: 'payload_too_large', detail: 'the body is at most 65,536 characters' });
+    let body: J;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return json(400, { type: 'invalid_body', detail: shape });
+    }
+    if (!isRecord(body) || Object.keys(body).some((k) => !['to', 'toKey', 'text', 'about'].includes(k))) return json(400, { type: 'invalid_body', detail: shape });
+    if (Object.values(seen).filter((x) => x.outcome === 'note-sent' && Date.parse(x.at) > Date.now() - 86_400_000).length + sendingNotes >= NOTES_PER_DAY) return json(429, { type: 'rate_limited', detail: `this seller sends at most ${NOTES_PER_DAY} notes in 24 hours` });
+    const expiresAt = new Date(Math.floor(now / 1000) * 1000 + NOTE_DAYS * 86_400_000).toISOString().replace('.000Z', 'Z');
+    let sent: Posted;
+    sendingNotes++;
+    try {
+      sent = await sendNote({ operators, key: sellerKey, domain: inboxDomain!, from: seller.address, to: String(body.to), toKey: String(body.toKey), expiresAt, note: { text: body.text, replyKey: intake!.publicKey, ...(body.about === undefined ? {} : { about: body.about }) } });
+      if (sent.accepted > 0) seen[sent.id] = { at: new Date().toISOString(), outcome: 'note-sent', expiresAt };
+    } catch (e) {
+      return json(400, { type: 'invalid_body', detail: plain(told(e)).slice(0, 300) });
+    } finally {
+      sendingNotes--;
+    }
+    if (sent.accepted === 0) return json(502, { type: 'not_sent', detail: `no operator took the note: ${sent.statuses.join(', ')}` });
+    save();
+    log(`Note ${sent.id} went to ${String(body.to).toLowerCase()}: ${sent.statuses.join(', ')}.`);
+    emit('note.sent', { requestId: sent.id, accepted: sent.accepted });
+    return json(200, { noteId: sent.id, accepted: sent.accepted, expiresAt });
   }
   async function inboxRoute(req: Request, path: string): Promise<Response | undefined> {
     if (inbox?.approve !== 'manual') return undefined;
@@ -1616,10 +2064,11 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /inbox serves the approval page' });
       return new Response(INBOX_PAGE, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'", 'x-content-type-options': 'nosniff' } });
     }
-    if (path !== '/requests' && !path.startsWith('/requests/')) return undefined;
+    if (path !== '/notes' && !path.startsWith('/notes/') && path !== '/requests' && !path.startsWith('/requests/')) return undefined;
     if (!bearerOk(req, approvers)) return json(401, { type: 'unauthorized', detail: `this route needs Authorization: Bearer <a credential from ${inbox.approveAuth!.env}>` }, { 'www-authenticate': 'Bearer realm="requests"' });
     const seen = (journal.inbox ??= {});
     const now = await seller.settlementNow();
+    if (path === '/notes' || path.startsWith('/notes/')) return notesRoute(req, path, seen, now, json);
     if (path === '/requests') {
       if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /requests lists the requests' });
       const items = Object.entries(seen)
@@ -1758,7 +2207,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (e instanceof WrongWorkspace) return send(409, { type: 'wrong_workspace', detail: plain(e.message) });
       if (e instanceof WrongScope) return send(409, { type: 'wrong_scope', detail: plain(e.message) });
       if (e instanceof FilesNotAdded) job = 'checked';
-      else return send(502, { type: 'seller_api', detail: `the job could not be read: ${plain((e as Error).message)}` });
+      else return send(502, { type: 'seller_api', detail: `the job could not be read: ${plain(told(e))}` });
     } finally {
       attaching.delete(id);
     }
@@ -1801,7 +2250,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const cached = shareDecisions.get(id);
     if (cached && Date.now() < cached.until) return cached.ok;
     const decide = async (): Promise<boolean> => {
-      const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x?.escrowState);
+      const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
       if (state === 'Rejected') return true;
       if (state !== 'Delivered') return false;
       if (mode === 'delivered') return true;
@@ -1895,7 +2344,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         if (!/^[1-9][0-9]{0,77}$/.test(String(t.price?.amount))) return { status: 409, body: { type: 'nothing_to_refund', detail: 'the price is 0: a settlement needs a positive payout' } };
         const to = String(t.buyerPaymentAddress).toLowerCase();
         if (!isAddressText(to)) return { status: 409, body: { type: 'terms_mismatch', detail: "the terms name no buyer's payment address; nothing was signed" } };
-        const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => x.escrowState);
+        const state = await seller.trusted<string>(`/v1/commitments/${id}`, (x) => stateName(x?.escrowState));
         if (state !== 'Held') return { status: 409, body: { type: 'not_held', detail: `every operator reads the deal ${plain(String(state))}: the seller signs a refund only while it is Held, with nothing delivered` } };
         const settlementNow = await seller.settlementNow();
         const kept = deal.refund;
@@ -1920,7 +2369,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
             signed = { path, body };
             break;
           } catch (e) {
-            why.push(`${new URL(api).host}: ${plain((e as Error).message)}`);
+            why.push(`${new URL(api).host}: ${plain(told(e))}`);
           }
         }
         if (!signed) {
@@ -1936,8 +2385,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         else save();
         return { status: 200, body: refundAnswer(id, deal.refund, false) };
       } catch (e) {
-        log(`${id} no refund was signed: ${plain((e as Error).message)}.`);
-        return { status: 502, body: { type: 'not_signed', detail: `no refund was signed: ${plain((e as Error).message)}` } };
+        log(`${id} no refund was signed: ${plain(told(e))}.`);
+        return { status: 502, body: { type: 'not_signed', detail: `no refund was signed: ${plain(told(e))}` } };
       }
     })().finally(() => refunding.delete(id));
     refunding.set(id, work);
@@ -1969,7 +2418,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       const { answer, replayed } = await quote(req);
       emit('quote.answered', { commitmentId: answer.commitmentId, ms: Date.now() - asked, replayed });
-      return send(200, answer);
+      return send(200, answer, replayed ? { 'idempotent-replayed': 'true' } : {});
     } catch (err) {
       const e = err as Error;
       emit('quote.refused', { status: e instanceof Refused ? e.status : 500, reason: e instanceof Refused ? e.type : 'internal', ...(e instanceof Refused && e.priceCause ? { cause: e.priceCause.code } : {}), ms: Date.now() - asked });
@@ -1985,7 +2434,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     idle: async () => {
       while (running) await running;
     },
-    hasOpen: () => Object.values(journal.deals).some((d) => OPEN_STAGES.includes(d.stage)),
+    hasOpen: () => Object.values(journal.deals).some(watched),
     deals: () => structuredClone(Object.values(journal.deals)),
     refusals: () =>
       Object.values(journal.deals)

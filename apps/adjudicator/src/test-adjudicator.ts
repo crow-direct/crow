@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPruned, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type AnyCommitment, type Commitment, type EscrowState, type Hex32, type HoldbackDomain, type Sha256, type TokenAmount } from '@holdback/core';
+import { isPruned, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type AnyCommitment, type Commitment, type EscrowState, type Hex32, type HoldbackDomain, type Timestamp, type Sha256, type TokenAmount } from '@holdback/core';
 import { fakeProvider, type FakeScript, type JudgeProvider, type LoadedRegistry } from '@holdback/judgment';
 import { keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -87,6 +87,8 @@ export interface TestAdjudicatorOptions {
   drand?: RandomnessSource;
   judgedStore?: JudgedStore;
   dealKeys?: DealKeyStore;
+  lastRestore?: () => Timestamp | undefined;
+  files?: AdjudicatorConfig['files'];
 }
 
 export interface TestAdjudicator {
@@ -110,6 +112,21 @@ export function declinesOf(adjudicators: () => readonly TestAdjudicator[]) {
 }
 
 const UNSIGNED = `0x${'00'.repeat(65)}`;
+
+export function takesFilesOf(adjudicators: () => readonly TestAdjudicator[]) {
+  const known = new WeakMap<object, boolean>();
+  return async (s: EscrowState): Promise<boolean> => {
+    if (isPruned(s.terms)) return false;
+    const had = known.get(s.terms);
+    if (had !== undefined) return had;
+    const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
+    const ours = adjudicators().filter((x) => [adjudicator, fallbackAdjudicator, appealAdjudicator].some((a) => a.toLowerCase() === x.address));
+    let takes: boolean | null = null;
+    for (const a of ours) takes ??= await a.service.takesFiles({ ...s.terms, id: s.id, signatures: { seller: UNSIGNED } } as Commitment).catch(() => null);
+    known.set(s.terms, takes ?? false);
+    return takes ?? false;
+  };
+}
 
 export function filesNamedOf(adjudicators: () => readonly TestAdjudicator[]) {
   const known = new WeakMap<object, readonly Sha256[] | null>();
@@ -152,6 +169,8 @@ export function testAdjudicator(o: TestAdjudicatorOptions): TestAdjudicator {
     ...(o.trustedAdjudicators ? { trustedAdjudicators: o.trustedAdjudicators } : {}),
     ...(o.judgedStore ? { judgedStore: o.judgedStore } : {}),
     ...(o.dealKeys ? { dealKeys: o.dealKeys } : {}),
+    ...(o.lastRestore ? { lastRestore: o.lastRestore } : {}),
+    ...(o.files ? { files: o.files } : {}),
   });
   return { address, service, settlement, registration: () => service.registration(), runOnce: () => service.runOnce() };
 }

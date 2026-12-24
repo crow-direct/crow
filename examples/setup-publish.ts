@@ -5,6 +5,7 @@ import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
 import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, recoversFrom, STANDING_DELIVERY, STANDING_SELLER_DOMAIN, standingDeliveryFor, TAKE, takeTerms, templateDigest, templateFrom, templateHash, type Address, type CommitmentTerms, type Hex32, type StandingDeliveryBody, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { concat, encodeAbiParameters, encodeFunctionData, getContractAddress, keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { problem, takeIn, theirWords, withWords } from './answers.ts';
 import { plain as plainLine } from './plain.ts';
 import { acceptanceFor, loadConfig, pinnedSeller } from './seller-adapter.ts';
 import { runChecks } from './setup-check.ts';
@@ -144,10 +145,11 @@ async function mandate(c: Call, reader: { trusted: J; sources(): string[] }, sel
   };
   const before = await end();
   const res = await fetch(`${c.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ address: seller, amount: '1', paymentAddress: holding }), signal: AbortSignal.timeout(120_000) });
-  const answer: J = await res.json().catch(() => ({}));
+  const raw: J = await res.json().catch(() => ({}));
+  const answer: J = res.ok ? takeIn('POST /v1/faucet', raw) : raw;
   if (!res.ok) {
     if (before > Date.now()) return before;
-    throw new Error(`the faucet refused the seller contract's mandate (${res.status}: ${plain(answer?.detail ?? answer?.type, 200)})`);
+    throw withWords(new Error(`the faucet refused the seller contract's mandate (${problem(res.status, answer)})`), theirWords(new URL(c.operators[0]!).host, answer?.detail));
   }
   for (const stop = Date.now() + (c.testWorld ? 30_000 : 90_000); ; await new Promise((r) => setTimeout(r, c.testWorld ? 300 : 3000))) {
     const now = await end();
@@ -290,7 +292,7 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
       const sealed = await seal(file.bytes!);
       const stored: J = await reader.call('POST', '/v1/ciphertext', sealed.ciphertext, c.operators[0]);
       const sha = `sha256:${createHash('sha256').update(sealed.ciphertext).digest('hex')}`;
-      if (stored?.id !== sha || stored?.bytes !== sealed.ciphertext.length || typeof stored?.uri !== 'string' || new URL(stored.uri).origin !== new URL(c.operators[0]!).origin) throw new Error(`operator 1 stored the ciphertext as ${plain(stored?.id, 80)} at ${plain(stored?.uri, 200)}, not ${sha} on its own origin. Nothing was signed`);
+      if (stored?.id !== sha || stored?.bytes !== sealed.ciphertext.length || typeof stored?.uri !== 'string' || new URL(stored.uri).origin !== new URL(c.operators[0]!).origin) throw new Error(`operator 1 did not store the ciphertext as ${sha} on its own origin. Nothing was signed`);
       const back = new Uint8Array(await (await fetch(stored.uri, { redirect: 'error', signal: AbortSignal.timeout(30_000) })).arrayBuffer());
       if (`sha256:${createHash('sha256').update(back).digest('hex')}` !== sha) throw new Error(`the store does not serve the ciphertext at ${plain(stored.uri, 200)}. Nothing was signed`);
       const a = terms.adjudication;

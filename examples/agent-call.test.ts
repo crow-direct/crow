@@ -72,7 +72,7 @@ describe('Agent.call when the answer is lost (T-497)', () => {
       throw tls;
     }) as typeof fetch;
     try {
-      await expect(agent('https://op.example').call('GET', '/x')).rejects.toThrow(/no answer after 1 try \(fetch failed: unable to verify the first certificate \(UNABLE_TO_VERIFY_LEAF_SIGNATURE\)\)/);
+      await expect(agent('https://op.example').call('GET', '/v1/status')).rejects.toThrow(/no answer after 1 try \(fetch failed: unable to verify the first certificate \(UNABLE_TO_VERIFY_LEAF_SIGNATURE\)\)/);
       expect(calls).toBe(1);
     } finally {
       globalThis.fetch = real;
@@ -89,7 +89,7 @@ describe('Agent.call when the answer is lost (T-497)', () => {
     });
     await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    await expect(agent(url).call('POST', '/v1/faucet', {})).rejects.toThrow('POST /v1/faucet: idempotency_conflict: used with another request');
+    await expect(agent(url).call('POST', '/v1/faucet', {})).rejects.toThrow('POST /v1/faucet: idempotency_conflict: this retry key was used with another request');
     expect(seen).toHaveLength(1);
   });
 });

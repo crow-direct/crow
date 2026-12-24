@@ -328,6 +328,51 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     expect((await buyer.call('GET', `/v1/commitments/${id}`)).escrowState).toBe('Held');
   }, 30_000);
 
+  it('crow#1396: a job still running with less than a quarter of the delivery window left sends one alert naming the deal, the job and deliverBy', async () => {
+    stub = await startJobStub({ key: KEY, readsUntilComplete: 1e9 });
+    const alerts: J[] = [];
+    const hook = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c)).on('end', () => {
+        alerts.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        res.writeHead(204).end();
+      });
+    });
+    await new Promise<void>((r) => hook.listen(0, '127.0.0.1', r));
+    try {
+      const { running, lines } = await adapter(configFile(stub.base, { alerts: { callback: `http://127.0.0.1:${(hook.address() as AddressInfo).port}/alerts` } }));
+      const buyer = agent('buyer-1');
+      const { body: q } = await quote(running, buyer);
+      const id = q.commitmentId as Hex;
+      const { deliverBy } = (await termsOf(buyer, id)).timing;
+      await fund(buyer, id);
+      await until('the job to start', () => stageOf(running, id) === 'started');
+      const polls = () => stub!.requests.filter((r) => r.method === 'GET' && /\/runs\/41$/.test(r.path)).length;
+      const morePolls = async (n: number) => {
+        const from = polls();
+        await until(`${n} more polls of the job`, () => polls() >= from + n);
+      };
+      const late = (l: string) => l.includes(`ALERT ${id} job.still_running`);
+      const left = async () => Date.parse(deliverBy) - (await buyer.settlementNow());
+      world.advance(Math.floor((await left()) / 1000) - 43_300);
+      await morePolls(5);
+      expect(lines.filter(late), 'more than a quarter of the 2 days is left').toEqual([]);
+      world.advance(200);
+      await until('the alert', () => alerts.length === 1);
+      await morePolls(5);
+      expect(lines.filter(late)).toHaveLength(1);
+      expect(lines.find(late)).toMatch(new RegExp(`the seller's job 41 is still running with \\d+ s left before deliverBy ${deliverBy}, less than a quarter of the deal's delivery window`));
+      expect(alerts).toEqual([{ type: 'job.still_running', commitmentId: id, jobId: '41', deliverBy }]);
+      expect(stageOf(running, id)).toBe('started');
+      world.advance(43_300);
+      await until('the deal to close', () => stageOf(running, id) === 'closed');
+      await until('the deadline alert', () => alerts.length === 2);
+      expect(alerts.map((a) => a.type)).toEqual(['job.still_running', 'delivery.deadline_passed']);
+    } finally {
+      await new Promise((r) => hook.close(r));
+    }
+  }, 30_000);
+
   it('a file that fails to fetch holds the delivery and alerts; once it fetches, the result is delivered once', async () => {
     stub = await startJobStub({ key: KEY, readsUntilComplete: 0, brokenFiles: ['poc/reentry.t.sol'] });
     const file = configFile(stub.base);

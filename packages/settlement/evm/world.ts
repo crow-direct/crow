@@ -1,10 +1,12 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { createPublicClient, createWalletClient, http, toHex, TransactionReceiptNotFoundError, type Abi, type Address, type Hex, type PublicClient, type TransactionReceipt, type WalletClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
+import { spawnAnvil } from './anvil.js';
+export { spawnAnvil } from './anvil.js';
 import type { Abis, Deployment, EvmChain, Mined } from './chain.js';
 import { assertLocalRpc, assertSafeChain } from './guard.js';
 import { rawCheckCall, type CheckCall } from './signer-reads.js';
@@ -52,6 +54,40 @@ const RECEIPT_POLL_MS = 25;
 const RECEIPT_TIMEOUT_MS = 10_000;
 const RECEIPT_TIMEOUT_BLOCKS = 3;
 
+class Miner {
+  private last: Promise<unknown> = Promise.resolve();
+  private held = 0;
+  private readonly timer: ReturnType<typeof setInterval>;
+  private busy = false;
+
+  constructor(private readonly client: PublicClient, everyMs: number) {
+    this.timer = setInterval(() => {
+      if (this.held > 0 || this.busy) return;
+      this.busy = true;
+      this.last = client.request({ method: 'evm_mine' as never, params: [] as never }).catch(() => undefined).finally(() => (this.busy = false));
+    }, everyMs);
+  }
+
+  async paused<T>(f: () => Promise<T>): Promise<T> {
+    this.held++;
+    try {
+      await this.last;
+      return await f();
+    } finally {
+      this.held--;
+    }
+  }
+
+  async mine(): Promise<void> {
+    await this.client.request({ method: 'evm_mine' as never, params: [] as never });
+  }
+
+  stop(): void {
+    this.held++;
+    clearInterval(this.timer);
+  }
+}
+
 export class EvmWorld implements EvmChain {
   readonly chainId = LOCAL_CHAIN_ID;
   readonly clock = 'scenario' as const;
@@ -61,6 +97,7 @@ export class EvmWorld implements EvmChain {
   readonly appliesCure: boolean;
   readonly appliesCancel: boolean;
   private snapshotId: Hex | null = null;
+  private miner: Miner | null = null;
 
   private constructor(
     readonly rpcUrl: string,
@@ -80,16 +117,15 @@ export class EvmWorld implements EvmChain {
 
   static async start(
     root: string,
-    options: { rpcUrl?: string; blockTimeSec?: number; token?: 'local-usdc' | 'test-usdc'; receiptTimeoutMs?: number; beaconMarginSec?: number } = {},
+    options: { rpcUrl?: string; blockTimeSec?: number; token?: 'local-usdc' | 'test-usdc'; receiptTimeoutMs?: number; beaconMarginSec?: number; startAt?: number } = {},
   ): Promise<EvmWorld> {
     let proc: ChildProcess | null = null;
+    let miner: Miner | null = null;
     let rpcUrl = options.rpcUrl;
     if (!rpcUrl) {
       const port = await freePort();
-      const clock = options.blockTimeSec ? ['--block-time', String(options.blockTimeSec)] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
-      proc = spawn('anvil', ['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent'], {
-        stdio: 'ignore',
-      });
+      const clock = options.blockTimeSec ? [...(options.blockTimeSec < 1 ? ['--no-mining'] : ['--block-time', String(options.blockTimeSec)]), ...(options.startAt ? ['--timestamp', String(options.startAt)] : [])] : ['--timestamp', String(ANVIL_GENESIS_TIME)];
+      proc = spawnAnvil(['--chain-id', String(LOCAL_CHAIN_ID), '--host', '127.0.0.1', '--port', String(port), ...clock, '--hardfork', 'prague', '--prune-history', '100', '--silent']);
       rpcUrl = `http://127.0.0.1:${port}`;
     }
     assertLocalRpc(rpcUrl);
@@ -97,29 +133,38 @@ export class EvmWorld implements EvmChain {
     const receiptTimeoutMs = options.receiptTimeoutMs ?? Math.max(RECEIPT_TIMEOUT_MS, RECEIPT_TIMEOUT_BLOCKS * 1000 * (options.blockTimeSec ?? 0));
     try {
       await waitFor(publicClient);
+      if (proc && options.blockTimeSec && options.blockTimeSec < 1) miner = new Miner(publicClient, options.blockTimeSec * 1000);
       const chainId = await publicClient.getChainId();
       assertSafeChain(chainId);
       if (chainId !== LOCAL_CHAIN_ID) throw new RangeError(`kind local expects anvil chain id ${LOCAL_CHAIN_ID}, got ${chainId}`);
       const testUsdc = options.token === 'test-usdc';
       const beaconMarginSec = options.beaconMarginSec ?? 0;
-      const { base, abis, deployRules } = await deploy(root, rpcUrl, publicClient, testUsdc ? ['TestUSDC.sol', 'TestUSDC'] : ['LocalUSDC.sol', 'LocalUSDC'], receiptTimeoutMs, beaconMarginSec);
-      const snapshotId = await publicClient.request({ method: 'evm_snapshot' as never, params: [] as never }) as Hex;
-      const rules = await deployRules(BOOT_SIM_SEED);
+      const { base, abis, deployRules } = await deploy(root, rpcUrl, publicClient, testUsdc ? ['TestUSDC.sol', 'TestUSDC'] : ['LocalUSDC.sol', 'LocalUSDC'], receiptTimeoutMs, beaconMarginSec, miner);
+      const first = async () => ({ snapshotId: (await publicClient.request({ method: 'evm_snapshot' as never, params: [] as never })) as Hex, rules: await deployRules(BOOT_SIM_SEED) });
+      const { snapshotId, rules } = await (miner ? miner.paused(first) : first());
       const tokenDomain = testUsdc ? { name: 'Crow Test USDC', version: '1' } : { name: 'USD Coin', version: '1' };
       const world = new EvmWorld(rpcUrl, publicClient, { ...base, ...rules }, abis, tokenDomain, proc, deployRules, receiptTimeoutMs, beaconMarginSec);
       world.snapshotId = snapshotId;
+      world.miner = miner;
       return world;
     } catch (e) {
+      miner?.stop();
       proc?.kill();
       throw e;
     }
   }
 
   async rpc<T>(method: string, params: unknown[]): Promise<T> {
-    return (await this.publicClient.request({ method: method as never, params: params as never })) as T;
+    const ask = async () => (await this.publicClient.request({ method: method as never, params: params as never })) as T;
+    return this.miner && method === 'evm_revert' ? this.miner.paused(ask) : ask();
   }
 
-  async fresh(simSeed: Hex = BOOT_SIM_SEED): Promise<void> {
+  fresh(simSeed: Hex = BOOT_SIM_SEED): Promise<void> {
+    const again = () => this.redeploy(simSeed);
+    return this.miner ? this.miner.paused(again) : again();
+  }
+
+  private async redeploy(simSeed: Hex): Promise<void> {
     if (!this.snapshotId) throw new Error('EvmWorld has no snapshot');
     const ok = await this.rpc<boolean>('evm_revert', [this.snapshotId]);
     if (!ok) throw new Error('anvil refused evm_revert');
@@ -168,6 +213,7 @@ export class EvmWorld implements EvmChain {
   }
 
   async stop(): Promise<void> {
+    this.miner?.stop();
     if (!this.proc) return;
     const p = this.proc;
     await new Promise<void>((resolve) => {
@@ -220,10 +266,12 @@ async function deploy(
   tokenArtifact: [file: string, name: string],
   receiptTimeoutMs: number,
   beaconMarginSec: number,
+  miner: Miner | null,
 ): Promise<{ base: Omit<Deployment, keyof RulesDeployment>; abis: Abis; deployRules: (simSeed: Hex) => Promise<RulesDeployment> }> {
   const wallet = createWalletClient({ account: privateKeyToAccount(ANVIL_DEPLOYER_KEY), chain: foundry, transport: http(rpcUrl) });
-  const one = async (a: Artifact, args: unknown[] = []): Promise<Address> => {
+  const one = async (a: Artifact, args: unknown[] = [], mine?: () => Promise<void>): Promise<Address> => {
     const hash = await wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args } as Parameters<typeof wallet.deployContract>[0]);
+    await mine?.();
     const r = await receiptOf(client, hash, receiptTimeoutMs);
     if (r.status !== 'success' || !r.contractAddress) throw new Error(`deployment failed: ${hash}`);
     return r.contractAddress;
@@ -240,8 +288,9 @@ async function deploy(
   const multicall = await one(multicallA);
   const erc3009Collector = await one(c3009, [escrow, multicall]);
   const deployRules = async (simSeed: Hex): Promise<RulesDeployment> => {
-    const beacon = await one(beaconA, [simSeed]);
-    const rules = await one(rulesA, [escrow, erc3009Collector, EXPIRY_MARGIN, beacon, tokenAddr, BigInt(beaconMarginSec)]);
+    const mine = miner ? () => miner.mine() : undefined;
+    const beacon = await one(beaconA, [simSeed], mine);
+    const rules = await one(rulesA, [escrow, erc3009Collector, EXPIRY_MARGIN, beacon, tokenAddr, BigInt(beaconMarginSec)], mine);
     const fromBlock = (await client.getBlockNumber()) + 1n;
     return { rules, beacon, fromBlock };
   };

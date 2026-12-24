@@ -1,15 +1,11 @@
 /* part: base */
-/* Crow's fourteen components (site/brand/README.md). Every value comes from tokens.css; a page places a part and never
-   reshapes it. Class names start with ck- so this file can sit inside another page's styles. A page sets
-   box-sizing: border-box on every element, as the site's pages do (README.md, "How a page reads the kit"). */
-/* a sharp screen draws a thinner, slightly darker hairline; a browser that can draw a squircle gets a larger radius,
-   because a squircle of the same radius looks tighter than a circle's */
+/* Crow's fourteen parts (README.md). Every value comes from tokens.css */
+/* a sharp screen draws a thinner, darker hairline; a squircle needs a larger radius to look as round as a circle */
 @media (min-resolution: 2dppx) { :root { --hairline: .5px; --hair: var(--hair-fine); --line: var(--line-fine); } }
 @supports (corner-shape: squircle) { :root { --radius-small: 12px; --radius-field: 18px; --radius-box: 24px; --radius-card: 36px; } }
 .ck-btn, .ck-card, .ck-notice, .ck-dialog, .ck-field, .ck-icon-btn { corner-shape: squircle; }
 ::selection { background: var(--ink); color: var(--page); }
-/* the mark and the name, shared by the header bar and the footer. The name is D-DIN Bold drawn as outlines
-   (crow-word.svg), so no page loads a font for it; the word stays in the page as text */
+/* the name is a drawing, so no page loads a font for it; the word stays in the page as text */
 .ck-brand { position: relative; display: flex; align-items: center; gap: 9px; font-weight: var(--weight-strong); font-size: var(--size-body); color: var(--ink); text-decoration: none; }
 .ck-word { display: block; width: 51.6px; height: 18px; overflow: hidden; background: currentColor; -webkit-mask: url(/crow-word.svg) center / contain no-repeat; mask: url(/crow-word.svg) center / contain no-repeat; color: inherit; text-indent: 200%; white-space: nowrap; }
 .ck-mark { width: 50px; height: 30px; background: currentColor; -webkit-mask: url(/crow-mark.svg) center / contain no-repeat; mask: url(/crow-mark.svg) center / contain no-repeat; }
@@ -23,7 +19,20 @@
 @media (hover: hover) and (pointer: fine) { .ck-nav:hover { color: var(--ink); text-decoration: underline; text-decoration-thickness: var(--hairline); text-underline-offset: 5px; } }
 .ck-nav:active { opacity: .6; }
 .ck-brand:focus-visible, .ck-nav:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-@media (max-width: 600px) { .ck-nav { display: none; } }
+@media (max-width: 600px) { .ck-nav:not(.ck-fold) { display: none; } }
+/* a header control that shows its sign, and opens to its words when pointed at or reached by keyboard. The box and the words grow together; a short wait lets a pointer pass over without opening it */
+.ck-fold.ck-fold { position: relative; display: inline-grid; grid-template-columns: auto 0fr; column-gap: 0; align-items: center; justify-content: start; flex: none; min-width: 36px; height: 36px; min-height: 0; padding: 0 8px; border: var(--hairline) solid transparent; border-radius: var(--radius-field); corner-shape: squircle; --ck-fill: transparent; background: var(--ck-fill); color: var(--ink); box-shadow: none; font-size: var(--size-note); font-weight: var(--weight-strong); line-height: 1; white-space: nowrap; text-decoration: none; opacity: 1; cursor: pointer; transition: grid-template-columns var(--time-open) var(--ease-soft) 80ms, column-gap var(--time-open) var(--ease-soft) 80ms, --ck-fill var(--time-enter) ease, border-color .35s ease, color .35s ease; }
+.ck-bar .ck-nav.ck-fold, .ck-bar .ck-btn.ck-fold { margin-left: -14px; }
+.ck-fold.ck-fold::after { content: ""; position: absolute; inset: calc(50% - 22px) -4px auto; height: 44px; }
+.ck-fold .ck-icon { width: 19px; height: 19px; }
+.ck-fold-text { min-width: 0; overflow: hidden; opacity: 0; line-height: 1.5; transition: opacity var(--time-enter) ease 80ms; }
+.ck-fold.ck-fold:focus-visible, .ck-fold.ck-fold.open { grid-template-columns: auto 1fr; column-gap: 7px; }
+.ck-fold:focus-visible .ck-fold-text, .ck-fold.open .ck-fold-text { opacity: 1; transition-duration: var(--time-open); transition-delay: 160ms; }
+@media (hover: hover) and (pointer: fine) { .ck-fold.ck-fold:hover { grid-template-columns: auto 1fr; column-gap: 7px; --ck-fill: var(--band); text-decoration: none; } }
+@media (hover: hover) and (pointer: fine) { .ck-fold:hover .ck-fold-text { opacity: 1; transition-duration: var(--time-open); transition-delay: 160ms; } }
+.ck-fold.ck-fold:active { --ck-fill: var(--hair); opacity: 1; transform: none; }
+@media (max-width: 600px) { .ck-bar-in { gap: 14px; } .ck-bar .ck-nav.ck-fold, .ck-bar .ck-btn.ck-fold { margin-left: -6px; } .ck-fold.ck-fold { min-width: 32px; height: 32px; padding: 0 6px; } }
+@media (prefers-reduced-motion: reduce) { .ck-fold.ck-fold, .ck-fold-text { transition: none; } }
 /* part: button */
 .ck-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius-field); --ck-fill: var(--accent); background: var(--ck-fill); color: var(--accent-ink); font: inherit; font-size: var(--size-body); line-height: var(--lead-body); letter-spacing: var(--track-body); font-weight: var(--weight-strong); text-decoration: none; white-space: nowrap; cursor: pointer; user-select: none; touch-action: manipulation; transition: --ck-fill var(--time-hover) ease, border-color var(--time-hover) ease, opacity var(--time-hover) ease, transform var(--time-press) var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .ck-btn:hover { --ck-fill: var(--accent-hover); } }
@@ -130,6 +139,7 @@ body > .ck-foot { margin-top: auto; }
 .ck-dialog-head .ck-icon-btn { position: absolute; top: -6px; right: -12px; }
 .ck-dialog-head .ck-icon { width: 14px; height: 14px; }
 .ck-dialog-lede { margin: 0 0 18px; font-size: var(--size-body); line-height: var(--lead-body); letter-spacing: var(--track-body); color: var(--ink-2); text-wrap: balance; }
+.ck-dialog-lede span { display: inline-block; }
 .ck-dialog .ck-field { margin-bottom: 10px; }
 .ck-dialog .ck-error { margin: -8px 0 8px; }
 .ck-dialog .ck-btn { margin-top: 8px; }
@@ -156,12 +166,9 @@ body > .ck-foot { margin-top: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .ck-dialog, .ck-dialog[open], .ck-dialog::backdrop, .ck-btn, .ck-icon-btn, .ck-card { transition-property: background-color, border-color, opacity; } .ck-btn:active, .ck-icon-btn:active, .ck-card:active { transform: none; } .ck-dialog { translate: none; transform: none; } }
 /* part: curve */
-/* The corner follows secp256k1's curve, y² = x³ + 7, with x divided by the cube root of 7 and y by the square root of 7:
-   v = √(1 + u³) from u = −1 to 0, mirrored at each corner (Rafa, 2026-12-15). One cubic per corner draws it to within
-   0.01 of the corner's size. A browser that draws shape() fills the part from ::before, clipped to the curve, so the
-   part's drop shadow follows the curve; any other browser keeps the round corners above. Pills and notices sit flat
-   on a fill, because a line cannot follow the clip. A field keeps its round corner, line and focus ring: an input
-   holds no ::before, and a clipped field would clip its own focus ring */
+/* the corner is y² = x³ + 7, scaled and mirrored, as one cubic to within 0.01 of its size. ::before holds the fill, so a
+   part sets --ck-fill and never background. A field keeps its round corner: an input has no ::before, and a clip would
+   cut off its focus ring */
 @property --ck-fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @supports (clip-path: shape(from 0 0, line to 0 0)) {
   .ck-btn, .ck-icon-btn, .ck-pill, .ck-notice, .ck-card { position: relative; isolation: isolate; border: 0; corner-shape: round; background: transparent; transition-property: --ck-fill, opacity, transform, filter; transition-duration: var(--time-hover); }

@@ -19,10 +19,27 @@ export interface StoredRequest {
 
 export type NewRequest = Omit<StoredRequest, 'seq'>;
 
+export interface InboxWindow {
+  limit: number;
+  below: number;
+}
+
+export interface InboxSlice {
+  rows: StoredRequest[];
+  next: number | null;
+}
+
+export function newestFirst<T extends { seq: number }>(ascending: readonly T[], { limit, below }: InboxWindow): { rows: T[]; next: number | null } {
+  const older = ascending.filter((r) => r.seq < below);
+  const rows = older.slice(-limit).reverse();
+  return { rows, next: older.length > limit ? rows.at(-1)!.seq : null };
+}
+
 export interface InboxStore {
   get(id: Hex32): Promise<StoredRequest | undefined>;
   put(row: NewRequest): Promise<{ row: StoredRequest; stored: boolean }>;
   list(to: Address, now: number): Promise<StoredRequest[]>;
+  page(to: Address, now: number, window: InboxWindow): Promise<InboxSlice>;
   latest(to: Address): Promise<number>;
 }
 
@@ -50,7 +67,7 @@ export class MemoryInboxStore implements InboxStore {
     return { row: structuredClone(kept), stored: true };
   }
 
-  async list(to: Address, now: number): Promise<StoredRequest[]> {
+  private live(to: Address, now: number): StoredRequest[] {
     const key = lc(to);
     const all = this.byTo.get(key) ?? [];
     const live = all.filter((r) => !passed(r, now));
@@ -58,7 +75,16 @@ export class MemoryInboxStore implements InboxStore {
       for (const r of all) if (passed(r, now)) this.rows.delete(r.id);
       this.byTo.set(key, live);
     }
-    return live.map((r) => structuredClone(r));
+    return live;
+  }
+
+  async list(to: Address, now: number): Promise<StoredRequest[]> {
+    return this.live(to, now).map((r) => structuredClone(r));
+  }
+
+  async page(to: Address, now: number, window: InboxWindow): Promise<InboxSlice> {
+    const { rows, next } = newestFirst(this.live(to, now), window);
+    return { rows: rows.map((r) => structuredClone(r)), next };
   }
 
   async latest(to: Address): Promise<number> {
