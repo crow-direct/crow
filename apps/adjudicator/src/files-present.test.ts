@@ -189,11 +189,6 @@ describe('files_present: the adjudicator fetches the delivered files before it a
       expect([...d.s.records.values()].at(-1)!.aggregate.reasons).toContain(`found: no store the terms name holds piece 2 of ${d.w.list.pieces.length}`);
     });
 
-    it('waits at most half of the time left before deliverBy, so the seller can still deliver again', async () => {
-      const { d } = await without();
-      expect(await looks(d, '2026-11-01T09:59:20Z', '2026-11-01T10:00:00Z')).toMatchObject({ outcome: 'cure', after: 20 });
-    });
-
     it('returns nothing once the deal has used its returns, and leaves the seller until deliverBy', async () => {
       const { d, put } = await without({ cureCap: 0 });
       expect(await looks(d, '2026-11-01T09:50:00Z', '2026-11-01T09:59:50Z')).toBeNull();

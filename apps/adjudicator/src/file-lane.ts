@@ -10,7 +10,6 @@ export interface FilesMiss {
   at: number;
   since: number;
   seen: number;
-  returnAt: number;
 }
 
 export type FilesState =
@@ -31,7 +30,6 @@ interface Entry {
   endsAt: number;
   notBefore: number;
   returns: boolean;
-  firstMiss: number | null;
   fetch: FilesFetch | null;
   state: FilesState;
   stateTaken: number;
@@ -59,12 +57,12 @@ export class FileLane {
   look(key: string, want: { id: Hex32; endsAt: number; notBefore: number; returns?: boolean; start: () => FilesFetch }): FilesState {
     let entry = this.#entries.get(key);
     if (!entry) {
-      entry = { id: want.id, endsAt: want.endsAt, notBefore: want.notBefore, returns: false, firstMiss: null, fetch: want.start(), state: { kind: 'fetching' }, stateTaken: 0, lookedAt: -Infinity, running: null, stop: new AbortController() };
+      entry = { id: want.id, endsAt: want.endsAt, notBefore: want.notBefore, returns: false, fetch: want.start(), state: { kind: 'fetching' }, stateTaken: 0, lookedAt: -Infinity, running: null, stop: new AbortController() };
       this.#entries.set(key, entry);
     }
     entry.returns = want.returns ?? false;
     const now = this.#o.now();
-    const due = now - entry.lookedAt >= FILES_LOOK_AGAIN_MS || [want.notBefore, returnLook(entry)].some((t) => entry.lookedAt < t && now >= t);
+    const due = now - entry.lookedAt >= FILES_LOOK_AGAIN_MS || (entry.lookedAt < want.notBefore && now >= want.notBefore);
     if (entry.state.kind !== 'settled' && entry.state.kind !== 'given-up' && !entry.running && due) this.#run(entry, now, want.notBefore);
     return entry.running && entry.fetch && entry.fetch.taken !== entry.stateTaken ? { kind: 'fetching' } : entry.state;
   }
@@ -114,11 +112,8 @@ export class FileLane {
       return;
     }
     const last = 'miss' in entry.state && entry.state.kind === got.kind && entry.fetch!.taken === before && entry.state.miss.since >= notBefore ? entry.state.miss : null;
-    const now = this.#o.now();
-    const seen = 'miss' in entry.state && entry.fetch!.taken === before ? entry.state.miss.seen : now;
-    entry.firstMiss ??= now;
-    const returnAt = Math.min(seen + FILES_SECOND_LOOK_MS, entry.firstMiss + (notBefore - entry.firstMiss) / 2);
-    entry.state = { kind: got.kind, miss: { detail: got.detail, at, since: last?.since ?? (at >= notBefore ? now : at), seen, returnAt } };
+    const seen = 'miss' in entry.state && entry.fetch!.taken === before ? entry.state.miss.seen : at;
+    entry.state = { kind: got.kind, miss: { detail: got.detail, at, since: last?.since ?? (at >= notBefore ? this.#o.now() : at), seen } };
     entry.stateTaken = entry.fetch!.taken;
   }
 
@@ -145,12 +140,8 @@ export class FileLane {
       if (e.running) return [FILES_POLL_MS];
       if (e.state.kind === 'settled') return [0];
       if (e.state.kind === 'given-up') return [];
-      if (now < e.notBefore) {
-        if (e.state.kind === 'no-answer') return [FILES_SECOND_LOOK_MS];
-        if (!e.returns) return [];
-        const next = [e.lookedAt + FILES_LOOK_AGAIN_MS, returnLook(e)].filter((t) => t > e.lookedAt);
-        return [Math.max(0, Math.min(...next) - now)];
-      }
+      if (now < e.notBefore && e.state.kind === 'no-answer') return [FILES_SECOND_LOOK_MS];
+      if (now < e.notBefore && !e.returns) return [];
       return [Math.max(0, e.lookedAt + FILES_LOOK_AGAIN_MS - now)];
     });
     return waits.length > 0 ? Math.min(...waits) : null;
@@ -167,12 +158,8 @@ export class FileLane {
   }
 }
 
-function returnLook(e: Pick<Entry, 'returns' | 'state'>): number {
-  return e.returns && 'miss' in e.state ? e.state.miss.returnAt : -Infinity;
-}
-
 export function missIsReturned(miss: FilesMiss): boolean {
-  return miss.at >= miss.returnAt;
+  return miss.at - miss.seen >= FILES_SECOND_LOOK_MS;
 }
 
 export function missIsFinal(miss: FilesMiss, deliverBy: number, deadline: number, lastTurn: boolean): boolean {
