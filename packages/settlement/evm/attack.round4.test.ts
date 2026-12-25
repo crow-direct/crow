@@ -341,7 +341,7 @@ describe.skipIf(!ready)(`attack.round4: the independent review of crow#1305 (cro
     const back = async (snap: Hex) => { const top = await headNow(); await anvil.rpc('evm_revert', [snap]); await past(top); await sync.pass(); };
     const first = await anvil.rpc<Hex>('evm_snapshot', []);
     await run();
-    const calls = (a as unknown as { books: Map<Hex32, Book> }).books.get(deal.id)!.steps!.slice(-2).map((x) => ({ to: x.to!, input: x.data }));
+    const calls = (a as unknown as { books: Map<Hex32, Book> }).books.get(deal.id)!.steps!.slice(-2).map((x) => ({ to: x.to!, input: x.data! }));
     await back(first);
     const second = await anvil.rpc<Hex>('evm_snapshot', []);
     for (const c of calls) await direct(c);

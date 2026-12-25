@@ -32,6 +32,7 @@ import {
   type Cancel,
   type Club,
   type CommitmentStateView,
+  type CureRecord,
   type Decision,
   type Delivery,
   type EarlyAccept,
@@ -86,7 +87,7 @@ import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
 import { stepDueBy } from './timeouts.js';
-import { commitmentTxs, dealHistory, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, rulesCalls, stepTxs, type ChainTx, type FoundStep, type RulesCall } from './sync.js';
+import { commitmentTxs, dealHistory, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, plainCall, rulesCalls, stepTxs, type ChainTx, type FoundStep, type RulesCall } from './sync.js';
 import type { EvmWorld } from './world.js';
 
 export interface EvmSubmitOptions extends SubmitOptions {
@@ -139,6 +140,7 @@ export interface Book {
   posted?: PostedCopy;
   deployed?: Array<{ day: string; gasUsed: string }>;
   base?: BookBase;
+  next?: { tx: Hex; base: BookBase };
   steps?: ChainStep[];
   kept?: { deliveries: Delivery[]; decisions: Decision[] };
   takenBack?: { at: Timestamp; stage: string };
@@ -146,14 +148,15 @@ export interface Book {
 
 export interface ChainStep extends FoundStep {
   to: Address | null;
-  data: Hex;
+  call: Hex32;
+  data?: Hex;
   again?: Hex;
   was?: Hex[];
   reverts?: number;
   sent?: SentTx;
 }
 
-export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'carried' | 'spent']?: Book[K] | undefined };
+export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'delivery' | 'carried' | 'spent']?: Book[K] | undefined } & { block?: string };
 export type Reconciled = 'same' | 'missing' | 'rebuilt' | 'rolled back';
 
 export interface DeployBudget {
@@ -242,6 +245,20 @@ const signedEnvelope = (k: EncryptedKey): EncryptedKey => ({
   ...(k.unlock ? { unlock: { kind: k.unlock.kind, ...(k.unlock.round !== undefined ? { round: k.unlock.round } : {}) } } : {}),
 });
 
+const returnedIn = (s: unknown): ReadonlySet<Hex32> => new Set((s as { cure?: CureRecord }).cure?.returned);
+const sinceBase = (book: Book, steps: readonly FoundStep[]): FoundStep[] => steps.filter((x) => !book.base?.block || BigInt(x.block) > BigInt(book.base.block));
+const boundedCopies = (book: Book, copies: readonly Delivery[]): Delivery[] => {
+  const landed = returnedIn(book.state);
+  const kept = new Set(copies.slice(-KEPT_COPIES_MAX));
+  let chars = 0;
+  for (const d of copies.filter((x) => !kept.has(x) && landed.has(deliveryHash(x))).reverse()) {
+    chars += JSON.stringify(d).length;
+    if (chars > KEPT_LANDED_CHARS_MAX) break;
+    kept.add(d);
+  }
+  return copies.filter((d) => kept.has(d));
+};
+
 const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled', 'Rejected'] as const;
 export { PHASE_ONE_NO_APPEAL };
 const PRE_FUNDING: readonly EscrowStateKind[] = ['Offered', 'AcceptedByAdjudicator', 'Agreed'];
@@ -253,6 +270,11 @@ const RECEIPT_READ_BUDGET_MS = 10_000;
 const FEE_SEARCH_MS = 600_000_000;
 const SETTLED_WATCH_MS = 300_000;
 const KEPT_COPIES_MAX = 12;
+const KEPT_LANDED_CHARS_MAX = 256_000;
+const CALL_CHARS_MAX = 120_000;
+const CALLS_CHARS_MAX = 300_000;
+const ANSWERS_CHARS_MAX = 300_000;
+const WAITING_CHARS_MAX = 200_000;
 const RESEND_REVERTS_MAX = 3;
 const RESEND_WAIT_MS = 20_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
@@ -634,8 +656,8 @@ export class EvmSettlement implements Settlement {
         for (const e of r.result.events) legacy(e);
         for (const e of this.idempotency.get(key)?.result.events ?? []) legacy(e);
       }
-      if (book.base || book.steps || book.kept || book.takenBack) {
-        for (const k of ['base', 'steps', 'kept', 'takenBack'] as const) delete book[k];
+      if (book.base || book.next || book.steps || book.kept || book.takenBack) {
+        for (const k of ['base', 'next', 'steps', 'kept', 'takenBack'] as const) delete book[k];
         this.dirty.add(id);
       }
       if (out.removed.length || out.events.length) this.dirty.add(id);
@@ -803,7 +825,7 @@ export class EvmSettlement implements Settlement {
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state, events, replayed: false, dryRun, signatureCheck };
     if (key !== undefined) {
       this.idempotency.set(key, { body, result: structuredClone(result) });
-      book.replays = { ...book.replays, [key]: { body, result: structuredClone(result), ...this.txsOf(landed) } };
+      this.keepAnswer(book, key, { body, result: structuredClone(result), ...this.txsOf(landed) });
       this.dirty.add(id);
     }
     if (book.posted) await this.settlePosted(id, book).catch(() => undefined);
@@ -1723,10 +1745,11 @@ export class EvmSettlement implements Settlement {
     if (!book) return true;
     if (book.state.kind === 'Expired' && found.length) return false;
     const mine = (book.steps ?? []).filter((x) => BigInt(x.block) >= from && BigInt(x.block) <= to);
-    if (!mine.every((x, i) => found[i] && sameStep(x, found[i]))) return false;
+    const theirs = sinceBase(book, found);
+    if (!mine.every((x, i) => theirs[i] && sameStep(x, theirs[i]))) return false;
     mine.forEach((x, i) => {
-      if (x.hash || !found[i]!.hash) return;
-      x.hash = found[i]!.hash!;
+      if (x.hash || !theirs[i]!.hash) return;
+      x.hash = theirs[i]!.hash!;
       this.dirty.add(id);
     });
     return true;
@@ -1738,27 +1761,29 @@ export class EvmSettlement implements Settlement {
       const mine = book?.steps ?? [];
       if (!book || (!mine.length && book.state.kind !== 'Expired')) return 'same';
       const start = mine.length ? BigInt(mine[0]!.block) : from;
-      const { head, steps } = await dealHistory(this.world, id, start);
+      const history = await dealHistory(this.world, id, start);
+      const { head } = history;
+      const steps = sinceBase(book, history.steps);
       if (mine.some((x) => BigInt(x.block) > head)) return 'same';
       if (this.agrees(id, steps, 0n, head)) return 'same';
       const { stage } = await this.stage(id, head);
       const shown = book.behind?.stage ?? chainStageOf(book.state.kind);
       const fewer = steps.length < mine.length;
-      if ((stage === 'None') !== (steps.length === 0)) return 'missing';
+      if (book.base?.block ? stage === 'None' : (stage === 'None') !== (steps.length === 0)) return 'missing';
       if (fewer) {
         const gone = mine.filter((x) => !steps.some((y) => lc(y.tx) === lc(x.tx)));
         if (!(await Promise.all(gone.map((x) => this.landedNow(x.again ?? x.tx)))).includes(false)) return 'same';
       }
       if (fewer || (CHAIN_FINAL.includes(shown) && stage !== shown)) {
-        if (!confirm || !(await this.everyNodeHolds(id, start, steps, confirm.skipSilent))) return 'missing';
+        if (!confirm || !(await this.everyNodeHolds(id, book, start, steps, confirm.skipSilent))) return 'missing';
       }
       await this.rebuildBook(id, book, steps, await stepTxs(this.world, steps), stage);
       return fewer ? 'rolled back' : 'rebuilt';
     });
   }
 
-  private async everyNodeHolds(id: Hex32, start: bigint, steps: readonly FoundStep[], skipSilent: boolean): Promise<boolean> {
-    const said = await Promise.all((this.world.nodes ?? []).map((n) => dealHistory(this.world, id, start, n).then((h) => h.steps, () => null)));
+  private async everyNodeHolds(id: Hex32, book: Book, start: bigint, steps: readonly FoundStep[], skipSilent: boolean): Promise<boolean> {
+    const said = await Promise.all((this.world.nodes ?? []).map((n) => dealHistory(this.world, id, start, n).then((h) => sinceBase(book, h.steps), () => null)));
     return said.every((s) => (s ? s.length === steps.length && s.every((x, i) => sameStep(x, steps[i]!)) : skipSilent));
   }
 
@@ -1792,6 +1817,7 @@ export class EvmSettlement implements Settlement {
     for (const d of [book.delivery, carried, postedOf(book)]) this.keep(book, d);
     for (const x of old) this.unsee(id, x.tx, book);
     book.steps = [];
+    delete book.next;
     delete book.behind;
     delete book.retry;
     if (!book.base) this.fallBehind(id, book, { hash: steps[0]?.tx ?? ('0x' as Hex) }, { stage }, 'the chain rewrote this deal\'s steps, and this node keeps no record from before its funding.');
@@ -1814,11 +1840,11 @@ export class EvmSettlement implements Settlement {
     if (carried && book.state.kind === 'Held') book.carried = carried;
     const now = book.steps as ChainStep[];
     for (const y of now) {
-      const x = old.find((o) => o.data === y.data);
+      const x = old.find((o) => o.call === y.call);
       const was = [...(x?.was ?? []), ...(x && lc(x.tx) !== lc(y.tx) ? [x.tx] : [])];
       if (was.length) y.was = was;
     }
-    this.forgetAnswers(book, old.filter((x) => !now.some((y) => y.data === x.data)).flatMap((x) => [x.tx, ...(x.was ?? [])]));
+    this.forgetAnswers(book, old.filter((x) => !now.some((y) => y.call === x.call)).flatMap((x) => [x.tx, ...(x.was ?? [])]));
     if (old.length > steps.length || was !== (this.books.get(id)!.behind?.stage ?? book.state.kind)) {
       book.takenBack = { at: this.now(), stage };
       this.reopened.push(id);
@@ -1836,21 +1862,81 @@ export class EvmSettlement implements Settlement {
   private keepBase(id: Hex32): void {
     const book = this.books.get(id);
     if (!this.sequenced || !book || !PRE_FUNDING.includes(book.state.kind)) return;
-    const { terms: _terms, ...state } = book.state; // eslint-disable-line @typescript-eslint/no-unused-vars
-    const { acceptance, agree, carried, held, released, nonces, spent } = book;
-    book.base = structuredClone({ state, acceptance, agree, carried, held, released, nonces, spent });
+    book.base = this.snapshot(book);
   }
 
-  private addStep(id: Hex32, book: Book, step: ChainStep): void {
-    if (!this.sequenced || book.steps?.some((x) => lc(x.tx) === lc(step.tx))) return;
-    book.steps = [...(book.steps ?? []), step];
+  private snapshot(book: Book): BookBase {
+    const { terms: _terms, ...state } = book.state; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { acceptance, agree, delivery, carried, held, released, nonces, spent } = book;
+    return structuredClone({ state, acceptance, agree, delivery, carried, held, released, nonces, spent });
+  }
+
+  async moveBases(anchor: bigint, inDoubt: ReadonlySet<Hex32>): Promise<void> {
+    let final: bigint | undefined;
+    for (const [id, book] of this.books) {
+      if (!book.base || !book.steps?.length || inDoubt.has(id) || CHAIN_FINAL.includes(book.state.kind)) continue;
+      const due = book.next && book.steps.find((x) => lc(x.tx) === lc(book.next!.tx));
+      if (due && BigInt(due.block) > anchor) continue;
+      if (due) final ??= (await this.world.finalBlock?.().catch(() => null))?.number ?? -1n;
+      if (due && BigInt(due.block) > final!) continue;
+      if (this.lanes.has(this.wall ? id : '') || book.behind || book.retry) continue;
+      this.moveBase(id, book);
+    }
+  }
+
+  private moveBase(id: Hex32, book: Book): void {
+    const { next } = book;
+    const at = next ? book.steps!.findIndex((x) => lc(x.tx) === lc(next.tx)) : -1;
+    if (at >= 0) {
+      const { block } = book.steps![at]!;
+      const later = book.steps!.slice(at + 1);
+      if (later.every((x) => BigInt(x.block) > BigInt(block))) {
+        book.base = { ...next!.base, block };
+        book.steps = later;
+        const gone = returnedIn(next!.base.state);
+        if (book.kept) book.kept = { deliveries: book.kept.deliveries.filter((d) => !gone.has(deliveryHash(d))), decisions: book.kept.decisions.filter((d) => !gone.has(d.deliveryHash)) };
+      }
+    }
+    delete book.next;
+    const last = book.steps!.at(-1);
+    if (last) book.next = { tx: last.tx, base: this.snapshot(book) };
     this.dirty.add(id);
+  }
+
+  private addStep(id: Hex32, book: Book, step: FoundStep & { to: Address | null; data: Hex }): void {
+    if (!this.sequenced || book.steps?.some((x) => lc(x.tx) === lc(step.tx))) return;
+    const { data: sent, ...rest } = step;
+    const data = this.repeats(step.to) ? plainCall(this.world, step.to, sent) : sent;
+    book.steps = [...(book.steps ?? []), { ...rest, call: keccak256(data), ...(this.repeats(step.to) && data.length <= CALL_CHARS_MAX ? { data } : {}) }];
+    let chars = 0;
+    for (const x of [...book.steps].reverse()) if ((chars += x.data?.length ?? 0) > CALLS_CHARS_MAX) delete x.data;
+    this.dirty.add(id);
+  }
+
+  private repeats(to: Address | null): to is Address {
+    return !!to && [this.world.deployment.rules, this.world.deployment.multicall].map(lc).includes(lc(to));
+  }
+
+  private keepAnswer(book: Book, key: string, answer: NonNullable<Book['replays']>[string]): void {
+    book.replays = { ...book.replays, [key]: answer };
+    let chars = 0;
+    for (const [k, r] of Object.entries(book.replays).reverse()) {
+      chars += JSON.stringify(r).length;
+      if (chars <= ANSWERS_CHARS_MAX || k === key || r.result.events.some((e) => e.type === 'hold.funded')) continue;
+      delete book.replays[k];
+      this.idempotency.delete(k);
+    }
+  }
+
+  private wait(id: Hex32, waiting: ChainTx[], tx: ChainTx): void {
+    const whole = JSON.stringify([...waiting, tx]).length <= WAITING_CHARS_MAX;
+    waiting.push(whole ? tx : { ...tx, input: '0x', logs: tx.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)), cut: true });
   }
 
   private keep(book: Book, delivery?: Delivery, decision?: Decision): void {
     if (!this.sequenced) return;
     const kept = (book.kept ??= { deliveries: [], decisions: [] });
-    if (delivery && !kept.deliveries.some((d) => deliveryHash(d) === deliveryHash(delivery))) kept.deliveries = [...kept.deliveries, delivery].slice(-KEPT_COPIES_MAX);
+    if (delivery && !kept.deliveries.some((d) => deliveryHash(d) === deliveryHash(delivery))) kept.deliveries = this.rebuilding.has(book.state.id) ? [...kept.deliveries, delivery] : boundedCopies(book, [...kept.deliveries, delivery]);
     if (decision && !kept.decisions.some((d) => lc(d.signature) === lc(decision.signature))) kept.decisions = [...kept.decisions, decision].slice(-KEPT_COPIES_MAX);
   }
 
@@ -1860,7 +1946,8 @@ export class EvmSettlement implements Settlement {
 
   private stands(book: Book, e: SettlementEvent): boolean {
     const { tx } = e.payload;
-    return !this.sequenced || typeof tx !== 'string' || (book.steps ?? []).some((x) => lc(x.tx) === lc(tx));
+    if (!this.sequenced || typeof tx !== 'string' || (book.steps ?? []).some((x) => lc(x.tx) === lc(tx))) return true;
+    return !!book.base?.block && BigInt(String(e.payload['block'])) <= BigInt(book.base.block) && !!book.chainTxs?.includes(lc(tx));
   }
 
   private async landedNow(hash: string): Promise<boolean> {
@@ -1872,16 +1959,19 @@ export class EvmSettlement implements Settlement {
       const book = this.books.get(id);
       const sent: string[] = [];
       let refused: ContractRefused | undefined;
-      const ours = [this.world.deployment.rules, this.world.deployment.multicall].map(lc);
       for (const step of book?.steps ?? []) {
-        if (!step.to || !ours.includes(lc(step.to)) || (await this.landedNow(step.again ?? step.tx))) continue;
-        const tx = { to: step.to, data: step.data };
+        if (!this.repeats(step.to) || (await this.landedNow(step.again ?? step.tx))) continue;
         const late = await this.receiptOfAny(step.sent?.hashes ?? []);
         if (late) {
           this.resent(id, step, late.transactionHash, late.status);
           sent.push(late.transactionHash);
           continue;
         }
+        if (!step.data) {
+          refused = new ContractRefused(`this operator did not keep its call, which is over ${CALL_CHARS_MAX} characters or older than the newest ${CALLS_CHARS_MAX} characters of this deal's calls, so it is not sent again`);
+          continue;
+        }
+        const tx = { to: step.to, data: step.data };
         if ((step.reverts ?? 0) >= RESEND_REVERTS_MAX) {
           refused = new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
           continue;
@@ -1941,7 +2031,7 @@ export class EvmSettlement implements Settlement {
     for (const n of book.nonces) if (!to.nonces.includes(n)) this.nonces.delete(n);
     if (book.spent && !to.spent) this.spent.set(book.spent.day, (this.spent.get(book.spent.day) ?? BigInt(book.spent.amount)) - BigInt(book.spent.amount));
     const { terms } = book.state;
-    const { state, ...rest } = structuredClone(to);
+    const { state, block: _block, ...rest } = structuredClone(to); // eslint-disable-line @typescript-eslint/no-unused-vars
     book.state = { ...state, terms } as EscrowState;
     for (const k of ['acceptance', 'agree', 'delivery', 'carried', 'spent', 'posted'] as const) delete book[k];
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) Object.assign(book, { [k]: v });
@@ -2115,7 +2205,7 @@ export class EvmSettlement implements Settlement {
   private stillBehind(id: Hex32, book: Book, tx: ChainTx, stage: { stage: string } | undefined): void {
     if (stage) Object.assign(book.behind!, stage);
     this.seenFinal(book.behind!);
-    book.behind!.waiting?.push(tx);
+    if (book.behind!.waiting) this.wait(id, book.behind!.waiting, tx);
     this.dirty.add(id);
     this.custodyBehind(id, book, tx);
   }
@@ -2137,7 +2227,7 @@ export class EvmSettlement implements Settlement {
     if (key === undefined || note.body === undefined || this.idempotency.has(key)) return;
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state: await this.view(id, book, { bestEffort: true }), events, replayed: false, dryRun: false, signatureCheck: note.submission.kind === 'trigger' ? 'none' : 'verified' };
     this.idempotency.set(key, { body: note.body, result: structuredClone(result) });
-    book.replays = { ...book.replays, [key]: { body: note.body, result: structuredClone(result), ...this.txsOf(tx ? [tx] : []) } };
+    this.keepAnswer(book, key, { body: note.body, result: structuredClone(result), ...this.txsOf(tx ? [tx] : []) });
     this.dirty.add(id);
   }
 
@@ -2471,7 +2561,8 @@ export class EvmSettlement implements Settlement {
 
   private fallBehind(id: Hex32, book: Book, tx: Pick<ChainTx, 'hash'> & Partial<ChainTx>, stage: { stage: string; t1?: number } | undefined, reason: string, waiting?: ChainTx[]): 'behind' {
     const seen = book.behind?.finalSeenAt;
-    book.behind = { stage: stage?.stage ?? 'unknown', ...(stage?.t1 ? { t1: stage.t1 } : {}), tx: tx.hash, reason, ...(waiting ? { waiting } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
+    book.behind = { stage: stage?.stage ?? 'unknown', ...(stage?.t1 ? { t1: stage.t1 } : {}), tx: tx.hash, reason, ...(waiting ? { waiting: [] } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
+    for (const x of waiting ?? []) this.wait(id, book.behind.waiting!, x);
     this.seenFinal(book.behind);
     if (!waiting) delete book.posted;
     this.dirty.add(id);
@@ -2777,14 +2868,19 @@ export class EvmSettlement implements Settlement {
     const landed = this.decode(waiting[0]!.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)) as unknown as Log[]).find((l) => l.eventName === 'JobSubmitted')?.args['deliverable'];
     if (landed !== undefined && landed !== deliveryHash(d)) refuse('invalid_state', `the delivery that landed on chain for this deal is ${String(landed)}, not this one (${deliveryHash(d)})`);
     if (dryRun) return id;
+    const read = new Map<Hex, ChainTx>();
+    for (let x; (x = waiting.find((w) => w.cut && !read.has(w.hash))); ) read.set(x.hash, (await stepTxs(this.world, [{ tx: x.hash, block: x.block }]))[0]!);
+    if (book.behind !== behind) throw new Error(`the record of ${id} changed while this node read its transactions from the chain again; nothing was sent`);
+    const whole = waiting.map((x) => read.get(x.hash) ?? x);
     delete book.behind;
     this.dirty.add(id);
     const stage = { stage: behind.stage };
     const chainOrder = (x: ChainTx, y: ChainTx) => Number(BigInt(x.block) - BigInt(y.block)) || (x.logs[0]?.logIndex ?? 0) - (y.logs[0]?.logIndex ?? 0);
-    for (const tx of [...waiting].sort(chainOrder)) {
+    for (const tx of whole.sort(chainOrder)) {
       const again = book.behind as Behind | undefined;
-      if (again) again.waiting?.push(tx);
-      else await this.step(id, book, tx, stage, d).catch((e: unknown) => this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`));
+      if (again) {
+        if (again.waiting) this.wait(id, again.waiting, tx);
+      } else await this.step(id, book, tx, stage, d).catch((e: unknown) => this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`));
     }
     this.relayedAt.set(id, this.log_.length);
     return id;

@@ -1,4 +1,4 @@
-import { decodeFunctionData, encodeAbiParameters, getAddress, parseAbi, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Address, type Hex, type PublicClient, type RpcLog } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, parseAbi, toEventSelector, toFunctionSelector, type Abi, type AbiEvent, type AbiFunction, type Address, type Hex, type PublicClient, type RpcLog } from 'viem';
 import type { Hex32 } from '@holdback/core';
 import type { EvmChain } from './chain.js';
 import { missingBlock } from './errors.js';
@@ -41,6 +41,7 @@ export interface ChainTx {
   timestamp: number;
   gasUsed: string;
   logs: Array<{ address: Address; topics: Hex[]; data: Hex; logIndex: number }>;
+  cut?: true;
 }
 
 export interface RulesCall {
@@ -121,6 +122,25 @@ export function rulesCalls(chain: Pick<EvmChain, 'deployment' | 'abis'>, tx: Pic
     return calls;
   } catch {
     return null;
+  }
+}
+
+export function plainCall(chain: Pick<EvmChain, 'deployment' | 'abis'>, to: Address, data: Hex): Hex {
+  const { rules, multicall, token } = chain.deployment;
+  const again = (abi: Abi, x: Hex): Hex => {
+    const d = decodeFunctionData({ abi, data: x });
+    return encodeFunctionData({ abi, functionName: d.functionName, args: d.args });
+  };
+  try {
+    if (lc(to) === lc(rules)) return again(chain.abis.rules, data);
+    if (lc(to) !== lc(multicall)) return data;
+    const { functionName, args } = decodeFunctionData({ abi: MULTICALL3, data });
+    const plain = <T extends { target: Address; callData: Hex }>(calls: readonly T[]): T[] =>
+      calls.map((c) => ({ ...c, callData: lc(c.target) === lc(rules) ? again(chain.abis.rules, c.callData) : lc(c.target) === lc(token) ? again(chain.abis.token, c.callData) : c.callData }));
+    const inner = args.map((x) => (Array.isArray(x) ? plain(x as Array<{ target: Address; callData: Hex }>) : x));
+    return encodeFunctionData({ abi: MULTICALL3 as Abi, functionName, args: inner });
+  } catch {
+    return data;
   }
 }
 
@@ -448,6 +468,7 @@ export class ChainSync {
     if (!more) chain.saw?.(head);
     const observed = more ? { applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 } : await this.evm.observe(fetched, stages, mark);
     const rolledBack = await this.settleChanged(changed, from, now);
+    if (!more && anchor) await this.evm.moveBases?.(BigInt(anchor.block), new Set([...changed, ...this.suspects.keys()]));
     const next = more ? await this.blockAt(read, floorAt(to - window)) : anchor && (this.suspects.size || changed.size > CHECKS_PER_PASS) ? anchor : await this.nextAnchor(read, anchor, last, head, now);
     return {
       cursor: { block: to.toString(), hash, ...(next ? { anchor: next } : {}) },
