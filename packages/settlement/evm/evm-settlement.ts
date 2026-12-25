@@ -87,7 +87,7 @@ import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
 import { stepDueBy } from './timeouts.js';
-import { commitmentTxs, dealHistory, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, rulesCalls, stepTxs, type ChainTx, type FoundStep, type RulesCall } from './sync.js';
+import { commitmentTxs, dealHistory, embeddedCalls, feeLegs, halving, idsOf, LOG_RANGE, plainCall, rulesCalls, stepTxs, type ChainTx, type FoundStep, type RulesCall } from './sync.js';
 import type { EvmWorld } from './world.js';
 
 export interface EvmSubmitOptions extends SubmitOptions {
@@ -148,7 +148,8 @@ export interface Book {
 
 export interface ChainStep extends FoundStep {
   to: Address | null;
-  data: Hex;
+  call: Hex32;
+  data?: Hex;
   again?: Hex;
   was?: Hex[];
   reverts?: number;
@@ -270,6 +271,10 @@ const FEE_SEARCH_MS = 600_000_000;
 const SETTLED_WATCH_MS = 300_000;
 const KEPT_COPIES_MAX = 12;
 const KEPT_LANDED_CHARS_MAX = 256_000;
+const CALL_CHARS_MAX = 120_000;
+const CALLS_CHARS_MAX = 300_000;
+const ANSWERS_CHARS_MAX = 300_000;
+const WAITING_CHARS_MAX = 200_000;
 const RESEND_REVERTS_MAX = 3;
 const RESEND_WAIT_MS = 20_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
@@ -820,7 +825,7 @@ export class EvmSettlement implements Settlement {
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state, events, replayed: false, dryRun, signatureCheck };
     if (key !== undefined) {
       this.idempotency.set(key, { body, result: structuredClone(result) });
-      book.replays = { ...book.replays, [key]: { body, result: structuredClone(result), ...this.txsOf(landed) } };
+      this.keepAnswer(book, key, { body, result: structuredClone(result), ...this.txsOf(landed) });
       this.dirty.add(id);
     }
     if (book.posted) await this.settlePosted(id, book).catch(() => undefined);
@@ -1835,11 +1840,11 @@ export class EvmSettlement implements Settlement {
     if (carried && book.state.kind === 'Held') book.carried = carried;
     const now = book.steps as ChainStep[];
     for (const y of now) {
-      const x = old.find((o) => o.data === y.data);
+      const x = old.find((o) => o.call === y.call);
       const was = [...(x?.was ?? []), ...(x && lc(x.tx) !== lc(y.tx) ? [x.tx] : [])];
       if (was.length) y.was = was;
     }
-    this.forgetAnswers(book, old.filter((x) => !now.some((y) => y.data === x.data)).flatMap((x) => [x.tx, ...(x.was ?? [])]));
+    this.forgetAnswers(book, old.filter((x) => !now.some((y) => y.call === x.call)).flatMap((x) => [x.tx, ...(x.was ?? [])]));
     if (old.length > steps.length || was !== (this.books.get(id)!.behind?.stage ?? book.state.kind)) {
       book.takenBack = { at: this.now(), stage };
       this.reopened.push(id);
@@ -1898,10 +1903,34 @@ export class EvmSettlement implements Settlement {
     this.dirty.add(id);
   }
 
-  private addStep(id: Hex32, book: Book, step: ChainStep): void {
+  private addStep(id: Hex32, book: Book, step: FoundStep & { to: Address | null; data: Hex }): void {
     if (!this.sequenced || book.steps?.some((x) => lc(x.tx) === lc(step.tx))) return;
-    book.steps = [...(book.steps ?? []), step];
+    const { data: sent, ...rest } = step;
+    const data = this.repeats(step.to) ? plainCall(this.world, step.to, sent) : sent;
+    book.steps = [...(book.steps ?? []), { ...rest, call: keccak256(data), ...(this.repeats(step.to) && data.length <= CALL_CHARS_MAX ? { data } : {}) }];
+    let chars = 0;
+    for (const x of [...book.steps].reverse()) if ((chars += x.data?.length ?? 0) > CALLS_CHARS_MAX) delete x.data;
     this.dirty.add(id);
+  }
+
+  private repeats(to: Address | null): to is Address {
+    return !!to && [this.world.deployment.rules, this.world.deployment.multicall].map(lc).includes(lc(to));
+  }
+
+  private keepAnswer(book: Book, key: string, answer: NonNullable<Book['replays']>[string]): void {
+    book.replays = { ...book.replays, [key]: answer };
+    let chars = 0;
+    for (const [k, r] of Object.entries(book.replays).reverse()) {
+      chars += JSON.stringify(r).length;
+      if (chars <= ANSWERS_CHARS_MAX || k === key || r.result.events.some((e) => e.type === 'hold.funded')) continue;
+      delete book.replays[k];
+      this.idempotency.delete(k);
+    }
+  }
+
+  private wait(id: Hex32, waiting: ChainTx[], tx: ChainTx): void {
+    const whole = JSON.stringify([...waiting, tx]).length <= WAITING_CHARS_MAX;
+    waiting.push(whole ? tx : { ...tx, input: '0x', logs: tx.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)), cut: true });
   }
 
   private keep(book: Book, delivery?: Delivery, decision?: Decision): void {
@@ -1930,16 +1959,19 @@ export class EvmSettlement implements Settlement {
       const book = this.books.get(id);
       const sent: string[] = [];
       let refused: ContractRefused | undefined;
-      const ours = [this.world.deployment.rules, this.world.deployment.multicall].map(lc);
       for (const step of book?.steps ?? []) {
-        if (!step.to || !ours.includes(lc(step.to)) || (await this.landedNow(step.again ?? step.tx))) continue;
-        const tx = { to: step.to, data: step.data };
+        if (!this.repeats(step.to) || (await this.landedNow(step.again ?? step.tx))) continue;
         const late = await this.receiptOfAny(step.sent?.hashes ?? []);
         if (late) {
           this.resent(id, step, late.transactionHash, late.status);
           sent.push(late.transactionHash);
           continue;
         }
+        if (!step.data) {
+          refused = new ContractRefused(`this operator did not keep its call, which is over ${CALL_CHARS_MAX} characters or older than the newest ${CALLS_CHARS_MAX} characters of this deal's calls, so it is not sent again`);
+          continue;
+        }
+        const tx = { to: step.to, data: step.data };
         if ((step.reverts ?? 0) >= RESEND_REVERTS_MAX) {
           refused = new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
           continue;
@@ -2173,7 +2205,7 @@ export class EvmSettlement implements Settlement {
   private stillBehind(id: Hex32, book: Book, tx: ChainTx, stage: { stage: string } | undefined): void {
     if (stage) Object.assign(book.behind!, stage);
     this.seenFinal(book.behind!);
-    book.behind!.waiting?.push(tx);
+    if (book.behind!.waiting) this.wait(id, book.behind!.waiting, tx);
     this.dirty.add(id);
     this.custodyBehind(id, book, tx);
   }
@@ -2195,7 +2227,7 @@ export class EvmSettlement implements Settlement {
     if (key === undefined || note.body === undefined || this.idempotency.has(key)) return;
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state: await this.view(id, book, { bestEffort: true }), events, replayed: false, dryRun: false, signatureCheck: note.submission.kind === 'trigger' ? 'none' : 'verified' };
     this.idempotency.set(key, { body: note.body, result: structuredClone(result) });
-    book.replays = { ...book.replays, [key]: { body: note.body, result: structuredClone(result), ...this.txsOf(tx ? [tx] : []) } };
+    this.keepAnswer(book, key, { body: note.body, result: structuredClone(result), ...this.txsOf(tx ? [tx] : []) });
     this.dirty.add(id);
   }
 
@@ -2529,7 +2561,8 @@ export class EvmSettlement implements Settlement {
 
   private fallBehind(id: Hex32, book: Book, tx: Pick<ChainTx, 'hash'> & Partial<ChainTx>, stage: { stage: string; t1?: number } | undefined, reason: string, waiting?: ChainTx[]): 'behind' {
     const seen = book.behind?.finalSeenAt;
-    book.behind = { stage: stage?.stage ?? 'unknown', ...(stage?.t1 ? { t1: stage.t1 } : {}), tx: tx.hash, reason, ...(waiting ? { waiting } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
+    book.behind = { stage: stage?.stage ?? 'unknown', ...(stage?.t1 ? { t1: stage.t1 } : {}), tx: tx.hash, reason, ...(waiting ? { waiting: [] } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
+    for (const x of waiting ?? []) this.wait(id, book.behind.waiting!, x);
     this.seenFinal(book.behind);
     if (!waiting) delete book.posted;
     this.dirty.add(id);
@@ -2835,14 +2868,19 @@ export class EvmSettlement implements Settlement {
     const landed = this.decode(waiting[0]!.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)) as unknown as Log[]).find((l) => l.eventName === 'JobSubmitted')?.args['deliverable'];
     if (landed !== undefined && landed !== deliveryHash(d)) refuse('invalid_state', `the delivery that landed on chain for this deal is ${String(landed)}, not this one (${deliveryHash(d)})`);
     if (dryRun) return id;
+    const read = new Map<Hex, ChainTx>();
+    for (let x; (x = waiting.find((w) => w.cut && !read.has(w.hash))); ) read.set(x.hash, (await stepTxs(this.world, [{ tx: x.hash, block: x.block }]))[0]!);
+    if (book.behind !== behind) throw new Error(`the record of ${id} changed while this node read its transactions from the chain again; nothing was sent`);
+    const whole = waiting.map((x) => read.get(x.hash) ?? x);
     delete book.behind;
     this.dirty.add(id);
     const stage = { stage: behind.stage };
     const chainOrder = (x: ChainTx, y: ChainTx) => Number(BigInt(x.block) - BigInt(y.block)) || (x.logs[0]?.logIndex ?? 0) - (y.logs[0]?.logIndex ?? 0);
-    for (const tx of [...waiting].sort(chainOrder)) {
+    for (const tx of whole.sort(chainOrder)) {
       const again = book.behind as Behind | undefined;
-      if (again) again.waiting?.push(tx);
-      else await this.step(id, book, tx, stage, d).catch((e: unknown) => this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`));
+      if (again) {
+        if (again.waiting) this.wait(id, again.waiting, tx);
+      } else await this.step(id, book, tx, stage, d).catch((e: unknown) => this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`));
     }
     this.relayedAt.set(id, this.log_.length);
     return id;
