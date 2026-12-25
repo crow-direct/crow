@@ -222,6 +222,21 @@ describe("the files check on Crow's hosted judges (crow#1309)", () => {
     expect((await h.storage.list({ prefix: 'fs:' })).size).toBe(0);
   });
 
+  it('a last piece that lands a few seconds after the delivery is found, and the seller is paid with no return (crow#1504)', async () => {
+    const h = await host();
+    const seller = await h.agent(sellerKey);
+    const d = await h.sold(seller);
+    const { pieces, text } = await packed();
+    const [last, ...rest] = [...pieces];
+    for (const [k, p] of rest) h.store.set(k, p);
+    await seller.deliver(d.terms, text);
+    await h.fire(Date.now() + 4_000);
+    expect(h.asked.some((u) => u.endsWith(last![0]))).toBe(true);
+    h.store.set(...last!);
+    await h.fire(Date.now() + 30_000);
+    expect(await d.state()).toBe('Released');
+  });
+
   it.each([
     ['the seller is paid once the file is there and it delivers again', true, 'Released'],
     ['the buyer reclaims the price when nothing new arrives by deliverBy', false, 'Refunded'],
@@ -233,7 +248,11 @@ describe("the files check on Crow's hosted judges (crow#1309)", () => {
     const [first, ...rest] = [...pieces];
     for (const [k, p] of rest) h.store.set(k, p);
     await seller.deliver(d.terms, text);
-    await h.fire(Date.now() + MINUTE);
+    await h.fire(Date.now() + 50_000);
+    expect(await d.state()).toBe('Delivered');
+    expect(await d.says()).toContain('holds piece 1 of');
+    await h.fire(Date.now() + 30_000);
+    expect(await d.state()).toBe('Held');
     expect(await d.says()).toContain('returned the delivery for cure');
     const deliverBy = Date.parse(d.terms.timing.deliverBy);
     await h.fire(deliverBy - 30 * MINUTE);

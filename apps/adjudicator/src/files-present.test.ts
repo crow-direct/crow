@@ -60,7 +60,7 @@ async function packed() {
 
 type World = { pieces: Map<string, Uint8Array>; list: PackedList; reads: string[]; down: Set<string> };
 
-async function offered(checks: readonly unknown[], options: { rubric?: unknown; fetches?: boolean; read?: StoreRead; over?: Partial<AdjudicatorConfig>; release?: Commitment['settlement']['release']; appliesCure?: boolean } = {}) {
+async function offered(checks: readonly unknown[], options: { rubric?: unknown; fetches?: boolean; read?: StoreRead; over?: Partial<AdjudicatorConfig>; release?: Commitment['settlement']['release']; appliesCure?: boolean; cureCap?: number } = {}) {
   const s = new TestSettlement();
   s.appliesCure = options.appliesCure ?? false;
   const { list, pieces } = await packed();
@@ -75,14 +75,14 @@ async function offered(checks: readonly unknown[], options: { rubric?: unknown; 
   const a = bench(A, 'bench-a', s, options.over);
   const b = bench(B, 'bench-b', s, options.over);
   bench(C, 'bench-c', s);
-  const acceptance = { deterministicChecks: checks, rubric: options.rubric ?? { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'];
+  const acceptance = { deterministicChecks: checks, rubric: options.rubric ?? { criteria: [], passThreshold: 0 }, ...(options.cureCap === undefined ? {} : { cureCap: options.cureCap }) } as unknown as Commitment['acceptance'];
   const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance, format: 'application/json', ...(options.release ? { release: options.release } : {}) });
   s.offer(c);
   const report = await a.runOnce();
   return { s, a, b, c, w, report };
 }
 
-async function delivered(body: (w: World) => unknown = (w) => ({ order: 7, files: w.list }), options: { over?: Partial<AdjudicatorConfig>; read?: StoreRead; release?: Commitment['settlement']['release']; appliesCure?: boolean } = {}) {
+async function delivered(body: (w: World) => unknown = (w) => ({ order: 7, files: w.list }), options: { over?: Partial<AdjudicatorConfig>; read?: StoreRead; release?: Commitment['settlement']['release']; appliesCure?: boolean; cureCap?: number } = {}) {
   const d = await offered([ORDER, CHECK], options);
   expect(d.report.accepted).toEqual([d.c.id]);
   d.s.fund(d.c.id);
@@ -152,6 +152,61 @@ describe('files_present: the adjudicator fetches the delivered files before it a
     left.s.at('2026-11-01T10:01:31Z');
     expect((await turn(left.a)).decided[0]!.outcome).toBe('reject');
     expect(left.s.state(left.c.id).kind).toBe('Refunded');
+  });
+
+  describe('on a settlement that applies cure (crow#1504)', () => {
+    const without = async (terms: Parameters<typeof delivered>[1] = {}) => {
+      const d = await delivered(undefined, { appliesCure: true, ...terms });
+      const id = d.w.list.pieces[1]!.slice(7);
+      const piece = d.w.pieces.get(id)!;
+      d.w.pieces.delete(id);
+      return { d, put: () => d.w.pieces.set(id, piece) };
+    };
+    const looks = async (d: Awaited<ReturnType<typeof delivered>>, from: string, to: string) => {
+      const end = Date.parse(to);
+      for (let t = Date.parse(from); t <= end; t += Math.max(1_000, d.a.filesDueIn() ?? 5_000)) {
+        d.s.at(new Date(t).toISOString().replace('.000Z', 'Z'));
+        const r = await turn(d.a);
+        if (r.decided.length) return { after: (Date.parse(d.s.now()) - Date.parse(from)) / 1000, ...r.decided[0]! };
+      }
+      return null;
+    };
+
+    it('looks again every 10 s, and pays when the piece arrives in the meantime', async () => {
+      const { d, put } = await without();
+      d.s.at('2026-11-01T09:50:00Z');
+      expect((await turn(d.a)).decided).toEqual([]);
+      expect(d.a.filesDueIn()).toBe(10_000);
+      put();
+      expect(await looks(d, '2026-11-01T09:50:10Z', '2026-11-01T09:50:20Z')).toMatchObject({ outcome: 'accept' });
+      expect([...d.s.records.values()]).toHaveLength(1);
+    });
+
+    it('returns the delivery once the piece has been missing for 60 s, and the record names the piece', async () => {
+      const { d } = await without();
+      expect(await looks(d, '2026-11-01T09:50:00Z', '2026-11-01T09:59:00Z')).toMatchObject({ outcome: 'cure', after: 60 });
+      expect(d.s.state(d.c.id).kind).toBe('Held');
+      expect([...d.s.records.values()].at(-1)!.aggregate.reasons).toContain(`found: no store the terms name holds piece 2 of ${d.w.list.pieces.length}`);
+    });
+
+    it('waits at most half of the time left before deliverBy, so the seller can still deliver again', async () => {
+      const { d } = await without();
+      expect(await looks(d, '2026-11-01T09:59:20Z', '2026-11-01T10:00:00Z')).toMatchObject({ outcome: 'cure', after: 20 });
+    });
+
+    it('returns nothing once the deal has used its returns, and leaves the seller until deliverBy', async () => {
+      const { d, put } = await without({ cureCap: 0 });
+      expect(await looks(d, '2026-11-01T09:50:00Z', '2026-11-01T09:59:50Z')).toBeNull();
+      put();
+      expect(await looks(d, '2026-11-01T10:00:00Z', '2026-11-01T10:00:20Z')).toMatchObject({ outcome: 'accept' });
+    });
+
+    it('still counts a returned deal as open for its seller', async () => {
+      const { d } = await without({ over: { files: { sellers: [SELLER.address], maxOpenPerSeller: 1 } } });
+      expect(await looks(d, '2026-11-01T09:50:00Z', '2026-11-01T09:52:00Z')).toMatchObject({ outcome: 'cure' });
+      const next = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(d.a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance: { deterministicChecks: [CHECK], rubric: { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'], format: 'application/json', timing: { appealDecideSec: 301 } });
+      expect((await d.a.declines(next, 'primary'))?.detail).toContain('already has 1 deal with files open');
+    });
   });
 
   it('on a settlement that applies cure, a deal that releases on the decision alone: a missing piece is never returned; the seller has until deliverBy to put it back, and after it the delivery is rejected (STD-1, D152, crow#1477)', async () => {
