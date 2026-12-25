@@ -170,9 +170,10 @@ function readWatched(store: string, address: string, id: Hex): Watched {
 const STALE_PART_MS = 10 * 60_000;
 function sweep(dir: string): void {
   for (const f of readdirSync(dir)) {
-    if (!/^0x[0-9a-f]{40}(\.watch)?\.json\.[0-9]+\.tmp$/.test(f)) continue;
+    const old = /^0x[0-9a-f]{40}(\.watch)?\.json\.[0-9]+\.tmp$/.test(f) ? STALE_PART_MS : /^0x[0-9a-f]{40}\.json\.lock\.break$/.test(f) ? LOCK_STALE_MS : null;
+    if (old === null) continue;
     try {
-      if (Date.now() - statSync(join(dir, f)).mtimeMs > STALE_PART_MS) rmSync(join(dir, f), { force: true });
+      if (Date.now() - statSync(join(dir, f)).mtimeMs > old) rmSync(join(dir, f), { force: true });
     } catch {}
   }
 }
@@ -339,16 +340,85 @@ function signedFileDiffers(name: string, got: J, mine: J): string | null {
   return `the signed ${name} message is not the one the signer wrote (its domain, types, recipient, amount or dates differ)`;
 }
 
-function save(store: string, s: Saved): void {
-  mkdirSync(store, { recursive: true, mode: 0o700 });
-  const file = join(store, `${s.address}.json`);
-  const part = `${file}.${process.pid}.tmp`;
-  writeFileSync(part, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(part, 0o600);
-  renameSync(part, file);
-  sweep(dirname(file));
+const LOCK_STALE_MS = 30_000, LOCK_PAUSE_MS = 5, LOCK_GIVE_UP_MS = 90_000;
+const nap = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function lockAt(path: string): { raw: string; pid: number | null; at: number; token: string | null } | null {
+  try {
+    const raw = readFileSync(path, 'utf8'), since = statSync(path).mtimeMs;
+    let l: J = null;
+    try {
+      l = JSON.parse(raw);
+    } catch {}
+    return { raw, pid: Number.isSafeInteger(l?.pid) ? l.pid : null, at: Number.isFinite(l?.at) ? l.at : since, token: typeof l?.token === 'string' ? l.token : null };
+  } catch {
+    return null;
+  }
+}
+function lock(file: string): () => void {
+  const path = `${file}.lock`, token = crypto.randomUUID();
+  let seen: ReturnType<typeof lockAt> = null;
+  for (const end = Date.now() + LOCK_GIVE_UP_MS; ; ) {
+    try {
+      writeFileSync(path, JSON.stringify({ pid: process.pid, at: Date.now(), token }), { flag: 'wx', mode: 0o600 });
+      return () => {
+        if (lockAt(path)?.token === token) rmSync(path, { force: true });
+      };
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST') throw new Error(`${file} cannot be locked for an update (${code ?? 'no error code'}): nothing is saved`);
+    }
+    if (Date.now() > end) throw new Error(`${file} stays locked${seen ? ` by process ${seen.pid ?? 'unknown'} since ${new Date(seen.at).toISOString()}` : ''}: nothing is saved. If no run of this tool is going, remove ${path}`);
+    const found = lockAt(path);
+    if (!found) continue;
+    seen = found;
+    if (Date.now() - found.at <= LOCK_STALE_MS) {
+      nap(LOCK_PAUSE_MS);
+      continue;
+    }
+    const breaking = `${path}.break`;
+    try {
+      writeFileSync(breaking, String(process.pid), { flag: 'wx', mode: 0o600 });
+    } catch {
+      try {
+        if (Date.now() - statSync(breaking).mtimeMs > LOCK_STALE_MS) rmSync(breaking, { force: true });
+      } catch {}
+      nap(LOCK_PAUSE_MS);
+      continue;
+    }
+    try {
+      const again = lockAt(path);
+      if (again && again.raw === found.raw && Date.now() - again.at > LOCK_STALE_MS) rmSync(path, { force: true });
+    } finally {
+      rmSync(breaking, { force: true });
+    }
+  }
 }
 
+export function updateKeys(store: string, address: string, change: (s: Saved) => void, made?: Saved): Saved {
+  mkdirSync(store, { recursive: true, mode: 0o700 });
+  const file = join(store, `${address}.json`);
+  const unlock = lock(file);
+  try {
+    if (made && existsSync(file)) throw new Error(`${file} exists already: a new key never replaces one`);
+    const s = made ?? (JSON.parse(readFileSync(file, 'utf8')) as Saved);
+    const { closed, pending, paid } = s;
+    change(s);
+    if (closed !== undefined) s.closed = closed;
+    if (pending) s.pending = pending;
+    if (paid && (!s.paid || (paid.receipt && !s.paid.receipt))) s.paid = paid;
+    const part = `${file}.${process.pid}.tmp`;
+    writeFileSync(part, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
+    chmodSync(part, 0o600);
+    renameSync(part, file);
+    sweep(dirname(file));
+    return s;
+  } finally {
+    unlock();
+  }
+}
+
+const canFinish = (s: Saved, id = s.commitmentId): boolean => id !== undefined && !s.closed && (s.paid !== undefined || s.pending !== undefined || (s.approval?.commitmentId === id && Date.now() < Date.parse(s.approval.expiresAt)));
+const ended = (a: Approval): string => `the approval ended at ${a.expiresAt}, the earlier of fundBy and one hour after you approved`;
 const onDisk = (store: string, address: string): Saved => JSON.parse(readFileSync(join(store, `${address}.json`), 'utf8')) as Saved;
 
 const sellerDiffers = (got: string, want: string) => `seller is ${shown(got)}, not the expected ${shown(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
@@ -361,7 +431,7 @@ export class BuyerSigner {
   readonly #quoteCredentialEnv: string | undefined;
   readonly #expect: Expect;
   readonly #disclosure: string;
-  readonly #saved: Saved;
+  #saved: Saved;
   readonly #log: (line: string) => void;
   readonly #clockNow: () => number;
   #connected: Promise<{ agent: Agent; pin: Pin }> | undefined;
@@ -421,10 +491,11 @@ export class BuyerSigner {
       const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve ${servedDomain(found, pins)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')}). ${UNPINNED_HINT}`);
       checkServedSettlement(pin, served.settlement);
       const domain = jcs(lowerHex(pin.domain));
-      if (this.#saved.domain !== undefined && this.#saved.domain !== domain) refuse(`the operators serve ${servedDomain(found)}, and this key agreed on ${this.#saved.domain}`);
-      if (this.#saved.domain === undefined) {
-        this.#saved.domain = domain;
-        save(this.store, this.#saved);
+      if (this.#saved.domain !== domain) {
+        this.#save((s) => {
+          if (s.domain !== undefined && s.domain !== domain) refuse(`the operators serve ${servedDomain(found)}, and this key agreed on ${s.domain}`);
+          s.domain = domain;
+        });
       }
       return { agent: new Agent(this.#operators, this.#saved.privateKey, secret, pin.domain, pin.chain), pin };
     })();
@@ -449,10 +520,14 @@ export class BuyerSigner {
     return t as T;
   }
 
-  #bind(id: Hex): void {
-    const bound = this.#saved.commitmentId;
+  #save(change: (s: Saved) => void): void {
+    this.#saved = updateKeys(this.store, this.address, change);
+  }
+
+  #bind(s: Saved, id: Hex): void {
+    const bound = s.commitmentId;
     if (bound && bound !== id) throw new Error(`this key already serves ${bound}: one key, one deal. Call makeKeys for another deal`);
-    this.#saved.commitmentId = id;
+    s.commitmentId = id;
   }
 
   async #answers(sources: string[], path: string): Promise<Array<{ api: string; body: J }>> {
@@ -500,11 +575,12 @@ export class BuyerSigner {
     if (name !== undefined && !credential) throw new Error(`quoteCredentialEnv names ${name}, which is not set: set it to the seller's quote credential`);
     if (this.#saved.paymentAddress === undefined) this.#log(`Payment address: not set. The signing address ${this.address} funds the hold, and refunds return to it.`);
     else this.#log(`Payment address: ${this.paymentAddress} funds the hold and the operator fee, and refunds return to it. The signing address ${this.address} receives none of the deal's money.`);
-    this.#saved.quoteKey ??= crypto.randomUUID();
-    this.#saved.scope = scope;
-    if (options === undefined) delete this.#saved.options;
-    else this.#saved.options = options;
-    save(this.store, this.#saved);
+    this.#save((s) => {
+      s.quoteKey ??= crypto.randomUUID();
+      s.scope = scope;
+      if (options === undefined) delete s.options;
+      else s.options = options;
+    });
     const ask = (disclosure: string | undefined) => fetch(quoteUrl, {
       method: 'POST',
       redirect: 'manual',
@@ -515,8 +591,7 @@ export class BuyerSigner {
     let res = await ask(asked);
     if (res.status === 400 && asked !== undefined && asked !== 'public' && this.#expect.disclosure === undefined) {
       this.#log(`The seller refused a quote that asks for ${asked} terms, so this asks again for public ones, which anyone can read through the operators until the deal ends. To refuse instead, set expect.disclosure to "private" (CROW_EXPECT).`);
-      this.#saved.quoteKey = crypto.randomUUID();
-      save(this.store, this.#saved);
+      this.#save((s) => void (s.quoteKey = crypto.randomUUID()));
       res = await ask(undefined);
     }
     if (res.status >= 300 && res.status < 400) throw new Error(`the seller's quote route answered ${res.status}, a redirect: a quote comes from the URL you named only, so nothing is followed. Ask the seller for its quote URL`);
@@ -530,9 +605,10 @@ export class BuyerSigner {
     const id = String(q.commitmentId).toLowerCase() as Hex;
     if (!ID.test(id) || !isMoney(q.price) || typeof q.expiresAt !== 'string') throw new Error("the seller's quote is not {commitmentId, price, fees, expiresAt}");
     const quote: Quote = { commitmentId: id, price: { token: q.price.token, amount: q.price.amount }, fees: q.fees ?? null, expiresAt: q.expiresAt };
-    this.#bind(id);
-    this.#saved.quote = quote;
-    save(this.store, this.#saved);
+    this.#save((s) => {
+      this.#bind(s, id);
+      s.quote = quote;
+    });
     return quote;
   }
 
@@ -695,8 +771,7 @@ export class BuyerSigner {
     }
     const found = defaults ? differencesOf(defaults, offer) : [];
     const showing: Offer = { ...offer, timeline, ...(defaults || clock.length ? { differences: [...found, ...clock] } : {}) };
-    this.#saved.shown = { commitmentId: id, offer: showing, defaults };
-    save(this.store, this.#saved);
+    this.#save((s) => void (s.shown = { commitmentId: id, offer: showing, defaults }));
     return showing;
   }
 
@@ -711,7 +786,7 @@ export class BuyerSigner {
     for (const [field, of] of OFFER_FIELDS) if (!same(of(offer), of(shownBefore.offer))) refuse(`${field} is ${shown(of(offer))}, not the shown ${shown(of(shownBefore.offer))}`);
     if (this.#saved.seller !== undefined && offer.seller !== this.#saved.seller) refuse(sellerDiffers(offer.seller, this.#saved.seller));
     if (this.#saved.seller === undefined && this.#saved.quote?.commitmentId !== id) refuse(`seller: this key did not ask for ${id} with quote, so nothing shows that ${offer.seller} is the seller you mean. Give makeKeys the seller's address as the seller gave it by its own channel ({seller}): anyone can copy a public offer and sign the copy`);
-    this.#bind(id);
+    this.#bind(this.#saved, id);
     const want: Array<[string, J, J]> = [
       ['buyer', terms.buyer, this.address],
       ['buyerEncryptionPublicKey', terms.buyerEncryptionPublicKey, this.encryptionPublicKey],
@@ -733,8 +808,10 @@ export class BuyerSigner {
     ];
     for (const [field, got, expected] of want) if (!same(got, expected)) refuse(`${field} is ${shown(got)}, not the approved ${shown(expected)}`);
     await this.#until(id, ['AcceptedByAdjudicator'], options.timeoutMs ?? 60_000);
-    this.#saved.checked = { terms, offer };
-    save(this.store, this.#saved);
+    this.#save((s) => {
+      this.#bind(s, id);
+      s.checked = { terms, offer };
+    });
     return offer;
   }
 
@@ -770,8 +847,13 @@ export class BuyerSigner {
     });
     const i = intent as Extract<Intent, { kind: 'agree-and-fund' }>;
     const files: PaymentFile[] = out.map(({ file: _f, ...f }) => f); // eslint-disable-line @typescript-eslint/no-unused-vars
-    this.#saved.funding = { commitmentId: id, nonces: { agreeNonce: i.agreeNonce, fundingNonce: i.fundingNonce, ...(i.operatorFee ? { operatorFeeNonce: i.operatorFee.nonce } : {}) }, files };
-    save(this.store, this.#saved);
+    const mine: NonNullable<Saved['funding']> = { commitmentId: id, nonces: { agreeNonce: i.agreeNonce, fundingNonce: i.fundingNonce, ...(i.operatorFee ? { operatorFeeNonce: i.operatorFee.nonce } : {}) }, files };
+    let kept = mine;
+    this.#save((s) => {
+      if (s.funding?.commitmentId === id && !same(s.funding.nonces, mine.nonces)) kept = s.funding;
+      else s.funding = mine;
+    });
+    if (kept !== mine) return kept.files.map((f) => ({ ...f }));
     const write = (path: string, v: J) => {
       writeFileSync(`${path}.tmp`, `${JSON.stringify(v, null, 2)}\n`, { mode: 0o600 });
       renameSync(`${path}.tmp`, path);
@@ -806,13 +888,14 @@ export class BuyerSigner {
       throw new Error(`${id} is ${stateName(state)} and no funding is recorded: there is nothing to fund`);
     }
     const stage = (nonces: Nonces, body: J): Pending => {
-      if (onDisk(this.store, this.address).closed) throw new Error(`${id} was abandoned while this run was finishing it: nothing is sent or paid`);
       const bodyHash = jcsHash(body);
-      if (pending && pending.bodyHash !== bodyHash) throw new PendingFunding(id, 'the operators now prepare another agreement and funding than the one this key sent, so it is not sent again');
-      const p: Pending = pending ?? { commitmentId: id, nonces, requestKey: approval?.requestKey ?? crypto.randomUUID(), bodyHash };
-      this.#saved.pending = p;
-      save(this.store, this.#saved);
-      return p;
+      this.#save((s) => {
+        if (s.closed) throw new Error(`${id} was abandoned while this run was finishing it: nothing is sent or paid`);
+        const staged = s.pending?.commitmentId === id ? s.pending : undefined;
+        if (staged && staged.bodyHash !== bodyHash) throw new PendingFunding(id, 'the operators now prepare another agreement and funding than the one this key sent, so it is not sent again');
+        s.pending = staged ?? { commitmentId: id, nonces, requestKey: approval?.requestKey ?? crypto.randomUUID(), bodyHash };
+      });
+      return this.#saved.pending!;
     };
     let held: J;
     if (apart) {
@@ -834,8 +917,7 @@ export class BuyerSigner {
     }
     if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== paid.hold.amount) throw new Error(`expected Held with ${paid.hold.amount} base units, got ${stateName(held.escrowState)} ${shown(held.hold?.amount ?? null)}`);
     paid.receipt = held.receipt ?? null;
-    this.#saved.paid = paid;
-    save(this.store, this.#saved);
+    this.#save((s) => void (s.paid = paid));
     return paid;
   }
 
@@ -843,32 +925,24 @@ export class BuyerSigner {
     const id = commitmentId.toLowerCase() as Hex;
     if (this.#saved.commitmentId !== id) return null;
     if (this.#saved.paid) return this.#saved.paid;
-    const mine = this.#saved.pending?.commitmentId === id;
-    let other: Saved | undefined;
+    let funded = false;
     try {
-      other = onDisk(this.store, this.address);
-    } catch {
-      other = undefined;
-    }
-    const theirs = other?.commitmentId === id && other.pending?.commitmentId === id ? other.pending : undefined;
-    if (!mine && theirs) this.#saved.pending = theirs;
-    const theirCheck = !this.#saved.checked && other?.commitmentId === id ? other.checked : undefined;
-    if (theirCheck) this.#saved.checked = theirCheck;
-    const pauses = mine || theirs || (other?.commitmentId === id && other.paid) ? FUNDED_MEANWHILE_PAUSES_MS : [];
+      const fresh = onDisk(this.store, this.address);
+      funded = fresh.commitmentId === id && fresh.paid !== undefined;
+      delete fresh.paid;
+      if (fresh.commitmentId === id) this.#saved = fresh;
+    } catch {}
+    const pauses = this.fundingSent || funded ? FUNDED_MEANWHILE_PAUSES_MS : [];
     const until = Date.now() + FUNDED_MEANWHILE_MS;
-    try {
-      for (let i = 0; ; i++) {
-        try {
-          const found = await this.recover(id);
-          if (found) return found;
-        } catch (e) {
-          if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
-        }
-        if (i >= pauses.length || Date.now() > until) return null;
-        await sleep(pauses[i]!);
+    for (let i = 0; ; i++) {
+      try {
+        const found = await this.recover(id);
+        if (found) return found;
+      } catch (e) {
+        if (!(e instanceof PendingFunding) || i >= pauses.length || Date.now() > until) throw e;
       }
-    } finally {
-      if (theirCheck && !this.#saved.paid) delete this.#saved.checked;
+      if (i >= pauses.length || Date.now() > until) return null;
+      await sleep(pauses[i]!);
     }
   }
 
@@ -876,21 +950,25 @@ export class BuyerSigner {
     const id = commitmentId.toLowerCase() as Hex;
     const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : undefined;
     if (!shownOffer) return refuse(`readOffer has not shown ${id} with this key: nothing is approved`);
-    if (this.#saved.closed) return refuse(`you abandoned ${id} with this key, so it is not approved again: nothing is signed or paid. To buy this work, ask the seller for a new offer`);
+    const abandoned = `you abandoned ${id} with this key, so it is not approved again: nothing is signed or paid. To buy this work, ask the seller for a new offer`;
+    if (this.#saved.closed) return refuse(abandoned);
     if (!DEC.test(budget) || BigInt(shownOffer.fees.total.amount) > BigInt(budget)) return refuse(`the offer costs ${shownOffer.fees.total.amount} base units, above ${budget}: nothing is approved`);
     const offerHash = jcsHash(shownOffer);
     const at = Date.now(), fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
     const expiresAt = new Date(Math.min(at + APPROVAL_MS, Number.isFinite(fundBy) ? fundBy : at)).toISOString();
-    const kept = this.#saved.approval;
-    if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) this.#saved.approval = { ...kept, expiresAt, at: new Date(at).toISOString() };
-    else this.#saved.approval = { commitmentId: id, offerHash, budget, feeCap: shownOffer.fees.total.amount, expiresAt, nonces: { agreeNonce: freshNonce(), fundingNonce: freshNonce(), operatorFeeNonce: freshNonce() }, requestKey: crypto.randomUUID(), at: new Date(at).toISOString() };
-    save(this.store, this.#saved);
+    this.#save((s) => {
+      if (s.closed) refuse(abandoned);
+      const kept = s.approval;
+      if (kept?.commitmentId === id && kept.offerHash === offerHash && kept.budget === budget) s.approval = { ...kept, expiresAt, at: new Date(at).toISOString() };
+      else s.approval = { commitmentId: id, offerHash, budget, feeCap: shownOffer.fees.total.amount, expiresAt, nonces: { agreeNonce: freshNonce(), fundingNonce: freshNonce(), operatorFeeNonce: freshNonce() }, requestKey: crypto.randomUUID(), at: new Date(at).toISOString() };
+    });
   }
 
   async finishable(commitmentId: string): Promise<string | null> {
     const id = commitmentId.toLowerCase() as Hex;
+    const abandoned = 'you abandoned it with this key. To buy this work, ask the seller for a new offer';
     const a = this.#saved.approval?.commitmentId === id ? this.#saved.approval : undefined;
-    if (!a) return 'no approval of it is saved: run its approve line to approve it';
+    if (!a || !canFinish(this.#saved, id)) return this.#saved.closed ? abandoned : a ? ended(a) : 'no approval of it is saved: run its approve line to approve it';
     const shownOffer = this.#saved.shown?.commitmentId === id ? this.#saved.shown.offer : undefined;
     if (!shownOffer || jcsHash(shownOffer) !== a.offerHash) return 'the saved approval names another offer than the one shown';
     if (a.feeCap !== shownOffer.fees.total.amount || BigInt(a.feeCap) > BigInt(a.budget)) return `the offer costs ${shownOffer.fees.total.amount} base units, and the approval allows ${a.feeCap} within ${a.budget}`;
@@ -898,7 +976,7 @@ export class BuyerSigner {
     const { agent } = await this.#connect();
     const now = await agent.settlementNow();
     const fundBy = Date.parse(String(shownOffer.deadlines?.fundBy));
-    if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return `the approval ended at ${a.expiresAt}, the earlier of fundBy and one hour after you approved`;
+    if (!(now < Date.parse(a.expiresAt)) || !(now < fundBy)) return ended(a);
     const state = (await agreeing(() => agent.trusted(`/v1/commitments/${id}`, (x) => x.escrowState))) as string;
     if (state !== 'AcceptedByAdjudicator') return `the deal is ${stateName(state)}, not open for funding`;
     try {
@@ -906,7 +984,7 @@ export class BuyerSigner {
     } catch (e) {
       return `the offer the operators serve is not the approved one (${(e as Error).message})`;
     }
-    return null;
+    return this.#saved.closed ? abandoned : null;
   }
 
   async abandon(commitmentId: string): Promise<void> {
@@ -914,13 +992,11 @@ export class BuyerSigner {
     if (this.#saved.commitmentId !== id && this.#saved.shown?.commitmentId !== id) throw new Error(`this key shows no deal ${id}`);
     if (this.#saved.paid || (await this.recover(id))) throw new Error(`${id} is funded: follow it with resume`);
     if (this.fundingSent) throw new Error(`an agreement and funding was sent for ${id}; it may still be funded until fundBy: follow it with resume`);
-    const now = onDisk(this.store, this.address);
-    if (now.pending?.commitmentId === id || now.paid) throw new Error(`another run just sent the agreement and funding for ${id}; it may still be funded until fundBy: follow it with resume`);
-    delete now.approval;
-    now.closed = 'abandoned';
-    save(this.store, now);
-    delete this.#saved.approval;
-    this.#saved.closed = 'abandoned';
+    this.#save((s) => {
+      if (s.pending?.commitmentId === id || s.paid) throw new Error(`another run just sent the agreement and funding for ${id}; it may still be funded until fundBy: follow it with resume`);
+      delete s.approval;
+      s.closed = 'abandoned';
+    });
   }
 
   async recover(commitmentId: string): Promise<Paid | null> {
@@ -955,8 +1031,7 @@ export class BuyerSigner {
     const receipt = (await Promise.all(sources.map((api) => signed(api).catch(() => null)))).find(Boolean);
     if (!receipt) throw new PendingFunding(id, `no operator serves a receipt for its funding event signed by that operator's receipt signer`);
     const paid: Paid = { total: fees.total, hold: { token: price.token, amount: hold }, operatorFee: fees.operator, receipt };
-    this.#saved.paid = paid;
-    save(this.store, this.#saved);
+    this.#save((s) => void (s.paid = paid));
     return paid;
   }
 
@@ -1125,8 +1200,10 @@ export class BuyerSigner {
       if (typeof recorded?.uri !== 'string' || !sources.some((op) => new URL(op).origin === new URL(recorded.uri).origin)) throw new Error(`the operators record the delivery at ${shown(recorded?.uri)}, not on an operator`);
       const up = (await this.#answers(sources, path)).map((a) => a.api);
       const opener = new Agent([...up, ...sources.filter((op) => !up.includes(op))], this.#saved.privateKey, agent.encryptionSecretKey, pin.domain, pin.chain);
-      work = await opener.openDelivery(id);
-      plaintextSha256 = await sha256(new TextEncoder().encode(work));
+      const text = await opener.openDelivery(id);
+      const hashOf = (t: string) => sha256(new TextEncoder().encode(t));
+      work = (await hashOf(text)) === recorded.plaintextSha256 ? text : `\uFEFF${text}`;
+      plaintextSha256 = await hashOf(work);
       if (plaintextSha256 !== recorded.plaintextSha256) throw new Error('the work is not UTF-8 text, or is not the delivery the operators record: this file returns text only');
     }
     const seen = new Set<string>();
@@ -1182,8 +1259,7 @@ export async function openDeals(store: string, options: Options = {}, finished: 
   sweep(store);
   for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f)).sort()) {
     const saved = JSON.parse(readFileSync(join(store, name), 'utf8')) as Saved;
-    const approved = saved.approval?.commitmentId === saved.commitmentId && Date.now() < Date.parse(saved.approval?.expiresAt ?? '');
-    if (!saved.commitmentId || saved.closed || !(saved.paid || saved.pending || (saved.checked && approved))) continue;
+    if (!saved.commitmentId || !canFinish(saved)) continue;
     const outcome = readWatched(store, saved.address, saved.commitmentId).outcome;
     if (!outcome || !finished(saved.commitmentId, outcome)) open.push(new BuyerSigner(store, saved, options));
   }
@@ -1198,7 +1274,7 @@ export async function makeKeys(store: string, options: KeyOptions = {}): Promise
   const address = privateKeyToAccount(privateKey).address.toLowerCase();
   const paying = paymentAddress?.toLowerCase();
   const saved: Saved = { version: 1, address, privateKey, encryptionSecretKey: Buffer.from(nacl.randomBytes(32)).toString('base64url'), createdAt: new Date().toISOString(), ...(paying && paying !== address ? { paymentAddress: paying } : {}), ...(seller !== undefined ? { seller: seller.toLowerCase() } : {}) };
-  save(store, saved);
+  updateKeys(store, address, () => {}, saved);
   return new BuyerSigner(store, saved, rest);
 }
 
