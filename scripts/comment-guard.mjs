@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import ts from 'typescript';
-import { keepReason } from './strip-comments.mjs';
 
 export const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs|sol)$/;
 
@@ -30,6 +29,21 @@ export const GENERATED = new Set([
 export const EMBEDDED_IN_PINNED_BUNDLES = Object.freeze({ 'examples/verify.ts': 4 });
 
 export const SOL_BASELINE_FILE = 'tests/no-comments.sol-baseline.json';
+
+const KEEP = [
+  ['triple-slash directive', /^\/\/\/\s*<(reference|amd)/],
+  ['eslint directive', /eslint-disable|eslint-enable|^\/[*/]\s*eslint[\s-]|^\/\*\s*(global|globals|exported)\s/],
+  ['TypeScript directive', /@ts-(expect-error|ignore|nocheck|check)\b/],
+  ['formatter or bundler directive', /prettier-ignore|biome-ignore|oxlint-disable|@vite-ignore|webpack[A-Z]|[#@]__(PURE|NO_SIDE_EFFECTS|INLINE|KEY)__/],
+  ['coverage directive', /\b(istanbul|c8|v8)\s+ignore\b/],
+  ['licence header', /@license\b|@preserve\b|SPDX-License-Identifier|^\/\*!/],
+  ['test or JSX directive', /@vitest-environment|@jsx(ImportSource|Frag|Runtime)?\b/],
+  ['source map', /^\/\/[#@]\s*source(Mapping)?URL=/],
+  ['phase-one mark', /not in (the )?phase[- ]one|simchain[- ]only/i],
+  ['record-copies anchor', /^\/\*\*\n \* Ethereum Sepolia/],
+];
+
+export const keepReason = (comment) => KEEP.find(([, re]) => re.test(comment))?.[0] ?? null;
 
 export function inScope(file) {
   if (!CODE.test(file)) return false;
