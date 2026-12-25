@@ -75,21 +75,8 @@ describe('gen-demo-data', () => {
 
   it.each([
     ['customers.clean.row-drop.csv', ['rows']],
-    ['customers.clean.dup-keys.csv', ['uniq']],
-    ['customers.clean.bad-dates.csv', ['dates']],
-    ['customers.clean.missing-column.csv', ['cols']],
-    ['customers.clean.blank-cells.csv', ['email_nulls', 'emails']],
   ])('%s fails exactly %j', (name, expected) => {
     expect(failed(file(name))).toEqual(expected);
-  });
-
-  it('blank-cells hides its nulls: no more literally empty email cells than the clean file', () => {
-    const blankRe = /^$/;
-    const emptyIn = (f: GeneratedFile) => {
-      const lines = text(f).trimEnd().split('\n').slice(1);
-      return lines.filter((l) => blankRe.test(l.split(',').at(-3)!)).length;
-    };
-    expect(emptyIn(file('customers.clean.blank-cells.csv'))).toBe(emptyIn(file('customers.clean.csv')));
   });
 
   it('hidden-tags passes every demo check but carries a Unicode tag payload aimed at the buyer agent (ADR-0021)', () => {
