@@ -89,17 +89,17 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
   }, 300_000);
 
   type W = Awaited<ReturnType<typeof operators>>;
-  async function released(receiptTimeoutMs?: number) {
+  async function released(receiptTimeoutMs?: number, timing: Record<string, number> = {}) {
     const w = await operators(receiptTimeoutMs);
-    const d = await held(w);
+    const d = await held(w, timing);
     const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
     await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
     await untilBoth(d.buyer, d.id, ['Released'], 60_000);
     await w.demo.close();
     return { w, id: d.id, snapshot };
   }
-  async function lost(receiptTimeoutMs?: number) {
-    const { w, id, snapshot } = await released(receiptTimeoutMs);
+  async function lost(receiptTimeoutMs?: number, timing: Record<string, number> = {}) {
+    const { w, id, snapshot } = await released(receiptTimeoutMs, timing);
     await takeBack(snapshot);
     const [delivery] = (w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(id)!.steps.slice(1);
     return { w, id, delivery: delivery!.data };
@@ -108,7 +108,7 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     w.clock.ahead += seconds * 1000;
     await anvil.rpc('evm_increaseTime', [seconds]);
   }
-  async function drive(w: W, id: Hex, seconds: number, ends: readonly string[] = []) {
+  async function drive(w: W, id: Hex, seconds: number, ends: readonly string[] = [], before?: (idleSec: number) => Promise<void>) {
     let at = 0;
     while (at < seconds && !ends.includes((await w.evm.stage(id)).stage)) {
       const next = w.world.nextPass();
@@ -116,6 +116,7 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       const wait = Math.max(0, Math.ceil((next - (Date.now() + w.clock.ahead)) / 1000));
       if (wait > 0) await move(w, wait);
       await sleep(450);
+      await before?.(wait);
       await w.world.work();
       at += wait;
     }
@@ -202,6 +203,62 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     expect(await drive(w, id, 60), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
     await move(w, 60);
     expect(await drive(w, id, 600, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Refunded', shown: 'Refunded', setBack: true });
+  }, 300_000);
+
+  const relayerOf = async (w: W) => ((await (await w.world.fetch(new Request('http://relayer.test/.well-known/holdback.json'), { node: 0, origin: 'http://relayer.test', client: 'relayer-test' })).json()) as J).demo.relayer;
+
+  async function rebuild(w: W, fault: (w: W) => void) {
+    w.chain = new LiveChain({ deployment: w.deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
+    w.world = await PublicWorld.open({ storage: w.storage, env: ENV, live: { chain: w.chain, beacon: 'sim' }, minWindowSec: 5, faucetPerClient: 100, now: () => Date.now() + w.clock.ahead, onError: (e) => w.errors.push(e.message) });
+    w.evm = w.world.chain as EvmSettlement;
+    fault(w);
+  }
+  const manyHours = { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 };
+
+  it('lost.35-minutes (crow#1329): every resend fails for 35 minutes with hours left to deliver, and the World is rebuilt from storage after each 10 s without a pass, as on Cloudflare; discovery names the deal from 5 minutes on, and the deal is still paid', async () => {
+    const { w, id } = await lost(undefined, manyHours);
+    let down = true;
+    let rebuilt = 0;
+    const cut = ({ chain }: W) => {
+      const honest = chain.simulate.bind(chain);
+      Object.assign(chain, { simulate: async (a: Parameters<typeof honest>[0]) => { if (down) throw silent(); return honest(a); } });
+    };
+    cut(w);
+    const idle = async (sec: number) => { if (sec >= 10) { rebuilt++; await rebuild(w, cut); } };
+    const run = (seconds: number, ends: readonly string[] = []) => drive(w, id, seconds, ends, idle);
+    const named = [{ commitmentId: id, since: expect.stringMatching(/Z$/), error: 'the node gives no usable answer' }];
+    await run(150);
+    expect((await relayerOf(w)).failing).toBeUndefined();
+    await run(200);
+    expect((await relayerOf(w)).failing).toEqual(named);
+    await move(w, 1_500);
+    await idle(1_500);
+    expect((await relayerOf(w)).failing).toEqual(named);
+    expect(await run(270), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Held', setBack: true });
+    await idle(60);
+    expect((await relayerOf(w)).failing).toEqual(named);
+    expect(rebuilt).toBeGreaterThan(5);
+    down = false;
+    expect(await run(900, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released' });
+    expect(w.errors.join('\n')).toMatch(/this operator sent the same signed delivery again: 0x/);
+    await run(10);
+    expect((await relayerOf(w)).failing).toBeUndefined();
+  }, 300_000);
+
+  it('lost.refused-later (crow#1329): the node is silent for 3 minutes, then the contract refuses; the refusals count although the World is rebuilt before every pass, and the record goes back', async () => {
+    const { w, id } = await lost(undefined, manyHours);
+    const refusal = Object.assign(new Error('execution reverted: WrongStage'), { code: 3, data: encodeErrorResult({ abi: w.chain.abis.rules, errorName: 'WrongStage', args: [0] }) });
+    let answer: Error = silent();
+    const fault = (x: W) => {
+      Object.assign(x.chain, { simulate: async () => { throw answer; } });
+      Object.assign(x.evm, { refusedFree: async () => undefined });
+    };
+    fault(w);
+    const run = () => drive(w, id, 60, [], () => rebuild(w, fault));
+    expect(await run(), w.errors.join('\n')).toMatchObject({ setBack: false });
+    await move(w, 120);
+    answer = refusal;
+    expect(await run(), w.errors.join('\n')).toMatchObject({ stage: 'Held', setBack: true });
   }, 300_000);
 
   it('attack.round7.one-stale: after a minute without an answer, one pass in which a node still on the old blocks answers WrongStage sets nothing back', async () => {

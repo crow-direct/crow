@@ -168,6 +168,8 @@ const IDLE_READS_PER_PASS = 10;
 const RESEND_AFTER_MS = 5_000;
 const REFUSALS_IN_A_ROW = 2;
 const DOUBT_HASTE_MS = 120_000;
+const REDELIVER_EVERY_MS = 60_000;
+const FAILING_FOR_MS = 5 * 60_000;
 const FINAL_LATE_MS = 3_600_000;
 const FINAL_CHECK_MS = 60_000;
 const IDLE_SYNC_MS = 15 * 60_000;
@@ -850,8 +852,7 @@ export class PublicWorld {
         sent: (kind) => telemetry.timeout(kind),
         ...(o.onError ? { onError: o.onError } : {}),
       });
-      const refusals = new Map<Hex32, number>();
-      live = { restoredAt: restored?.at ?? null, reopenedAt: restored ? (restored.openedAt ?? now()) : null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => (refusals.get(id) ?? 0) >= REFUSALS_IN_A_ROW), cursor, timeouts, refusals, turns: { taken: 0, by: new Map() }, openedAt: now() };
+      live = { restoredAt: restored?.at ?? null, reopenedAt: restored ? (restored.openedAt ?? now()) : null, settlement: o.live, evm, events, mandates, meta, toppedUp: 0, verified: false, sync: new ChainSync(evm, cursor, (id) => evm.refusals(id) >= REFUSALS_IN_A_ROW), cursor, timeouts, turns: { taken: 0, by: new Map() }, openedAt: now() };
     } else {
       const journal = [...(await storage.list<JournalEntry>({ prefix: 'j:' })).values()];
       chain = await SimChain.replay(genesis, journal).catch((e: unknown) => {
@@ -1001,7 +1002,7 @@ export class PublicWorld {
           ciphertextBytesPerDay: capLimits.ciphertextBytes,
           day: 'UTC',
         },
-        ...(o.live ? { relayer: relayerFacts(o.live.chain) } : {}),
+        ...(o.live && live ? { relayer: { ...relayerFacts(o.live.chain), ...failingResends(live.evm, now()) } } : {}),
       };
     };
     const panelText = () => (panel.live ? livePanel(panel.budget.perDay) : panel.closed ? CLOSED_PANEL(panel.missing) : SCRIPTED_PANEL);
@@ -1314,7 +1315,9 @@ export class PublicWorld {
     const erase = sweep === null ? null : sweep > this.now() ? sweep : this.now() + wait;
     const keep = this.unfinal.size ? Math.max(Math.min(...this.unfinal.values()), this.now() + wait) : Infinity;
     const doubt = !this.live?.sync.suspected() ? Infinity : this.now() + (this.live.sync.suspected(DOUBT_HASTE_MS) ? RESEND_AFTER_MS : wait);
-    const at = Math.min(doubt, keep, erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
+    const owed = this.live?.evm.owedDeliveries() ?? [];
+    const redeliver = owed.length ? Math.max(this.now() + CHAIN_PASS_MS, Math.min(...owed.map((x) => x.tried)) + REDELIVER_EVERY_MS) : Infinity;
+    const at = Math.min(redeliver, doubt, keep, erase ?? Infinity, this.active() ? this.now() + wait : Infinity, wake ?? Infinity, sync ?? Infinity, timeout ?? Infinity);
     return at === Infinity ? null : at;
   }
 
@@ -1512,7 +1515,7 @@ export class PublicWorld {
         if (this.live.verified && this.clockKnown()) await this.closeDue();
         await this.persist();
         await this.look();
-        if (this.live.verified) await this.resendMissing(this.live);
+        if (this.live.verified) await this.sendLost(this.live);
         return;
       }
     }
@@ -1547,7 +1550,7 @@ export class PublicWorld {
     await this.persist();
     if ((await this.look()) || closed || retiring) this.stir();
     else this.idlePasses++;
-    if (this.live?.verified) await this.resendMissing(this.live);
+    if (this.live?.verified) await this.sendLost(this.live);
     await this.flushTelemetry(false);
   }
 
@@ -1681,21 +1684,32 @@ export class PublicWorld {
     }
   }
 
+  private async sendLost(l: LiveWorld): Promise<void> {
+    await this.resendMissing(l);
+    const due = l.evm.owedDeliveries().filter((x) => this.now() >= x.tried + REDELIVER_EVERY_MS);
+    for (const { id } of due.sort((a, b) => a.tried - b.tried)) {
+      let failed: unknown;
+      const hash = await l.evm.redeliver(id).catch((e: unknown) => void (failed = e));
+      l.evm.note(id, 'owed', { tried: this.now(), error: failed ? resendError(failed) : undefined });
+      if (hash) this.o.onError?.(new Error(`the chain took back the delivery of ${id}; this operator sent the same signed delivery again: ${hash}`));
+      if (failed) this.o.onError?.(new Error(`the chain took back the delivery of ${id}, and sending it again failed: ${(failed as Error).message}`));
+      await this.persist();
+      if (failed instanceof NotMined) return;
+    }
+  }
+
   private async resendMissing(l: LiveWorld): Promise<void> {
     const missing = l.sync.missing(RESEND_AFTER_MS);
-    for (const id of l.refusals.keys()) if (!missing.includes(id)) l.refusals.delete(id);
     for (const id of l.turns.by.keys()) if (!missing.includes(id)) l.turns.by.delete(id);
     for (const id of missing) if (!l.turns.by.has(id)) l.turns.by.set(id, { used: 0, last: l.turns.taken });
     for (const id of await this.resendOrder(l, missing)) {
-      const before = l.refusals.get(id) ?? 0;
-      l.refusals.set(id, 0);
       let stuck = false;
       try {
         const sent = await l.evm.resend(id);
-        if (!sent.length) l.refusals.set(id, REFUSALS_IN_A_ROW);
-        else this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
+        l.evm.note(id, 'doubt', { refused: sent.length ? 0 : REFUSALS_IN_A_ROW, error: undefined });
+        if (sent.length) this.o.onError?.(new Error(`the chain took back ${sent.length === 1 ? 'a step' : `${sent.length} steps`} of ${id}; this operator sent the same signed message again: ${sent.join(', ')}`));
       } catch (e) {
-        if (e instanceof ContractRefused) l.refusals.set(id, before + 1);
+        l.evm.note(id, 'doubt', { refused: e instanceof ContractRefused ? Math.min(l.evm.refusals(id) + 1, REFUSALS_IN_A_ROW) : 0, error: resendError(e) });
         stuck = e instanceof NotMined;
         this.o.onError?.(new Error(`the chain took back a step of ${id}, and sending it again failed: ${(e as Error).message}`));
       }
@@ -1810,7 +1824,6 @@ interface LiveWorld {
   verified: boolean;
   toppedUp: number;
   sync: ChainSync;
-  refusals: Map<Hex32, number>;
   turns: { taken: number; by: Map<Hex32, { used: number; last: number }> };
   cursor: Cursor | null;
   lastSync?: SyncReport;
@@ -1965,12 +1978,33 @@ export type WorldDemoFacts = DemoFacts & {
   faucet: DemoFacts['faucet'] & { mintsPerDay?: number };
   build: { commit: string | null; deployedAt: string | null };
   limits: { client: string; floodCeiling: { limit: number; windowSec: number }; fundedDealsPerDay: number; ciphertextBytesPerDay: number; day: 'UTC' };
-  relayer?: { fundingLane: string; dealLanes: string[] };
+  relayer?: { fundingLane: string; dealLanes: string[]; failing?: FailingResend[] };
 };
 
 export function buildCommit(env: Readonly<Record<string, string | undefined>>): string | null {
   const c = String(env['BUILD_COMMIT'] ?? '').trim().toLowerCase();
   return /^[0-9a-f]{40}$/.test(c) ? c : null;
+}
+
+export interface FailingResend {
+  commitmentId: Hex32;
+  since: string;
+  error: string;
+}
+
+function failingResends(evm: EvmSettlement, now: number): { failing?: FailingResend[] } {
+  const failing = evm.failing().filter((f) => now - f.since >= FAILING_FOR_MS).map((f) => ({ commitmentId: f.id, since: new Date(f.since).toISOString(), error: f.error }));
+  return failing.length ? { failing } : {};
+}
+
+export function resendError(e: unknown): string {
+  const said = String((e as Error | undefined)?.message ?? e);
+  if (e instanceof NotMined) return 'sent, but it does not land';
+  if (/short of test ETH|too little test ETH|insufficient funds|exceeds the balance/i.test(said)) return 'the relayer is short of ETH for gas';
+  if (e instanceof RelayRefused) return 'the relayer refuses to send';
+  if (/landed and reverted/.test(said)) return 'it landed and reverted';
+  if (e instanceof ContractRefused) return 'the contract refuses it';
+  return 'the node gives no usable answer';
 }
 
 export function relayerFacts(chain: { funding: string; lanes: readonly { address: string }[] }): { fundingLane: string; dealLanes: string[] } {

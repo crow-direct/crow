@@ -20,6 +20,7 @@ const POST_TIMEOUT_MS = 10_000;
 const TIMER_SLACK_MS = 30_000;
 const MAX_ANSWER_BYTES = 64 * 1024;
 const LOST_SHOWN = 5;
+const FAILING_READ = 20;
 const lostKeyShape = (k) => /^0x[0-9a-fA-F]{64}$/.test(String(k?.commitmentId)) && ['primary', 'fallback', 'appeal'].includes(k?.role) && ['judgeBy', 'fallbackBy', 'appealDecideBy'].includes(k?.deadline) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(k?.at));
 const BEHIND_SEC = 20 * 60;
 const BEHIND = 'its view of the chain is';
@@ -88,8 +89,8 @@ export function gasStep(state, balances, addresses) {
     if (b === undefined) continue;
     const below = BigInt(b) < BigInt(a.floorWei);
     const who = `${a.name} ${shortAddress(a.address)}`;
-    if (below && !low[a.address]) posts.push(`low gas: ${who} holds ${eth(b)} on Sepolia, below its floor of ${eth(a.floorWei)}. Refill it.`);
-    else if (!below && low[a.address]) posts.push(`gas back: ${who} holds ${eth(b)} on Sepolia, above its floor of ${eth(a.floorWei)}.`);
+    if (below && !low[a.address]) posts.push(`low gas: ${who} holds ${eth(b)}, below its floor of ${eth(a.floorWei)}. Refill it.`);
+    else if (!below && low[a.address]) posts.push(`gas back: ${who} holds ${eth(b)}, above its floor of ${eth(a.floorWei)}.`);
     if (below !== Boolean(low[a.address])) keys.push(a.address);
     if (below) low[a.address] = true;
     else delete low[a.address];
@@ -147,7 +148,11 @@ export async function readNode(url, send = fetch) {
     const setAside = Array.isArray(d.demo?.judges?.setAside) ? d.demo.judges.setAside : [];
     const aside = Math.min(setAside.length, 99);
     const asideDeals = setAside.map((x) => x?.commitmentId).filter((id) => /^0x[0-9a-fA-F]{64}$/.test(String(id))).slice(0, LOST_SHOWN).map((id) => id.toLowerCase());
-    return { host, build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost, ...(aside ? { aside, asideDeals } : {}) };
+    const failing = (Array.isArray(d.demo?.relayer?.failing) ? d.demo.relayer.failing : [])
+      .filter((x) => /^0x[0-9a-fA-F]{64}$/.test(String(x?.commitmentId)) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(String(x.since)))
+      .slice(0, FAILING_READ)
+      .map((x) => ({ deal: x.commitmentId.toLowerCase(), since: x.since, error: /^[A-Za-z ,]{1,80}$/.test(String(x.error)) ? x.error : 'not named' }));
+    return { host, ...(failing.length ? { failing } : {}), build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost, ...(aside ? { aside, asideDeals } : {}) };
   } catch (e) {
     if (e?.name === 'TimeoutError') return { host, why: `no answer in ${DISCOVERY_TIMEOUT_MS / 1000} s` };
     if (e instanceof TooLong) return { host, why: e.message };
@@ -185,7 +190,16 @@ export function serviceStep(state, reads, cfg, now) {
   const asideOn = reads.filter((r) => !r.why && r.aside > 0);
   if (reads.some((r) => !r.why)) see('aside', asideOn.length > 0, asideOn.map((r) => ({ host: r.host, aside: r.aside, deals: r.asideDeals ?? [] })));
 
+  const answered = reads.filter((r) => !r.why);
+  const failing = new Map(answered.flatMap((r) => (r.failing ?? []).map((x) => [`resend:${x.deal}`, x])));
+  if (answered.length) for (const key of new Set([...failing.keys(), ...Object.keys(incidents).filter((k) => k.startsWith('resend:'))])) see(key, failing.has(key), failing.get(key) ?? incidents[key]?.facts);
+
   const posts = [];
+  const resends = Object.entries(incidents).filter(([k]) => k.startsWith('resend:'));
+  const newly = resends.filter(([, i]) => !i.told && i.bad >= 1);
+  if (newly.length) posts.push({ keys: newly.map(([k]) => k), over: false, text: `High · the chain took back a step of ${newly.length === 1 ? 'a deal' : `${newly.length} deals`}, and sending it again keeps failing.\n${newly.map(([, i]) => `• deal ${i.facts.deal}, since ${utc(Date.parse(i.facts.since))}: ${i.facts.error}`).join('\n')}\nA delivery that is due can miss its deadline. Next: docs/operations.md, "A resend that keeps failing".` });
+  const settled = resends.filter(([, i]) => i.told && i.good >= cfg.backChecks);
+  if (settled.length) posts.push({ keys: settled.map(([k]) => k), over: true, at: now, text: `Info · no resend is failing any more for ${settled.map(([, i]) => `deal ${i.facts.deal}`).join(', ')}. The step is on the chain again, or its time has passed.` });
   const sa = incidents.aside;
   if (sa && !sa.told && sa.bad >= 1) {
     const worst = sa.facts.reduce((a, b) => (b.aside > a.aside ? b : a));

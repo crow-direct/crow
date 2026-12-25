@@ -322,7 +322,7 @@ export class ChainSync {
   private wrongSince: number | undefined;
   private lowSince: number | undefined;
   private turn = 0;
-  private readonly suspects = new Map<Hex32, number>();
+  private readonly suspects: Map<Hex32, number>;
   private readAt: { block: string; at: number } | undefined;
   private storedAt: number | undefined;
 
@@ -331,6 +331,7 @@ export class ChainSync {
     cursor: (Cursor & { at?: number }) | null = null,
     private readonly resent?: (id: Hex32) => boolean,
   ) {
+    this.suspects = evm.doubts?.() ?? new Map();
     if (cursor) {
       const { at, ...rest } = cursor;
       this.stored = rest;
@@ -478,9 +479,12 @@ export class ChainSync {
       const since = this.suspects.get(id);
       const waited = since === undefined ? 0 : now - since;
       const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS && (waited >= WRONG_CHAIN_MS || (this.resent?.(id) ?? true)) ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
-      if (r !== 'missing') this.suspects.delete(id);
-      else if (since === undefined) {
+      if (r !== 'missing') {
+        this.suspects.delete(id);
+        this.evm.setDoubt?.(id);
+      } else if (since === undefined) {
         this.suspects.set(id, now);
+        this.evm.setDoubt?.(id, now);
         this.evm.world.rewritten?.();
       }
       if (r === 'rolled back') rolledBack++;

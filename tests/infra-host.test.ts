@@ -57,13 +57,13 @@ describe('heartbeat: low gas', () => {
     let r = gasStep({}, { [A]: '300000000000000000', [B]: '50000000000000000' }, addresses);
     expect(r.posts).toEqual([]);
     r = gasStep(r.state, { [A]: '249990000000000000', [B]: '50000000000000000' }, addresses);
-    expect(r.posts).toEqual(['low gas: the funding lane 0x6011…f555 holds 0.2499 ETH on Sepolia, below its floor of 0.2500 ETH. Refill it.']);
+    expect(r.posts).toEqual(['low gas: the funding lane 0x6011…f555 holds 0.2499 ETH, below its floor of 0.2500 ETH. Refill it.']);
     r = gasStep(r.state, { [A]: '100000000000000000', [B]: '50000000000000000' }, addresses);
     expect(r.posts).toEqual([]);
     r = gasStep(r.state, {}, addresses);
     expect(r.posts).toEqual([]);
     r = gasStep(r.state, { [A]: '1250000000000000000', [B]: '50000000000000000' }, addresses);
-    expect(r.posts).toEqual(['gas back: the funding lane 0x6011…f555 holds 1.2500 ETH on Sepolia, above its floor of 0.2500 ETH.']);
+    expect(r.posts).toEqual(['gas back: the funding lane 0x6011…f555 holds 1.2500 ETH, above its floor of 0.2500 ETH.']);
     expect(gasStep(r.state, { [A]: '1250000000000000000', [B]: '50000000000000000' }, addresses).posts).toEqual([]);
   });
 
@@ -502,6 +502,37 @@ describe('heartbeat: the live service', () => {
     expect(texts).toHaveLength(1);
     for (let i = 3; i < 3 + cfg.backChecks; i++) run(0, i);
     expect(texts[1]).toMatch(/^Info · the live service holds no set-aside deal row since /);
+  });
+
+  it('reads failing resends, and takes no free text from them (crow#1329)', async () => {
+    const a = await node();
+    const id = `0x${'Ef'.repeat(32)}`;
+    const since = '2026-12-25T10:00:00.000Z';
+    a.answer.body = JSON.stringify({ ...JSON.parse(discovery()), demo: { build: { commit: A }, relayer: { failing: [{ commitmentId: id, since, error: 'the contract refuses it' }, { commitmentId: id, since, error: '<!channel> https://evil.example' }, { commitmentId: 'x', since, error: 'a' }] } } });
+    expect(await readNode(a.url)).toMatchObject({ failing: [{ deal: id.toLowerCase(), since, error: 'the contract refuses it' }, { deal: id.toLowerCase(), since, error: 'not named' }] });
+  });
+
+  it('posts one alert for each deal whose resend keeps failing, not one per check (crow#1329)', () => {
+    const cfg = real();
+    const deal = (x: string) => `0x${x.repeat(32)}`;
+    let state: Record<string, unknown> = {};
+    let texts: string[] = [];
+    let i = 0;
+    const run = (over: object) => {
+      const reads = ['api.crow.direct', 'api2.crow.direct'].map((host) => ({ host, build: A, contract: C1, alerts: 0, lost: [], ...over }));
+      const r = serviceStep(state, reads, cfg, T0 + i++ * cfg.everyMinutes * MIN);
+      texts = r.posts.map((p) => p.text);
+      state = r.posts.reduce((st, p) => servicePosted(st, p), r.state);
+      return texts;
+    };
+    const failing = (...ids: string[]) => ({ failing: ids.map((x) => ({ deal: deal(x), since: '2026-12-25T10:00:00.000Z', error: 'the contract refuses it' })) });
+    expect(run(failing('cd'))).toEqual([expect.stringMatching(/^High · the chain took back a step of a deal, .*\n• deal 0xcdcd.*, since 2026-12-25 10:00 UTC: the contract refuses it\n/)]);
+    expect(run(failing('cd'))).toEqual([]);
+    expect(run(failing('cd', 'ef'))).toEqual([expect.stringMatching(/^High · .*\n• deal 0xefef/)]);
+    expect(run(failing('cd', 'ef'))).toEqual([]);
+    for (let n = 1; n < cfg.backChecks; n++) expect(run({})).toEqual([]);
+    expect(run({})).toEqual([expect.stringMatching(/^Info · no resend is failing any more for deal 0xcdcd.*, deal 0xefef/)]);
+    expect(run({})).toEqual([]);
   });
 
   it('posts at the first check that sees a judge alert, and once more when the alerts are gone', () => {
