@@ -6,7 +6,7 @@ import { commitmentId, encodeStandingSignature, parseCommitment, parseDelivery, 
 import { concat, encodeAbiParameters, getContractAddress, type Hex } from 'viem';
 import { Agent } from './agent.ts';
 import { asReceived, noLinks, ownValue, stateName, takeIn, wordsIn } from './answers.ts';
-import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
+import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, updateKeys, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
 import { releaseList, releaseNotice, releasesUrl, UNPINNED_HINT, type Releases } from './release.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
@@ -365,7 +365,7 @@ async function approve(store: string, id: Hex32, budget: string, stopAfterFundin
   const posted = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api).then(() => true, () => false)));
   if (!posted.some(Boolean)) say({ posted: id, state: stateName((await relay(agent, '/v1/commitments', body)).escrowState) });
   await waitState(agent, id, ['AcceptedByAdjudicator', 'Held', 'Delivered', 'Judging', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled'], offerEnds);
-  writeJson(join(store, `${r.address}.json`), { ...keyFileOf(store, r.address), commitmentId: id, checked: { terms, offer } });
+  updateKeys(store, r.address, (s) => void Object.assign(s, { commitmentId: id, checked: { terms, offer } }));
   signer = await loadKeys(store, r.address);
   say({ funded: id, paid: (await signer.agreeAndFund(id)).total });
   return afterFunding(agent, store, r, signer, stopAfterFunding);
