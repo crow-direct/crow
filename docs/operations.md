@@ -113,7 +113,7 @@ pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrang
 # it says how many entries are not listed websites, checks none, echoes none and exits 1. Then delete the file.
 # A run shows each listed site this machine's IP address and the time of the run.
 pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrangler.jsonc --remote --prefix listing: > reports/listing-keys.json
-node scripts/listing-check.mjs reports/listing-keys.json
+node apps/early-access/listing-check.mjs reports/listing-keys.json
 
 # Crow's test seller and test buyer (T-222, T-239): one Worker; deploys, waits for both health lines to read
 # operational and the seller's agent card, and rolls back on its own; then run one deal against the buyer
