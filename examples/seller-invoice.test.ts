@@ -444,7 +444,7 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
 
   it('keeps the explorer links for a deal on an earlier Sepolia deployment pinned through HOLDBACK_DEPLOYMENT', () => {
     const dir = new URL('../contracts/deployments/', import.meta.url);
-    const earlier = readdirSync(dir).find((f) => f.endsWith('.json') && f !== 'sepolia.json')!;
+    const earlier = readdirSync(dir).find((f) => f.startsWith('sepolia-') && f.endsWith('.json'))!;
     const pin = pinOf(JSON.parse(readFileSync(new URL(earlier, dir), 'utf8')));
     expect(pin.chain?.explorer).toBeUndefined();
     expect(explorerOf(pin)).toBe('https://sepolia.etherscan.io');
