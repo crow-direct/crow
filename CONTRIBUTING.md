@@ -14,7 +14,7 @@ Report a bug with the **Bug** form. A maintainer triages new issues: type, area 
 
 1. Fork the repository and work on a branch: `t-<id>-<slug>` for a task, `issue-<number>-<slug>` for an issue.
 2. Read `CLAUDE.md` first. Its hard rules and the three litmus tests (neutrality, the hold, defended judgment) bind every change.
-3. Keep pull requests small. Write the test first; run `pnpm verify`, or for a docs-only change `node site/build.mjs && node site/check.mjs`.
+3. Keep pull requests small. Write the test first; run the local checks your change's kind names in `docs/team.md` (Change recipes), for example `pnpm near` for code or `node site/build.mjs && node site/check.mjs` for copy. CI is the gate and runs everything.
 4. Open the pull request with the template, link the task or issue, and label each claim as measured, inferred or guessed. Write it, like every doc, to `docs/writing.md`.
 5. A maintainer approves the CI run on your fork, reviews the change and merges it. Contributors never merge.
 
