@@ -32,6 +32,7 @@ import {
   type Cancel,
   type Club,
   type CommitmentStateView,
+  type CureRecord,
   type Decision,
   type Delivery,
   type EarlyAccept,
@@ -139,6 +140,7 @@ export interface Book {
   posted?: PostedCopy;
   deployed?: Array<{ day: string; gasUsed: string }>;
   base?: BookBase;
+  next?: { tx: Hex; base: BookBase };
   steps?: ChainStep[];
   kept?: { deliveries: Delivery[]; decisions: Decision[] };
   takenBack?: { at: Timestamp; stage: string };
@@ -153,7 +155,7 @@ export interface ChainStep extends FoundStep {
   sent?: SentTx;
 }
 
-export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'carried' | 'spent']?: Book[K] | undefined };
+export type BookBase = { state: Omit<EscrowState, 'terms'> } & Pick<Book, 'held' | 'released' | 'nonces'> & { [K in 'acceptance' | 'agree' | 'delivery' | 'carried' | 'spent']?: Book[K] | undefined } & { block?: string };
 export type Reconciled = 'same' | 'missing' | 'rebuilt' | 'rolled back';
 
 export interface DeployBudget {
@@ -242,6 +244,20 @@ const signedEnvelope = (k: EncryptedKey): EncryptedKey => ({
   ...(k.unlock ? { unlock: { kind: k.unlock.kind, ...(k.unlock.round !== undefined ? { round: k.unlock.round } : {}) } } : {}),
 });
 
+const returnedIn = (s: unknown): ReadonlySet<Hex32> => new Set((s as { cure?: CureRecord }).cure?.returned);
+const sinceBase = (book: Book, steps: readonly FoundStep[]): FoundStep[] => steps.filter((x) => !book.base?.block || BigInt(x.block) > BigInt(book.base.block));
+const boundedCopies = (book: Book, copies: readonly Delivery[]): Delivery[] => {
+  const landed = returnedIn(book.state);
+  const kept = new Set(copies.slice(-KEPT_COPIES_MAX));
+  let chars = 0;
+  for (const d of copies.filter((x) => !kept.has(x) && landed.has(deliveryHash(x))).reverse()) {
+    chars += JSON.stringify(d).length;
+    if (chars > KEPT_LANDED_CHARS_MAX) break;
+    kept.add(d);
+  }
+  return copies.filter((d) => kept.has(d));
+};
+
 const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Released', 'Refunded', 'Settled', 'Rejected'] as const;
 export { PHASE_ONE_NO_APPEAL };
 const PRE_FUNDING: readonly EscrowStateKind[] = ['Offered', 'AcceptedByAdjudicator', 'Agreed'];
@@ -253,6 +269,7 @@ const RECEIPT_READ_BUDGET_MS = 10_000;
 const FEE_SEARCH_MS = 600_000_000;
 const SETTLED_WATCH_MS = 300_000;
 const KEPT_COPIES_MAX = 12;
+const KEPT_LANDED_CHARS_MAX = 256_000;
 const RESEND_REVERTS_MAX = 3;
 const RESEND_WAIT_MS = 20_000;
 const FEE_SEARCH_SLACK_MS = 600_000;
@@ -634,8 +651,8 @@ export class EvmSettlement implements Settlement {
         for (const e of r.result.events) legacy(e);
         for (const e of this.idempotency.get(key)?.result.events ?? []) legacy(e);
       }
-      if (book.base || book.steps || book.kept || book.takenBack) {
-        for (const k of ['base', 'steps', 'kept', 'takenBack'] as const) delete book[k];
+      if (book.base || book.next || book.steps || book.kept || book.takenBack) {
+        for (const k of ['base', 'next', 'steps', 'kept', 'takenBack'] as const) delete book[k];
         this.dirty.add(id);
       }
       if (out.removed.length || out.events.length) this.dirty.add(id);
@@ -1723,10 +1740,11 @@ export class EvmSettlement implements Settlement {
     if (!book) return true;
     if (book.state.kind === 'Expired' && found.length) return false;
     const mine = (book.steps ?? []).filter((x) => BigInt(x.block) >= from && BigInt(x.block) <= to);
-    if (!mine.every((x, i) => found[i] && sameStep(x, found[i]))) return false;
+    const theirs = sinceBase(book, found);
+    if (!mine.every((x, i) => theirs[i] && sameStep(x, theirs[i]))) return false;
     mine.forEach((x, i) => {
-      if (x.hash || !found[i]!.hash) return;
-      x.hash = found[i]!.hash!;
+      if (x.hash || !theirs[i]!.hash) return;
+      x.hash = theirs[i]!.hash!;
       this.dirty.add(id);
     });
     return true;
@@ -1738,27 +1756,29 @@ export class EvmSettlement implements Settlement {
       const mine = book?.steps ?? [];
       if (!book || (!mine.length && book.state.kind !== 'Expired')) return 'same';
       const start = mine.length ? BigInt(mine[0]!.block) : from;
-      const { head, steps } = await dealHistory(this.world, id, start);
+      const history = await dealHistory(this.world, id, start);
+      const { head } = history;
+      const steps = sinceBase(book, history.steps);
       if (mine.some((x) => BigInt(x.block) > head)) return 'same';
       if (this.agrees(id, steps, 0n, head)) return 'same';
       const { stage } = await this.stage(id, head);
       const shown = book.behind?.stage ?? chainStageOf(book.state.kind);
       const fewer = steps.length < mine.length;
-      if ((stage === 'None') !== (steps.length === 0)) return 'missing';
+      if (book.base?.block ? stage === 'None' : (stage === 'None') !== (steps.length === 0)) return 'missing';
       if (fewer) {
         const gone = mine.filter((x) => !steps.some((y) => lc(y.tx) === lc(x.tx)));
         if (!(await Promise.all(gone.map((x) => this.landedNow(x.again ?? x.tx)))).includes(false)) return 'same';
       }
       if (fewer || (CHAIN_FINAL.includes(shown) && stage !== shown)) {
-        if (!confirm || !(await this.everyNodeHolds(id, start, steps, confirm.skipSilent))) return 'missing';
+        if (!confirm || !(await this.everyNodeHolds(id, book, start, steps, confirm.skipSilent))) return 'missing';
       }
       await this.rebuildBook(id, book, steps, await stepTxs(this.world, steps), stage);
       return fewer ? 'rolled back' : 'rebuilt';
     });
   }
 
-  private async everyNodeHolds(id: Hex32, start: bigint, steps: readonly FoundStep[], skipSilent: boolean): Promise<boolean> {
-    const said = await Promise.all((this.world.nodes ?? []).map((n) => dealHistory(this.world, id, start, n).then((h) => h.steps, () => null)));
+  private async everyNodeHolds(id: Hex32, book: Book, start: bigint, steps: readonly FoundStep[], skipSilent: boolean): Promise<boolean> {
+    const said = await Promise.all((this.world.nodes ?? []).map((n) => dealHistory(this.world, id, start, n).then((h) => sinceBase(book, h.steps), () => null)));
     return said.every((s) => (s ? s.length === steps.length && s.every((x, i) => sameStep(x, steps[i]!)) : skipSilent));
   }
 
@@ -1792,6 +1812,7 @@ export class EvmSettlement implements Settlement {
     for (const d of [book.delivery, carried, postedOf(book)]) this.keep(book, d);
     for (const x of old) this.unsee(id, x.tx, book);
     book.steps = [];
+    delete book.next;
     delete book.behind;
     delete book.retry;
     if (!book.base) this.fallBehind(id, book, { hash: steps[0]?.tx ?? ('0x' as Hex) }, { stage }, 'the chain rewrote this deal\'s steps, and this node keeps no record from before its funding.');
@@ -1836,9 +1857,45 @@ export class EvmSettlement implements Settlement {
   private keepBase(id: Hex32): void {
     const book = this.books.get(id);
     if (!this.sequenced || !book || !PRE_FUNDING.includes(book.state.kind)) return;
+    book.base = this.snapshot(book);
+  }
+
+  private snapshot(book: Book): BookBase {
     const { terms: _terms, ...state } = book.state; // eslint-disable-line @typescript-eslint/no-unused-vars
-    const { acceptance, agree, carried, held, released, nonces, spent } = book;
-    book.base = structuredClone({ state, acceptance, agree, carried, held, released, nonces, spent });
+    const { acceptance, agree, delivery, carried, held, released, nonces, spent } = book;
+    return structuredClone({ state, acceptance, agree, delivery, carried, held, released, nonces, spent });
+  }
+
+  async moveBases(anchor: bigint, inDoubt: ReadonlySet<Hex32>): Promise<void> {
+    let final: bigint | undefined;
+    for (const [id, book] of this.books) {
+      if (!book.base || !book.steps?.length || inDoubt.has(id) || CHAIN_FINAL.includes(book.state.kind)) continue;
+      const due = book.next && book.steps.find((x) => lc(x.tx) === lc(book.next!.tx));
+      if (due && BigInt(due.block) > anchor) continue;
+      if (due) final ??= (await this.world.finalBlock?.().catch(() => null))?.number ?? -1n;
+      if (due && BigInt(due.block) > final!) continue;
+      if (this.lanes.has(this.wall ? id : '') || book.behind || book.retry) continue;
+      this.moveBase(id, book);
+    }
+  }
+
+  private moveBase(id: Hex32, book: Book): void {
+    const { next } = book;
+    const at = next ? book.steps!.findIndex((x) => lc(x.tx) === lc(next.tx)) : -1;
+    if (at >= 0) {
+      const { block } = book.steps![at]!;
+      const later = book.steps!.slice(at + 1);
+      if (later.every((x) => BigInt(x.block) > BigInt(block))) {
+        book.base = { ...next!.base, block };
+        book.steps = later;
+        const gone = returnedIn(next!.base.state);
+        if (book.kept) book.kept = { deliveries: book.kept.deliveries.filter((d) => !gone.has(deliveryHash(d))), decisions: book.kept.decisions.filter((d) => !gone.has(d.deliveryHash)) };
+      }
+    }
+    delete book.next;
+    const last = book.steps!.at(-1);
+    if (last) book.next = { tx: last.tx, base: this.snapshot(book) };
+    this.dirty.add(id);
   }
 
   private addStep(id: Hex32, book: Book, step: ChainStep): void {
@@ -1850,7 +1907,7 @@ export class EvmSettlement implements Settlement {
   private keep(book: Book, delivery?: Delivery, decision?: Decision): void {
     if (!this.sequenced) return;
     const kept = (book.kept ??= { deliveries: [], decisions: [] });
-    if (delivery && !kept.deliveries.some((d) => deliveryHash(d) === deliveryHash(delivery))) kept.deliveries = [...kept.deliveries, delivery].slice(-KEPT_COPIES_MAX);
+    if (delivery && !kept.deliveries.some((d) => deliveryHash(d) === deliveryHash(delivery))) kept.deliveries = this.rebuilding.has(book.state.id) ? [...kept.deliveries, delivery] : boundedCopies(book, [...kept.deliveries, delivery]);
     if (decision && !kept.decisions.some((d) => lc(d.signature) === lc(decision.signature))) kept.decisions = [...kept.decisions, decision].slice(-KEPT_COPIES_MAX);
   }
 
@@ -1860,7 +1917,8 @@ export class EvmSettlement implements Settlement {
 
   private stands(book: Book, e: SettlementEvent): boolean {
     const { tx } = e.payload;
-    return !this.sequenced || typeof tx !== 'string' || (book.steps ?? []).some((x) => lc(x.tx) === lc(tx));
+    if (!this.sequenced || typeof tx !== 'string' || (book.steps ?? []).some((x) => lc(x.tx) === lc(tx))) return true;
+    return !!book.base?.block && BigInt(String(e.payload['block'])) <= BigInt(book.base.block) && !!book.chainTxs?.includes(lc(tx));
   }
 
   private async landedNow(hash: string): Promise<boolean> {
@@ -1941,7 +1999,7 @@ export class EvmSettlement implements Settlement {
     for (const n of book.nonces) if (!to.nonces.includes(n)) this.nonces.delete(n);
     if (book.spent && !to.spent) this.spent.set(book.spent.day, (this.spent.get(book.spent.day) ?? BigInt(book.spent.amount)) - BigInt(book.spent.amount));
     const { terms } = book.state;
-    const { state, ...rest } = structuredClone(to);
+    const { state, block: _block, ...rest } = structuredClone(to); // eslint-disable-line @typescript-eslint/no-unused-vars
     book.state = { ...state, terms } as EscrowState;
     for (const k of ['acceptance', 'agree', 'delivery', 'carried', 'spent', 'posted'] as const) delete book[k];
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) Object.assign(book, { [k]: v });

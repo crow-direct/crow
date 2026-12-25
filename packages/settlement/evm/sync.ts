@@ -448,6 +448,7 @@ export class ChainSync {
     if (!more) chain.saw?.(head);
     const observed = more ? { applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 } : await this.evm.observe(fetched, stages, mark);
     const rolledBack = await this.settleChanged(changed, from, now);
+    if (!more && anchor) await this.evm.moveBases?.(BigInt(anchor.block), new Set([...changed, ...this.suspects.keys()]));
     const next = more ? await this.blockAt(read, floorAt(to - window)) : anchor && (this.suspects.size || changed.size > CHECKS_PER_PASS) ? anchor : await this.nextAnchor(read, anchor, last, head, now);
     return {
       cursor: { block: to.toString(), hash, ...(next ? { anchor: next } : {}) },
