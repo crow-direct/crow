@@ -1,4 +1,8 @@
+import { dirname, join, resolve, sep } from 'node:path';
 import tseslint from 'typescript-eslint';
+
+const SITE = join(import.meta.dirname, 'site') + sep;
+const BRAND = join(SITE, 'brand') + sep;
 
 const READS = 'readContract|estimateGas|estimateContractGas|simulateContract|call|getBalance|getTransactionCount|getStorageAt|multicall';
 
@@ -29,12 +33,39 @@ const holdback = {
         };
       },
     },
+    'site-brand-boundary': {
+      meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+          outside: 'Code outside site/ imports from site/brand/ only: {{source}} is elsewhere under site/.',
+          brand: 'site/brand/ imports its own files and Node built-ins only: {{source}} is neither.',
+        },
+      },
+      create(context) {
+        const inBrand = context.filename.startsWith(BRAND);
+        if (!inBrand && context.filename.startsWith(SITE)) return {};
+        const check = (node) => {
+          const source = node.source?.value;
+          if (typeof source !== 'string') return;
+          const to = source.startsWith('.') ? resolve(dirname(context.filename), source) + sep : null;
+          const bad = inBrand ? (to ? !to.startsWith(BRAND) : !source.startsWith('node:')) : to !== null && to.startsWith(SITE) && !to.startsWith(BRAND);
+          if (bad) context.report({ node: node.source, messageId: inBrand ? 'brand' : 'outside', data: { source } });
+        };
+        return { ImportDeclaration: check, ExportNamedDeclaration: check, ExportAllDeclaration: check, ImportExpression: check };
+      },
+    },
   },
 };
 
 export default tseslint.config(
   { ignores: ['**/dist/**', '**/node_modules/**', 'docs/report-corpus/**', '.worktrees/**', '.claude/worktrees/**', 'tools/sim/runs/**', 'apps/demo-cloud/.wrangler/**', 'apps/demo-cloud/reports/**', 'reports/**','apps/demo-cloud/worker/generated-files.js', 'packages/core/src/validators.generated.ts','site/try.mjs', 'site/buy.mjs', 'site/try-sell.mjs', 'site/try-judged.mjs', 'site/try-reclaim.mjs', 'site/preflight.mjs', 'site/setup.mjs', 'site/seller-worker.mjs', 'site/take.mjs', 'site/serve.mjs', 'site/files.mjs', 'site/verdict.mjs', 'contracts/lib/**', 'contracts/out/**', 'contracts/cache/**', 'vault/*', '!vault/client/'] },
   ...tseslint.configs.recommended,
+  {
+    ignores: ['**/*.test.ts'],
+    plugins: { holdback },
+    rules: { 'holdback/site-brand-boundary': 'error' },
+  },
   {
     rules: {
       'no-eval': 'error',

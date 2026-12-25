@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { drawerScript } from './drawer.ts';
+import { drawerScript } from './brand/drawer.ts';
 import { kitCss } from './brand/kit.mjs';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
